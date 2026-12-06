@@ -342,7 +342,7 @@ fn borrowed_group_layer(world: &GameLogic, destination: Vec3) -> u8 {
     let terrain = owner.read().unwrap();
     world.pathfinding_system.grid.layer_for_destination(
         destination,
-        &crate::game_logic::pathfinding::PathfindingGround::receiving(&terrain),
+        &crate::game_logic::pathfinding::PathfindingGround::receiving(terrain.geometry()),
     ) as u8
 }
 

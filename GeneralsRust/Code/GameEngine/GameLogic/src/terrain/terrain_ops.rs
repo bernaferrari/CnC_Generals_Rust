@@ -3,39 +3,43 @@
 use super::*;
 
 impl TerrainLogic {
+    pub fn geometry(&self) -> &TerrainGeometry<AsciiString> {
+        &self.geometry
+    }
+
     pub fn height_map(&self) -> &generals_sim::terrain::TerrainHeightMap {
-        &self.height_map
+        &self.geometry.height_map
     }
 
     pub fn height_map_mut(&mut self) -> &mut generals_sim::terrain::TerrainHeightMap {
-        &mut self.height_map
+        &mut self.geometry.height_map
     }
 
     /// Every admitted map is either the canonical unloaded tuple or a full grid.
     pub fn validate_height_map(&self) -> Result<(), String> {
-        self.height_map.validate()
+        self.geometry.height_map.validate()
     }
 
     pub fn height_revision(&self) -> u64 {
-        self.height_map.revision()
+        self.geometry.height_map.revision()
     }
     pub fn logic_height_map_border_size(&self) -> i32 {
-        self.height_map.border_size()
+        self.geometry.height_map.border_size()
     }
 
     /// Get active boundary
     pub fn get_active_boundary(&self) -> i32 {
-        self.boundaries.active()
+        self.geometry.boundaries.active()
     }
 
     /// C++ `WorldHeightMap` extent used by `W3DTerrainVisual::xfer` v>=2.
     pub fn logic_height_map_extents(&self) -> (i32, i32) {
-        self.height_map.extents()
+        self.geometry.height_map.extents()
     }
 
     /// Raw logic-height bytes (`m_logicHeightMap->getDataPtr()`).
     pub fn logic_height_map_bytes(&self) -> &[u8] {
-        self.height_map.samples()
+        self.geometry.height_map.samples()
     }
 
     /// Apply C++ `W3DTerrainVisual::xfer` v>=2 height-map payload.
@@ -64,7 +68,7 @@ impl TerrainLogic {
         data: &[u8],
         effect: &mut impl FnMut(),
     ) -> Result<(), String> {
-        if self.height_map.apply_snapshot_prefix(data)? {
+        if self.geometry.height_map.apply_snapshot_prefix(data)? {
             effect();
         }
         Ok(())
@@ -99,7 +103,7 @@ impl TerrainLogic {
         data: &[u8],
         effect: &mut impl FnMut(),
     ) -> Result<(), String> {
-        self.height_map.restore_snapshot(width, height, data)?;
+        self.geometry.height_map.restore_snapshot(width, height, data)?;
         effect();
         Ok(())
     }
@@ -108,7 +112,7 @@ impl TerrainLogic {
     /// caller must restore that candidate's partition, shroud and objects
     /// from the same snapshot; no ambient world is notified here.
     pub fn restore_active_boundary_from_snapshot(&mut self, boundary: i32) {
-        self.boundaries.restore(boundary);
+        self.geometry.boundaries.restore(boundary);
     }
 
     /// Flatten terrain under a building/object.
@@ -190,7 +194,7 @@ impl TerrainLogic {
         halfsize_y: f32,
         effect: &mut impl FnMut(TerrainHeightChange),
     ) -> Result<(), String> {
-        self.height_map
+        self.geometry.height_map
             .flatten_terrain_box_at_with_effects(x, y, angle, halfsize_x, halfsize_y, effect)
     }
 
@@ -211,7 +215,7 @@ impl TerrainLogic {
         radius: f32,
         effect: &mut impl FnMut(TerrainHeightChange),
     ) -> Result<(), String> {
-        self.height_map
+        self.geometry.height_map
             .flatten_terrain_at_with_effects(x, y, radius, effect)
     }
 
@@ -228,7 +232,7 @@ impl TerrainLogic {
 
         let pos = obj_guard.get_position();
         let radius = obj_guard.get_geometry_info().get_major_radius();
-        self.height_map
+        self.geometry.height_map
             .create_crater(pos.x, pos.y, radius, &mut compatibility_height_change);
     }
 
@@ -250,7 +254,7 @@ impl TerrainLogic {
         height: i32,
         effect: &mut impl FnMut(TerrainHeightChange),
     ) {
-        self.height_map
+        self.geometry.height_map
             .set_raw_map_height_with_effects(x, y, height, effect);
     }
 
@@ -258,7 +262,7 @@ impl TerrainLogic {
     /// Reference: C++ W3DTerrainVisual::getRawMapHeight() in W3DTerrainVisual.cpp:941-951
     #[cfg(test)]
     pub(super) fn get_raw_map_height(&self, x: i32, y: i32) -> i32 {
-        self.height_map.get_raw_map_height(x, y)
+        self.geometry.height_map.get_raw_map_height(x, y)
     }
 }
 

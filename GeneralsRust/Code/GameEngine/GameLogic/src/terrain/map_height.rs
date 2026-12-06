@@ -8,10 +8,8 @@ use glam::Vec3 as Vector3;
 impl TerrainLogic {
     pub fn new() -> Self {
         Self {
-            height_map: TerrainHeightMap::default(),
-            boundaries: TerrainBoundaries::default(),
+            geometry: TerrainGeometry::default(),
             waypoints: WaypointGraph::default(),
-            bridges: BridgeList::default(),
             filename_string: String::new().into(),
             query_load_pending: false,
             regions: Default::default(),
@@ -96,14 +94,14 @@ impl TerrainLogic {
     }
 
     fn install_map_terrain(&mut self, map_data: MapData) -> Result<Vec<BridgeData>, String> {
-        self.height_map.admit(
+        self.geometry.height_map.admit(
             map_data.width,
             map_data.height,
             map_data.border_size,
             map_data.heightmap,
         )?;
         self.query_load_pending = false;
-        self.boundaries.replace(map_data.boundaries);
+        self.geometry.boundaries.replace(map_data.boundaries);
 
         // Rebuild grid-water handle using C++ sentinel name and map extent.
         let bounds = self.get_extent_including_border();
@@ -129,7 +127,7 @@ impl TerrainLogic {
         bridges: Vec<BridgeData>,
     ) -> Vec<(BridgeInfo, AsciiString)> {
         // C++ reserves layers in authored order; the terrain list prepends.
-        self.bridges.clear();
+        self.geometry.bridges.clear();
         self.authored_bridges = bridges;
         self.authored_bridges
             .iter()
@@ -159,38 +157,22 @@ impl TerrainLogic {
 
     /// Get map extent including border in world coordinates.
     pub fn get_extent_including_border(&self) -> Region3D {
-        let (samples_x, samples_y) = self.height_map.extents();
-        let (min_z, max_z) = self.height_map.vertical_range();
-        let border = (self.height_map.border_size().max(0) as f32) * MAP_XY_FACTOR;
-        let width = (samples_x.max(0) as f32) * MAP_XY_FACTOR - border;
-        let height = (samples_y.max(0) as f32) * MAP_XY_FACTOR - border;
-        Region3D::new(
-            Coord3D::new(-border, -border, min_z),
-            Coord3D::new(width, height, max_z),
-        )
+        self.geometry.extent_including_border()
     }
 
     /// Get largest pathfind boundary in world coordinates.
     pub fn get_maximum_pathfind_extent(&self) -> Region3D {
-        self.extent_from_xy(self.boundaries.maximum_extent())
+        self.geometry.maximum_pathfind_extent()
     }
 
-    /// Get the map extent in world coordinates.
-    /// Reference: C++ TerrainLogic::getExtent()
-    ///
-    /// Returns the bounding box of the playable map area.
+    /// C++ TerrainLogic::getExtent returns the playable area.
     pub fn get_extent(&self) -> Region3D {
-        self.extent_from_xy(self.boundaries.extent())
+        self.geometry.extent()
     }
 
     /// Resolve a saved boundary without selecting it or mutating a session.
     pub fn extent_for_saved_boundary(&self, index: i32) -> Option<Region3D> {
-        Some(self.extent_from_xy(self.boundaries.extent_for_saved_boundary(index)?))
-    }
-
-    fn extent_from_xy(&self, extent: Coord2D) -> Region3D {
-        let (min_z, max_z) = self.height_map.vertical_range();
-        Region3D::new(Coord3D::new(0.0, 0.0, min_z), Coord3D::new(extent.x, extent.y, max_z))
+        self.geometry.extent_for_saved_boundary(index)
     }
 
     /// Initialize the terrain system
@@ -201,14 +183,14 @@ impl TerrainLogic {
 
     /// Reset the terrain system
     pub fn reset(&mut self) {
-        self.height_map.clear();
-        self.boundaries.clear();
+        self.geometry.height_map.clear();
+        self.geometry.boundaries.clear();
 
         self.waypoints.clear();
-        self.bridges.clear();
+        self.geometry.bridges.clear();
         self.regions.reset();
         self.authored_bridges.clear();
-        self.bridges.begin_damage_frame();
+        self.geometry.bridges.begin_damage_frame();
 
         self.query_load_pending = false;
     }
@@ -348,7 +330,7 @@ impl TerrainLogic {
             return;
         }
 
-        let heights = &self.height_map;
+        let heights = &self.geometry.height_map;
         self.waypoints.resample_ground(|x, y| heights.get_ground_height(x, y, None));
 
         let enable = self.waypoints.by_name("WaveGuide1").is_some();
@@ -361,11 +343,11 @@ impl TerrainLogic {
     }
 
     pub fn has_height_map(&self) -> bool {
-        self.height_map.has_height_map()
+        self.geometry.height_map.has_height_map()
     }
     /// Get ground height at position
     pub fn get_ground_height(&self, x: f32, y: f32, normal: Option<&mut Coord3D>) -> f32 {
-        self.height_map.get_ground_height(x, y, normal)
+        self.geometry.height_map.get_ground_height(x, y, normal)
     }
 
     /// Get layer height at position
@@ -526,7 +508,7 @@ impl TerrainLogic {
             }
         }
 
-        for bridge in self.bridges.iter() {
+        for bridge in self.geometry.bridges.iter() {
             let info = bridge.get_bridge_info();
             if only_healthy_bridges && info.cur_damage_state == BodyDamageType::Rubble {
                 continue;
@@ -577,7 +559,7 @@ impl TerrainLogic {
             }
         }
 
-        for bridge in self.bridges.iter() {
+        for bridge in self.geometry.bridges.iter() {
             if bridge.is_point_on_bridge(pos) {
                 let bridge_z = bridge.get_bridge_height(pos, None);
                 let delta = (pos.z - bridge_z).abs();
@@ -664,12 +646,12 @@ impl TerrainLogic {
 
     /// Check clear line of sight
     pub fn is_clear_line_of_sight(&self, pos1: &Coord3D, pos2: &Coord3D) -> bool {
-        self.height_map.is_clear_line_of_sight(pos1, pos2)
+        self.geometry.height_map.is_clear_line_of_sight(pos1, pos2)
     }
 
     /// Cast against this instance's logical terrain in original XYZ space.
     pub fn cast_terrain_ray(&self, start: Vector3, end: Vector3) -> Result<TerrainRayCast, String> {
-        self.height_map.cast_terrain_ray(start, end)
+        self.geometry.height_map.cast_terrain_ray(start, end)
     }
 
     /// Get source filename

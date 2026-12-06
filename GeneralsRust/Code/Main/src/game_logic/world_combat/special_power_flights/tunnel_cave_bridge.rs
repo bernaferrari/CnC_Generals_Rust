@@ -458,7 +458,7 @@ impl GameLogic {
                     .read()
                     .unwrap_or_else(|error| error.into_inner());
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                    &ground_loan,
+                    ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
                     self.pathfinding_height_samples.as_ref(),
@@ -490,7 +490,7 @@ impl GameLogic {
                         .unwrap_or_else(|error| error.into_inner());
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                            &ground_loan,
+                            ground_loan.geometry(),
                             self.map_loaded,
                             self.terrain.as_ref(),
                             self.pathfinding_height_samples.as_ref(),
@@ -782,7 +782,7 @@ impl GameLogic {
                                 .unwrap_or_else(|error| error.into_inner());
                             let ground_source =
                                 crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                    &ground_loan,
+                                    ground_loan.geometry(),
                                     self.map_loaded,
                                     self.terrain.as_ref(),
                                     self.pathfinding_height_samples.as_ref(),
@@ -834,7 +834,7 @@ impl GameLogic {
                                 .unwrap_or_else(|error| error.into_inner());
                             let ground_source =
                                 crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                    &ground_loan,
+                                    ground_loan.geometry(),
                                     self.map_loaded,
                                     self.terrain.as_ref(),
                                     self.pathfinding_height_samples.as_ref(),

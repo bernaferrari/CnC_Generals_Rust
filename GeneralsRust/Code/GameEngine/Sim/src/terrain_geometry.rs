@@ -1,0 +1,74 @@
+//! The receiving map's logical heights, boundaries, and bridge geometry.
+use crate::object::BodyDamageType;
+use crate::pathfinding::PathfindLayerEnum;
+use crate::terrain::{BridgeList, MAP_XY_FACTOR, TerrainBoundaries, TerrainHeightMap};
+use generals_game_domain::primitives::{Coord3D, Region3D};
+use glam::{Vec2, Vec3};
+
+pub struct TerrainGeometry<Name> {
+    pub height_map: TerrainHeightMap,
+    pub boundaries: TerrainBoundaries,
+    pub bridges: BridgeList<Name, PathfindLayerEnum>,
+}
+
+impl<Name> Default for TerrainGeometry<Name> {
+    fn default() -> Self {
+        Self {
+            height_map: TerrainHeightMap::default(),
+            boundaries: TerrainBoundaries::default(),
+            bridges: BridgeList::default(),
+        }
+    }
+}
+
+impl<Name> TerrainGeometry<Name> {
+    /// Largest authored pathfinding boundary in source XYZ coordinates.
+    pub fn maximum_pathfind_extent(&self) -> Region3D {
+        self.extent_from_xy(self.boundaries.maximum_extent())
+    }
+
+    pub fn extent(&self) -> Region3D {
+        self.extent_from_xy(self.boundaries.extent())
+    }
+
+    pub fn extent_for_saved_boundary(&self, index: i32) -> Option<Region3D> {
+        Some(self.extent_from_xy(self.boundaries.extent_for_saved_boundary(index)?))
+    }
+
+    pub fn extent_including_border(&self) -> Region3D {
+        let (samples_x, samples_y) = self.height_map.extents();
+        let (min_z, max_z) = self.height_map.vertical_range();
+        let border = self.height_map.border_size().max(0) as f32 * MAP_XY_FACTOR;
+        let width = samples_x.max(0) as f32 * MAP_XY_FACTOR - border;
+        let height = samples_y.max(0) as f32 * MAP_XY_FACTOR - border;
+        Region3D::new(
+            Coord3D::new(-border, -border, min_z),
+            Coord3D::new(width, height, max_z),
+        )
+    }
+
+    fn extent_from_xy(&self, extent: Vec2) -> Region3D {
+        let (min_z, max_z) = self.height_map.vertical_range();
+        Region3D::new(
+            Coord3D::new(0.0, 0.0, min_z),
+            Coord3D::new(extent.x, extent.y, max_z),
+        )
+    }
+
+    /// C++ TerrainLogic tests overlapping decks in bridge-list order.
+    pub fn for_each_bridge_surface(
+        &self,
+        point: Vec3,
+        mut visit: impl FnMut(PathfindLayerEnum, f32, bool),
+    ) {
+        for bridge in self.bridges.iter() {
+            if bridge.is_point_on_bridge(&point) {
+                visit(
+                    bridge.get_layer(),
+                    bridge.get_bridge_height(&point, None),
+                    bridge.get_bridge_info().cur_damage_state == BodyDamageType::Rubble,
+                );
+            }
+        }
+    }
+}

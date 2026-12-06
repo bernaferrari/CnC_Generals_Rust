@@ -995,7 +995,7 @@ fn retail_harvesters_parse_and_accept_gather_through_live_command_authority() {
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                &ground_loan,
+                ground_loan.geometry(),
                 game_logic.map_loaded,
                 game_logic.terrain.as_ref(),
                 game_logic.pathfinding_height_samples.as_ref(),

@@ -141,7 +141,7 @@ fn assert_member_heights(world: &mut GameLogic, id: ObjectId, raw: f32, deck: f3
                     .read()
                     .unwrap_or_else(|error| error.into_inner());
                 let ground_source =
-                    crate::game_logic::pathfinding::PathfindingGround::receiving(&ground_loan);
+                    crate::game_logic::pathfinding::PathfindingGround::receiving(ground_loan.geometry());
                 world
                     .pathfinding_system
                     .grid

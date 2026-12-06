@@ -218,7 +218,7 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                     .read()
                     .unwrap_or_else(|error| error.into_inner());
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                    &ground_loan,
+                    ground_loan.geometry(),
                     world.map_loaded,
                     world.terrain.as_ref(),
                     world.pathfinding_height_samples.as_ref(),
@@ -456,7 +456,7 @@ fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
                         .unwrap_or_else(|error| error.into_inner());
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                            &ground_loan,
+                            ground_loan.geometry(),
                             world.map_loaded,
                             world.terrain.as_ref(),
                             world.pathfinding_height_samples.as_ref(),

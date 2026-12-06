@@ -163,7 +163,7 @@ impl GameLogic {
             .read()
             .map_err(|_| "receiving terrain owner is poisoned")?;
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &terrain,
+            terrain.geometry(),
             self.map_loaded,
             self.terrain.as_ref(),
             self.pathfinding_height_samples.as_ref(),

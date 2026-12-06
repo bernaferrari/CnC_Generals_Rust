@@ -520,7 +520,7 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                             .unwrap_or_else(|error| error.into_inner());
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                &ground_loan,
+                                ground_loan.geometry(),
                                 first.map_loaded,
                                 first.terrain.as_ref(),
                                 first.pathfinding_height_samples.as_ref(),
@@ -542,7 +542,7 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                             .unwrap_or_else(|error| error.into_inner());
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                &ground_loan,
+                                ground_loan.geometry(),
                                 second.map_loaded,
                                 second.terrain.as_ref(),
                                 second.pathfinding_height_samples.as_ref(),
@@ -569,7 +569,7 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                             .unwrap_or_else(|error| error.into_inner());
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                &ground_loan,
+                                ground_loan.geometry(),
                                 first.map_loaded,
                                 first.terrain.as_ref(),
                                 first.pathfinding_height_samples.as_ref(),
@@ -656,7 +656,7 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
                             .unwrap_or_else(|error| error.into_inner());
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                &ground_loan,
+                                ground_loan.geometry(),
                                 world.map_loaded,
                                 world.terrain.as_ref(),
                                 world.pathfinding_height_samples.as_ref(),
@@ -913,7 +913,7 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                             .unwrap_or_else(|error| error.into_inner());
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                &ground_loan,
+                                ground_loan.geometry(),
                                 restored.map_loaded,
                                 restored.terrain.as_ref(),
                                 restored.pathfinding_height_samples.as_ref(),
@@ -931,7 +931,7 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                             .unwrap_or_else(|error| error.into_inner());
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                &ground_loan,
+                                ground_loan.geometry(),
                                 source.map_loaded,
                                 source.terrain.as_ref(),
                                 source.pathfinding_height_samples.as_ref(),
@@ -971,7 +971,7 @@ fn saved_coincident_overflow_bridges_keep_source_bindings_after_ids_change() {
         let flight_layer = |world: &GameLogic| {
             let terrain = world.world_services.terrain().read().unwrap();
             world.pathfinding_system.grid.highest_layer_at_or_below_in(
-                Some(&terrain), Vec3::new(50.0, 30.0, 50.0), 0.0, false,
+                Some(terrain.geometry()), Vec3::new(50.0, 30.0, 50.0), 0.0, false,
             )
         };
         assert_eq!(flight_layer(&source), 1, "newest coincident overflow wins the strict tie");

@@ -796,7 +796,7 @@ fn full_vehicle_leaves_the_repair_pad_for_its_rally() {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground_loan,
+            ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
             logic.pathfinding_height_samples.as_ref(),
@@ -927,7 +927,7 @@ fn contact_attack_ignores_the_victim() {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground_loan,
+            ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
             logic.pathfinding_height_samples.as_ref(),
@@ -945,7 +945,7 @@ fn contact_attack_ignores_the_victim() {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground_loan,
+            ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
             logic.pathfinding_height_samples.as_ref(),
@@ -1177,7 +1177,7 @@ fn non_final_hop_keeps_the_obstacle_corner() {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground_loan,
+            ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
             logic.pathfinding_height_samples.as_ref(),
@@ -1794,7 +1794,7 @@ fn close_arrival_plants_the_goal_cell_not_the_raw_point() {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground_loan,
+            ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
             logic.pathfinding_height_samples.as_ref(),

@@ -103,7 +103,7 @@ fn delete_bridge_at_removes_bridge_from_list() {
 
     let mut terrain = TerrainLogic::new();
     let bridge = Box::new(Bridge::new(bridge_info, AsciiString::from("TestBridge"), PathfindLayerEnum::Ground));
-    terrain.bridges.prepend(bridge, PathfindLayerEnum::Bridge1);
+    terrain.geometry.bridges.prepend(bridge, PathfindLayerEnum::Bridge1);
 
     let hit_point = Coord3D::new(10.0, 20.0, 0.0);
     assert!(terrain.delete_bridge_at(&hit_point));
@@ -270,9 +270,9 @@ fn w3d_reset_restores_empty_extent_state() {
     assert!(terrain.logic_height_map_bytes().is_empty());
     assert_eq!(terrain.logic_height_map_extents().0, 0);
     assert_eq!(terrain.logic_height_map_extents().1, 0);
-    assert_eq!(terrain.height_map.vertical_range().0, 0.0);
-    assert_eq!(terrain.height_map.vertical_range().1, 1.0);
-    assert!(terrain.boundaries.is_empty());
+    assert_eq!(terrain.geometry.height_map.vertical_range().0, 0.0);
+    assert_eq!(terrain.geometry.height_map.vertical_range().1, 1.0);
+    assert!(terrain.geometry.boundaries.is_empty());
     assert!(terrain.authored_bridges.is_empty());
     assert_eq!(terrain.get_extent().hi, Coord3D::new(0.0, 0.0, 1.0));
 }
@@ -291,7 +291,7 @@ fn layer_height_ignores_bridge_below_ground() {
         crate::object::INVALID_ID,
     );
     let bridge = Box::new(Bridge::new(bridge_info, AsciiString::from("BuriedBridge"), PathfindLayerEnum::Ground));
-    terrain.bridges.prepend(bridge, PathfindLayerEnum::Bridge1);
+    terrain.geometry.bridges.prepend(bridge, PathfindLayerEnum::Bridge1);
 
     let height = terrain.get_layer_height(5.0, 5.0, PathfindLayerEnum::Bridge1, None, true);
     assert_eq!(height, ground_height);
@@ -592,7 +592,7 @@ fn load_post_process_deletes_bridges_whose_object_id_is_gone() {
         BridgeInfo::from_landmark(Coord3D::new(10.0, 20.0, 0.0), 0.0, 6.0, 2.0, 42);
     let mut terrain = TerrainLogic::new();
     let bridge = Box::new(Bridge::new(bridge_info, AsciiString::from("OrphanBridge"), PathfindLayerEnum::Ground));
-    terrain.bridges.prepend(bridge, PathfindLayerEnum::Bridge1);
+    terrain.geometry.bridges.prepend(bridge, PathfindLayerEnum::Bridge1);
 
     assert!(terrain.get_first_bridge().is_some());
     assert_eq!(terrain.remove_orphaned_bridges(|_| false), [PathfindLayerEnum::Bridge1]);

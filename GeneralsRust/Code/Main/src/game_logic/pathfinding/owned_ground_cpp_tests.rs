@@ -78,7 +78,7 @@ fn original_layer_selection_reads_receiving_ground_and_preserves_strict_tie() {
         info.to_left = glam::Vec3::new(90., 20., deck);
         info.to_right = glam::Vec3::new(90., 80., deck);
         owner.prepend_bridge_on_layer(info, "GroundOracleBridge".into(), generals_sim::pathfinding::PathfindLayerEnum::from_u32(2));
-        let ground = PathfindingGround::receiving(&owner);
+        let ground = PathfindingGround::receiving(owner.geometry());
         let mut grid = PathfindingGrid::new(160., 160., 10.);
         assert_eq!(bridge(&mut grid, number(&row, 4)), 2);
         let point = Vec3::new(50., number(&row, 3), 60.);
@@ -98,7 +98,7 @@ fn original_bridge_clearance_reads_receiving_ground_with_entry_and_obstacle_guar
     assert_eq!(LAYER_Z_CLOSE_ENOUGH_F, 10.);
     for row in inputs("clearance") {
         let owner = terrain(number(&row, 2));
-        let ground = PathfindingGround::receiving(&owner);
+        let ground = PathfindingGround::receiving(owner.geometry());
         let mut grid = PathfindingGrid::new(160., 160., 10.);
         let layer = bridge(&mut grid, number(&row, 3));
         // Real geometry gives the original wrapper's boolean entry predicate;
@@ -142,7 +142,7 @@ fn original_bridge_clearance_reads_receiving_ground_with_entry_and_obstacle_guar
 fn original_adjusted_coordinates_sample_receiving_ground_and_clip_buried_bridge() {
     for row in inputs("adjust") {
         let owner = terrain(number(&row, 2));
-        let ground = PathfindingGround::receiving(&owner);
+        let ground = PathfindingGround::receiving(owner.geometry());
         let mut grid = PathfindingGrid::new(160., 160., 10.);
         let layer = bridge(&mut grid, number(&row, 3));
         let selected = if row[7] == "0" {
@@ -181,7 +181,7 @@ fn original_water_classification_observes_four_corners_and_real_structure_overri
         water.set_resolution(4., 4., 10.);
         water.set_height(number(&row, 2));
         owner.regions_mut().restore_water_grid_state(water);
-        let ground = PathfindingGround::receiving(&owner);
+        let ground = PathfindingGround::receiving(owner.geometry());
         let wet = [(0., 0.), (0., 10.), (10., 10.), (10., 0.)]
             .into_iter()
             .any(|(x, y)| owner.is_underwater(x, y, None, None));

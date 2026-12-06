@@ -100,6 +100,7 @@ pub mod terrain;
 pub mod terrain_decal;
 mod terrain_boundaries;
 mod terrain_bridge;
+mod terrain_geometry;
 mod terrain_height_map;
 mod terrain_los;
 mod terrain_ray;

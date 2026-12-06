@@ -428,7 +428,7 @@ fn bridge_deck_locomotor_ignores_the_water_underneath() {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground_loan,
+            ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
             logic.pathfinding_height_samples.as_ref(),
@@ -634,7 +634,7 @@ fn ignored_structure_keeps_its_stored_position() {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground_loan,
+            ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
             logic.pathfinding_height_samples.as_ref(),
@@ -658,7 +658,7 @@ fn ignored_structure_keeps_its_stored_position() {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground_loan,
+            ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
             logic.pathfinding_height_samples.as_ref(),

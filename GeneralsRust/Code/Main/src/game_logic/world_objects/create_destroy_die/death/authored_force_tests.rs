@@ -1260,7 +1260,7 @@ End";
         let owner = world.world_services.terrain();
         let terrain = owner.read().unwrap();
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &terrain,
+            terrain.geometry(),
             world.map_loaded,
             world.terrain.as_ref(),
             world.pathfinding_height_samples.as_ref(),

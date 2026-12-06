@@ -14,8 +14,14 @@ impl FlightTerrainView<'_> {
     pub(crate) fn highest_layer(&self, pos: Vec3, ground: f32, only_healthy: bool) -> u8 {
         if let Some(owner) = self.logical {
             let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-            if terrain.has_height_map() {
-                return self.grid.highest_layer_at_or_below_in(Some(&terrain), pos, ground, only_healthy);
+            let geometry = terrain.geometry();
+            if geometry.height_map.has_height_map() {
+                return self.grid.highest_layer_at_or_below_in(
+                    Some(geometry),
+                    pos,
+                    ground,
+                    only_healthy,
+                );
             }
         }
         self.grid.highest_layer_at_or_below(pos, ground, only_healthy)
@@ -26,10 +32,9 @@ impl FlightTerrainView<'_> {
             // One bounded observation: callbacks may change the same terrain
             // between queries, so no read guard crosses an object operation.
             let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-            if terrain.logic_height_map_extents() != (0, 0)
-                || !terrain.logic_height_map_bytes().is_empty()
-            {
-                return terrain.get_ground_height(pos.x, pos.z, None);
+            let height_map = &terrain.geometry().height_map;
+            if height_map.extents() != (0, 0) || !height_map.samples().is_empty() {
+                return height_map.get_ground_height(pos.x, pos.z, None);
             }
         }
         if let Some(terrain) = self.terrain {

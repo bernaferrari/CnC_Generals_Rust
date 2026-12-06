@@ -92,7 +92,7 @@ pub(super) fn admitted_cell_position(logic: &GameLogic, unit: &Object, point: Ve
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground_loan,
+            ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
             logic.pathfinding_height_samples.as_ref(),

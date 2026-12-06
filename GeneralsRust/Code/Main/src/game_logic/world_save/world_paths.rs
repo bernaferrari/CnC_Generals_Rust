@@ -19,7 +19,7 @@ impl GameLogic {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground,
+            ground.geometry(),
             self.map_loaded,
             self.terrain.as_ref(),
             self.pathfinding_height_samples.as_ref(),
@@ -53,7 +53,7 @@ impl GameLogic {
             .unwrap_or_else(|error| error.into_inner());
         let grid = &self.pathfinding_system.grid;
         let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground,
+            ground.geometry(),
             self.map_loaded,
             self.terrain.as_ref(),
             self.pathfinding_height_samples.as_ref(),
@@ -74,7 +74,7 @@ impl GameLogic {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground,
+            ground.geometry(),
             self.map_loaded,
             self.terrain.as_ref(),
             self.pathfinding_height_samples.as_ref(),
@@ -727,7 +727,7 @@ impl GameLogic {
                 .read()
                 .unwrap_or_else(|err| err.into_inner());
             let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                &terrain,
+                terrain.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
                 self.pathfinding_height_samples.as_ref(),
@@ -768,7 +768,7 @@ impl GameLogic {
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                &ground_loan,
+                ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
                 self.pathfinding_height_samples.as_ref(),
@@ -876,7 +876,7 @@ impl GameLogic {
                         .unwrap_or_else(|error| error.into_inner());
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                            &ground_loan,
+                            ground_loan.geometry(),
                             self.map_loaded,
                             self.terrain.as_ref(),
                             self.pathfinding_height_samples.as_ref(),
@@ -929,7 +929,7 @@ impl GameLogic {
                     .read()
                     .unwrap_or_else(|error| error.into_inner());
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                    &ground_loan,
+                    ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
                     self.pathfinding_height_samples.as_ref(),
@@ -967,7 +967,7 @@ impl GameLogic {
                         .unwrap_or_else(|error| error.into_inner());
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                            &ground_loan,
+                            ground_loan.geometry(),
                             self.map_loaded,
                             self.terrain.as_ref(),
                             self.pathfinding_height_samples.as_ref(),
@@ -994,7 +994,7 @@ impl GameLogic {
                         .unwrap_or_else(|error| error.into_inner());
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                            &ground_loan,
+                            ground_loan.geometry(),
                             self.map_loaded,
                             self.terrain.as_ref(),
                             self.pathfinding_height_samples.as_ref(),
@@ -1291,7 +1291,7 @@ impl GameLogic {
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                &ground_loan,
+                ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
                 self.pathfinding_height_samples.as_ref(),
@@ -1759,7 +1759,7 @@ impl GameLogic {
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                &ground_loan,
+                ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
                 self.pathfinding_height_samples.as_ref(),
@@ -1822,7 +1822,7 @@ impl GameLogic {
                     .read()
                     .unwrap_or_else(|error| error.into_inner());
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                    &ground_loan,
+                    ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
                     self.pathfinding_height_samples.as_ref(),
@@ -2001,7 +2001,7 @@ impl GameLogic {
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                &ground_loan,
+                ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
                 self.pathfinding_height_samples.as_ref(),
@@ -2111,7 +2111,7 @@ impl GameLogic {
                     .read()
                     .unwrap_or_else(|error| error.into_inner());
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                    &ground_loan,
+                    ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
                     self.pathfinding_height_samples.as_ref(),
@@ -2139,7 +2139,7 @@ impl GameLogic {
                     .read()
                     .unwrap_or_else(|error| error.into_inner());
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                    &ground_loan,
+                    ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
                     self.pathfinding_height_samples.as_ref(),
@@ -2424,7 +2424,7 @@ impl GameLogic {
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                &ground_loan,
+                ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
                 self.pathfinding_height_samples.as_ref(),
@@ -2621,7 +2621,7 @@ impl GameLogic {
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                &ground_loan,
+                ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
                 self.pathfinding_height_samples.as_ref(),
@@ -2836,7 +2836,7 @@ mod group_lane_tests {
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                &ground_loan,
+                ground_loan.geometry(),
                 logic.map_loaded,
                 logic.terrain.as_ref(),
                 logic.pathfinding_height_samples.as_ref(),
@@ -2936,7 +2936,7 @@ mod group_lane_tests {
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                &ground_loan,
+                ground_loan.geometry(),
                 logic.map_loaded,
                 logic.terrain.as_ref(),
                 logic.pathfinding_height_samples.as_ref(),

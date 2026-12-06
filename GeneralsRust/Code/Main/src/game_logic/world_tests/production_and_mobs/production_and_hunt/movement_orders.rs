@@ -192,7 +192,7 @@ fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground_loan,
+            ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
             logic.pathfinding_height_samples.as_ref(),
@@ -867,7 +867,7 @@ fn guard_object_adjusts_off_an_impassable_post() {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground_loan,
+            ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
             logic.pathfinding_height_samples.as_ref(),
@@ -905,7 +905,7 @@ fn guard_object_adjusts_off_an_impassable_post() {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground_loan,
+            ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
             logic.pathfinding_height_samples.as_ref(),

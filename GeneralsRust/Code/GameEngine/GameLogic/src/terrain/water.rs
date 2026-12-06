@@ -42,7 +42,7 @@ impl TerrainLogic {
 
     /// Check if cell is cliff
     pub fn is_cliff_cell(&self, x: f32, y: f32) -> bool {
-        self.height_map.is_cliff_cell(x, y)
+        self.geometry.height_map.is_cliff_cell(x, y)
     }
 
     /// Get water height

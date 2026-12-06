@@ -39,23 +39,20 @@ fn dual_world_registry_unavailable() -> bool {
 pub const MAX_TERRAIN_NAME_LEN: usize = 64;
 
 pub use generals_sim::terrain::{CAMERA_WAYPOINT_PATH_LIMIT, WAYPOINT_PATH_LIMIT};
-use generals_sim::terrain::{TerrainBoundaries, WaypointGraph};
+use generals_sim::terrain::{TerrainGeometry, WaypointGraph};
 
 /// Retain the original string representation at the legacy API boundary.
 pub type Waypoint = generals_sim::terrain::Waypoint<AsciiString>;
 
 pub use generals_sim::terrain::{BridgeAttackInfo, BridgeInfo};
-use generals_sim::terrain::BridgeList;
 
 /// Legacy names and layer ordinals cross the terrain adapter unchanged.
 pub type Bridge = generals_sim::terrain::Bridge<AsciiString, PathfindLayerEnum>;
 
 /// Main terrain logic system
 pub struct TerrainLogic {
-    height_map: generals_sim::terrain::TerrainHeightMap,
-    boundaries: TerrainBoundaries,
+    geometry: TerrainGeometry<AsciiString>,
     waypoints: WaypointGraph<AsciiString>,
-    bridges: BridgeList<AsciiString, PathfindLayerEnum>,
     /// Filename for terrain data
     filename_string: AsciiString,
     /// Query-mode map load marker.
@@ -65,7 +62,7 @@ pub struct TerrainLogic {
     /// not trigger the client-facing side effects that C++ skips in query mode.
     query_load_pending: bool,
     regions: generals_sim::terrain::TerrainRegions,
-    /// Authored bridge geometry; height_map owns the live logical heights.
+    /// Authored bridge geometry; geometry owns the live logical heights.
     authored_bridges: Vec<crate::system::map_loader::BridgeData>,
 }
 

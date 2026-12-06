@@ -104,7 +104,7 @@ impl GameLogic {
             let ground_owner = self.world_services.terrain();
             let ground = ground_owner.read().unwrap_or_else(|error| error.into_inner());
             let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                &ground,
+                ground.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
                 self.pathfinding_height_samples.as_ref(),

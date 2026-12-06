@@ -1252,7 +1252,7 @@ impl GameLogic {
                     let terrain_owner = self.world_services.terrain().clone();
                     let terrain = terrain_owner.read().unwrap_or_else(|error| error.into_inner());
                     let ground_source =
-                        crate::game_logic::pathfinding::PathfindingGround::receiving(&terrain);
+                        crate::game_logic::pathfinding::PathfindingGround::receiving(terrain.geometry());
                     let mut has_bridges = false;
                     terrain.for_each_bridge(|_| has_bridges = true);
                     if has_bridges {
@@ -1357,7 +1357,7 @@ impl GameLogic {
                                     || ground_loan.has_height_map()
                                 {
                                     crate::game_logic::pathfinding::PathfindingGround::receiving(
-                                        &ground_loan,
+                                        ground_loan.geometry(),
                                     )
                                 } else {
                                     crate::game_logic::pathfinding::PathfindingGround::mapless(

@@ -1,11 +1,13 @@
 //! Borrowed height observations for one synchronous pathfinding operation.
 //!
-//! Loaded matches borrow their actual TerrainLogic. Detached sources are explicit
-//! fixtures/old-save adapters; this value is never retained by the grid or search.
+//! Loaded matches borrow their simulation geometry. Mapless worlds supply their
+//! own samples. The grid and search do not retain the borrow.
 use super::*;
+use game_engine::common::ascii_string::AsciiString;
+use generals_sim::terrain::TerrainGeometry;
 
 pub enum PathfindingGround<'a> {
-    Receiving(&'a gamelogic::terrain::TerrainLogic),
+    Receiving(&'a TerrainGeometry<AsciiString>),
     Detached(&'a super::super::terrain::TerrainData),
     Coarse {
         values: &'a [f32],
@@ -18,21 +20,21 @@ pub enum PathfindingGround<'a> {
 }
 
 impl<'a> PathfindingGround<'a> {
-    pub fn receiving(terrain: &'a gamelogic::terrain::TerrainLogic) -> Self {
+    pub fn receiving(terrain: &'a TerrainGeometry<AsciiString>) -> Self {
         Self::Receiving(terrain)
     }
 
     /// Choose from explicitly borrowed inputs. A loaded receiving logical map
-    /// always wins; an unadmitted world can use its declared fixture/old-save
+    /// always wins; an unadmitted world can use its declared fixture or coarse
     /// source. This selection performs no owner lookup or lock acquisition.
     pub(crate) fn for_terrain(
-        logical: &'a gamelogic::terrain::TerrainLogic,
+        logical: &'a TerrainGeometry<AsciiString>,
         map_loaded: bool,
         detached: Option<&'a super::super::terrain::TerrainData>,
         samples: Option<&'a super::super::game_logic::PathfindingHeightSamples>,
         grid: &PathfindingGrid,
     ) -> Self {
-        if map_loaded || logical.has_height_map() {
+        if map_loaded || logical.height_map.has_height_map() {
             Self::Receiving(logical)
         } else {
             Self::mapless(detached, samples, grid)
@@ -41,7 +43,7 @@ impl<'a> PathfindingGround<'a> {
 
     /// Explicit unadmitted-world adapter. Callers choose this only when their
     /// receiving logical owner has no loaded map, never after a failed borrow.
-    /// Exact historical/coarse samples precede their optional normalized
+    /// Exact coarse samples precede their optional normalized
     /// presentation geometry; loaded logical bytes were already selected above.
     pub(crate) fn mapless(
         terrain: Option<&'a super::super::terrain::TerrainData>,
@@ -70,14 +72,14 @@ impl<'a> PathfindingGround<'a> {
     /// or an invented map/grid rectangle. Explicit mapless profiles have none.
     pub(super) fn maximum_pathfind_extent(&self) -> Option<generals_game_domain::primitives::Region3D> {
         match self {
-            Self::Receiving(terrain) => Some(terrain.get_maximum_pathfind_extent()),
+            Self::Receiving(terrain) => Some(terrain.maximum_pathfind_extent()),
             Self::Detached(_) | Self::Coarse { .. } | Self::Flat(_) => None,
         }
     }
 
     pub fn height_at(&self, position: Vec3) -> f32 {
         match self {
-            Self::Receiving(terrain) => terrain.get_ground_height(position.x, position.z, None),
+            Self::Receiving(terrain) => terrain.height_map.get_ground_height(position.x, position.z, None),
             Self::Detached(terrain) => terrain.logic_height_at_world(position),
             Self::Coarse {
                 values,

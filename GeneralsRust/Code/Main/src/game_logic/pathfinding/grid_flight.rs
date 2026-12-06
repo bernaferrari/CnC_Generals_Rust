@@ -1,24 +1,20 @@
 //! Read-only flight layer queries. C++ TerrainLogic.cpp:1701-1735,
 //! W3DTerrainLogic.cpp:281-328 and WWMath/tri.h:70-174.
 use super::*;
+use game_engine::common::ascii_string::AsciiString;
+use generals_sim::terrain::TerrainGeometry;
 
 impl PathfindingGrid {
     pub(super) fn for_each_flight_bridge(
         &self,
-        terrain: Option<&gamelogic::terrain::TerrainLogic>,
+        terrain: Option<&TerrainGeometry<AsciiString>>,
         pos: Vec3,
         mut visit: impl FnMut(u8, f32, bool),
     ) {
         if let Some(terrain) = terrain {
             let point = glam::Vec3::new(pos.x, pos.z, pos.y);
-            terrain.for_each_bridge(|bridge| {
-                if bridge.is_point_on_bridge(&point) {
-                    visit(
-                        bridge.get_layer() as u8,
-                        bridge.get_bridge_height(&point, None),
-                        bridge.get_bridge_info().cur_damage_state == generals_sim::object::BodyDamageType::Rubble,
-                    );
-                }
+            terrain.for_each_bridge_surface(point, |layer, height, destroyed| {
+                visit(layer as u8, height, destroyed);
             });
         } else {
             for id in &self.flight_bridge_order {
@@ -43,7 +39,7 @@ impl PathfindingGrid {
 
     pub(crate) fn highest_layer_at_or_below_in(
         &self,
-        terrain: Option<&gamelogic::terrain::TerrainLogic>,
+        terrain: Option<&TerrainGeometry<AsciiString>>,
         pos: Vec3,
         raw_ground: f32,
         only_healthy: bool,
@@ -196,6 +192,8 @@ fn flight_point_in_triangle(a: Vec3, b: Vec3, c: Vec3, p: Vec3) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+use game_engine::common::ascii_string::AsciiString;
+use generals_sim::terrain::TerrainGeometry;
 
     fn span(height: f32, id: u8, destroyed: bool) -> HostBridgeLayer {
         HostBridgeLayer {

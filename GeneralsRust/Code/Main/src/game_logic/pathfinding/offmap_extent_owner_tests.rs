@@ -31,8 +31,8 @@ fn receiving_maximum_boundary_changes_real_offmap_path_without_foreign_selection
     let foreign = gamelogic::system::engine_stores::new_for_world();
     *foreign.services().terrain().write().unwrap() = logical(40);
     gamelogic::system::engine_stores::with_active_stores(&foreign, || {
-        let ground_a = PathfindingGround::receiving(&a);
-        let ground_b = PathfindingGround::receiving(&b);
+        let ground_a = PathfindingGround::receiving(a.geometry());
+        let ground_b = PathfindingGround::receiving(b.geometry());
         assert!(grid_a.leftover_should_force_direct_path_for_off_map_start(start, goal, &ground_a));
         assert!(
             !grid_b.leftover_should_force_direct_path_for_off_map_start(start, goal, &ground_b)
@@ -55,7 +55,7 @@ fn receiving_maximum_boundary_changes_real_offmap_path_without_foreign_selection
     assert!(grid_a.leftover_should_force_direct_path_for_off_map_start(
         start,
         goal,
-        &PathfindingGround::receiving(&a)
+        &PathfindingGround::receiving(a.geometry())
     ));
     a.reset();
     // Preserve the adapter's existing not-ready/mapless grid branch. This is
