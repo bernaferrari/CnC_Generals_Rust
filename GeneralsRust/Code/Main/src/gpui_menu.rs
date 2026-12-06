@@ -143,6 +143,7 @@ pub(crate) enum MenuControl {
     Credits(Vec<CreditLine>),
     MapPreview(MapPreview),
     BattleHonors(Vec<skirmish::BattleHonor>),
+    CareerStats(Vec<(String, String)>),
     Progress {
         label: String,
         percent: u8,
@@ -653,6 +654,7 @@ impl Render for MenuView {
                 }
                 MenuControl::ScoreSummary(score) => return score.render(&colors),
                 MenuControl::BattleHonors(honors) => return skirmish::render_honors(honors),
+                MenuControl::CareerStats(stats) => return skirmish::render_stats(stats, &colors),
                 MenuControl::MapPreview(preview) => {
                     return render_map_preview(preview, index, revision, &colors, cx);
                 }
@@ -703,7 +705,7 @@ impl Render for MenuView {
                     return render_slider(slider, index, revision, &colors);
                 }
                 MenuControl::Choices(choices) => {
-                    return render_choices(choices, open_choices, index, revision, &colors, cx);
+                    return render_choices(choices, open_choices, index, revision, &colors, false, cx);
                 }
                 MenuControl::Action {
                     action,
@@ -715,7 +717,8 @@ impl Render for MenuView {
                 } => (action, alternate, text, enabled, selected, *checkbox),
             };
             let event = event.clone();
-            let indicator = match selected.filter(|_| !checkbox) {
+            let list_row = matches!(event, MenuAction::Select { .. });
+            let indicator = match selected.filter(|_| !checkbox && !list_row) {
                 Some(true) => "● ",
                 Some(false) => "○ ",
                 None => "",
@@ -741,7 +744,7 @@ impl Render for MenuView {
                             }),
                     )
                 })
-                .when(shell_screen || score.is_some() || skirmish_screen, |button| {
+                .when(!list_row && (shell_screen || score.is_some() || skirmish_screen), |button| {
                     button
                         .rounded_none()
                         .border_t_1()
@@ -749,6 +752,17 @@ impl Render for MenuView {
                         .border_color(colors.primary)
                         .bg(rgba(0x101d32de))
                         .text_center()
+                })
+                .when(list_row, |row| {
+                    row.w_full()
+                        .px_3()
+                        .py_1()
+                        .rounded_none()
+                        .text_sm()
+                        .text_left()
+                        .border_l_2()
+                        .border_color(if *selected == Some(true) { rgba(0x58a5faff) } else { rgba(0x00000000) })
+                        .bg(if *selected == Some(true) { rgba(0x304b7199) } else { rgba(0x0b15251f) })
                 })
                 .when_some(button_art, |button, artwork| {
                     button.relative().group(menu_button::GROUP)
@@ -783,7 +797,7 @@ impl Render for MenuView {
                     }))
                     .into_any_element()
             } else {
-                action.text_color(if button_art.is_some() { rgb(0x3e405c) } else { colors.muted_foreground })
+                action.text_color(if button_art.is_some() { rgb(0x3e405c).into() } else { colors.muted_foreground })
                     .into_any_element()
             }
         };
@@ -857,29 +871,34 @@ fn render_lobby(
     colors: &ColorTokens,
     cx: &mut Context<MenuView>,
 ) -> gpui::AnyElement {
-    let cell = || div().min_w(px(0.)).flex_1();
+    let cell = |column: usize| {
+        div().min_w(px(0.)).flex_basis(px(0.)).flex_grow([1.35, 0.8, 1.45, 0.65][column])
+    };
     let row = || div().flex().items_start().gap_2();
     div()
         .flex()
         .flex_col()
-        .gap_2()
+        .border_1()
+        .border_color(rgba(0x5268d850))
         .tab_group()
         .tab_index(section as isize)
         .tab_stop(false)
-        .child(row().children(headings.iter().map(|label| {
-            cell()
+        .child(row().bg(rgba(0x21304f66)).children(headings.iter().enumerate().map(|(column, label)| {
+            cell(column)
                 .px_2()
+                .py_1()
                 .text_sm()
                 .text_color(colors.surface_foreground)
                 .child(SharedString::from(label.unwrap_or_default().to_owned()))
         })))
         .children(slots.iter().enumerate().map(|(index, slot)| {
-            row().children(slot.iter().enumerate().map(|(column, control)| {
-                let cell = cell();
+            row().border_t_1().border_color(rgba(0x5268d834))
+                .children(slot.iter().enumerate().map(|(column, control)| {
+                let cell = cell(column);
                 let tab_index = index * slot.len() + column;
                 match control {
                     Some(MenuControl::Choices(choices)) => cell.child(render_choices(
-                        choices, open_choices, tab_index, revision, colors, cx,
+                        choices, open_choices, tab_index, revision, colors, true, cx,
                     )),
                     Some(MenuControl::Text(text)) => cell
                         .tab_group()
@@ -1023,6 +1042,7 @@ fn render_choices(
     index: usize,
     revision: u64,
     colors: &ColorTokens,
+    roster: bool,
     cx: &mut Context<MenuView>,
 ) -> gpui::AnyElement {
     let MenuChoices {
@@ -1046,6 +1066,9 @@ fn render_choices(
         .py_2()
         .rounded_md()
         .bg(colors.surface)
+        .when(roster, |cell| {
+            cell.rounded_none().px_2().py_1().text_sm().bg(rgba(0x00000000))
+        })
         .child(SharedString::from(format!(
             "{label} {}",
             if expanded { "▴" } else { "▾" }

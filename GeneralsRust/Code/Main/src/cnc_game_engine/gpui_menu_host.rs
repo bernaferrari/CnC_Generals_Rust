@@ -121,9 +121,14 @@ pub(super) struct GpuiMenuHost {
     unavailable: bool,
     shell_backdrop: Option<ShellBackdrop>,
     menu_artwork: Option<MenuArtCache>,
+    user_data_root: Option<PathBuf>,
 }
 
 impl GpuiMenuHost {
+    pub(super) fn new(user_data_root: Option<&Path>) -> Self {
+        Self { user_data_root: user_data_root.map(Path::to_path_buf), ..Self::default() }
+    }
+
     pub fn is_open(&self) -> bool {
         self.window.is_some()
     }
@@ -189,15 +194,30 @@ impl GpuiMenuHost {
                 .entry(name.to_owned())
                 .or_insert_with(|| {
                     let path = directory.path().join(format!("{index}.png"));
-                    if let Some(image) = client.receiving_ui_image(name) {
-                        return write_menu_artwork(image, assets, &path).then_some(path);
+                    if let Some(image) = client.receiving_ui_image(name)
+                        && write_menu_artwork(image, assets, &path)
+                    {
+                        return Some(path);
                     }
-                    let collection = world.client_image_collection().lock().ok()?.clone()?;
-                    let collection = collection.downcast_ref::<parking_lot::RwLock<
-                        game_client::display::image::ImageCollection,
-                    >>()?.read();
-                    let image = collection.find_image_by_name(name)?;
-                    write_menu_artwork(image, assets, &path).then_some(path)
+                    let collection = world.client_image_collection().lock().ok()
+                        .and_then(|slot| slot.clone());
+                    if let Some(collection) = collection.as_ref().and_then(|collection| {
+                        collection.downcast_ref::<parking_lot::RwLock<
+                            game_client::display::image::ImageCollection,
+                        >>()
+                    }) && let Some(image) = collection.read().find_image_by_name(name)
+                        && write_menu_artwork(image, assets, &path)
+                    {
+                        return Some(path);
+                    }
+                    // Map previews are copied into the receiving profile by MapUtil.
+                    if name.contains(['/', '\\', ':']) {
+                        return None;
+                    }
+                    let preview = self.user_data_root.as_ref()?.join("MapPreviews")
+                        .join(format!("{name}.tga"));
+                    image::open(preview).ok()?.save(&path).ok()?;
+                    Some(path)
                 })
                 .clone()
         };
@@ -432,6 +452,8 @@ fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
         })
 }
 
+const CAREER_STATS: [&str; 4] = ["BestStreak", "Streak", "Wins", "Losses"];
+
 fn project_screen(
     layout: &WindowLayout,
     modal: Option<&GameWindow>,
@@ -502,6 +524,20 @@ fn project_screen(
     } else {
         for root in layout.windows() {
             collect_controls(&root.borrow(), true, manager, &mut projection, OptionsArea::Controls)?;
+        }
+    }
+    if name == "skirmishgameoptionsmenu.wnd" {
+        let stat_text = |suffix: &str| {
+            let path = format!("SkirmishGameOptionsMenu.wnd:StaticText{suffix}");
+            let window = manager.find_window_by_name(&path)?;
+            let text = window.borrow().get_text().to_owned();
+            (!text.is_empty()).then_some(text)
+        };
+        let stats: Vec<_> = CAREER_STATS.into_iter().filter_map(|key| {
+            Some((stat_text(key)?, stat_text(&format!("{key}Value"))?))
+        }).collect();
+        if !stats.is_empty() {
+            projection.controls.push(MenuControl::CareerStats(stats));
         }
     }
     let options = projection.finish_options(manager);
@@ -694,6 +730,11 @@ fn collect_controls(
     let enabled = parent_enabled && window.is_enabled();
     let name = window.get_name();
     let text = window.get_text();
+    if name.strip_prefix("SkirmishGameOptionsMenu.wnd:StaticText")
+        .is_some_and(|suffix| CAREER_STATS.contains(&suffix.strip_suffix("Value").unwrap_or(suffix)))
+    {
+        return Some(());
+    }
     if !text.is_empty() && matches!(
         name,
         "SkirmishGameOptionsMenu.wnd:StaticTextTitle" | "SkirmishMapSelectMenu.wnd:"

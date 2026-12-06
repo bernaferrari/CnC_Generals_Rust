@@ -68,6 +68,33 @@ pub(super) fn render_honors(honors: &[BattleHonor]) -> AnyElement {
         .into_any_element()
 }
 
+pub(super) fn render_stats(stats: &[(String, String)], colors: &ColorTokens) -> AnyElement {
+    div()
+        .grid()
+        .grid_cols(2)
+        .gap_2()
+        .w_full()
+        .children(stats.iter().map(|(label, value)| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .px_2()
+                .py_1()
+                .border_b_1()
+                .border_color(rgba(0x5268d834))
+                .text_sm()
+                .child(
+                    div()
+                        .text_color(colors.muted_foreground)
+                        .child(SharedString::from(label.clone())),
+                )
+                .child(SharedString::from(value.clone()))
+        }))
+        .into_any_element()
+}
+
 pub(super) fn render(
     screen: &MenuScreen,
     backdrop: Option<&Path>,
@@ -80,6 +107,7 @@ pub(super) fn render(
     let mut map = Vec::new();
     let mut honors = Vec::new();
     let mut filters = Vec::new();
+    let mut primary = Vec::new();
     let mut footer = Vec::new();
     for (index, row) in screen.rows().into_iter().enumerate() {
         let entries = match &row {
@@ -101,7 +129,8 @@ pub(super) fn render(
             }) => match name.rsplit(':').next() {
                 Some("ButtonSelectMap") => &mut map,
                 Some("RadioButtonSystemMaps" | "RadioButtonUserMaps") => &mut filters,
-                Some("ButtonStart" | "ButtonOK" | "ButtonBack") => &mut footer,
+                Some("ButtonStart" | "ButtonOK") => &mut primary,
+                Some("ButtonBack") => &mut footer,
                 _ => &mut main,
             },
             _ => &mut main,
@@ -202,6 +231,13 @@ pub(super) fn render(
                                 ),
                         ),
                 )
-                .child(div().flex().justify_between().gap_3().children(footer)),
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .gap_3()
+                        .children(primary)
+                        .children(footer),
+                ),
         )
 }

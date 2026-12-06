@@ -394,6 +394,9 @@ impl Render for TextInput {
             .rounded_md()
             .px_3()
             .py_2()
+            .when(self.field.name == "SkirmishGameOptionsMenu.wnd:TextEntryPlayerName", |cell| {
+                cell.rounded_none().px_2().py_1().bg(gpui::rgba(0x00000000))
+            })
             .overflow_hidden()
             .child(body);
         if enabled {

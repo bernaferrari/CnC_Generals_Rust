@@ -603,7 +603,9 @@ pub async fn run_cnc_game_with_archive_images(
                                 let mut new_engine = Box::new(new_engine);
                                 #[cfg(gpui_menu_native)]
                                 if poll_for_gpui_menu {
-                                    new_engine.gpui_menu = Some(super::gpui_menu_host::GpuiMenuHost::default());
+                                    new_engine.gpui_menu = Some(super::gpui_menu_host::GpuiMenuHost::new(
+                                        application_services.user_data_root(),
+                                    ));
                                 }
                                 if let Some(event) = startup_focus
                                     .as_mut()

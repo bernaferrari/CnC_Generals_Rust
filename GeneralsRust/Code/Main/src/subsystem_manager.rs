@@ -1909,6 +1909,11 @@ impl ApplicationServices {
         matches!(name, "MessageStream" | "GameState")
     }
 
+    #[cfg(gpui_menu_native)]
+    pub(crate) fn user_data_root(&self) -> Option<&std::path::Path> {
+        self.user_data_root.as_deref()
+    }
+
     pub(crate) fn admit_user_data_root(&mut self, root: &std::path::Path) -> Result<()> {
         match &self.user_data_root {
             Some(admitted) if admitted != root => Err(anyhow!(
