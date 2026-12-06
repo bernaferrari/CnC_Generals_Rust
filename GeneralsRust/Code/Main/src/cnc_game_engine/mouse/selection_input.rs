@@ -696,7 +696,7 @@ impl CnCGameEngine {
 
         if similar_units.is_empty() {
             // C++ InGameUI::selectMatchingAcrossScreen/Map: empty seed → GUI:NothingSelected.
-            self.host_push_info_message("GUI:NothingSelected");
+            self.host_push_localized_info_message("GUI:NothingSelected");
             return;
         }
         let selection = if shift_down {
@@ -711,7 +711,7 @@ impl CnCGameEngine {
         } else {
             "GUI:SelectedAcrossScreen"
         };
-        self.host_push_info_message(msg);
+        self.host_push_localized_info_message(msg);
         info!(
             "Selected {} similar units ({})",
             self.selected_objects.len(),

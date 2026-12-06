@@ -154,6 +154,11 @@ impl CnCGameEngine {
         self.game_hud_mut().push_info_message(text);
     }
 
+    pub(super) fn host_push_localized_info_message(&mut self, key: &str) {
+        let (text, _) = self.receiving_game_text(key);
+        self.host_push_info_message(&text);
+    }
+
     /// C++ `TheGameText->fetch(key, &exists)` against this engine's receiving
     /// GameClient catalog (CSF plus the admitted map.str), never the ambient one.
     pub(super) fn receiving_game_text(&mut self, key: &str) -> (String, bool) {
