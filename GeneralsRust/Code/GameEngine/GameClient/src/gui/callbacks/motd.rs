@@ -2,25 +2,12 @@
 
 use crate::gui::{GameWindow, WindowMessage, WindowMsgData, WindowMsgHandled, WindowStatus};
 use game_engine::common::name_key_generator::{NAMEKEY_INVALID, NameKeyGenerator};
-use std::cell::Cell;
-
-#[cfg(test)]
-thread_local! {
-    static TEST_CLOSE_BUTTON_ID: Cell<u32> = const { Cell::new(NAMEKEY_INVALID) };
-}
 
 fn close_button_id_on_owner(owner: Option<&crate::gui::window_manager::WindowManagerOwner>) -> u32 {
     if let Some(owner) = owner {
         return owner.motd_close_button_id();
     }
-    #[cfg(test)]
-    {
-        return TEST_CLOSE_BUTTON_ID.with(Cell::get);
-    }
-    #[cfg(not(test))]
-    {
-        NAMEKEY_INVALID
-    }
+    NAMEKEY_INVALID
 }
 
 fn set_close_button_id_on_owner(
@@ -31,15 +18,7 @@ fn set_close_button_id_on_owner(
         owner.set_motd_close_button_id(id);
         return;
     }
-    #[cfg(test)]
-    {
-        TEST_CLOSE_BUTTON_ID.with(|cell| cell.set(id));
-        return;
-    }
-    #[cfg(not(test))]
-    {
-        let _ = id;
-    }
+    let _ = id;
 }
 
 fn close_button_id(owner: Option<&crate::gui::window_manager::WindowManagerOwner>) -> u32 {

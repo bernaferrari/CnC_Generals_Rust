@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 
 #[cfg(feature = "network")]
 use crate::gui::{Color, gadgets::ListBoxItemData};
@@ -36,14 +35,6 @@ pub(crate) struct GameInfoWindowState {
     list_box_players: Option<Rc<RefCell<GameWindow>>>,
 }
 
-// THREAD: main thread only — the state owns `Rc` window handles (already
-// `!Send`); the cell replaces the lock-wrapped `Arc` around it.
-#[cfg(test)]
-thread_local! {
-    static TEST_GAME_INFO_STATE: RefCell<GameInfoWindowState> =
-        RefCell::new(GameInfoWindowState::default());
-}
-
 fn with_game_info_state_on_owner<R>(
     owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
     f: impl FnOnce(&mut GameInfoWindowState) -> R,
@@ -52,14 +43,7 @@ fn with_game_info_state_on_owner<R>(
     if let Some(owner) = owner {
         return owner.with_game_info_window_state_mut(|state| f.take().expect("game info")(state));
     }
-    #[cfg(test)]
-    {
-        return TEST_GAME_INFO_STATE.with(|slot| f.take().expect("game info")(&mut slot.borrow_mut()));
-    }
-    #[cfg(not(test))]
-    {
-        f.take().expect("game info")(&mut GameInfoWindowState::default())
-    }
+    f.take().expect("game info")(&mut GameInfoWindowState::default())
 }
 
 fn name_to_id(name: &str) -> i32 {

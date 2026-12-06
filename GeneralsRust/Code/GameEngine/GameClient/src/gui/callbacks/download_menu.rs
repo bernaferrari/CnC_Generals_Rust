@@ -41,16 +41,6 @@ pub(crate) struct DownloadMenuState {
     time_left: i64,
 }
 
-// THREAD: the download screen only exists on the GUI thread (C++ kept this
-// state in the dialog itself), so the menu state is a plain thread-local
-// `RefCell` instead of a locked slot — a nested borrow now panics instead of
-// wedging a non-re-entrant mutex.
-#[cfg(test)]
-thread_local! {
-    static TEST_DOWNLOAD_MENU_STATE: std::cell::OnceCell<Rc<RefCell<DownloadMenuState>>> =
-        const { std::cell::OnceCell::new() };
-}
-
 fn network_compat<'a>(
     effects: &crate::gui::game_window::WindowEventEffects<'a>,
 ) -> &'a crate::NetworkState {
@@ -66,17 +56,7 @@ fn download_menu_state_on_owner(
     if let Some(owner) = owner {
         return owner.download_menu_state_handle();
     }
-    #[cfg(test)]
-    {
-        return TEST_DOWNLOAD_MENU_STATE.with(|cell| {
-            cell.get_or_init(|| Rc::new(RefCell::new(DownloadMenuState::default())))
-                .clone()
-        });
-    }
-    #[cfg(not(test))]
-    {
-        Rc::new(RefCell::new(DownloadMenuState::default()))
-    }
+    Rc::new(RefCell::new(DownloadMenuState::default()))
 }
 
 fn download_menu_state(owner: Option<&crate::gui::window_manager::WindowManagerOwner>) -> Rc<RefCell<DownloadMenuState>> {
