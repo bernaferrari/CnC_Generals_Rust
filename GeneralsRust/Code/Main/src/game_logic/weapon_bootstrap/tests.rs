@@ -957,25 +957,10 @@ End
 }
 
 #[test]
-fn projectile_object_for_seeded_weapons_residual() {
-    let _ = ensure_host_weapon_store();
-    assert_eq!(
-        seed_projectile_name_for("AmericaTankCrusaderGun"),
-        "GenericTankShell"
-    );
-    assert_eq!(seed_projectile_name_for("PaladinPointDefenseLaser"), "");
-    let p =
-        host_projectile_name_for_unit_slot("AmericaTankCrusader", Some(CRUSADER_TANK_GUN), None, 0);
-    // Store INI may supply retail projectile; peel residual is GenericTankShell.
-    assert!(
-        !p.is_empty() || p == seed_projectile_name_for(CRUSADER_TANK_GUN),
-        "unexpected projectile {p}"
-    );
-    let store = host_projectile_name_for_weapon_name(CRUSADER_TANK_GUN);
-    assert!(!store.is_empty() || store == "GenericTankShell" || store.is_empty());
-    // Prefer non-empty for crusader family peel/store.
-    let peel = seed_projectile_name_for(CRUSADER_TANK_GUN);
-    assert_eq!(peel, "GenericTankShell");
+fn projectile_object_comes_from_the_retail_weapon_definition() {
+    let catalog = receiving_retail_weapon_catalog();
+    let patriot = catalog.get_by_name(PATRIOT_PRIMARY_WEAPON).unwrap();
+    assert_eq!(patriot.projectile_name, "PatriotMissile");
 }
 
 #[test]
@@ -995,53 +980,14 @@ fn projectile_exhaust_uses_exact_retail_weapon_reference() {
 }
 
 #[test]
-fn laser_name_for_seeded_weapons_residual() {
-    assert_eq!(
-        seed_laser_name_for("AmericaVehicleAvengerTargetDesignator"),
-        "AvengerTargetingLaserBeam"
-    );
-    assert_eq!(
-        seed_laser_name_for("AmericaTankPaladinPointDefenseLaser"),
-        "PointDefenseLaserBeam"
-    );
-    assert_eq!(
-        seed_laser_name_for("Lazr_AmericaTankCrusaderLaserWeapon"),
-        "Lazr_CrusaderLaserBeam"
-    );
-    assert_eq!(seed_laser_name_for("AmericaTankCrusaderGun"), "");
-    let n = host_laser_name_for_unit_slot(
-        "AmericaVehicleAvenger",
-        Some("AmericaVehicleAvengerLaserWeapon"),
-        None,
-        0,
-    );
-    assert_eq!(n, "AvengerLaserBeam");
-    assert!(host_laser_name_for_weapon_name("UnknownWeaponXYZ").is_empty());
-}
-
-#[test]
-fn laser_bone_name_for_seeded_weapons_residual() {
-    assert_eq!(
-        seed_laser_bone_name_for("AmericaTankPaladinPointDefenseLaser"),
-        "LASER"
-    );
-    assert_eq!(
-        seed_laser_bone_name_for("AmericaVehicleAvengerLaserWeapon"),
-        "TurretFX01"
-    );
-    assert_eq!(
-        seed_laser_bone_name_for("Lazr_AmericaTankCrusaderLaserWeapon"),
-        "TurretMS01"
-    );
-    assert_eq!(seed_laser_bone_name_for("AmericaTankCrusaderGun"), "");
-    let b = host_laser_bone_name_for_unit_slot(
-        "AmericaTankPaladin",
-        Some("AmericaTankPaladinPointDefenseLaser"),
-        None,
-        0,
-    );
-    assert_eq!(b, "LASER");
-    assert!(host_laser_bone_name_for_weapon_name("UnknownWeaponXYZ").is_empty());
+fn laser_identity_and_bone_come_from_the_retail_weapon_definition() {
+    let catalog = receiving_retail_weapon_catalog();
+    let avenger = catalog.get_by_name("AvengerAirLaserOne").unwrap();
+    assert!(avenger.is_laser());
+    assert_eq!(avenger.laser_name, "AvengerLaserBeam");
+    assert_eq!(avenger.laser_bone_name, "TurretFX01");
+    let crusader = catalog.get_by_name(CRUSADER_TANK_GUN).unwrap();
+    assert!(!crusader.is_laser());
 }
 
 #[test]

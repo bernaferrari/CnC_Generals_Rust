@@ -943,16 +943,11 @@ impl Object {
             |bonus| template_damage * bonus,
         );
 
-        // Resolve immutable Weapon.ini peels before borrowing the live slot.
-        // Keeping the selected slot's name here prevents tertiary fire from
-        // borrowing primary/secondary presentation and damage data.
-        let projectile_object_name = self
-            .selected_projectile_name(slot)
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                name.map(crate::game_logic::weapon_bootstrap::host_projectile_name_for_weapon_name)
-                    .unwrap_or_default()
-            });
+        // Keep delivery and effects on the same WeaponSet slot for this shot.
+        let projectile_object_name = native_rule
+            .as_ref()
+            .map(|rule| rule.projectile_name.clone())
+            .unwrap_or_default();
         let fire_fx_name = native_rule.as_ref()
             .and_then(|rule| rule.get_fire_fx(veterancy))
             .map_or("", |fx| fx.name())
@@ -1084,12 +1079,7 @@ impl Object {
                     attack_range: rule.attack_range,
                     min_attack_range: rule.minimum_attack_range,
                 },
-            )
-            .or_else(|| {
-                name.and_then(
-                    crate::game_logic::weapon_bootstrap::host_weapon_speed_peel_for_weapon_name,
-                )
-            });
+            );
         let speed_peel = authored_speed_peel.unwrap_or_else(
             crate::game_logic::weapon_bootstrap::HostWeaponSpeedPeel::unbound_programmatic,
         );
@@ -1177,10 +1167,7 @@ impl Object {
             target_id: target_object,
             target_pos: victim.position(),
             self_damage_position: at_self.then_some(shooter_pos),
-            selected_weapon_is_laser: native_rule.as_ref().map_or_else(
-                || name.is_some_and(crate::game_logic::weapon_bootstrap::legacy_weapon_is_laser),
-                |rule| rule.is_laser(),
-            ),
+            selected_weapon_is_laser: native_rule.as_ref().is_some_and(|rule| rule.is_laser()),
             damage: weapon_damage,
             // Weapon.cpp reads getWeaponSpeed() from the resolved WeaponTemplate.
             // The mutable host slot historically compresses 999999 to zero for

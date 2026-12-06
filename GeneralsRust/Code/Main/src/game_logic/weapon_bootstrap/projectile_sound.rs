@@ -1,41 +1,5 @@
 use super::*;
 
-/// C++ Weapon.ini ProjectileObject residual name for a store weapon template.
-pub fn host_projectile_name_for_weapon_name(name: &str) -> String {
-
-    let from_store = read_legacy_weapon_definition(name, |rule| {
-        rule.map(|wt| {
-            let n = wt.projectile_name.trim();
-            n.to_string()
-        })
-    })
-    .ok()
-    .flatten();
-    if let Some(s) = from_store.filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("NONE")) {
-        return s;
-    }
-    seed_projectile_name_for(name)
-}
-
-/// Resolve ProjectileObject for a host unit firing a weapon slot.
-pub fn host_projectile_name_for_unit_slot(
-    template_name: &str,
-    primary_weapon_name: Option<&str>,
-    secondary_weapon_name: Option<&str>,
-    slot: u8,
-) -> String {
-    let wname = if slot == 1 {
-        secondary_weapon_name
-            .or(primary_weapon_name)
-    } else {
-        primary_weapon_name
-    };
-    match wname {
-        Some(n) => host_projectile_name_for_weapon_name(n),
-        None => String::new(),
-    }
-}
-
 pub(super) fn seed_projectile_name_for(name: &str) -> String {
     let n = name.to_ascii_lowercase();
     // Hitscan / laser residual — no projectile object.

@@ -84,8 +84,6 @@ pub use collide::*;
 mod shock_damage;
 pub use shock_damage::*;
 pub(crate) use shock_damage::{seed_primary_damage_radius_for, seed_secondary_damage_radius_for};
-mod fx;
-pub use fx::*;
 mod projectile_sound;
 pub use projectile_sound::*;
 mod projectile_flight;

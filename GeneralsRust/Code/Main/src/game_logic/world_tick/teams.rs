@@ -1693,63 +1693,44 @@ impl GameLogic {
             .weapon_definitions
             .as_ref()
             .or(self.weapon_definition_base.as_ref());
-        let Some(definitions) = definitions else {
-            let slot = obj.find_waypoint_following_capable_weapon_slot()?;
-            let name = obj.weapon_name_for_slot(slot)?.to_string();
-            let projectile =
-                crate::game_logic::weapon_bootstrap::host_projectile_name_for_weapon_name(&name);
-            return Some(projectile);
-        };
 
-        // C++ WeaponSet::findWaypointFollowingCapableWeapon scans TERTIARY
-        // through PRIMARY. The selected native row takes precedence over the
-        // receiving catalog just as Object's compatibility helper does, while
-        // the catalog supplies a row only when the Object has none selected.
+        // C++ scans TERTIARY through PRIMARY. Resolve each slot from the
+        // object's WeaponSet before consulting the receiving world's catalog.
         for slot in [2u8, 1, 0] {
-            if obj.weapon_slot(slot).is_none() {
-                continue;
-            }
-            let Some(name) = obj.weapon_name_for_slot(slot) else {
+            let Some(weapon) = obj.weapon_slot(slot) else {
                 continue;
             };
-            let native = obj.selected_native_weapon_rule(slot);
-            let catalog = definitions.get(&name.to_ascii_lowercase());
-            let selected = native.as_deref().or(catalog.map(std::sync::Arc::as_ref));
-            if !selected.is_some_and(|weapon| weapon.capable_of_following_waypoint) {
+            let rule = obj.borrow_selected_native_weapon_rule(slot).or_else(|| {
+                let name = obj.weapon_name_for_slot(slot)?;
+                definitions?.get(&name.to_ascii_lowercase()).map(std::sync::Arc::as_ref)
+            });
+            let Some(rule) = rule.filter(|rule| rule.capable_of_following_waypoint) else {
                 continue;
-            }
+            };
 
             // Weapon::privateFireWeapon returns without discharging when the
             // selected weapon is OUT_OF_AMMO.  This narrow case is certain:
             // an explicitly empty finite clip that does not auto-reload has
             // no pending automatic refill. Do not fall through to a lower
             // slot. DISARM and DEPLOY have special pre-status handling in C++.
-            if selected.is_some_and(|rule| {
-                !rule.get_auto_reloads_clip()
-                    && !rule.leech_range_weapon
-                    && !matches!(
-                        rule.damage_type,
-                        generals_sim::damage::DamageType::Disarm
-                            | generals_sim::damage::DamageType::Deploy
-                    )
-                    && obj
-                        .weapon_slot(slot)
-                        .is_some_and(|weapon| weapon.clip_size > 0 && weapon.ammo == Some(0))
-            }) {
+            if !rule.get_auto_reloads_clip()
+                && !rule.leech_range_weapon
+                && !matches!(
+                    rule.damage_type,
+                    generals_sim::damage::DamageType::Disarm
+                        | generals_sim::damage::DamageType::Deploy
+                )
+                && weapon.clip_size > 0
+                && weapon.ammo == Some(0)
+            {
                 return None;
             }
 
             // C++ returns the first capable slot before forceFireWeapon. If
             // its projectile is absent, do not fall through to a lower slot.
-            let projectile = native
-                .as_deref()
-                .map(|weapon| weapon.projectile_name.as_str())
-                .or_else(|| obj.selected_projectile_name(slot))
-                .or_else(|| catalog.map(|weapon| weapon.projectile_name.as_str()))?;
-            if projectile.trim().is_empty() || projectile.trim().eq_ignore_ascii_case("NONE") {
-                return None;
-            }
-            return Some(projectile.trim().to_owned());
+            let projectile = rule.projectile_name.trim();
+            return (!projectile.is_empty() && !projectile.eq_ignore_ascii_case("NONE"))
+                .then(|| projectile.to_owned());
         }
         None
     }

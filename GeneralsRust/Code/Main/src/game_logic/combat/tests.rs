@@ -3257,9 +3257,9 @@ pub(in crate::game_logic) mod tests {
                 store.add_weapon_template(template);
             })
             .unwrap();
-            assert!(crate::game_logic::weapon_bootstrap::legacy_weapon_is_laser(
-                NAME
-            ));
+            assert!(gamelogic::weapon::with_weapon_store(|store| {
+                store.find_weapon_template_ci(NAME).is_some_and(|rule| rule.is_laser())
+            }).unwrap());
             drain_pending_projectiles(
                 &mut combat,
                 objects.read(),
@@ -3272,6 +3272,62 @@ pub(in crate::game_logic) mod tests {
         assert_eq!(leftover_delayed_damage_count_for_test(), leftover_before);
         assert!(take_ready_projectileless_delayed_damage(&mut combat, 3).is_empty());
         assert_eq!(live_projectileless_delayed_count_for_test(&combat), 1);
+    }
+
+    #[test]
+    fn unbound_weapon_uses_slot_speed_without_name_based_delivery() {
+        let _combat_serial = combat_test_guard();
+        let mut combat = CombatSystem::new();
+        let mut output = crate::game_logic::host_attack_log::AttackEvents::default();
+        let mut shooter = make_obj(
+            "UnboundWeaponShooter",
+            ObjectId(1),
+            Team::USA,
+            Vec3::ZERO,
+            &[KindOf::Infantry, KindOf::Attackable],
+            100.0,
+        );
+        shooter.set_prev_victim_pos(Some(Vec3::new(100.0, 0.0, 0.0)));
+
+        // Set the name after constructing the object so it has no authored
+        // WeaponSet entry. The legacy path guessed a laser from this name
+        // and read projectile identity and speed from the active store.
+        const NAME: &str = "Lazr_UnboundShot";
+        shooter.template_mut().set_primary_weapon_name(NAME);
+        shooter.weapon = Some(Weapon {
+            damage: 15.0,
+            range: 200.0,
+            projectile_speed: 10.0,
+            last_fire_time: -10.0,
+            ..Weapon::default()
+        });
+        assert_eq!(shooter.weapon_name_for_slot(0), Some(NAME));
+        assert!(shooter.borrow_selected_native_weapon_rule(0).is_none());
+
+        let peer = gamelogic::system::engine_stores::new_for_world();
+        gamelogic::system::engine_stores::with_active_stores(&peer, || {
+            crate::game_logic::weapon_bootstrap::ensure_host_weapon_store();
+            gamelogic::weapon::with_weapon_store_mut(|store| {
+                let mut rule = generals_sim::weapon::WeaponDefinition::new(NAME.to_owned());
+                rule.weapon_speed = 100.0;
+                rule.projectile_name = "PeerProjectile".to_owned();
+                store.add_weapon_template(rule);
+            }).unwrap();
+            assert!(shooter.fire_at(
+                ObjectId(2),
+                1.0,
+                3,
+                &mut combat,
+                &mut output,
+                &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+            ));
+        });
+
+        let pending = combat.take_pending_projectiles();
+        assert_eq!(pending.len(), 1);
+        assert!(!pending[0].selected_weapon_is_laser);
+        assert!(pending[0].projectile_object_name.is_empty());
+        assert_eq!(pending[0].speed, 10.0);
     }
 
     #[test]
