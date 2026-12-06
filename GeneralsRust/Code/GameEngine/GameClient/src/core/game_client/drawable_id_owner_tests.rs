@@ -36,15 +36,18 @@ fn detached_empty_save_and_failed_load_cannot_change_running_allocation() {
     }
     let mut running = GameClient::new().unwrap();
     assert_eq!(register(&mut running), DrawableId(1));
-    // GameClient.cpp1353 deliberately does not save m_nextDrawableID.
-    // A detached empty archive starts at one; neither its creation nor its
-    // loadPostProcess reserves IDs in the running client.
+    // GameStateMap.cpp writes GameClient's counter even when its roster is empty.
+    // Neither capture nor restore reserves IDs in the running client.
     let mut empty = GameClient::new().unwrap();
+    let retired = register(&mut empty);
+    empty.destroy_drawable(retired).unwrap();
     let archive = empty.capture_archive().unwrap();
+    assert!(archive.drawables.is_empty());
+    assert_eq!(archive.next_drawable_id, 2);
     let mut candidate = GameClient::new().unwrap();
     candidate.restore_from_archive(&archive).unwrap();
-    assert_eq!(register(&mut candidate), DrawableId(1));
     assert_eq!(register(&mut candidate), DrawableId(2));
+    assert_eq!(register(&mut candidate), DrawableId(3));
 
     let mut malformed = GameClient::new().unwrap();
     assert!(malformed.restore_from_archive(&invalid_drawable_archive()).is_err());
@@ -60,8 +63,8 @@ fn allocation_preserves_cpp_unsigned_increment() {
     client.set_drawable_id_counter(u32::MAX);
     assert_eq!(client.alloc_drawable_id(), DrawableId(u32::MAX));
     assert_eq!(client.get_drawable_id_counter(), 0);
-    assert_eq!(client.alloc_drawable_id(), DrawableId(0));
     assert_eq!(client.alloc_drawable_id(), DrawableId(1));
+    assert_eq!(client.alloc_drawable_id(), DrawableId(2));
 }
 
 #[test]

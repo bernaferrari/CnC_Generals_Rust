@@ -420,6 +420,7 @@ fn actual_map_rejects_nested_garrison_body_error_before_later_objects() {
                 fn admit_restored_object_drawables(
                     &mut self,
                     _: &mut GameLogic,
+                    _: Option<&crate::save_load::snapshot::GameClientArchive>,
                 ) -> Result<(), String> {
                     panic!("no snapshot admission in map rejection fixture")
                 }

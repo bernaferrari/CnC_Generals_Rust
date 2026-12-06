@@ -174,7 +174,11 @@ mod loading_gate_failure_tests {
         ) -> Result<(), String> {
             panic!("cleanup rejection precedes preparation")
         }
-        fn admit_restored_object_drawables(&mut self, _: &mut GameLogic) -> Result<(), String> {
+        fn admit_restored_object_drawables(
+            &mut self,
+            _: &mut GameLogic,
+            _: Option<&crate::save_load::snapshot::GameClientArchive>,
+        ) -> Result<(), String> {
             panic!("cleanup rejection cannot reconstruct saved Drawables")
         }
         fn admit_restored_heights(&mut self, _: &GameLogic) -> Result<(), String> {

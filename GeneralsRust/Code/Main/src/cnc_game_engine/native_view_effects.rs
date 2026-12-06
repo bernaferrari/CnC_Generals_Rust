@@ -151,6 +151,7 @@ impl<'a> NativeRendererViewEffects<'a> {
     pub(super) fn admit_restored_object_drawables(
         &mut self,
         world: &mut crate::game_logic::GameLogic,
+        archive: Option<&crate::save_load::snapshot::GameClientArchive>,
     ) -> Result<(), String> {
         if !world.native_drawable_birth_context().in_load_game {
             return Err(
@@ -165,6 +166,9 @@ impl<'a> NativeRendererViewEffects<'a> {
             .retire(&mut self.drawables, None)
             .map_err(|error| error.to_string())?;
         self.poses.clear_world();
+        if let Some(archive) = archive {
+            self.drawables.begin_archive_restore(archive);
+        }
         // Match this port's existing restore.rs object-construction order.
         // Original archive visitation order is a separate persistence obligation.
         let mut ids: Vec<_> = world.host_objects().registered_keys().copied().collect();

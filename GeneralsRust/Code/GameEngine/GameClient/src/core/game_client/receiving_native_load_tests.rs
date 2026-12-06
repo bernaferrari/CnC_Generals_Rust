@@ -26,6 +26,7 @@ fn receiving_native_failed_drawable_restore_leaves_no_live_roster_node() {
         .unwrap();
     let saved = GameClientArchive {
         frame: 37,
+        next_drawable_id: 1,
         drawables: vec![GameClientDrawableArchive {
             template_name: name.into(),
             object_id: INVALID_ID,
@@ -87,6 +88,56 @@ fn receiving_native_failed_drawable_restore_leaves_no_live_roster_node() {
         .create_drawable_from_template(template.effective_admission().template())
         .unwrap();
     assert_eq!(receiving.drawables.native_drawable_order, [next]);
+}
+
+#[test]
+fn staged_drawable_allocation_skips_saved_ids_and_keeps_the_loaded_counter() {
+    use crate::drawable::drawable::BasicDrawableArchive;
+
+    crate::test_support::ensure_ambient_host();
+    let mut modules = ModuleFactory::new_receiving(NameKeyNamespace::new());
+    gamelogic::contain_module_overrides::register_native_module_overrides(&mut modules).unwrap();
+    let mut content = ReceivingModuleContent::new(modules);
+    let name = "DrawableCursorOwner";
+    content
+        .load_ini_text(&format!("Object {name}\nEnd"), INILoadType::Overwrite)
+        .unwrap();
+    let archive = GameClientArchive {
+        frame: 37,
+        next_drawable_id: 1,
+        drawables: vec![GameClientDrawableArchive {
+            template_name: name.into(),
+            object_id: INVALID_ID,
+            drawable: BasicDrawableArchive {
+                drawable_id: 1,
+                ..Default::default()
+            },
+        }],
+        briefing_history: Vec::new(),
+        named_timer_flash: None,
+    };
+
+    let mut staged = NativeDrawableWorld::new();
+    staged.borrow_native().begin_archive_restore(&archive);
+    // The saved ID may be ahead of a wrapped cursor when the map is staged.
+    let temporary = staged.alloc_drawable_id();
+    assert_eq!(temporary, DrawableId(2));
+    let mut receiver = GameClient::new().unwrap();
+    receiver.install_prepared_native_drawable_world(staged);
+    receiver.restore_from_archive_with_receiving_content(
+        &archive,
+        &mut content,
+        ReceivingDrawablePolicy {
+            time_of_day: None,
+            use_draw_module_lod: true,
+            static_game_lod: StaticGameLodLevel::High,
+            use_tree_sway: true,
+        },
+    ).unwrap();
+    assert!(receiver.find_drawable_by_id(DrawableId(1)).is_some());
+    assert!(receiver.find_drawable_by_id(DrawableId(3)).is_none());
+    assert_eq!(receiver.get_drawable_id_counter(), 4);
+    assert!(receiver.drawables.reserved_archive_ids.is_none());
 }
 
 #[test]

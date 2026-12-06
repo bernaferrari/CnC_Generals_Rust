@@ -53,6 +53,7 @@ pub struct DrawableState {
     pub(super) tracer_ray: std::sync::Arc<crate::effects::TracerRayEffectStores>,
     pub(super) beacons: crate::system::beacon_display::BeaconDisplayState,
     pub(super) next_drawable_id: DrawableId,
+    pub(super) reserved_archive_ids: Option<game_engine::common::fast_hash::FxHashSet<DrawableId>>,
     pub(super) ray_effects: crate::effects::ray_effect_registry::RayEffectSystem,
     /// C++ GameClient.cpp480 prepends each newly constructed Drawable.
     pub(super) native_drawable_order: Vec<DrawableId>,
@@ -79,6 +80,7 @@ impl DrawableState {
             tracer_ray: Default::default(),
             beacons: Default::default(),
             next_drawable_id: DrawableId(1),
+            reserved_archive_ids: None,
             ray_effects: Default::default(),
             native_drawable_order: Vec::new(),
             owned_laser_order: Vec::new(),
@@ -130,10 +132,18 @@ impl DrawableState {
     }
 
     pub(super) fn alloc_drawable_id(&mut self) -> DrawableId {
-        // GameClient.cpp461-467: unsigned allocation deliberately wraps.
-        let id = self.next_drawable_id;
-        self.next_drawable_id = DrawableId(id.0.wrapping_add(1));
-        id
+        // GameClient.cpp:461–467 uses unsigned wraparound. Keep the invalid
+        // sentinel and occupied/reserved IDs out of new Drawable lifetimes.
+        loop {
+            let id = self.next_drawable_id;
+            self.next_drawable_id = DrawableId(id.0.wrapping_add(1));
+            if id != DrawableId::INVALID
+                && !self.drawable_map.contains_key(&id)
+                && !self.reserved_archive_ids.as_ref().is_some_and(|ids| ids.contains(&id))
+            {
+                return id;
+            }
+        }
     }
 
     pub(super) fn alloc_binding_generation(&mut self) -> u64 {

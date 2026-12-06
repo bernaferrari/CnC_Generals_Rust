@@ -1341,27 +1341,6 @@ impl GameClient {
         self.drawables.alloc_drawable_id()
     }
 
-    /// Temporary constructor IDs used while decoding must not replace an
-    /// already restored Drawable whose saved ID differs from its admission ID.
-    /// Keep the engine's wrapping counter semantics while skipping occupied
-    /// slots in this receiving client.
-    fn advance_drawable_id_past_live_nodes(&mut self) -> Result<(), String> {
-        let start = self.drawables.next_drawable_id.0;
-        let mut candidate = start;
-        while self
-            .drawables
-            .drawable_map
-            .contains_key(&DrawableId(candidate))
-        {
-            candidate = candidate.wrapping_add(1);
-            if candidate == start {
-                return Err("no vacant Drawable ID available while restoring an archive".into());
-            }
-        }
-        self.drawables.next_drawable_id = DrawableId(candidate);
-        Ok(())
-    }
-
     fn get_drawable_id_counter(&self) -> u32 {
         self.drawables.next_drawable_id.0
     }

@@ -22,6 +22,7 @@ pub struct GameClientDrawableArchive {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameClientArchive {
     pub frame: u32,
+    pub next_drawable_id: u32,
     /// Saveable drawables in the native roster order used by C++.
     pub drawables: Vec<GameClientDrawableArchive>,
     pub briefing_history: Vec<String>,
@@ -95,6 +96,22 @@ impl GameClientArchive {
     }
 }
 
+impl super::drawable_world::DrawableState {
+    pub(super) fn begin_archive_restore(&mut self, archive: &GameClientArchive) {
+        self.next_drawable_id = DrawableId(archive.next_drawable_id);
+        self.reserved_archive_ids = Some(
+            archive.drawables.iter().map(|entry| DrawableId(entry.drawable.drawable_id)).collect(),
+        );
+    }
+}
+
+impl NativeDrawableOwner<'_> {
+    /// Install the saved cursor before the staged object's native constructors.
+    pub fn begin_archive_restore(&mut self, archive: &GameClientArchive) {
+        self.drawables.begin_archive_restore(archive);
+    }
+}
+
 impl GameClient {
     /// Capture this client's typed GameClient continuation. Rust-owned
     /// auxiliary drawables are validated and excluded exactly as in the
@@ -136,6 +153,7 @@ impl GameClient {
 
         let archive = GameClientArchive {
             frame: self.frame,
+            next_drawable_id: self.drawables.next_drawable_id.0,
             drawables,
             named_timer_flash: self
                 .in_game_ui_subsystem()
@@ -205,12 +223,60 @@ impl GameClient {
         if native_receiving && !archive.drawables.is_empty() && receiving_content.is_none() {
             return Err("receiving Drawable template catalog was not admitted".into());
         }
-        // Retire prior native resources only after the catalog required by
-        // this archive has been admitted, preserving the positional restore's
-        // commit boundary.
-        self.try_invalidate_presentation_drawable_world()
-            .map_err(|error| error.to_string())?;
+        // Standalone restore replaces the receiving roster. Staged restore
+        // already admitted this save's objects and can reuse their Drawables.
+        if self.drawables.reserved_archive_ids.is_none() {
+            self.try_invalidate_presentation_drawable_world()
+                .map_err(|error| error.to_string())?;
+            self.drawables.begin_archive_restore(archive);
+        }
 
+        let result = self.restore_archive_drawables(
+            archive,
+            &mut receiving_content,
+            receiving_policy,
+            &mut receiving_indicator_color,
+        );
+        self.drawables.reserved_archive_ids = None;
+        let decoded_drawable_order = result?;
+
+        // GameClient::xfer clears and replays briefing history after Drawable admission.
+        let diplomacy = self.menu_manager.diplomacy_mut();
+        self.window_manager_owner.with_manager(|manager| {
+            crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
+                "", true, manager, diplomacy,
+            )
+        });
+        for entry in &archive.briefing_history {
+            self.window_manager_owner.with_manager(|manager| {
+                crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
+                    entry, false, manager, diplomacy,
+                )
+            });
+        }
+        self.load_post_process_with_registry(!native_receiving)?;
+        if let Some(ui) = self.in_game_ui_subsystem_mut()
+            && let Some(flash) = archive.named_timer_flash
+        {
+            ui.live_hud.named_timer_flash = flash;
+        }
+        self.pending_drawable_post_process_order = Some(decoded_drawable_order);
+        self.export_objectless_to_logic_client();
+        Ok(())
+    }
+
+    fn restore_archive_drawables(
+        &mut self,
+        archive: &GameClientArchive,
+        receiving_content: &mut Option<
+            &mut game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
+        >,
+        receiving_policy: Option<ReceivingDrawablePolicy>,
+        receiving_indicator_color: &mut Option<
+            &mut dyn FnMut(ObjectID) -> Result<(u8, u8, u8), String>,
+        >,
+    ) -> Result<Vec<DrawableId>, String> {
+        let native_receiving = receiving_policy.is_some();
         let mut decoded_drawable_order = Vec::new();
         let mut decoded_drawable_ids = std::collections::HashSet::new();
 
@@ -268,7 +334,6 @@ impl GameClient {
             }
 
             if drawable.is_none() {
-                self.advance_drawable_id_past_live_nodes()?;
                 let created_id = match template.receiving_admission() {
                     Some(admission) => match receiving_content.as_deref_mut() {
                         Some(content) => self.create_drawable_from_receiving_template(
@@ -397,31 +462,6 @@ impl GameClient {
             }
         }
 
-        // C++ GameClient::xfer v2+ briefing history. Decode is already
-        // detached in the typed archive; publish the clear-and-replay sequence
-        // only after Drawable admission has succeeded.
-        let diplomacy = self.menu_manager.diplomacy_mut();
-        self.window_manager_owner.with_manager(|manager| {
-            crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
-                "", true, manager, diplomacy,
-            )
-        });
-        for entry in &archive.briefing_history {
-            self.window_manager_owner.with_manager(|manager| {
-                crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
-                    entry, false, manager, diplomacy,
-                )
-            });
-        }
-
-        self.load_post_process_with_registry(!native_receiving)?;
-        if let Some(ui) = self.in_game_ui_subsystem_mut()
-            && let Some(flash) = archive.named_timer_flash
-        {
-            ui.live_hud.named_timer_flash = flash;
-        }
-        self.pending_drawable_post_process_order = Some(decoded_drawable_order);
-        self.export_objectless_to_logic_client();
-        Ok(())
+        Ok(decoded_drawable_order)
     }
 }

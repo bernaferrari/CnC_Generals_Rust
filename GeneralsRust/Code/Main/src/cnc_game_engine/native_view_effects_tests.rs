@@ -712,7 +712,7 @@ fn detached_no_client_chunk_snapshot_rebuild_removes_absent_actor_and_rejects_ol
         old.identity, current.identity,
         "actual snapshot must replace host instance identity"
     );
-    attempt.admit_restored_object_drawables(&mut world).unwrap();
+    attempt.admit_restored_object_drawables(&mut world, None).unwrap();
     let mut effects = attempt.effects();
     let view = effects.view.as_deref_mut().unwrap();
     assert!(matches!(
@@ -2673,7 +2673,7 @@ fn mounted_supply_draw_latches_stock_pristine_children_only_at_real_status() {
         let incoming = staged.current_native_slave_source(id, 0).unwrap();
         assert_ne!(incoming.identity, old.identity);
         assert_eq!(incoming.template_name, "SupplyWarehouse");
-        attempt.admit_restored_object_drawables(&mut staged).unwrap();
+        attempt.admit_restored_object_drawables(&mut staged, None).unwrap();
         if !client_xfer {
             staged
                 .post_process_restored_supply_warehouses(&mut attempt.effects())

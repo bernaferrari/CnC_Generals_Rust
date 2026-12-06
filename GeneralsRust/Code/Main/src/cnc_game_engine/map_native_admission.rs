@@ -161,6 +161,7 @@ impl crate::game_logic::NativeMapAdmission for NativeMapCandidate {
     fn admit_restored_object_drawables(
         &mut self,
         world: &mut crate::game_logic::GameLogic,
+        _archive: Option<&crate::save_load::snapshot::GameClientArchive>,
     ) -> Result<(), String> {
         // The component receiver has no native constructor service. It may
         // accept an empty roster, never fake admission for a populated save.
@@ -516,11 +517,12 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
     fn admit_restored_object_drawables(
         &mut self,
         world: &mut crate::game_logic::GameLogic,
+        archive: Option<&crate::save_load::snapshot::GameClientArchive>,
     ) -> Result<(), String> {
         if !matches!(*self.retirement, CandidateRetirement::Failed) {
             *self.retirement = CandidateRetirement::MayOwnResources;
         }
-        self.view.admit_restored_object_drawables(world)
+        self.view.admit_restored_object_drawables(world, archive)
     }
     fn place_optimized_tree(
         &mut self,

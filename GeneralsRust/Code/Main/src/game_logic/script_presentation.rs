@@ -601,6 +601,7 @@ pub(crate) trait NativeMapAdmission {
     fn admit_restored_object_drawables(
         &mut self,
         world: &mut super::GameLogic,
+        archive: Option<&crate::save_load::snapshot::GameClientArchive>,
     ) -> Result<(), String>;
     fn effects(&mut self) -> ScriptPresentationEffects<'_>;
 }

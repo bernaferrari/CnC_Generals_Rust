@@ -142,6 +142,7 @@ pub use archive::{GameClientArchive, GameClientDrawableArchive};
 fn invalid_drawable_archive() -> GameClientArchive {
     GameClientArchive {
         frame: 0,
+        next_drawable_id: 1,
         drawables: vec![GameClientDrawableArchive {
             template_name: "InvalidSavedDrawable".into(),
             object_id: INVALID_ID,

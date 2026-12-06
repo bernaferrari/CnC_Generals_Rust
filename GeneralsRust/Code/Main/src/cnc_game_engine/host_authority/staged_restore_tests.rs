@@ -225,6 +225,7 @@ fn malformed_client_chunk_rejects_candidate_before_touching_live_client() {
             malformed_drawable.object_id = 7;
             let invalid_chunk = game_client::core::game_client::GameClientArchive {
                 frame: 0,
+                next_drawable_id: 1,
                 drawables: vec![game_client::core::game_client::GameClientDrawableArchive {
                     template_name: "MalformedFixture".into(),
                     object_id: 8,
@@ -2512,6 +2513,7 @@ End
             );
             let invalid_drawable = game_client::core::game_client::GameClientArchive {
                 frame: 0,
+                next_drawable_id: 1,
                 drawables: vec![game_client::core::game_client::GameClientDrawableArchive {
                     template_name: DRAWABLE.into(),
                     object_id: 0,

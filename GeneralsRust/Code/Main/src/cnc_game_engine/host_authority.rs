@@ -3030,7 +3030,7 @@ impl CnCGameEngine {
             }
             restore_snapshot(snapshot, &mut staged)?;
             if let Some(native) = native.as_mut() {
-                native.admit_restored_object_drawables(&mut staged)?;
+                native.admit_restored_object_drawables(&mut staged, game_client_archive.as_ref())?;
                 #[cfg(feature = "game_client")]
                 if game_client_archive.is_none() {
                     staged.post_process_restored_supply_warehouses(&mut native.effects())?;
