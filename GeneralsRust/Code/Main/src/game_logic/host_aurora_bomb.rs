@@ -42,6 +42,7 @@
 //! - Not multiplayer shared-synced bomb projectile (network deferred)
 
 use super::ObjectId;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

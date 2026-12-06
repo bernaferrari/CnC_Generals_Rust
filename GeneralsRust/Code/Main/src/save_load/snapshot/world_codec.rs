@@ -1,5 +1,6 @@
 //! Typed Rust world codec; validate the outer version before decoding the body.
 use super::*;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 // Decode through the actual bincode 2 adapter wire configuration. The local
 // bincode_legacy Options setters do not enforce trailing-byte rejection.

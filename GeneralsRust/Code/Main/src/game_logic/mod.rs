@@ -204,7 +204,8 @@ pub use resources::*;
 pub use script_events::*;
 pub use script_loader::*;
 pub use special_power_strikes::{
-    HostRadiationField, HostSpecialPowerStrike, HostSpecialPowerStrikeRegistry, HostStrikePhase,
+    HostRadiationField, HostSpecialPowerStrike, HostSpecialPowerStrikeRegistry,
+    HostSpecialPowerStrikeRegistryMainExt, HostStrikePhase,
     HostSuperweaponKind, NUKE_RADIATION_DAMAGE_PER_TICK, NUKE_RADIATION_DURATION_FRAMES,
     NUKE_RADIATION_RADIUS, NUKE_RADIATION_TICK_INTERVAL_FRAMES,
 };

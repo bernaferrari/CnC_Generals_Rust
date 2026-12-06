@@ -95,41 +95,6 @@ pub const SPECIAL_POWER_BIT_NAME_LIST: &[&str] = &[
     "SPECIAL_BATTLESHIP_BOMBARDMENT",
 ];
 
-impl HostSuperweaponKind {
-    /// Baseline C++ SpecialPowerType enum residual name for this host kind.
-    pub fn cpp_special_power_enum_name(self) -> &'static str {
-        match self {
-            HostSuperweaponKind::DaisyCutter => "SPECIAL_DAISY_CUTTER",
-            HostSuperweaponKind::A10Strike => "SPECIAL_A10_THUNDERBOLT_STRIKE",
-            HostSuperweaponKind::ScudStorm => "SPECIAL_SCUD_STORM",
-            HostSuperweaponKind::ParticleCannon => "SPECIAL_PARTICLE_UPLINK_CANNON",
-            HostSuperweaponKind::NuclearMissile => "SPECIAL_NEUTRON_MISSILE",
-            HostSuperweaponKind::AnthraxBomb => "SPECIAL_ANTHRAX_BOMB",
-            HostSuperweaponKind::SpectreGunship => "SPECIAL_SPECTRE_GUNSHIP",
-            HostSuperweaponKind::CarpetBomb => "SPECIAL_CARPET_BOMB",
-            HostSuperweaponKind::ArtilleryBarrage => "SPECIAL_ARTILLERY_BARRAGE",
-            HostSuperweaponKind::CruiseMissile => "SUPR_SPECIAL_CRUISE_MISSILE",
-            HostSuperweaponKind::NapalmStrike => "SPECIAL_NAPALM_STRIKE",
-        }
-    }
-
-    /// C++ discriminant ordinal residual (matches SpecialPowerType.h / s_bitNameList index).
-    pub fn cpp_special_power_ordinal(self) -> u32 {
-        match self {
-            HostSuperweaponKind::DaisyCutter => 1,
-            HostSuperweaponKind::CarpetBomb => 3,
-            HostSuperweaponKind::NuclearMissile => 8,
-            HostSuperweaponKind::AnthraxBomb => 14,
-            HostSuperweaponKind::ScudStorm => 15,
-            HostSuperweaponKind::A10Strike => 18,
-            HostSuperweaponKind::ArtilleryBarrage => 20,
-            HostSuperweaponKind::ParticleCannon => 36,
-            HostSuperweaponKind::SpectreGunship => 42,
-            HostSuperweaponKind::CruiseMissile => 63,
-            HostSuperweaponKind::NapalmStrike => 6,
-        }
-    }
-}
 
 /// Lookup bit-name list index for a C++ SPECIAL_* residual string.
 pub fn special_power_bit_name_index(name: &str) -> Option<usize> {

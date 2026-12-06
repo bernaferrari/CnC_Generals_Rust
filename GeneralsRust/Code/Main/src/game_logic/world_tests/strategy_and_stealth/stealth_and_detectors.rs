@@ -1,5 +1,6 @@
 //! Behavior suite extracted from `strategy_and_stealth`.
 use super::*;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
 #[test]
 fn artillery_out_of_order_deliveries_damage_only_the_receiving_world_once() {

@@ -1,6 +1,7 @@
 //! Neutron, Scud, carpet bomb, artillery and A-10 strike flights.
 
 use super::*;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
 impl GameLogic {
     /// C++ NeutronMissileUpdate::update residual.

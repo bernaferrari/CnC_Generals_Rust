@@ -64,6 +64,7 @@ pub mod shock;
 pub mod shroud;
 pub mod sides;
 pub mod special_power;
+pub mod special_power_strikes;
 mod special_power_targeting;
 mod special_power_type;
 pub mod gps_scrambler;

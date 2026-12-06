@@ -1,4 +1,5 @@
 use super::super::super::*;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
 impl GameLogic {
     pub fn baikonur_launches(

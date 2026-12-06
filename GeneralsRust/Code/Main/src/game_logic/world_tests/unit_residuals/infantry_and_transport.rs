@@ -1,5 +1,6 @@
 //! Behavior suite extracted from `unit_residuals`.
 use super::*;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
 #[test]
 fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_loss() {

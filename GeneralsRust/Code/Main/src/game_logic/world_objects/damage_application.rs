@@ -1,6 +1,7 @@
 //! C++ ActiveBody.cpp:646–653: score, onDie, fresh source lookup, DamageFX.
 //! This owner keeps both objects installed and finishes before the next hit.
 use super::super::*;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 use crate::game_logic::object::{DamageApplication, DamageHitContext, KillPilotAction};
 #[path = "damage_callbacks.rs"]
 mod damage_callbacks;

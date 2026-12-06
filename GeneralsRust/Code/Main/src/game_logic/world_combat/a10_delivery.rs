@@ -1,6 +1,7 @@
 //! DeliverPayloadAIUpdate delivery → dive callbacks → parent movement.
 //! Host transport/weapon math remains the existing residual, not a second simulation.
 use super::*;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
 /// Facts admitted by one dive phase; the actor itself stays in its owner.
 struct A10DiveContinuation {

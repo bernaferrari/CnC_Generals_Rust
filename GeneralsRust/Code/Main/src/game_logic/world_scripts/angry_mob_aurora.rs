@@ -3,6 +3,7 @@
 //! CIA / firewall / inferno / angry mob / aurora
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
 /// C++ `SpyVisionUpdate::doActivationWork` (`SpyVisionUpdate.cpp:178-182`):
 /// `playerToSetFor->getRelationship(player->getDefaultTeam()) == ENEMIES`.

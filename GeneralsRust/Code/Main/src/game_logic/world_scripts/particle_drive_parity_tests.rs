@@ -1,5 +1,6 @@
 //! Original ParticleUplinkCannon full-vector motion through the native beam route.
 use super::*;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
 
 fn isolated(name: &str, run: impl FnOnce()) {

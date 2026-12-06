@@ -3,6 +3,7 @@
 //! paradrop / ambush / leaflet / sneak attack / unit queries
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
 impl GameLogic {
     /// Queue a host residual America Paradrop / Airborne mission from DoSpecialPower.

@@ -1,6 +1,7 @@
 //! Artillery's single visible payload per DeliverPayload carrier.
 
 use super::*;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 use crate::game_logic::PhysicsTurningType;
 use crate::game_logic::combat::DamageType;
 use crate::game_logic::host_artillery_barrage_flight::{

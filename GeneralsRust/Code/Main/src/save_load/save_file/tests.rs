@@ -15,6 +15,7 @@ mod stealth_continuation;
 mod terrain_candidate;
 
 use generals_sim::object::locomotor::FinalPosition;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 use super::*;
 use generals_sim::object::lifetime::LifecycleDeadline;
 use crate::game_logic::{

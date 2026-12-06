@@ -57,7 +57,7 @@ fn world(map_path: &std::path::Path) -> (GameLogic, generals_main::game_logic::O
         .expect("ferry installs FloatUpdate");
     // Retail defaults to sway-only. Enable snapping to exercise C++'s
     // waterZ output while retaining ordinary Main update ordering.
-    float.set_enabled(true);
+    float.enabled = true;
     (logic, object)
 }
 

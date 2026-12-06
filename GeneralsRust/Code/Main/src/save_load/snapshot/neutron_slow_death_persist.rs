@@ -12,6 +12,7 @@
 
 use crate::game_logic::host_neutron_missile_slow_death::HostNeutronMissileSlowDeathData;
 use crate::game_logic::special_power_strikes::HostNeutronSlowDeathMeta;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 use crate::game_logic::{GameLogic, ObjectId, Team};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;

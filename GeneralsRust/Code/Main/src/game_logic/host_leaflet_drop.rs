@@ -24,6 +24,7 @@
 //! - Not network leaflet replication (network deferred)
 
 use super::ObjectId;
+use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 use crate::command_system::SpecialPowerType;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
