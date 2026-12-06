@@ -4,6 +4,110 @@ use super::*;
 use generals_sim::object::ai::FollowPathLeg;
 
 impl GameLogic {
+    /// Ordinary aircraft FollowWaypointPath admits one aircraft leg at a time.
+    /// The receiving terrain owns the links, and the actor AI owns its cursor.
+    pub(in crate::game_logic) fn start_linked_aircraft_waypoint(
+        &mut self,
+        id: ObjectId,
+        start: u32,
+    ) -> bool {
+        self.receiving_jet_producer_location_owned(id);
+        if !self.objects.get(&id).is_some_and(|unit| {
+            unit.is_kind_of(KindOf::Aircraft)
+                && !unit.is_kind_of(KindOf::Projectile)
+                && unit.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
+                && !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit)
+                && !unit.has_temporary_ai_move()
+                && !unit.unit_ai_runtime.machine_locked()
+        }) {
+            return false;
+        }
+        if !self.install_linked_aircraft_leg(id, start) {
+            return false;
+        }
+        self.unit_command_waypoint_path_prep(id, false);
+        if let Some(unit) = self.objects.get_mut(&id) {
+            unit.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
+            unit.set_ai_state(
+                AIState::Moving,
+                self.frame,
+                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            );
+        }
+        self.start_move_sound(id);
+        true
+    }
+
+    fn install_linked_aircraft_leg(&mut self, id: ObjectId, waypoint: u32) -> bool {
+        let (destination, lookahead, terminal) = {
+            let terrain_owner = self.world_services.terrain();
+            let terrain = terrain_owner.read().expect("receiving waypoint graph");
+            let graph = terrain.waypoints();
+            let Some(node) = graph.by_id(waypoint) else {
+                return false;
+            };
+            (
+                self.project_waypoint_to_host(*node.get_location(), terrain.geometry()),
+                graph.follow_lookahead_distance(node),
+                node.get_num_links() == 0,
+            )
+        };
+        if !self.try_install_flying_quick_path(id, destination) {
+            return false;
+        }
+        let unit = self.objects.get_mut(&id).expect("admitted aircraft waypoint receiver");
+        unit.unit_ai_runtime.set_linked_waypoint(Some(waypoint));
+        unit.set_adjust_destinations(terminal);
+        unit.is_final_goal = terminal;
+        unit.path_extra_distance = lookahead;
+        true
+    }
+
+    pub(in crate::game_logic) fn tick_linked_aircraft_waypoint(
+        &mut self,
+        id: ObjectId,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let Some(unit) = self.objects.get(&id).filter(|unit| {
+            unit.is_alive() && unit.can_move() && !unit.has_temporary_ai_move()
+                && !unit.waiting_for_path
+                && (unit.movement.path.is_empty() || Self::host_internal_move_reached_goal(unit))
+        }) else {
+            return Ok(());
+        };
+        let Some(current) = unit.unit_ai_runtime.linked_waypoint() else {
+            return Ok(());
+        };
+        let (next, terminal) = {
+            let terrain_owner = self.world_services.terrain();
+            let terrain = terrain_owner.read().expect("receiving waypoint graph");
+            match terrain.waypoints().by_id(current) {
+                Some(node) => {
+                    // ALLOW_BACKTRACK uses the logic stream even on a single-link leg.
+                    // For zero links, the C++ integer range 0..=-1 consumes no draw.
+                    let index = self.logic_random.next_int(0, node.get_num_links() as i32 - 1);
+                    let next = node.get_link(index as usize);
+                    (next, next.is_none().then(|| node.identity()))
+                }
+                None => (None, None),
+            }
+        };
+        if let Some(next) = next
+            && self.install_linked_aircraft_leg(id, next)
+        {
+            return Ok(());
+        }
+
+        if let Some(unit) = self.objects.get_mut(&id) {
+            unit.unit_ai_runtime.set_linked_waypoint(None);
+            if let Some(terminal) = terminal {
+                unit.stamp_pending_waypoint(terminal.id, terminal.labels);
+                unit.commit_completed_waypoint_labels();
+            }
+        }
+        self.finish_selected_follow_path(id, effects)
+    }
+
     pub(crate) fn uses_selected_ground_follow_path(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|unit| {
             unit.thing().template.receiving_client_template.as_ref()

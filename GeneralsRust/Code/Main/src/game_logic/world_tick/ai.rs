@@ -12,7 +12,9 @@ impl GameLogic {
             let Some(object) = self.objects.get_mut(&object_id) else {
                 continue;
             };
-            if object.has_active_selected_follow_path() {
+            if object.unit_ai_runtime.linked_waypoint().is_some() {
+                self.tick_linked_aircraft_waypoint(object_id, effects)?;
+            } else if object.has_active_selected_follow_path() {
                 self.tick_selected_ground_follow_path(object_id, effects)?;
             } else {
                 let ready = !object.has_temporary_ai_move()

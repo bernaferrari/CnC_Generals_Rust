@@ -170,6 +170,7 @@ impl GameLogic {
             .collect();
         let mut transfers: Vec<ObjectId> = Vec::new();
         for id in ids {
+            self.receiving_jet_producer_location_owned(id);
             let (action, lockon_tick) = {
                 let Some(jet) = self.objects.get_mut(&id) else {
                     continue;
@@ -458,7 +459,15 @@ impl GameLogic {
         let Some(jet) = self.objects.get(&id) else {
             return;
         };
-        if jet.jet_producer_location_vec().is_some() {
+        if jet.jet_producer_location_vec().is_some()
+            || !jet
+                .thing()
+                .template
+                .receiving_client_template
+                .as_ref()
+                .and_then(|template| template.receiving_ai_module_name())
+                .is_some_and(|name| name.eq_ignore_ascii_case("JetAIUpdate"))
+        {
             return;
         }
         let producer = jet.producer_id;

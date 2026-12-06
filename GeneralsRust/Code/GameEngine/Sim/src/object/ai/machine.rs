@@ -329,6 +329,14 @@ impl UnitAiRuntime {
         self.machine = value;
         Ok(())
     }
+    pub fn linked_waypoint(&self) -> Option<u32> {
+        self.linked_waypoint
+    }
+
+    pub fn set_linked_waypoint(&mut self, waypoint: Option<u32>) {
+        self.linked_waypoint = waypoint;
+    }
+
     pub fn follow_path_index(&self) -> Option<u32> {
         self.follow_path_index
     }

@@ -475,6 +475,7 @@ impl GameLogic {
                 false,
                 as_team,
                 path.completion(false),
+                Some(path.start_id()),
             );
         } else if let Some(&destination) = path.points.first() {
             let members = self.ai_group_members(group);

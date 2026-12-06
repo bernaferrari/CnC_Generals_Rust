@@ -207,6 +207,7 @@ impl GameLogic {
             };
             self.host_object_leave_group(id);
             self.apply_unit_locomotor_set(id, "normal");
+            self.receiving_jet_producer_location_owned(id);
             self.host_object_mut(id).unwrap().last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
             self.host_script_issue_follow_waypoint_path(
@@ -215,6 +216,7 @@ impl GameLogic {
                 exact,
                 false,
                 path.completion(exact),
+                Some(path.start_id()),
             );
         } else {
             // CPP ScriptActions::doNamedMoveToWaypoint resolves the named
@@ -442,6 +444,7 @@ impl GameLogic {
             exact,
             as_team,
             path.completion(exact),
+            Some(path.start_id()),
         );
         Ok(())
     }

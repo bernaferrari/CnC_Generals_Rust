@@ -62,6 +62,20 @@ impl<Name> Waypoint<Name> {
         }
     }
 
+    pub fn identity(&self) -> WaypointIdentity
+    where
+        Name: AsRef<str>,
+    {
+        WaypointIdentity {
+            id: self.id,
+            labels: [
+                self.path_label1.as_ref().to_owned(),
+                self.path_label2.as_ref().to_owned(),
+                self.path_label3.as_ref().to_owned(),
+            ],
+        }
+    }
+
     /// Get number of links from this waypoint
     pub fn get_num_links(&self) -> usize {
         self.links.len()
@@ -150,6 +164,10 @@ pub struct WaypointRoute {
 }
 
 impl WaypointRoute {
+    pub fn start_id(&self) -> WaypointID {
+        self.first.id
+    }
+
     pub fn completion(&self, exact: bool) -> Option<&WaypointIdentity> {
         if exact {
             Some(&self.first)
@@ -359,6 +377,22 @@ impl<Name: AsRef<str>> WaypointGraph<Name> {
         points
     }
 
+    /// AIStates.cpp looks five link-zero legs ahead when computing braking distance.
+    /// Closed chains may revisit nodes during those five steps.
+    pub fn follow_lookahead_distance(&self, start: &Waypoint<Name>) -> f32 {
+        let mut extra = crate::pathfinding::PATHFIND_CELL_SIZE_F / 10.0;
+        let mut current = start;
+        for _ in 0..5 {
+            let Some(next) = current.get_link(0).and_then(|id| self.by_id(id)) else {
+                break;
+            };
+            let delta = next.location - current.location;
+            extra += glam::Vec2::new(delta.x, delta.y).length();
+            current = next;
+        }
+        extra
+    }
+
     /// A bounded AI route has a terminal identity only if it reached a null link.
     pub fn route_from(
         &self,
@@ -368,19 +402,11 @@ impl<Name: AsRef<str>> WaypointGraph<Name> {
     ) -> Option<WaypointRoute> {
         let start = self.closest_on_path(position, label)?;
         let chain = self.walk_link0_chain(start, WAYPOINT_PATH_LIMIT);
-        let identity = |node: &Waypoint<Name>| WaypointIdentity {
-            id: node.id,
-            labels: [
-                node.path_label1.as_ref().to_owned(),
-                node.path_label2.as_ref().to_owned(),
-                node.path_label3.as_ref().to_owned(),
-            ],
-        };
-        let first = identity(chain.first()?);
+        let first = chain.first()?.identity();
         let last = chain
             .last()
             .filter(|node| node.get_link(0).is_none())
-            .map(|node| identity(node));
+            .map(|node| node.identity());
         let points = chain
             .into_iter()
             .map(|node| project(node.location))

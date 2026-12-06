@@ -18,6 +18,9 @@ pub struct UnitAiRuntime {
     // transfer the state's constructor-owned retry count (AIStates.cpp:3215).
     #[serde(skip)]
     follow_path_index: Option<u32>,
+    // The map owns the links. The typed world order record saves the active node.
+    #[serde(skip)]
+    linked_waypoint: Option<u32>,
     #[serde(skip, default = "initial_follow_path_retries")]
     follow_path_retries: u8,
 }
@@ -33,6 +36,7 @@ impl Default for UnitAiRuntime {
             panic: None,
             transport_movement: None,
             follow_path_index: None,
+            linked_waypoint: None,
             follow_path_retries: initial_follow_path_retries(),
         }
     }

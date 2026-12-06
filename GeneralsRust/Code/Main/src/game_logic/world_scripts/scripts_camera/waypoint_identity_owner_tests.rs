@@ -456,3 +456,97 @@ fn actual_ordinary_waypoint_cancellation_does_not_publish_terminal_arrival() {
         "ordinary Follow has no completion on interrupted exit"
     );
 }
+
+fn linked_aircraft_world() -> GameLogic {
+    let mut world = GameLogic::new();
+    world
+        .admit_receiving_module_content(
+            crate::assets::ReceivingObjectContent::from_sources([(
+                "waypoint_jet.ini".into(),
+                "Object WaypointJet\nKindOf = VEHICLE AIRCRAFT PRODUCED_AT_HELIPAD\nBody = ActiveBody Body\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = JetAIUpdate AI\nEnd\nLocomotor = SET_NORMAL ComancheLocomotor\nLocomotor = SET_TAXIING BasicHelicopterTaxiLocomotor\nEnd\n".into(),
+            )])
+            .unwrap(),
+        )
+        .unwrap();
+    world.add_player(Player::new(1, Team::USA, "Waypoint Owner", true));
+    world.override_world_size(256., 256.);
+    let mut map = MapData::new();
+    map.width = 64;
+    map.height = 64;
+    map.heightmap = vec![0; 64 * 64];
+    map.waypoints = [(1, 35., 35.), (2, 100., 35.), (3, 65., 110.)]
+        .into_iter()
+        .map(|(id, x, y)| MapWaypoint {
+            id,
+            name: format!("Patrol{id}"),
+            location: Coord3D::new(x, y, 0.),
+            path_label1: "Patrol".into(),
+            path_label2: "".into(),
+            path_label3: "".into(),
+            bi_directional: false,
+        })
+        .collect();
+    map.waypoint_links = vec![(1, 2), (2, 3), (3, 1)];
+    world.world_services.terrain().write().unwrap().load_map_data(map);
+    world
+}
+
+#[test]
+fn aircraft_linked_patrol_repeats_and_resumes_the_active_leg_from_typed_save() {
+    let mut owner = linked_aircraft_world();
+    let id = owner
+        .create_object_for_player("WaypointJet", 1, Vec3::new(15., 40., 35.))
+        .unwrap();
+    owner.host_object_mut(id).unwrap().name = "Patroller".into();
+    owner.initialize_receiving_named_cache_for_fixture();
+    owner.apply_owned_named_waypoint("Patroller", "Patrol", Some(false), None);
+
+    let cursor = |world: &GameLogic| {
+        let actor = world.host_object(id).unwrap();
+        assert!(actor.completed_waypoint_id.is_none());
+        actor.unit_ai_runtime.linked_waypoint().expect("active aircraft waypoint")
+    };
+    let jet = owner.host_object(id).unwrap();
+    assert!(jet.jet_ai.allow_air_loco);
+    assert_eq!(jet.jet_producer_location_vec(), Some(Vec3::new(15., 40., 35.)));
+    assert_eq!(cursor(&owner), 1);
+    for _ in 0..900 {
+        advance_waypoint_world(&mut owner, id);
+        if cursor(&owner) == 2 {
+            break;
+        }
+    }
+    assert_eq!(cursor(&owner), 2, "{}", waypoint_motion_debug(&owner, id));
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let bytes = bincode_legacy::serialize(&builder.create_world_snapshot(&owner).unwrap()).unwrap();
+    let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+    let mut restored = linked_aircraft_world();
+    builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
+    assert_eq!(cursor(&restored), 2);
+
+    let mut visits = vec![1, 2];
+    for _ in 0..1800 {
+        advance_waypoint_world(&mut owner, id);
+        advance_waypoint_world(&mut restored, id);
+        let current = cursor(&owner);
+        assert_eq!(current, cursor(&restored));
+        assert_eq!(
+            owner.host_object(id).unwrap().get_position(),
+            restored.host_object(id).unwrap().get_position(),
+        );
+        assert_eq!(owner.logic_random.seed_words(), restored.logic_random.seed_words());
+        if visits.last() != Some(&current) {
+            visits.push(current);
+        }
+        if visits.len() == 7 {
+            break;
+        }
+    }
+    assert_eq!(visits, [1, 2, 3, 1, 2, 3, 1], "{}", waypoint_motion_debug(&owner, id));
+
+    assert!(owner.unit_command_move_to_moving(id, Vec3::new(92., 40., 68.)));
+    assert!(owner.host_object(id).unwrap().unit_ai_runtime.linked_waypoint().is_none());
+    assert!(owner.host_object(id).unwrap().completed_waypoint_id.is_none());
+    assert_eq!(cursor(&restored), 1);
+}

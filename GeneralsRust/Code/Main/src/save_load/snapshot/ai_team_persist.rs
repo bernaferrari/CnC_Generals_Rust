@@ -87,6 +87,7 @@ struct WaypointIdentityPersist {
     receiver: u32,
     pending: Option<u32>,
     completed: Option<u32>,
+    linked: Option<u32>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct PendingFollowPathAppends {
@@ -196,7 +197,8 @@ pub(crate) fn validate_typed_payload(record: &AiTeamRecordSnapshot) -> SaveLoadR
         let order = order_receivers.get(&row.receiver).copied();
         if row.receiver == 0
             || !seen.insert(row.receiver)
-            || row.pending.is_none() && row.completed.is_none()
+            || row.pending.is_none() && row.completed.is_none() && row.linked.is_none()
+            || row.linked.is_some() && row.pending.is_some()
             || order.is_none()
             || row.pending.is_some()
                 && order.is_none_or(|order| order.pending_waypoint_labels.len() != 3)
@@ -312,11 +314,13 @@ pub(super) fn capture_record(
         .objects
         .registered()
         .filter_map(|(id, object)| {
-            (object.pending_waypoint_id.is_some() || object.completed_waypoint_id.is_some())
+            let linked = object.unit_ai_runtime.linked_waypoint();
+            (object.pending_waypoint_id.is_some() || object.completed_waypoint_id.is_some() || linked.is_some())
                 .then_some(WaypointIdentityPersist {
                     receiver: id.0,
                     pending: object.pending_waypoint_id,
                     completed: object.completed_waypoint_id,
+                    linked,
                 })
         })
         .collect();
@@ -472,6 +476,7 @@ fn clear_ai_order_residuals(object: &mut crate::game_logic::Object) {
     object.completed_waypoint_labels.clear();
     object.pending_waypoint_id = None;
     object.completed_waypoint_id = None;
+    object.unit_ai_runtime.set_linked_waypoint(None);
     object.queue_for_path_frame = 0;
     object.group_speed_factor = 1.0;
     object.ai_attitude = 0;
@@ -541,6 +546,7 @@ pub(super) fn apply_prepared(
     for object in game_logic.objects.registered_values_mut() {
         object.pending_waypoint_id = None;
         object.completed_waypoint_id = None;
+        object.unit_ai_runtime.set_linked_waypoint(None);
     }
     for object in game_logic.objects.registered_values_mut() {
         object.pathfind_goal_cell = (-1, -1);
@@ -595,6 +601,7 @@ pub(super) fn apply_prepared(
             .expect("validated waypoint receiver");
         object.pending_waypoint_id = row.pending;
         object.completed_waypoint_id = row.completed;
+        object.unit_ai_runtime.set_linked_waypoint(row.linked);
     }
     for object in game_logic.objects.registered_values_mut() {
         object.set_movement_goal_object(None);

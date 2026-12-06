@@ -224,6 +224,7 @@ impl Object {
     }
 
     pub fn clear_pending_waypoint_labels(&mut self) {
+        self.unit_ai_runtime.set_linked_waypoint(None);
         // AIFollowWaypointPathExactState::onExit publishes m_lastWaypoint even
         // for an interrupted command. Ordinary Follow has no such exit effect.
         if self.is_exact_path && self.pending_waypoint_id.is_some() {
@@ -1138,7 +1139,7 @@ impl Object {
         // path admission, where the outgoing order is still observable.
         if self.ai_state() != state
             && state != AIState::Moving
-            && self.pending_waypoint_id.is_some()
+            && (self.pending_waypoint_id.is_some() || self.unit_ai_runtime.linked_waypoint().is_some())
         {
             self.clear_pending_waypoint_labels();
         }

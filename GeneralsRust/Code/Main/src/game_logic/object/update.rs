@@ -98,6 +98,7 @@ impl Object {
 
     pub(crate) fn needs_internal_move_arrival_observation(&self) -> bool {
         self.has_active_selected_follow_path()
+            || self.unit_ai_runtime.linked_waypoint().is_some()
             || self.has_guard_quick_exit_overlay()
             || self.ai_state() == AIState::Panic
             || matches!(
@@ -114,7 +115,7 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
         match generals_sim::object::locomotor::select_locomotor_path_leg_finish(
-            self.has_active_selected_follow_path(),
+            self.has_active_selected_follow_path() || self.unit_ai_runtime.linked_waypoint().is_some(),
             self.needs_internal_move_arrival_observation(),
         ) {
             generals_sim::object::locomotor::LocomotorPathLegFinish::ClearTargetAndBraking => {
@@ -359,6 +360,9 @@ impl Object {
     /// point, plus 4 cells when another point follows. Contact's 10 cells
     /// stay only while `is_attack_path` is still that approach.
     pub fn refresh_follow_path_extra_distance(&mut self) {
+        if self.unit_ai_runtime.linked_waypoint().is_some() {
+            return;
+        }
         let decision = generals_sim::object::path_progression::evaluate_follow_path_extra_distance(
             &self.movement.path,
             self.movement.path_cursor,

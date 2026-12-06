@@ -32,6 +32,8 @@ The world stores objects by ObjectId, including disable masks and their
 deadlines, script flags, aircraft countermeasures, and active crate
 pickups. Each object record also stores its owner, target, and supply inventory.
 Health, experience, and the current route and cursor travel with the object.
+An aircraft following linked waypoints also saves its current map waypoint.
+The receiving map supplies the outgoing links when that leg ends.
 The world includes ordered requests and pickup history. Player records carry
 rank, research, statistics, and sabotage deadlines. The TeamFactory record
 retains exact team instance identities and ordered membership. The save stores

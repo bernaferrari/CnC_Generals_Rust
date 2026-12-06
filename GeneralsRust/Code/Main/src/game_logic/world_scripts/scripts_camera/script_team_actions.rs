@@ -1599,6 +1599,7 @@ impl GameLogic {
         exact: bool,
         as_team: bool,
         completion: Option<&generals_sim::terrain::WaypointIdentity>,
+        linked_start: Option<u32>,
     ) {
         if waypoints.is_empty() {
             return;
@@ -1643,6 +1644,12 @@ impl GameLogic {
 
         for (unit_id, pos, form_off) in movers {
             if self.unit_refuses_ai_orders(unit_id) {
+                continue;
+            }
+            if !exact && !as_team
+                && let Some(start) = linked_start
+                && self.start_linked_aircraft_waypoint(unit_id, start)
+            {
                 continue;
             }
             let offset = if as_team {
@@ -1700,7 +1707,7 @@ impl GameLogic {
         unit: ObjectId,
         path: &[glam::Vec3],
     ) {
-        self.host_script_issue_follow_waypoint_path(&[unit], path, false, true, None);
+        self.host_script_issue_follow_waypoint_path(&[unit], path, false, true, None, None);
     }
 
     pub(super) fn host_script_area_center(&self, area_name: &str) -> Option<glam::Vec3> {
@@ -2018,8 +2025,8 @@ End
             assert!(logic.host_object(air).unwrap().adjust_destinations());
             assert!(logic.host_object(foot).unwrap().adjust_destinations());
             let wps = [glam::Vec3::new(40.0, 0.0, 0.0)];
-            logic.host_script_issue_follow_waypoint_path(&[air], &wps, false, false, None);
-            logic.host_script_issue_follow_waypoint_path(&[foot], &wps, false, false, None);
+            logic.host_script_issue_follow_waypoint_path(&[air], &wps, false, false, None, None);
+            logic.host_script_issue_follow_waypoint_path(&[foot], &wps, false, false, None, None);
             assert!(
                 !logic.host_object(air).unwrap().adjust_destinations(),
                 "an aircraft waypoint path must not adjust"
