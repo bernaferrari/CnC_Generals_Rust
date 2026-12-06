@@ -396,6 +396,61 @@ fn combat_chinook_vehicle_rider_does_not_arm_weapon_set() {
 }
 
 #[test]
+fn armed_transport_uses_every_installed_rider_slot_and_exact_damage_rules() {
+    let setup = || {
+        let mut world = GameLogic::new();
+        ensure_test_infantry_template(&mut world);
+        let transport = create_test_combat_chinook(&mut world, Vec3::ZERO);
+        let rider = world
+            .create_object("TestInfantry", Team::USA, Vec3::X)
+            .expect("rider");
+        assert!(world.host_object_mut(transport).unwrap().add_occupant(rider));
+        (world, transport, rider)
+    };
+    let (mut first, transport, rider) = setup();
+    let (mut second, peer_transport, peer_rider) = setup();
+    assert_eq!((transport, rider), (peer_transport, peer_rider));
+
+    let rifle = Weapon { range: 60.0, damage: 0.0, ..Default::default() };
+    let contact = Weapon { range: 12.49, damage: 30.0, ..Default::default() };
+    let hack = Weapon { range: 60.0, damage: 30.0, ..Default::default() };
+    crate::fixture_content::arm_with_slot_stats_and_fields(
+        first.host_object_mut(rider).unwrap(),
+        [None, Some(rifle), None],
+        [&[], &["SecondaryDamage = 20"], &[]],
+    );
+    crate::fixture_content::arm_with_slot_stats_and_fields(
+        second.host_object_mut(peer_rider).unwrap(),
+        [Some(contact), Some(hack), None],
+        [&[], &["DamageType = HACK"], &[]],
+    );
+
+    first.refresh_battle_bus_armed_riders_weapon_set(transport);
+    second.refresh_battle_bus_armed_riders_weapon_set(peer_transport);
+    assert!(first.host_object(transport).unwrap().test_weapon_condition(3));
+    assert!(!second.host_object(peer_transport).unwrap().test_weapon_condition(3));
+
+    let disarm = Weapon { range: 12.5, damage: 0.0, ..Default::default() };
+    crate::fixture_content::arm_with_slot_stats_and_fields(
+        second.host_object_mut(peer_rider).unwrap(),
+        [None, None, Some(disarm)],
+        [&[], &[], &["DamageType = DISARM"]],
+    );
+    second.refresh_battle_bus_armed_riders_weapon_set(peer_transport);
+    assert!(second.host_object(peer_transport).unwrap().test_weapon_condition(3));
+
+    let (container, partition) = first.host_object_and_partition_mut(transport).unwrap();
+    assert!(container.remove_occupant_with_partition_owner(
+        rider,
+        &mut Default::default(),
+        partition,
+    ));
+    first.refresh_battle_bus_armed_riders_weapon_set(transport);
+    assert!(!first.host_object(transport).unwrap().test_weapon_condition(3));
+    assert!(second.host_object(peer_transport).unwrap().test_weapon_condition(3));
+}
+
+#[test]
 fn listening_outpost_residual_capacity_detect_and_payload() {
     use crate::game_logic::host_listening_outpost::{
         LISTENING_OUTPOST_DETECTION_RANGE, LISTENING_OUTPOST_INITIAL_PAYLOAD_COUNT,

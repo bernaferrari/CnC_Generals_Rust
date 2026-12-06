@@ -385,6 +385,15 @@ impl WeaponDefinition {
         bonus.damage_radius(self.secondary_damage_radius)
     }
 
+    /// C++ Weapon::isDamageWeapon uses the unbonused authored damage.
+    pub fn is_damage_weapon(&self) -> bool {
+        match self.damage_type {
+            DamageType::Deploy | DamageType::Disarm => true,
+            DamageType::Hack => false,
+            _ => self.primary_damage > 0.0 || self.secondary_damage > 0.0,
+        }
+    }
+
     /// Check if this is a contact weapon (requires collision with target)
     ///
     /// Matches C++ WeaponTemplate::isContactWeapon() from Weapon.cpp lines 531-543

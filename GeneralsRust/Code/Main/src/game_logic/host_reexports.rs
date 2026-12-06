@@ -45,7 +45,7 @@ pub use super::host_base_defense::{
 };
 pub use super::host_battle_bus::{
     BATTLE_BUS_TRANSPORT_SLOTS, HostBattleBusRegistry, battle_bus_passenger_dummy_weapon,
-    is_battle_bus_template, rider_has_viable_weapon,
+    is_battle_bus_template,
 };
 pub use super::host_battlemaster::{
     BATTLE_MASTER_DAMAGE, BATTLE_MASTER_RANGE, BATTLE_MASTER_TANK_GUN,
@@ -93,7 +93,7 @@ pub use super::host_comanche_rocket_pods::{
 };
 pub use super::host_combat_chinook::{
     COMBAT_CHINOOK_TRANSPORT_SLOTS, HostCombatChinookRegistry,
-    combat_chinook_rider_has_viable_weapon, is_combat_chinook_template, is_passenger_dummy_weapon,
+    is_combat_chinook_template, is_passenger_dummy_weapon,
     listening_outpost_upgraded_dummy_weapon,
 };
 pub use super::host_combat_cycle::{

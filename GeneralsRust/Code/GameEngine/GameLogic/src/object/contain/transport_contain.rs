@@ -42,29 +42,18 @@ pub(crate) fn selected_locomotor_is_airborne(ai: &dyn crate::modules::AIUpdateIn
     airborne
 }
 
-/// C++ `TransportContain::isPassengerAllowedToFire` (TransportContain.cpp:576-578):
-/// only infantry may fire out. Vehicles ride silent (Combat Chinook
-/// `AllowInsideKindOf = INFANTRY VEHICLE`).
-#[inline]
-pub fn transport_contain_passenger_kind_allowed_to_fire(is_infantry: bool) -> bool {
-    is_infantry
-}
-
-/// CPP letRidersUpgradeWeaponSet: infantry with at least one non-contact,
-/// damage-dealing installed weapon. Used by both ownership adapters.
+/// CPP letRidersUpgradeWeaponSet: a non-contact damage weapon in any slot.
 fn transport_rider_has_viable_weapon(rider: &Object) -> bool {
-    transport_contain_passenger_kind_allowed_to_fire(rider.is_kind_of(KindOf::Infantry))
-        && [
+    generals_sim::weapon::transport_rider_arms_weapon_set(rider.is_kind_of(KindOf::Infantry), |slot| {
+        let slot = [
             WeaponSlotType::Primary,
             WeaponSlotType::Secondary,
             WeaponSlotType::Tertiary,
-        ]
-        .iter()
-        .any(|slot| {
-            rider
-                .get_weapon_in_slot((*slot).into())
-                .is_some_and(|weapon| !weapon.is_contact_weapon() && weapon.is_damage_weapon())
-        })
+        ][usize::from(slot)];
+        rider
+            .get_weapon_in_slot(slot.into())
+            .is_some_and(|weapon| !weapon.is_contact_weapon() && weapon.is_damage_weapon())
+    })
 }
 
 type ObjectId = ObjectID;
@@ -1263,9 +1252,7 @@ impl TransportContain {
         if let Some(obj_id) = id {
             if let Some(passenger) = self.objects().get_object(obj_id) {
                 if let Ok(passenger_guard) = passenger.try_read() {
-                    if !transport_contain_passenger_kind_allowed_to_fire(
-                        passenger_guard.is_kind_of(KindOf::Infantry),
-                    ) {
+                    if !passenger_guard.is_kind_of(KindOf::Infantry) {
                         return false;
                     }
                 } else {

@@ -42,7 +42,8 @@ pub use eligibility::{
     WeaponEligibilityHost, WeaponEligibilityPosition, WeaponEligibilityQuery,
     WeaponSetEligibilityFacts, WeaponSlotEligibilityFacts, WeaponSourceEligibilityFacts,
     WeaponVictimEligibilityFacts, aggregate_spawn_weapon_results, evaluate_weapon_eligibility,
-    goal_position_within_attack_range, position_within_attack_range, victim_within_attack_range,
+    goal_position_within_attack_range, position_within_attack_range, transport_rider_arms_weapon_set,
+    victim_within_attack_range,
 };
 pub use estimate::{DamageEstimateTarget, WeaponDamageEstimate, estimate_weapon_template_damage};
 pub use firing::{

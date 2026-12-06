@@ -357,27 +357,6 @@ pub fn listening_outpost_upgraded_dummy_weapon() -> Weapon {
 }
 
 
-/// Residual of C++ TransportContain `letRidersUpgradeWeaponSet`
-/// (TransportContain.cpp:226-229): only infantry with a non-contact damage
-/// weapon count as armed. Vehicles may ride a Combat Chinook
-/// (`AllowInsideKindOf = INFANTRY VEHICLE`) but never arm the rider weapon set.
-pub fn combat_chinook_rider_has_viable_weapon(
-    weapon: Option<&Weapon>,
-    is_infantry: bool,
-    is_vehicle: bool,
-) -> bool {
-    let _ = is_vehicle;
-    if !gamelogic::object::contain::transport_contain_passenger_kind_allowed_to_fire(is_infantry) {
-        return false;
-    }
-    let Some(w) = weapon else {
-        return false;
-    };
-    // Contact residual: very short range treated as contact (melee).
-    // C++ isContactWeapon() — residual uses range <= 5 as contact-like.
-    w.damage > 0.0 && w.range > 5.0
-}
-
 /// True when weapon looks like a residual passenger dummy
 /// (BattleBusPassengerDummyWeapon damage 0.001 or ListeningOutpost 0.1).
 pub fn is_passenger_dummy_weapon(weapon: &Weapon) -> bool {
@@ -472,40 +451,6 @@ mod tests {
         assert!(w.can_target_ground);
         assert!(w.can_target_air);
         assert!(is_passenger_dummy_weapon(&w));
-    }
-
-    #[test]
-    fn armed_rider_allows_infantry_not_vehicle() {
-        let rifle = Weapon {
-            damage: 10.0,
-            range: 100.0,
-            ..Weapon::default()
-        };
-        assert!(combat_chinook_rider_has_viable_weapon(
-            Some(&rifle),
-            true,
-            false
-        ));
-        assert!(
-            !combat_chinook_rider_has_viable_weapon(Some(&rifle), false, true),
-            "C++ letRidersUpgradeWeaponSet skips non-infantry riders"
-        );
-        assert!(!combat_chinook_rider_has_viable_weapon(
-            Some(&rifle),
-            false,
-            false
-        ));
-        let melee = Weapon {
-            damage: 20.0,
-            range: 3.0,
-            ..Weapon::default()
-        };
-        assert!(!combat_chinook_rider_has_viable_weapon(
-            Some(&melee),
-            true,
-            false
-        ));
-        assert!(!combat_chinook_rider_has_viable_weapon(None, true, false));
     }
 
     #[test]

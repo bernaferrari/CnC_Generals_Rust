@@ -341,8 +341,8 @@ impl GameLogic {
     }
 
     /// C++ TransportContain armed-riders weapon-set residual.
-    /// When `armed_riders_upgrade_weapon_set` and any infantry rider has a viable
-    /// ranged damage weapon, set WEAPONSET_PLAYER_UPGRADE and bind the passenger
+    /// When `armed_riders_upgrade_weapon_set` and any infantry rider has a non-contact
+    /// damage weapon in any installed slot, set WEAPONSET_PLAYER_UPGRADE and bind the passenger
     /// dummy weapon. Clears the flag when no armed riders remain.
     /// Battle Bus binds BattleBusPassengerDummyWeapon; Combat Chinook and
     /// Listening Outpost bind ListeningOutpostUpgradedDummyWeapon.
@@ -359,31 +359,22 @@ impl GameLogic {
         let occupant_ids = container.contained_unit_ids();
         let was_upgraded = container.test_weapon_condition(3);
 
-        let mut any_armed = false;
-        for oid in occupant_ids {
-            if let Some(rider) = self.objects.get(oid) {
-                let infantry =
-                    gamelogic::object::contain::transport_contain_passenger_kind_allowed_to_fire(
-                        rider.is_kind_of(KindOf::Infantry),
-                    );
-                let armed = if is_combat_chinook {
-                    crate::game_logic::host_combat_chinook::combat_chinook_rider_has_viable_weapon(
-                        rider.weapon.as_ref(),
-                        infantry,
-                        rider.is_kind_of(KindOf::Vehicle),
-                    )
-                } else {
-                    crate::game_logic::host_battle_bus::rider_has_viable_weapon(
-                        rider.weapon.as_ref(),
-                        infantry,
-                    )
-                };
-                if armed {
-                    any_armed = true;
-                    break;
-                }
-            }
-        }
+        let any_armed = occupant_ids.iter().any(|id| {
+            self.objects.get(id).is_some_and(|rider| {
+                generals_sim::weapon::transport_rider_arms_weapon_set(
+                    rider.is_kind_of(KindOf::Infantry),
+                    |slot| {
+                        let Some(weapon) = rider.weapon_slot(slot) else {
+                            return false;
+                        };
+                        rider.borrow_selected_native_weapon_rule(slot).map_or_else(
+                            || !generals_sim::weapon::is_contact_weapon(weapon.range) && weapon.damage > 0.0,
+                            |rule| !rule.is_contact_weapon() && rule.is_damage_weapon(),
+                        )
+                    },
+                )
+            })
+        });
 
         let mut newly_upgraded = false;
         if let Some(container) = self.objects.get_mut(&container_id) {

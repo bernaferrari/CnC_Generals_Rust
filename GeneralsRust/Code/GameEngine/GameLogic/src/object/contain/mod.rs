@@ -69,7 +69,6 @@ pub use railed_transport_contain::{RailedTransportContain, RailedTransportContai
 pub use rider_change_contain::{RiderChangeContain, RiderChangeContainModuleData};
 pub use transport_contain::{
     InitialPayload, TransportContain, TransportContainModuleData,
-    transport_contain_passenger_kind_allowed_to_fire,
 };
 pub use tunnel_contain::{TunnelContain, TunnelContainModuleData};
 

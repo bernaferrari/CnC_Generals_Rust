@@ -19,6 +19,15 @@ use super::{CanAttackResult, VictimAntiMaskFacts, WeaponAntiMask, victim_anti_ma
 /// C++ `WEAPONSLOT_COUNT` (GameType.h:149-155).
 pub const WEAPON_SLOT_COUNT: usize = 3;
 
+/// TransportContain::letRidersUpgradeWeaponSet inspects every installed
+/// weapon slot for infantry riders only.
+pub fn transport_rider_arms_weapon_set(
+    is_infantry: bool,
+    viable_in_slot: impl FnMut(u8) -> bool,
+) -> bool {
+    is_infantry && (0..WEAPON_SLOT_COUNT as u8).any(viable_in_slot)
+}
+
 /// Position in the ground plane used by C++ `FROM_BOUNDINGSPHERE_2D`.
 ///
 /// Hosts convert their native coordinate system into `(ground_x, ground_y)`

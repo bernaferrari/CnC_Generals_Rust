@@ -420,20 +420,6 @@ pub fn battle_bus_dummy_weapon() -> Weapon {
     }
 }
 
-/// Residual of C++ TransportContain armed-rider check:
-/// infantry with a non-contact damage weapon counts as "armed".
-pub fn rider_has_viable_weapon(weapon: Option<&Weapon>, is_infantry: bool) -> bool {
-    if !gamelogic::object::contain::transport_contain_passenger_kind_allowed_to_fire(is_infantry) {
-        return false;
-    }
-    let Some(w) = weapon else {
-        return false;
-    };
-    // Contact residual: very short range treated as contact (melee).
-    // C++ isContactWeapon() — residual uses range <= 5 as contact-like.
-    w.damage > 0.0 && w.range > 5.0
-}
-
 /// Residual passenger damage applied on first-life undeath detonate.
 ///
 /// `PercentDamageToPassengers = 50%` of passenger max health residual.
@@ -477,24 +463,6 @@ mod tests {
         assert!((w.range - 320.0).abs() < 0.01);
         assert!(w.can_target_air && !w.can_target_ground);
         assert!(w.damage < 0.001);
-    }
-
-    #[test]
-    fn armed_rider_requires_infantry_damage_weapon() {
-        let rifle = Weapon {
-            damage: 10.0,
-            range: 100.0,
-            ..Weapon::default()
-        };
-        assert!(rider_has_viable_weapon(Some(&rifle), true));
-        assert!(!rider_has_viable_weapon(Some(&rifle), false));
-        let melee = Weapon {
-            damage: 20.0,
-            range: 3.0,
-            ..Weapon::default()
-        };
-        assert!(!rider_has_viable_weapon(Some(&melee), true));
-        assert!(!rider_has_viable_weapon(None, true));
     }
 
     #[test]

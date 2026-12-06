@@ -1263,16 +1263,7 @@ impl Weapon {
     /// C++ Weapon::isDamageWeapon (Weapon.cpp:2789-2816): DEPLOY/DISARM are
     /// always damage weapons, HACK never is, else primary/secondary > 0.
     pub fn is_damage_weapon(&self) -> bool {
-        match self.template.get_damage_type() {
-            DamageType::Deploy | DamageType::Disarm => true,
-            DamageType::Hack => false,
-            // C++ Weapon.cpp:2810-2811: empty WeaponBonus, then primary or secondary > 0.
-            _ => {
-                let bonus = WeaponBonus::new();
-                self.template.get_primary_damage(&bonus) > 0.0
-                    || self.template.get_secondary_damage(&bonus) > 0.0
-            }
-        }
+        self.template.is_damage_weapon()
     }
 
     /// Check if this is a contact weapon (requires collision with target)
