@@ -24,16 +24,8 @@
       "constructs": 2,
       "undocumented": 0
     },
-    "Code/GameEngine/GameClient/src/drawable/drawable_draw_pipeline.rs": {
-      "constructs": 2,
-      "undocumented": 0
-    },
     "Code/GameEngine/GameClient/src/gui/gadgets/mod.rs": {
       "constructs": 3,
-      "undocumented": 0
-    },
-    "Code/GameEngine/GameClient/src/gui/ui_renderer.rs": {
-      "constructs": 2,
       "undocumented": 0
     },
     "Code/GameEngine/GameClient/src/terrain/terrain_visual/visual_struct.rs": {
@@ -74,10 +66,6 @@
     },
     "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-collision/src/aabtree_optimized.rs": {
       "constructs": 3,
-      "undocumented": 0
-    },
-    "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-engine/src/frame_submit.rs": {
-      "constructs": 2,
       "undocumented": 0
     },
     "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-geometry/src/simd_math.rs": {
