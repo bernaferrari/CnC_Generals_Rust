@@ -1262,14 +1262,13 @@ fn snapshot_restore_preserves_secondary_weapon_and_active_slot() {
         .objects
         .get(&ranger_id)
         .expect("ranger snapshot should exist");
-    assert_eq!(
-        snap_obj.weapons.len(),
-        2,
-        "secondary must be encoded as weapons[1]"
-    );
-    assert!((snap_obj.weapons[0].damage - primary.damage).abs() < f32::EPSILON);
-    assert!((snap_obj.weapons[1].damage - secondary.damage).abs() < f32::EPSILON);
-    assert!((snap_obj.weapons[1].last_fire_time - secondary.last_fire_time).abs() < 0.0001);
+    let [saved_primary, saved_secondary, absent] = &snap_obj.weapons;
+    let saved_primary = &saved_primary.as_ref().unwrap().weapon;
+    let saved_secondary = &saved_secondary.as_ref().unwrap().weapon;
+    assert!(absent.is_none());
+    assert!((saved_primary.damage - primary.damage).abs() < f32::EPSILON);
+    assert!((saved_secondary.damage - secondary.damage).abs() < f32::EPSILON);
+    assert!((saved_secondary.last_fire_time - secondary.last_fire_time).abs() < 0.0001);
     assert_eq!(snap_obj.status.active_weapon_slot, 1);
 
     let mut restored = GameLogic::new();
@@ -1311,7 +1310,9 @@ fn snapshot_restore_preserves_secondary_weapon_and_active_slot() {
 }
 
 #[test]
-fn snapshot_restore_preserves_secondary_only_weapon_slot() {
+fn snapshot_restore_preserves_sparse_slots_and_zero_stat_weapon() {
+    use crate::game_logic::object::WeaponFireStatus;
+
     let mut source = GameLogic::new();
     source
         .templates
@@ -1347,11 +1348,37 @@ fn snapshot_restore_preserves_secondary_only_weapon_slot() {
         let unit = source.host_object_mut(id).expect("unit");
         unit.weapon = None;
         unit.secondary_weapon = Some(secondary.clone());
+        // A weapon whose properties look like the removed save pad is still
+        // an installed weapon. Its absolute deadlines are independent of stats.
+        unit.tertiary_weapon = Some(Weapon {
+            damage: 0.0,
+            range: 0.0,
+            min_range: 0.0,
+            reload_time: 0.0,
+            last_fire_time: 0.0,
+            last_fire_frame: 17,
+            ammo: None,
+            clip_size: 0,
+            clip_reload_time: 0.0,
+            can_target_air: false,
+            can_target_ground: false,
+            projectile_speed: 0.0,
+            pre_attack_delay: 0.0,
+            splash_radius: 0.0,
+            suspend_fx_frame: 43,
+            reloading_clip: false,
+            last_bonus_rof: 0.0,
+            next_fire_frame: 42,
+            reload_started_frame: 0,
+            frame_clock_active: true,
+            frame_clock_status: WeaponFireStatus::BetweenFiringShots,
+        });
         unit.active_weapon_slot = 1;
     }
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
+    let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
     let mut restored = GameLogic::new();
     restored.templates = source.templates.clone();
     builder
@@ -1361,7 +1388,7 @@ fn snapshot_restore_preserves_secondary_only_weapon_slot() {
     let unit = restored.host_object(id).expect("restored unit");
     assert!(
         unit.weapon.is_none(),
-        "pad primary must not become a real primary weapon"
+        "primary slot must stay empty"
     );
     let sec = unit
         .secondary_weapon
@@ -1370,79 +1397,18 @@ fn snapshot_restore_preserves_secondary_only_weapon_slot() {
     assert!((sec.damage - 50.0).abs() < f32::EPSILON);
     assert!((sec.last_fire_time - 9.0).abs() < 0.0001);
     assert_eq!(unit.active_weapon_slot, 1);
-}
-
-#[test]
-fn snapshot_weapon_layout_helpers_round_trip() {
-    let primary = Weapon {
-        damage: 10.0,
-        range: 50.0,
-        ..Weapon::default()
-    };
-    let secondary = Weapon {
-        damage: 99.0,
-        range: 40.0,
-        last_fire_time: 1.5,
-        ..Weapon::default()
-    };
-
-    // Both slots
-    let mut obj = Object::new(ThingTemplate::new("T"), ObjectId(1), Team::USA);
-    obj.weapon = Some(primary.clone());
-    obj.secondary_weapon = Some(secondary.clone());
-    let weapons = SnapshotBuilder::snapshot_object_weapons(&obj);
-    let (p, s, t) = SnapshotBuilder::restore_object_weapons(&weapons);
-    assert!((p.unwrap().damage - 10.0).abs() < f32::EPSILON);
-    assert!((s.unwrap().damage - 99.0).abs() < f32::EPSILON);
-    assert!(t.is_none());
-
-    // Primary only (legacy)
-    let weapons = vec![primary.clone()];
-    let (p, s, t) = SnapshotBuilder::restore_object_weapons(&weapons);
-    assert!(p.is_some());
-    assert!(s.is_none());
-    assert!(t.is_none());
-
-    // Empty
-    let (p, s, t) = SnapshotBuilder::restore_object_weapons(&[]);
-    assert!(p.is_none() && s.is_none() && t.is_none());
-}
-
-#[test]
-fn snapshot_weapon_layout_preserves_tertiary_slot_and_active_identity() {
-    let primary = Weapon {
-        damage: 10.0,
-        range: 100.0,
-        ..Weapon::default()
-    };
-    let secondary = Weapon {
-        damage: 20.0,
-        range: 120.0,
-        ..Weapon::default()
-    };
-    let tertiary = Weapon {
-        damage: 30.0,
-        range: 200.0,
-        last_fire_time: 4.0,
-        ammo: Some(19),
-        ..Weapon::default()
-    };
-    let mut object = Object::new(ThingTemplate::new("ThreeSlotUnit"), ObjectId(7), Team::USA);
-    object.weapon = Some(primary);
-    object.secondary_weapon = Some(secondary);
-    object.tertiary_weapon = Some(tertiary.clone());
-    object.active_weapon_slot = 2;
-
-    let weapons = SnapshotBuilder::snapshot_object_weapons(&object);
-    assert_eq!(weapons.len(), 3);
-    let (restored_primary, restored_secondary, restored_tertiary) =
-        SnapshotBuilder::restore_object_weapons(&weapons);
-    assert!(restored_primary.is_some());
-    assert!(restored_secondary.is_some());
-    let restored_tertiary = restored_tertiary.expect("tertiary must stay at index 2");
-    assert!((restored_tertiary.damage - tertiary.damage).abs() < f32::EPSILON);
-    assert_eq!(restored_tertiary.ammo, tertiary.ammo);
-    assert!((restored_tertiary.last_fire_time - tertiary.last_fire_time).abs() < f32::EPSILON);
+    let tertiary = unit
+        .tertiary_weapon
+        .as_ref()
+        .expect("installed zero-stat weapon");
+    assert_eq!(tertiary.last_fire_frame, 17);
+    assert_eq!(tertiary.next_fire_frame, 42);
+    assert!(tertiary.frame_clock_active);
+    assert_eq!(
+        tertiary.frame_clock_status,
+        WeaponFireStatus::BetweenFiringShots
+    );
+    assert_eq!(tertiary.suspend_fx_frame, 43);
 }
 
 #[test]
@@ -1640,11 +1606,14 @@ fn snapshot_roundtrip_stages_primary_and_secondary_barrel_cursors() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-    let cursor_snapshot = &snapshot.objects[&id].weapon_barrel_states;
-    assert_eq!(cursor_snapshot[0].current_barrel, 2);
-    assert_eq!(cursor_snapshot[1].current_barrel, 1);
+    let cursor_snapshot = snapshot.objects[&id]
+        .weapons
+        .each_ref()
+        .map(|slot| slot.as_ref().map(|saved| saved.barrel));
+    assert_eq!(cursor_snapshot[0].unwrap().current_barrel, 2);
+    assert_eq!(cursor_snapshot[1].unwrap().current_barrel, 1);
     assert_eq!(snapshot.next_weapon_discharge_sequence, 43);
-    assert_eq!(cursor_snapshot[1].shots_left_on_barrel, 1);
+    assert_eq!(cursor_snapshot[1].unwrap().shots_left_on_barrel, 1);
     let marker_snapshot = &snapshot.objects[&id];
     assert_eq!(marker_snapshot.last_weapon_discharge_sequence, 42);
     assert_eq!(marker_snapshot.last_weapon_discharge_slot, 1);
@@ -1660,11 +1629,17 @@ fn snapshot_roundtrip_stages_primary_and_secondary_barrel_cursors() {
         .create_world_snapshot(&restored)
         .expect("re-snapshot before fresh topology is available");
     assert_eq!(
-        staged_resnapshot.objects[&id].weapon_barrel_states[0], cursor_snapshot[0],
+        staged_resnapshot.objects[&id].weapons[0]
+            .as_ref()
+            .map(|saved| saved.barrel),
+        cursor_snapshot[0],
         "a save made before W3D topology validation must retain the raw staged primary cursor"
     );
     assert_eq!(
-        staged_resnapshot.objects[&id].weapon_barrel_states[1], cursor_snapshot[1],
+        staged_resnapshot.objects[&id].weapons[1]
+            .as_ref()
+            .map(|saved| saved.barrel),
+        cursor_snapshot[1],
         "a save made before W3D topology validation must retain the raw staged secondary cursor"
     );
     let object = restored.host_object_mut(id).expect("restored object");
@@ -1726,8 +1701,12 @@ End
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
     assert_eq!(
-        snapshot.objects[&id].weapon_barrel_states[0].shots_left_on_barrel, 0,
-        "uninitialized Main cursor must serialize the v4 authored-cadence sentinel"
+        snapshot.objects[&id].weapons[0]
+            .as_ref()
+            .unwrap()
+            .barrel
+            .shots_left_on_barrel, 0,
+        "uninitialized Main cursor must keep the authored-cadence sentinel"
     );
 
     let mut restored = authored_snapshot_world(ini_content);

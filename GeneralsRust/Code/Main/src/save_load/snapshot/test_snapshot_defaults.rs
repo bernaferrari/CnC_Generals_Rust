@@ -20,7 +20,7 @@ pub(super) fn default_object_snapshot() -> ObjectSnapshot {
         },
         movement: Movement::default(),
         experience: Experience::default(),
-        weapons: Vec::new(),
+        weapons: [None, None, None],
         contained_objects: Vec::new(),
         container_object: None,
         modules: BTreeMap::new(),
@@ -32,13 +32,11 @@ pub(super) fn default_object_snapshot() -> ObjectSnapshot {
             waypoints: Vec::new(),
         }),
         hacker_disable_channel: None,
-        weapon_barrel_states: default_weapon_barrel_state_snapshots(),
         last_weapon_discharge_sequence: 0,
         last_weapon_discharge_slot: 0,
         last_weapon_discharge_barrel: 0,
         last_weapon_discharge_frame: 0,
         collector_runtime: None,
-        weapon_suspend_fx_frames: Vec::new(),
         temporary_weapon_runtime: None,
         aircraft_countermeasures: None,
         money_crate: None,
@@ -50,10 +48,8 @@ pub(super) fn default_object_snapshot() -> ObjectSnapshot {
         weapon_bonus_frenzy: false,
         weapon_bonus_frenzy_level: 0,
         weapon_bonus_frenzy_until_frame: 0,
-        weapon_frame_clocks: [(0, false, 0); 3],
         weapon_bonus_target_faerie_fire: false,
         weapon_bonus_garrisoned: false,
-        weapon_frame_statuses: Default::default(),
     }
 }
 

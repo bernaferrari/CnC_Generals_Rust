@@ -15,12 +15,18 @@ use std::collections::BTreeMap;
 /// Authored `ShotsPerBarrel`, validated draw barrel count, and the active
 /// weapon-source cache deliberately stay runtime data. They are rebuilt from
 /// the restored Thing/WeaponSet before these two cursor values are staged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WeaponBarrelStateSnapshot {
-    #[serde(default)]
     pub current_barrel: u8,
-    #[serde(default = "default_weapon_barrel_shots_left")]
+    /// Zero means the cursor has not started and uses the authored cadence.
     pub shots_left_on_barrel: u32,
+}
+
+/// A weapon installed in a concrete WeaponSet slot, with its mutable cursor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WeaponSlotSnapshot {
+    pub weapon: Weapon,
+    pub barrel: WeaponBarrelStateSnapshot,
 }
 
 /// Mutable economy/collector ownership state appended at schema v5.  It is a
@@ -38,27 +44,6 @@ pub struct CollectorRuntimeSnapshot {
     pub warehouse_boxes: i32,
     pub stored_supply_boxes: i32,
     pub generic_stored_supplies: u32,
-}
-
-pub const fn default_weapon_barrel_shots_left() -> u32 {
-    // A missing v1-v3/v4-default cursor is not an authored one-shot weapon.
-    // `Object::restore_weapon_barrel_runtime_for_slot` normalizes this zero to
-    // the restored Weapon.ini `ShotsPerBarrel`, preserving a fresh legacy
-    // cursor instead of silently forcing every old weapon to one shot.
-    0
-}
-
-impl Default for WeaponBarrelStateSnapshot {
-    fn default() -> Self {
-        Self {
-            current_barrel: 0,
-            shots_left_on_barrel: default_weapon_barrel_shots_left(),
-        }
-    }
-}
-
-pub(crate) fn default_weapon_barrel_state_snapshots() -> [WeaponBarrelStateSnapshot; 3] {
-    [WeaponBarrelStateSnapshot::default(); 3]
 }
 
 /// Complete object state snapshot
@@ -81,7 +66,8 @@ pub struct ObjectSnapshot {
 
     // Gameplay state
     pub experience: Experience,
-    pub weapons: Vec<Weapon>,
+    /// Primary, secondary, and tertiary. Empty slots carry no weapon state.
+    pub weapons: [Option<WeaponSlotSnapshot>; 3],
     pub contained_objects: Vec<ObjectId>,
     pub container_object: Option<ObjectId>,
 
@@ -100,12 +86,6 @@ pub struct ObjectSnapshot {
     #[serde(default)]
     pub hacker_disable_channel: Option<HackerDisableChannelState>,
 
-    /// v4 logical mutable barrel cursors for the three concrete WeaponSet
-    /// slots. This is an ObjectSnapshot tail rather than a nested `Weapon`
-    /// change, so historical mirrors retain their exact Weapon layout.
-    #[serde(default = "default_weapon_barrel_state_snapshots")]
-    pub weapon_barrel_states: [WeaponBarrelStateSnapshot; 3],
-
     /// Last normalized accepted-discharge marker. A zero sequence is the
     /// sole unseen sentinel; slot/barrel/frame are meaningful only then.
     #[serde(default)]
@@ -121,13 +101,6 @@ pub struct ObjectSnapshot {
     /// their historic fail-closed fresh collector state.
     #[serde(default)]
     pub collector_runtime: Option<CollectorRuntimeSnapshot>,
-
-    /// v7 parallel Weapon tail for C++ `Weapon::m_suspendFXFrame`.  Keeping
-    /// this outside the nested `Weapon` record preserves every v1-v6
-    /// positional layout.  Entries are aligned with `weapons`; missing or
-    /// malformed entries restore as the fail-closed zero sentinel.
-    #[serde(default)]
-    pub weapon_suspend_fx_frames: Vec<u32>,
 
     /// v8 source-keyed C++ FireWeaponWhenDamaged/Dead behavior runtime.
     /// This tail is deliberately separate from ordinary WeaponSet slots:
@@ -148,20 +121,12 @@ pub struct ObjectSnapshot {
     #[serde(default)]
     pub weapon_bonus_frenzy_until_frame: u32,
 
-    /// Versioned world-record tail: embedded Weapon serde layout stays unchanged.
-    /// Concrete slot order preserves inactive slots and absolute frame deadlines.
-    #[serde(default)]
-    pub weapon_frame_clocks: [(u32, bool, u32); 3],
     /// Retained target-condition edge for owned weapon bonus callbacks.
     #[serde(default)]
     pub weapon_bonus_target_faerie_fire: bool,
     /// Explicit applied garrison bonus, independent of containment references.
     #[serde(default)]
     pub weapon_bonus_garrisoned: bool,
-    /// Concrete shared-slot status cannot be reconstructed from empty ammo.
-    #[serde(default)]
-    pub weapon_frame_statuses: [WeaponFireStatus; 3],
-
     /// CountermeasuresBehavior timers, magazine, and live flare identities.
     pub aircraft_countermeasures: Option<generals_sim::combat::countermeasures::AircraftCountermeasures>,
     /// Pickup continuation for a crate registered with the simulation.

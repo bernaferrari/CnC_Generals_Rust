@@ -17,18 +17,18 @@ pub struct Weapon {
     /// C++ Weapon::m_lastFireFrame, maintained independently for each slot.
     pub last_fire_frame: u32,
     /// Authored Weapon::m_whenWeCanFireAgain. Never reconstructed from seconds.
-    #[serde(skip)]
+    #[serde(default)]
     pub next_fire_frame: u32,
     /// C++ m_whenLastReloadStarted, used only for progress presentation.
-    #[serde(skip)]
+    #[serde(default)]
     pub reload_started_frame: u32,
     /// Explicit ownership of the authored integer scheduler; residual adapters
     /// alone retain the historical seconds clock.
-    #[serde(skip)]
+    #[serde(default)]
     pub frame_clock_active: bool,
     /// C++ m_status for authored scheduling. Ammo is not a status proxy:
     /// shared cooldowns also overwrite the status of empty sibling weapons.
-    #[serde(skip)]
+    #[serde(default)]
     pub frame_clock_status: WeaponFireStatus,
     pub ammo: Option<u32>,
     /// C++ ClipSize residual. 0 = unlimited (ammo ignored for readiness).
@@ -59,10 +59,8 @@ pub struct Weapon {
     pub last_bonus_rof: f32,
     /// C++ `Weapon::m_suspendFXFrame` (Weapon.cpp:1742).  This is client-only
     /// runtime state: FireFX is suppressed while the current logic frame is
-    /// below this absolute frame, but recoil still broadcasts.  Keep it out
-    /// of the nested serde/bincode Weapon payload; ObjectSnapshot owns the
-    /// versioned parallel tail so historical positional records remain safe.
-    #[serde(skip)]
+    /// below this absolute frame, but recoil still broadcasts.
+    #[serde(default)]
     pub suspend_fx_frame: u32,
 }
 

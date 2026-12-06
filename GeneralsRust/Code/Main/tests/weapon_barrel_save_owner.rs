@@ -85,8 +85,8 @@ fn restored_cursor_survives_until_receiving_draw_topology_and_next_shot() {
     );
     let saved_again = builder.create_world_snapshot(&loaded).unwrap();
     assert_eq!(
-        saved_again.objects[&id].weapon_barrel_states[0],
-        saved.objects[&id].weapon_barrel_states[0]
+        saved_again.objects[&id].weapons[0].as_ref().unwrap().barrel,
+        saved.objects[&id].weapons[0].as_ref().unwrap().barrel
     );
     let object = loaded.host_object_mut(id).unwrap();
     assert!(object.set_weapon_barrel_count_for_slot(0, 3));

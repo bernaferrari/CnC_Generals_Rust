@@ -289,10 +289,7 @@ fn typed_world_preserves_hacker_disable_tail() {
         .objects
         .get(&object_id)
         .expect("restored v3 object");
-    assert_eq!(
-        object.weapon_barrel_states,
-        default_weapon_barrel_state_snapshots()
-    );
+    assert!(object.weapons.iter().all(Option::is_none));
     assert_eq!(object.last_weapon_discharge_sequence, 0);
     assert_eq!(restored.next_weapon_discharge_sequence, 1);
     assert!(restored.client_drawables.drawables.is_empty());
@@ -310,7 +307,7 @@ fn typed_world_round_trips_logical_and_client_drawable_tails() {
     let mut object = default_object_snapshot();
     object.id = object_id;
     object.template_name = "V4TailDirectXferObject".to_string();
-    object.weapon_barrel_states = [
+    object.weapons = [
         WeaponBarrelStateSnapshot {
             current_barrel: 2,
             shots_left_on_barrel: 4,
@@ -323,7 +320,11 @@ fn typed_world_round_trips_logical_and_client_drawable_tails() {
             current_barrel: 0,
             shots_left_on_barrel: 2,
         },
-    ];
+    ]
+    .map(|barrel| Some(WeaponSlotSnapshot {
+        weapon: Weapon::default(),
+        barrel,
+    }));
     object.last_weapon_discharge_sequence = 42;
     object.last_weapon_discharge_slot = 1;
     object.last_weapon_discharge_barrel = 2;
@@ -368,7 +369,7 @@ fn typed_world_round_trips_logical_and_client_drawable_tails() {
         .get(&object_id)
         .expect("restored v4 object");
     assert_eq!(
-        object.weapon_barrel_states,
+        object.weapons.each_ref().map(|slot| slot.as_ref().unwrap().barrel),
         [
             WeaponBarrelStateSnapshot {
                 current_barrel: 2,
@@ -521,7 +522,7 @@ fn typed_world_round_trips_exact_shroud_tail() {
 }
 
 #[test]
-fn typed_world_round_trips_weapon_suspend_fx_tail() {
+fn typed_world_round_trips_weapon_fx_deadlines_in_sparse_slots() {
     use super::super::test_snapshot_defaults::default_player_snapshot;
 
     let object_id = ObjectId(96);
@@ -533,11 +534,26 @@ fn typed_world_round_trips_weapon_suspend_fx_tail() {
         id: object_id,
         ..super::super::test_snapshot_defaults::default_object_snapshot()
     };
-    object.template_name = "V7SuspendFxDirectXferObject".to_string();
-    object.weapons = vec![Weapon::default(), Weapon::default(), Weapon::default()];
-    object.weapons[0].last_fire_frame = 123;
-    object.weapons[2].last_fire_frame = 456;
-    object.weapon_suspend_fx_frames = vec![1_234, 0, 5_678];
+    object.template_name = "SuspendFxObject".to_string();
+    object.weapons = [
+        Some(WeaponSlotSnapshot {
+            weapon: Weapon {
+                last_fire_frame: 123,
+                suspend_fx_frame: 1_234,
+                ..Weapon::default()
+            },
+            barrel: WeaponBarrelStateSnapshot::default(),
+        }),
+        None,
+        Some(WeaponSlotSnapshot {
+            weapon: Weapon {
+                last_fire_frame: 456,
+                suspend_fx_frame: 5_678,
+                ..Weapon::default()
+            },
+            barrel: WeaponBarrelStateSnapshot::default(),
+        }),
+    ];
     world.lifecycle_records.object_order.push(object_id);
     world.objects.insert(object_id, object);
     let mut player = default_player_snapshot();
@@ -552,12 +568,12 @@ fn typed_world_round_trips_weapon_suspend_fx_tail() {
         .objects
         .get(&object_id)
         .expect("restored v7 object");
-    assert_eq!(restored_object.weapons[0].last_fire_frame, 123);
-    assert_eq!(restored_object.weapons[2].last_fire_frame, 456);
-    assert_eq!(
-        restored_object.weapon_suspend_fx_frames,
-        vec![1_234, 0, 5_678]
-    );
+    let [primary, secondary, tertiary] = &restored_object.weapons;
+    assert!(secondary.is_none());
+    let primary = &primary.as_ref().unwrap().weapon;
+    let tertiary = &tertiary.as_ref().unwrap().weapon;
+    assert_eq!((primary.last_fire_frame, primary.suspend_fx_frame), (123, 1_234));
+    assert_eq!((tertiary.last_fire_frame, tertiary.suspend_fx_frame), (456, 5_678));
     assert_eq!(restored.players[0].name, "V7PostSuspendFxAlignment");
 
 }
@@ -685,15 +701,31 @@ fn typed_world_appends_weapon_clip_residual() {
         let mut object = default_object_snapshot();
         object.id = object_id;
         object.template_name = "ClipResidualObject".to_string();
-        object.weapons.push(clip_residual(5, 3.0, 12.5, true, 1.5));
-        object.weapon_frame_clocks = [(123, true, 100), (0, false, 0), (u32::MAX, true, 456)];
+        object.weapons = [
+            Some(WeaponSlotSnapshot {
+                weapon: Weapon {
+                    next_fire_frame: 123,
+                    frame_clock_active: true,
+                    reload_started_frame: 100,
+                    frame_clock_status: WeaponFireStatus::ReloadingClip,
+                    ..clip_residual(5, 3.0, 12.5, true, 1.5)
+                },
+                barrel: WeaponBarrelStateSnapshot::default(),
+            }),
+            None,
+            Some(WeaponSlotSnapshot {
+                weapon: Weapon {
+                    next_fire_frame: u32::MAX,
+                    frame_clock_active: true,
+                    reload_started_frame: 456,
+                    frame_clock_status: WeaponFireStatus::OutOfAmmo,
+                    ..Weapon::default()
+                },
+                barrel: WeaponBarrelStateSnapshot::default(),
+            }),
+        ];
         object.weapon_bonus_target_faerie_fire = true;
         object.weapon_bonus_garrisoned = true;
-        object.weapon_frame_statuses = [
-            WeaponFireStatus::ReloadingClip,
-            WeaponFireStatus::BetweenFiringShots,
-            WeaponFireStatus::OutOfAmmo,
-        ];
         world.lifecycle_records.object_order.push(object_id);
         world.objects.insert(object_id, object);
 
@@ -708,28 +740,24 @@ fn typed_world_appends_weapon_clip_residual() {
     let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
     assert_eq!(restored.players[0].name, "PostWeaponAlignment");
 
-    let weapon = &restored
-        .objects
-        .get(&ObjectId(404))
-        .expect("restored v21 object")
-        .weapons[0];
+    let object = &restored.objects[&ObjectId(404)];
+    let [primary, secondary, tertiary] = &object.weapons;
+    assert!(secondary.is_none());
+    let weapon = &primary.as_ref().unwrap().weapon;
+    let tertiary = &tertiary.as_ref().unwrap().weapon;
     assert_eq!(weapon.clip_size, 5);
     assert!((weapon.clip_reload_time - 3.0).abs() < 1e-4);
     assert!((weapon.splash_radius - 12.5).abs() < 1e-4);
     assert!(weapon.reloading_clip);
     assert!((weapon.last_bonus_rof - 1.5).abs() < 1e-4);
-    assert_eq!(
-        restored.objects[&ObjectId(404)].weapon_frame_clocks,
-        [(123, true, 100), (0, false, 0), (u32::MAX, true, 456)]
-    );
-    assert!(restored.objects[&ObjectId(404)].weapon_bonus_target_faerie_fire);
-    assert!(restored.objects[&ObjectId(404)].weapon_bonus_garrisoned);
-    assert_eq!(
-        restored.objects[&ObjectId(404)].weapon_frame_statuses,
-        [
-            WeaponFireStatus::ReloadingClip,
-            WeaponFireStatus::BetweenFiringShots,
-            WeaponFireStatus::OutOfAmmo,
-        ]
-    );
+    assert_eq!(weapon.next_fire_frame, 123);
+    assert_eq!(weapon.reload_started_frame, 100);
+    assert!(weapon.frame_clock_active);
+    assert_eq!(weapon.frame_clock_status, WeaponFireStatus::ReloadingClip);
+    assert_eq!(tertiary.next_fire_frame, u32::MAX);
+    assert_eq!(tertiary.reload_started_frame, 456);
+    assert!(tertiary.frame_clock_active);
+    assert_eq!(tertiary.frame_clock_status, WeaponFireStatus::OutOfAmmo);
+    assert!(object.weapon_bonus_target_faerie_fire);
+    assert!(object.weapon_bonus_garrisoned);
 }

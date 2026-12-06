@@ -64,11 +64,6 @@ impl SnapshotBuilder {
         let object_type = self.snapshot_object_type(game_logic, object)?;
         let weapon_discharge_marker = object.weapon_discharge_marker();
 
-        let weapons = Self::snapshot_object_weapons(object);
-        let weapon_suspend_fx_frames = weapons
-            .iter()
-            .map(|weapon| weapon.suspend_fx_frame)
-            .collect();
         let temporary_weapon_runtime = object
             .temporary_weapon_runtime
             .has_behavior_modules()
@@ -132,10 +127,17 @@ impl SnapshotBuilder {
             },
             movement: object.movement.clone(),
             experience: object.experience.clone(),
-            // Concrete C++ WeaponSet layout: PRIMARY=0, SECONDARY=1,
-            // TERTIARY=2.  Missing earlier slots are represented by an
-            // explicit zero-value pad so later slot identity survives load.
-            weapons,
+            weapons: std::array::from_fn(|slot| {
+                let weapon = object.weapon_slot(slot as u8)?.clone();
+                let barrel = object
+                    .weapon_barrel_cursor_for_snapshot(slot as u8)
+                    .map(|(current_barrel, shots_left_on_barrel)| WeaponBarrelStateSnapshot {
+                        current_barrel,
+                        shots_left_on_barrel,
+                    })
+                    .unwrap_or_default();
+                Some(WeaponSlotSnapshot { weapon, barrel })
+            }),
             // Object::contained_unit_ids is the authoritative containment view:
             // buildings mirror their roster in BuildingData.garrisoned_units and
             // entry paths are not required to keep the legacy occupants list in
@@ -145,17 +147,6 @@ impl SnapshotBuilder {
             modules: self.snapshot_object_modules(game_logic, object)?,
             object_type,
             hacker_disable_channel: object.hacker_disable_channel,
-            weapon_barrel_states: std::array::from_fn(|slot| {
-                object
-                    .weapon_barrel_cursor_for_snapshot(slot as u8)
-                    .map(
-                        |(current_barrel, shots_left_on_barrel)| WeaponBarrelStateSnapshot {
-                            current_barrel,
-                            shots_left_on_barrel,
-                        },
-                    )
-                    .unwrap_or_default()
-            }),
             // The accepted-discharge marker is logical state, deliberately
             // independent of the older AI fire-intent presentation residual.
             // It names the exact pre-advance barrel a renderer may baseline.
@@ -175,7 +166,6 @@ impl SnapshotBuilder {
                 stored_supply_boxes: object.carried_supply_boxes(),
                 generic_stored_supplies: object.stored_resources.supplies,
             }),
-            weapon_suspend_fx_frames,
             temporary_weapon_runtime,
             aircraft_countermeasures: game_logic.countermeasures.get(object.id).cloned(),
             money_crate: game_logic.host_money_crates.get(object.id).cloned(),
@@ -189,63 +179,7 @@ impl SnapshotBuilder {
             weapon_bonus_frenzy_until_frame: object.weapon_bonus_frenzy_until_frame,
             weapon_bonus_target_faerie_fire: object.weapon_bonus_target_faerie_fire,
             weapon_bonus_garrisoned: object.weapon_bonus_garrisoned,
-            weapon_frame_statuses: std::array::from_fn(|slot| {
-                object.weapon_slot(slot as u8).map_or(Default::default(), |weapon| weapon.frame_clock_status)
-            }),
-            weapon_frame_clocks: std::array::from_fn(|slot| {
-                object.weapon_slot(slot as u8).map_or((0, false, 0), |weapon| {
-                    (weapon.next_fire_frame, weapon.frame_clock_active, weapon.reload_started_frame)
-                })
-            }),
         })
-    }
-
-    /// Capture all concrete WeaponSet slots into the snapshot `weapons` vec.
-    ///
-    /// Index 0 = primary, 1 = secondary, 2 = tertiary. Runtime state such as
-    /// `last_fire_time` / ammo must survive so combat does not desync after load.
-    pub(crate) fn snapshot_object_weapons(object: &Object) -> Vec<Weapon> {
-        let slots = [
-            object.weapon.as_ref(),
-            object.secondary_weapon.as_ref(),
-            object.tertiary_weapon.as_ref(),
-        ];
-        let Some(last_present) = slots.iter().rposition(Option::is_some) else {
-            return Vec::new();
-        };
-
-        let mut weapons = Vec::with_capacity(last_present + 1);
-        for slot in slots.into_iter().take(last_present + 1) {
-            weapons.push(slot.cloned().unwrap_or_else(Self::empty_weapon_slot_pad));
-        }
-        weapons
-    }
-
-    /// Snapshot-only marker for a missing lower WeaponSet slot.
-    fn empty_weapon_slot_pad() -> Weapon {
-        Weapon {
-            damage: 0.0,
-            range: 0.0,
-            min_range: 0.0,
-            reload_time: 0.0,
-            last_fire_time: 0.0,
-            last_fire_frame: 0,
-            ammo: None,
-            clip_size: 0,
-            clip_reload_time: 0.0,
-            can_target_air: false,
-            can_target_ground: false,
-            projectile_speed: 0.0,
-            pre_attack_delay: 0.0,
-            splash_radius: 0.0,
-            suspend_fx_frame: 0,
-            reloading_clip: false,
-            last_bonus_rof: 0.0,
-            next_fire_frame: 0,
-            frame_clock_active: false,
-            reload_started_frame: 0,
-            frame_clock_status: Default::default(),
-        }
     }
 
     fn snapshot_object_status(

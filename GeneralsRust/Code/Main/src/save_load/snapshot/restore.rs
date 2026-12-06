@@ -245,12 +245,12 @@ impl SnapshotBuilder {
     }
 
     fn restore_weapon_barrel_cursors(object: &mut Object, saved: &ObjectSnapshot) {
-        for (slot, state) in saved.weapon_barrel_states.iter().enumerate() {
-            if object.weapon_slot(slot as u8).is_some() {
+        for (slot, saved_weapon) in saved.weapons.iter().enumerate() {
+            if let Some(saved_weapon) = saved_weapon {
                 object.restore_weapon_barrel_runtime_for_slot(
                     slot as u8,
-                    state.current_barrel,
-                    state.shots_left_on_barrel,
+                    saved_weapon.barrel.current_barrel,
+                    saved_weapon.barrel.shots_left_on_barrel,
                 );
             }
         }
@@ -671,9 +671,10 @@ impl SnapshotBuilder {
         // including zero XP; summary events/bonuses must not replay promotions.
         object.experience = snapshot.experience.clone();
 
-        // Concrete WeaponSet layout: [0]=primary, [1]=secondary,
-        // [2]=tertiary.  Zero-value pads preserve a later slot's identity.
-        let (primary, secondary, tertiary) = Self::restore_object_weapons(&snapshot.weapons);
+        let [primary, secondary, tertiary] = snapshot
+            .weapons
+            .each_ref()
+            .map(|slot| slot.as_ref().map(|saved| saved.weapon.clone()));
         object.weapon = primary;
         object.secondary_weapon = secondary;
         object.tertiary_weapon = tertiary;
@@ -696,28 +697,8 @@ impl SnapshotBuilder {
             object.temporary_weapon_runtime =
                 generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle::default();
         }
-        // v7 carries the C++ client-only SuspendFXFrame in a parallel object
-        // tail.  Older streams intentionally leave the zero sentinel, while
-        // a short/misaligned tail never manufactures a frame for a slot that
-        // was not restored as a concrete Weapon.
         object.weapon_bonus_target_faerie_fire = snapshot.weapon_bonus_target_faerie_fire;
         object.weapon_bonus_garrisoned = snapshot.weapon_bonus_garrisoned;
-        for slot in 0..3u8 {
-            if let Some(weapon) = object.weapon_slot_mut(slot) {
-                weapon.frame_clock_status = snapshot.weapon_frame_statuses[slot as usize];
-            }
-        }
-        for slot in 0..3u8 {
-            if let Some(&suspend_fx_frame) = snapshot.weapon_suspend_fx_frames.get(slot as usize) {
-                object.restore_weapon_suspend_fx_frame_for_slot(slot, suspend_fx_frame);
-            }
-            if let Some(weapon) = object.weapon_slot_mut(slot) {
-                let (deadline, active, reload_started) = snapshot.weapon_frame_clocks[slot as usize];
-                weapon.next_fire_frame = deadline;
-                weapon.frame_clock_active = active;
-                weapon.reload_started_frame = reload_started;
-            }
-        }
         // Restore only the normalized accepted-discharge marker. A zero
         // sequence or malformed slot fails closed inside Object, so stale AI
         // fire-intent data can never become a post-load visual replay cue.
@@ -727,8 +708,7 @@ impl SnapshotBuilder {
             snapshot.last_weapon_discharge_barrel,
             snapshot.last_weapon_discharge_frame,
         );
-        // Old saves can contain an active slot whose backing weapon did not
-        // exist in that snapshot.  Do not let it fall through to primary.
+        // Scripted weapon removal can leave the selected slot empty.
         if object.weapon_slot(object.active_weapon_slot).is_none() {
             object.active_weapon_slot = object.first_available_weapon_slot().unwrap_or(0);
         }
@@ -846,41 +826,6 @@ impl SnapshotBuilder {
         super::dozer_task_module::apply_after_admission(snapshot, game_logic)?;
 
         Ok(())
-    }
-
-    /// Decode snapshot weapons vec into concrete primary / secondary / tertiary slots.
-    ///
-    /// Fail-closed residual layout:
-    /// - empty → neither
-    /// - [primary] → primary only (legacy saves)
-    /// - [primary, secondary] → legacy two-slot save
-    /// - [pad, secondary, tertiary] → missing primary with later slots intact
-    pub(crate) fn restore_object_weapons(
-        weapons: &[Weapon],
-    ) -> (Option<Weapon>, Option<Weapon>, Option<Weapon>) {
-        let slot = |index: usize| {
-            weapons
-                .get(index)
-                .filter(|weapon| !Self::is_empty_weapon_slot_pad(weapon))
-                .cloned()
-        };
-        (slot(0), slot(1), slot(2))
-    }
-
-    fn is_empty_weapon_slot_pad(weapon: &Weapon) -> bool {
-        weapon.damage <= 0.0
-            && weapon.range <= 0.0
-            && weapon.min_range <= 0.0
-            && weapon.reload_time <= 0.0
-            && weapon.last_fire_time <= 0.0
-            && weapon.ammo.is_none()
-            && weapon.clip_size == 0
-            && weapon.clip_reload_time <= 0.0
-            && !weapon.can_target_air
-            && !weapon.can_target_ground
-            && weapon.projectile_speed <= 0.0
-            && weapon.pre_attack_delay <= 0.0
-            && weapon.splash_radius <= 0.0
     }
 
     pub(super) fn restore_object_status(&self, status: &ObjectStatusSnapshot, object: &mut Object) {
