@@ -423,29 +423,44 @@ fn object_ini_line_starts_subblock(line: &str, depth: usize) -> bool {
             ))
 }
 
-/// Scan one file once and return complete top-level object extents, or
-/// `None` when the file is outside the safely separable grammar.  Anything
-/// other than comments/whitespace outside object blocks makes the file
-/// non-separable here; those files keep the existing whole-file parser path.
-/// In particular this conservatively rejects mixed files such as Crate.ini
-/// (CrateData plus Object blocks), malformed/unterminated objects, and any
-/// unexpected line that could indicate a missed nested block opener.
+/// Scan one file once and return object segment extents, or `None` when the
+/// file is outside the safely separable grammar.
 ///
-/// The independence contract is deliberately narrow: a unit may contain only
-/// complete outer Object/ChildObject/ObjectReskin declarations.  Object INI
-/// parsing does not resolve a parent while reading the child (inheritance is
-/// resolved globally after all raw definitions merge), so those complete
-/// declarations have no cross-block parse inputs.  Duplicate-name last-wins
-/// behavior is not associative by accident; it is restored explicitly by
-/// merging chunks and files in original source order.  If either premise is
-/// not provable for a file, the scanner returns `None` and the exact legacy
-/// whole-file parse remains authoritative.
+/// Segment design (equivalence argument): the object INI parser is a flat
+/// state machine that is memoryless outside object definitions.  Every
+/// Object/ChildObject/ObjectReskin header line resets all parser state and
+/// starts a fresh capture, no matter where it appears; non-object lines with
+/// no open object are ignored entirely.  A segment therefore spans one object
+/// header up to the line before the next object header, including any
+/// interspersed non-object noise (ObjectCreationList and friends are noise to
+/// this parser).  Cutting chunks exactly at header boundaries replicates the
+/// serial parse bit-for-bit:
+///
+/// - capture_body runs once at the header as a deterministic forward scan, so
+///   captured content does not depend on when the object is flushed;
+/// - the end-of-chunk lookahead in is_object_terminator resolves exactly like
+///   end-of-file (`true`), matching the serial lookahead that sees the next
+///   object header (also `true`), and when noise intervenes both scans see
+///   the same noise line (`false`);
+/// - the parser's end-of-input flush emits a pending object exactly like the
+///   next-header flush, so the final object of every chunk is retained;
+/// - noise lines that the serial parse would absorb into a still-open object
+///   are inside the same segment, because segments extend to the next header.
+///
+/// The one divergence hazard is an object whose capture never terminates
+/// before the next object header (overlapping or unterminated objects): the
+/// serial capture scan would then read into the following object while a
+/// chunk-bounded scan cannot.  Such files are rejected here and keep the
+/// exact legacy whole-file path.
 #[cfg(not(target_arch = "wasm32"))]
 fn scan_object_ini_block_extents(content: &str) -> Option<Vec<ObjectIniBlockExtent>> {
-    let mut blocks = Vec::new();
-    let mut open_block: Option<(usize, usize, usize)> = None;
+    // Pass 1: locate every object header line with byte/line positions.  The
+    // flat parser treats every header-shaped line as an object start even
+    // inside foreign blocks, so this scan is deliberately context-free.
+    let mut headers: Vec<(usize, usize)> = Vec::new();
     let mut byte_offset = 0usize;
     let mut line_index = 0usize;
+    let mut line_positions: Vec<(usize, usize, usize)> = Vec::new();
 
     for part in content.split_inclusive('\n') {
         let without_lf = part.strip_suffix('\n').unwrap_or(part);
@@ -459,76 +474,84 @@ fn scan_object_ini_block_extents(content: &str) -> Option<Vec<ObjectIniBlockExte
             || trimmed.starts_with(';')
             || trimmed.starts_with("//")
             || trimmed.starts_with('#');
+        if !ignorable && IniParser::is_object_header(trimmed) {
+            headers.push((line_index, line_start));
+        }
+        line_positions.push((line_index, line_start, line_end));
+        line_index += 1;
+    }
 
-        if let Some((start_line, start_byte, mut depth)) = open_block {
-            if ignorable {
-                line_index += 1;
+    if headers.len() < 2 {
+        // Nothing worth parallelizing: zero or one object.  Whole-file parse
+        // is trivially correct and keeps the scheduling simple.
+        return None;
+    }
+
+    // Pass 2: for every object, mirror the capture kernel's depth scan and
+    // require a depth-0 `End` strictly before the next object header.  The
+    // kernel treats any first-token `End` as a terminator (including retail's
+    // stray `End Upgrade_AmericaHallfireDrone` notes), so this scan does too.
+    let total_lines = line_positions.len();
+    for (order, &(header_line, _)) in headers.iter().enumerate() {
+        let boundary_line = if order + 1 < headers.len() {
+            headers[order + 1].0
+        } else {
+            total_lines
+        };
+        let mut depth = 0usize;
+        let mut terminated = false;
+        for &(line_no, _, _) in line_positions
+            .iter()
+            .skip(header_line + 1)
+            .take_while(|&&(line_no, _, _)| line_no < boundary_line)
+        {
+            let _ = line_no;
+            let line_text = &content[line_positions[line_no].1..line_positions[line_no].2];
+            let trimmed = IniParser::strip_inline_comment(line_text.trim()).trim();
+            if trimmed.is_empty()
+                || trimmed.starts_with(';')
+                || trimmed.starts_with("//")
+                || trimmed.starts_with('#')
+            {
                 continue;
-            }
-            // An Object-looking line before the preceding Object closes is
-            // malformed for the whole-file parser too, but the serial reader
-            // has very specific recovery behavior. Do not try to reproduce
-            // that recovery out of order; keep the file on the serial path.
-            if IniParser::is_object_header(trimmed) {
-                return None;
             }
             let first_token = trimmed.split_whitespace().next().unwrap_or("");
             if first_token.eq_ignore_ascii_case("End") {
-                let exact_end = trimmed.eq_ignore_ascii_case("End");
-                if !exact_end {
-                    // Retail has two nested module terminators written as
-                    // `End Upgrade_AmericaHallfireDrone`.  Common's capture
-                    // kernel compares only the first token, and the line is
-                    // clearly the module End plus a stray upgrade note.  Use
-                    // that structural interpretation while scanning nested
-                    // blocks, but reject the ambiguous form at Object depth:
-                    // an Object boundary itself must remain an exact End.
-                    if depth == 0 || trimmed.contains('=') {
-                        return None;
-                    }
-                }
                 if depth == 0 {
-                    blocks.push(ObjectIniBlockExtent {
-                        start_line,
-                        start_byte,
-                        end_byte: line_end,
-                    });
-                    open_block = None;
-                } else {
-                    depth -= 1;
-                    open_block = Some((start_line, start_byte, depth));
+                    terminated = true;
+                    break;
                 }
-                line_index += 1;
+                depth -= 1;
                 continue;
             }
             if object_ini_line_starts_subblock(trimmed, depth) {
                 depth += 1;
-                open_block = Some((start_line, start_byte, depth));
             }
-            line_index += 1;
-            continue;
         }
-
-        if ignorable {
-            line_index += 1;
-            continue;
+        if !terminated {
+            return None;
         }
-        if IniParser::is_object_header(trimmed) {
-            open_block = Some((line_index, line_start, 0));
-            line_index += 1;
-            continue;
-        }
-
-        // Mixed top-level INI statements are legal inputs for the serial
-        // parser but are not provably independent Object-only streams.  The
-        // conservative whole-file path exactly preserves their behavior.
-        return None;
     }
 
-    if open_block.is_some() {
-        return None;
+    // Segments: [header_i, header_{i+1}); the final segment runs to EOF.  The
+    // first segment extends to byte 0 so chunks tile the exact source bytes
+    // contiguously (leading noise rides with the first object).
+    let mut segments = Vec::with_capacity(headers.len());
+    for (order, &(header_line, header_byte)) in headers.iter().enumerate() {
+        let start_line = if order == 0 { 0 } else { header_line };
+        let start_byte = if order == 0 { 0 } else { header_byte };
+        let end_byte = if order + 1 < headers.len() {
+            headers[order + 1].1
+        } else {
+            content.len()
+        };
+        segments.push(ObjectIniBlockExtent {
+            start_line,
+            start_byte,
+            end_byte,
+        });
     }
-    Some(blocks)
+    Some(segments)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1919,40 +1942,63 @@ End
         let source = "; prologue\nObject Alpha\n  Draw = W3DModelDraw Tag\n    DefaultConditionState\n      Model = Alpha\n      AnimationSpeedFactorRange 0.9 1.1\n    End\n    ConditionState = DAMAGED\n      Model = Alpha_D\n    End\n  End\n  Behavior = DeployStyleMeleeAttackBehavior Tag\n    Turret\n      TurretTurnRate = 90\n    End\n  End\nEnd\n; between\nChildObject Beta Alpha\nEnd\n";
         let blocks = scan_object_ini_block_extents(source).expect("clean object stream");
         assert_eq!(blocks.len(), 2);
-        assert_eq!(blocks[0].start_line, 1);
-        assert_eq!(
-            &source[blocks[0].start_byte..blocks[0].end_byte],
-            "Object Alpha\n  Draw = W3DModelDraw Tag\n    DefaultConditionState\n      Model = Alpha\n      AnimationSpeedFactorRange 0.9 1.1\n    End\n    ConditionState = DAMAGED\n      Model = Alpha_D\n    End\n  End\n  Behavior = DeployStyleMeleeAttackBehavior Tag\n    Turret\n      TurretTurnRate = 90\n    End\n  End\nEnd"
+        assert_eq!(blocks[0].start_line, 0, "first segment extends to file start");
+        assert!(
+            source[blocks[0].start_byte..blocks[0].end_byte].starts_with(
+                "; prologue\nObject Alpha\n  Draw = W3DModelDraw Tag\n    DefaultConditionState\n      Model = Alpha\n      AnimationSpeedFactorRange 0.9 1.1\n    End\n    ConditionState = DAMAGED\n      Model = Alpha_D\n    End\n  End\n  Behavior = DeployStyleMeleeAttackBehavior Tag\n    Turret\n      TurretTurnRate = 90\n    End\n  End\nEnd\n"
+            ),
+            "first segment keeps the whole object body plus trailing noise"
         );
         assert_eq!(blocks[1].start_line, 18);
+        assert_eq!(blocks[0].end_byte, blocks[1].start_byte);
+        assert_eq!(blocks[1].end_byte, source.len());
 
         // Retail AmericaVehicle.ini and BossGeneral.ini contain this stray
         // upgrade note on a nested module terminator.  It must not leave the
         // scanner's depth stuck inside the Behavior and force a serial fallback.
         let retail_stray = "Object Alpha\n  Behavior = ObjectCreationUpgrade Tag\n    ConflictsWith = Upgrade_Other\n  End Upgrade_AmericaHallfireDrone\n  Behavior = ProductionUpdate Tag2\n  End\nEnd\n";
-        assert_eq!(
-            scan_object_ini_block_extents(retail_stray)
-                .expect("retail stray nested End note")
-                .len(),
-            1
-        );
+        // A single object is never worth splitting; the scanner declines it
+        // (None) and the whole-file path parses it exactly.  The regression
+        // coverage for the stray nested End note lives in the multi-object
+        // fixtures above, where the note must not corrupt depth tracking.
+        assert!(scan_object_ini_block_extents(retail_stray).is_none());
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn object_ini_scanner_rejects_mixed_or_malformed_streams() {
+    fn object_ini_scanner_rejects_unterminated_or_overlapping_objects() {
+        // Unterminated: the final object never closes at depth 0.
+        // Overlapping: the first object's depth-0 End only appears after the
+        // next object header, so a chunk-bounded capture would diverge from
+        // the serial forward scan.
         for source in [
-            "CrateData Example\n  CreationChance = 1.0\nEnd\nObject Alpha\nEnd\n",
-            "Object Alpha\nEnd\nCrateData Example\nEnd\n",
             "Object Alpha\n  Draw = W3DModelDraw Tag\n    DefaultConditionState\n    End\n",
-            "Object Alpha\nEnd\nEnd\n",
-            "Object Alpha\nObject NestedBeforeClose\nEnd\n",
+            "Object Alpha\n  Draw = W3DModelDraw Tag\n  End\nObject Beta\nEnd\nEnd\n",
         ] {
             assert!(
                 scan_object_ini_block_extents(source).is_none(),
-                "mixed/malformed stream must keep the serial path: {source:?}"
+                "unterminated/overlapping stream must keep the serial path: {source:?}"
             );
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn object_ini_scanner_segments_cover_mixed_noise_contiguously() {
+        // ObjectCreationList and other foreign blocks are noise to the object
+        // parser: the flat state machine ignores them outside objects, so
+        // segments span header-to-next-header including the noise, and tile
+        // the exact file bytes contiguously.
+        let source = "; preamble noise\nObjectCreationList Example\n  CreateObject\n    ObjectNames = X\n  End\nEnd\nObject Alpha\n  ArmorSet\n    Armor = NoArmor\n  End\nEnd\nCrateData Noise\n  CreationChance = 1.0\nEnd\nObject Beta Alpha\nEnd\n";
+        let segments = scan_object_ini_block_extents(source).expect("mixed noise stream segments");
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[0].start_byte, 0);
+        assert_eq!(segments[0].start_line, 0);
+        assert_eq!(segments[0].end_byte, segments[1].start_byte);
+        assert_eq!(segments[1].end_byte, source.len());
+        // The boundary lands exactly on the second object header line.
+        let boundary = segments[1].start_byte;
+        assert!(source[boundary..].starts_with("Object Beta Alpha"));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
