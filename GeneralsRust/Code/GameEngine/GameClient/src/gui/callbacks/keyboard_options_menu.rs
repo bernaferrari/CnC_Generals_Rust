@@ -131,27 +131,14 @@ impl Default for KeyboardOptionsMenuState {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_KEYBOARD_OPTIONS: Arc<Mutex<KeyboardOptionsMenuState>> =
-        Arc::new(Mutex::new(KeyboardOptionsMenuState::default()));
-}
-
 fn keyboard_options_menu_state(
     owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
 ) -> Arc<Mutex<KeyboardOptionsMenuState>> {
     if let Some(owner) = owner {
         return owner.keyboard_options_handle();
     }
-    #[cfg(test)]
-    {
-        return TEST_KEYBOARD_OPTIONS.with(|state| state.clone());
-    }
-    #[cfg(not(test))]
-    {
-        // No live client: ephemeral handle (residuals will not persist).
-        Arc::new(Mutex::new(KeyboardOptionsMenuState::default()))
-    }
+    // No live client: ephemeral handle (residuals will not persist).
+    Arc::new(Mutex::new(KeyboardOptionsMenuState::default()))
 }
 
 fn name_to_id(name: &str) -> i32 {

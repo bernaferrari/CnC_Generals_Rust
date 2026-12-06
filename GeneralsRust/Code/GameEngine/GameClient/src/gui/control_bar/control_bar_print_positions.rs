@@ -72,12 +72,6 @@ pub(crate) struct ControlBarPrintPositionsResidualState {
     line_len: usize,
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_CBPP_RESIDUAL: std::cell::Cell<ControlBarPrintPositionsResidualState> =
-        std::cell::Cell::new(ControlBarPrintPositionsResidualState { action: 0, line_len: 0 });
-}
-
 fn with_cbpp_residual_mut<R>(
     owner: &crate::gui::window_manager::WindowManagerOwner,
     f: impl FnOnce(&mut ControlBarPrintPositionsResidualState) -> R,

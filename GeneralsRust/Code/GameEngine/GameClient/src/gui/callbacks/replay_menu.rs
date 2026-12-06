@@ -640,12 +640,6 @@ impl Default for ReplayMenuResidualState {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_REPLAY_RESIDUAL: std::cell::Cell<ReplayMenuResidualState> =
-        std::cell::Cell::new(ReplayMenuResidualState { action: 0, slot: -1 });
-}
-
 fn with_replay_residual_mut<R>(
     owner: &crate::gui::window_manager::WindowManagerOwner,
     f: impl FnOnce(&mut ReplayMenuResidualState) -> R,

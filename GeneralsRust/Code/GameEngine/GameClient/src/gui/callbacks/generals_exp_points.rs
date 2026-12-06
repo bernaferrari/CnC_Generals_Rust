@@ -78,12 +78,6 @@ pub(crate) struct GeneralsExpResidualState {
     visible: bool,
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_GENEXP_RESIDUAL: std::cell::Cell<GeneralsExpResidualState> =
-        std::cell::Cell::new(GeneralsExpResidualState { action: 0, visible: false });
-}
-
 fn with_genexp_residual_mut<R>(
     owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
     f: impl FnOnce(&mut GeneralsExpResidualState) -> R,
@@ -92,19 +86,7 @@ fn with_genexp_residual_mut<R>(
     if let Some(owner) = owner {
         return owner.with_generals_exp_residual_mut(|state| f.take().expect("genexp")(state));
     }
-    #[cfg(test)]
-    {
-        return TEST_GENEXP_RESIDUAL.with(|slot| {
-            let mut state = slot.get();
-            let out = f.take().expect("genexp")(&mut state);
-            slot.set(state);
-            out
-        });
-    }
-    #[cfg(not(test))]
-    {
-        f.take().expect("genexp")(&mut GeneralsExpResidualState::default())
-    }
+    f.take().expect("genexp")(&mut GeneralsExpResidualState::default())
 }
 
 fn residual_genexp_action_store(state: &mut GeneralsExpResidualState, action: ResidualGeneralsExpAction) {

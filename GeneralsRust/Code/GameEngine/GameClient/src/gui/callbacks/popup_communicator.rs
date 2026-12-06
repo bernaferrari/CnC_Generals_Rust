@@ -21,12 +21,6 @@ pub(crate) struct PopupCommunicatorState {
     residual_visible: bool,
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_POPUP_COMMUNICATOR: RefCell<PopupCommunicatorState> =
-        RefCell::new(PopupCommunicatorState::default());
-}
-
 fn with_popup_communicator_mut<R>(
     owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
     f: impl FnOnce(&mut PopupCommunicatorState) -> R,
@@ -35,14 +29,7 @@ fn with_popup_communicator_mut<R>(
     if let Some(owner) = owner {
         return owner.with_popup_communicator_mut(|state| f.take().expect("popcom")(state));
     }
-    #[cfg(test)]
-    {
-        return TEST_POPUP_COMMUNICATOR.with(|slot| f.take().expect("popcom")(&mut slot.borrow_mut()));
-    }
-    #[cfg(not(test))]
-    {
-        f.take().expect("popcom")(&mut PopupCommunicatorState::default())
-    }
+    f.take().expect("popcom")(&mut PopupCommunicatorState::default())
 }
 
 fn with_popup_communicator_ref<R>(
