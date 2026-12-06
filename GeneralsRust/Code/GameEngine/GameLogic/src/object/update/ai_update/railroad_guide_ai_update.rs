@@ -1760,7 +1760,7 @@ impl RailroadBehavior {
         let mut dlt = their_loc - my_loc;
 
         if let Some(audio) = TheAudio::of_object(other) {
-            if !self.whistle_sound.is_currently_playing() {
+            if !audio.is_currently_playing(self.whistle_sound.get_playing_handle()) {
                 let handle = audio.add_audio_event(&self.whistle_sound);
                 self.whistle_sound.set_playing_handle(handle);
             }
@@ -1964,7 +1964,7 @@ impl UpdateModuleInterface for RailroadBehavior {
                     }
 
                     if let Some(audio) = self.audio.clone() {
-                        if !self.running_sound.is_currently_playing() {
+                        if !audio.is_currently_playing(self.running_sound.get_playing_handle()) {
                             let handle = audio.add_audio_event(&self.running_sound);
                             self.running_sound.set_playing_handle(handle);
                         }

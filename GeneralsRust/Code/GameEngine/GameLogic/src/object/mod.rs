@@ -87,7 +87,6 @@ use game_engine::common::thing::module_factory::{
 use game_engine::common::{
     audio::AudioPriority,
     audio::dynamic_audio_event_info::DynamicAudioEventInfo,
-    audio::game_audio::{get_global_audio_manager, initialize_global_audio_manager},
     name_key_generator::NameKeyGenerator,
     system::{Snapshotable as EngineSnapshotable, Xfer as EngineXfer},
     thing::module::{

@@ -381,7 +381,9 @@ impl UpdateModuleInterface for TensileFormationUpdate {
                 drop(body_guard);
                 self.set_enabled(true);
                 self.set_pathfinding_wall(false);
-                if !self.crack_sound.is_currently_playing() {
+                if !TheAudio::of_object(&obj_guard).is_some_and(|audio| {
+                    audio.is_currently_playing(self.crack_sound.get_playing_handle())
+                }) {
                     if let Some(audio) = TheAudio::of_object(&obj_guard) {
                         let handle = audio.add_audio_event(&self.crack_sound);
                         self.crack_sound_handle = Some(handle);

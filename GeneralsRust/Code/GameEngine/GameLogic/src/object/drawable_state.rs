@@ -208,6 +208,21 @@ impl Drawable {
         format!(" CUSTOM {} {}", self.drawable_id, base_name)
     }
 
+    /// Audio facade of the owning object's world when known, otherwise the
+    /// same thread-published catalog fallback direct manager access used.
+    pub(super) fn audio_for_catalog(&self) -> TheAudio {
+        self.object_ref
+            .as_ref()
+            .and_then(|weak| weak.upgrade())
+            .and_then(|object| {
+                object
+                    .read()
+                    .ok()
+                    .and_then(|object| TheAudio::of_object(&object))
+            })
+            .unwrap_or_else(TheAudio::thread_fallback)
+    }
+
     pub(super) fn set_custom_sound_ambient_dynamic_info_internal(
         &mut self,
         custom_info: DynamicAudioEventInfo,
@@ -217,14 +232,9 @@ impl Drawable {
 
         let info_name = custom_info.audio_event_info.audio_name.clone();
         let info_copy = custom_info.audio_event_info.clone();
-        let registered_info = {
-            let manager =
-                get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
-            manager.lock().ok().and_then(|mut guard| {
-                guard.register_audio_event_info(info_copy.clone());
-                guard.find_audio_event_info(&info_name)
-            })
-        };
+        let audio = self.audio_for_catalog();
+        audio.register_audio_event_info(info_copy.clone());
+        let registered_info = audio.find_audio_event_info(&info_name);
 
         self.custom_sound_ambient_off = false;
         self.custom_sound_ambient_dynamic_info = Some(custom_info);
@@ -286,11 +296,12 @@ impl Drawable {
         (info.control & AC_LOOP) != 0 && info.loop_count == 0
     }
 
-    fn find_or_create_audio_event_info(event_name: &str) -> Option<Arc<AudioEventInfo>> {
-        let manager = get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
-        let manager = manager.lock().ok()?;
+    fn find_or_create_audio_event_info(
+        object: &crate::object::Object,
+        event_name: &str,
+    ) -> Option<Arc<AudioEventInfo>> {
         // C++ addAudioEvent / getInfoForAudioEvent never invents a blank definition.
-        manager.find_audio_event_info(event_name)
+        TheAudio::for_object_or_thread(object).find_audio_event_info(event_name)
     }
 
     fn get_ambient_sound_for_damage(
@@ -362,7 +373,7 @@ impl Drawable {
                 let info = if name.is_empty() {
                     None
                 } else {
-                    Self::find_or_create_audio_event_info(&name)
+                    Self::find_or_create_audio_event_info(object, &name)
                 };
                 (name, info)
             }
@@ -375,7 +386,7 @@ impl Drawable {
             let info = if name.is_empty() {
                 None
             } else {
-                Self::find_or_create_audio_event_info(&name)
+                Self::find_or_create_audio_event_info(object, &name)
             };
             (name, info)
         };

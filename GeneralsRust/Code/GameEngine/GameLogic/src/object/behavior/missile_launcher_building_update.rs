@@ -388,7 +388,9 @@ impl MissileLauncherBuildingUpdate {
     }
 
     fn play_idle_audio(&mut self, object_id: ObjectID) {
-        if !self.open_idle_audio.is_currently_playing()
+        if !self.audio.as_ref().is_some_and(|audio| {
+            audio.is_currently_playing(self.open_idle_audio.get_playing_handle())
+        })
             && !self.open_idle_audio.get_event_name().is_empty()
         {
             self.open_idle_audio.set_object_id(object_id);
@@ -400,7 +402,9 @@ impl MissileLauncherBuildingUpdate {
     }
 
     fn stop_idle_audio(&mut self) {
-        if self.open_idle_audio.is_currently_playing() {
+        if self.audio.as_ref().is_some_and(|audio| {
+            audio.is_currently_playing(self.open_idle_audio.get_playing_handle())
+        }) {
             if let Some(audio) = self.audio.clone() {
                 audio.remove_audio_event(self.open_idle_audio.get_playing_handle());
                 self.open_idle_audio.set_playing_handle(0);

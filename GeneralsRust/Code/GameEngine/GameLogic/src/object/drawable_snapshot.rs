@@ -288,23 +288,17 @@ impl Snapshot for Drawable {
                         let mut base_info_name = String::new();
                         let _ = xfer.xfer_ascii_string(&mut base_info_name);
 
-                        let manager = get_global_audio_manager()
-                            .unwrap_or_else(initialize_global_audio_manager);
-                        let (mut customized_info, successful_load) = match manager.lock() {
-                            Ok(guard) => {
-                                if let Some(base_info) =
-                                    guard.find_audio_event_info(&base_info_name)
-                                {
-                                    (DynamicAudioEventInfo::from_base_info(&base_info), true)
-                                } else {
-                                    warn!(
-                                        "Drawable load: missing base ambient sound '{}'; discarding custom overrides",
-                                        base_info_name
-                                    );
-                                    (DynamicAudioEventInfo::new(), false)
-                                }
-                            }
-                            Err(_) => (DynamicAudioEventInfo::new(), false),
+                        let audio = self.audio_for_catalog();
+                        let (mut customized_info, successful_load) = if let Some(base_info) =
+                            audio.find_audio_event_info(&base_info_name)
+                        {
+                            (DynamicAudioEventInfo::from_base_info(&base_info), true)
+                        } else {
+                            warn!(
+                                "Drawable load: missing base ambient sound '{}'; discarding custom overrides",
+                                base_info_name
+                            );
+                            (DynamicAudioEventInfo::new(), false)
                         };
 
                         let custom_name = self

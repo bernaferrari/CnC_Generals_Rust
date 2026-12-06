@@ -48,7 +48,7 @@ pub trait PowerBrownoutServices {
 use crate::object::object_factory::ObjectFactory;
 use crate::player::{PlayerList, RadarEdgeServices};
 use crate::team::TeamFactory;
-use game_engine::common::audio::{AudioEventRts, AudioManager, AudioSubmissionLocality};
+use game_engine::common::audio::{AudioEventRts, AudioSubmissionLocality};
 use game_engine::common::ini::ini_misc_audio::MiscAudio;
 use std::sync::{Arc, RwLock};
 
@@ -91,11 +91,7 @@ pub struct OwnedPowerBrownout<'a> {
     pub frame: u32,
     pub special_power_uses_delay: bool,
     pub misc_audio: Option<&'a MiscAudio>,
-    pub audio: Option<(
-        &'a mut AudioManager,
-        &'a AudioSubmissionLocality,
-        &'a MiscAudio,
-    )>,
+    pub audio: Option<&'a mut dyn crate::helpers::LogicAudioSink>,
 }
 
 struct PreparedPowerEdge {
@@ -243,24 +239,27 @@ impl OwnedPowerBrownout<'_> {
         }
         object.validate_power_disable_owned(self.frame, self.objects.world().is_some())?;
         if let Some(structure) = object.power_disable_sound_owned(brownout) {
-            if let Some((audio, locality, misc)) = &mut self.audio {
-                let info = match (structure, brownout) {
-                    (true, true) => &misc.building_disabled,
-                    (true, false) => &misc.building_reenabled,
-                    (false, true) => &misc.vehicle_disabled,
-                    (false, false) => &misc.vehicle_reenabled,
-                };
-                let name = info.playable_event_name();
-                if !name.is_empty() {
-                    let mut event = AudioEventRts::new();
-                    event.set_event_name(name.to_string());
-                    let pos = object.get_position();
-                    event.set_position(&game_engine::common::system::geometry::Coord3D {
-                        x: pos.x,
-                        y: pos.y,
-                        z: pos.z,
-                    });
-                    audio.add_audio_event_with_locality(&event, locality);
+            if let Some(audio) = &mut self.audio {
+                if let Some(misc) = self.misc_audio {
+                    let info = match (structure, brownout) {
+                        (true, true) => &misc.building_disabled,
+                        (true, false) => &misc.building_reenabled,
+                        (false, true) => &misc.vehicle_disabled,
+                        (false, false) => &misc.vehicle_reenabled,
+                    };
+                    let name = info.playable_event_name();
+                    if !name.is_empty() {
+                        let mut event = AudioEventRts::new();
+                        event.set_event_name(name.to_string());
+                        let pos = object.get_position();
+                        event.set_position(&game_engine::common::system::geometry::Coord3D {
+                            x: pos.x,
+                            y: pos.y,
+                            z: pos.z,
+                        });
+                        let locality = AudioSubmissionLocality::without_player();
+                        audio.add_audio_event_with_locality(&event, &locality);
+                    }
                 }
             } else if let (Some(world), Some(misc)) = (self.objects.world_mut(), self.misc_audio) {
                 let info = match (structure, brownout) {

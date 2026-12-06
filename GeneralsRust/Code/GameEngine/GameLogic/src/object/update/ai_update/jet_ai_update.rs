@@ -1902,7 +1902,9 @@ impl JetAIUpdate {
     fn friend_enable_afterburners(&mut self, obj: &mut crate::object::Object, enable: bool) {
         if enable {
             obj.set_model_condition_state(ModelConditionFlags::JETAFTERBURNER);
-            if !self.afterburner_sound.is_currently_playing()
+            if !TheAudio::of_object(obj).is_some_and(|audio| {
+                audio.is_currently_playing(self.afterburner_sound.get_playing_handle())
+            })
                 && !self.afterburner_sound.event_name.is_empty()
             {
                 self.afterburner_sound.set_object_id(self.object_id);
@@ -1913,7 +1915,9 @@ impl JetAIUpdate {
             }
         } else {
             obj.clear_model_condition_state(ModelConditionFlags::JETAFTERBURNER);
-            if self.afterburner_sound.is_currently_playing() {
+            if TheAudio::of_object(obj).is_some_and(|audio| {
+                audio.is_currently_playing(self.afterburner_sound.get_playing_handle())
+            }) {
                 if let Some(audio) = TheAudio::of_object(obj) {
                     audio.remove_audio_event(self.afterburner_sound.get_playing_handle());
                 }
@@ -2539,7 +2543,9 @@ impl Drop for JetAIUpdate {
             }
         }
 
-        if self.afterburner_sound.is_currently_playing() {
+        if self.audio.as_ref().is_some_and(|audio| {
+            audio.is_currently_playing(self.afterburner_sound.get_playing_handle())
+        }) {
             if let Some(audio) = self.audio.clone() {
                 audio.remove_audio_event(self.afterburner_sound.get_playing_handle());
             }

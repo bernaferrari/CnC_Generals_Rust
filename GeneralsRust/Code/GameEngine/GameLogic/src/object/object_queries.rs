@@ -434,6 +434,7 @@ impl Object {
 
                 let mut audio_to_modify: Option<DynamicAudioEventInfo> = None;
                 let mut info_modified = false;
+                let audio = || crate::helpers::TheAudio::for_object_or_thread(self);
 
                 if let Some(sound_name) =
                     get_ascii(crate::common::well_known_keys::key_object_sound_ambient())
@@ -443,15 +444,10 @@ impl Object {
                         sound_enabled_exists = true;
                         sound_enabled = false;
                     } else {
-                        let manager = get_global_audio_manager()
-                            .unwrap_or_else(initialize_global_audio_manager);
-                        let manager_lock = manager.lock();
-                        if let Ok(manager) = manager_lock {
-                            if let Some(base_info) = manager.find_audio_event_info(&sound_name) {
-                                audio_to_modify =
-                                    Some(DynamicAudioEventInfo::from_base_info(&base_info));
-                                info_modified = true;
-                            }
+                        if let Some(base_info) = audio().find_audio_event_info(&sound_name) {
+                            audio_to_modify =
+                                Some(DynamicAudioEventInfo::from_base_info(&base_info));
+                            info_modified = true;
                         }
                     }
                 }
@@ -463,16 +459,11 @@ impl Object {
                         if audio_to_modify.is_none() {
                             let template = self.get_template();
                             if let Some(base_event) = template.get_sound_ambient() {
-                                let manager = get_global_audio_manager()
-                                    .unwrap_or_else(initialize_global_audio_manager);
-                                let manager_lock = manager.lock();
-                                if let Ok(manager) = manager_lock {
-                                    if let Some(base_info) =
-                                        manager.find_audio_event_info(&base_event.event_name)
-                                    {
-                                        audio_to_modify =
-                                            Some(DynamicAudioEventInfo::from_base_info(&base_info));
-                                    }
+                                if let Some(base_info) =
+                                    audio().find_audio_event_info(&base_event.event_name)
+                                {
+                                    audio_to_modify =
+                                        Some(DynamicAudioEventInfo::from_base_info(&base_info));
                                 }
                             }
                         }
@@ -555,16 +546,11 @@ impl Object {
                     } else {
                         let template = self.get_template();
                         if let Some(base_event) = template.get_sound_ambient() {
-                            let manager = get_global_audio_manager()
-                                .unwrap_or_else(initialize_global_audio_manager);
-                            let manager_lock = manager.lock();
-                            if let Ok(manager) = manager_lock {
-                                if let Some(base_info) =
-                                    manager.find_audio_event_info(&base_event.event_name)
-                                {
-                                    sound_enabled = base_info.is_permanent_sound();
-                                    sound_enabled_exists = true;
-                                }
+                            if let Some(base_info) =
+                                audio().find_audio_event_info(&base_event.event_name)
+                            {
+                                sound_enabled = base_info.is_permanent_sound();
+                                sound_enabled_exists = true;
                             }
                         }
                     }

@@ -51,9 +51,6 @@ use crate::player::ThePlayerList;
 use game_engine::bit_flags::create_model_condition_flags;
 use game_engine::common::audio::AudioEventInfo;
 use game_engine::common::audio::dynamic_audio_event_info::DynamicAudioEventInfo;
-use game_engine::common::audio::game_audio::{
-    get_global_audio_manager, initialize_global_audio_manager,
-};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
     Drawable as ModuleDrawableTrait, Module, ModuleData, ModuleDataHandle, ModuleInterfaceType,

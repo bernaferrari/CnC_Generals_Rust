@@ -742,7 +742,9 @@ impl TurretAI {
         if self.turret_rot_or_pitch_sound.get_event_name().is_empty() {
             return;
         }
-        if self.turret_rot_or_pitch_sound.is_currently_playing() {
+        if self.owner_audio().is_some_and(|audio| {
+            audio.is_currently_playing(self.turret_rot_or_pitch_sound.get_playing_handle())
+        }) {
             return;
         }
         self.turret_rot_or_pitch_sound.set_object_id(self.owner_id);
@@ -753,7 +755,9 @@ impl TurretAI {
     }
 
     fn stop_rot_or_pitch_sound(&mut self) {
-        if !self.turret_rot_or_pitch_sound.is_currently_playing() {
+        if !self.owner_audio().is_some_and(|audio| {
+            audio.is_currently_playing(self.turret_rot_or_pitch_sound.get_playing_handle())
+        }) {
             return;
         }
         if let Some(audio) = self.owner_audio() {

@@ -3,7 +3,10 @@
 // Split from `helpers.rs` for module-size parity.
 // Observable behavior is unchanged.
 
-use game_engine::common::audio::AudioSubmissionLocality;
+use game_engine::common::audio::{
+    AudioEventInfo, AudioHandle, AudioSubmissionLocality,
+    game_audio::AudioViewObservation,
+};
 
 /// Minimal misc-audio descriptor providing stable handles for crate events.
 #[derive(Clone)]
@@ -56,6 +59,166 @@ impl std::fmt::Debug for TheAudio {
             .field("common", &Arc::as_ptr(&self.common))
             .field("bound_to_world", &self.world.is_some())
             .finish()
+    }
+}
+
+/// GameLogic-owned catalog boundary for audio event definitions. Engine-shaped
+/// catalog values remain contract data in wave 1; gameplay code must not name
+/// the concrete Common audio manager.
+pub trait LogicAudioCatalog {
+    fn find_audio_event_info(&self, event_name: &str) -> Option<Arc<AudioEventInfo>>;
+    fn register_audio_event_info(&mut self, info: AudioEventInfo);
+}
+
+/// GameLogic-owned playback boundary used by gameplay modules and service
+/// structs. The single adapter implementation below forwards to Common's
+/// concrete manager; callers only see this trait.
+pub trait LogicAudioSink: LogicAudioCatalog {
+    fn add_audio_event(&mut self, event: &EngineAudioEventRts) -> AudioHandle;
+    fn add_audio_event_for_player(
+        &mut self,
+        event: &EngineAudioEventRts,
+        owner_player_index: Int,
+    ) -> AudioHandle;
+    fn add_audio_event_with_locality(
+        &mut self,
+        event: &EngineAudioEventRts,
+        locality: &AudioSubmissionLocality,
+    ) -> AudioHandle;
+    fn remove_audio_event(&mut self, handle: AudioHandle);
+    fn is_currently_playing(&self, handle: AudioHandle) -> bool;
+    fn get_audio_length_ms(&mut self, event: &EngineAudioEventRts) -> Real;
+    fn set_volume(&mut self, volume: Real, affect: EngineAudioAffect);
+    fn update(&mut self);
+    fn update_with_view(
+        &mut self,
+        observation: AudioViewObservation,
+        visible: &mut dyn FnMut(&EngineCoord3D) -> bool,
+    );
+    fn pause_audio(&mut self, affect: EngineAudioAffect);
+    fn resume_audio(&mut self, affect: EngineAudioAffect);
+    fn lose_focus(&mut self);
+    fn regain_focus(&mut self);
+    fn set_audio_event_enabled(&mut self, event_name: String, enabled: Bool);
+    fn set_audio_event_volume_override(&mut self, event_name: String, volume: Real);
+    fn remove_playing_audio(&mut self, event_name: &str);
+    fn remove_all_disabled_audio(&mut self);
+    fn has_music_track_completed(&self, track_name: &str, number_of_times: Int) -> Bool;
+}
+
+impl LogicAudioCatalog for game_engine::common::audio::game_audio::AudioManager {
+    fn find_audio_event_info(&self, event_name: &str) -> Option<Arc<AudioEventInfo>> {
+        game_engine::common::audio::game_audio::AudioManager::find_audio_event_info(
+            self, event_name,
+        )
+    }
+
+    fn register_audio_event_info(&mut self, info: AudioEventInfo) {
+        game_engine::common::audio::game_audio::AudioManager::register_audio_event_info(self, info)
+    }
+}
+
+impl LogicAudioSink for game_engine::common::audio::game_audio::AudioManager {
+    fn add_audio_event(&mut self, event: &EngineAudioEventRts) -> AudioHandle {
+        game_engine::common::audio::game_audio::AudioManager::add_audio_event(self, event)
+    }
+
+    fn add_audio_event_for_player(
+        &mut self,
+        event: &EngineAudioEventRts,
+        owner_player_index: Int,
+    ) -> AudioHandle {
+        game_engine::common::audio::game_audio::AudioManager::add_audio_event_for_player(
+            self,
+            event,
+            owner_player_index,
+        )
+    }
+
+    fn add_audio_event_with_locality(
+        &mut self,
+        event: &EngineAudioEventRts,
+        locality: &AudioSubmissionLocality,
+    ) -> AudioHandle {
+        game_engine::common::audio::game_audio::AudioManager::add_audio_event_with_locality(
+            self, event, locality,
+        )
+    }
+
+    fn remove_audio_event(&mut self, handle: AudioHandle) {
+        game_engine::common::audio::game_audio::AudioManager::remove_audio_event(self, handle)
+    }
+
+    fn is_currently_playing(&self, handle: AudioHandle) -> bool {
+        game_engine::common::audio::game_audio::AudioManager::is_currently_playing(self, handle)
+    }
+
+    fn get_audio_length_ms(&mut self, event: &EngineAudioEventRts) -> Real {
+        game_engine::common::audio::game_audio::AudioManager::get_audio_length_ms(self, event)
+    }
+
+    fn set_volume(&mut self, volume: Real, affect: EngineAudioAffect) {
+        game_engine::common::audio::game_audio::AudioManager::set_volume(self, volume, affect)
+    }
+
+    fn update(&mut self) {
+        game_engine::common::audio::game_audio::AudioManager::update(self)
+    }
+
+    fn update_with_view(
+        &mut self,
+        observation: AudioViewObservation,
+        visible: &mut dyn FnMut(&EngineCoord3D) -> bool,
+    ) {
+        game_engine::common::audio::game_audio::AudioManager::update_with_view(
+            self,
+            observation,
+            visible,
+        )
+    }
+
+    fn pause_audio(&mut self, affect: EngineAudioAffect) {
+        game_engine::common::audio::game_audio::AudioManager::pause_audio(self, affect)
+    }
+
+    fn resume_audio(&mut self, affect: EngineAudioAffect) {
+        game_engine::common::audio::game_audio::AudioManager::resume_audio(self, affect)
+    }
+
+    fn lose_focus(&mut self) {
+        game_engine::common::audio::game_audio::AudioManager::lose_focus(self)
+    }
+
+    fn regain_focus(&mut self) {
+        game_engine::common::audio::game_audio::AudioManager::regain_focus(self)
+    }
+
+    fn set_audio_event_enabled(&mut self, event_name: String, enabled: Bool) {
+        game_engine::common::audio::game_audio::AudioManager::set_audio_event_enabled(
+            self, event_name, enabled,
+        )
+    }
+
+    fn set_audio_event_volume_override(&mut self, event_name: String, volume: Real) {
+        game_engine::common::audio::game_audio::AudioManager::set_audio_event_volume_override(
+            self, event_name, volume,
+        )
+    }
+
+    fn remove_playing_audio(&mut self, event_name: &str) {
+        game_engine::common::audio::game_audio::AudioManager::remove_playing_audio(self, event_name)
+    }
+
+    fn remove_all_disabled_audio(&mut self) {
+        game_engine::common::audio::game_audio::AudioManager::remove_all_disabled_audio(self)
+    }
+
+    fn has_music_track_completed(&self, track_name: &str, number_of_times: Int) -> Bool {
+        game_engine::common::audio::game_audio::AudioManager::has_music_track_completed(
+            self,
+            track_name,
+            number_of_times,
+        )
     }
 }
 
@@ -556,6 +719,22 @@ impl TheAudio {
         object.owning_world_services().map(|world| Self::of(&world))
     }
 
+    /// Facade fallback for early catalog access that historically used the
+    /// thread's published CommonServices directly. This preserves the same
+    /// panic when no engine services are published; it does not invent audio.
+    pub(crate) fn thread_fallback() -> Self {
+        Self {
+            common: game_engine::common::common_services::common_services(),
+            world: None,
+        }
+    }
+
+    /// Owning object's audio when it has a world, otherwise the historical
+    /// thread-published catalog fallback used by direct manager access.
+    pub(crate) fn for_object_or_thread(object: &Object) -> Self {
+        Self::of_object(object).unwrap_or_else(Self::thread_fallback)
+    }
+
     /// Register this world as its engine's audio owner/locality/view
     /// resolver and create its AudioManager (C++ `AudioManager::init`).
     pub fn install_resolvers(&self) {
@@ -575,6 +754,26 @@ impl TheAudio {
                 get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
             f(&manager)
         })
+    }
+
+    /// Run `f` against this engine's audio sink through the GameLogic-owned
+    /// boundary. A poisoned manager lock produces `fallback`, preserving the
+    /// facade's existing None/zero/false behavior at each caller.
+    fn with_sink<R>(&self, fallback: R, f: impl FnOnce(&mut dyn LogicAudioSink) -> R) -> R {
+        self.with_manager(|manager| match manager.lock() {
+            Ok(mut guard) => f(&mut *guard),
+            Err(_) => fallback,
+        })
+    }
+
+    /// Look up an authored audio event definition through this engine's sink.
+    pub fn find_audio_event_info(&self, event_name: &str) -> Option<Arc<AudioEventInfo>> {
+        self.with_sink(None, |sink| sink.find_audio_event_info(event_name))
+    }
+
+    /// Register an authored audio event definition through this engine's sink.
+    pub fn register_audio_event_info(&self, info: AudioEventInfo) {
+        self.with_sink((), |sink| sink.register_audio_event_info(info));
     }
 
     /// C++ `TheAudio->getMiscAudio()`: this engine's MiscAudio as filled by
@@ -655,12 +854,8 @@ impl TheAudio {
 
         let mut engine_event = leftover_event_to_engine(event);
 
-        self.with_manager(|manager| {
-            let mut manager = match manager.lock() {
-                Ok(guard) => guard,
-                Err(_) => return 0,
-            };
-            if let Some(info) = manager.find_audio_event_info(engine_event.get_event_name()) {
+        self.with_sink(0, |sink| {
+            if let Some(info) = sink.find_audio_event_info(engine_event.get_event_name()) {
                 engine_event.set_audio_event_info(info);
             }
             // C++ AudioManager::addAudioEvent (GameAudio.cpp:391-396) returns AHSV_Error
@@ -669,11 +864,11 @@ impl TheAudio {
 
             match submission {
                 LogicAudioSubmission::Ambient(Some(index)) => {
-                    manager.add_audio_event_for_player(&engine_event, index)
+                    sink.add_audio_event_for_player(&engine_event, index)
                 }
-                LogicAudioSubmission::Ambient(None) => manager.add_audio_event(&engine_event),
+                LogicAudioSubmission::Ambient(None) => sink.add_audio_event(&engine_event),
                 LogicAudioSubmission::Explicit(locality) => {
-                    manager.add_audio_event_with_locality(&engine_event, locality)
+                    sink.add_audio_event_with_locality(&engine_event, locality)
                 }
             }
         })
@@ -687,13 +882,7 @@ impl TheAudio {
         if handle == 0 {
             return;
         }
-
-        self.with_manager(|manager| {
-            let manager_lock = manager.lock();
-            if let Ok(mut manager) = manager_lock {
-                manager.remove_audio_event(handle);
-            }
-        })
+        self.with_sink((), |sink| sink.remove_audio_event(handle));
     }
 
     pub fn is_currently_playing(&self, handle: u32) -> Bool {
@@ -701,51 +890,28 @@ impl TheAudio {
             return false;
         }
 
-        self.with_manager(|manager| {
-            let manager_lock = manager.lock();
-            if let Ok(manager) = manager_lock {
-                manager.is_currently_playing(handle)
-            } else {
-                false
-            }
-        })
+        self.with_sink(false, |sink| sink.is_currently_playing(handle))
     }
 
     pub fn get_audio_length_ms(&self, event: &AudioEventRts) -> Real {
         let mut engine_event = leftover_event_to_engine(event);
 
-        self.with_manager(|manager| {
-            let manager_lock = manager.lock();
-            let Ok(mut manager) = manager_lock else {
-                return 0.0;
-            };
-
-            if let Some(info) = manager.find_audio_event_info(engine_event.get_event_name()) {
+        self.with_sink(0.0, |sink| {
+            if let Some(info) = sink.find_audio_event_info(engine_event.get_event_name()) {
                 engine_event.set_audio_event_info(info);
+                sink.get_audio_length_ms(&engine_event)
             } else {
-                return 0.0;
+                0.0
             }
-
-            manager.get_audio_length_ms(&engine_event)
         })
     }
 
     pub fn set_volume(&self, volume: Real, affect: EngineAudioAffect) {
-        self.with_manager(|manager| {
-            let manager_lock = manager.lock();
-            if let Ok(mut guard) = manager_lock {
-                guard.set_volume(volume, affect);
-            }
-        })
+        self.with_sink((), |sink| sink.set_volume(volume, affect));
     }
 
     pub fn update(&self) {
-        self.with_manager(|manager| {
-            let manager_lock = manager.lock();
-            if let Ok(mut guard) = manager_lock {
-                guard.update();
-            }
-        })
+        self.with_sink((), |sink| sink.update());
     }
 
     pub fn update_with_view(
@@ -753,93 +919,51 @@ impl TheAudio {
         observation: game_engine::common::audio::game_audio::AudioViewObservation,
         visible: &mut dyn FnMut(&game_engine::common::audio::audio_event_rts::Coord3D) -> bool,
     ) {
-        self.with_manager(|manager| {
-            let manager_lock = manager.lock();
-            if let Ok(mut guard) = manager_lock {
-                guard.update_with_view(observation, visible);
-            }
-        })
+        self.with_sink((), |sink| sink.update_with_view(observation, visible));
     }
 
     pub fn pause_audio(&self, affect: EngineAudioAffect) {
-        self.with_manager(|manager| {
-            let manager_lock = manager.lock();
-            if let Ok(mut guard) = manager_lock {
-                guard.pause_audio(affect);
-            }
-        })
+        self.with_sink((), |sink| sink.pause_audio(affect));
     }
 
     pub fn resume_audio(&self, affect: EngineAudioAffect) {
-        self.with_manager(|manager| {
-            let manager_lock = manager.lock();
-            if let Ok(mut guard) = manager_lock {
-                guard.resume_audio(affect);
-            }
-        })
+        self.with_sink((), |sink| sink.resume_audio(affect));
     }
 
     /// C++ `TheAudio->loseFocus()` (`GameAudio.cpp:1071-1082`).
     pub fn lose_focus(&self) {
-        self.with_manager(|manager| {
-            if let Ok(mut guard) = manager.lock() {
-                guard.lose_focus();
-            }
-        })
+        self.with_sink((), |sink| sink.lose_focus());
     }
 
     /// C++ `TheAudio->regainFocus()` (`GameAudio.cpp:1086-1100`).
     pub fn regain_focus(&self) {
-        self.with_manager(|manager| {
-            if let Ok(mut guard) = manager.lock() {
-                guard.regain_focus();
-            }
-        })
+        self.with_sink((), |sink| sink.regain_focus());
     }
 
     pub fn set_audio_event_enabled(&self, event_name: &str, enabled: Bool) {
-        self.with_manager(|manager| {
-            let manager_lock = manager.lock();
-            if let Ok(mut guard) = manager_lock {
-                guard.set_audio_event_enabled(event_name.to_string(), enabled);
-            }
-        })
+        self.with_sink((), |sink| {
+            sink.set_audio_event_enabled(event_name.to_string(), enabled)
+        });
     }
 
     pub fn set_audio_event_volume_override(&self, event_name: &str, volume: Real) {
-        self.with_manager(|manager| {
-            let manager_lock = manager.lock();
-            if let Ok(mut guard) = manager_lock {
-                guard.set_audio_event_volume_override(event_name.to_string(), volume);
-            }
-        })
+        self.with_sink((), |sink| {
+            sink.set_audio_event_volume_override(event_name.to_string(), volume)
+        });
     }
 
     pub fn remove_audio_event_by_name(&self, event_name: &str) {
-        self.with_manager(|manager| {
-            let manager_lock = manager.lock();
-            if let Ok(mut guard) = manager_lock {
-                guard.remove_playing_audio(event_name);
-            }
-        })
+        self.with_sink((), |sink| sink.remove_playing_audio(event_name));
     }
 
     pub fn remove_disabled_events(&self) {
-        self.with_manager(|manager| {
-            let manager_lock = manager.lock();
-            if let Ok(mut guard) = manager_lock {
-                guard.remove_all_disabled_audio();
-            }
-        })
+        self.with_sink((), |sink| sink.remove_all_disabled_audio());
     }
 
     /// C++ `TheAudio->hasMusicTrackCompleted(track, times)`.
     pub fn has_music_track_completed(&self, track_name: &str, number_of_times: i32) -> bool {
-        self.with_manager(|manager| {
-            let Ok(guard) = manager.lock() else {
-                return false;
-            };
-            guard.has_music_track_completed(track_name, number_of_times)
+        self.with_sink(false, |sink| {
+            sink.has_music_track_completed(track_name, number_of_times)
         })
     }
 }

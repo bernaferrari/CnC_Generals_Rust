@@ -939,7 +939,8 @@ impl ParticleUplinkCannonUpdate {
     }
 
     fn play_audio_event(audio: Option<&TheAudio>, event: &mut AudioEventRts, object_id: ObjectID, position: &Coord3D) {
-        if event.is_currently_playing() || event.get_event_name().is_empty() {
+        if audio.is_some_and(|audio| audio.is_currently_playing(event.get_playing_handle()))
+            || event.get_event_name().is_empty() {
             return;
         }
 
@@ -953,7 +954,7 @@ impl ParticleUplinkCannonUpdate {
     }
 
     fn stop_audio_event(audio: Option<&TheAudio>, event: &mut AudioEventRts) {
-        if event.is_currently_playing() {
+        if audio.is_some_and(|audio| audio.is_currently_playing(event.get_playing_handle())) {
             if let Some(audio) = audio {
                 audio.remove_audio_event(event.get_playing_handle());
             }

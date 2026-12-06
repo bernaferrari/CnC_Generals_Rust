@@ -811,7 +811,9 @@ impl SpectreGunshipUpdate {
     fn friend_enable_afterburners(&mut self, gunship: &mut GameObject, enable: bool) {
         if enable {
             gunship.set_model_condition_state(MODELCONDITION_JETAFTERBURNER);
-            if !self.afterburner_sound.is_currently_playing()
+            if !TheAudio::of_object(gunship).is_some_and(|audio| {
+                audio.is_currently_playing(self.afterburner_sound.get_playing_handle())
+            })
                 && !self.afterburner_sound.event_name.is_empty()
             {
                 self.afterburner_sound.set_object_id(gunship.get_id());
@@ -823,7 +825,9 @@ impl SpectreGunshipUpdate {
             }
         } else {
             gunship.clear_model_condition_state(MODELCONDITION_JETAFTERBURNER);
-            if self.afterburner_sound.is_currently_playing() {
+            if TheAudio::of_object(gunship).is_some_and(|audio| {
+                audio.is_currently_playing(self.afterburner_sound.get_playing_handle())
+            }) {
                 if let Some(audio) = TheAudio::of_object(gunship) {
                     audio.remove_audio_event(self.afterburner_sound.get_playing_handle());
                 }

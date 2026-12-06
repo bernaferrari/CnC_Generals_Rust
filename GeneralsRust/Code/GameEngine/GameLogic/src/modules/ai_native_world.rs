@@ -54,7 +54,7 @@ pub struct AiNativeServices<'a> {
     pub collision: &'a mut crate::object::collide::collision_system::CollisionSystem,
     pub shroud: &'a mut crate::system::shroud_manager::ShroudManager,
     pub spatial_objects: &'a mut crate::object_manager::ObjectManager,
-    pub audio: &'a mut game_engine::common::audio::AudioManager,
+    pub audio: &'a mut dyn crate::helpers::LogicAudioSink,
     pub audio_locality: &'a dyn game_engine::common::audio::AudioLocalityResolver,
     pub random: &'a mut dyn game_engine::common::common_services::LogicRandom,
     pub rules: &'a crate::ai::AiData,
