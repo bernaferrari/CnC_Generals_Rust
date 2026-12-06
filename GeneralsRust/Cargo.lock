@@ -3450,6 +3450,7 @@ dependencies = [
 name = "generals-sim"
 version = "0.1.0"
 dependencies = [
+ "bincode_legacy",
  "bitflags 2.13.2",
  "game_engine",
  "generals_game_domain",

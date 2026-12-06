@@ -340,7 +340,7 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<NativeDieRecor
             slow_deaths.push((id.0, receipt));
         }
         if object.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Complete
-            && !object.kill_experience_awarded
+            && !object.active_body_ledger.kill_experience_awarded
         {
             return Err(corrupted(
                 "full score completion lacks independent XP admission receipt",

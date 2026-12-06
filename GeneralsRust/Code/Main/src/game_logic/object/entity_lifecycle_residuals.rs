@@ -215,32 +215,32 @@ impl EmoticonSurrenderResidual {
 
 impl ActiveBodyCrushResidual {
     pub(crate) fn present(object: &Object) -> bool {
-        object.front_crushed
-            || object.back_crushed
-            || object.indestructible
+        object.active_body_ledger.front_crushed
+            || object.active_body_ledger.back_crushed
+            || object.active_body_ledger.indestructible
             || object.last_damage_source.is_some()
-            || object.last_damage_timestamp.is_some()
-            || object.last_healing_timestamp.is_some()
+            || object.active_body_ledger.last_damage_timestamp.is_some()
+            || object.active_body_ledger.last_healing_timestamp.is_some()
     }
 
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
-            front_crushed: object.front_crushed,
-            back_crushed: object.back_crushed,
-            indestructible: object.indestructible,
+            front_crushed: object.active_body_ledger.front_crushed,
+            back_crushed: object.active_body_ledger.back_crushed,
+            indestructible: object.active_body_ledger.indestructible,
             last_damage_source: object.last_damage_source,
-            last_damage_timestamp: object.last_damage_timestamp,
-            last_healing_timestamp: object.last_healing_timestamp,
+            last_damage_timestamp: object.active_body_ledger.last_damage_timestamp,
+            last_healing_timestamp: object.active_body_ledger.last_healing_timestamp,
         }
     }
 
     pub(crate) fn apply(self, object: &mut Object) {
-        object.front_crushed = self.front_crushed;
-        object.back_crushed = self.back_crushed;
-        object.indestructible = self.indestructible;
+        object.active_body_ledger.front_crushed = self.front_crushed;
+        object.active_body_ledger.back_crushed = self.back_crushed;
+        object.active_body_ledger.indestructible = self.indestructible;
         object.last_damage_source = self.last_damage_source;
-        object.last_damage_timestamp = self.last_damage_timestamp;
-        object.last_healing_timestamp = self.last_healing_timestamp;
+        object.active_body_ledger.last_damage_timestamp = self.last_damage_timestamp;
+        object.active_body_ledger.last_healing_timestamp = self.last_healing_timestamp;
         object.apply_crush_die_model_conditions();
     }
 }

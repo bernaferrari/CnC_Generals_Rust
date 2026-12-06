@@ -661,10 +661,10 @@ impl SnapshotBuilder {
             &["STEALTHED", "DETECTED", "BOOBY_TRAPPED"],
         );
         object.core.object_status_bits = snapshot.lifecycle.object_status_bits & !projected;
-        object.health = snapshot.health.clone();
+        object.active_body_ledger.health = snapshot.health.clone();
         // Canonical Body maximum comes from the saved runtime record, not the
         // reconstructed ThingTemplate definition. No health callbacks replay.
-        object.max_health = snapshot.health.maximum;
+        object.active_body_ledger.max_health = snapshot.health.maximum;
         object.movement = snapshot.movement.clone();
         // C++ ExperienceTracker::xfer transfers XP/rank verbatim, and its
         // loadPostProcess is empty. This required object record is authoritative,

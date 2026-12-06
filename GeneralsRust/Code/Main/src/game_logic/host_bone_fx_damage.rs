@@ -1030,10 +1030,11 @@ impl crate::game_logic::GameLogic {
                 return Ok(());
             };
             object.ensure_compatibility_bone_fx();
+            let last_damage_info_type = object.last_damage_info_type;
             let Some(bfx) = object.bone_fx_damage.as_mut() else {
                 return Ok(());
             };
-            bfx.stamp_last_damage_type(object.last_damage_info_type);
+            bfx.stamp_last_damage_type(last_damage_info_type);
             if !bfx.active {
                 bfx.init_times_with_random(now, &mut |lo, hi| self.logic_random.next_real(lo, hi));
                 bfx.active = true;

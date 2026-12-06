@@ -310,9 +310,6 @@ pub struct Object {
 
     /// Object status
     pub status: ObjectStatus,
-    /// C++ ActiveBody::m_indestructible (map objectIndestructible / UNIT INDESTRUCTIBLE).
-    #[serde(default)]
-    pub indestructible: bool,
 
     /// Wave 754: EjectPilotDie onDie already fired (death-start residual).
     #[serde(default)]
@@ -465,12 +462,6 @@ pub struct Object {
     /// C++ `findModule("SquishCollide")` residual (Object.cpp:1133).
     #[serde(default)]
     pub has_squish_collide: bool,
-    /// C++ BodyModule front crushed residual.
-    #[serde(default)]
-    pub front_crushed: bool,
-    /// C++ BodyModule back crushed residual.
-    #[serde(default)]
-    pub back_crushed: bool,
     /// C++ PhysicsBehavior collision-interaction residuals (`m_currentOverlap`,
     /// `m_previousOverlap`, `m_ignoreCollisionsWith`, `m_lastCollidee`).
     #[serde(default)]
@@ -776,9 +767,6 @@ pub struct Object {
     /// True when the template's AI behavior is WorkerAIUpdate, not DozerAIUpdate.
     #[serde(default)]
     pub worker_ai_update: bool,
-    /// C++ BodyDamageType residual (drives DAMAGED/REALLYDAMAGED/RUBBLE bits).
-    #[serde(default)]
-    pub body_damage_state: generals_sim::object::BodyDamageType,
     /// C++ `AIInternalMoveToState::m_ambientPlayingHandle` event name.
     #[serde(default)]
     pub move_loop_audio: Option<String>,
@@ -789,8 +777,11 @@ pub struct Object {
     #[serde(default = "default_true")]
     pub ambient_sound_enabled_from_script: bool,
 
-    /// Health system
-    pub health: Health,
+    /// Sim-owned plain-data ActiveBody ledger. The compatibility `Deref`
+    /// facade below keeps the legacy flat field paths (`object.health`,
+    /// `object.subdual_damage`, ...) while this nested value is the single
+    /// stored owner.
+    pub active_body_ledger: generals_sim::object::active_body::ActiveBodyLedger,
 
     /// Movement system
     pub movement: Movement,
@@ -885,14 +876,6 @@ pub struct Object {
 
     /// Template name for identification
     pub template_name: String,
-
-    /// Maximum health
-    pub max_health: f32,
-
-    /// C++ `ActiveBody::m_initialHealth` (INI `InitialHealth`). Distinct from
-    /// current max. `setMaxHealth` overwrites this; `setInitialHealth` does not.
-    #[serde(default)]
-    pub initial_health: f32,
 
     /// Target location for ground attacks
     pub target_location: Option<Vec3>,
@@ -1357,9 +1340,6 @@ pub struct Object {
     /// C++ CrushDie residual.
     #[serde(default)]
     pub crush_die: Option<crate::game_logic::host_crush_die::HostCrushDieData>,
-    /// C++ ActiveBody getPreviousHealth residual.
-    #[serde(default)]
-    pub previous_health: f32,
     /// Receiving authored module continuation, serialized in the versioned roster.
     #[serde(skip)]
     pub(crate) native_die_runtime: crate::game_logic::native_die_definition::NativeDieRuntime,
@@ -1774,22 +1754,6 @@ pub struct Object {
     /// C++ StatusDamageHelper m_frameToHeal residual (Avenger paint).
     #[serde(default)]
     pub faerie_fire_until_frame: u32,
-    /// C++ ActiveBody m_currentSubdualDamage residual.
-    #[serde(default)]
-    pub subdual_damage: f32,
-    /// C++ ActiveBodyModuleData::m_subdualDamageCap. 0 = canBeSubdued false.
-    #[serde(default)]
-    pub subdual_damage_cap: f32,
-    /// C++ SubdualDamageHealRate residual (frames between heal steps; 0 = no auto-heal).
-    #[serde(default)]
-    pub subdual_heal_rate_frames: u32,
-    /// C++ SubdualDamageHealAmount residual.
-    #[serde(default)]
-    pub subdual_heal_amount: f32,
-    /// Countdown to next subdual heal step.
-    #[serde(default)]
-    pub subdual_heal_countdown: u32,
-
     /// Host residual: America Humvee TransportContain (Slots=5 + passengers fire).
     #[serde(default)]
     pub is_humvee_transport: bool,
@@ -1893,27 +1857,6 @@ pub struct Object {
     /// projectile radius hits this is the projectile controller mask and must
     /// stay independent of a later launcher rewrite of last_damage_source.
     pub last_damage_source_player_mask: u32,
-    /// C++ ActiveBody::m_lastDamageCleared; does not erase last DamageInfo.
-    #[serde(default)]
-    pub(crate) last_damage_cleared: bool,
-    /// C++ BodyModule `getLastDamageTimestamp` residual (TunnelContain nemesis window).
-    #[serde(default)]
-    pub last_damage_timestamp: Option<u32>,
-    /// C++ ActiveBody `m_lastHealingTimestamp` (attemptHealing stamps lastDamageInfo).
-    #[serde(default)]
-    pub last_healing_timestamp: Option<u32>,
-    /// C++ ActiveBody `m_lastDamageFXDone` (doDamageFX per-type throttle).
-    #[serde(default)]
-    pub last_damage_fx_done: Option<crate::game_logic::combat::DamageType>,
-    /// C++ `BodyModule::getLastDamageInfo()->in.m_damageType`.
-    #[serde(default)]
-    pub last_damage_info_type: Option<crate::game_logic::combat::DamageType>,
-    /// C++ ActiveBody `m_nextDamageFXTime` (logic frame; throttle gate).
-    #[serde(default)]
-    pub next_damage_fx_time: u32,
-    /// C++ ActiveBody scoreTheKill once per death (splash/residual + direct-fire).
-    #[serde(default)]
-    pub kill_experience_awarded: bool,
     /// Team admitted at lethal onDie for Slow/Jet/Heli final destroyObject credit.
     /// C++ destroyObject itself carries no killer; Main's DestructionEvent does.
     #[serde(default)]
@@ -2057,6 +2000,29 @@ pub struct Object {
     #[serde(default)]
     pub drawable_overlay_icons: Vec<DrawableOverlayIcon>,
 
+}
+
+/// Stage-1 compatibility facade for the sim-owned ActiveBody ledger.
+///
+/// This is intentionally not a general smart-pointer abstraction: it exists
+/// only so the hundreds of legacy `object.health` / `object.subdual_damage`
+/// field paths continue to name the single nested owner while the body/damage
+/// migration proceeds. New or persistence-owned code should prefer the
+/// explicit `active_body_ledger` path.
+impl std::ops::Deref for Object {
+    type Target = generals_sim::object::active_body::ActiveBodyLedger;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.active_body_ledger
+    }
+}
+
+impl std::ops::DerefMut for Object {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.active_body_ledger
+    }
 }
 
 pub use generals_sim::weapon::{WeaponFireStatus, WeaponLockType};

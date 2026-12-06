@@ -384,10 +384,11 @@ impl GameLogic {
                     continue;
                 }
                 let max_h = target.health.maximum.max(target.max_health);
+                let ledger = &mut target.active_body_ledger;
                 seed_microwave_subdual_if_unauthored(
-                    &mut target.subdual_damage_cap,
-                    &mut target.subdual_heal_rate_frames,
-                    &mut target.subdual_heal_amount,
+                    &mut ledger.subdual_damage_cap,
+                    &mut ledger.subdual_heal_rate_frames,
+                    &mut ledger.subdual_heal_amount,
                     max_h,
                 );
                 let was = target.is_subdued();
@@ -1224,12 +1225,16 @@ impl GameLogic {
                 let Some(obj) = self.objects.get_mut(&id) else {
                     continue;
                 };
+                // CPP AutoHealBehavior::update reads the receiving Body values,
+                // including small/zero maxima; no bootstrap estimate belongs here.
+                // Reads hoist above the module loan: the ledger facade borrows
+                // the whole object through Deref.
+                let health_current = obj.health.current;
+                let health_maximum = obj.health.maximum;
                 let Some(ah) = obj.default_auto_heal.as_mut() else {
                     continue;
                 };
-                // CPP AutoHealBehavior::update reads the receiving Body values,
-                // including small/zero maxima; no bootstrap estimate belongs here.
-                ah.prepare_heal_amount(frame, obj.health.current, obj.health.maximum)
+                ah.prepare_heal_amount(frame, health_current, health_maximum)
             };
             if amount > 0.0 {
                 // Radius-zero pulseHealObject uses the healer itself as source.

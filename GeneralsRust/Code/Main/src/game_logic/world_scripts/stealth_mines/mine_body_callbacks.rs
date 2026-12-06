@@ -79,8 +79,9 @@ impl GameLogic {
             let health = md.clamp_empty_regen_health(obj.health.current);
             let empty = md.virtual_mines_remaining == 0;
             obj.internal_change_health(health - obj.health.current);
+            let synced_health = obj.health.current;
             if let Some(md) = obj.mine_data.as_mut() {
-                md.last_synced_health = Some(obj.health.current);
+                md.last_synced_health = Some(synced_health);
             }
             let bit = 1u128 << crate::game_logic::host_enum_table_residual::rubble_model_bit();
             if empty {

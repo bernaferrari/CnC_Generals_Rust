@@ -356,10 +356,11 @@ fn creator_disappearance_drains_through_body_without_detonating_virtual_charges(
     let (peer, _) = mine_world();
     {
         let mine = world.objects.get_mut(&id).unwrap();
+        let synced_health = mine.health.current;
         let data = mine.mine_data.as_mut().unwrap();
         data.producer_id = Some(ObjectId(99991));
         data.next_death_check_frame = 300;
-        data.last_synced_health = Some(mine.health.current);
+        data.last_synced_health = Some(synced_health);
     }
     world.frame = 300;
     world.update_land_mine_regen_and_virtual();

@@ -113,10 +113,11 @@ impl GameLogic {
                 .unwrap_or(0.0);
             self.apply_guarded_mine_body_drain_with_effects(mine_id, amount, effects)?;
             if let Some(obj) = self.objects.get_mut(&mine_id) {
+                let synced_health = obj.health.current;
                 if let Some(md) = obj.mine_data.as_mut() {
                     // CPP disarm's count reset follows the guarded damage callback.
                     let _ = md.disarm_regenerating_pad();
-                    md.last_synced_health = Some(obj.health.current);
+                    md.last_synced_health = Some(synced_health);
                 }
                 obj.model_condition_bits |= 1u128 << rubble_model_bit();
                 obj.set_status_masked(true);

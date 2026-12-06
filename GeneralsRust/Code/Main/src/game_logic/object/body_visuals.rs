@@ -313,8 +313,9 @@ impl Object {
             if !retired.is_empty() {
                 body_fx(self, BodyStateFx::BoneParticleRetirement(retired), source);
             }
+            let last_damage_info_type = self.last_damage_info_type;
             if let Some(bfx) = self.bone_fx_damage.as_mut() {
-                bfx.stamp_last_damage_type(self.last_damage_info_type);
+                bfx.stamp_last_damage_type(last_damage_info_type);
             }
             body_fx(
                 self,

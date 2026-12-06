@@ -1208,7 +1208,8 @@ impl SnapshotBuilder {
         // Body enum and any positive-HP AI-dead flag; zero HP is always dead.
         // Pure model reconstruction must not replay damage or death callbacks.
         for object in game_logic.host_objects_mut().registered_values_mut() {
-            object.restore_body_observation(Some(object.body_damage_state));
+            let body_damage_state = object.active_body_ledger.body_damage_state;
+            object.restore_body_observation(Some(body_damage_state));
         }
         // CPP TurretAI::loadPostProcess361–365 derives the initial team
         // from the loaded target rather than saving a stale team surrogate.

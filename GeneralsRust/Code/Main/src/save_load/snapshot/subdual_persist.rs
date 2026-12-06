@@ -100,13 +100,15 @@ fn capture(game_logic: &GameLogic) -> Vec<SubdualRecordSnapshot> {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        if object.subdual_damage == 0.0 && object.subdual_heal_countdown == 0 {
+        if object.active_body_ledger.subdual_damage == 0.0
+            && object.active_body_ledger.subdual_heal_countdown == 0
+        {
             continue;
         }
         objects.push(SubdualRecordSnapshot {
             object_id: id,
-            current_subdual_damage_bits: object.subdual_damage.to_bits(),
-            healing_step_countdown: object.subdual_heal_countdown,
+            current_subdual_damage_bits: object.active_body_ledger.subdual_damage.to_bits(),
+            healing_step_countdown: object.active_body_ledger.subdual_heal_countdown,
         });
     }
     objects
@@ -139,8 +141,8 @@ fn reset_subdual(game_logic: &mut GameLogic) {
         .collect();
     for id in ids {
         if let Some(object) = game_logic.host_object_mut(id) {
-            object.subdual_damage = 0.0;
-            object.subdual_heal_countdown = 0;
+            object.active_body_ledger.subdual_damage = 0.0;
+            object.active_body_ledger.subdual_heal_countdown = 0;
         }
     }
 }
@@ -150,8 +152,8 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &[SubdualRecordSnapshot]) 
         let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
         };
-        object.subdual_damage = entry.current_subdual_damage();
-        object.subdual_heal_countdown = entry.healing_step_countdown;
+        object.active_body_ledger.subdual_damage = entry.current_subdual_damage();
+        object.active_body_ledger.subdual_heal_countdown = entry.healing_step_countdown;
     }
 }
 

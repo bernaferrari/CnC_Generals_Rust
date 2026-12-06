@@ -106,7 +106,7 @@ impl SnapshotBuilder {
             // body store). When GameWorld is coupled, that is GW HP — not the
             // mid-frame HashMap field that can lag writeback.
             health: {
-                let mut h = object.health.clone();
+                let mut h = object.active_body_ledger.health.clone();
                 if let Some(hp) = game_logic.host_authoritative_health(object.id) {
                     h.current = hp;
                 }

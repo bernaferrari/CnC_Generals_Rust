@@ -440,8 +440,8 @@ pub(super) fn apply(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) -> Sav
             .objects
             .get_mut(id)
             .expect("validated saved Object owner");
-        object.next_damage_fx_time = saved.body.next_fx_time;
-        object.last_damage_fx_done = saved.body.last_fx;
+        object.active_body_ledger.next_damage_fx_time = saved.body.next_fx_time;
+        object.active_body_ledger.last_damage_fx_done = saved.body.last_fx;
         object.target_location = saved.target_position;
         object.status.is_aiming_weapon = saved.aiming_weapon;
         object.status.is_firing_weapon = saved.firing_weapon;

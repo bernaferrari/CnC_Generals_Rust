@@ -19,17 +19,18 @@ pub(super) struct ObjectBodySnapshot {
 
 impl ObjectBodySnapshot {
     pub(super) fn capture(object: &Object) -> Self {
+        let ledger = &object.active_body_ledger;
         Self {
             source_id: object.last_damage_source,
-            timestamp: object.last_damage_timestamp,
-            previous_health: object.previous_health,
-            damage_state: object.body_damage_state.ordinal(),
-            initial_health: object.initial_health,
-            kill_experience_awarded: object.kill_experience_awarded,
-            next_fx_time: object.next_damage_fx_time,
-            last_fx: object.last_damage_fx_done,
-            last_damage_type: object.last_damage_info_type,
-            last_damage_cleared: object.last_damage_cleared,
+            timestamp: ledger.last_damage_timestamp,
+            previous_health: ledger.previous_health,
+            damage_state: ledger.body_damage_state.ordinal(),
+            initial_health: ledger.initial_health,
+            kill_experience_awarded: ledger.kill_experience_awarded,
+            next_fx_time: ledger.next_damage_fx_time,
+            last_fx: ledger.last_damage_fx_done,
+            last_damage_type: ledger.last_damage_info_type,
+            last_damage_cleared: ledger.last_damage_cleared,
         }
     }
 
@@ -50,12 +51,12 @@ impl ObjectBodySnapshot {
 
     pub(super) fn apply(&self, object: &mut Object) {
         object.last_damage_source = self.source_id;
-        object.last_damage_cleared = self.last_damage_cleared;
-        object.last_damage_timestamp = self.timestamp;
-        object.last_damage_info_type = self.last_damage_type;
-        object.previous_health = self.previous_health;
-        object.initial_health = self.initial_health;
-        object.kill_experience_awarded = self.kill_experience_awarded;
+        object.active_body_ledger.last_damage_cleared = self.last_damage_cleared;
+        object.active_body_ledger.last_damage_timestamp = self.timestamp;
+        object.active_body_ledger.last_damage_info_type = self.last_damage_type;
+        object.active_body_ledger.previous_health = self.previous_health;
+        object.active_body_ledger.initial_health = self.initial_health;
+        object.active_body_ledger.kill_experience_awarded = self.kill_experience_awarded;
         object.restore_body_observation(Some(generals_sim::object::BodyDamageType::from_ordinal(
             self.damage_state,
         )));
