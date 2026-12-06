@@ -73,6 +73,14 @@ impl FirewallIntegration for WindowsFirewallHelper {
         };
         use windows::core::{BSTR, ComInterface};
 
+        // SAFETY: raw COM FFI. COM is initialized on this thread by the
+        // CoInitializeEx call inside the block (an S_FALSE "already
+        // initialized" result is explicitly tolerated). The CLSID/interface
+        // types come from the typed `windows` crate, which guarantees the
+        // vtable layouts match the real COM objects; every object pointer is
+        // produced by an HRESULT-checked call, used only within this block,
+        // and released by its RAII wrapper on drop. BSTR arguments are
+        // owned, validly terminated strings constructed via BSTR::from.
         unsafe {
             // Initialize COM
             if let Err(e) = CoInitializeEx(None, COINIT_APARTMENTTHREADED) {
@@ -170,6 +178,14 @@ impl FirewallIntegration for WindowsFirewallHelper {
         };
         use windows::core::BSTR;
 
+        // SAFETY: raw COM FFI. COM is initialized on this thread by the
+        // CoInitializeEx call inside the block (an S_FALSE "already
+        // initialized" result is explicitly tolerated). The CLSID/interface
+        // types come from the typed `windows` crate, which guarantees the
+        // vtable layouts match the real COM objects; every object pointer is
+        // produced by an HRESULT-checked call, used only within this block,
+        // and released by its RAII wrapper on drop. BSTR arguments are
+        // owned, validly terminated strings constructed via BSTR::from.
         unsafe {
             // Initialize COM
             if let Err(e) = CoInitializeEx(None, COINIT_APARTMENTTHREADED) {
@@ -214,6 +230,14 @@ impl FirewallIntegration for WindowsFirewallHelper {
         };
         use windows::core::BSTR;
 
+        // SAFETY: raw COM FFI. COM is initialized on this thread by the
+        // CoInitializeEx call inside the block (an S_FALSE "already
+        // initialized" result is explicitly tolerated). The CLSID/interface
+        // types come from the typed `windows` crate, which guarantees the
+        // vtable layouts match the real COM objects; every object pointer is
+        // produced by an HRESULT-checked call, used only within this block,
+        // and released by its RAII wrapper on drop. BSTR arguments are
+        // owned, validly terminated strings constructed via BSTR::from.
         unsafe {
             // Initialize COM
             if let Err(e) = CoInitializeEx(None, COINIT_APARTMENTTHREADED) {

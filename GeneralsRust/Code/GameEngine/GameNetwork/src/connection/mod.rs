@@ -223,7 +223,12 @@ impl CommandProcessorContext {
                 let portable_path = data.filename.clone();
                 let target_path = {
                     let game_state = get_game_state();
-                    game_state.portable_map_path_to_real_map_path(&portable_path)
+                    let global_data = game_engine::common::global_data::read();
+                    crate::map_paths::from_portable(
+                        &portable_path,
+                        game_state.get_save_directory(),
+                        global_data.get_user_data_dir(),
+                    )
                 };
                 let target_path = PathBuf::from(&target_path);
 

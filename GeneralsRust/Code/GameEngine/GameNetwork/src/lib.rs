@@ -114,6 +114,7 @@ pub mod ip_enumeration;
 pub mod keep_alive; // Keep-alive system for NAT mapping and connection health
 pub mod lan_api;
 pub mod matchmaking;
+pub(crate) mod map_paths;
 pub mod nat;
 pub mod nat_traversal;
 pub mod net_command_list;
@@ -1443,7 +1444,12 @@ impl NetworkInterface {
         let command_id = self.connection_manager.read().await.command_ids().next_id();
         let portable_name = {
             let game_state = get_game_state();
-            game_state.real_map_path_to_portable_map_path(&path_ref.to_string_lossy())
+            let global_data = game_engine::common::global_data::read();
+            crate::map_paths::to_portable(
+                &path_ref.to_string_lossy(),
+                game_state.get_save_directory(),
+                global_data.get_user_data_dir(),
+            )
         };
 
         let file_metadata = FileMetadata {
@@ -1506,7 +1512,12 @@ impl NetworkInterface {
         };
         let portable_name = {
             let game_state = get_game_state();
-            game_state.real_map_path_to_portable_map_path(&path_ref.to_string_lossy())
+            let global_data = game_engine::common::global_data::read();
+            crate::map_paths::to_portable(
+                &path_ref.to_string_lossy(),
+                game_state.get_save_directory(),
+                global_data.get_user_data_dir(),
+            )
         };
 
         let mut data = fs::read(path_ref).await.map_err(|err| {

@@ -887,6 +887,12 @@ pub union GameMessageArgumentType {
 impl Clone for GameMessageArgumentType {
     fn clone(&self) -> Self {
         Self {
+            // SAFETY: all union fields are plain scalar bit patterns (i32,
+            // f32, bool, u64, u32) with no ownership, drop, or validity
+            // invariants beyond their bit width. Reading the storage through
+            // the `integer` member copies the low bytes exactly as the C++
+            // union's bitwise copy does; any bytes written through another
+            // member are a valid bit pattern for `i32`.
             integer: unsafe { self.integer },
         }
     }

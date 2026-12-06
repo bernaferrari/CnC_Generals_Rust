@@ -5,7 +5,7 @@
 // Maintains information about the game setup and slot list throughout the game.
 // Matches C++ behavior exactly for network compatibility.
 
-use once_cell::sync::OnceCell;
+use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::Arc;
@@ -27,7 +27,7 @@ pub const LAN_MAX_OPTIONS_LENGTH: usize = 1400;
 
 type MapPlayersProvider = Arc<dyn Fn(&str) -> Option<i32> + Send + Sync>;
 
-static MAP_PLAYERS_PROVIDER: OnceCell<MapPlayersProvider> = OnceCell::new();
+static MAP_PLAYERS_PROVIDER: OnceLock<MapPlayersProvider> = OnceLock::new();
 
 pub fn set_map_players_provider(provider: MapPlayersProvider) -> bool {
     MAP_PLAYERS_PROVIDER.set(provider).is_ok()
@@ -52,7 +52,7 @@ pub struct MultiplayerSettingsView {
 
 type MultiplayerSettingsProvider = Arc<dyn Fn() -> MultiplayerSettingsView + Send + Sync>;
 
-static MULTIPLAYER_SETTINGS_PROVIDER: OnceCell<MultiplayerSettingsProvider> = OnceCell::new();
+static MULTIPLAYER_SETTINGS_PROVIDER: OnceLock<MultiplayerSettingsProvider> = OnceLock::new();
 
 pub fn set_multiplayer_settings_provider(provider: MultiplayerSettingsProvider) -> bool {
     MULTIPLAYER_SETTINGS_PROVIDER.set(provider).is_ok()
@@ -66,7 +66,7 @@ pub(crate) fn lookup_multiplayer_settings() -> Option<MultiplayerSettingsView> {
 
 type GameTextProvider = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
-static GAME_TEXT_PROVIDER: OnceCell<GameTextProvider> = OnceCell::new();
+static GAME_TEXT_PROVIDER: OnceLock<GameTextProvider> = OnceLock::new();
 
 pub fn set_game_text_provider(provider: GameTextProvider) -> bool {
     GAME_TEXT_PROVIDER.set(provider).is_ok()
@@ -81,8 +81,8 @@ pub(crate) fn lookup_game_text(key: &str) -> String {
 
 type PlayerTemplateDisplayNameProvider = Arc<dyn Fn(i32) -> Option<String> + Send + Sync>;
 
-static PLAYER_TEMPLATE_DISPLAY_NAME_PROVIDER: OnceCell<PlayerTemplateDisplayNameProvider> =
-    OnceCell::new();
+static PLAYER_TEMPLATE_DISPLAY_NAME_PROVIDER: OnceLock<PlayerTemplateDisplayNameProvider> =
+    OnceLock::new();
 
 pub fn set_player_template_display_name_provider(
     provider: PlayerTemplateDisplayNameProvider,

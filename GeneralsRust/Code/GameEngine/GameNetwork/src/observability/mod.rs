@@ -750,8 +750,7 @@ pub struct HealthReport {
 }
 
 /// Global telemetry instance
-static TELEMETRY: once_cell::sync::OnceCell<Arc<TelemetrySystem>> =
-    once_cell::sync::OnceCell::new();
+static TELEMETRY: std::sync::OnceLock<Arc<TelemetrySystem>> = std::sync::OnceLock::new();
 
 /// Initialize global telemetry system
 pub async fn initialize_telemetry(config: ObservabilityConfig) -> NetworkResult<()> {

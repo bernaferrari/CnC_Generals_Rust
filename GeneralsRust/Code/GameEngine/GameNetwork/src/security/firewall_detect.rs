@@ -320,6 +320,13 @@ fn send_mangler(
         blitz_me: 0,
         padding: 0,
     };
+    // SAFETY: `data` is a live, fully initialized stack `ManglerData` for the
+    // entire slice lifetime; the byte range [4, size_of::<ManglerData>())
+    // lies entirely within that single allocated object and `u8` imposes no
+    // alignment requirement. The `.add(4)` is the parity-critical invariant:
+    // it mirrors the C++ mangler wire layout by skipping the leading `crc`
+    // field, which must be zeroed and excluded while the CRC is computed
+    // over the remaining wire bytes (FirewallHelper.cpp).
     let payload = unsafe {
         std::slice::from_raw_parts(
             (&data as *const ManglerData as *const u8).add(4),
@@ -327,6 +334,13 @@ fn send_mangler(
         )
     };
     data.crc = calculate_packet_crc(GENERALS_MAGIC_NUMBER, &payload[2..]);
+    // SAFETY: `data` is a live, fully initialized stack `ManglerData`;
+    // `repr(C, packed)` guarantees no padding, every field is an integer type
+    // with no invalid bit patterns, and reading size_of::<ManglerData>()
+    // bytes from its base address stays within the single allocated object
+    // with no alignment requirement for `u8`. The byte layout mirrors the
+    // C++ mangler wire format exactly, which is the parity-critical
+    // invariant.
     let mut bytes = unsafe {
         std::slice::from_raw_parts(
             &data as *const ManglerData as *const u8,

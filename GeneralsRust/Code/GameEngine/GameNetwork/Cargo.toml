@@ -61,7 +61,6 @@ hex = {workspace = true}
 # Additional utilities
 crc32fast = {workspace = true}
 byteorder = {workspace = true}
-once_cell = {workspace = true}
 if-addrs = {workspace = true}
 
 # Connection pooling and rate limiting

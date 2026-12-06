@@ -399,6 +399,12 @@ mod tests {
         const HEADER_MAGIC_OFFSET: usize = 4;
         const MESSAGE_LENGTH_OFFSET: usize = 4 + 2 + MAX_MESSAGE_LEN;
 
+        // SAFETY: `raw` points to the live, fully initialized stack value
+        // `msg`. HEADER_MAGIC_OFFSET + size_of::<u16>() and
+        // MESSAGE_LENGTH_OFFSET + size_of::<i32>() are fixed offsets inside
+        // the packed C++ wire layout of TransportMessage, so both reads stay
+        // within the single allocated object; read_unaligned is required and
+        // sufficient because the packed struct guarantees no field alignment.
         let header_magic =
             unsafe { std::ptr::read_unaligned(raw.add(HEADER_MAGIC_OFFSET) as *const u16) };
         let length =
