@@ -28,7 +28,6 @@ use super::native_die_persist::NativeDieRecordSnapshot;
 use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
 use super::original_disabled_persist::OriginalDisabledSnapshot;
 use super::partition_continuation_persist::PartitionContinuationRecordSnapshot;
-use super::point_defense_persist::PointDefenseRecordSnapshot;
 use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
 use super::production_door_persist::ProductionDoorRecordSnapshot;
 use super::projectile_stream_persist::ProjectileStreamRecordSnapshot;
@@ -112,8 +111,6 @@ pub struct LifecycleRecordSnapshots {
     pub power_plant_rods: Option<Vec<PowerPlantRodsRecordSnapshot>>,
     #[serde(default)]
     pub cleanup_hazard: Option<Vec<CleanupHazardRecordSnapshot>>,
-    #[serde(default)]
-    pub point_defense: Option<Vec<PointDefenseRecordSnapshot>>,
     #[serde(default)]
     pub projectile_streams: Option<Vec<ProjectileStreamRecordSnapshot>>,
     #[serde(default)]
@@ -214,9 +211,6 @@ impl LifecycleRecordSnapshots {
         }
         if let Some(row) = &self.chinook_ai {
             super::chinook_ai_persist::validate_typed_payload(row)?;
-        }
-        if let Some(row) = &self.point_defense {
-            super::point_defense_persist::validate_typed_payload(row)?;
         }
         if let Some(row) = &self.projectile_streams {
             super::projectile_stream_persist::validate_typed_payload(row)?;

@@ -4,6 +4,7 @@
 //! contains constructors before registration and is cleared before reset walks
 //! the remaining list. Both paths borrow the same allocations here.
 
+use crate::combat::point_defense::PointDefenseState;
 use crate::production::PendingSpecialPowerConstructionButton;
 use super::PowerPlantRods;
 use generals_game_domain::ObjectId;
@@ -83,6 +84,7 @@ pub struct ObjectRoster<T> {
     // New sparse components belong below this line; keep each lifetime-owned
     // migration in its own conflict-reduced block.
     proximity_updates: FxHashMap<ObjectId, super::proximity_updates::ObjectProximityUpdates>,
+    point_defense_states: FxHashMap<ObjectId, Vec<PointDefenseState>>,
     registration_order: Vec<ObjectId>,
     /// Reused across ordered mutable scans while list membership is stable.
     registration_positions: Option<FxHashMap<ObjectId, usize>>,
@@ -125,6 +127,7 @@ impl<T> Default for ObjectRoster<T> {
             power_plant_rods: FxHashMap::default(),
             airfield_pending_helipad_exits: FxHashMap::default(),
             proximity_updates: FxHashMap::default(),
+            point_defense_states: FxHashMap::default(),
             registration_order: Vec::new(),
             registration_positions: None,
             #[cfg(any(test, feature = "test-object-roster"))]
@@ -289,6 +292,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.airfield_pending_helipad_exits.remove(&id);
         self.construction_audio_loops.remove(&id);
         self.proximity_updates.remove(&id);
+        self.point_defense_states.remove(&id);
         self.map.insert(id, Box::new(object)).map(|object| *object)
     }
 
@@ -314,6 +318,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.airfield_pending_helipad_exits.remove(id);
         self.construction_audio_loops.remove(id);
         self.proximity_updates.remove(id);
+        self.point_defense_states.remove(id);
         self.mark_objects_mutably_accessed();
         let count = self.registration_order.len();
         self.registration_order.retain(|existing| existing != id);
@@ -336,6 +341,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.airfield_pending_helipad_exits.clear();
         self.construction_audio_loops.clear();
         self.proximity_updates.clear();
+        self.point_defense_states.clear();
         self.registration_order.clear();
         self.registration_positions = None;
         self.ordinary_lookup_hidden_ids = None;
@@ -483,6 +489,33 @@ impl<T: RosterEntry> ObjectRoster<T> {
             self.proximity_updates.remove(&id);
         } else if self.map.contains_key(&id) {
             self.proximity_updates.insert(id, state);
+        }
+    }
+
+    pub fn point_defense_states(&self, id: ObjectId) -> &[PointDefenseState] {
+        self.point_defense_states.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Grow the carrier's authored slots without resetting its existing timers.
+    pub fn ensure_point_defense_states(&mut self, id: ObjectId, module_count: usize) -> &mut [PointDefenseState] {
+        assert!(self.map.contains_key(&id), "point defense requires an admitted carrier");
+        let states = self.point_defense_states.entry(id).or_default();
+        if states.len() < module_count {
+            states.resize(module_count, PointDefenseState::default());
+        }
+        states
+    }
+
+    pub fn point_defense_state_mut(&mut self, id: ObjectId, slot: usize) -> Option<&mut PointDefenseState> {
+        self.point_defense_states.get_mut(&id)?.get_mut(slot)
+    }
+
+    pub fn replace_point_defense_states(&mut self, id: ObjectId, states: Vec<PointDefenseState>) {
+        if states.is_empty() {
+            self.point_defense_states.remove(&id);
+        } else {
+            assert!(self.map.contains_key(&id), "point defense requires an admitted carrier");
+            self.point_defense_states.insert(id, states);
         }
     }
 
@@ -1197,5 +1230,29 @@ mod tests {
         source.admit(id, Entry::new(id));
         assert!(source.proximity_updates(id).is_none());
         assert!(!source.has_proximity_updates());
+    }
+
+    #[test]
+    fn point_defense_state_follows_the_carrier_lifetime() {
+        let id = ObjectId(7);
+        let mut roster = ObjectRoster::default();
+        let mut peer = ObjectRoster::default();
+        roster.admit(id, Entry::new(id));
+        peer.admit(id, Entry::new(id));
+
+        roster.ensure_point_defense_states(id, 1)[0].next_shot = 17;
+        let slots = roster.ensure_point_defense_states(id, 2);
+        assert_eq!(slots[0].next_shot, 17);
+        assert_eq!(slots[1], PointDefenseState::default());
+        assert!(peer.point_defense_states(id).is_empty());
+
+        roster.remove_owned(&id).unwrap();
+        roster.admit(id, Entry::new(id));
+        assert!(roster.point_defense_states(id).is_empty());
+        assert!(roster.point_defense_state_mut(id, 0).is_none());
+
+        roster.ensure_point_defense_states(id, 1)[0].next_scan = 11;
+        roster.clear();
+        assert!(roster.point_defense_states(id).is_empty());
     }
 }

@@ -135,7 +135,6 @@ mod object_module_restore_tests;
 mod body_damage_history_persist;
 mod object_runtime;
 mod transport_movement_persist;
-mod point_defense_persist;
 mod power_plant_rods_persist;
 pub(crate) mod projectile_stream_persist;
 mod score_keeper_persist;

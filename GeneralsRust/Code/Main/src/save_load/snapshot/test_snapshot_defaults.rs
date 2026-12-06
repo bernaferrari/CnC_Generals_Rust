@@ -42,6 +42,7 @@ pub(super) fn default_object_snapshot() -> ObjectSnapshot {
         temporary_weapon_runtime: None,
         aircraft_countermeasures: None,
         money_crate: None,
+        point_defense: Vec::new(),
         transport_movement: None,
         weapon_bonus_frenzy: false,
         weapon_bonus_frenzy_level: 0,

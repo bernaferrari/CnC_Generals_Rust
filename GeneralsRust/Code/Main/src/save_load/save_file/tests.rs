@@ -686,7 +686,7 @@ fn player_general_name_archive_round_trip_preserves_player_owner() {
 }
 
 #[test]
-fn point_defense_archive_round_trip_uses_typed_pdls_without_legacy_frame() {
+fn point_defense_archive_restores_exact_slots_on_its_object() {
     let mut source = GameLogic::new();
     source.templates.insert(
         "PointDefenseOwner".into(),
@@ -696,23 +696,30 @@ fn point_defense_archive_round_trip_uses_typed_pdls_without_legacy_frame() {
     let id = source
         .create_object("PointDefenseOwner", Team::USA, Vec3::ZERO)
         .unwrap();
-    source.host_object_mut(id).unwrap().point_defense_states =
-        vec![crate::game_logic::host_point_defense::PointDefenseState {
+    use generals_sim::combat::point_defense::PointDefenseState;
+    let modules = vec![
+        PointDefenseState {
             target: Some(ObjectId(99)),
             in_range: true,
             next_scan: 4,
             next_shot: 17,
-        }];
+        },
+        PointDefenseState {
+            next_shot: 31,
+            ..Default::default()
+        },
+    ];
+    source.objects.replace_point_defense_states(id, modules.clone());
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    assert!(snapshot.lifecycle_records.point_defense.is_some());
+    assert_eq!(snapshot.objects[&id].point_defense, modules);
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
     let decoded = decode_versioned_archive(&archive);
     assert_eq!(
-        decoded.snapshot.lifecycle_records.point_defense,
-        snapshot.lifecycle_records.point_defense
+        decoded.snapshot.objects[&id].point_defense,
+        modules
     );
     assert_eq!(
         encode_snapshot_archive(&decoded.snapshot, &save_info),
@@ -725,12 +732,18 @@ fn point_defense_archive_round_trip_uses_typed_pdls_without_legacy_frame() {
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
-    let states = &receiving.host_object(id).unwrap().point_defense_states;
-    assert_eq!(states.len(), 1);
-    assert_eq!(states[0].next_scan, 4);
-    assert_eq!(states[0].next_shot, 17);
-    assert_eq!(states[0].target, Some(ObjectId(99)));
-    assert!(states[0].in_range);
+    assert_eq!(receiving.objects.point_defense_states(id), modules);
+
+    let mut modified = decoded.snapshot;
+    modified.objects.get_mut(&id).unwrap().point_defense[0].target = Some(ObjectId(0));
+    assert!(crate::save_load::snapshot::validate_decoded_world_snapshot(&modified).is_err());
+    assert!(builder.restore_from_snapshot(&modified, &mut receiving).is_err());
+    assert_eq!(receiving.objects.point_defense_states(id), modules);
+
+    modified.objects.get_mut(&id).unwrap().point_defense.clear();
+    builder.restore_from_snapshot(&modified, &mut receiving).unwrap();
+    assert!(receiving.objects.point_defense_states(id).is_empty());
+    assert_eq!(source.objects.point_defense_states(id), modules);
 }
 
 #[test]

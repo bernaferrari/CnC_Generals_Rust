@@ -35,6 +35,7 @@ impl SnapshotBuilder {
             let saved = self.snapshot_object(game_logic, object)?;
             saved.lifecycle.runtime.validate_mine_owners(*id, &mut generated_mines)?;
             super::money_crate_persist::validate_crate(&saved)?;
+            saved.validate_point_defense()?;
             objects.insert(*id, saved);
         }
 
@@ -158,6 +159,7 @@ impl SnapshotBuilder {
             temporary_weapon_runtime,
             aircraft_countermeasures: game_logic.countermeasures.get(object.id).cloned(),
             money_crate: game_logic.host_money_crates.get(object.id).cloned(),
+            point_defense: game_logic.objects.point_defense_states(object.id).to_vec(),
             transport_movement: object.unit_ai_runtime.saved_transport_movement(),
             weapon_bonus_frenzy: object.weapon_bonus_frenzy,
             weapon_bonus_frenzy_level: object.weapon_bonus_frenzy_level,

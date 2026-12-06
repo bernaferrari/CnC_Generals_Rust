@@ -2,6 +2,7 @@
 
 use super::prelude::*;
 use generals_sim::combat::neutron_missile::NeutronMissileFlight;
+use generals_sim::combat::point_defense::PointDefenseState;
 use generals_sim::object::{ConstructorLookupError, ConstructorLookupReceipt};
 use generals_sim::object::{ObjectIdentity, ObjectRoster, RosterEntry};
 use generals_sim::production::PendingSpecialPowerConstructionButton;
@@ -152,6 +153,22 @@ impl HostObjectStore {
 
     pub(crate) fn replace_proximity_updates(&mut self, id: ObjectId, state: generals_sim::object::proximity_updates::ObjectProximityUpdates) {
         self.0.replace_proximity_updates(id, state);
+    }
+
+    pub(crate) fn point_defense_states(&self, id: ObjectId) -> &[PointDefenseState] {
+        self.0.point_defense_states(id)
+    }
+
+    pub(crate) fn ensure_point_defense_states(&mut self, id: ObjectId, module_count: usize) -> &mut [PointDefenseState] {
+        self.0.ensure_point_defense_states(id, module_count)
+    }
+
+    pub(crate) fn point_defense_state_mut(&mut self, id: ObjectId, slot: usize) -> Option<&mut PointDefenseState> {
+        self.0.point_defense_state_mut(id, slot)
+    }
+
+    pub(crate) fn replace_point_defense_states(&mut self, id: ObjectId, states: Vec<PointDefenseState>) {
+        self.0.replace_point_defense_states(id, states);
     }
 
     pub(crate) fn generated_minefield(&self, id: ObjectId) -> Option<&generals_sim::object::GeneratedMinefield> {

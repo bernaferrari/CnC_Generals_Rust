@@ -231,7 +231,6 @@ impl SnapshotBuilder {
             mob_members: snapshot::mob_member_persist::capture(game_logic),
             power_plant_rods: snapshot::power_plant_rods_persist::capture_record(game_logic)?,
             cleanup_hazard: snapshot::cleanup_hazard_persist::capture_record(game_logic)?,
-            point_defense: snapshot::point_defense_persist::capture_record(game_logic)?,
             bridge_behavior: snapshot::bridge_behavior_persist::capture_record(game_logic)?,
             inferno_fire: snapshot::inferno_fire_persist::capture_record(game_logic)?,
             firewall: snapshot::firewall_persist::capture_record(game_logic)?,
@@ -1126,10 +1125,11 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.cleanup_hazard.as_deref(),
             game_logic,
         );
-        super::super::point_defense_persist::apply(
-            snapshot.lifecycle_records.point_defense.as_deref(),
-            game_logic,
-        )?;
+        for object in snapshot.objects.values() {
+            game_logic
+                .objects
+                .replace_point_defense_states(object.id, object.point_defense.clone());
+        }
         super::super::projectile_stream_persist::apply(
             snapshot.lifecycle_records.projectile_streams.as_deref(),
             game_logic,

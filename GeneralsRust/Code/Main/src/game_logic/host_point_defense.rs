@@ -172,15 +172,6 @@ pub fn is_combat_chinook_pdl_carrier(template_name: &str) -> bool {
     crate::game_logic::host_combat_chinook::is_combat_chinook_template(template_name)
 }
 
-/// Mutable state of one authored PointDefenseLaserUpdate, owned by its object.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) struct PointDefenseState {
-    pub target: Option<crate::game_logic::ObjectId>,
-    pub in_range: bool,
-    pub next_scan: u32,
-    pub next_shot: u32,
-}
-
 /// Authored module fields; weapon data is resolved from the owning world.
 #[derive(Debug, Clone)]
 pub(crate) struct PointDefenseConfig {

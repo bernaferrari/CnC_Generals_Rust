@@ -26,6 +26,7 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
         }
         object.lifecycle.runtime.validate()?;
         super::money_crate_persist::validate_crate(object)?;
+        object.validate_point_defense()?;
         object.lifecycle.runtime.validate_mine_owners(id, &mut generated_mines)?;
         object.validate_geometry_and_layer()?;
         object
@@ -800,44 +801,6 @@ mod tests {
             assert!(error.to_string().contains(expected_error), "{error}");
             assert_eq!(source.get_player(1).unwrap().general_name, "current");
         }
-    }
-
-    #[test]
-    fn schema86_typed_pdls_round_trips() {
-        let mut source = crate::game_logic::GameLogic::new();
-        source.templates.insert(
-            "PointDefenseOwner".into(),
-            crate::game_logic::ThingTemplate::new("PointDefenseOwner"),
-        );
-        source.add_player(crate::game_logic::Player::new(
-            0,
-            crate::game_logic::Team::USA,
-            "USA",
-            true,
-        ));
-        let id = source
-            .create_object(
-                "PointDefenseOwner",
-                crate::game_logic::Team::USA,
-                glam::Vec3::ZERO,
-            )
-            .unwrap();
-        source.host_object_mut(id).unwrap().point_defense_states =
-            vec![crate::game_logic::host_point_defense::PointDefenseState {
-                target: Some(crate::game_logic::ObjectId(99)),
-                in_range: true,
-                next_scan: 4,
-                next_shot: 17,
-            }];
-        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&source)
-            .unwrap();
-        let typed_before = snapshot.lifecycle_records.point_defense.clone().unwrap();
-        let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.point_defense.as_ref().unwrap(),
-            &typed_before
-        );
     }
 
     #[test]

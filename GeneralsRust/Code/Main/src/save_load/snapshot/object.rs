@@ -166,8 +166,22 @@ pub struct ObjectSnapshot {
     pub aircraft_countermeasures: Option<generals_sim::combat::countermeasures::AircraftCountermeasures>,
     /// Pickup continuation for a crate registered with the simulation.
     pub money_crate: Option<generals_sim::money_crate::HostMoneyCrateEntry>,
+    /// PointDefenseLaserUpdate continuations in authored module order.
+    pub point_defense: Vec<generals_sim::combat::point_defense::PointDefenseState>,
     /// Scripted transport movement and pending unload on this Object.
     pub transport_movement: Option<super::TransportMovementSnapshot>,
+}
+
+impl ObjectSnapshot {
+    pub(super) fn validate_point_defense(&self) -> crate::save_load::SaveLoadResult<()> {
+        if self.point_defense.iter().any(|module| module.target == Some(ObjectId(0))) {
+            return Err(crate::save_load::SaveLoadError::Corrupted(format!(
+                "invalid point-defense target for object {}",
+                self.id.0
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// Object status snapshot

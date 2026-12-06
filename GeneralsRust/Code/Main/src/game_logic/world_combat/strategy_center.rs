@@ -1215,7 +1215,7 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_point_defense::{PointDefenseState, authored_modules};
+        use crate::game_logic::host_point_defense::authored_modules;
 
         let carriers: Vec<_> = self
             .objects
@@ -1242,17 +1242,13 @@ impl GameLogic {
                 else {
                     continue;
                 };
-                let Some(carrier) = self.objects.get_mut(&carrier_id) else {
+                let Some(carrier) = self.objects.get(&carrier_id) else {
                     break;
                 };
-                if carrier.point_defense_states.len() < modules.len() {
-                    carrier
-                        .point_defense_states
-                        .resize_with(modules.len(), PointDefenseState::default);
-                }
-                let mut state = carrier.point_defense_states[index].clone();
                 let origin = carrier.get_position();
                 let carrier_radius = (*carrier.geometry_info()).bounding_circle_radius();
+                let mut state =
+                    self.objects.ensure_point_defense_states(carrier_id, modules.len())[index];
                 let scan = state.next_scan == 0;
                 if scan {
                     state.next_scan = config.scan_frames;
@@ -1385,8 +1381,8 @@ impl GameLogic {
                         }
                     }
                 }
-                if let Some(carrier) = self.objects.get_mut(&carrier_id) {
-                    carrier.point_defense_states[index] = state;
+                if let Some(slot) = self.objects.point_defense_state_mut(carrier_id, index) {
+                    *slot = state;
                 }
             }
         }
