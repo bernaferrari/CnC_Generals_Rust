@@ -1,16 +1,52 @@
-//! Build cost and time calculation system
-//!
-//! Faithfully ports the C++ ThingTemplate::calcCostToBuild and calcTimeToBuild
-//! functions from ThingTemplate.cpp, including all modifiers and bonuses.
+//! Build quotes from the caller’s world and authored rules.
 
-use crate::common::*;
-use game_engine::common::global_data;
+use crate::time::LOGIC_HZ;
 
 /// C++ ThingTemplate::calcCostToBuild's ordered Real arithmetic, before the
 /// caller converts to its cost type. Keeping handicap separate preserves the
 /// original f32 rounding in both the owned host and module-based simulation.
 pub fn apply_build_cost_modifiers(base_cost: f32, faction_modifier: f32, handicap: f32) -> f32 {
     base_cost * faction_modifier * handicap
+}
+
+/// C++ ThingTemplate::calcTimeToBuild applies Min even at full supply
+/// and caps at Max only while power is below full supply.
+pub fn production_energy_rate(
+    energy_ratio: f32,
+    penalty: f32,
+    min_speed: f32,
+    max_speed: f32,
+) -> f32 {
+    let energy_percent = energy_ratio.min(1.0);
+    let energy_short = (1.0 - energy_percent) * penalty;
+    let mut rate = (1.0 - energy_short).max(min_speed);
+    if energy_percent < 1.0 {
+        rate = rate.min(max_speed);
+    }
+    if rate <= 0.0 { 0.01 } else { rate }
+}
+
+/// Apply the two C++ Int assignments separately for admitted build durations.
+pub fn authored_build_frames(base_seconds: f32, handicap: f32, faction_factor: f32) -> u32 {
+    if !base_seconds.is_finite() || !handicap.is_finite() || !faction_factor.is_finite() {
+        return u32::MAX;
+    }
+
+    let truncate = |value: f32| value.trunc().clamp(0.0, u32::MAX as f32) as u32;
+    let base_frames = truncate(base_seconds * LOGIC_HZ as f32);
+    let after_handicap = truncate(base_frames as f32 * handicap.max(0.0));
+    truncate(after_handicap as f32 * faction_factor.max(0.0))
+}
+
+/// C++ Int compound division. Positive authored rates are used as-is.
+pub fn build_frames_at_power(authored_frames: u32, rate: f32) -> u32 {
+    if !rate.is_finite() {
+        return u32::MAX;
+    }
+    let rate = if rate <= 0.0 { 0.01 } else { rate };
+    ((authored_frames as f32) / rate)
+        .trunc()
+        .clamp(0.0, u32::MAX as f32) as u32
 }
 
 /// Global constants for build time modifiers
@@ -37,21 +73,7 @@ impl Default for GlobalBuildModifiers {
             min_low_energy_production_speed: 0.5,
             max_low_energy_production_speed: 0.8,
             multiple_factory_bonus: 0.8,
-            logic_frames_per_second: 30,
-        }
-    }
-}
-
-impl GlobalBuildModifiers {
-    /// Build modifiers sourced from runtime global data (TheGlobalData).
-    pub fn from_global_data() -> Self {
-        let guard = global_data::read();
-        Self {
-            low_energy_penalty_modifier: guard.low_energy_penalty_modifier,
-            min_low_energy_production_speed: guard.min_low_energy_production_speed,
-            max_low_energy_production_speed: guard.max_low_energy_production_speed,
-            multiple_factory_bonus: guard.multiple_factory,
-            logic_frames_per_second: crate::common::LOGICFRAMES_PER_SECOND,
+            logic_frames_per_second: LOGIC_HZ,
         }
     }
 }
@@ -226,32 +248,13 @@ impl BuildCostCalculator {
     /// buildTime /= penaltyRate;
     /// ```
     fn apply_energy_penalty(&self, build_time: i32, energy_ratio: f32) -> i32 {
-        let energy_percent = energy_ratio.min(1.0);
-
-        // Calculate how short we are on energy
-        let energy_short = 1.0 - energy_percent;
-        let energy_short = energy_short * self.global_modifiers.low_energy_penalty_modifier;
-
-        // Calculate penalty rate
-        let mut penalty_rate = 1.0 - energy_short;
-
-        // Bind to minimum speed
-        penalty_rate = penalty_rate.max(self.global_modifiers.min_low_energy_production_speed);
-
-        // If we're short on energy, cap at max penalty
-        if energy_percent < 1.0 {
-            penalty_rate = penalty_rate.min(self.global_modifiers.max_low_energy_production_speed);
-        }
-
-        // Ensure not zero
-        let penalty_rate = if penalty_rate <= 0.0 {
-            0.01
-        } else {
-            penalty_rate
-        };
-
-        // Apply penalty (divide time by rate means slower)
-        ((build_time as f32) / penalty_rate) as i32
+        let rate = production_energy_rate(
+            energy_ratio,
+            self.global_modifiers.low_energy_penalty_modifier,
+            self.global_modifiers.min_low_energy_production_speed,
+            self.global_modifiers.max_low_energy_production_speed,
+        );
+        ((build_time as f32) / rate) as i32
     }
 
     /// Apply multiple factory bonus
@@ -279,16 +282,6 @@ impl BuildCostCalculator {
         }
 
         result
-    }
-
-    /// Get global modifiers (read-only)
-    pub fn global_modifiers(&self) -> &GlobalBuildModifiers {
-        &self.global_modifiers
-    }
-
-    /// Update global modifiers
-    pub fn set_global_modifiers(&mut self, modifiers: GlobalBuildModifiers) {
-        self.global_modifiers = modifiers;
     }
 }
 

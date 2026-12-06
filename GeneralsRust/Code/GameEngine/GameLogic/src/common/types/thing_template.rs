@@ -253,7 +253,7 @@ pub trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
         };
 
         let mut mods =
-            crate::object::production::build_cost_calculator::PlayerBuildModifiers::default();
+            generals_sim::production::build_cost::PlayerBuildModifiers::default();
         mods.production_cost_change_percent =
             player.get_production_cost_change_percent(self.get_name().as_str());
         mods.handicap_cost_multiplier =
@@ -263,7 +263,7 @@ pub trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
 
         // CPP calcCostToBuild has no GlobalData dependency; only build time
         // needs the power/factory rules. Cost reads the borrowed Player alone.
-        let calc = crate::object::production::build_cost_calculator::BuildCostCalculator::new();
+        let calc = generals_sim::production::build_cost::BuildCostCalculator::new();
         calc.calc_cost_to_build(base_cost, &mods)
     }
 
@@ -287,7 +287,7 @@ pub trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
         };
 
         let mut mods =
-            crate::object::production::build_cost_calculator::PlayerBuildModifiers::default();
+            generals_sim::production::build_cost::PlayerBuildModifiers::default();
         mods.production_time_change_percent =
             player.get_production_time_change_percent(self.get_name().as_str());
         mods.handicap_time_multiplier = player
@@ -302,9 +302,9 @@ pub trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
         }
 
         let global_mods =
-            crate::object::production::build_cost_calculator::GlobalBuildModifiers::from_global_data();
+            crate::object::production::module_build_rules();
         let calc =
-            crate::object::production::build_cost_calculator::BuildCostCalculator::with_modifiers(
+            generals_sim::production::build_cost::BuildCostCalculator::with_modifiers(
                 global_mods,
             );
         calc.calc_time_to_build(base_time, &mods, None) as Int

@@ -10,7 +10,7 @@
 //! - Prerequisite checking
 //! - UI updates and notifications
 
-use super::build_cost_calculator::{
+use generals_sim::production::build_cost::{
     BuildCostCalculator, BuildFacilityContext, PlayerBuildModifiers,
 };
 use super::prerequisite_checker::{

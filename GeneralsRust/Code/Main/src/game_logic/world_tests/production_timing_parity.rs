@@ -77,8 +77,7 @@ fn unmapped_dozer_hp_gain_uses_energy_adjusted_build_time_frames() {
             assert_eq!(logic.resume_construction(&[did], sid).expect("result"), true);
 
             let before = logic.host_object(sid).expect("site before").clone();
-            let power = logic.compute_player_power_factors();
-            let configured_power_factor = power.get(&0).copied();
+            let configured_power_factor = logic.production_power_factor_for_player(0);
 
             // Main host-authoritative production path; one elapsed second is 30 logic frames.
             logic.update_construction(&[sid], 1.0);
@@ -87,7 +86,7 @@ fn unmapped_dozer_hp_gain_uses_energy_adjusted_build_time_frames() {
             let health_gain = after.health.current - before.health.current;
             assert_eq!(
                 configured_power_factor,
-                Some(0.5),
+                0.5,
                 "empty grid is half speed"
             );
 
@@ -174,11 +173,11 @@ fn dozer_tick_truncates_handicap_before_player_template_modifier() {
 fn low_power_duration_truncates_cpp_non_divisible_frame_count() {
     // C++ Int(buildTime / penaltyRate): 7 authored frames / 0.8 = 8.75,
     // assigned back to Int as 8 before DozerAIUpdate derives either rate.
-    assert_eq!(GameLogic::cpp_build_time_frames_after_power(7, 0.8), 8);
+    assert_eq!(generals_sim::production::build_cost::build_frames_at_power(7, 0.8), 8);
     // C++ only clamps a non-positive rate to 0.01; valid positive rates below
     // that threshold remain effective.
-    assert_eq!(GameLogic::cpp_build_time_frames_after_power(7, 0.005), 1400);
-    assert_eq!(GameLogic::cpp_build_time_frames_after_power(7, 0.0), 700);
+    assert_eq!(generals_sim::production::build_cost::build_frames_at_power(7, 0.005), 1400);
+    assert_eq!(generals_sim::production::build_cost::build_frames_at_power(7, 0.0), 700);
 }
 
 #[test]
@@ -194,7 +193,7 @@ fn authored_build_frame_modifiers_keep_each_cpp_integer_boundary() {
 
     for (seconds, handicap, player_template, cpp_frames) in cases {
         assert_eq!(
-            GameLogic::cpp_build_time_frames_from_modifiers(seconds, handicap, player_template,),
+            generals_sim::production::build_cost::authored_build_frames(seconds, handicap, player_template,),
             cpp_frames,
             "C++ staged conversion for {seconds}s × {handicap} × {player_template}"
         );
@@ -267,12 +266,13 @@ fn main_power_factors_follow_configured_bounds_and_cpp_order() {
                     player.power_produced = power_produced;
                     player.power_consumed = power_consumed;
                 }
-                let configured_factor = logic.compute_player_power_factors().get(&0).copied();
-                let final_frames = configured_factor
-                    .map(|factor| GameLogic::cpp_build_time_frames_after_power(30, factor));
-
-                assert_eq!(configured_factor, Some(expected_factor));
-                assert_eq!(final_frames, Some(expected_frames));
+                let configured_factor = logic.production_power_factor_for_player(0);
+                assert_eq!(configured_factor, expected_factor);
+                let mut building = BuildingData::new(BuildingType::Barracks);
+                building.push_authorized_unit("TestUnit".into(), 1, 1.0, Resources::default());
+                building.production_queue[0].construction_frames = expected_frames - 2;
+                assert!(building.update_production(1.0 / 30.0, configured_factor).is_none());
+                assert!(building.update_production(1.0 / 30.0, configured_factor).is_some());
             }
         },
     );
@@ -1371,7 +1371,7 @@ fn production_energy_rules_are_zero_until_authored_and_two_worlds_are_independen
     let mut b = GameLogic::new();
     ensure_test_player_for_team(&mut a, Team::USA);
     ensure_test_player_for_team(&mut b, Team::USA);
-    assert_eq!(a.compute_player_power_factors().get(&0), Some(&0.01));
+    assert_eq!(a.production_power_factor_for_player(0), 0.01);
     let authored = "GameData\nLowEnergyPenaltyModifier=1\nMinLowEnergyProductionSpeed=.5\nMaxLowEnergyProductionSpeed=.8\nMaxLineBuildObjects=50\nEnd";
     let rules = ProductionEnergyRules::default()
         .overlay_ini_text(authored)
@@ -1405,8 +1405,8 @@ fn production_energy_rules_are_zero_until_authored_and_two_worlds_are_independen
     for _ in 0..10 {
         b.update_production(1.0 / 30.0);
         a.update_production(1.0 / 30.0);
-        assert_eq!(a.compute_player_power_factors().get(&0), Some(&0.5));
-        assert_eq!(b.compute_player_power_factors().get(&0), Some(&0.01));
+        assert_eq!(a.production_power_factor_for_player(0), 0.5);
+        assert_eq!(b.production_power_factor_for_player(0), 0.01);
         let frames = a
             .host_object(aid)
             .unwrap()

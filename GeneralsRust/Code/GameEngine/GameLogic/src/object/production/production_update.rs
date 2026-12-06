@@ -3,7 +3,7 @@
 //! Main production system for buildings that produce units.
 //! Manages the build queue, cost deduction, and unit spawning.
 
-use super::build_cost_calculator::{
+use generals_sim::production::build_cost::{
     BuildCostCalculator, BuildFacilityContext, PlayerBuildModifiers,
 };
 use super::prerequisite_checker::{

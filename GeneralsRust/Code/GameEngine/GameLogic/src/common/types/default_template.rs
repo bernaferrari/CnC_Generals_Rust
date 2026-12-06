@@ -558,7 +558,7 @@ impl ThingTemplate for DefaultThingTemplate {
         };
 
         let mut mods =
-            crate::object::production::build_cost_calculator::PlayerBuildModifiers::default();
+            generals_sim::production::build_cost::PlayerBuildModifiers::default();
         mods.production_cost_change_percent =
             player.get_production_cost_change_percent(self.get_name().as_str());
         mods.handicap_cost_multiplier =
@@ -568,7 +568,7 @@ impl ThingTemplate for DefaultThingTemplate {
 
         // CPP calcCostToBuild has no GlobalData dependency; only build time
         // needs the power/factory rules. Cost reads the borrowed Player alone.
-        let calc = crate::object::production::build_cost_calculator::BuildCostCalculator::new();
+        let calc = generals_sim::production::build_cost::BuildCostCalculator::new();
         calc.calc_cost_to_build(self.get_build_cost(), &mods)
     }
 
@@ -579,7 +579,7 @@ impl ThingTemplate for DefaultThingTemplate {
         };
 
         let mut mods =
-            crate::object::production::build_cost_calculator::PlayerBuildModifiers::default();
+            generals_sim::production::build_cost::PlayerBuildModifiers::default();
         mods.production_time_change_percent =
             player.get_production_time_change_percent(self.get_name().as_str());
         mods.handicap_time_multiplier = player
@@ -594,9 +594,9 @@ impl ThingTemplate for DefaultThingTemplate {
         }
 
         let global_mods =
-            crate::object::production::build_cost_calculator::GlobalBuildModifiers::from_global_data();
+            crate::object::production::module_build_rules();
         let calc =
-            crate::object::production::build_cost_calculator::BuildCostCalculator::with_modifiers(
+            generals_sim::production::build_cost::BuildCostCalculator::with_modifiers(
                 global_mods,
             );
         calc.calc_time_to_build(self.get_build_time(), &mods, None) as Int

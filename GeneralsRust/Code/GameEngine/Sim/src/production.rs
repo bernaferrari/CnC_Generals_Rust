@@ -4,6 +4,8 @@ use crate::time::LOGIC_FRAMES_PER_SECOND;
 use generals_game_domain::ObjectId;
 use serde::{Deserialize, Serialize};
 
+pub mod build_cost;
+
 pub const SALE_SCAFFOLD_FRAMES: u32 = (LOGIC_FRAMES_PER_SECOND * 1.5) as u32;
 pub const SALE_ANIMATION_FRAMES: u32 = (LOGIC_FRAMES_PER_SECOND * 3.0) as u32;
 
@@ -191,12 +193,7 @@ pub fn production_total_logic_frames(total_time: f32, is_upgrade: bool, power_fa
         return base_frames;
     }
 
-    // ThingTemplate::calcTimeToBuild clamps the penalty rate to at least .01
-    // and C++ `Int /= Real` truncates the resulting threshold.
-    let rate = power_factor.clamp(0.01, 1.0);
-    ((base_frames as f32 / rate)
-        .trunc()
-        .clamp(1.0, u32::MAX as f32)) as u32
+    build_cost::build_frames_at_power(base_frames, power_factor).max(1)
 }
 
 /// Presentation/UI seconds retained for compatibility with existing queue

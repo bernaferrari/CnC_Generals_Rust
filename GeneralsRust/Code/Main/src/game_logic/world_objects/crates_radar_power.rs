@@ -1015,61 +1015,19 @@ impl GameLogic {
         )
     }
 
-    /// C++ parity (Player::update → doPowerDisable): set/clear
-    /// `disabled_underpowered` on all KINDOF_POWERED objects depending on
-    /// whether their owning player has sufficient power.
-    ///   C++ Energy::getEnergySupplyRatio: if consumption==0 return production
-    ///   (0.0 with no plants). calcTimeToBuild clamps excess to 1.0, applies
-    ///   the loaded GameData values, then uses 0.01 only for a non-positive rate.
-    /// Observe this producer's actual player at its own update boundary.
-    /// An earlier synchronous upgrade may have changed Energy this frame.
+    /// Use this producer's own power at its update boundary. An earlier
+    /// synchronous upgrade can change Energy within the same frame.
     pub(in super::super) fn production_power_factor_for_player(&self, id: u32) -> f32 {
         let Some(player) = self.players.get(&id) else {
             return 1.0;
         };
         let rules = self.production_energy_rules();
-        let energy_percent = player.energy_supply_ratio_at(self.frame).min(1.0);
-        let energy_short = (1.0 - energy_percent) * rules.penalty;
-        let mut rate = (1.0 - energy_short).max(rules.min_speed);
-        if energy_percent < 1.0 {
-            rate = rate.min(rules.max_speed);
-        }
-        if rate <= 0.0 {
-            rate = 0.01;
-        }
-        rate
-    }
-
-    pub(in super::super) fn compute_player_power_factors(
-        &self,
-    ) -> std::collections::HashMap<u32, f32> {
-        // The selected session owns effective engine/map definitions.
-        // Preserve exact authored zeros and C++ arithmetic below.
-        let rules = self.production_energy_rules();
-        let (
-            low_energy_penalty_modifier,
-            min_low_energy_production_speed,
-            max_low_energy_production_speed,
-        ) = (rules.penalty, rules.min_speed, rules.max_speed);
-
-        let mut factors = std::collections::HashMap::new();
-        for player in self.players.values() {
-            let energy_ratio = player.energy_supply_ratio_at(self.frame);
-            // C++ clamps excess supply to 100%, applies Min even at full
-            // power, and only applies Max while energy is below 100%.
-            let energy_percent = energy_ratio.min(1.0);
-            let energy_short = (1.0 - energy_percent) * low_energy_penalty_modifier;
-            let mut rate = (1.0 - energy_short).max(min_low_energy_production_speed);
-            if energy_percent < 1.0 {
-                rate = rate.min(max_low_energy_production_speed);
-            }
-            if rate <= 0.0 {
-                rate = 0.01;
-            }
-            let factor = rate;
-            factors.insert(player.id, factor);
-        }
-        factors
+        generals_sim::production::build_cost::production_energy_rate(
+            player.energy_supply_ratio_at(self.frame),
+            rules.penalty,
+            rules.min_speed,
+            rules.max_speed,
+        )
     }
 
     /// C++ GarrisonContain::onBodyDamageStateChange: BODY_REALLYDAMAGED edge

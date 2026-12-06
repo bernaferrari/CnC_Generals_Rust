@@ -234,7 +234,7 @@ fn exact_player_template_production_maps_keep_cpp_name_semantics() {
         PlayerTemplateIdentity::production_time_factor_for_template(&template, "ExactUnit"),
     );
     assert_eq!(
-        GameLogic::cpp_build_time_frames_from_factor(2.099, 1.25),
+        generals_sim::production::build_cost::authored_build_frames(2.099, 1.0, 1.25),
         77,
         "C++ applies the General factor to the integer base-frame count"
     );

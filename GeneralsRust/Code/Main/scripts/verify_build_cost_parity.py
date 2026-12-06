@@ -20,9 +20,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 CPP = "GeneralsMD/Code/GameEngine/Source/Common/Thing/ThingTemplate.cpp"
-RUST = "GeneralsRust/Code/GameEngine/GameLogic/src/object/production/build_cost_calculator.rs"
+RUST = "GeneralsRust/Code/GameEngine/Sim/src/production/build_cost.rs"
 CPP_CONSTANTS = "GeneralsMD/Code/GameEngine/Include/Common/GameCommon.h"
-RUST_CONSTANTS = "GeneralsRust/Code/GameEngine/Common/src/common/game_common.rs"
+RUST_CONSTANTS = "GeneralsRust/Code/GameEngine/Sim/src/time.rs"
 
 CPP_PREFIX = r'''
 #include <algorithm>
@@ -96,20 +96,7 @@ int main() {
 }
 '''
 RUST_DRIVER = r'''
-extern crate self as game_engine;
-mod common {
-    pub const LOGICFRAMES_PER_SECOND: u32 = __FPS__;
-    pub mod global_data {
-        pub struct Data {
-            pub low_energy_penalty_modifier: f32,
-            pub min_low_energy_production_speed: f32,
-            pub max_low_energy_production_speed: f32,
-            pub multiple_factory: f32,
-        }
-        // Live configuration access is intentionally outside this numeric harness.
-        pub fn read() -> Data { panic!("unexpected live GlobalData query") }
-    }
-}
+mod time { pub const LOGIC_HZ: u32 = __FPS__; }
 #[path = __SOURCE__]
 mod production;
 use production::{BuildCostCalculator, GlobalBuildModifiers, PlayerBuildModifiers, BuildFacilityContext};
@@ -135,7 +122,7 @@ fn main() {
             min_low_energy_production_speed: f(12),
             max_low_energy_production_speed: f(13),
             multiple_factory_bonus: f(14),
-            logic_frames_per_second: common::LOGICFRAMES_PER_SECOND,
+            logic_frames_per_second: time::LOGIC_HZ,
         });
         let facility = BuildFacilityContext {
             facility_count: v[10].parse().unwrap(),
@@ -197,7 +184,7 @@ def main() -> int:
     args = parser.parse_args()
     source = (args.repo_root / CPP).read_text()
     cpp_fps = re.search(r"LOGICFRAMES_PER_SECOND\s*=\s*(\d+)", (args.repo_root / CPP_CONSTANTS).read_text())
-    rust_fps = re.search(r"pub const LOGICFRAMES_PER_SECOND:\s*u32\s*=\s*(\d+)", (args.repo_root / RUST_CONSTANTS).read_text())
+    rust_fps = re.search(r"pub const LOGIC_HZ:\s*u32\s*=\s*(\d+)", (args.repo_root / RUST_CONSTANTS).read_text())
     if not cpp_fps or not rust_fps or cpp_fps[1] != rust_fps[1]:
         raise ValueError("original and production logic frame constants differ or are missing")
     methods = "\n".join(original_method(source, name) for name in ("calcCostToBuild", "calcTimeToBuild"))

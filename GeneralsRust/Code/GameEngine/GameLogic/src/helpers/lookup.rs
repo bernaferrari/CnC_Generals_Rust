@@ -80,7 +80,7 @@ impl EngineThingTemplateAdapter {
     pub(crate) fn build_facility_context(
         &self,
         player: &crate::player::Player,
-    ) -> Option<crate::object::production::build_cost_calculator::BuildFacilityContext> {
+    ) -> Option<generals_sim::production::build_cost::BuildFacilityContext> {
         if self.inner.get_build_completion() != BuildCompletionType::AppearsAtRallyPoint {
             return None;
         }
@@ -104,7 +104,7 @@ impl EngineThingTemplateAdapter {
             player.count_objects_by_thing_template(&[template], false, false, &mut counts);
             if counts[0] > 0 {
                 return Some(
-                    crate::object::production::build_cost_calculator::BuildFacilityContext {
+                    generals_sim::production::build_cost::BuildFacilityContext {
                         facility_count: counts[0],
                         appears_at_rally_point: true,
                     },
@@ -485,7 +485,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         };
 
         let mut mods =
-            crate::object::production::build_cost_calculator::PlayerBuildModifiers::default();
+            generals_sim::production::build_cost::PlayerBuildModifiers::default();
         mods.production_cost_change_percent =
             player.get_production_cost_change_percent(self.get_name().as_str());
         mods.handicap_cost_multiplier =
@@ -495,7 +495,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
 
         // CPP calcCostToBuild has no GlobalData dependency; only build time
         // needs the power/factory rules. Cost reads the borrowed Player alone.
-        let calc = crate::object::production::build_cost_calculator::BuildCostCalculator::new();
+        let calc = generals_sim::production::build_cost::BuildCostCalculator::new();
         calc.calc_cost_to_build(self.get_build_cost(), &mods)
     }
 
@@ -507,7 +507,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         };
 
         let mut mods =
-            crate::object::production::build_cost_calculator::PlayerBuildModifiers::default();
+            generals_sim::production::build_cost::PlayerBuildModifiers::default();
         mods.production_time_change_percent =
             player.get_production_time_change_percent(self.get_name().as_str());
         mods.handicap_time_multiplier = player
@@ -522,9 +522,9 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         }
 
         let global_mods =
-            crate::object::production::build_cost_calculator::GlobalBuildModifiers::from_global_data();
+            crate::object::production::module_build_rules();
         let calc =
-            crate::object::production::build_cost_calculator::BuildCostCalculator::with_modifiers(
+            generals_sim::production::build_cost::BuildCostCalculator::with_modifiers(
                 global_mods,
             );
         let facility_context = self.build_facility_context(player);
@@ -718,7 +718,7 @@ impl TheThingFactory {
     pub fn build_facility_context_for(
         name: &str,
         player: &crate::player::Player,
-    ) -> Option<crate::object::production::build_cost_calculator::BuildFacilityContext> {
+    ) -> Option<generals_sim::production::build_cost::BuildFacilityContext> {
         let factory_guard = get_thing_factory().ok()?;
         let factory = factory_guard.as_ref()?;
         let template = factory.find_effective_template(name)?;
@@ -754,7 +754,7 @@ impl TheThingFactory {
             return None;
         }
         Some(
-            crate::object::production::build_cost_calculator::BuildFacilityContext {
+            generals_sim::production::build_cost::BuildFacilityContext {
                 facility_count: counts[0],
                 appears_at_rally_point: true,
             },

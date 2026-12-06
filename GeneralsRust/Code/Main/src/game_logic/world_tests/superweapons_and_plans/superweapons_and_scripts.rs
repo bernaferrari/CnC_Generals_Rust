@@ -1509,7 +1509,7 @@ fn admit_china_queue_timing_power_supply(logic: &mut GameLogic) {
     let player = logic.get_player(1).expect("China Queue owner");
     assert_eq!(player.power_produced, 1);
     assert_eq!(player.power_consumed, 0);
-    assert_eq!(logic.compute_player_power_factors().get(&1), Some(&1.0));
+    assert_eq!(logic.production_power_factor_for_player(1), 1.0);
 }
 
 #[test]
@@ -1556,7 +1556,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards_residual() {
     // whole frames explicitly; 0.05 seconds truncates to one at full power.
     rg.build_time = 2.0 / 30.0;
     assert_eq!(
-        GameLogic::cpp_build_time_frames_from_modifiers(rg.build_time, 1.0, 1.0),
+        generals_sim::production::build_cost::authored_build_frames(rg.build_time, 1.0, 1.0),
         2,
         "authored full-power build duration is two C++ logic frames"
     );

@@ -155,9 +155,8 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     logic.update_player_resources(0.0);
     assert_eq!(logic.get_player(0).unwrap().power_available, 10);
     assert_eq!(logic.get_player(1).unwrap().power_available, -10);
-    let factors = logic.compute_player_power_factors();
-    assert_eq!(factors.get(&0).copied(), Some(1.0));
-    assert_eq!(factors.get(&1).copied(), Some(0.6));
+    assert_eq!(logic.production_power_factor_for_player(0), 1.0);
+    assert_eq!(logic.production_power_factor_for_player(1), 0.6);
 
     // Both builders walk to their docks; only the owner's grid may scale each
     // build (C++ DozerAIUpdate derives the per-frame rate from its own player).
@@ -666,18 +665,16 @@ fn zero_consumption_grid_applies_low_energy_penalty() {
     player.power_consumed = 0;
     player.power_available = 0;
     logic.players.insert(0, player);
-    let factors = logic.compute_player_power_factors();
-    let factor = factors.get(&0).copied().unwrap();
+    let factor = logic.production_power_factor_for_player(0);
     assert!(
         (factor - 0.5).abs() < 1e-5,
         "0/0 grid must apply min low-energy speed, got {factor}"
     );
 
     logic.players.get_mut(&0).unwrap().power_produced = 5;
-    let factors = logic.compute_player_power_factors();
     assert_eq!(
-        factors.get(&0).copied(),
-        Some(1.0),
+        logic.production_power_factor_for_player(0),
+        1.0,
         "production with zero consumption is ratio=production, clamped to 1"
     );
 }

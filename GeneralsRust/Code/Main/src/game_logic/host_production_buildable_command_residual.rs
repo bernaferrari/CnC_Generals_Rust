@@ -27,7 +27,6 @@
 // ---------------------------------------------------------------------------
 
 /// Logic frames per second residual (host fixed step).
-pub const PROD_BUILD_CMD_LOGIC_FPS: f32 = 30.0;
 
 /// Lookup residual name index (exact match).
 pub fn residual_name_index(table: &[&str], name: &str) -> Option<usize> {
@@ -706,29 +705,6 @@ pub fn producer_construction_complete_duration_frames(template_name: &str) -> u3
 /// C++ ProductionUpdate: spawn waits for WAITING_OPEN (phase 2) when doors exist.
 pub fn production_door_allows_spawn(num_door_animations: i32, door_phase: u8) -> bool {
     num_door_animations <= 0 || door_phase == 2
-}
-
-/// calcTimeToBuild residual: buildTime seconds × LOGIC_FPS, then / power_factor.
-#[inline]
-pub fn production_calc_time_to_build_frames_residual(
-    build_time_seconds: f32,
-    energy_ratio: f32,
-    min_low_energy_speed: f32,
-    max_low_energy_speed: f32,
-    low_energy_penalty_modifier: f32,
-) -> u32 {
-    let mut build_time = (build_time_seconds * PROD_BUILD_CMD_LOGIC_FPS).round() as f32;
-    let ratio = energy_ratio.clamp(0.0, 1.0);
-    if ratio < 1.0 {
-        let energy_short = (1.0 - ratio) * low_energy_penalty_modifier;
-        let mut penalty_rate = (1.0 - energy_short).max(min_low_energy_speed);
-        penalty_rate = penalty_rate.min(max_low_energy_speed);
-        if penalty_rate <= 0.0 {
-            penalty_rate = 0.01;
-        }
-        build_time /= penalty_rate;
-    }
-    build_time.round() as u32
 }
 
 /// Production percent residual from framesUnderConstruction / totalFrames.

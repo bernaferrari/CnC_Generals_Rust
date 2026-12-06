@@ -41,15 +41,15 @@ impl GameLogic {
         let template_factor = builder_owner
             .map(|owner| self.player_template_production_time_factor(owner, &target.template_name))
             .unwrap_or(1.);
-        let authored = Self::cpp_build_time_frames_from_modifiers(
+        let authored = generals_sim::production::build_cost::authored_build_frames(
             target.thing().template.build_time,
             handicap,
             template_factor,
         );
         let power = builder_owner
-            .and_then(|owner| self.compute_player_power_factors().get(&owner).copied())
+            .map(|owner| self.production_power_factor_for_player(owner))
             .unwrap_or(1.);
-        let frames = Self::cpp_build_time_frames_after_power(authored, power).max(1) as f32;
+        let frames = generals_sim::production::build_cost::build_frames_at_power(authored, power).max(1) as f32;
         let target = self.objects.get_mut(&site).expect("borrowed site");
         target.set_under_construction_model_conditions(true);
         self.construction_model_condition_updates =

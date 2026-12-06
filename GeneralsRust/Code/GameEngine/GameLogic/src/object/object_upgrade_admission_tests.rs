@@ -219,10 +219,10 @@ fn cost_modifier_completion_uses_the_receiving_owner_and_cleans_up_on_capture_de
         0.75,
         "same numeric ObjectID in B must still affect B's player"
     );
-    let quote = crate::object::production::build_cost_calculator::BuildCostCalculator::new()
+    let quote = generals_sim::production::build_cost::BuildCostCalculator::new()
         .calc_cost_to_build(
             1_000,
-            &crate::object::production::build_cost_calculator::PlayerBuildModifiers {
+            &generals_sim::production::build_cost::PlayerBuildModifiers {
                 production_cost_change_by_kind: player_a0
                     .read()
                     .unwrap()
@@ -231,10 +231,10 @@ fn cost_modifier_completion_uses_the_receiving_owner_and_cleans_up_on_capture_de
             },
         );
     assert_eq!(quote, 900, "the authored kind modifier is a live purchase quote");
-    let quote_b = crate::object::production::build_cost_calculator::BuildCostCalculator::new()
+    let quote_b = generals_sim::production::build_cost::BuildCostCalculator::new()
         .calc_cost_to_build(
             1_000,
-            &crate::object::production::build_cost_calculator::PlayerBuildModifiers {
+            &generals_sim::production::build_cost::PlayerBuildModifiers {
                 production_cost_change_by_kind: player_b0
                     .read()
                     .unwrap()

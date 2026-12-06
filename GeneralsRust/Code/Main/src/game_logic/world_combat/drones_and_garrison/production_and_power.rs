@@ -269,7 +269,7 @@ impl GameLogic {
         base_supplies: u32,
     ) -> u32 {
         use crate::game_logic::host_upgrade_module_residuals::kindof_cost_tokens;
-        use gamelogic::object::production::build_cost_calculator::apply_build_cost_modifiers;
+        use generals_sim::production::build_cost::apply_build_cost_modifiers;
         let Some(player) = self.players.get(&player_id) else {
             return base_supplies;
         };
@@ -305,81 +305,6 @@ impl GameLogic {
         .max(0.0) as u32
     }
 
-    /// C++ `ThingTemplate::calcTimeToBuild` authored pre-power frame count.
-    ///
-    /// Retail first converts `getBuildTime() * 30` to `Int`, then applies the
-    /// selected PlayerTemplate's `ProductionTimeChange` and converts to `Int`
-    /// again.  Keep this integer form available to both queued production and
-    /// dozer construction, before either path applies the low-power penalty.
-    pub(crate) fn cpp_build_time_frames_from_factor(base_seconds: f32, factor: f32) -> u32 {
-        const LOGIC_FRAMES_PER_SECOND: f32 = 30.0;
-
-        if !base_seconds.is_finite() || !factor.is_finite() {
-            // Invalid INI values must not manufacture a near-instant unit.
-            return u32::MAX;
-        }
-
-        let base_frames = (base_seconds * LOGIC_FRAMES_PER_SECOND)
-            .trunc()
-            .clamp(0.0, u32::MAX as f32) as u32;
-        ((base_frames as f32) * factor.max(0.0))
-            .trunc()
-            .clamp(0.0, u32::MAX as f32) as u32
-    }
-
-    /// C++ `ThingTemplate::calcTimeToBuild` applies the Player handicap and
-    /// PlayerTemplate production modifier in separate `Int` assignments.
-    /// Combining the factors changes results for fractional modifiers
-    /// (for example 9 → 8 → 7 vs 8).
-    pub(crate) fn cpp_build_time_frames_from_modifiers(
-        base_seconds: f32,
-        handicap_factor: f32,
-        player_template_factor: f32,
-    ) -> u32 {
-        const LOGIC_FRAMES_PER_SECOND: f32 = 30.0;
-
-        if !base_seconds.is_finite()
-            || !handicap_factor.is_finite()
-            || !player_template_factor.is_finite()
-        {
-            return u32::MAX;
-        }
-
-        let truncate_frames = |frames: u32, factor: f32| {
-            ((frames as f32) * factor.max(0.0))
-                .trunc()
-                .clamp(0.0, u32::MAX as f32) as u32
-        };
-        let authored_frames = (base_seconds * LOGIC_FRAMES_PER_SECOND)
-            .trunc()
-            .clamp(0.0, u32::MAX as f32) as u32;
-        let after_handicap = truncate_frames(authored_frames, handicap_factor);
-        truncate_frames(after_handicap, player_template_factor)
-    }
-
-    /// C++ `ThingTemplate::calcTimeToBuild` applies its final low-energy
-    /// division to the already-truncated authored frame count, then assigns
-    /// the result back to Int.
-    pub(crate) fn cpp_build_time_frames_after_power(
-        authored_frames: u32,
-        power_factor: f32,
-    ) -> u32 {
-        if !power_factor.is_finite() {
-            return u32::MAX;
-        }
-        // C++ ThingTemplate.cpp only substitutes 0.01 when the configured
-        // penalty rate is <= 0. A valid positive configuration below 0.01 is
-        // used as-is; do not turn that into a floor.
-        let penalty_rate = if power_factor <= 0.0 {
-            0.01
-        } else {
-            power_factor
-        };
-        ((authored_frames as f32) / penalty_rate)
-            .trunc()
-            .clamp(0.0, u32::MAX as f32) as u32
-    }
-
     /// Encode C++ `ThingTemplate::calcTimeToBuild`'s authored pre-power frame
     /// count in Main's legacy seconds carrier.
     ///
@@ -391,13 +316,14 @@ impl GameLogic {
     /// frame count just above its lower frame boundary.  A direct
     /// `frames as f32 / 30.0` can round below that boundary (for example frame
     /// 63), causing the downstream `.trunc()` to lose a frame.
+    #[cfg(test)]
     pub(crate) fn cpp_build_time_seconds_from_factor(base_seconds: f32, factor: f32) -> f32 {
-        let authored_frames = Self::cpp_build_time_frames_from_factor(base_seconds, factor);
+        let authored_frames = generals_sim::production::build_cost::authored_build_frames(base_seconds, 1.0, factor);
         Self::cpp_build_time_seconds_from_frames(authored_frames)
     }
 
     fn cpp_build_time_seconds_from_frames(authored_frames: u32) -> f32 {
-        const LOGIC_FRAMES_PER_SECOND: f32 = 30.0;
+        use generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         const FRAME_ENCODING_FRACTION: f32 = 0.25;
         if authored_frames == 0 {
             return 0.0;
@@ -428,7 +354,7 @@ impl GameLogic {
             .unwrap_or(1.0);
         let player_template_factor =
             self.player_template_production_time_factor(player_id, template_name);
-        let authored_frames = Self::cpp_build_time_frames_from_modifiers(
+        let authored_frames = generals_sim::production::build_cost::authored_build_frames(
             base_seconds,
             handicap,
             player_template_factor,

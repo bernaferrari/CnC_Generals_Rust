@@ -4,7 +4,6 @@
 //! buildings to produce units, manage build queues, handle unit entry/exit,
 //! and coordinate with docking systems (repair, supply, etc.).
 
-pub mod build_cost_calculator;
 pub mod construction;
 pub mod dock_update;
 pub mod prerequisite_checker;
@@ -28,9 +27,6 @@ pub enum AIFreeToExitType {
 }
 
 // Re-export main types
-pub use build_cost_calculator::{
-    BuildCostCalculator, BuildFacilityContext, GlobalBuildModifiers, PlayerBuildModifiers,
-};
 pub use construction::{
     ConstructionInterruption, ConstructionManager, ConstructionProgress, ConstructionState,
     DozerConstructionTask, FoundationValidator,
@@ -53,3 +49,16 @@ pub use rally_point::{RallyPoint, RallyPointManager, RallyPointType};
 pub use supply_warehouse_dock::{
     SupplyWarehouseDockUpdate, SupplyWarehouseDockUpdateData, SupplyWarehouseDockUpdateModule,
 };
+
+/// Legacy template adapters read the receiving module context, then pass its
+/// production rates explicitly to the simulation calculator.
+pub(crate) fn module_build_rules() -> generals_sim::production::build_cost::GlobalBuildModifiers {
+    let data = game_engine::common::global_data::read();
+    generals_sim::production::build_cost::GlobalBuildModifiers {
+        low_energy_penalty_modifier: data.low_energy_penalty_modifier,
+        min_low_energy_production_speed: data.min_low_energy_production_speed,
+        max_low_energy_production_speed: data.max_low_energy_production_speed,
+        multiple_factory_bonus: data.multiple_factory,
+        logic_frames_per_second: crate::common::LOGICFRAMES_PER_SECOND,
+    }
+}
