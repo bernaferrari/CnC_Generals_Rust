@@ -79,7 +79,7 @@ use lewton::inside_ogg::OggStreamReader;
         feature = "browser-audio"
     )
 ))]
-use rodio_compat::{Decoder, OutputStream, OutputStreamHandle, Sink, Source, SpatialSink};
+use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source, SpatialPlayer};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Cursor;

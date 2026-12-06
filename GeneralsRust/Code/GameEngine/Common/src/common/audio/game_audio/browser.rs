@@ -10,16 +10,16 @@ use std::collections::HashSet;
 /// An application opens one output synchronously from its browser input callback.
 #[derive(Clone)]
 pub struct BrowserAudioOutput {
-    pub(super) device: OutputStreamHandle,
+    pub(super) device: Arc<MixerDeviceSink>,
 }
 
 impl BrowserAudioOutput {
     /// Call directly from a trusted click or key callback, before yielding.
     pub fn open_from_user_gesture() -> Result<Self, String> {
-        let (_stream, device) = OutputStream::try_default()
+        let mut device = DeviceSinkBuilder::open_default_sink()
             .map_err(|error| format!("Cannot open browser audio: {error}"))?;
-        // The handle retains the CPAL stream even after the constructor returns.
-        Ok(Self { device })
+        device.log_on_drop(false);
+        Ok(Self { device: Arc::new(device) })
     }
 }
 

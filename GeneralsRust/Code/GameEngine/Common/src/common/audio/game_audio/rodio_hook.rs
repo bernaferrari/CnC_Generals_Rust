@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicI32, Ordering};
 mod rodio_voice_owner_tests;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn get_rodio_stream_handle() -> Option<OutputStreamHandle> {
-    type Payload = Option<(OutputStream, OutputStreamHandle)>;
+pub(super) fn get_rodio_stream_handle() -> Option<Arc<MixerDeviceSink>> {
+    type Payload = Option<Arc<MixerDeviceSink>>;
     let services = crate::common::common_services::common_services();
     let mut slot = services
         .system
@@ -24,11 +24,12 @@ pub(super) fn get_rodio_stream_handle() -> Option<OutputStreamHandle> {
         .downcast_mut::<Payload>()
         .expect("rodio_stream_slot type");
     if payload.is_none() {
-        if let Ok((stream, handle)) = OutputStream::try_default() {
-            *payload = Some((stream, handle));
+        if let Ok(mut device) = DeviceSinkBuilder::open_default_sink() {
+            device.log_on_drop(false);
+            *payload = Some(Arc::new(device));
         }
     }
-    payload.as_ref().map(|(_, handle)| handle.clone())
+    payload.as_ref().cloned()
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn live_audio_file_cache() -> Arc<AudioFileCache> {
@@ -56,8 +57,8 @@ impl AsRef<[u8]> for CachedAudioBytes {
 
 #[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
 pub(super) enum RodioVoice {
-    Flat(Sink),
-    Spatial(SpatialSink),
+    Flat(Player),
+    Spatial(SpatialPlayer),
 }
 
 #[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
@@ -476,14 +477,14 @@ impl RodioPlaybackHook {
             #[cfg(not(test))]
             let offline: Option<&rodio::mixer::Mixer> = None;
             let spatial = if let Some(mixer) = offline {
-                SpatialSink::connect_new(mixer, [pan, 0.0, -1.0], [-0.1, 0.0, 0.0], [0.1, 0.0, 0.0])
+                SpatialPlayer::connect_new(mixer, [pan, 0.0, -1.0], [-0.1, 0.0, 0.0], [0.1, 0.0, 0.0])
             } else {
-                SpatialSink::try_new(
-                    stream_handle.as_ref().unwrap(),
+                SpatialPlayer::connect_new(
+                    stream_handle.as_ref().unwrap().mixer(),
                     [pan, 0.0, -1.0],
                     [-0.1, 0.0, 0.0],
                     [0.1, 0.0, 0.0],
-                ).map_err(|e| format!("Failed to create spatial audio sink: {}", e))?
+                )
             };
             RodioVoice::Spatial(spatial)
         } else {
@@ -492,10 +493,9 @@ impl RodioPlaybackHook {
             #[cfg(not(test))]
             let offline: Option<&rodio::mixer::Mixer> = None;
             let sink = if let Some(mixer) = offline {
-                Sink::connect_new(mixer)
+                Player::connect_new(mixer)
             } else {
-                Sink::try_new(stream_handle.as_ref().unwrap())
-                    .map_err(|e| format!("Failed to create audio sink: {}", e))?
+                Player::connect_new(stream_handle.as_ref().unwrap().mixer())
             };
             RodioVoice::Flat(sink)
         };
@@ -504,14 +504,14 @@ impl RodioPlaybackHook {
         #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
         let voice = if let Some(pos) = position.as_ref() {
             let pan = stereo_pan(&listener, orientation.x, orientation.y, pos);
-            RodioVoice::Spatial(SpatialSink::connect_new(
+            RodioVoice::Spatial(SpatialPlayer::connect_new(
                 mixer,
                 [pan, 0.0, -1.0],
                 [-0.1, 0.0, 0.0],
                 [0.1, 0.0, 0.0],
             ))
         } else {
-            RodioVoice::Flat(Sink::connect_new(mixer))
+            RodioVoice::Flat(Player::connect_new(mixer))
         };
         let pitch = event.get_effective_pitch();
         // C++ MilesAudioManager::playStream (MilesAudioManager.cpp:2762-2764)

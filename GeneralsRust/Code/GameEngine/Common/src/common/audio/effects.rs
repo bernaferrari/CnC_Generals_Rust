@@ -776,7 +776,7 @@ impl SoundEffectManager {
 
         #[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
         {
-            use rodio_compat::{Decoder, Sink, Source, SpatialSink};
+            use rodio::{Decoder, DeviceSinkBuilder, Player, Source, SpatialPlayer};
             use std::io::Cursor;
 
             let audio_data = self
@@ -825,22 +825,26 @@ impl SoundEffectManager {
             };
 
             if let Some(pos) = position {
-                let (stream, stream_handle) = rodio_compat::OutputStream::try_default()?;
-                let spatial_sink = SpatialSink::try_new(
-                    &stream_handle,
+                let mut device = DeviceSinkBuilder::open_default_sink()?;
+                device.log_on_drop(false);
+                let device = Arc::new(device);
+                let spatial_sink = SpatialPlayer::connect_new(
+                    device.mixer(),
                     [pos.x, pos.y, pos.z],
                     [-0.1, 0.0, 0.0],
                     [0.1, 0.0, 0.0],
-                )?;
+                );
                 spatial_sink.set_volume(volume.clamp(0.0, 1.0));
                 spatial_sink.append(final_source);
-                std::mem::forget(stream);
+                std::mem::forget(device);
             } else {
-                let (stream, stream_handle) = rodio_compat::OutputStream::try_default()?;
-                let sink = Sink::try_new(&stream_handle)?;
+                let mut device = DeviceSinkBuilder::open_default_sink()?;
+                device.log_on_drop(false);
+                let device = Arc::new(device);
+                let sink = Player::connect_new(device.mixer());
                 sink.set_volume(volume.clamp(0.0, 1.0));
                 sink.append(final_source);
-                std::mem::forget(stream);
+                std::mem::forget(device);
             }
         }
 

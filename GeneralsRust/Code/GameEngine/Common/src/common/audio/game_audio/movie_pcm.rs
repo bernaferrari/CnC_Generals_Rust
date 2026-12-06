@@ -1,12 +1,14 @@
 //! Decoded movie audio on the receiving application's existing output.
 
 use rodio::mixer::Mixer;
-use rodio_compat::{OutputStreamHandle, Sink, samples_buffer};
+use rodio::{MixerDeviceSink, Player};
+use std::num::{NonZeroU16, NonZeroU32};
+use std::sync::Arc;
 
 /// One ordered PCM queue. Dropping it cancels only this clip.
 pub struct MoviePcmVoice {
     mixer: Mixer,
-    sink: Option<Sink>,
+    sink: Option<Player>,
     sample_rate: u32,
     channels: u16,
     gain: f32,
@@ -30,11 +32,15 @@ impl MoviePcmVoice {
             return;
         }
         let sink = self.sink.get_or_insert_with(|| {
-            let sink = Sink::connect_new(&self.mixer);
+            let sink = Player::connect_new(&self.mixer);
             sink.set_volume(self.gain);
             sink
         });
-        sink.append(samples_buffer(self.channels, self.sample_rate, samples));
+        sink.append(rodio::buffer::SamplesBuffer::new(
+            NonZeroU16::new(self.channels.max(1)).expect("channels"),
+            NonZeroU32::new(self.sample_rate.max(1)).expect("sample_rate"),
+            samples,
+        ));
     }
 
     pub fn set_gain(&mut self, gain: f32) {
@@ -57,11 +63,11 @@ impl MoviePcmVoice {
 
 pub(super) struct MoviePcmOutput {
     pub(super) mixer: Mixer,
-    _device: Option<OutputStreamHandle>,
+    _device: Option<Arc<MixerDeviceSink>>,
 }
 
 impl MoviePcmOutput {
-    pub(super) fn from_device(device: OutputStreamHandle) -> Self {
+    pub(super) fn from_device(device: Arc<MixerDeviceSink>) -> Self {
         Self {
             mixer: device.mixer().clone(),
             _device: Some(device),

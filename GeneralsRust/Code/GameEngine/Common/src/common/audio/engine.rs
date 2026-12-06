@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 #[cfg(feature = "audio")]
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 #[cfg(feature = "audio")]
-use rodio_compat::{Decoder, OutputStream, OutputStreamHandle, Sink, Source, SpatialSink};
+use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source, SpatialPlayer};
 #[cfg(feature = "audio")]
 use symphonia::core::io::MediaSourceStream;
 // Always import basic channel types since they're used without features
@@ -156,9 +156,9 @@ pub struct AudioSource {
     pub audio_event: Option<AudioEventRts>,
     /// Platform-specific sink
     #[cfg(feature = "audio")]
-    pub sink: Option<Arc<Sink>>,
+    pub sink: Option<Arc<Player>>,
     #[cfg(feature = "audio")]
-    pub spatial_sink: Option<Arc<SpatialSink>>,
+    pub spatial_sink: Option<Arc<SpatialPlayer>>,
 }
 
 impl std::fmt::Debug for AudioSource {
@@ -356,9 +356,9 @@ pub struct AudioEngine {
     response_receiver: Option<Receiver<AudioResponse>>,
     /// Audio output stream
     #[cfg(feature = "audio")]
-    _output_stream: Option<OutputStream>,
+    _output_stream: Option<Arc<MixerDeviceSink>>,
     #[cfg(feature = "audio")]
-    output_stream_handle: Option<OutputStreamHandle>,
+    output_stream_handle: Option<Arc<MixerDeviceSink>>,
     /// Audio processing thread handle
     audio_thread: Option<thread::JoinHandle<()>>,
     /// Engine running flag
@@ -377,7 +377,12 @@ impl AudioEngine {
         let (response_sender, response_receiver) = unbounded();
 
         #[cfg(feature = "audio")]
-        let (_output_stream, output_stream_handle) = OutputStream::try_default()?;
+        let (_output_stream, output_stream_handle) = {
+            let mut device = DeviceSinkBuilder::open_default_sink()?;
+            device.log_on_drop(false);
+            let device = Arc::new(device);
+            (Arc::clone(&device), device)
+        };
 
         let mut master_volumes = HashMap::new();
         master_volumes.insert(AudioAffect::Music, 1.0);
@@ -609,7 +614,7 @@ impl AudioEngine {
         shared: Arc<AudioEngineShared>,
         running: Arc<std::sync::atomic::AtomicBool>,
         config: AudioEngineConfig,
-        output_stream_handle: OutputStreamHandle,
+        output_stream_handle: Arc<MixerDeviceSink>,
     ) {
         while running.load(std::sync::atomic::Ordering::Relaxed) {
             // Process commands
@@ -697,7 +702,7 @@ impl AudioEngine {
         spatial_params: Option<Audio3DParams>,
         fade_in: Option<Duration>,
         shared: &AudioEngineShared,
-        output_stream_handle: &OutputStreamHandle,
+        output_stream_handle: &Arc<MixerDeviceSink>,
         response_sender: &Sender<AudioResponse>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         use std::fs::File;
@@ -715,19 +720,19 @@ impl AudioEngine {
         audio_source.state = AudioSourceState::Playing;
 
         if let Some(ref sp) = spatial_params {
-            let spatial_sink = Arc::new(SpatialSink::try_new(
-                output_stream_handle,
+            let spatial_sink = Arc::new(SpatialPlayer::connect_new(
+                output_stream_handle.mixer(),
                 sp.position,
                 sp.left_ear,
                 sp.right_ear,
-            )?);
+            ));
             spatial_sink.set_volume(volume.clamp(0.0, 1.0));
             spatial_sink.append(source.speed(pitch));
 
             audio_source.spatial_sink = Some(spatial_sink);
         } else {
             // Create regular sink for 2D audio
-            let sink = Arc::new(Sink::try_new(output_stream_handle)?);
+            let sink = Arc::new(Player::connect_new(output_stream_handle.mixer()));
             sink.set_volume(volume.clamp(0.0, 1.0));
             sink.append(source.speed(pitch));
 

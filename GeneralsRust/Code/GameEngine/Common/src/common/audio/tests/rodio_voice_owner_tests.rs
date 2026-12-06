@@ -1,7 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::*;
-use rodio_compat::Source;
+use rodio::Source;
 use std::collections::HashMap;
 use std::io::Read;
 use std::num::{NonZeroU16, NonZeroU32};
@@ -84,8 +84,12 @@ fn offline_mixer() -> (rodio::mixer::Mixer, rodio::mixer::MixerSource) {
     )
 }
 
-fn finite_pcm(sample: f32, frames: usize) -> rodio_compat::SamplesBuffer {
-    rodio_compat::samples_buffer(1, 44_100, vec![sample; frames])
+fn finite_pcm(sample: f32, frames: usize) -> rodio::buffer::SamplesBuffer {
+    rodio::buffer::SamplesBuffer::new(
+        NonZeroU16::new(1).expect("channels"),
+        NonZeroU32::new(44_100).expect("sample_rate"),
+        vec![sample; frames],
+    )
 }
 #[test]
 fn cue_limits_and_interruptions_follow_each_managers_playing_list() {
@@ -238,7 +242,7 @@ fn offline_managers_keep_live_stream_sliders_and_pause_on_the_receiving_sinks() 
         let hook = empty_hook();
         let mut events = Vec::new();
         for (handle, kind) in [(1001, AudioType::Music), (1002, AudioType::Streaming)] {
-            let sink = Sink::connect_new(&mixer);
+            let sink = Player::connect_new(&mixer);
             sink.append(finite_pcm(0.1, 128).repeat_infinite());
             hook.sinks.lock().unwrap().insert(
                 handle,
@@ -329,7 +333,7 @@ fn offline_flat_voice_preserves_pause_volume_completion_and_registry_removal() {
     // A real Player is driven by an in-memory Rodio mixer, not an output device.
     // The assertion checks generated PCM, not that sound was heard.
     let (mixer, mut output) = offline_mixer();
-    let sink = Sink::connect_new(&mixer);
+    let sink = Player::connect_new(&mixer);
     sink.append(finite_pcm(0.4, 4_096));
     let hook = Arc::new(empty_hook());
     hook.sinks.lock().unwrap().insert(
@@ -377,7 +381,7 @@ fn offline_spatial_voice_preserves_listener_pan_and_volume_controls() {
 
     let (mixer, mut output) = offline_mixer();
     let sink =
-        SpatialSink::connect_new(&mixer, [0.0, 0.0, -1.0], [-0.1, 0.0, 0.0], [0.1, 0.0, 0.0]);
+        SpatialPlayer::connect_new(&mixer, [0.0, 0.0, -1.0], [-0.1, 0.0, 0.0], [0.1, 0.0, 0.0]);
     sink.append(finite_pcm(0.4, 8_192));
     let hook = Arc::new(empty_hook());
     hook.sinks.lock().unwrap().insert(
@@ -435,7 +439,7 @@ fn offline_voice_registry_serializes_concurrent_hook_controls() {
     }
 
     let (mixer, mut output) = offline_mixer();
-    let sink = Sink::connect_new(&mixer);
+    let sink = Player::connect_new(&mixer);
     sink.append(finite_pcm(0.4, 128).repeat_infinite());
     let hook = Arc::new(empty_hook());
     hook.sinks.lock().unwrap().insert(
@@ -521,7 +525,7 @@ fn offline_voice_registry_serializes_concurrent_hook_controls() {
 fn music_loop_queries_follow_only_samples_consumed_by_the_receiving_mixer() {
     fn music() -> (RodioPlaybackHook, rodio::mixer::MixerSource) {
         let (mixer, output) = offline_mixer();
-        let voice = RodioVoice::Flat(Sink::connect_new(&mixer));
+        let voice = RodioVoice::Flat(Player::connect_new(&mixer));
         let loops = voice.append_event(finite_pcm(0.25, 441), true);
         let hook = empty_hook();
         hook.sinks.lock().unwrap().insert(1001, RodioSinkState::new(voice, 1.0, None, (0.0, 0.0), loops));
