@@ -67,14 +67,13 @@ fn encoded_restore_rebinds_body_promotion_cue_from_actual_receiving_catalog() {
 }
 
 #[test]
-fn legacy_without_camera_record_restore_clears_receiving_transient_animations() {
+fn restore_without_camera_record_clears_receiving_transient_animations() {
     let mut source = promotion_catalog_world("SourceBodyCue");
     let _id = source
         .create_object_for_player("SavedPromotionUnit", 2, Vec3::ZERO)
         .unwrap();
     let builder = SnapshotBuilder::new();
     let mut saved = builder.create_world_snapshot(&source).unwrap();
-    // A legacy save simply lacks the optional camera continuation field.
     saved.camera_continuation = None;
     let encoded = bincode_legacy::serialize(&saved).unwrap();
     let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
@@ -95,7 +94,7 @@ fn legacy_without_camera_record_restore_clears_receiving_transient_animations() 
     assert_eq!(
         receiving.session_view.world_animations.births().count(),
         0,
-        "all successful restores clear nonserialized UI births, even without CAMC"
+        "all successful restores clear nonserialized UI births, even without camera continuation"
     );
     assert!(receiving.queued_audio_events.is_empty());
     assert_eq!(peer.session_view.world_animations.births().count(), 1);

@@ -8,7 +8,7 @@ for development saves or retail C++ saves.
 ## File layout
 
 The generals-save crate owns the envelope. An eight-byte GZHRSAV magic
-value is followed by the little-endian uncompressed size, an optional
+value is followed by the little-endian uncompressed size, a bounded
 metadata frame for save listings, and the zstd-compressed archive. Main
 owns the archive body and reads it with bincode's fixed-integer,
 little-endian configuration. The compressed frame must decode to exactly

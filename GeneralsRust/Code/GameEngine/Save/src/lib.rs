@@ -134,14 +134,15 @@ pub fn encode_with_metadata<T: Serialize, M: Serialize>(
     let metadata = bincode_legacy::serialize(metadata)
         .map_err(|error| SaveError::Serialization(error.to_string()))?;
     if metadata.len() > MAX_METADATA_BYTES {
-        return encode(value);
+        return Err(SaveError::Serialization(format!(
+            "save metadata exceeds {MAX_METADATA_BYTES} bytes"
+        )));
     }
     encode_frame(value, Some(&metadata))
 }
 
-/// Read at most one bounded metadata frame. Legacy saves return `None` and
-/// the caller can rewind and decode their payload for the metadata.
-pub fn read_metadata<M: DeserializeOwned>(mut reader: impl Read) -> SaveResult<Option<M>> {
+/// Read the required metadata record without decompressing the save payload.
+pub fn read_metadata<M: DeserializeOwned>(mut reader: impl Read) -> SaveResult<M> {
     fn read(reader: &mut impl Read, buffer: &mut [u8]) -> SaveResult<()> {
         reader
             .read_exact(buffer)
@@ -156,7 +157,7 @@ pub fn read_metadata<M: DeserializeOwned>(mut reader: impl Read) -> SaveResult<O
     let mut field = [0; 4];
     read(&mut reader, &mut field)?;
     if field != METADATA_FRAME_MAGIC {
-        return Ok(None);
+        return Err(SaveError::Corrupted("missing save metadata".into()));
     }
     read(&mut reader, &mut field)?;
     let len = u32::from_le_bytes(field) as usize;
@@ -174,7 +175,6 @@ pub fn read_metadata<M: DeserializeOwned>(mut reader: impl Read) -> SaveResult<O
         ));
     }
     bincode_legacy::deserialize_exact_with_limit::<MAX_METADATA_BYTES, M>(&bytes)
-        .map(Some)
         .map_err(|error| SaveError::Serialization(error.to_string()))
 }
 
@@ -322,7 +322,7 @@ mod tests {
         let mut cursor = Cursor::new(&bytes);
         assert_eq!(
             read_metadata::<String>(&mut cursor).unwrap(),
-            Some(value.name.clone())
+            value.name
         );
         assert!((cursor.position() as usize) < bytes.len());
         assert_eq!(decode::<Fixture>(&bytes).unwrap(), value);
@@ -330,10 +330,20 @@ mod tests {
             deserialize_plain::<Fixture>(&read_payload(bytes.as_slice()).unwrap()).unwrap(),
             value
         );
-        assert_eq!(
-            read_metadata::<String>(&encode(&value).unwrap()[..]).unwrap(),
-            None
-        );
+    }
+
+    #[test]
+    fn rejects_missing_or_oversized_listing_metadata() {
+        let value = fixture();
+        assert!(matches!(
+            read_metadata::<String>(&encode(&value).unwrap()[..]),
+            Err(SaveError::Corrupted(_))
+        ));
+        let metadata = "x".repeat(MAX_METADATA_BYTES);
+        assert!(matches!(
+            encode_with_metadata(&value, &metadata),
+            Err(SaveError::Serialization(_))
+        ));
     }
 
     #[test]

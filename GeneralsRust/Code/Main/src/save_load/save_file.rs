@@ -3,7 +3,7 @@ use crate::save_load::*;
 use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs::File;
-use std::io::{Read, Seek, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -1037,22 +1037,14 @@ impl SaveFileManager {
         Self::get_save_info_from_reader(file)
     }
 
-    fn get_save_info_from_reader(mut file: impl Read + Seek) -> SaveLoadResult<SaveGameInfo> {
-        let mut info = if let Some(mut metadata) =
-            generals_save::read_metadata::<SaveListMetadata>(&mut file)?
-        {
-            validate_archive_version(metadata.version)?;
-            metadata.info.pristine_map_name = metadata.pristine_map_name;
-            metadata.info
-        } else {
-            file.rewind()?;
-            let archive = read_versioned_save_archive(file)?;
-            archive_info(
-                archive.save_info,
-                archive.pristine_map_name,
-                archive.campaign_state.as_ref(),
-            )
-        };
+    fn get_save_info_from_reader(file: impl Read) -> SaveLoadResult<SaveGameInfo> {
+        let SaveListMetadata {
+            version,
+            mut info,
+            pristine_map_name,
+        } = generals_save::read_metadata(file)?;
+        validate_archive_version(version)?;
+        info.pristine_map_name = pristine_map_name;
         info.display_name = cpp_display_label(&info);
         Ok(info)
     }

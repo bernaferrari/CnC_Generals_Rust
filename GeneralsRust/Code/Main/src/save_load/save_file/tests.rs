@@ -197,17 +197,19 @@ fn save_slot_path_uses_the_saved_games_directory_and_extension() {
 }
 
 #[test]
-fn save_list_sorts_new_and_legacy_envelopes_by_date() {
+fn save_list_sorts_version_zero_slots_and_ignores_slots_without_metadata() {
     let directory = tempfile::tempdir().unwrap();
     let manager = SaveFileManager::with_save_directory(directory.path());
     let snapshot = WorldSnapshot::default();
     let mut info = fixture_save_info();
     info.pristine_map_name = Some("Maps/Example/Example.map".into());
-    let legacy_payload =
-        generals_save::decompress_payload(&encode_snapshot_archive(&snapshot, &info)).unwrap();
-    let compressed = zstd::bulk::compress(&legacy_payload, generals_save::ZSTD_LEVEL).unwrap();
-    let legacy = generals_save::frame_compressed(legacy_payload.len(), &compressed);
-    std::fs::write(manager.get_save_path("older"), legacy).unwrap();
+    let older = encode_snapshot_archive(&snapshot, &info);
+    std::fs::write(manager.get_save_path("older"), &older).unwrap();
+    let payload = generals_save::decompress_payload(&older).unwrap();
+    let compressed = zstd::bulk::compress(&payload, generals_save::ZSTD_LEVEL).unwrap();
+    let without_metadata = generals_save::frame_compressed(payload.len(), &compressed);
+    std::fs::write(manager.get_save_path("no-metadata"), without_metadata).unwrap();
+    assert!(manager.get_save_info("no-metadata").is_err());
 
     info.save_date += std::time::Duration::from_secs(60);
     let current = encode_snapshot_archive(&snapshot, &info);
