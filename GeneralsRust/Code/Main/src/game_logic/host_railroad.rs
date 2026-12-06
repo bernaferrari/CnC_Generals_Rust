@@ -22,7 +22,9 @@ pub use generals_sim::railroad::{
     RAILROAD_WAIT_AT_STATION_FRAMES, find_pos_by_path_distance, is_railroad_carriage_template,
     is_railroad_locomotive_template, is_railroad_template, railroad_coord_to_host,
 };
-use generals_sim::railroad::{RailroadDefinition, RailroadSound, RailroadTemplateRole};
+use generals_sim::railroad::{
+    RailroadDefinition, RailroadSound, RailroadStationEvent, RailroadTemplateRole,
+};
 use glam::Vec3;
 
 #[cfg(test)]
@@ -384,7 +386,7 @@ impl GameLogic {
         }
 
         let mut poses: Vec<(ObjectId, Vec3, f32)> = Vec::new();
-        let mut wall_ops: Vec<(ObjectId, bool)> = Vec::new();
+        let mut station_events = Vec::new();
         for loco_id in loco_ids {
             self.with_railroad_registry_mut(|reg| {
                 let (
@@ -395,8 +397,7 @@ impl GameLogic {
                     pull_dir,
                     mut next,
                     track,
-                    before,
-                    after,
+                    station_event,
                 ) = {
                     let Some(loco) = reg.get_mut(loco_id) else {
                         return;
@@ -404,9 +405,7 @@ impl GameLogic {
                     if loco.track.is_none() {
                         return;
                     }
-                    let before = loco.conductor_state;
-                    loco.tick_conductor();
-                    let after = loco.conductor_state;
+                    let station_event = loco.tick_conductor();
                     let Some(pos) = loco.advance_along_track() else {
                         return;
                     };
@@ -426,18 +425,11 @@ impl GameLogic {
                         loco.direction,
                         loco.trailer_id,
                         loco.track.clone(),
-                        before,
-                        after,
+                        station_event,
                     )
                 };
-                if before != HostConductorState::WaitAtStation
-                    && after == HostConductorState::WaitAtStation
-                {
-                    wall_ops.push((loco_id, true));
-                } else if before == HostConductorState::WaitAtStation
-                    && after != HostConductorState::WaitAtStation
-                {
-                    wall_ops.push((loco_id, false));
+                if let Some(event) = station_event {
+                    station_events.push((loco_id, event));
                 }
                 poses.push((loco_id, pos, heading));
                 reg.record_move();
@@ -478,8 +470,10 @@ impl GameLogic {
             });
         }
 
-        for (head, on) in wall_ops.iter().copied().filter(|(_, on)| !*on) {
-            self.make_a_wall_out_of_this_train(head, false);
+        for &(head, event) in &station_events {
+            if event == RailroadStationEvent::Departed {
+                self.apply_railroad_station_event(head, event, effects);
+            }
         }
         for (id, pos, heading) in poses {
             if !self.set_owned_object_position_with_effects(id, pos, pose_frame, effects) {
@@ -496,8 +490,10 @@ impl GameLogic {
                 );
             }
         }
-        for (head, on) in wall_ops.iter().copied().filter(|(_, on)| *on) {
-            self.make_a_wall_out_of_this_train(head, true);
+        for (head, event) in station_events {
+            if matches!(event, RailroadStationEvent::Arrived { .. }) {
+                self.apply_railroad_station_event(head, event, effects);
+            }
         }
 
         // C++ RailroadBehavior::onCollide → playImpactSound.
@@ -780,24 +776,35 @@ impl GameLogic {
             .held = held;
     }
 
-    /// C++ `RailroadBehavior::makeAWallOutOfThisTrain` — recurse trailer hitch.
-    fn make_a_wall_out_of_this_train(&mut self, head: ObjectId, on: bool) {
-        let mut chain = Vec::new();
-        let mut next = Some(head);
-        self.with_railroad_registry(|reg| {
-            while let Some(id) = next {
-                chain.push(id);
-                next = reg.get(id).and_then(|c| c.trailer_id);
-            }
-        });
-        for id in chain {
-            let Some(obj) = self.objects.get(&id) else {
+    /// Stamp the stopped train before ordering its passengers to exit.
+    fn apply_railroad_station_event(
+        &mut self,
+        head: ObjectId,
+        event: RailroadStationEvent,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        let chain: Vec<_> = self.railroad.chain(head).collect();
+        for id in &chain {
+            let Some(obj) = self.objects.get(id) else {
                 continue;
             };
-            if on {
-                self.pathfinding_system.create_wall_from_object(obj);
-            } else {
-                self.pathfinding_system.remove_wall_from_object(obj);
+            match event {
+                RailroadStationEvent::Arrived { .. } => {
+                    self.pathfinding_system.create_wall_from_object(obj);
+                }
+                RailroadStationEvent::Departed => {
+                    self.pathfinding_system.remove_wall_from_object(obj);
+                }
+            }
+        }
+        if event == (RailroadStationEvent::Arrived { disembark: true }) {
+            for id in chain {
+                self.order_owned_passengers_to_exit_with_effects(
+                    id,
+                    false,
+                    crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
+                    effects,
+                );
             }
         }
     }
@@ -1129,6 +1136,123 @@ mod tests {
     }
 
     #[test]
+    fn railroad_disembark_orders_the_whole_train_once_after_restore() {
+        use crate::fixture_content::{FixtureObject, admit_fixture_content};
+        use crate::game_logic::AIState;
+        use crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
+        use crate::save_load::{SnapshotBuilder, WorldSnapshot};
+
+        fn world(disembark: bool) -> (GameLogic, [ObjectId; 4]) {
+            let mut logic = GameLogic::new();
+            let train = |name| {
+                FixtureObject::new(name)
+                    .kind_of("VEHICLE SELECTABLE")
+                    .health(1000.0)
+                    .field("Geometry = CYLINDER")
+                    .field("GeometryMajorRadius = 10")
+                    .field("GeometryHeight = 4")
+                    .module("Behavior = TransportContain Passengers\n Slots = 2\n AllowInsideKindOf = INFANTRY\nEnd")
+            };
+            admit_fixture_content(
+                &mut logic,
+                &[
+                    train("StationEngine")
+                        .module("Behavior = RailroadBehavior Rail\n IsLocomotive = Yes\nEnd"),
+                    train("StationCar").module("Behavior = RailroadBehavior Rail\nEnd"),
+                    FixtureObject::new("StationRider")
+                        .kind_of("INFANTRY SELECTABLE")
+                        .health(100.0)
+                        .field("TransportSlotCount = 1")
+                        .walker(),
+                ],
+                &[],
+            );
+            logic.add_player(Player::new(0, Team::USA, "Train operator", true));
+            let engine_pos = Vec3::new(100.0, 0.0, 64.0);
+            let car_pos = engine_pos - Vec3::X * 20.0;
+            let mut spawn =
+                |name, position| logic.create_object_for_player(name, 0, position).unwrap();
+            let engine = spawn("StationEngine", engine_pos);
+            let car = spawn("StationCar", car_pos);
+            let head_rider = spawn("StationRider", engine_pos);
+            let trailer_rider = spawn("StationRider", car_pos);
+            for (rider, hull) in [(head_rider, engine), (trailer_rider, car)] {
+                assert!(logic.unit_command_order_enter(rider, hull));
+                logic.update_ai(&[rider], 1.0 / 30.0).unwrap();
+                assert_eq!(logic.host_object(rider).unwrap().contained_by, Some(hull));
+            }
+
+            let mut track = straight_track(400.0, None);
+            for point in &mut track.points {
+                point.position += engine_pos;
+            }
+            track.points[0].is_disembark = disembark;
+            track.points[0].is_station = !disembark;
+            logic.inject_railroad_track(engine, track.clone());
+            logic.set_railroad_held(engine, true);
+            logic.railroad.get_mut(engine).unwrap().carriages_created = true;
+            assert!(logic.link_railroad_carriage(engine, car, engine, &track));
+
+            (logic, [engine, car, head_rider, trailer_rider])
+        }
+
+        let (mut source, ids) = world(true);
+        let [engine, car, head_rider, trailer_rider] = ids;
+        let riders = [(head_rider, engine), (trailer_rider, car)];
+        source.update_railroads();
+        let braking = source.railroad_car(engine).unwrap();
+        assert_eq!(braking.conductor_state, HostConductorState::ApplyBrakes);
+        assert!(braking.disembark);
+        for (rider, hull) in riders {
+            let object = source.host_object(rider).unwrap();
+            assert_eq!(object.contained_by, Some(hull));
+            assert_ne!(object.ai_state(), AIState::Exiting);
+        }
+
+        let (mut receiver, receiver_ids) = world(true);
+        assert_eq!(receiver_ids, ids);
+        let builder = SnapshotBuilder::new();
+        let snapshot = builder.create_world_snapshot(&source).unwrap();
+        let decoded = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
+        builder
+            .restore_from_snapshot(&decoded, &mut receiver)
+            .unwrap();
+
+        source.update_railroads();
+        receiver.update_railroads();
+        for world in [&mut source, &mut receiver] {
+            let stopped = world.railroad_car(engine).unwrap();
+            assert_eq!(stopped.conductor_state, HostConductorState::WaitAtStation);
+            assert!(!stopped.disembark);
+            for (rider, hull) in riders {
+                let object = world.host_object(rider).unwrap();
+                assert_eq!(object.ai_state(), AIState::Exiting);
+                assert_eq!(object.target, Some(hull));
+                assert_eq!(object.contained_by, Some(hull));
+                assert_eq!(object.last_command_source, HUNT_CMD_FROM_AI);
+                world.update_owned_passenger_exit(rider).unwrap();
+                assert!(world.host_object(rider).unwrap().contained_by.is_none());
+            }
+            world.update_railroads();
+            assert!(!world.railroad_car(engine).unwrap().disembark);
+        }
+
+        let (mut ordinary, ordinary_ids) = world(false);
+        assert_eq!(ordinary_ids, ids);
+        ordinary.update_railroads();
+        ordinary.update_railroads();
+        assert_eq!(
+            ordinary.railroad_car(engine).unwrap().conductor_state,
+            HostConductorState::WaitAtStation
+        );
+        for (rider, hull) in riders {
+            let object = ordinary.host_object(rider).unwrap();
+            assert_eq!(object.contained_by, Some(hull));
+            assert_ne!(object.ai_state(), AIState::Exiting);
+        }
+    }
+
+    #[test]
     fn railroad_audio_uses_receiving_content_across_restore() {
         use crate::fixture_content::{FixtureObject, admit_fixture_content};
 
@@ -1453,15 +1577,15 @@ mod tests {
         car.conductor_state = HostConductorState::WaitAtStation;
         car.wait_at_station_time = 8;
         car.wait_at_station_timer = 3;
-        car.tick_conductor();
+        assert_eq!(car.tick_conductor(), None);
         let cues = car.take_pending_audio();
         assert!(
             cues.iter()
                 .any(|c| matches!(c.sound, RailroadSound::Whistle) && !c.stop),
             "wait/4 whistle: {cues:?}"
         );
-        car.tick_conductor();
-        car.tick_conductor();
+        assert_eq!(car.tick_conductor(), None);
+        assert_eq!(car.tick_conductor(), Some(RailroadStationEvent::Departed));
         let cues = car.take_pending_audio();
         assert!(
             cues.iter()
@@ -1469,7 +1593,7 @@ mod tests {
             "depart running: {cues:?}"
         );
         assert!(car.running_sound_playing);
-        car.tick_conductor();
+        assert_eq!(car.tick_conductor(), None);
         let cues = car.take_pending_audio();
         assert!(
             cues.iter()

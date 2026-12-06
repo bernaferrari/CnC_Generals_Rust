@@ -175,6 +175,13 @@ pub enum HostConductorState {
     Coast,
 }
 
+/// Effect emitted when the conductor stops at or leaves a station.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RailroadStationEvent {
+    Arrived { disembark: bool },
+    Departed,
+}
+
 /// C++ `TrackPoint`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostTrackPoint {
@@ -483,9 +490,9 @@ impl HostRailroadCar {
     }
 
     /// C++ locomotive conductor block inside `RailroadBehavior::update`.
-    pub fn tick_conductor(&mut self) {
+    pub fn tick_conductor(&mut self) -> Option<RailroadStationEvent> {
         if !self.is_locomotive {
-            return;
+            return None;
         }
         match self.conductor_state {
             HostConductorState::ApplyBrakes => {
@@ -494,6 +501,9 @@ impl HostRailroadCar {
                     self.speed = 0.0;
                     self.wait_at_station_timer = self.wait_at_station_time;
                     self.conductor_state = HostConductorState::WaitAtStation;
+                    return Some(RailroadStationEvent::Arrived {
+                        disembark: std::mem::take(&mut self.disembark),
+                    });
                 }
             }
             HostConductorState::WaitAtStation => {
@@ -504,6 +514,7 @@ impl HostRailroadCar {
                     // C++ :713 departure always adds m_runningSound; unlike
                     // the acceleration branch, an existing handle is no gate.
                     self.play_running();
+                    return Some(RailroadStationEvent::Departed);
                 } else if self.wait_at_station_timer == self.wait_at_station_time / 4 {
                     // C++ :719-721 whistle at wait/4.
                     self.pending_audio.push(RailroadAudioCue {
@@ -529,6 +540,7 @@ impl HostRailroadCar {
             }
             HostConductorState::Coast => {}
         }
+        None
     }
 
     /// C++ lead-carriage `trackDistance += speed` + station sniff.
@@ -576,7 +588,7 @@ impl HostRailroadCar {
                     if self.is_locomotive {
                         if pt.is_station || pt.is_disembark {
                             self.conductor_state = HostConductorState::ApplyBrakes;
-                            self.disembark = pt.is_disembark;
+                            self.disembark = pt.is_disembark && !pt.is_station;
                             // C++ :1432/:1438 station / disembark stop running.
                             self.stop_running();
                         } else if pt.is_ping_pong && self.most_recent_special_handle != handle {
@@ -709,6 +721,14 @@ impl HostRailroadRegistry {
             parent.trailer_id = Some(carriage);
         }
         true
+    }
+
+    /// Walk the receiving chain in hitch order. A cyclic record is bounded
+    /// here so station callbacks always return.
+    pub fn chain(&self, head: ObjectId) -> impl Iterator<Item = ObjectId> + '_ {
+        let mut used = rustc_hash::FxHashSet::default();
+        std::iter::successors(Some(head), |&id| self.get(id)?.trailer_id)
+            .take_while(move |&id| used.insert(id))
     }
 
     pub fn remove_car(&mut self, id: ObjectId) -> Option<HostRailroadCar> {
