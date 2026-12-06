@@ -3378,7 +3378,6 @@ dependencies = [
  "lz4_flex",
  "metrics",
  "metrics-exporter-prometheus",
- "once_cell",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
