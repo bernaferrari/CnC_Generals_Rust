@@ -683,69 +683,6 @@ fn troop_crawler_residual_transport_load_unload() {
 }
 
 #[test]
-fn fire_weapon_when_damaged_reaction_splash() {
-    use crate::game_logic::host_fire_weapon_when_damaged::HostFireWeaponWhenDamagedData;
-    use crate::game_logic::{KindOf, Team, ThingTemplate};
-    let mut logic = GameLogic::new();
-    let mut t = ThingTemplate::new("AmericaBattleshipTarget");
-    t.set_health(500.0);
-    t.add_kind_of(KindOf::Structure);
-    logic.templates.insert("AmericaBattleshipTarget".into(), t);
-    let mut et = ThingTemplate::new("Ranger");
-    et.set_health(100.0);
-    et.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("Ranger".into(), et);
-    let bid = logic
-        .create_object(
-            "AmericaBattleshipTarget",
-            Team::USA,
-            glam::Vec3::new(0.0, 0.0, 0.0),
-        )
-        .unwrap();
-    let eid = logic
-        .create_object("Ranger", Team::GLA, glam::Vec3::new(20.0, 0.0, 0.0))
-        .unwrap();
-    // C++ ThingFactory registers with the partition, but cell coverage only
-    // lands in PartitionManager::update; Weapon.cpp:1283 iterateObjectsInRange
-    // sees covered objects only, so run the partition phase before splash.
-    logic
-        .update_owned_partition_with_effects(&mut crate::game_logic::ScriptPresentationEffects::default())
-        .unwrap();
-    {
-        let (objects, health_events) = (&mut logic.objects, &mut logic.health_events);
-        let b = objects.get_mut(&bid).unwrap();
-        b.fire_weapon_when_damaged =
-            Some(HostFireWeaponWhenDamagedData::battleship_target_residual());
-        b.health.current = 500.0;
-        let _ = b.take_damage_from_typed(
-            50.0,
-            None,
-            crate::game_logic::combat::DamageType::Explosive,
-            0,
-            health_events,
-        );
-        assert!(
-            b.pending_fire_when_damaged_weapon.is_some(),
-            "reaction should queue"
-        );
-    }
-    let w = logic
-        .objects
-        .get_mut(&bid)
-        .unwrap()
-        .take_pending_fire_when_damaged_weapon()
-        .unwrap();
-    let hits = logic.apply_fire_weapon_when_damaged_named(bid, &w);
-    assert!(hits >= 1, "splash should hit nearby enemy, hits={hits}");
-    let enemy = logic.objects.get(&eid).unwrap();
-    assert!(
-        enemy.health.current < 100.0 || enemy.status.destroyed,
-        "enemy hp={}",
-        enemy.health.current
-    );
-}
-
-#[test]
 fn structure_topple_crush_sweep_kills_nearby_infantry() {
     use crate::game_logic::host_structure_topple::HostStructureToppleState;
     use crate::game_logic::{KindOf, Team, ThingTemplate};

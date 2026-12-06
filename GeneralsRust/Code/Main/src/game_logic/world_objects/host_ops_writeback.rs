@@ -553,17 +553,6 @@ impl GameLogic {
     ) {
         let frame = self.frame;
         match op {
-            HostResidualMutationOp::SetPendingFireWhenDamaged {
-                id,
-                weapon,
-                overwrite,
-            } => {
-                if let Some(obj) = self.host_objects_mut().get_mut(&id) {
-                    if overwrite || obj.pending_fire_when_damaged_weapon.is_none() {
-                        obj.pending_fire_when_damaged_weapon = Some(weapon);
-                    }
-                }
-            }
             HostResidualMutationOp::LethalExpire {
                 id,
                 position,

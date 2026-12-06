@@ -155,12 +155,6 @@ impl SnapshotBuilder {
             }),
             weapon_suspend_fx_frames,
             temporary_weapon_runtime,
-            damage_reaction_fallback: (object.fire_weapon_when_damaged.is_some()
-                || object.pending_fire_when_damaged_weapon.is_some())
-            .then(|| DamageReactionFallbackSnapshot {
-                state: object.fire_weapon_when_damaged.clone(),
-                pending_weapon: object.pending_fire_when_damaged_weapon.clone(),
-            }),
             transport_movement: object.unit_ai_runtime.saved_transport_movement(),
             weapon_bonus_frenzy: object.weapon_bonus_frenzy,
             weapon_bonus_frenzy_level: object.weapon_bonus_frenzy_level,

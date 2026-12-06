@@ -470,16 +470,9 @@ pub enum HostObjectIdResult {
     Created(Option<ObjectId>),
 }
 
-/// Wave 941/942: host residual mutation payload (kill/pending fire/expire/field).
+/// Wave 941/942: host residual mutation payload (kill/expire/field).
 #[derive(Debug, Clone)]
 pub enum HostResidualMutationOp {
-    /// FireWeaponWhenDamaged pending weapon residual.
-    SetPendingFireWhenDamaged {
-        id: ObjectId,
-        weapon: String,
-        /// When false, only set if pending is currently None (continuous).
-        overwrite: bool,
-    },
     /// Projectile/field expire: optional damage-log lethal, flags, position, mark-destroy.
     LethalExpire {
         id: ObjectId,

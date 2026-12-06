@@ -227,16 +227,6 @@ impl GameLogic {
                 let Some(obj) = self.objects.get_mut(&object_id) else {
                     continue;
                 };
-                // Advance the receiving object's continuous damaged-weapon state.
-                {
-                    if obj.temporary_weapon_runtime.damaged.is_empty() {
-                        if let Some(w) = obj.tick_fire_weapon_when_damaged_continuous(self.frame) {
-                            if obj.pending_fire_when_damaged_weapon.is_none() {
-                                obj.pending_fire_when_damaged_weapon = Some(w);
-                            }
-                        }
-                    }
-                }
                 // CPP LifetimeUpdate::update calls Object::kill at this point,
                 // then sleeps forever. End the module/Object loan before the
                 // receiving Body dispatch; its immediate callbacks can reenter.
@@ -696,31 +686,13 @@ impl GameLogic {
                     .map_err(generals_sim::GameLogicError::Configuration)?;
             } else {
             }
-            // Reactions completed at the released Body onDamage point. Only
-            // the module's continuous weapons belong to its ordinary update.
-            let has_live_damaged = self
+            // Reactions ran in the Body callback. Only continuous weapons tick here.
+            if self
                 .objects
                 .get(&object_id)
-                .is_some_and(|o| !o.temporary_weapon_runtime.damaged.is_empty());
-            if has_live_damaged {
-                let _ = self
-                    .objects
-                    .get_mut(&object_id)
-                    .and_then(|o| o.take_pending_fire_when_damaged_weapon());
-                self.execute_temporary_weapon_continuous_with_effects(
-                    object_id,
-                    presentation_effects,
-                )?;
-            } else if let Some(wname) = self
-                .objects
-                .get_mut(&object_id)
-                .and_then(|o| o.take_pending_fire_when_damaged_weapon())
+                .is_some_and(|object| !object.temporary_weapon_runtime.damaged.is_empty())
             {
-                self.apply_fire_weapon_when_damaged_named_with_effects(
-                    object_id,
-                    &wname,
-                    presentation_effects,
-                )?;
+                self.execute_temporary_weapon_continuous_with_effects(object_id, presentation_effects)?;
             }
             // C++ TransitionDamageFX + FXListDie → FXList::doFXObj / doFXPos.
             {

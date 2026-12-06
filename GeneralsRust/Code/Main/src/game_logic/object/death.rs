@@ -983,70 +983,6 @@ impl Object {
         true
     }
 
-    pub fn ensure_fire_weapon_when_damaged(&mut self) {
-        if self.fire_weapon_when_damaged.is_some()
-            || self.get_template()
-                .legacy_traits_for_name(&self.template_name)
-                .is_some_and(|traits| !traits.has_damaged_weapon)
-        {
-            return;
-        }
-        if let Some(cfg) =
-            crate::game_logic::host_fire_weapon_when_damaged::fire_when_damaged_config_for_template(
-                &self.template_name,
-            )
-        {
-            self.fire_weapon_when_damaged = Some(cfg);
-        }
-    }
-
-    /// Object creation: attach FWWD and run its ctor reloadAmmo at `frame`.
-    pub fn ensure_fire_weapon_when_damaged_at(&mut self, frame: u32) {
-        let fresh = self.fire_weapon_when_damaged.is_none();
-        self.ensure_fire_weapon_when_damaged();
-        if fresh {
-            if let Some(fw) = self.fire_weapon_when_damaged.as_mut() {
-                fw.apply_ctor_reload_ammo(frame);
-            }
-        }
-    }
-
-    /// C++ FireWeaponWhenDamagedBehavior::onDamage residual.
-    /// Returns weapon name to force-fire at self position.
-    pub fn take_pending_fire_when_damaged_weapon(&mut self) -> Option<String> {
-        self.pending_fire_when_damaged_weapon.take()
-    }
-
-    pub fn on_fire_weapon_when_damaged(
-        &mut self,
-        actual_damage: f32,
-        current_frame: u32,
-        damage_type_ordinal: u32,
-    ) -> Option<String> {
-        self.ensure_fire_weapon_when_damaged();
-        let Some(fw) = self.fire_weapon_when_damaged.as_mut() else {
-            return None;
-        };
-        fw.on_damage(
-            actual_damage,
-            self.body_damage_state,
-            current_frame,
-            damage_type_ordinal,
-        )
-    }
-
-    /// C++ FireWeaponWhenDamagedBehavior continuous update residual.
-    pub fn tick_fire_weapon_when_damaged_continuous(
-        &mut self,
-        current_frame: u32,
-    ) -> Option<String> {
-        self.ensure_fire_weapon_when_damaged();
-        let Some(fw) = self.fire_weapon_when_damaged.as_mut() else {
-            return None;
-        };
-        fw.tick_continuous(self.body_damage_state, current_frame)
-    }
-
     /// Drain C++ applyCrushingDamage residual samples for this frame.
     pub fn take_structure_topple_crush_samples(
         &mut self,
@@ -1412,24 +1348,4 @@ fn lifetime_msec_range_for_template(name: &str) -> Option<(u32, u32)> {
         return Some((30_000, 30_000));
     }
     None
-}
-
-#[cfg(test)]
-mod damaged_weapon_template_cache_tests {
-    use super::*;
-
-    #[test]
-    fn damaged_weapon_lookup_honors_effective_object_name_after_template_warmup() {
-        let mut object = Object::new(
-            crate::game_logic::ThingTemplate::new("OrdinaryVehicle"),
-            crate::game_logic::ObjectId(11),
-            crate::game_logic::Team::USA,
-        );
-        object.ensure_fire_weapon_when_damaged();
-        assert!(object.fire_weapon_when_damaged.is_none());
-
-        object.template_name = "BattleshipTarget".into();
-        object.ensure_fire_weapon_when_damaged();
-        assert!(object.fire_weapon_when_damaged.is_some());
-    }
 }

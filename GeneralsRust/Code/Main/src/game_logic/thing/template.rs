@@ -848,7 +848,6 @@ pub struct SubObjectsUpgradeRule {
 #[derive(Debug, Clone)]
 pub(crate) struct LegacyTemplateTraits {
     source_name: String,
-    pub(crate) has_damaged_weapon: bool,
     pub(crate) wave_guide: bool,
     pub(crate) ecm_jammer: bool,
     pub(crate) ambulance_healer: bool,
@@ -863,15 +862,13 @@ pub(crate) struct LegacyTemplateTraits {
 impl LegacyTemplateTraits {
     fn from_name(name: &str) -> Self {
         use crate::game_logic::{
-            host_black_market, host_ecm_jam, host_fire_weapon_when_damaged, host_heal, host_microwave,
+            host_black_market, host_ecm_jam, host_heal, host_microwave,
             host_missile_launcher_building_update, host_oil_derrick, host_supply_drop_zone,
             host_wave_guide,
         };
 
         Self {
             source_name: name.to_owned(),
-            has_damaged_weapon: host_fire_weapon_when_damaged::fire_when_damaged_config_for_template(name)
-                .is_some(),
             wave_guide: host_wave_guide::is_wave_guide_template(name),
             ecm_jammer: host_ecm_jam::is_ecm_jammer(name),
             ambulance_healer: host_heal::is_ambulance_healer(name),

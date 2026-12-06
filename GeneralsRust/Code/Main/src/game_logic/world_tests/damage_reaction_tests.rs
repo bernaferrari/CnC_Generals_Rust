@@ -55,10 +55,6 @@ fn injured_world_with_reaction_threshold(threshold: f32) -> (GameLogic, ObjectId
     ));
     let (logic, id) = super::body_order_tests::admit_injured_body(logic);
     let source = logic.host_object(id).unwrap();
-    assert!(
-        source.fire_weapon_when_damaged.is_none(),
-        "no hand-set residual adapter"
-    );
     assert_eq!(source.temporary_weapon_runtime.damaged.len(), 1);
     assert_eq!(
         source.temporary_weapon_runtime.damaged[0]
@@ -263,4 +259,23 @@ fn fatal_reaction_fires_before_physical_retirement() {
     assert!(after.objects.iter().all(|row| row.id != id));
     assert_eq!(owner.host_authoritative_health(target), Some(99.375));
     assert_eq!(dying.health_current, 0.0);
+}
+
+#[test]
+fn a_battleship_name_cannot_add_an_unauthored_damage_reaction() {
+    use crate::fixture_content::{FixtureObject, admit_fixture_objects};
+
+    let content = [
+        FixtureObject::new("DecorativeBattleshipTarget").kind_of("STRUCTURE").health(500.0),
+        FixtureObject::new("NearbyVehicle").kind_of("VEHICLE").health(500.0),
+    ];
+    let mut world = GameLogic::new();
+    admit_fixture_objects(&mut world, &content);
+    let ship = world.create_object("DecorativeBattleshipTarget", Team::USA, Vec3::ZERO).unwrap();
+    let nearby = world.create_object("NearbyVehicle", Team::China, Vec3::X * 10.0).unwrap();
+    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    apply_fixture_damage(&mut world, ship, 10.0);
+    assert_eq!(world.host_object(ship).unwrap().health.current, 490.0);
+    assert!(world.host_object(ship).unwrap().temporary_weapon_runtime.damaged.is_empty());
+    assert_eq!(world.host_object(nearby).unwrap().health.current, 500.0);
 }

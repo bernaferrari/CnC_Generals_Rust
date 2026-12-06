@@ -1174,26 +1174,6 @@ impl Object {
                 }
             }
         }
-        // C++ FireWeaponWhenDamagedBehavior::onDamage residual (frame filled by GameLogic).
-        if actual_damage > 0.0 {
-            // Retain the named reaction for the driving owner to consume
-            // after releasing this Body borrow.
-            {
-                self.ensure_fire_weapon_when_damaged();
-                if let Some(fw) = self.fire_weapon_when_damaged.as_mut() {
-                    // Keep the impact frame through debounce; GameLogic may process the emitted weapon later.
-                    if let Some(w) = fw.on_damage(
-                        actual_damage,
-                        self.body_damage_state,
-                        frame,
-                        damage_type.to_store() as u32,
-                    ) {
-                        self.pending_fire_when_damaged_weapon = Some(w);
-                    }
-                }
-            }
-        }
-
         DamageApplication::Active(ActiveDamageContinuation {
             victim_id: self.id,
             source,

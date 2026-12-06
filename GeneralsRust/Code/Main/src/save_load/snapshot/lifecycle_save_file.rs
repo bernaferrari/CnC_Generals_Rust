@@ -46,15 +46,6 @@ fn save_file_roundtrip_preserves_typed_lifecycle_records() {
         object.emoticon_name = "Cheer".to_string();
         object.emoticon_frames_left = 18;
         object.carpet_bomb_payload = true;
-        object.fire_weapon_when_damaged = Some(
-            crate::game_logic::host_fire_weapon_when_damaged::HostFireWeaponWhenDamagedData {
-                reaction_pristine: Some("SavedFallbackReaction".to_string()),
-                reaction_role_ready_frames: [29, 31, 37, 41],
-                reaction_role_clip_used: [1, 0, 2, 0],
-                ..Default::default()
-            },
-        );
-        object.pending_fire_when_damaged_weapon = Some("QueuedFallbackReaction".to_string());
     }
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
@@ -83,15 +74,6 @@ fn save_file_roundtrip_preserves_typed_lifecycle_records() {
     assert_eq!(object.emoticon_name, "Cheer");
     assert_eq!(object.emoticon_frames_left, 18);
     assert!(object.carpet_bomb_payload);
-    let reaction = object.fire_weapon_when_damaged.as_ref().expect("fallback");
-    assert_eq!(reaction.reaction_pristine.as_deref(), Some("SavedFallbackReaction"));
-    assert_eq!(reaction.reaction_role_ready_frames, [29, 31, 37, 41]);
-    assert_eq!(reaction.reaction_role_clip_used, [1, 0, 2, 0]);
-    assert_eq!(
-        object.pending_fire_when_damaged_weapon.as_deref(),
-        Some("QueuedFallbackReaction")
-    );
-
 }
 
 #[test]

@@ -1,7 +1,6 @@
 //! Typed records for object snapshots.
 
 use super::{DozerTaskObjectSnapshot, object_lifecycle::ObjectLifecycleSnapshot};
-use crate::game_logic::host_fire_weapon_when_damaged::HostFireWeaponWhenDamagedData;
 use crate::game_logic::{
     AIState, Experience, GeometryInfo, HackerDisableChannelState, Health, Movement, ObjectId,
     SupplyTruckState, Team, Weapon, WeaponFireStatus, WeaponLockType,
@@ -163,19 +162,8 @@ pub struct ObjectSnapshot {
     #[serde(default)]
     pub weapon_frame_statuses: [WeaponFireStatus; 3],
 
-    /// Compatibility state for the fallback and its pending shot. Private
-    /// authored weapons are captured once in `temporary_weapon_runtime`.
-    pub damage_reaction_fallback: Option<DamageReactionFallbackSnapshot>,
     /// Scripted transport movement and pending unload on this Object.
     pub transport_movement: Option<super::TransportMovementSnapshot>,
-}
-
-/// Compatibility damage reaction and its queued dispatch, for objects whose
-/// standalone or campaign path uses this continuation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DamageReactionFallbackSnapshot {
-    pub state: Option<HostFireWeaponWhenDamagedData>,
-    pub pending_weapon: Option<String>,
 }
 
 /// Object status snapshot

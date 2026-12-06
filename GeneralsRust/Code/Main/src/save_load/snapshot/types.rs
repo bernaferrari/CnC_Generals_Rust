@@ -160,7 +160,8 @@ use std::time::SystemTime;
 /// Version 172 stores the current layer and exit-busy frame on the Object.
 /// Version 173 stores the repair-dock cache on the Object.
 /// Version 179 stores one Checkpoint and EnemyNear continuation per Object.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 179;
+/// Version 180 records only authored damage-triggered weapons.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 180;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

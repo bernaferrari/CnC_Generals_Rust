@@ -836,19 +836,10 @@ impl GameLogic {
             // has no persistent module key or snapshot state.
             let spec = crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDeadEphemeralWeaponSpec {
                 module_source_index: 0,
-                weapon_template_name: wpn.clone(),
+                weapon_template_name: wpn,
                 weapon_slot: crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponSlot::Primary,
             };
-            if self
-                .create_and_fire_temp_weapon_with_effects(id, &spec, presentation_effects)?
-                .is_none()
-            {
-                self.apply_fire_weapon_when_damaged_named_with_effects(
-                    id,
-                    &wpn,
-                    presentation_effects,
-                )?;
-            }
+            self.create_and_fire_temp_weapon_with_effects(id, &spec, presentation_effects)?;
         }
         Ok(true)
     }
@@ -1568,53 +1559,6 @@ impl GameLogic {
             }
         }
         Ok(())
-    }
-
-    #[cfg(test)]
-    pub(in super::super::super) fn apply_fire_weapon_when_damaged_named(
-        &mut self,
-        source_id: ObjectId,
-        weapon_name: &str,
-    ) -> u32 {
-        self.apply_fire_weapon_when_damaged_named_with_effects(
-            source_id,
-            weapon_name,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        ).expect("fire weapon when damaged")
-    }
-
-    pub(in super::super::super) fn apply_fire_weapon_when_damaged_named_with_effects(
-        &mut self,
-        source_id: ObjectId,
-        weapon_name: &str,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<u32> {
-        let (pos, team) = match self.objects.get(&source_id) {
-            Some(o) => (o.get_position(), o.team),
-            None => return Ok(0),
-        };
-        crate::game_logic::host_fire_weapon_when_damaged::ensure_fire_when_damaged_weapon_compat_registration(
-            weapon_name,
-        );
-        let (pd, pr, sd, sr) =
-            crate::game_logic::host_fire_weapon_when_damaged::fire_when_damaged_weapon_splash(
-                weapon_name,
-            );
-        // Intended = self so splash doesn't skip others incorrectly... API skips intended_id.
-        // Pass a dummy non-existent intended so all in radius can be hit except we should not hit self.
-        // apply_instant_hit_splash_at skips intended_id only — use source as intended to skip self.
-        self.apply_instant_hit_splash_at_with_effects(
-            pos,
-            pd,
-            sd,
-            pr,
-            sr,
-            source_id,
-            team,
-            source_id,
-            Some(weapon_name),
-            presentation_effects,
-        )
     }
 
     pub(in super::super::super) fn try_begin_structure_topple_instead_of_destroy(

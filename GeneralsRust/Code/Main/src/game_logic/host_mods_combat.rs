@@ -101,8 +101,6 @@ pub mod host_fire_spread;
 #[path = "host_fire_weapon_power.rs"]
 pub(super) mod host_fire_weapon_power;
 
-#[path = "host_fire_weapon_when_damaged.rs"]
-pub mod host_fire_weapon_when_damaged;
 
 #[path = "host_fire_weapon_when_dead.rs"]
 pub(super) mod host_fire_weapon_when_dead;

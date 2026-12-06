@@ -959,42 +959,16 @@ impl GameLogic {
         };
         if let Some(ran) = authored_callbacks {
             reaction_callback_ran = ran;
-            // Captured callbacks own the actual source-order walk. Do not
-            // replay the single-weapon compatibility latch afterward.
-            if !healing {
-                if let Some(object) = self.objects.get_mut(&victim_id) {
-                    let _ = object.take_pending_fire_when_damaged_weapon();
-                }
-            }
-        } else {
-            if hp_lost > 0.0 && damage_type != crate::game_logic::combat::DamageType::Healing {
-                if has_installed_reaction_weapons {
-                    if let Some(actual_damage) = application.actual_damage_dealt() {
-                        // Offer the installed source-ordered modules while their
-                        // Body state is this hit's state, before bridge/state/Die
-                        // callbacks. A callback may reenter even with zero hits.
-                        reaction_callback_ran = true;
-                        let _ = self
-                            .objects
-                            .get_mut(&victim_id)
-                            .and_then(|object| object.take_pending_fire_when_damaged_weapon());
-                        self.execute_temporary_weapon_on_damage_with_effects(
-                            victim_id,
-                            actual_damage,
-                            damage_type.to_store() as u32,
-                            effects,
-                        )?;
-                    }
-                } else if let Some(weapon) = self
-                    .objects
-                    .get_mut(&victim_id)
-                    .and_then(|object| object.take_pending_fire_when_damaged_weapon())
-                {
-                    reaction_callback_ran = true;
-                    self.apply_fire_weapon_when_damaged_named_with_effects(
-                        victim_id, &weapon, effects,
-                    )?;
-                }
+        } else if hp_lost > 0.0 && !healing && has_installed_reaction_weapons {
+            if let Some(actual_damage) = application.actual_damage_dealt() {
+                // Offer source-ordered modules before bridge/state/Die callbacks.
+                reaction_callback_ran = true;
+                self.execute_temporary_weapon_on_damage_with_effects(
+                    victim_id,
+                    actual_damage,
+                    damage_type.to_store() as u32,
+                    effects,
+                )?;
             }
         }
         if reaction_callback_ran

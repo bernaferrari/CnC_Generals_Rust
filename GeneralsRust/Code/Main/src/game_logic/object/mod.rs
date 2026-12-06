@@ -1380,19 +1380,12 @@ pub struct Object {
     #[serde(default)]
     pub fire_weapon_power:
         Option<crate::game_logic::host_fire_weapon_power::HostFireWeaponPowerRequest>,
-    /// C++ FireWeaponWhenDamagedBehavior residual.
-    #[serde(default)]
-    pub fire_weapon_when_damaged:
-        Option<crate::game_logic::host_fire_weapon_when_damaged::HostFireWeaponWhenDamagedData>,
     /// Object-owned source-keyed C++ temporary Weapon allocations for the
     /// parsed FireWeaponWhenDamaged/Dead behavior modules. Live damage/death
     /// execution is in `world_combat/temporary_weapon_fire.rs`.
     #[serde(default)]
     pub temporary_weapon_runtime:
         generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle,
-    /// Pending reaction weapon name from last onDamage residual (drained by GameLogic).
-    #[serde(default)]
-    pub pending_fire_when_damaged_weapon: Option<String>,
     /// C++ TransitionDamageFX residual.
     #[serde(default)]
     pub transition_damage_fx:

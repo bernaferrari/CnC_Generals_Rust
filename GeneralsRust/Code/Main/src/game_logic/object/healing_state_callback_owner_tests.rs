@@ -47,6 +47,39 @@ fn body() -> Object {
     object
 }
 
+fn install_damage_reaction(
+    object: &mut Object,
+    weapon: &str,
+) -> generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle {
+    use generals_sim::weapon::temporary::{
+        FireWeaponWhenDamagedRuntimeState, FireWeaponWhenDamagedWeaponRole,
+        TemporaryWeaponConstructionDefaults, TemporaryWeaponRuntimeKey,
+        TemporaryWeaponRuntimeSpec, TemporaryWeaponRuntimeState, TemporaryWeaponSlot,
+    };
+    let mut reaction = FireWeaponWhenDamagedRuntimeState {
+        upgrade_executed: true,
+        ..Default::default()
+    };
+    let spec = TemporaryWeaponRuntimeSpec {
+        key: TemporaryWeaponRuntimeKey {
+            module_source_index: 0,
+            role: FireWeaponWhenDamagedWeaponRole::ReactionPristine,
+        },
+        weapon_template_name: weapon.into(),
+        weapon_slot: TemporaryWeaponSlot::Primary,
+    };
+    let defaults = TemporaryWeaponConstructionDefaults {
+        clip_size: 2,
+        shots_per_barrel: 1,
+        ..Default::default()
+    };
+    let mut state = TemporaryWeaponRuntimeState::from_cxx_constructor(&spec, defaults, 0);
+    state.reload_ammo_from_cxx(defaults, 0);
+    assert!(reaction.replace_weapon_state(state));
+    object.temporary_weapon_runtime.damaged.push(reaction);
+    object.temporary_weapon_runtime.clone()
+}
+
 fn poison(object: &mut Object) {
     let mut state = crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default();
     state.start_poisoned_effects(100, 3.0, HostDeathType::Poisoned);
@@ -312,7 +345,7 @@ fn zero_maximum_bridge_healing_keeps_canonical_dead_body_and_retained_husk() {
 }
 
 #[test]
-fn receiving_world_above_max_healing_does_not_consume_a_pending_damage_reaction() {
+fn receiving_world_above_max_healing_preserves_damage_reaction_weapons() {
     let mut world = GameLogic::new();
     let mut peer = GameLogic::new();
     let mut object = body();
@@ -321,13 +354,13 @@ fn receiving_world_above_max_healing_does_not_consume_a_pending_damage_reaction(
     // assignment is explicitly setup, not a supported ordinary Body operation.
     object.health.current = 150.0;
     poison(&mut object);
-    object.pending_fire_when_damaged_weapon = Some("PriorDamageReactionWitness".into());
+    let before = install_damage_reaction(&mut object, "OwnerDamageReactionWitness");
     let id = object.id;
     let mut foreign = body();
     foreign.internal_change_health(80.0);
     foreign.health.current = 150.0;
     poison(&mut foreign);
-    foreign.pending_fire_when_damaged_weapon = Some("PeerDamageReactionWitness".into());
+    let peer_before = install_damage_reaction(&mut foreign, "PeerDamageReactionWitness");
     world.objects.insert(id, object);
     peer.objects.insert(id, foreign);
     world.frame = 123;
@@ -348,10 +381,7 @@ fn receiving_world_above_max_healing_does_not_consume_a_pending_damage_reaction(
         (object.previous_health, object.health.current),
         (150.0, 100.0)
     );
-    assert_eq!(
-        object.pending_fire_when_damaged_weapon.as_deref(),
-        Some("PriorDamageReactionWitness")
-    );
+    assert_eq!(object.temporary_weapon_runtime, before);
     assert!(object.poisoned_behavior.as_ref().unwrap().is_active());
     assert!(!object.status.on_die_started);
     assert!(!object.status.destroyed);
@@ -360,10 +390,7 @@ fn receiving_world_above_max_healing_does_not_consume_a_pending_damage_reaction(
     assert_eq!(object.last_healing_timestamp, Some(123));
     let foreign = &peer.objects[&id];
     assert_eq!(foreign.health.current, 150.0);
-    assert_eq!(
-        foreign.pending_fire_when_damaged_weapon.as_deref(),
-        Some("PeerDamageReactionWitness")
-    );
+    assert_eq!(foreign.temporary_weapon_runtime, peer_before);
     assert!(foreign.poisoned_behavior.as_ref().unwrap().is_active());
     assert_eq!(foreign.last_damage_info_type, Some(DamageType::Bullet));
     assert_eq!(foreign.last_healing_timestamp, None);
@@ -519,7 +546,7 @@ fn receiving_positive_healing_preserves_prior_damage_reaction_without_firing_it(
     let mut world = GameLogic::new();
     let mut object = body();
     assert_eq!(object.health.current, 20.0);
-    object.pending_fire_when_damaged_weapon = Some("PriorDamageReactionWitness".into());
+    let before = install_damage_reaction(&mut object, "OwnerDamageReactionWitness");
     let id = object.id;
     world.objects.insert(id, object);
     let result = world
@@ -536,9 +563,6 @@ fn receiving_positive_healing_preserves_prior_damage_reaction_without_firing_it(
     assert!(!result.unwrap().destroyed());
     let object = world.host_object(id).unwrap();
     assert_eq!(object.health.current, 30.0);
-    assert_eq!(
-        object.pending_fire_when_damaged_weapon.as_deref(),
-        Some("PriorDamageReactionWitness")
-    );
+    assert_eq!(object.temporary_weapon_runtime, before);
     assert!(!object.status.on_die_started);
 }
