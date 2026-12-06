@@ -97,7 +97,7 @@ impl GameLogic {
         let infantry = other.is_kind_of(KindOf::Infantry);
         let train_pos = train.get_position();
         let (sin, cos) = train.get_orientation().sin_cos();
-        let direction = Vec3::new(cos, 0.0, sin);
+        let direction = Vec3::new(cos, 0.0, -sin);
         let other_pos = other.get_position();
         let delta = other_pos - train_pos;
         let overlap = train.geometry_info().major_radius + other.geometry_info().major_radius

@@ -332,20 +332,15 @@ impl GameLogic {
                 self.apply_railroad_station_event(head, event, effects);
             }
         }
-        for (id, pos, heading) in poses {
-            if !self.set_owned_object_position_with_effects(id, pos, pose_frame, effects) {
+        for pose in poses {
+            let id = pose.object_id;
+            let Some(object) = self.objects.get(&id) else {
                 continue;
-            }
-            if let Some(obj) = self.objects.get_mut(&id) {
-                obj.set_orientation_with_effects(
-                    heading,
-                    &mut effects.reborrow_for_world(
-                        &mut self.partition_manager,
-                        &self.host_trigger_world,
-                        &self.team_factory,
-                    ),
-                );
-            }
+            };
+            let transform = pose.project(object.get_transform_matrix(), |at| {
+                self.raw_terrain_ground_height_at(at)
+            });
+            self.set_owned_object_transform_with_effects(id, transform, pose_frame, effects);
         }
         for (head, event) in station_events {
             if matches!(event, RailroadStationEvent::Arrived { .. }) {
@@ -478,7 +473,7 @@ impl GameLogic {
         }
         let radius = parent.geometry_info().major_radius * 2.0;
         let (sin, cos) = parent.get_orientation().sin_cos();
-        let rear = parent.get_position() - Vec3::new(cos, 0.0, sin) * radius;
+        let rear = parent.get_position() - Vec3::new(cos, 0.0, -sin) * radius;
         self.partition_manager
             .closest_in_radius(rear.x, rear.z, radius, |raw| {
                 let id = ObjectId(raw);
@@ -645,6 +640,41 @@ mod tests {
         id
     }
 
+    #[test]
+    fn railroad_applies_cpp_elbow_pose_to_live_object() {
+        for in_tunnel in [false, true] {
+            let mut logic = GameLogic::new();
+            let engine = spawn_train(&mut logic, "CivilianTrainEngine", Vec3::new(47.0, 7.0, 2.0));
+            let mut track = straight_track(100.0, None);
+            track.is_looping = false;
+            track.points[1].is_tunnel_or_bridge = in_tunnel;
+            track.points[2].position = Vec3::new(50.0, 0.0, 50.0);
+
+            let mut car = HostRailroadCar::new_locomotive(engine);
+            car.hitch_radius = 10.0;
+            car.puller_distance = Some(72.0);
+            car.speed = 1.0 - generals_sim::railroad::RAILROAD_ACCEL_PUSH;
+            car.acceleration = 1.0;
+            car.track = Some(track);
+            car.track_data_loaded = true;
+            car.carriages_created = true;
+            logic.restore_railroad_car(car);
+
+            logic.update_railroads();
+            assert_eq!(logic.railroad_car(engine).unwrap().track_distance, 53.0);
+            let object = logic.host_object(engine).unwrap();
+            let height = if in_tunnel { 7.0 } else { 0.0 };
+            let expected = Vec3::new(55.264, height, 11.503);
+            let actual = object.get_position();
+            assert!(
+                actual.abs_diff_eq(expected, 0.001),
+                "{actual:?} vs {expected:?}"
+            );
+            let forward = object.get_transform_matrix().x_axis;
+            assert!((forward.z.atan2(forward.x) - 1.01649).abs() < 0.00001);
+        }
+    }
+
     fn wall_blocked(logic: &GameLogic, id: ObjectId) -> bool {
         let Some(obj) = logic.host_object(id) else {
             return false;
@@ -672,7 +702,9 @@ mod tests {
             "train must move along track x {start:?} -> {after:?}"
         );
         let car = logic.railroad_car(id).expect("registered locomotive");
-        assert!(car.track_distance > 0.0);
+        let puller_distance = car.puller_distance.expect("conductor track distance");
+        assert!(puller_distance > 0.0);
+        assert_eq!(car.track_distance, puller_distance - car.hitch_radius * 2.0);
         assert!(car.speed > 0.0);
         assert_eq!(car.conductor_state, HostConductorState::Accelerate);
         assert!(
@@ -761,8 +793,9 @@ mod tests {
         let coasting = second.railroad_car(id).unwrap();
         assert_eq!(coasting.speed, 0.2 * 0.75);
         assert_eq!(
-            coasting.track_distance,
-            fast.track_distance + coasting.speed
+            coasting.puller_distance,
+            fast.puller_distance
+                .map(|distance| distance + coasting.speed)
         );
     }
 
@@ -945,8 +978,8 @@ mod tests {
             head.track = Some(track.clone());
             head.track_data_loaded = true;
             head.carriages_created = true;
-            // Use the head's projected hitch distance from the C++ probe.
-            head.track_distance = 80.0;
+            head.hitch_radius = 10.0;
+            head.puller_distance = Some(100.0);
             head.speed = 2.0;
             head.acceleration = 1.0;
             head.speed_max = 2.0;
@@ -1067,7 +1100,9 @@ mod tests {
             track.points[0].is_station = !disembark;
             logic.inject_railroad_track(engine, track.clone());
             logic.set_railroad_held(engine, true);
-            logic.railroad.get_mut(engine).unwrap().carriages_created = true;
+            let head = logic.railroad.get_mut(engine).unwrap();
+            head.carriages_created = true;
+            head.puller_distance = Some(20.0);
             assert!(logic.link_railroad_carriage(engine, car, engine, &track));
 
             (logic, [engine, car, head_rider, trailer_rider])
@@ -1201,7 +1236,8 @@ mod tests {
         }
         let before = logic.railroad_car(id).expect("moving loco");
         assert!(before.speed > 0.0);
-        assert!(before.track_distance > 0.0);
+        let saved_puller_distance = before.puller_distance;
+        assert!(saved_puller_distance.is_some_and(|distance| distance > 0.0));
         let saved_speed = before.speed;
         let saved_dist = before.track_distance;
         let saved_state = before.conductor_state;
@@ -1219,6 +1255,7 @@ mod tests {
 
         let after = logic.railroad_car(id).expect("restored loco");
         assert_eq!(after.conductor_state, saved_state);
+        assert_eq!(after.puller_distance, saved_puller_distance);
         assert!((after.speed - saved_speed).abs() < 1e-5);
         assert!((after.track_distance - saved_dist).abs() < 1e-5);
         assert!(after.track_data_loaded);
@@ -1329,6 +1366,8 @@ mod tests {
             car.conductor_state = HostConductorState::WaitAtStation;
             car.wait_at_station_timer = 0;
             car.held = false;
+            // Start inside the first segment, away from a wrapped station edge.
+            car.puller_distance = Some(10.0 + car.hitch_radius * 2.0);
         });
 
         logic.execute_train_held_script_for_test("CivilianTrain", true);
@@ -1481,7 +1520,7 @@ mod tests {
         let mut car = HostRailroadCar::new_locomotive(ObjectId(2));
         car.track = Some(straight_track(400.0, None));
         car.running_sound_playing = true;
-        let pos = car.advance_along_track().expect("pos");
+        let (pos, _) = car.advance_along_track().expect("pos");
         let cues = car.take_pending_audio();
         assert!(
             cues.iter()

@@ -1,7 +1,7 @@
 //! RailroadBehavior track traversal, conductor state, and per-world car registry.
 
 use generals_game_domain::ObjectId;
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -523,7 +523,7 @@ impl HostRailroadCar {
     }
 
     /// C++ lead-carriage `trackDistance += speed` + station sniff.
-    pub fn advance_along_track(&mut self) -> Option<Vec3> {
+    pub fn advance_along_track(&mut self) -> Option<(Vec3, Vec3)> {
         let track = self.track.as_ref()?;
         let is_looping = track.is_looping;
         let length = track.length;
@@ -541,14 +541,15 @@ impl HostRailroadCar {
                     distance += length;
                 }
             }
-            self.track_distance = if let Some(puller_distance) = &mut self.puller_distance {
-                *puller_distance = distance;
-                distance - self.hitch_radius * 2.0
-            } else {
-                distance
-            };
+            self.puller_distance = Some(distance);
+            self.track_distance = distance - self.hitch_radius * 2.0;
         }
+        let (puller_hitch, _, _, _) = find_pos_by_path_distance(
+            self.track.as_ref()?,
+            self.puller_distance.unwrap_or(self.track_distance),
+        );
         self.sample_track_position()
+            .map(|rear| (rear, puller_hitch))
     }
 
     fn accept_pull(&mut self, upstream_distance: f32, speed: f32, direction: f32) -> Option<Vec3> {
@@ -612,22 +613,60 @@ impl HostRailroadCar {
 
 #[derive(Debug, Default)]
 pub struct RailroadStep {
-    pub poses: Vec<(ObjectId, Vec3, f32)>,
+    pub poses: Vec<RailroadPose>,
     pub station_events: Vec<(ObjectId, RailroadStationEvent)>,
     pub retire: Vec<ObjectId>,
 }
 
-fn record_pose(step: &mut RailroadStep, car: &HostRailroadCar, position: Vec3) {
-    if let Some(track) = &car.track {
-        let (ahead, _, _, _) =
-            find_pos_by_path_distance(track, car.track_distance + car.hitch_radius.max(1.0));
-        let offset = ahead - position;
-        let heading = if offset.x == 0.0 && offset.z == 0.0 {
-            0.0
+#[derive(Debug)]
+pub struct RailroadPose {
+    pub object_id: ObjectId,
+    rear: Vec3,
+    puller_hitch: Vec3,
+    hitch_radius: f32,
+    in_tunnel: bool,
+}
+
+impl RailroadPose {
+    fn new(car: &HostRailroadCar, rear: Vec3, puller_hitch: Vec3) -> Self {
+        Self {
+            object_id: car.object_id,
+            rear,
+            puller_hitch,
+            hitch_radius: car.hitch_radius,
+            in_tunnel: car.in_tunnel,
+        }
+    }
+
+    /// C++ RailroadBehavior::updatePositionTrackDistance rotates about the
+    /// previous rear hitch, then translates the hitch to its new track point.
+    pub fn project(&self, previous: Mat4, ground_height: impl FnOnce(Vec3) -> f32) -> Mat4 {
+        let center = previous.w_axis.truncate();
+        let forward = previous.x_axis.truncate();
+        let yaw = forward.z.atan2(forward.x);
+        let (sin, cos) = yaw.sin_cos();
+        let old_rear = center - Vec3::new(cos, 0.0, sin) * self.hitch_radius;
+        let toward_puller = self.puller_hitch - old_rear;
+        let desired_yaw = toward_puller.z.atan2(toward_puller.x);
+        let delta = desired_yaw - yaw;
+        let turn = if delta > std::f32::consts::PI {
+            delta - std::f32::consts::TAU
+        } else if delta < -std::f32::consts::PI {
+            delta + std::f32::consts::TAU
         } else {
-            offset.z.atan2(offset.x)
+            delta
         };
-        step.poses.push((car.object_id, position, heading));
+
+        let rotation = Mat4::from_rotation_y(-turn);
+        let mut transform = rotation * previous;
+        let rotated_offset = rotation.transform_vector3(center - old_rear);
+        let height = if self.in_tunnel {
+            center.y
+        } else {
+            ground_height(old_rear)
+        };
+        transform.w_axis = (self.rear + rotated_offset).with_y(height).extend(1.0);
+        transform
     }
 }
 
@@ -777,10 +816,10 @@ impl HostRailroadRegistry {
         if let Some(event) = car.tick_conductor() {
             step.station_events.push((id, event));
         }
-        let Some(position) = car.advance_along_track() else {
+        let Some((mut rear, puller_hitch)) = car.advance_along_track() else {
             return;
         };
-        record_pose(step, car, position);
+        step.poses.push(RailroadPose::new(car, rear, puller_hitch));
         self.moved_count = self.moved_count.saturating_add(1);
 
         let mut previous = id;
@@ -808,7 +847,9 @@ impl HostRailroadRegistry {
                 break;
             }
             if let Some(position) = trailer_car.accept_pull(distance, speed, direction) {
-                record_pose(step, trailer_car, position);
+                step.poses
+                    .push(RailroadPose::new(trailer_car, position, rear));
+                rear = position;
             }
             previous = trailer;
             next = trailer_car.trailer_id;
@@ -874,4 +915,77 @@ fn load_track_near(pos: Vec3, snaps: &[HostWaypointSnap]) -> Option<HostTrainTra
         }
     }
     HostTrainTrack::from_linked_waypoints(snaps, best)
+}
+
+#[cfg(test)]
+mod pose_tests {
+    use super::*;
+
+    #[test]
+    fn projection_matches_cpp_rear_hitch_and_elevation() {
+        // Outputs of RailroadBehavior::updatePositionTrackDistance on the
+        // straight and elbow segments of the extracted C++ fixture.
+        for (old_xz, old_yaw, rear_xz, hitch_xz, in_tunnel, expected, expected_yaw) in [
+            (
+                (22.0, 0.0),
+                0.0,
+                (15.0, 0.0),
+                (35.0, 0.0),
+                false,
+                Vec3::new(25.0, 1.2, 0.0),
+                0.0,
+            ),
+            (
+                (47.0, 2.0),
+                0.0,
+                (50.0, 3.0),
+                (50.0, 23.0),
+                false,
+                Vec3::new(55.264, 3.6, 11.503),
+                1.01649,
+            ),
+            (
+                (47.0, 2.0),
+                0.0,
+                (50.0, 3.0),
+                (50.0, 23.0),
+                true,
+                Vec3::new(55.264, 7.0, 11.503),
+                1.01649,
+            ),
+            (
+                (50.0, 17.0),
+                std::f32::consts::FRAC_PI_2,
+                (26.0, 0.0),
+                (46.0, 0.0),
+                false,
+                Vec3::new(21.039, 4.65, -8.682),
+                -2.08994,
+            ),
+        ] {
+            let pose = RailroadPose {
+                object_id: ObjectId(1),
+                rear: Vec3::new(rear_xz.0, 3.0, rear_xz.1),
+                puller_hitch: Vec3::new(hitch_xz.0, 3.0, hitch_xz.1),
+                hitch_radius: 10.0,
+                in_tunnel,
+            };
+            let previous = Mat4::from_translation(Vec3::new(old_xz.0, 7.0, old_xz.1))
+                * Mat4::from_rotation_y(-old_yaw);
+            let projected = pose.project(previous, |rear| {
+                assert!(!in_tunnel);
+                rear.x * 0.1 - rear.z * 0.05
+            });
+            let position = projected.w_axis.truncate();
+            let yaw = projected.x_axis.z.atan2(projected.x_axis.x);
+            assert!(
+                position.abs_diff_eq(expected, 0.001),
+                "{position:?} vs {expected:?}"
+            );
+            assert!(
+                (yaw - expected_yaw).abs() < 0.00001,
+                "{yaw} vs {expected_yaw}"
+            );
+        }
+    }
 }
