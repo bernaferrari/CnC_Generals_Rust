@@ -169,7 +169,6 @@ pub struct PresentationFrame {
     #[serde(skip)]
     pub(crate) inventory_occupants:
         std::collections::HashMap<u32, generals_presentation::hud::StructureInventoryOccupant>,
-    #[cfg(feature = "game_client")]
     #[serde(skip)]
     pub(crate) disabled_only_underpowered: std::collections::HashSet<u32>,
     /// InGameUI PublicTimer superweapon countdown residual (local player).
@@ -182,6 +181,8 @@ pub struct PresentationFrame {
     /// C++ getCommandAvailability restrict-A residual (dock/battle plan/overcharge).
     #[serde(default)]
     pub restrict_a: PresentationRestrictA,
+    #[serde(skip)]
+    pub(crate) selected_restrict_a: std::collections::HashMap<ObjectId, PresentationRestrictA>,
 
     /// Queued upgrade template names residual (capped).
     pub local_queued_upgrades: Vec<String>,

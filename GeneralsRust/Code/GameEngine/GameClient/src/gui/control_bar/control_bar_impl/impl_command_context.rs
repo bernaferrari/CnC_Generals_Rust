@@ -631,28 +631,6 @@ impl ControlBar {
         }
     }
 
-    /// Live GameHUD strip: leftover `getCommandAvailability` without WND.
-    pub fn leftover_evaluate_named_command(
-        &self,
-        command_name: &str,
-        obj_id: u32,
-        player_id: u32,
-    ) -> CommandAvailability {
-        if command_name.is_empty() {
-            return CommandAvailability::Hidden;
-        }
-        let button = self
-            .ini_buttons()
-            .and_then(|bar| bar.find_command_button_resolved(command_name).cloned())
-            .map(|def| Self::command_from_definition(&def))
-            .unwrap_or_else(|| CommandButton {
-                command_name: command_name.to_string(),
-                ..CommandButton::default()
-            });
-        self.get_command_availability(&button, obj_id, player_id)
-            .unwrap_or(CommandAvailability::Hidden)
-    }
-
     fn force_disabled_evaluation(&self, command: &CommandButton) -> bool {
         command_evaluable_when_disabled(command.command_type)
     }

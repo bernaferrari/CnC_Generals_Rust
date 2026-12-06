@@ -9,6 +9,12 @@
 
 use super::*;
 use crate::ui::{UnitCommandAvailability, UnitCommandButton};
+use game_engine::common::ini::ini_command_button::{
+    CommandButton as IniCommandButton, map_gui_command_to_command_type,
+};
+use game_engine::common::message_stream::CommandType;
+use game_engine::common::rts::{SCIENCE_INVALID, WeaponSlotType};
+use generals_game_domain::command_options::SpecialPowerCommandOption as CommandOptions;
 
 /// The receiving instance's CommandButton/CommandSet catalog frozen on this frame.
 type Defs<'a> = Option<&'a game_engine::common::ini::command_definitions::CommandDefinitions>;
@@ -88,7 +94,7 @@ impl PresentationFrame {
                 &cs_name,
                 &self.control_bar_overrides,
             )
-                .unwrap_or_default()
+            .unwrap_or_default()
         };
         if slots.is_empty() {
             return Vec::new();
@@ -121,213 +127,298 @@ impl PresentationFrame {
         self.apply_command_set_upgrade_restrictions(&mut cmds, ro, &panel);
         self.apply_command_set_can_make(&mut cmds, ro);
         self.apply_host_disabled_command_strip(&mut cmds, ro);
-        let eval_ids: Vec<u32> = if multi {
-            selected.iter().map(|o| o.id.0).collect()
+        let evaluated = if multi {
+            selected.as_slice()
         } else {
-            vec![ro.id.0]
+            std::slice::from_ref(&ro)
         };
-        self.apply_leftover_get_command_availability(&mut cmds, ro, &eval_ids);
+        self.apply_selection_command_availability(&mut cmds, ro, evaluated);
         cmds
     }
 
-    fn command_strip_selected_objects(&self) -> Vec<&RenderableObject> {
+    pub(super) fn command_strip_selected_objects(&self) -> Vec<&RenderableObject> {
         let usable =
             |o: &&RenderableObject| !o.destroyed && !o.sold && !o.unselectable && !o.masked;
-        if !self.selected.is_empty() {
-            self.selected
-                .iter()
-                .filter_map(|id| self.objects.iter().find(|o| o.id == *id && usable(o)))
-                .collect()
-        } else {
-            self.objects
-                .iter()
-                .filter(|o| o.selected && usable(o))
-                .collect()
+        let mut selected = Vec::with_capacity(self.selected.len());
+        match self.selected.as_slice() {
+            [] => {}
+            [id] => selected.extend(
+                self.objects
+                    .iter()
+                    .rev()
+                    .find(|o| o.id == *id)
+                    .filter(usable),
+            ),
+            ids => {
+                let by_id: game_engine::common::fast_hash::FxHashMap<_, _> =
+                    self.objects.iter().map(|o| (o.id, o)).collect();
+                selected.extend(
+                    ids.iter()
+                        .filter_map(|id| by_id.get(id).copied().filter(usable)),
+                );
+            }
         }
+        if selected.is_empty() {
+            selected.extend(self.objects.iter().filter(|o| o.selected && usable(o)));
+        }
+        selected
     }
 
-    /// C++ `ControlBar::getCommandAvailability` via leftover ControlBar.
-    fn apply_leftover_get_command_availability(
+    /// ControlBarMultiSelect.cpp hides a slot if any selected object hides it
+    /// and enables the remaining slot if at least one selected object can act.
+    fn apply_selection_command_availability(
         &self,
         cmds: &mut [UnitCommandButton],
-        ro: &RenderableObject,
-        eval_ids: &[u32],
+        primary: &RenderableObject,
+        selected: &[&RenderableObject],
     ) {
-        let cs_name = command_set_name_for_object(ro);
-        let bar = self.leftover_availability_bar(ro, &cs_name);
-        for cmd in cmds.iter_mut() {
-            if cmd.command_name.is_empty() {
-                continue;
-            }
-            let resolved = self
+        use UnitCommandAvailability::{Active, Available, Hidden, Restricted};
+        for slot in cmds.iter_mut().filter(|slot| !slot.command_name.is_empty()) {
+            let definition = self
                 .command_definitions
                 .as_ref()
-                .and_then(|defs| defs.find_command_button(&cmd.command_name));
-            if resolved.is_none() {
-                // C++ object-level restrictions evaluate before per-button
-                // definition work (ControlBarCommand.cpp:1020-1036) and the
-                // SELL/EXIT_CONTAINER/EVACUATE subdued rules key off the
-                // command type (1156-1373). The authored slot name is the
-                // CommandButton identity, so name-gate those object states
-                // even when the leftover definition is unavailable; the host
-                // slot-gate verdict stays authoritative for the rest.
-                let n = cmd.command_name.to_ascii_lowercase();
-                // C++ ControlBarCommand.cpp:1158-1164 — GUI_COMMAND_SELL
-                // returns COMMAND_HIDDEN for OBJECT_STATUS_SCRIPT_UNSELLABLE
-                // (button removed entirely, not merely restricted).
-                if ro.script_unsellable && n.contains("sell") {
-                    *cmd = UnitCommandButton::default();
-                    continue;
+                .and_then(|defs| defs.find_command_button(&slot.command_name));
+            let operation = definition.as_ref().map_or(CommandType::Invalid, |button| {
+                map_gui_command_to_command_type(&button.command)
+            });
+            let Some(button) = definition.filter(|_| operation != CommandType::Invalid) else {
+                self.apply_slot_without_operation(slot, primary);
+                continue;
+            };
+
+            let mut availability = Restricted;
+            let mut enabled = false;
+            for object in selected {
+                let restrict = self
+                    .selected_restrict_a
+                    .get(&object.id)
+                    .or_else(|| (object.id == primary.id).then_some(&self.restrict_a));
+                availability =
+                    self.selection_command_availability(object, &button, operation, restrict);
+                if availability == Hidden {
+                    break;
                 }
-                let subdued_container = ro.disabled_subdued
-                    && (n.contains("sell")
-                        || n.contains("evacuate")
-                        || (n.contains("exit") && !n.contains("beacon")));
-                if ro.single_use_command_used || subdued_container {
-                    cmd.enabled = false;
-                }
+                enabled |= matches!(availability, Available | Active);
+            }
+            if availability == Hidden {
+                *slot = UnitCommandButton::default();
                 continue;
             }
-            if eval_ids.len() > 1 {
-                // C++ updateContextMultiSelect: any COMMAND_HIDDEN hides;
-                // then enable if any object is AVAILABLE/ACTIVE.
-                let mut hidden = false;
-                let mut can_do = 0u32;
-                let mut last = game_client::gui::control_bar::CommandAvailability::Restricted;
-                for id in eval_ids {
-                    let avail = bar.leftover_evaluate_named_command(
-                        &cmd.command_name,
-                        *id,
-                        self.local_player_id,
-                    );
-                    if matches!(
-                        avail,
-                        game_client::gui::control_bar::CommandAvailability::Hidden
-                    ) {
-                        hidden = true;
-                    }
-                    if matches!(
-                        avail,
-                        game_client::gui::control_bar::CommandAvailability::Available
-                            | game_client::gui::control_bar::CommandAvailability::Active
-                    ) && (!host_remote_detonate_button(&cmd.command_name)
-                        || self.has_remote_charge(ObjectId(*id)))
-                    {
-                        can_do += 1;
-                    }
-                    last = avail;
-                }
-                if hidden {
-                    *cmd = UnitCommandButton::default();
-                    continue;
-                }
-                cmd.enabled = can_do > 0;
-                cmd.availability = if can_do > 0 {
-                    leftover_to_unit_availability(
-                        game_client::gui::control_bar::CommandAvailability::Available,
-                    )
-                } else {
-                    leftover_to_unit_availability(last)
-                };
-                continue;
-            }
-            let mut best = game_client::gui::control_bar::CommandAvailability::Hidden;
-            for id in eval_ids {
-                let avail = bar.leftover_evaluate_named_command(
-                    &cmd.command_name,
-                    *id,
-                    self.local_player_id,
-                );
-                best = leftover_merge_command_availability(best, avail);
-            }
-            cmd.availability = leftover_to_unit_availability(best);
-            match best {
-                game_client::gui::control_bar::CommandAvailability::Hidden => {
-                    *cmd = UnitCommandButton::default();
-                }
-                game_client::gui::control_bar::CommandAvailability::Restricted
-                | game_client::gui::control_bar::CommandAvailability::NotReady
-                | game_client::gui::control_bar::CommandAvailability::CantAfford => {
-                    cmd.enabled = false;
-                }
-                game_client::gui::control_bar::CommandAvailability::Available
-                | game_client::gui::control_bar::CommandAvailability::Active => {
-                    // C++ SpecialAbilityUpdate::isPowerCurrentlyInUse
-                    // (SpecialAbilityUpdate.cpp:546-558) inverts the non-context
-                    // SPECIAL_REMOTE_CHARGES button while no special object
-                    // exists. The evaluator has no host charge list, so the
-                    // host verdict from `command_set_slot_enabled` keeps that
-                    // button gray instead of being overwritten.
-                    if cmd.enabled || !host_remote_detonate_button(&cmd.command_name) {
-                        cmd.enabled = true;
-                    }
-                }
-            }
+            slot.enabled =
+                enabled && (operation != CommandType::Exit || slot.exit_object_id.is_some());
+            slot.availability = if selected.len() > 1 && enabled {
+                Available
+            } else {
+                availability
+            };
         }
-        self.apply_host_restrict_a_command_strip(cmds, ro);
     }
 
-    fn leftover_availability_bar(
+    fn apply_slot_without_operation(
+        &self,
+        slot: &mut UnitCommandButton,
+        primary: &RenderableObject,
+    ) {
+        let name = slot.command_name.to_ascii_lowercase();
+        if primary.script_unsellable && name.contains("sell") {
+            *slot = UnitCommandButton::default();
+            return;
+        }
+        if primary.single_use_command_used
+            || (primary.disabled_subdued
+                && (name.contains("sell")
+                    || name.contains("evacuate")
+                    || (name.contains("exit") && !name.contains("beacon"))))
+        {
+            slot.enabled = false;
+        }
+        self.apply_host_restrict_a_command_strip(std::slice::from_mut(slot), primary);
+    }
+
+    /// ControlBarCommand.cpp getCommandAvailability. All facts belong to the
+    /// selected object or the receiving player on this completed frame.
+    fn selection_command_availability(
         &self,
         ro: &RenderableObject,
-        cs_name: &str,
-    ) -> game_client::gui::control_bar::ControlBar {
-        let panel = self.control_bar_selection_panel();
-        let mut bar = game_client::gui::control_bar::ControlBar::new();
-        bar.bind_logic_owner(self.command_definitions.clone(), self.control_bar_bridge.0.clone());
-        let mut completed = panel.applied_upgrades.clone();
-        for name in &self.local_unlocked_sciences {
-            if !completed
+        button: &IniCommandButton,
+        operation: CommandType,
+        restrict: Option<&PresentationRestrictA>,
+    ) -> UnitCommandAvailability {
+        use CommandType::*;
+        use UnitCommandAvailability::*;
+        let opts = CommandOptions::from_bits_retain(button.options_bits);
+        let queue_full = ro.production_queue.len()
+            >= crate::game_logic::host_production_buildable_command_residual::MAX_BUILD_QUEUE_BUTTONS_RESIDUAL;
+        let can_make = if self.can_make_producer_id == Some(ro.id.0)
+            && matches!(operation, DozerConstruct | QueueUnitCreate | QueueUpgrade)
+        {
+            let target = if operation == QueueUpgrade {
+                &button.upgrade
+            } else {
+                &button.object
+            };
+            self.can_make_cameos
                 .iter()
-                .any(|owned| owned.eq_ignore_ascii_case(name))
-            {
-                completed.push(name.clone());
+                .find(|cameo| cameo.template_name.eq_ignore_ascii_case(target))
+        } else {
+            None
+        };
+        if ro.disabled_script_disabled
+            || ro.disabled_script_underpowered
+            || ro.disabled_unmanned
+            || (operation == Sell && ro.script_unsellable)
+            || can_make.is_some_and(|cameo| cameo.buildable_hidden)
+        {
+            return Hidden;
+        }
+        let can_eval_disabled = matches!(
+            operation,
+            Sell | Evacuate | Exit | RemoveBeacon | SetRallyPoint | DoStop | SwitchWeapons
+        );
+        let ignores_underpowered = opts.contains(CommandOptions::IGNORES_UNDERPOWERED)
+            && self.disabled_only_underpowered.contains(&ro.id.0);
+        if ro.single_use_command_used
+            || (opts.contains(CommandOptions::MUST_BE_STOPPED) && ro.moving)
+            || (ro.disabled && !can_eval_disabled && !ignores_underpowered)
+            || (ro.disabled_subdued && matches!(operation, Sell | Evacuate | Exit))
+            || (opts.contains(CommandOptions::NOT_QUEUEABLE) && !ro.production_queue.is_empty())
+            || (queue_full && matches!(operation, QueueUnitCreate | QueueUpgrade))
+            || (operation == DozerConstruct && ro.is_dozer_task_pending)
+        {
+            return Restricted;
+        }
+        let has_upgrade = |upgrades: &[String]| {
+            upgrades
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&button.upgrade))
+        };
+        if opts.contains(CommandOptions::NEED_UPGRADE)
+            && !button.upgrade.is_empty()
+            && !has_upgrade(&ro.applied_upgrades)
+            && !has_upgrade(&self.local_completed_upgrades)
+        {
+            return Restricted;
+        }
+        if operation == QueueUpgrade {
+            let object_upgrade = button.command.eq_ignore_ascii_case("OBJECT_UPGRADE");
+            let has_or_queued =
+                if object_upgrade {
+                    has_upgrade(&ro.applied_upgrades)
+                    || ro.production_queue.iter().any(|item| {
+                        item.is_upgrade && item.template_name.eq_ignore_ascii_case(&button.upgrade)
+                    })
+                    || crate::game_logic::host_slave_drones::slave_drone_unaffected_upgrade_names(
+                        ro.applied_upgrades.iter().map(String::as_str),
+                    ).iter().any(|name| name.eq_ignore_ascii_case(&button.upgrade))
+                } else {
+                    has_upgrade(&self.local_completed_upgrades)
+                        || has_upgrade(&self.local_queued_upgrades)
+                };
+            if has_or_queued {
+                return CantAfford;
+            }
+            let sciences = self
+                .receiving_science_player
+                .as_ref()
+                .map_or(&[][..], |player| player.science_ids());
+            if button.parsed_science_required.iter().any(|science| {
+                *science != SCIENCE_INVALID && sciences.binary_search(science).is_err()
+            }) {
+                return Restricted;
             }
         }
-        let mut residual = game_client::gui::control_bar::PresentationAvailabilityResidual {
-            moving: ro.moving,
-            has_production: !ro.production_queue.is_empty(),
-            occupant_count: ro.occupant_count as usize,
-            hacking_packing_or_unpacking: ro.hacking_packing_or_unpacking,
-            overcharge_active: ro.overcharge_enabled,
-            special_power_in_use: ro.using_ability,
-            weapon_reload_time: ro.weapon_reload_time,
-            weapon_fire_status: ro.weapon_fire_status,
-            has_primary_weapon: ro.has_weapon,
-            has_secondary_weapon: ro.has_secondary_weapon,
-            has_tertiary_weapon: ro.projectile_clip_statuses[2].is_some()
-                || ro.active_weapon_slot == 2,
-            active_weapon_slot: ro.active_weapon_slot,
-            battle_plan_bombardment: ro.weapon_bonus_battle_plan_bombardment,
-            battle_plan_hold_the_line: ro.weapon_bonus_battle_plan_hold_the_line,
-            battle_plan_search_and_destroy: ro.weapon_bonus_battle_plan_search_and_destroy,
-            script_disabled: ro.disabled_script_disabled,
-            script_unpowered: ro.disabled_script_underpowered,
-            unmanned: ro.disabled_unmanned,
-            completed_upgrades: completed.clone(),
-            object_applied_upgrades: panel.applied_upgrades.clone(),
-            player_completed_upgrades: self.local_completed_upgrades.clone(),
-            script_unsellable: ro.script_unsellable,
-            disabled_subdued: ro.disabled_subdued,
-            single_use_used: ro.single_use_command_used,
-            ..Default::default()
-        };
-        self.stamp_host_restrict_a_availability(&mut residual, Some(ro));
-        bar.apply_presentation_availability(residual);
-        bar.sync_command_set_from_presentation(if cs_name.is_empty() {
-            None
-        } else {
-            Some(cs_name)
-        });
-        bar.sync_upgrade_cameos_from_presentation(
-            &ro.upgrade_cameo_names,
-            &completed,
-            None,
-            ro.special_power_ready,
-            ro.special_power_cooldown_remaining,
-            ro.special_power_cooldown,
-        );
-        bar
+        if matches!(operation, DozerConstruct | QueueUnitCreate | QueueUpgrade)
+            && (can_make.is_some_and(|cameo| !cameo.available)
+                || (can_make.is_none()
+                    && button.purchase_cost > 0
+                    && self.local_supplies < button.purchase_cost as u32))
+        {
+            return Restricted;
+        }
+
+        match operation {
+            Evacuate if ro.normal_enter_occupant_count() == 0 => Restricted,
+            CombatDropAtLocation | CombatDropAtObject if self.host_rappeller_count(ro) == 0 => {
+                Restricted
+            }
+            InternetHack if ro.hacking_packing_or_unpacking => Restricted,
+            ExecuteRailedTransport if !restrict.is_some_and(|state| state.dock_open) => Restricted,
+            DoStop
+                if opts.contains(CommandOptions::OPTION_ONE)
+                    && restrict.is_some_and(|state| {
+                        state.has_battle_plan_update && !state.active_bombardment
+                    }) =>
+            {
+                Restricted
+            }
+            ToggleOvercharge if ro.overcharge_enabled => Active,
+            CommandType::FireWeapon | SwitchWeapons => {
+                let (index, equipped) = match button.weapon_slot {
+                    WeaponSlotType::Primary => (0, ro.has_weapon),
+                    WeaponSlotType::Secondary => (1, ro.has_secondary_weapon),
+                    WeaponSlotType::Tertiary => (
+                        2,
+                        ro.projectile_clip_statuses[2].is_some() || ro.active_weapon_slot == 2,
+                    ),
+                };
+                if !equipped {
+                    if operation == CommandType::FireWeapon
+                        && opts.contains(CommandOptions::USES_MINE_CLEARING_WEAPONSET)
+                        && !restrict.is_some_and(|state| state.mine_clearing_weapon_set)
+                    {
+                        Available
+                    } else {
+                        Restricted
+                    }
+                } else if operation == SwitchWeapons {
+                    if ro.active_weapon_slot == index {
+                        Active
+                    } else {
+                        Available
+                    }
+                } else if ro.weapon_reload_time != 0.0 && ro.weapon_fire_status != 0 {
+                    NotReady
+                } else {
+                    Available
+                }
+            }
+            DoSpecialPower => {
+                let Some(power) = button
+                    .special_power_template
+                    .as_deref()
+                    .filter(|name| !name.is_empty())
+                else {
+                    return Restricted;
+                };
+                let capture =
+                    crate::game_logic::CapturePowerKind::from_special_power_template(power);
+                let ready = if capture != crate::game_logic::CapturePowerKind::None {
+                    ro.capture_power == capture && ro.capture_power_ready
+                } else {
+                    ro.special_power_ready
+                };
+                if !ready {
+                    NotReady
+                } else if (host_remote_detonate_button(&button.name)
+                    && !self.has_remote_charge(ro.id))
+                    || (ro.using_ability
+                        && !restrict.is_some_and(|state| state.has_battle_plan_update))
+                {
+                    Restricted
+                } else if restrict.is_some_and(|state| {
+                    (state.desired_bombardment && opts.contains(CommandOptions::OPTION_ONE))
+                        || (state.desired_hold_the_line
+                            && opts.contains(CommandOptions::OPTION_TWO))
+                        || (state.desired_search_and_destroy
+                            && opts.contains(CommandOptions::OPTION_THREE))
+                }) {
+                    Active
+                } else {
+                    Available
+                }
+            }
+            _ => Available,
+        }
     }
 
     /// The remote detonate button needs at least one live charge bonded to the planter.
@@ -620,36 +711,6 @@ fn presentation_veterancy_overlay(level: PresentationVeterancy) -> Option<String
         PresentationVeterancy::Elite => Some("SSChevron2L".to_string()),
         PresentationVeterancy::Heroic => Some("SSChevron3L".to_string()),
         _ => None,
-    }
-}
-
-fn leftover_merge_command_availability(
-    a: game_client::gui::control_bar::CommandAvailability,
-    b: game_client::gui::control_bar::CommandAvailability,
-) -> game_client::gui::control_bar::CommandAvailability {
-    use game_client::gui::control_bar::CommandAvailability::*;
-    let rank = |v| match v {
-        Hidden => 0u8,
-        Restricted => 1,
-        CantAfford => 2,
-        NotReady => 3,
-        Active => 4,
-        Available => 5,
-    };
-    if rank(b) > rank(a) { b } else { a }
-}
-
-fn leftover_to_unit_availability(
-    a: game_client::gui::control_bar::CommandAvailability,
-) -> UnitCommandAvailability {
-    use game_client::gui::control_bar::CommandAvailability::*;
-    match a {
-        Hidden => UnitCommandAvailability::Hidden,
-        Restricted => UnitCommandAvailability::Restricted,
-        NotReady => UnitCommandAvailability::NotReady,
-        CantAfford => UnitCommandAvailability::CantAfford,
-        Active => UnitCommandAvailability::Active,
-        Available => UnitCommandAvailability::Available,
     }
 }
 

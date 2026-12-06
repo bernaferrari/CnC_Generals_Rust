@@ -1945,7 +1945,6 @@ impl PresentationFrame {
         #[cfg(feature = "game_client")]
         let receiving_shortcuts = super::shortcuts::freeze(logic, local_player_id);
         let inventory_occupants = Self::inventory_occupants_for(logic, &objects);
-        #[cfg(feature = "game_client")]
         let disabled_only_underpowered = logic
             .host_objects()
             .registered_values()
@@ -2058,13 +2057,13 @@ impl PresentationFrame {
             selected_portraits: Default::default(),
             #[cfg(feature = "game_client")]
             selected_production_images: Default::default(),
-            #[cfg(feature = "game_client")]
             disabled_only_underpowered,
             receiving_science_player,
             superweapon_timers,
             can_make_cameos,
             can_make_producer_id,
             restrict_a: PresentationRestrictA::default(),
+            selected_restrict_a: Default::default(),
             control_bar_overrides: logic.control_bar_overrides().clone(),
             command_definitions: Some(logic.command_definitions()),
             control_bar_bridge: super::frame::FrameControlBarBridge(logic.control_bar_bridge()),

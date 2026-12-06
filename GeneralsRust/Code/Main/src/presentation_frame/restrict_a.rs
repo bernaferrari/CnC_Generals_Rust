@@ -10,7 +10,7 @@ use crate::game_logic::host_strategy_center::{
 use crate::game_logic::{GameLogic, KindOf};
 use crate::ui::UnitCommandButton;
 
-/// Frozen ControlBar restrict-A facts for the primary selection.
+/// Frozen Strategy Center, transport dock, and mine-clearance availability.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PresentationRestrictA {
     pub has_battle_plan_update: bool,
@@ -19,24 +19,11 @@ pub struct PresentationRestrictA {
     pub desired_hold_the_line: bool,
     pub desired_search_and_destroy: bool,
     pub dock_open: bool,
+    #[serde(default)]
+    pub mine_clearing_weapon_set: bool,
 }
 
 impl PresentationRestrictA {
-    pub fn from_logic(logic: &GameLogic, objects: &[RenderableObject]) -> Self {
-        let Some(primary) = objects
-            .iter()
-            .find(|o| o.selected && !o.destroyed && !o.sold && !o.unselectable && !o.masked)
-        else {
-            return Self::default();
-        };
-        Self::from_logic_object(
-            logic,
-            primary.id,
-            &primary.template_name,
-            primary.kind_of.iter(),
-        )
-    }
-
     fn from_logic_object<'a>(
         logic: &GameLogic,
         id: crate::game_logic::ObjectId,
@@ -50,8 +37,8 @@ impl PresentationRestrictA {
             .filter(|s| s.status == HostBattlePlanTransition::Active)
             .and_then(|s| s.door_plan);
         let desired = door.and_then(|s| s.desired_plan.or(s.door_plan));
-        let dock_open = logic
-            .host_object(id)
+        let object = logic.host_object(id);
+        let dock_open = object
             .map(|obj| obj.is_railed_transport() && !obj.railed_transit.in_transit)
             .unwrap_or(false);
         Self {
@@ -61,13 +48,32 @@ impl PresentationRestrictA {
             desired_hold_the_line: desired == Some(HostBattlePlan::HoldTheLine),
             desired_search_and_destroy: desired == Some(HostBattlePlan::SearchAndDestroy),
             dock_open,
+            mine_clearing_weapon_set: object.is_some_and(|object| object.test_weapon_condition(8)),
         }
     }
 }
 
 impl PresentationFrame {
     pub(crate) fn stamp_restrict_a(&mut self, logic: &GameLogic) {
-        self.restrict_a = PresentationRestrictA::from_logic(logic, &self.objects);
+        let selected = self.command_strip_selected_objects();
+        let facts = |object: &RenderableObject| {
+            PresentationRestrictA::from_logic_object(
+                logic,
+                object.id,
+                &object.template_name,
+                object.kind_of.iter(),
+            )
+        };
+        let primary = selected
+            .first()
+            .map_or_else(PresentationRestrictA::default, |o| facts(o));
+        let others = selected
+            .into_iter()
+            .skip(1)
+            .map(|object| (object.id, facts(object)))
+            .collect();
+        self.restrict_a = primary;
+        self.selected_restrict_a = others;
     }
 
     /// C++ getCommandAvailability restrict-A residual on the live command strip.
@@ -84,6 +90,7 @@ impl PresentationFrame {
         }
     }
 
+    #[cfg(feature = "game_client")]
     pub fn stamp_host_restrict_a_availability(
         &self,
         residual: &mut game_client::gui::control_bar::PresentationAvailabilityResidual,

@@ -2390,7 +2390,72 @@ fn multi_select_intersects_ok_for_multi_select_slots() {
 }
 
 #[test]
-fn leftover_get_command_availability_hides_script_unsellable() {
+fn multi_select_availability_uses_each_completed_objects_facts() {
+    let mut logic = GameLogic::new();
+    crate::fixture_content::admit_retail_remote_c4_with_actions(
+        &mut logic,
+        "CommandButton Command_Stop\n Command = STOP\n Options = OK_FOR_MULTI_SELECT MUST_BE_STOPPED\nEnd\nCommandSet AmericaInfantryColonelBurtonCommandSet\n 14 = Command_Stop\nEnd\n",
+    );
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+    let first = logic
+        .create_object("AmericaInfantryColonelBurton", Team::USA, glam::Vec3::ZERO)
+        .unwrap();
+    let second = logic
+        .create_object("AmericaInfantryColonelBurton", Team::USA, glam::Vec3::X)
+        .unwrap();
+    logic.get_player_mut(0).unwrap().selected_objects = vec![first, second];
+    for id in [first, second] {
+        logic.host_object_mut(id).unwrap().status.selected = true;
+    }
+
+    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    let primary = frame
+        .control_bar_selection_panel()
+        .primary_object_id
+        .unwrap();
+    let other = if primary == first { second } else { first };
+    frame
+        .objects
+        .iter_mut()
+        .find(|o| o.id == primary)
+        .unwrap()
+        .moving = true;
+    frame
+        .objects
+        .iter_mut()
+        .find(|o| o.id == other)
+        .unwrap()
+        .moving = false;
+
+    let mut both_moving = frame.clone();
+    both_moving
+        .objects
+        .iter_mut()
+        .find(|o| o.id == other)
+        .unwrap()
+        .moving = true;
+    let mut unmanned = frame.clone();
+    unmanned
+        .objects
+        .iter_mut()
+        .find(|o| o.id == other)
+        .unwrap()
+        .disabled_unmanned = true;
+
+    let stop = |frame: &PresentationFrame| {
+        frame
+            .unit_command_buttons()
+            .into_iter()
+            .find(|c| c.command_name == "Command_Stop")
+    };
+    assert!(stop(&frame).unwrap().enabled);
+    assert!(!stop(&both_moving).unwrap().enabled);
+    assert!(stop(&unmanned).is_none());
+    assert!(stop(&frame).unwrap().enabled);
+}
+
+#[test]
+fn command_availability_hides_script_unsellable() {
     let mut logic = GameLogic::new();
     let mut tb = ThingTemplate::new("AmericaBarracks");
     tb.set_health(1000.0);
@@ -2412,7 +2477,7 @@ fn leftover_get_command_availability_hides_script_unsellable() {
         !cmds
             .iter()
             .any(|c| c.command_name.eq_ignore_ascii_case("Command_Sell")),
-        "SCRIPT_UNSELLABLE must hide Sell via leftover getCommandAvailability: {:?}",
+        "SCRIPT_UNSELLABLE must hide Sell in the completed frame: {:?}",
         cmds
     );
 }
