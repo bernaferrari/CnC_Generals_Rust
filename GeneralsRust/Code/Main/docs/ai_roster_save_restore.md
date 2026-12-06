@@ -1,8 +1,20 @@
 # Authoritative empty AI roster restoration
 
-## Contract and bounded correction
+## Release test
 
-Accepted Rust WorldSnapshot versions 23 and 24 explicitly carry `ai_players`,
+The integration test writes and reads fresh version 0 saves using
+`SaveFileManager`. It covers an empty roster in a fresh world, an empty roster
+replacing a stale AI controller, and an inactive Hard AI with a relocated
+base. Separate writer and reader processes admit the same ordered Object INI
+and compare the loaded checkpoint and the next ordinary logic frame.
+
+```sh
+cargo test -p generals_main --test ai_roster_save_restore
+```
+
+## Original bug and investigation
+
+The development WorldSnapshot versions 23 and 24 explicitly carried `ai_players`,
 including an empty vector. Restoration previously always constructed skirmish
 controllers and then skipped applying empty rows. This invented a controller
 for a nonlocal player, changed its saved build permission, and retained stale
@@ -19,9 +31,9 @@ only for computer players; `xfer` transfers and checks AI presence at lines
 The original map/player setup establishes the presence contract. These source
 comparisons are not original-engine execution or C++ byte-compatibility proof.
 
-## Strict real-file evidence
+## Historical real-file evidence
 
-`tests/ai_roster_save_restore.rs` uses separate fresh writer and reader
+The original `tests/ai_roster_save_restore.rs` used separate fresh writer and reader
 processes, public `SaveFileManager::save_game`/`load_game`, and ordinary
 `GameLogic::update`. Readers consume identical pre-admitted catalogs and save
 bytes only; they never read writer observations or repair loaded state.

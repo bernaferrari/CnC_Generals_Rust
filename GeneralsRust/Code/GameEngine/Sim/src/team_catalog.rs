@@ -193,6 +193,12 @@ impl TeamPrototypeCatalog {
             let detached = definition.try_detached_clone()?;
             candidate.prototypes.insert(name.clone(), Arc::new(detached));
         }
+        if names.is_some() {
+            // A filtered catalog belongs to the incoming save. Outgoing-only
+            // IDs must not affect admission of its missing default prototypes.
+            candidate.restore_prototype_ids_after_load();
+            candidate.next_prototype_id = candidate.next_prototype_id.max(1);
+        }
         Ok(candidate)
     }
 

@@ -1,22 +1,19 @@
 //! Strict AI-registration preservation through the public real-file boundary.
 //! Fresh writer/reader processes share authored inputs and save bytes only.
-//! Synthetic v23 cases change the current v24 envelope, not its positional body;
-//! the genuine historical v23 fixture is decoded separately and never relabeled.
-use game_client::effects::particle_manager::{
-    ParticleSystemManager, get_particle_system_manager, get_particle_system_manager_mut,
-};
+//! Every case uses a version 0 archive written by the current public API.
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
-use gamelogic::object::armor::{TheArmorStore, load_armor_templates_from_str};
-use gamelogic::weapon::{with_weapon_store, with_weapon_store_mut};
 use generals_main::ai::AIDifficulty;
-use generals_main::game_logic::{GameLogic, KindOf, ObjectId, Player, Team, ThingTemplate};
+use generals_main::assets::ReceivingStartupContent;
+use generals_main::game_logic::{GameLogic, ObjectId, Player, Team};
 use generals_main::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
+use generals_sim::armor::ArmorDefinitions;
 use glam::Vec3;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 const CHILD_TEST: &str = "ai_roster_save_process";
@@ -30,64 +27,26 @@ const LOCOMOTOR_PATH: &str = "windows_game/extracted_big_files/INIZH/Data/INI/Lo
 // Reviewed Strategy fixture admission: exact parser input at the first candidate,
 // followed by the production bootstrap's fixed in-memory seed completion.
 const LOCOMOTOR_INI: &str = "Locomotor BasicHumanLocomotor\nSurfaces = GROUND\nSpeed = 20\nAcceleration = 100\nTurnRate = 500\nAppearance = TWO_LEGS\nWanderWidthFactor = 1.0\nWanderLengthFactor = 1.0\nSpeedDamaged = 10\nAccelerationDamaged = 50\nEnd\nLocomotor TechnicalLocomotor\nSurfaces = GROUND\nSpeed = 90\nAcceleration = 100\nTurnRate = 180\nEnd\n";
-const GLA_SUPPORT: [&str; 12] = [
-    "GLA_CommandCenter",
-    "GLACommandCenter",
-    "GLA_SupplyStash",
-    "GLASupplyStash",
-    "GLA_ArmsDealer",
-    "GLAArmsDealer",
-    "GLA_Barracks",
-    "GLABarracks",
-    "GLA_Soldier",
-    "GLAInfantryRebel",
-    "GLA_Technical",
-    "GLAInfantryWorker",
-];
-const HISTORICAL_V23: &[u8] = include_bytes!("fixtures/alliance_save_load/alliance_only.sav");
-
 #[derive(Clone, Copy)]
 struct Case {
     name: &'static str,
-    version: u32,
     populated: bool,
     inactive: bool,
 }
 
-const CASES: [Case; 6] = [
+const CASES: [Case; 3] = [
     Case {
-        name: "empty_fresh_v24",
-        version: 24,
+        name: "empty_fresh",
         populated: false,
         inactive: false,
     },
     Case {
-        name: "empty_populated_v24",
-        version: 24,
+        name: "empty_populated",
         populated: true,
         inactive: false,
     },
     Case {
-        name: "inactive_owner2_v24",
-        version: 24,
-        populated: false,
-        inactive: true,
-    },
-    Case {
-        name: "empty_fresh_synthetic_v23",
-        version: 23,
-        populated: false,
-        inactive: false,
-    },
-    Case {
-        name: "empty_populated_synthetic_v23",
-        version: 23,
-        populated: true,
-        inactive: false,
-    },
-    Case {
-        name: "inactive_owner2_synthetic_v23",
-        version: 23,
+        name: "inactive_owner2",
         populated: false,
         inactive: true,
     },
@@ -95,87 +54,52 @@ const CASES: [Case; 6] = [
 
 fn catalog_world() -> GameLogic {
     assert!(generals_main::assets::get_asset_manager().is_none());
-    gamelogic::initialize_weapon_store().unwrap();
-    with_weapon_store_mut(|store| {
-        assert_eq!(store.get_template_count(), 0);
-        store.mark_host_bootstrap_complete();
-    })
-    .unwrap();
-    assert_eq!(load_armor_templates_from_str(ARMOR_INI, None).unwrap(), 1);
+    let mut logic = GameLogic::new();
     assert_eq!(fs::read_to_string(LOCOMOTOR_PATH).unwrap(), LOCOMOTOR_INI);
     let mut locomotors = LocomotorStore::new_owned();
     assert_eq!(locomotors.apply_source(LOCOMOTOR_INI).unwrap(), 2);
     assert_eq!(locomotors.get_template_names().len(), 2);
-    {
-        let mut guard = get_particle_system_manager_mut().unwrap();
-        assert!(guard.is_none());
-        let manager = guard.get_or_insert_with(ParticleSystemManager::new);
-        for name in ["MuzzleFlash", "BulletImpact"] {
-            assert!(manager.ensure_preset_template(name).is_some());
-        }
-        assert_eq!(manager.active_system_count(), 0);
-    }
-    let mut logic = GameLogic::new();
     logic.admit_locomotor_definitions(locomotors).unwrap();
-    assert!(logic.templates.is_empty());
-    logic.ensure_ai_faction_templates(Team::GLA);
+    let objects = ANCHORS.map(|name| {
+        // Author zero energy so the test isolates roster behavior from
+        // the generic structure's fallback power consumption.
+        format!(
+            "Object {name}\n\
+             KindOf = STRUCTURE SELECTABLE IMMOBILE\n\
+             EnergyProduction = 0\n\
+             Body = ActiveBody Body\n\
+               MaxHealth = 1000\n\
+               InitialHealth = 1000\n\
+             End\nEnd\n"
+        )
+    });
+    let content = ReceivingStartupContent::from_sources(
+        [("RosterAnchors.ini".into(), objects.concat())],
+        Arc::default(),
+        Arc::default(),
+        Vec::new(),
+    )
+    .unwrap();
+    logic.admit_startup_content(content).unwrap();
+    logic.admit_armor_definitions(Arc::new(
+        ArmorDefinitions::load_from_str(ARMOR_INI).unwrap(),
+    ));
     assert_eq!(logic.host_ai_player_count(), 0);
-    for name in ANCHORS {
-        let mut template = ThingTemplate::new(name);
-        template
-            .add_kind_of(KindOf::Structure)
-            .add_kind_of(KindOf::Selectable)
-            .add_kind_of(KindOf::Attackable)
-            .add_kind_of(KindOf::Immobile)
-            .set_health(1000.0)
-            .set_primary_weapon_none();
-        // C++ ThingTemplate defaults EnergyProduction to zero. Author it
-        // explicitly so generic host CommandCenter fallback power is not an
-        // incidental input to this roster witness. The original implicit-power
-        // baseline is retained separately as a real immediate restore gap.
-        template.energy_production = Some(0);
-        logic.templates.insert(name.into(), template);
-    }
     catalog(&logic);
     logic
 }
 
 fn catalog(logic: &GameLogic) -> Value {
     assert!(generals_main::assets::get_asset_manager().is_none());
-    assert!(
-        game_engine::common::thing::thing_factory::try_get_thing_factory()
-            .unwrap()
-            .is_none()
-    );
-    with_weapon_store(|store| {
-        assert!(store.host_bootstrap_is_complete());
-        assert_eq!(store.get_template_count(), 0);
-    })
-    .unwrap();
-    assert_eq!(TheArmorStore::template_count(), 1);
-    let mut expected: Vec<_> = GLA_SUPPORT.into_iter().chain(ANCHORS).collect();
-    expected.sort_unstable();
-    let mut names: Vec<_> = logic.templates.keys().map(String::as_str).collect();
-    names.sort_unstable();
-    assert_eq!(names, expected);
-    let templates: Vec<_> = names
+    let templates: Vec<_> = ANCHORS
         .into_iter()
         .map(|name| {
             let template = &logic.templates[name];
-            if ANCHORS.contains(&name) {
-                assert!(template.primary_weapon_name.is_none());
-                assert!(
-                    template.secondary_weapon_name.is_none()
-                        && template.tertiary_weapon_name.is_none()
-                );
-                assert!(
-                    template.locomotor_name.is_none() && template.locomotor_set_names.is_empty()
-                );
-                assert!(
-                    template.authored_locomotor_sets.is_none() && template.armor_sets.is_empty()
-                );
-                assert_eq!(template.energy_production, Some(0));
-            }
+            assert!(template.primary_weapon_name.is_none());
+            assert!(template.secondary_weapon_name.is_none());
+            assert!(template.tertiary_weapon_name.is_none());
+            assert!(template.locomotor_name.is_none() && template.locomotor_set_names.is_empty());
+            assert_eq!(template.energy_production, Some(0));
             let mut value = serde_json::to_value(template).unwrap();
             value["kind_of"]
                 .as_array_mut()
@@ -194,17 +118,10 @@ fn catalog(logic: &GameLogic) -> Value {
         names.sort_unstable();
         names.into_iter().map(|name| json!({"name":name,"definition":format!("{:?}",store.find_template(name).unwrap())})).collect::<Vec<_>>()
     };
-    let particles = {
-        let guard = get_particle_system_manager().unwrap();
-        let manager = guard.as_ref().unwrap();
-        ["MuzzleFlash", "BulletImpact"].into_iter().map(|name| {
-            json!({"name":name,"definition":format!("{:?}",manager.find_template(name).unwrap())})
-        }).collect::<Vec<_>>()
-    };
     assert_eq!(fs::read_to_string(LOCOMOTOR_PATH).unwrap(), LOCOMOTOR_INI);
     json!({"templates":templates,"weapon_catalog":[],"armor_ini":ARMOR_INI,
         "locomotor_input":{"relative_path":LOCOMOTOR_PATH,"ini":LOCOMOTOR_INI,"parser_count":2},
-        "locomotors":locomotors,"particles":particles,"asset_manager":false})
+        "locomotors":locomotors,"asset_manager":false})
 }
 
 fn player_count(case: Case) -> u32 {
@@ -235,9 +152,17 @@ fn admit_source(logic: &mut GameLogic, case: Case) {
         logic.set_ai_active(2, false);
         logic.relocate_host_ai_base(2, Vec3::new(47.0, 0.0, -31.0));
     }
-    assert!(violations(logic, case).is_empty());
+    let admitted_errors = violations(logic, case);
+    assert!(
+        admitted_errors.is_empty(),
+        "source admission: {admitted_errors:?}"
+    );
     logic.update();
-    assert!(violations(logic, case).is_empty());
+    let frame_errors = violations(logic, case);
+    assert!(
+        frame_errors.is_empty(),
+        "first source frame: {frame_errors:?}"
+    );
 }
 
 fn admit_stale_destination(logic: &mut GameLogic) {
@@ -326,7 +251,9 @@ fn violations(logic: &GameLogic, case: Case) -> Vec<String> {
         );
         if let Some(p) = logic.get_player(id) {
             require(
-                p.team == Team::GLA && logic.local_player_id() == Some(id) && p.is_alive,
+                p.team == Team::GLA
+                    && (logic.local_player_id() == Some(id)) == (id == 0)
+                    && p.is_alive,
                 format!("owner {id} identity/alive"),
             );
             require(
@@ -411,65 +338,11 @@ fn journal(file: &mut fs::File, phase: &str, observation: &Value, errors: &[Stri
     file.flush().unwrap();
 }
 
-fn synthetic_v23(bytes: &[u8]) -> Vec<u8> {
-    let mut output = bytes.to_vec();
-    let mut pos = 0;
-    let mut changed = 0;
-    while pos < bytes.len() {
-        let len = bytes[pos] as usize;
-        pos += 1;
-        let name = std::str::from_utf8(&bytes[pos..pos + len]).unwrap();
-        pos += len;
-        if name == "SG_EOF" {
-            break;
-        }
-        let size = i32::from_le_bytes(bytes[pos..pos + 4].try_into().unwrap());
-        assert!(size >= 0);
-        pos += 4;
-        if name == "CHUNK_GameLogic" {
-            assert!(size >= 4);
-            assert_eq!(&bytes[pos..pos + 4], &24u32.to_le_bytes());
-            output[pos..pos + 4].copy_from_slice(&23u32.to_le_bytes());
-            changed += 1;
-        }
-        pos += size as usize;
-    }
-    assert_eq!(changed, 1);
-    assert_eq!(bytes.iter().zip(&output).filter(|(a, b)| a != b).count(), 1);
-    output
-}
-
-fn inspect_historical(dir: &Path) {
-    let mut manager = SaveFileManager::with_save_directory(dir.join("saves"));
-    manager.init().unwrap();
-    fs::write(manager.get_save_path("genuine_v23"), HISTORICAL_V23).unwrap();
-    let generals_main::save_load::DecodedGameSave { snapshot, .. } =
-        manager.load_game_snapshot("genuine_v23").unwrap();
-    write_json(
-        &dir.join("historical-v23.json"),
-        &json!({
-        "provenance":"genuine pre-fix writer output from 82db175dd1e6ceb9c754ff72e47408c4428a1d86",
-        "repository_fixture":"tests/fixtures/alliance_save_load/alliance_only.sav",
-        "expected_sha256":"82f4d52426c1844ad218a138307c6e46268ae70f0b096a9fc303b1dc1f71604a",
-        "bytes":HISTORICAL_V23.len(),"crc32":crc32fast::hash(HISTORICAL_V23),
-        "world_version":snapshot.version,"ai_rows":snapshot.ai_players,
-        "players":snapshot.players.len(),"objects":snapshot.objects.len(),
-        "operation":"public decode only; no live restore or original C++ engine execution"}),
-    );
-    assert_eq!(snapshot.version, 23);
-    assert!(snapshot.ai_players.is_empty());
-    assert_eq!((snapshot.players.len(), snapshot.objects.len()), (2, 2));
-}
-
 #[test]
 #[ignore = "child entry point; run through ai_rosters_survive_public_files_in_fresh_processes"]
 fn ai_roster_save_process() {
     let role = std::env::var("AI_ROSTER_SAVE_ROLE").unwrap();
     let dir = std::env::current_dir().unwrap();
-    if role == "historical" {
-        inspect_historical(&dir);
-        return;
-    }
     assert!(role == "writer" || role == "reader");
     let name = std::env::var("AI_ROSTER_SAVE_CASE").unwrap();
     let case = *CASES.iter().find(|case| case.name == name).unwrap();
@@ -489,13 +362,6 @@ fn ai_roster_save_process() {
         journal(&mut file, "before_save", &before, &violations(&logic, case));
         manager.save_game("roster", &logic, &info()).unwrap();
         assert_eq!(observe(&logic), before, "save must not change the writer");
-        let original = fs::read(manager.get_save_path("roster")).unwrap();
-        fs::write(dir.join("original-v24.sav"), &original).unwrap();
-        if case.version == 23 {
-            let derived = synthetic_v23(&original);
-            fs::write(dir.join("synthetic-v23.sav"), &derived).unwrap();
-            fs::write(manager.get_save_path("roster"), derived).unwrap();
-        }
     } else {
         assert!(logic.get_players().is_empty() && logic.host_objects().registered_is_empty());
         if case.populated {
@@ -504,18 +370,14 @@ fn ai_roster_save_process() {
         journal(&mut file, "destination_before_load", &observe(&logic), &[]);
     }
     if role == "reader" {
-        // Decode only in the reader: even file decoding stages compatibility
-        // companions, so it must not perturb the untouched writer continuation.
         let generals_main::save_load::DecodedGameSave {
             snapshot: decoded, ..
         } = manager.load_game_snapshot("roster").unwrap();
         write_json(
             &dir.join("reader-decoded.json"),
-            &json!({
-            "world_version":decoded.version,"ai_rows":decoded.ai_players,
-            "provenance":if case.version == 24 { "actual current public writer" } else { "synthetic v24 body with v23 envelope; Players v4 unchanged" }}),
+            &json!({"world_version":decoded.version,"ai_rows":decoded.ai_players}),
         );
-        assert_eq!(decoded.version, case.version);
+        assert_eq!(decoded.version, 0);
         assert_eq!(
             decoded
                 .ai_players
@@ -562,7 +424,7 @@ fn ai_roster_save_process() {
     );
 }
 
-fn child(dir: &Path, case: Option<Case>, role: &str) -> bool {
+fn child(dir: &Path, case: Case, role: &str) -> bool {
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args([
@@ -573,10 +435,8 @@ fn child(dir: &Path, case: Option<Case>, role: &str) -> bool {
             "--test-threads=1",
         ])
         .env("AI_ROSTER_SAVE_ROLE", role)
+        .env("AI_ROSTER_SAVE_CASE", case.name)
         .current_dir(dir);
-    if let Some(case) = case {
-        command.env("AI_ROSTER_SAVE_CASE", case.name);
-    }
     let output = command.output().expect("start fresh roster process");
     fs::write(dir.join(format!("{role}.stdout.txt")), &output.stdout).unwrap();
     fs::write(dir.join(format!("{role}.stderr.txt")), &output.stderr).unwrap();
@@ -597,20 +457,15 @@ fn ai_rosters_survive_public_files_in_fresh_processes() {
         .unwrap_or_else(|| tempfile::TempDir::new().unwrap().keep());
     fs::create_dir_all(&root).unwrap();
     println!("AI_ROSTER_SAVE_EVIDENCE {}", root.display());
-    let historical = root.join("genuine_historical_v23");
-    fs::create_dir(&historical).expect("use a new evidence directory");
     let mut failures = Vec::new();
-    if !child(&historical, None, "historical") {
-        failures.push("genuine historical v23 decode".into());
-    }
     for case in CASES {
         let dir = root.join(case.name);
         fs::create_dir(&dir).expect("never overwrite prior evidence");
         let locomotor = dir.join(LOCOMOTOR_PATH);
         fs::create_dir_all(locomotor.parent().unwrap()).unwrap();
         fs::write(locomotor, LOCOMOTOR_INI).unwrap();
-        let writer_ok = child(&dir, Some(case), "writer");
-        let reader_ok = writer_ok && child(&dir, Some(case), "reader");
+        let writer_ok = child(&dir, case, "writer");
+        let reader_ok = writer_ok && child(&dir, case, "reader");
         println!(
             "AI_ROSTER_CASE {} writer={writer_ok} reader={reader_ok}",
             case.name
@@ -643,7 +498,7 @@ fn ai_rosters_survive_public_files_in_fresh_processes() {
     }
     write_json(
         &root.join("summary.json"),
-        &json!({"cases":6,"failures":failures,
+        &json!({"cases":CASES.len(),"failures":failures,
         "scope":"successful real-file AI roster preservation; no malformed-load atomicity or instance-isolation claim"}),
     );
     assert!(failures.is_empty(), "{failures:?}");
