@@ -2718,13 +2718,9 @@ fn oxob_archive_round_trip_uses_typed_record_without_legacy_frame() {
     let archive = encode_snapshot_archive(&snapshot, &save_info);
     let decoded = decode_versioned_archive(&archive);
     assert_eq!(
-        decoded.snapshot.lifecycle_records.object_xfer,
-        snapshot.lifecycle_records.object_xfer
-    );
-    assert_eq!(
         encode_snapshot_archive(&decoded.snapshot, &save_info),
         archive,
-        "compressed archive must re-encode to exact bits after typed OXOB decode"
+        "compressed archive must re-encode to exact bits after decoding the Object runtime"
     );
 
     let mut restored = GameLogic::new();
@@ -2734,7 +2730,7 @@ fn oxob_archive_round_trip_uses_typed_record_without_legacy_frame() {
     );
     restored.add_player(Player::new(0, Team::USA, "USA", true));
     builder
-        .restore_from_snapshot(&snapshot, &mut restored)
+        .restore_from_snapshot(&decoded.snapshot, &mut restored)
         .unwrap();
     let restored_object = restored.host_object(object_id).expect("restored object");
     assert_eq!(restored_object.vision_range.to_bits(), (-0.0f32).to_bits());

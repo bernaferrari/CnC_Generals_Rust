@@ -9,12 +9,10 @@ fn validate_fixture(
     snapshot: &WorldSnapshot,
     receiving: &GameLogic,
 ) -> SaveLoadResult<Validated> {
-    let continuations = snapshot.lifecycle_records.object_xfer.as_ref();
     validate(
         decoded,
         snapshot,
         receiving,
-        continuations,
     )
 }
 

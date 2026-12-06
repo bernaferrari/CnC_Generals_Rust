@@ -17,6 +17,7 @@ use std::fmt;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ObjectLifecycleSnapshot {
     pub object_status_bits: u64,
+    pub runtime: Box<super::ObjectRuntimeSnapshot>,
     pub(crate) private_status: ObjectPrivateStatusSnapshot,
     pub(crate) armor_set_second_life: bool,
     pub(crate) upgrades: super::object_upgrades::ObjectUpgradeSnapshot,

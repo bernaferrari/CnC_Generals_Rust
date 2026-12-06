@@ -1481,12 +1481,7 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
     let mut invalid = generals_main::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    let record = invalid.lifecycle_records.object_xfer.as_mut().unwrap();
-    let mut value = serde_json::to_value(&*record).unwrap();
-    let cleared = value["prior"]["cleared_last_attackers"].as_array_mut().unwrap();
-    let owner = cleared.iter_mut().find(|id| **id == actor.0).unwrap();
-    *owner = serde_json::json!(0);
-    *record = serde_json::from_value(value).unwrap();
+    invalid.objects.get_mut(&actor).unwrap().id.0 = 0;
     let before_frame = peer.get_current_frame();
     assert!(
         generals_main::save_load::SnapshotBuilder::new()

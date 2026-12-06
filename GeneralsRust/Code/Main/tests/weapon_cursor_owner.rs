@@ -592,27 +592,14 @@ fn obsolete_world_versions_leave_the_receiving_world_untouched() {
 }
 
 #[test]
-fn missing_object_runtime_record_leaves_the_receiving_world_untouched() {
-    use generals_main::save_load::{SaveLoadError, SnapshotBuilder};
-
-    let (source, _, _) = contained_weapon_world_with_fire(true, false, Some(false));
-    let builder = SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    snapshot.lifecycle_records.object_xfer = None;
-
-    let (mut receiving, receiver, _) = contained_weapon_world_with_fire(true, false, Some(false));
-    let target = glam::Vec3::new(70.0, 0.0, 30.0);
-    receiving.host_object_mut(receiver).unwrap().target_location = Some(target);
-    let result = builder.restore_from_snapshot(&snapshot, &mut receiving);
-    assert!(
-        matches!(&result, Err(SaveLoadError::Corrupted(message))
-            if message.contains("missing passenger-fire continuation")),
-        "unexpected restore result: {result:?}"
-    );
-    assert_eq!(
-        receiving.host_object(receiver).unwrap().target_location,
-        Some(target)
-    );
+fn object_snapshot_requires_its_runtime_record() {
+    let (source, actor, _) = contained_weapon_world_with_fire(true, false, Some(false));
+    let builder = generals_main::save_load::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let mut record = serde_json::to_value(&snapshot.objects[&actor]).unwrap();
+    assert!(record["lifecycle"].as_object_mut().unwrap().remove("runtime").is_some());
+    let result = serde_json::from_value::<generals_main::save_load::snapshot::ObjectSnapshot>(record);
+    assert!(result.unwrap_err().to_string().contains("missing field `runtime`"));
 }
 
 #[test]
@@ -622,7 +609,7 @@ fn rejected_nonfinite_target_position_leaves_session_unchanged() {
     source.host_object_mut(actor).unwrap().target_location = Some(position);
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let record = snapshot.lifecycle_records.object_xfer.as_mut().unwrap();
+    let record = &mut snapshot.objects.get_mut(&actor).unwrap().lifecycle.runtime;
     let mut body = bincode_legacy::serialize(record).unwrap();
     let position_bytes: Vec<_> = position.to_array().into_iter().flat_map(f32::to_le_bytes).collect();
     let x = body.windows(position_bytes.len()).position(|bytes| bytes == position_bytes).unwrap();
@@ -650,12 +637,8 @@ fn rejected_weapon_activity_continuation_leaves_session_unchanged() {
     let (source, _, _) = contained_weapon_world_with_human_rof(false, false, None, 0, 0, 30, 200);
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let object = snapshot.lifecycle_records.object_xfer.as_mut().unwrap();
-    let mut value = serde_json::to_value(&*object).unwrap();
-    let activity = value["prior"]["weapon_activity"].as_array_mut().unwrap();
-    assert!(!activity.is_empty());
-    activity[0][0] = serde_json::json!(0);
-    *object = serde_json::from_value(value).unwrap();
+    let (&id, _) = snapshot.objects.iter().next().unwrap();
+    snapshot.objects.get_mut(&id).unwrap().id.0 = 0;
     let (mut running, attacker, _) =
         contained_weapon_world_with_human_rof(false, false, None, 0, 0, 30, 200);
     running
@@ -1378,12 +1361,7 @@ fn rejected_passenger_fire_continuation_preserves_running_session() {
         .passengers_allowed_to_fire = true;
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let record = snapshot.lifecycle_records.object_xfer.as_mut().unwrap();
-    let mut value = serde_json::to_value(&*record).unwrap();
-    let permissions = value["prior"]["passenger_fire_permissions"].as_array_mut().unwrap();
-    let index = permissions.iter().position(|row| row[0] == carrier.0).unwrap();
-    permissions.remove(index);
-    *record = serde_json::from_value(value).unwrap();
+    snapshot.objects.get_mut(&carrier).unwrap().id.0 = 0;
     let (mut running, _, _) = contained_weapon_world_with_fire(true, false, Some(false));
     let before = running.weapon_cursor_radii(passenger, Primary).unwrap();
     assert!(

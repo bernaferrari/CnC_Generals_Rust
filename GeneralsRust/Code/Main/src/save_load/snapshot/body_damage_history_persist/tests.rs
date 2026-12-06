@@ -1,6 +1,6 @@
-use super::super::*;
 use crate::game_logic::combat::DamageType;
 use crate::game_logic::object::DamageHitContext;
+use crate::game_logic::{GameLogic, ObjectId};
 use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
 
 fn world() -> (GameLogic, [ObjectId; 3]) {
@@ -119,25 +119,29 @@ fn malformed_saved_history_is_rejected_before_receiving_state_mutation() {
         .host_object(victim)
         .unwrap()
         .get_transform_matrix();
-    for corrupt in 0..7 {
-        let mut record = capture_record(&receiving).unwrap().unwrap();
-        let payload = &mut record.prior;
-        if corrupt == 0 {
-            payload.body_history[0].source_id = Some(0);
-        } else if corrupt == 1 {
-            payload.body_history.push(payload.body_history[0].clone());
-        } else if corrupt == 2 {
-            payload.body_history[0].previous_health = f32::NAN;
-        } else if corrupt == 3 {
-            payload.body_history[0].previous_health = f32::INFINITY;
-        } else if corrupt == 4 {
-            payload.body_history[0].damage_state = 99;
-        } else if corrupt == 5 {
-            payload.body_history[0].initial_health = f32::NAN;
-        } else {
-            payload.body_history[0].initial_health = f32::NEG_INFINITY;
+    let builder = crate::save_load::SnapshotBuilder::new();
+    for corrupt in 0..6 {
+        let mut saved = builder.create_world_snapshot(&receiving).unwrap();
+        let body = &mut saved
+            .objects
+            .get_mut(&victim)
+            .unwrap()
+            .lifecycle
+            .runtime
+            .body;
+        match corrupt {
+            0 => body.source_id = Some(ObjectId(0)),
+            1 => body.previous_health = f32::NAN,
+            2 => body.previous_health = f32::INFINITY,
+            3 => body.damage_state = 99,
+            4 => body.initial_health = f32::NAN,
+            _ => body.initial_health = f32::NEG_INFINITY,
         }
-        assert!(restore_test_record(Some(record), &mut receiving).is_err());
+        assert!(
+            builder
+                .restore_from_snapshot(&saved, &mut receiving)
+                .is_err()
+        );
         let object = receiving.host_object(victim).unwrap();
         assert_eq!(object.last_damage_source, Some(unit));
         assert_eq!(object.last_damage_timestamp, Some(83));

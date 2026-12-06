@@ -19,7 +19,13 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
     super::player::validate_player_records(&snapshot.players)?;
     snapshot.countermeasures.validate()?;
     snapshot.special_power_strikes.validate_particle_settings()?;
-    for object in snapshot.objects.values() {
+    let mut generated_mines = std::collections::HashSet::new();
+    for (&id, object) in &snapshot.objects {
+        if object.id != id || id.0 == 0 {
+            return Err(SaveLoadError::Corrupted("saved Object roster key must equal its nonzero identity".into()));
+        }
+        object.lifecycle.runtime.validate()?;
+        object.lifecycle.runtime.validate_mine_owners(id, &mut generated_mines)?;
         object.validate_geometry_and_layer()?;
         object
             .lifecycle

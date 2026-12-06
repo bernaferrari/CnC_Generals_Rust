@@ -239,10 +239,7 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
 
     // The current snapshot must cover the owners of saved Body FX throttles.
     let mut bad = builder.create_world_snapshot(&running.world).unwrap();
-    let record = bad.lifecycle_records.object_xfer.as_mut().unwrap();
-    let mut value = serde_json::to_value(&*record).unwrap();
-    value["prior"]["body_fx_throttles"].as_array_mut().unwrap().clear();
-    *record = serde_json::from_value(value).unwrap();
+    bad.objects.get_mut(&after_load.victim).unwrap().id.0 = 0;
     assert!(
         builder
             .restore_from_snapshot(&bad, &mut after_load.world)

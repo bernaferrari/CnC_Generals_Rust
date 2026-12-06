@@ -1,25 +1,47 @@
 use super::*;
+use crate::save_load::snapshot::SnapshotBuilder;
+
+fn capture_record(world: &GameLogic) -> SaveLoadResult<WorldSnapshot> {
+    SnapshotBuilder::new().create_world_snapshot(world)
+}
+
+fn restore_test_record(record: &WorldSnapshot, world: &mut GameLogic) -> SaveLoadResult<()> {
+    crate::save_load::snapshot::world_codec::validate_entity_records(record)?;
+    apply(record, world)
+}
+
 #[test]
 fn malformed_turret_state_rejects_before_replacing_receiving_objects() {
     let mut world = GameLogic::new();
     let template = crate::game_logic::ThingTemplate::new("TurretOwner");
     world.templates.insert(template.name.clone(), template);
-    let id = world.create_object("TurretOwner", Team::USA, Vec3::ZERO).unwrap();
-    world.host_object_mut(id).unwrap().turret_ai.turret_angle_deg = 34.0;
+    let id = world
+        .create_object("TurretOwner", Team::USA, Vec3::ZERO)
+        .unwrap();
+    world
+        .host_object_mut(id)
+        .unwrap()
+        .turret_ai
+        .turret_angle_deg = 34.0;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     for missing_owner in [true, false] {
         let mut snapshot = builder.create_world_snapshot(&world).unwrap();
-        let wire = snapshot.lifecycle_records.object_xfer.as_mut().unwrap();
+        let saved = snapshot.objects.get_mut(&id).unwrap();
         let expected = if missing_owner {
-            wire.prior.objects.clear();
-            "invalid or incomplete object runtime continuation owners"
+            saved.id = ObjectId(0);
+            "roster key"
         } else {
-            wire.prior.objects[0].turret_angle_deg = f32::NAN;
+            saved.lifecycle.runtime.turret_angle_deg = f32::NAN;
             "non-finite runtime scalar"
         };
-        let error = builder.restore_from_snapshot(&snapshot, &mut world).unwrap_err();
+        let error = builder
+            .restore_from_snapshot(&snapshot, &mut world)
+            .unwrap_err();
         assert!(error.to_string().contains(expected), "{error}");
-        assert_eq!(world.host_object(id).unwrap().turret_ai.turret_angle_deg, 34.0);
+        assert_eq!(
+            world.host_object(id).unwrap().turret_ai.turret_angle_deg,
+            34.0
+        );
     }
 }
 
@@ -40,24 +62,18 @@ fn malformed_body_history_owner_preserves_receiving_history_and_pose() {
     receiving.host_object_mut(id).unwrap().last_damage_info_type =
         Some(crate::game_logic::combat::DamageType::Flame);
     let matrix = receiving.host_object(id).unwrap().get_transform_matrix();
-    let mut payload = capture(&receiving);
-    payload.damage_info.push(ObjectDamageInfoPersist {
-        object_id: id.0,
-        last_damage_type: None,
-    });
-    let wire = ObjectXferRecordSnapshot {
-        prior: payload,
-        flags: vec![ObjectFlagsPersist {
-            object_id: id.0,
-            nationalism: false,
-            fanaticism: false,
-            selectable: false,
-        }],
-    };
-    let record = wire;
+    let mut record = capture_record(&receiving).unwrap();
+    record
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .lifecycle
+        .runtime
+        .body
+        .source_id = Some(ObjectId(0));
     assert!(matches!(
-        restore_test_record(Some(record), &mut receiving),
-        Err(SaveLoadError::Corrupted(message)) if message == "invalid saved body damage-info owner"
+        restore_test_record(&record, &mut receiving),
+        Err(SaveLoadError::Corrupted(message)) if message == "invalid saved body history"
     ));
     assert_eq!(
         receiving.host_object(id).unwrap().last_damage_info_type,
@@ -93,23 +109,25 @@ fn malformed_structure_matrix_rejects_before_receiving_state_changes() {
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
             )
     );
-    receiving.host_object_mut(id).unwrap().core.script_targetable = true;
+    receiving
+        .host_object_mut(id)
+        .unwrap()
+        .core
+        .script_targetable = true;
     let before = receiving.host_object(id).unwrap().get_transform_matrix();
-    let mut payload = capture(&receiving);
-    assert_eq!(payload.structures.len(), 1);
-    payload.structures[0].matrix[0] = f32::NAN;
-    let wire = ObjectXferRecordSnapshot {
-        prior: payload,
-        flags: vec![ObjectFlagsPersist {
-            object_id: id.0,
-            nationalism: false,
-            fanaticism: false,
-            selectable: false,
-        }],
-    };
-    let record = wire;
+    let mut record = capture_record(&receiving).unwrap();
+    record
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .lifecycle
+        .runtime
+        .structure_topple
+        .as_mut()
+        .unwrap()
+        .matrix[0] = f32::NAN;
     assert!(matches!(
-        restore_test_record(Some(record), &mut receiving),
+        restore_test_record(&record, &mut receiving),
         Err(SaveLoadError::Corrupted(message)) if message == "invalid saved StructureTopple state or receiving module"
     ));
     let object = receiving.host_object(id).unwrap();
@@ -137,9 +155,15 @@ fn malformed_object_payload_preserves_receiving_script_flags_and_clocks() {
     object.pre_attack_ready_at = 19.0;
     object.last_fire_frame = 223;
 
-    let mut record = capture_record(&receiving).unwrap().unwrap();
-    record.prior.objects[0].vision_range = f32::NAN;
-    assert!(restore_test_record(Some(record), &mut receiving).is_err());
+    let mut record = capture_record(&receiving).unwrap();
+    record
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .lifecycle
+        .runtime
+        .vision_range = f32::NAN;
+    assert!(restore_test_record(&record, &mut receiving).is_err());
     let object = receiving.host_object(id).unwrap();
     assert!(object.core.script_targetable);
     assert!(object.status.masked);
@@ -225,8 +249,6 @@ fn snapshot_round_trips_object_xfer_clocks() {
 
     let builder = super::super::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-    let record = snapshot.lifecycle_records.object_xfer.as_ref().unwrap();
-    assert!(record.prior.objects.iter().any(|row| row.object_id == id.0));
 
     // The loading game owns the same authored INI before the save is applied.
     let mut restored = GameLogic::new();
@@ -343,101 +365,7 @@ fn snapshot_keeps_script_selectability_after_unselectable_status_clears() {
 }
 
 #[test]
-fn absent_suffix_clears_stale_object_xfer() {
-    let mut logic = GameLogic::new();
-    logic.templates.insert(
-        "AmericaInfantryRanger".to_string(),
-        ThingTemplate::new("AmericaInfantryRanger"),
-    );
-    logic.add_player(Player::new(0, Team::USA, "USA", true));
-    let id = logic
-        .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
-        .expect("unit");
-    {
-        let object = logic.host_object_mut(id).expect("unit");
-        object.status.disabled_held = true;
-        object.core.single_use_command_used = true;
-        object.custom_indicator_color = Some(0xFF00_FF00);
-        object.pre_attack_ready_at = 4.0;
-        object.pre_attack_target = Some(ObjectId(2));
-        object.consecutive_shot_target = Some(ObjectId(2));
-        object.max_shots_to_fire = 1;
-        object.weapon_bonus_solo = 18;
-        object.exit_path_cursor = generals_sim::containment_exit::ExitPathCursor::from_saved(3);
-        object.cheer_timer = 2.0;
-        object.model_condition_bits |=
-            1u128 << crate::game_logic::host_enum_table_residual::special_cheering_model_bit();
-        object.weapon_scatter_targets = [Some(vec![3]), None, None]
-            .map(|remaining| remaining.map(generals_sim::weapon::ScatterTargets::from_remaining));
-        object.weapon_bonus_horde = true;
-        object.weapon_bonus_enthusiastic = true;
-        object.weapon_bonus_subliminal = true;
-        object.health_box_offset = [1.0, 2.0, 3.0];
-        object.last_fire_frame = 99;
-        object.is_recruitable = false;
-        object.ignore_collisions_until_frame = 44;
-    }
-    logic
-        .unit_ai_runtime_mut(id)
-        .expect("unit")
-        .set_guard_scan_deadline(Some(12));
-    logic
-        .unit_ai_runtime_mut(id)
-        .expect("unit")
-        .set_hunt_scan_deadline(Some(24));
-    logic
-        .unit_ai_runtime_mut(id)
-        .expect("unit")
-        .set_quick_exit_deadline(Some(930));
-    restore_test_record(None, &mut logic).expect("apply");
-    let object = logic.host_object(id).expect("unit");
-    assert!(!object.status.disabled_held);
-    assert!(!object.core.single_use_command_used);
-    assert!(!object.is_receiving_difficulty_bonus);
-    assert_eq!(object.custom_indicator_color, None);
-    assert_eq!(object.pre_attack_ready_at, 0.0);
-    assert_eq!(object.pre_attack_target, None);
-    assert_eq!(object.consecutive_shot_target, None);
-    assert_eq!(object.max_shots_to_fire, -1);
-    assert_eq!(object.weapon_bonus_solo, 0);
-    assert_eq!(object.exit_path_cursor.saved(), 0);
-    assert_eq!(object.cheer_timer, 0.0);
-    assert!(!object_has_special_cheering(&object));
-    assert!(
-        [0, 1, 2].iter().all(|&slot| object.weapon_scatter_targets_remaining(slot).is_none())
-    );
-    assert!(!object.weapon_bonus_horde);
-    assert!(!object.weapon_bonus_enthusiastic);
-    assert!(!object.weapon_bonus_subliminal);
-    assert_eq!(object.health_box_offset, [0.0, 0.0, 0.0]);
-    assert_eq!(object.last_fire_frame, 0);
-    assert!(
-        object.is_recruitable,
-        "absent OXOB resets m_isRecruitable to leftover default true"
-    );
-    assert_eq!(object.ignore_collisions_until_frame, 0);
-    assert!(
-        logic
-            .host_objects()
-            .registered_values()
-            .all(|object| object.unit_ai_runtime.guard_scan_deadline() == Some(12))
-    );
-    assert!(
-        logic
-            .host_objects()
-            .registered_values()
-            .all(|object| object.unit_ai_runtime.hunt_scan_deadline() == Some(24))
-    );
-    assert!(
-        logic
-            .host_objects()
-            .registered_values()
-            .all(|object| object.unit_ai_runtime.quick_exit_deadline() == Some(930))
-    );
-}
-
-#[test]
-fn oxob_round_trips_indicator_vision_single_use_preattack() {
+fn owned_runtime_round_trips_indicator_vision_single_use_preattack() {
     let mut source = GameLogic::new();
     source.templates.insert(
         "AmericaInfantryRanger".to_string(),
@@ -460,11 +388,7 @@ fn oxob_round_trips_indicator_vision_single_use_preattack() {
         object.max_shots_to_fire = 3;
     }
 
-    let record = capture_record(&source).expect("capture OXOB");
-    assert!(
-        record.is_some(),
-        "OXOB suffix must encode indicator/vision/single-use/pre-attack"
-    );
+    let record = capture_record(&source).expect("capture Object runtime");
 
     let mut dest = GameLogic::new();
     dest.templates = source.templates.clone();
@@ -482,7 +406,7 @@ fn oxob_round_trips_indicator_vision_single_use_preattack() {
                 .capture_base_ai_continuation(),
         )
         .unwrap();
-    restore_test_record(record, &mut dest).expect("apply");
+    restore_test_record(&record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert!(loaded.core.single_use_command_used);
@@ -497,7 +421,7 @@ fn oxob_round_trips_indicator_vision_single_use_preattack() {
 }
 
 #[test]
-fn oxob_round_trips_cheer_scatter_horde_bonus() {
+fn owned_runtime_round_trips_cheer_scatter_horde_bonus() {
     let mut source = GameLogic::new();
     source.templates.insert(
         "AmericaInfantryRanger".to_string(),
@@ -519,8 +443,7 @@ fn oxob_round_trips_cheer_scatter_horde_bonus() {
         object.weapon_bonus_subliminal = true;
     }
 
-    let record = capture_record(&source).expect("capture OXOB");
-    assert!(record.is_some());
+    let record = capture_record(&source).expect("capture Object runtime");
 
     let mut dest = GameLogic::new();
     dest.templates = source.templates.clone();
@@ -528,7 +451,7 @@ fn oxob_round_trips_cheer_scatter_horde_bonus() {
     let dest_id = dest
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
         .expect("dest unit");
-    restore_test_record(record, &mut dest).expect("apply");
+    restore_test_record(&record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert!((loaded.cheer_timer - 2.25).abs() < 1e-4);
@@ -543,7 +466,7 @@ fn oxob_round_trips_cheer_scatter_horde_bonus() {
 }
 
 #[test]
-fn oxob_round_trips_safe_occlusion_frame() {
+fn owned_runtime_round_trips_safe_occlusion_frame() {
     let mut source = GameLogic::new();
     source.templates.insert(
         "AmericaInfantryRanger".to_string(),
@@ -559,8 +482,7 @@ fn oxob_round_trips_safe_occlusion_frame() {
         object.safe_occlusion_frame = 30_090;
     }
 
-    let record = capture_record(&source).expect("capture OXOB");
-    assert!(record.is_some());
+    let record = capture_record(&source).expect("capture Object runtime");
 
     let mut dest = GameLogic::new();
     dest.templates = source.templates.clone();
@@ -572,7 +494,7 @@ fn oxob_round_trips_safe_occlusion_frame() {
         let object = dest.host_object_mut(dest_id).expect("dest");
         object.safe_occlusion_frame = 90;
     }
-    restore_test_record(record, &mut dest).expect("apply");
+    restore_test_record(&record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert_eq!(
@@ -582,30 +504,7 @@ fn oxob_round_trips_safe_occlusion_frame() {
 }
 
 #[test]
-fn absent_suffix_keeps_template_safe_occlusion_frame() {
-    let mut logic = GameLogic::new();
-    logic.templates.insert(
-        "AmericaInfantryRanger".to_string(),
-        ThingTemplate::new("AmericaInfantryRanger"),
-    );
-    logic.add_player(Player::new(0, Team::USA, "USA", true));
-    let id = logic
-        .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
-        .expect("unit");
-    {
-        let object = logic.host_object_mut(id).expect("unit");
-        object.safe_occlusion_frame = 777;
-    }
-    restore_test_record(None, &mut logic).expect("apply");
-    let object = logic.host_object(id).expect("unit");
-    assert_eq!(
-        object.safe_occlusion_frame, 777,
-        "absent OXOB must not wipe template/garrison occlusion clock"
-    );
-}
-
-#[test]
-fn oxob_round_trips_health_box_last_fire_recruit_ignore() {
+fn owned_runtime_round_trips_health_box_last_fire_recruit_ignore() {
     let mut source = GameLogic::new();
     source.templates.insert(
         "AmericaInfantryRanger".to_string(),
@@ -646,8 +545,7 @@ fn oxob_round_trips_health_box_last_fire_recruit_ignore() {
     // Guard/hunt scan clocks travel in the BaseAI capsule (AIUpdateInterface::xfer),
     // not in the OXOB record; snapshot_round_trips_object_xfer_clocks covers them.
 
-    let record = capture_record(&source).expect("capture OXOB");
-    assert!(record.is_some());
+    let record = capture_record(&source).expect("capture Object runtime");
 
     let mut dest = GameLogic::new();
     dest.templates = source.templates.clone();
@@ -664,7 +562,7 @@ fn oxob_round_trips_health_box_last_fire_recruit_ignore() {
         object.locomotor_surfaces = 0x40;
         object.cur_locomotor_name = Some("CreateTime".to_string());
     }
-    restore_test_record(record, &mut dest).expect("apply");
+    restore_test_record(&record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert_eq!(
@@ -712,68 +610,21 @@ fn oxob_round_trips_health_box_last_fire_recruit_ignore() {
 
 #[test]
 fn direct_object_runtime_preserves_exact_float_bits() {
-    let mut object = ObjectXferPersist::default();
-    object.object_id = 3;
-    object.vision_range = -0.0;
-    object.close_enough_dist = Some(f32::MIN_POSITIVE);
-    object.health_box_offset = [1.0e-42, -0.0, 2.5];
-    let record = ObjectXferRecordSnapshot {
-        prior: ObjectXferPersistPayload {
-            objects: vec![object],
-            ..Default::default()
-        },
-        flags: vec![ObjectFlagsPersist {
-            object_id: 3,
-            nationalism: true,
-            fanaticism: false,
-            selectable: true,
-        }],
-    };
-    let bytes = bincode_legacy::serialize(&record).unwrap();
-    let decoded_wire: ObjectXferRecordSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
-    validate_typed_payload(&decoded_wire).unwrap();
-    assert_eq!(
-        decoded_wire.prior.objects[0].vision_range.to_bits(),
-        (-0.0f32).to_bits()
-    );
-    assert_eq!(
-        decoded_wire.prior.objects[0]
-            .close_enough_dist
-            .unwrap()
-            .to_bits(),
-        f32::MIN_POSITIVE.to_bits()
-    );
-    assert_eq!(
-        decoded_wire.prior.objects[0].health_box_offset[0].to_bits(),
-        1.0e-42f32.to_bits()
-    );
-}
-
-#[test]
-fn object_runtime_rejects_nonfinite_and_duplicate_rows() {
-    let mut object = ObjectXferPersist::default();
-    object.object_id = 1;
-    object.vision_range = f32::NAN;
-    let nonfinite = ObjectXferRecordSnapshot {
-        prior: ObjectXferPersistPayload {
-            objects: vec![object],
-            ..Default::default()
-        },
-        flags: Vec::new(),
-    };
-    assert!(validate_typed_payload(&nonfinite).is_err());
-
-    let object = ObjectXferPersist {
-        object_id: 1,
-        vision_range: 1.0,
+    let object = ObjectRuntimeSnapshot {
+        vision_range: -0.0,
+        close_enough_dist: Some(f32::MIN_POSITIVE),
+        health_box_offset: [1.0e-42, -0.0, 2.5],
+        nationalism: true,
+        selectable: true,
         ..Default::default()
     };
-    let duplicate = ObjectXferRecordSnapshot {
-        prior: ObjectXferPersistPayload {
-            objects: vec![object.clone(), object],
-            ..Default::default()
-        },
-        flags: Vec::new(),
-    };
-    assert!(validate_typed_payload(&duplicate).is_err());
+    let bytes = bincode_legacy::serialize(&object).unwrap();
+    let decoded: ObjectRuntimeSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    decoded.validate().unwrap();
+    assert_eq!(decoded.vision_range.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(
+        decoded.close_enough_dist.unwrap().to_bits(),
+        f32::MIN_POSITIVE.to_bits()
+    );
+    assert_eq!(decoded.health_box_offset[0].to_bits(), 1.0e-42f32.to_bits());
 }

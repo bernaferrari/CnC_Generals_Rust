@@ -238,7 +238,6 @@ impl SnapshotBuilder {
             rebuild_holes: snapshot::rebuild_hole_persist::capture_record(game_logic)?,
             projectile_streams: snapshot::projectile_stream_persist::capture_record(game_logic)?,
             ai_teams: snapshot::ai_team_persist::capture_record(game_logic)?,
-            object_xfer: snapshot::object_xfer_persist::capture_record(game_logic)?,
             native_lifecycle: Some(snapshot::native_lifecycle_persist::capture_record(
                 game_logic,
             )?),
@@ -681,16 +680,10 @@ impl SnapshotBuilder {
         let weapon_sets = super::super::weapon_set_persist::prepare(
             snapshot.lifecycle_records.weapon_sets.as_ref(),
         )?;
-        let object_continuations = snapshot.lifecycle_records.object_xfer.as_ref();
         let native_die_runtimes = super::super::native_die_persist::validate(
             &native_die,
             snapshot,
             game_logic,
-            object_continuations,
-        )?;
-        super::super::object_xfer_persist::validate_owned_object_continuations_before_restore(
-            object_continuations,
-            snapshot,
         )?;
         super::super::transport_movement_persist::validate(snapshot)?;
         let subdual = super::super::subdual_persist::prepare(
@@ -1154,7 +1147,7 @@ impl SnapshotBuilder {
             .unwrap_or_default();
         super::super::player_academy_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::construction_completion_persist::apply_from_snapshot(snapshot, game_logic)?;
-        super::super::object_xfer_persist::apply(object_continuations.cloned(), game_logic)?;
+        super::super::object_runtime::apply(snapshot, game_logic)?;
         super::super::original_disabled_persist::apply_held_deadlines(
             original_disabled.held_deadlines,
             game_logic,

@@ -399,26 +399,21 @@ pub(super) fn validate(
     decoded: &Decoded,
     snapshot: &WorldSnapshot,
     world: &GameLogic,
-    object_continuations: Option<&super::object_xfer_persist::ObjectXferRecordSnapshot>,
 ) -> SaveLoadResult<Validated> {
-    let consumed_xp =
-        super::object_xfer_persist::saved_kill_experience_receipts(object_continuations);
     let records = &decoded.records;
     if records.len() != snapshot.objects.len() {
         return Err(corrupted("incomplete owner roster"));
     }
     let mut runtimes = BTreeMap::new();
     for record in records {
-        if record.score_completed && !consumed_xp.contains(&ObjectId(record.id)) {
-            return Err(corrupted(
-                "full score completion lacks independent XP admission receipt",
-            ));
-        }
         let id = ObjectId(record.id);
         let saved: &ObjectSnapshot = snapshot
             .objects
             .get(&id)
             .ok_or_else(|| corrupted("unknown owner"))?;
+        if record.score_completed && !saved.lifecycle.runtime.body.kill_experience_awarded {
+            return Err(corrupted("full score completion lacks independent XP admission receipt"));
+        }
         if id.0 == 0 || runtimes.contains_key(&id) {
             return Err(corrupted("invalid or duplicate owner"));
         }

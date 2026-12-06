@@ -21,7 +21,6 @@ use super::inferno_fire_persist::InfernoFireRecordSnapshot;
 use super::jet_ai_persist::JetAiRecordSnapshot;
 use generals_sim::money_crate::MoneyCrateRegistrySnapshot;
 use super::score_keeper_persist::ScoreKeeperRecordSnapshot;
-use super::object_xfer_persist::ObjectXferRecordSnapshot;
 use super::ai_team_persist::AiTeamRecordSnapshot;
 use super::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
 use super::native_lifecycle_persist::NativeLifecycleRecordSnapshot;
@@ -119,9 +118,6 @@ pub struct LifecycleRecordSnapshots {
     pub projectile_streams: Option<Vec<ProjectileStreamRecordSnapshot>>,
     #[serde(default)]
     pub bridge_behavior: Option<BridgeBehaviorRecordSnapshot>,
-    /// `OXOB` record body (tag and positional ordering removed).
-    #[serde(default)]
-    pub object_xfer: Option<ObjectXferRecordSnapshot>,
     #[serde(default)]
     pub inferno_fire: Option<InfernoFireRecordSnapshot>,
     #[serde(default)]
@@ -160,9 +156,6 @@ impl LifecycleRecordSnapshots {
         }
         if let Some(rows) = &self.subdual {
             super::subdual_persist::validate_typed_payload(rows)?;
-        }
-        if let Some(record) = &self.object_xfer {
-            super::object_xfer_persist::validate_typed_payload(record)?;
         }
         super::native_die_persist::validate_typed_payload(&self.native_die)?;
         if let Some(record) = &self.ai_teams {

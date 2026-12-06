@@ -24,6 +24,7 @@ impl Object {
         }
         let snapshot = ObjectLifecycleSnapshot {
             object_status_bits: self.core.object_status_bits,
+            runtime: Default::default(),
             private_status: ObjectPrivateStatusSnapshot {
                 off_map: self.status.off_map,
                 on_die_started: self.status.on_die_started,

@@ -132,7 +132,8 @@ mod neutron_slow_death_persist;
 pub(crate) mod object_upgrades;
 #[cfg(test)]
 mod object_module_restore_tests;
-mod object_xfer_persist;
+mod body_damage_history_persist;
+mod object_runtime;
 mod transport_movement_persist;
 mod point_defense_persist;
 mod power_plant_rods_persist;
@@ -163,7 +164,7 @@ mod lifecycle_save_file;
 mod tests;
 pub use ai::*;
 pub use ai_team_persist::AiTeamRecordSnapshot;
-pub use object_xfer_persist::ObjectXferRecordSnapshot;
+pub use object_runtime::ObjectRuntimeSnapshot;
 pub use transport_movement_persist::TransportMovementSnapshot;
 pub use generals_sim::angry_mob::{AngryMobRecordSnapshot, AngryMobSnapshot};
 pub use firewall_persist::{FireWallRecordSnapshot, FireWallSegmentSnapshot, FireWallSnapshot};

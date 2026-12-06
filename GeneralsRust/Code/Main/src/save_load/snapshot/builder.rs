@@ -27,11 +27,14 @@ impl SnapshotBuilder {
         game_logic: &GameLogic,
     ) -> SaveLoadResult<BTreeMap<ObjectId, ObjectSnapshot>> {
         let mut objects = BTreeMap::new();
+        let mut generated_mines = std::collections::HashSet::new();
 
         for (id, object) in game_logic.host_objects().registered() {
             // A partial object set is not a valid saved world. Preserve the
             // validation error rather than silently deleting an object on load.
-            objects.insert(*id, self.snapshot_object(game_logic, object)?);
+            let saved = self.snapshot_object(game_logic, object)?;
+            saved.lifecycle.runtime.validate_mine_owners(*id, &mut generated_mines)?;
+            objects.insert(*id, saved);
         }
 
         Ok(objects)
@@ -84,9 +87,13 @@ impl SnapshotBuilder {
                 radius: object.thing().geometry.radius,
             },
             status,
-            lifecycle: Box::new(object.capture_object_lifecycle().map_err(|error| {
-                SaveLoadError::Corrupted(format!("lifecycle capture object {}: {error}", object.id.0))
-            })?),
+            lifecycle: {
+                let mut lifecycle = object.capture_object_lifecycle().map_err(|error| {
+                    SaveLoadError::Corrupted(format!("lifecycle capture object {}: {error}", object.id.0))
+                })?;
+                lifecycle.runtime = Box::new(super::object_runtime::ObjectRuntimeSnapshot::capture(game_logic, object)?);
+                Box::new(lifecycle)
+            },
             spawn_behavior: super::spawn_behavior_persist::capture(game_logic, object),
             // C++ Object::xfer uses getBodyModule()->getHealth() (the live
             // body store). When GameWorld is coupled, that is GW HP — not the
