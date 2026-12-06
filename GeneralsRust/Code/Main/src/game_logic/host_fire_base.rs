@@ -62,14 +62,6 @@ pub const FIRE_BASE_CLIP_SIZE: u32 = 0;
 pub const FIRE_BASE_PROJECTILE: &str = "GenericTankShell";
 /// Retail GenericTankShell MaxHealth residual.
 pub const FIRE_BASE_SHELL_MAX_HEALTH: f32 = 100.0;
-/// DumbProjectileBehavior FirstHeight residual.
-pub const FIRE_BASE_SHELL_FIRST_HEIGHT: f32 = 10.0;
-/// DumbProjectileBehavior SecondHeight residual.
-pub const FIRE_BASE_SHELL_SECOND_HEIGHT: f32 = 10.0;
-/// FirstPercentIndent residual (50%).
-pub const FIRE_BASE_SHELL_FIRST_PERCENT_INDENT: f32 = 0.50;
-/// SecondPercentIndent residual (90%).
-pub const FIRE_BASE_SHELL_SECOND_PERCENT_INDENT: f32 = 0.90;
 /// Retail FireFX residual.
 pub const FIRE_BASE_FIRE_FX: &str = "WeaponFX_GenericTankGunNoTracer";
 /// Retail ProjectileDetonationFX residual.
@@ -144,80 +136,6 @@ pub fn is_fire_base_template(template_name: &str) -> bool {
         return false;
     }
     n.contains("firebase")
-}
-
-/// Whether residual fire should apply Fire Base residual path.
-
-/// ScaleWeaponSpeed arithmetic in distance/second for this legacy visual shell.
-///
-/// DumbProjectileBehavior.cpp:346-354 uses unclamped center range and the
-/// template's rationalized minimum range. The values come from the weapon
-/// catalog in distance/frame and are converted back to the seconds unit this
-/// residual API already used. Absence is explicit: no synthetic weapon values.
-pub fn fire_base_scaled_weapon_speed(from: Vec3, to: Vec3) -> Option<f32> {
-    let peel = crate::game_logic::weapon_bootstrap::host_weapon_speed_peel_for_weapon_name(
-        FIRE_BASE_HOWITZER_WEAPON,
-    )?;
-    let per_frame =
-        generals_sim::weapon::scaled_weapon_speed(generals_sim::weapon::WeaponSpeedScalingFacts {
-            weapon_speed: peel.weapon_speed,
-            min_weapon_speed: peel.min_weapon_speed,
-            scale_weapon_speed: peel.scale_weapon_speed,
-            unmodified_attack_range: peel.attack_range,
-            authored_minimum_attack_range: peel.min_attack_range,
-            center_range: generals_sim::weapon::center_distance_2d((from.x, from.z), (to.x, to.z)),
-        });
-    Some(per_frame * FIRE_BASE_LOGIC_FPS)
-}
-
-/// Cubic Bezier residual sample for Fire Base GenericTankShell lob.
-pub fn fire_base_shell_bezier_point(from: Vec3, to: Vec3, t: f32) -> Vec3 {
-    let t = t.clamp(0.0, 1.0);
-    let delta = to - from;
-    let p0 = from;
-    let p3 = to;
-    let p1 = from
-        + delta * FIRE_BASE_SHELL_FIRST_PERCENT_INDENT
-        + Vec3::Y * FIRE_BASE_SHELL_FIRST_HEIGHT;
-    let p2 = from
-        + delta * FIRE_BASE_SHELL_SECOND_PERCENT_INDENT
-        + Vec3::Y * FIRE_BASE_SHELL_SECOND_HEIGHT;
-    let u = 1.0 - t;
-    let tt = t * t;
-    let uu = u * u;
-    let uuu = uu * u;
-    let ttt = tt * t;
-    p0 * uuu + p1 * (3.0 * uu * t) + p2 * (3.0 * u * tt) + p3 * ttt
-}
-
-/// DumbProjectileBehavior flight segment count for the authored shell shape.
-///
-/// calcFlightPath computes ceil(Bezier approximate length / speed-per-frame)
-/// (DumbProjectileBehavior.cpp:424-429), not planar distance divided by speed
-/// with a synthetic 4..240 clamp. `flight` must come from the receiving
-/// projectile catalog. This legacy helper has no terrain-extremes callback, so
-/// its explicit boundary is the endpoint maximum that calcFlightPath applies
-/// after lower-bounding terrain by both endpoints.
-pub fn fire_base_shell_flight_frames(
-    from: Vec3,
-    to: Vec3,
-    flight: &crate::game_logic::weapon_bootstrap::HostDumbProjectileFlight,
-) -> Option<u32> {
-    let speed_per_second = fire_base_scaled_weapon_speed(from, to)?;
-    let highest = from.y.max(to.y);
-    let (_, segments) = crate::game_logic::weapon_bootstrap::build_dumb_bezier_path(
-        from,
-        to,
-        flight,
-        speed_per_second,
-        0,
-        highest,
-    );
-    u32::try_from(segments).ok()
-}
-
-pub fn should_apply_fire_base_residual(is_fire_base: bool) -> bool {
-    is_fire_base
 }
 
 /// Reload time seconds residual for delay frames @ 30 FPS.

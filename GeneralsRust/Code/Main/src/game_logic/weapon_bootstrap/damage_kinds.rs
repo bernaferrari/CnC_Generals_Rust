@@ -18,24 +18,6 @@ pub fn host_shows_ammo_pips_for_weapon_name(name: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// C++ Weapon.ini CapableOfFollowingWaypoints / WeaponTemplate::m_capableOfFollowingWaypoint.
-///
-/// Leftover store is source of truth. Default false when the template is
-/// missing — do not invent the flag from weapon-name substrings.
-pub fn host_capable_of_following_waypoint_for_weapon_name(name: &str) -> bool {
-    if name.is_empty() {
-        return false;
-    }
-
-    read_legacy_weapon_definition(name, |rule| {
-        rule
-            .map(|weapon| weapon.capable_of_following_waypoint)
-    })
-    .ok()
-    .flatten()
-    .unwrap_or(false)
-}
-
 /// C++ Weapon::newProjectileFired uses this exact weapon's stream name.
 /// Only a missing compatibility definition may use the existing startup seed.
 pub fn host_projectile_stream_name_for_weapon_name(name: &str) -> String {

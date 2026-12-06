@@ -3311,8 +3311,10 @@ pub(in crate::game_logic) mod tests {
                 let mut rule = generals_sim::weapon::WeaponDefinition::new(NAME.to_owned());
                 rule.weapon_speed = 100.0;
                 rule.projectile_name = "PeerProjectile".to_owned();
+                rule.capable_of_following_waypoint = true;
                 store.add_weapon_template(rule);
             }).unwrap();
+            assert_eq!(shooter.find_waypoint_following_capable_weapon_slot(), None);
             assert!(shooter.fire_at(
                 ObjectId(2),
                 1.0,

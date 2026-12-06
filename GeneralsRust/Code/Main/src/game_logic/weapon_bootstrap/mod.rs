@@ -41,8 +41,8 @@ pub use pitch_range::*;
 mod reload_aim;
 pub(crate) use reload_aim::host_delay_between_shots_secs_with_rof_and_random;
 pub use reload_aim::*;
-mod historic_speed;
-pub use historic_speed::*;
+mod historic_and_leech;
+pub use historic_and_leech::*;
 mod scatter;
 pub(crate) use scatter::{seed_scatter_radius_for, seed_scatter_radius_vs_infantry_for};
 

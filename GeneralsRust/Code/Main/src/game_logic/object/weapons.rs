@@ -540,29 +540,24 @@ impl Object {
         None
     }
 
-    /// C++ `WeaponSet::findWaypointFollowingCapableWeapon` slot index.
-    ///
-    /// Scans TERTIARY, SECONDARY then PRIMARY (C++ WEAPONSLOT_COUNT-1 .. PRIMARY)
-    /// on leftover store `CapableOfFollowingWaypoints`. Name seeds are never consulted.
     pub fn find_waypoint_following_capable_weapon_slot(&self) -> Option<u8> {
-        use crate::game_logic::weapon_bootstrap::host_capable_of_following_waypoint_for_weapon_name;
-        for slot in [2u8, 1u8, 0u8] {
-            let Some(_w) = self.weapon_slot(slot) else {
-                continue;
-            };
-            let name = self.weapon_name_for_slot(slot);
-            if self
-                .selected_native_weapon_rule(slot)
-                .map(|rule| rule.capable_of_following_waypoint)
-                .unwrap_or_else(|| {
-                    name.map(host_capable_of_following_waypoint_for_weapon_name)
-                        .unwrap_or(false)
-                })
-            {
-                return Some(slot);
-            }
-        }
-        None
+        self.waypoint_following_weapon(|_| None).map(|(slot, _, _)| slot)
+    }
+
+    /// C++ WeaponSet::findWaypointFollowingCapableWeapon visits live slots
+    /// from tertiary through primary. A script can supply its world's
+    /// definition for a slot whose object has no bound rule.
+    pub(in crate::game_logic) fn waypoint_following_weapon<'a>(
+        &'a self,
+        mut resolve_unbound: impl FnMut(&str) -> Option<&'a generals_sim::weapon::WeaponDefinition>,
+    ) -> Option<(u8, &'a Weapon, &'a generals_sim::weapon::WeaponDefinition)> {
+        [2u8, 1, 0].into_iter().find_map(|slot| {
+            let weapon = self.weapon_slot(slot)?;
+            let rule = self.borrow_selected_native_weapon_rule(slot).or_else(|| {
+                self.authored_weapon_name_for_slot(slot).and_then(&mut resolve_unbound)
+            })?;
+            rule.capable_of_following_waypoint.then_some((slot, weapon, rule))
+        })
     }
 
     pub fn sync_weapon_model_conditions_from_status(&mut self) {

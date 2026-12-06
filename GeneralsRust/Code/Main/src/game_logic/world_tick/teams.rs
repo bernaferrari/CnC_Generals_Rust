@@ -1694,45 +1694,28 @@ impl GameLogic {
             .as_ref()
             .or(self.weapon_definition_base.as_ref());
 
-        // C++ scans TERTIARY through PRIMARY. Resolve each slot from the
-        // object's WeaponSet before consulting the receiving world's catalog.
-        for slot in [2u8, 1, 0] {
-            let Some(weapon) = obj.weapon_slot(slot) else {
-                continue;
-            };
-            let rule = obj.borrow_selected_native_weapon_rule(slot).or_else(|| {
-                let name = obj.weapon_name_for_slot(slot)?;
-                definitions?.get(&name.to_ascii_lowercase()).map(std::sync::Arc::as_ref)
-            });
-            let Some(rule) = rule.filter(|rule| rule.capable_of_following_waypoint) else {
-                continue;
-            };
+        let (_, weapon, rule) = obj.waypoint_following_weapon(|name| {
+            definitions?.get(&name.to_ascii_lowercase()).map(std::sync::Arc::as_ref)
+        })?;
 
-            // Weapon::privateFireWeapon returns without discharging when the
-            // selected weapon is OUT_OF_AMMO.  This narrow case is certain:
-            // an explicitly empty finite clip that does not auto-reload has
-            // no pending automatic refill. Do not fall through to a lower
-            // slot. DISARM and DEPLOY have special pre-status handling in C++.
-            if !rule.get_auto_reloads_clip()
-                && !rule.leech_range_weapon
-                && !matches!(
-                    rule.damage_type,
-                    generals_sim::damage::DamageType::Disarm
-                        | generals_sim::damage::DamageType::Deploy
-                )
-                && weapon.clip_size > 0
-                && weapon.ammo == Some(0)
-            {
-                return None;
-            }
-
-            // C++ returns the first capable slot before forceFireWeapon. If
-            // its projectile is absent, do not fall through to a lower slot.
-            let projectile = rule.projectile_name.trim();
-            return (!projectile.is_empty() && !projectile.eq_ignore_ascii_case("NONE"))
-                .then(|| projectile.to_owned());
+        // An empty finite clip with no automatic refill cannot fire.
+        // C++ handles DISARM and DEPLOY before testing weapon status.
+        if !rule.get_auto_reloads_clip()
+            && !rule.leech_range_weapon
+            && !matches!(
+                rule.damage_type,
+                generals_sim::damage::DamageType::Disarm | generals_sim::damage::DamageType::Deploy
+            )
+            && weapon.clip_size > 0
+            && weapon.ammo == Some(0)
+        {
+            return None;
         }
-        None
+
+        // The first capable slot wins even when it has no projectile.
+        let projectile = rule.projectile_name.trim();
+        (!projectile.is_empty() && !projectile.eq_ignore_ascii_case("NONE"))
+            .then(|| projectile.to_owned())
     }
 
     /// C++ `PartitionFilterUnmannedObject` + `ALLOW_ENEMIES|ALLOW_NEUTRAL` +

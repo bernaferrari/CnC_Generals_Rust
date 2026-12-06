@@ -813,23 +813,12 @@ fn shows_ammo_pips_reads_store_not_name_seed() {
 }
 
 #[test]
-fn capable_of_following_waypoint_reads_store_not_name_seed() {
-    ensure_host_weapon_store();
-    const NAME: &str = "HuntWaypointFollowWeapon";
-    let _ = gamelogic::weapon::with_weapon_store_mut(|store| {
-        let mut template = WeaponTemplate::new(NAME.to_string());
-        template.capable_of_following_waypoint = true;
-        store.add_weapon_template(template);
-    });
-    assert!(host_capable_of_following_waypoint_for_weapon_name(NAME));
-    assert!(!host_capable_of_following_waypoint_for_weapon_name(
-        "AmericaTankCrusaderGun"
-    ));
-    // Name seed must not invent CapableOfFollowingWaypoints when the store field is false.
-    assert!(!host_capable_of_following_waypoint_for_weapon_name(
-        "NotInStoreParticleCannon"
-    ));
-    assert!(!host_capable_of_following_waypoint_for_weapon_name(""));
+fn waypoint_capability_comes_from_the_retail_weapon_definition() {
+    let catalog = receiving_retail_weapon_catalog();
+    let tomahawk = catalog.get_by_name("TomahawkMissileWeapon").unwrap();
+    let crusader = catalog.get_by_name(CRUSADER_TANK_GUN).unwrap();
+    assert!(tomahawk.capable_of_following_waypoint);
+    assert!(!crusader.capable_of_following_waypoint);
 }
 
 #[test]
@@ -1205,20 +1194,14 @@ fn scale_weapon_speed_lob_residual() {
         187.5
     );
 
-    // The host fallback catalog owns FireBaseHowitzerGun's authored lob data.
-    ensure_host_weapon_store();
-    let fb = host_weapon_speed_peel_for_weapon_name(FIRE_BASE_HOWITZER_WEAPON)
-        .expect("seeded FireBaseHowitzerGun template");
-    assert!(fb.scale_weapon_speed);
+    let retail = receiving_retail_weapon_catalog();
+    let fb = retail.get_by_name(FIRE_BASE_HOWITZER_WEAPON).unwrap();
+    assert!(fb.is_scale_weapon_speed);
     assert_eq!(fb.weapon_speed, 300.0 * (1.0 / 30.0));
     assert_eq!(fb.min_weapon_speed, 75.0 * (1.0 / 30.0));
     assert_eq!(fb.attack_range, 275.0);
-    assert_eq!(fb.min_attack_range, 50.0);
-    let absent = host_weapon_speed_peel_for_weapon_name("AmericaFireBaseHowitzer");
-    assert!(
-        absent.is_none(),
-        "missing templates stay explicit instead of receiving synthetic lob data"
-    );
+    assert_eq!(fb.minimum_attack_range, 50.0);
+    assert!(retail.get_by_name("AmericaFireBaseHowitzer").is_none());
 
     // Catalog lookup preserves C++ constructor/INI values exactly: the
     // 999999 dist/frame default is not zeroed and signed parsed values are not
@@ -1233,19 +1216,16 @@ fn scale_weapon_speed_lob_residual() {
         MinimumAttackRange = -5
         End
 ";
-    with_weapons_from_ini_text(ini, |count| {
-        assert_eq!(count, 2);
-        let default = host_weapon_speed_peel_for_weapon_name("Slice48DefaultSpeedWeapon")
-            .expect("parsed default-speed template");
-        assert_eq!(default.weapon_speed, 999999.0);
-        assert_eq!(default.min_weapon_speed, 999999.0);
-        let signed = host_weapon_speed_peel_for_weapon_name("Slice48SignedSpeedWeapon")
-            .expect("parsed signed-speed template");
-        assert!((signed.weapon_speed - (-30.0 * (1.0 / 30.0))).abs() < 1e-5);
-        assert!((signed.min_weapon_speed - (-15.0 * (1.0 / 30.0))).abs() < 1e-5);
-        assert_eq!(signed.attack_range, -10.0);
-        assert_eq!(signed.min_attack_range, -5.0);
-    });
+    use generals_sim::weapon::{WeaponCatalog, WeaponDefinitionLoadType};
+    let catalog = WeaponCatalog::from_ini_sources([(ini, WeaponDefinitionLoadType::Normal)]).unwrap();
+    let default = catalog.get_by_name("Slice48DefaultSpeedWeapon").unwrap();
+    assert_eq!(default.weapon_speed, 999999.0);
+    assert_eq!(default.min_weapon_speed, 999999.0);
+    let signed = catalog.get_by_name("Slice48SignedSpeedWeapon").unwrap();
+    assert!((signed.weapon_speed - (-30.0 * (1.0 / 30.0))).abs() < 1e-5);
+    assert!((signed.min_weapon_speed - (-15.0 * (1.0 / 30.0))).abs() < 1e-5);
+    assert_eq!(signed.attack_range, -10.0);
+    assert_eq!(signed.minimum_attack_range, -5.0);
 }
 
 #[test]

@@ -1069,20 +1069,6 @@ impl Object {
                     .unwrap_or(0.0)
                 })
         };
-        let authored_speed_peel = native_rule
-            .as_ref()
-            .map(
-                |rule| crate::game_logic::weapon_bootstrap::HostWeaponSpeedPeel {
-                    weapon_speed: rule.weapon_speed,
-                    min_weapon_speed: rule.min_weapon_speed,
-                    scale_weapon_speed: rule.is_scale_weapon_speed,
-                    attack_range: rule.attack_range,
-                    min_attack_range: rule.minimum_attack_range,
-                },
-            );
-        let speed_peel = authored_speed_peel.unwrap_or_else(
-            crate::game_logic::weapon_bootstrap::HostWeaponSpeedPeel::unbound_programmatic,
-        );
         let historic_bonus = native_rule
             .as_ref()
             .map(
@@ -1169,14 +1155,9 @@ impl Object {
             self_damage_position: at_self.then_some(shooter_pos),
             selected_weapon_is_laser: native_rule.as_ref().is_some_and(|rule| rule.is_laser()),
             damage: weapon_damage,
-            // Weapon.cpp reads getWeaponSpeed() from the resolved WeaponTemplate.
-            // The mutable host slot historically compresses 999999 to zero for
-            // presentation compatibility, so authored delivery must use the
-            // catalog peel; only unbound programmatic compatibility weapons use
-            // the slot value.
-            speed: authored_speed_peel
-                .map(|peel| peel.weapon_speed)
-                .unwrap_or(weapon_speed),
+            // Weapon.cpp uses the raw template speed, including its 999999
+            // sentinel. Programmatic weapons without a template use the slot.
+            speed: native_rule.as_ref().map_or(weapon_speed, |rule| rule.weapon_speed),
             speed_unit: super::combat::ProjectileSpeedUnit::DistancePerLogicFrame,
             splash_radius: weapon_splash * radius_bonus,
             is_homing: weapon_homing,
@@ -1206,13 +1187,13 @@ impl Object {
             // C++ ScatterRadius + ScatterRadiusVsInfantry residual.
             scatter_radius,
             scatter_table_offset,
-            min_weapon_speed: speed_peel.min_weapon_speed,
-            scale_weapon_speed: speed_peel.scale_weapon_speed,
+            min_weapon_speed: native_rule.as_ref().map_or(0.0, |rule| rule.min_weapon_speed),
+            scale_weapon_speed: native_rule.as_ref().is_some_and(|rule| rule.is_scale_weapon_speed),
             // C++ DumbProjectileBehavior reads the fired WeaponTemplate itself:
             // authored minimum here, unmodified maximum here. Never substitute
             // the mutable slot's effective range for missing/zero authored data.
-            attack_range: speed_peel.attack_range,
-            min_attack_range: speed_peel.min_attack_range,
+            attack_range: native_rule.as_ref().map_or(0.0, |rule| rule.attack_range),
+            min_attack_range: native_rule.as_ref().map_or(0.0, |rule| rule.minimum_attack_range),
             historic_weapon_key: fire_weapon_name.clone().unwrap_or_default(),
             damage_status_type: native_rule
                 .as_ref()
