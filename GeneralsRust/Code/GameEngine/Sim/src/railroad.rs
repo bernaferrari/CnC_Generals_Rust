@@ -680,6 +680,37 @@ impl HostRailroadRegistry {
         })
     }
 
+    pub fn attach_carriage(
+        &mut self,
+        puller: ObjectId,
+        carriage: ObjectId,
+        track: &HostTrainTrack,
+        definition: Option<&RailroadDefinition>,
+        hitch_radius: Option<f32>,
+    ) -> bool {
+        if puller == carriage
+            || !self.cars.contains_key(&puller)
+            || self
+                .cars
+                .get(&carriage)
+                .is_some_and(|car| car.has_ever_been_hitched || car.is_locomotive)
+            || definition.is_some_and(|rules| rules.role != RailroadTemplateRole::Carriage)
+        {
+            return false;
+        }
+        let car = self.ensure_authored_car(carriage, false, definition);
+        if let Some(radius) = hitch_radius {
+            car.hitch_radius = radius;
+        }
+        car.has_ever_been_hitched = true;
+        car.track = Some(track.clone());
+        car.track_data_loaded = true;
+        if let Some(parent) = self.cars.get_mut(&puller) {
+            parent.trailer_id = Some(carriage);
+        }
+        true
+    }
+
     pub fn remove_car(&mut self, id: ObjectId) -> Option<HostRailroadCar> {
         self.injected_tracks.remove(&id);
         self.cars.remove(&id)

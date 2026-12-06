@@ -807,6 +807,34 @@ impl GameLogic {
         })
     }
 
+    /// RailroadBehavior creates each authored carriage on the locomotive's exact Team.
+    pub(in crate::game_logic) fn create_railroad_carriage(
+        &mut self,
+        template: &str,
+        locomotive: ObjectId,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> Option<ObjectId> {
+        let locomotive = self.objects.lookup(&locomotive)?;
+        let faction = locomotive.team;
+        let controller = locomotive.owner_player_id;
+        let team_name = locomotive.team_instance_name.clone();
+        let initial_team = locomotive.team_instance_id.map(|id| (team_name.as_str(), id, true));
+        self.create_object_with_initial_team_and_ui_checked(
+            template,
+            faction,
+            controller,
+            Vec3::ZERO,
+            FactoryCreationPurpose::AtCreation,
+            initial_team,
+            None,
+            effects,
+        )
+        .unwrap_or_else(|error| {
+            log::error!("{error}");
+            None
+        })
+    }
+
     /// TerrainLogic.cpp creates the neutral GenericBridge through ThingFactory,
     /// then the bridge constructor applies the marker, orientation and layer.
     pub(in crate::game_logic) fn create_terrain_bridge_actor(

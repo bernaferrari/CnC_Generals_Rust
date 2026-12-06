@@ -15,7 +15,7 @@
 //! `playImpactSound` uses the victim's bounce override or the train's authored cue.
 
 use super::ObjectId;
-use crate::game_logic::{AudioEventRequest, GameLogic, KindOf, Team};
+use crate::game_logic::{AudioEventRequest, GameLogic, KindOf};
 pub use generals_sim::railroad::{
     HostConductorState, HostRailroadCar, HostRailroadRegistry, HostTrackPoint, HostTrainTrack,
     HostWaypointSnap, RAILROAD_DEFAULT_HITCH_RADIUS, RAILROAD_SPEED_MAX, RAILROAD_UNHITCH_FRAMES,
@@ -350,163 +350,43 @@ impl GameLogic {
             let definition = self.objects.get(id).and_then(authored_railroad);
             self.railroad
                 .load_car_track(*id, locomotive, definition, *pos, &terrain_snaps);
-        }
-
-        // Share the locomotive track with any still-trackless carriages.
-        let loco_tracks: Vec<(ObjectId, HostTrainTrack)> = self.with_railroad_registry(|reg| {
-            living
-                .iter()
-                .filter_map(|(id, _, role)| {
-                    if *role != Some(RailroadTemplateRole::Locomotive) {
-                        return None;
-                    }
-                    reg.get(*id).and_then(|c| c.track.clone()).map(|t| (*id, t))
-                })
-                .collect()
-        });
-
-        let hitch_jobs: Vec<(ObjectId, Vec3, Team, f32, Vec<String>, Option<ObjectId>)> = self
-            .with_railroad_registry(|reg| {
-                living
-                    .iter()
-                    .filter_map(|(id, pos, role)| {
-                        if *role != Some(RailroadTemplateRole::Locomotive) {
-                            return None;
-                        }
-                        let car = reg.get(*id)?;
-                        if car.carriages_created || car.track.is_none() {
-                            return None;
-                        }
-                        let team = self.objects.get(id).map(|o| o.team).unwrap_or(Team::USA);
-                        Some((
-                            *id,
-                            *pos,
-                            team,
-                            car.hitch_radius,
-                            car.carriage_template_names.clone(),
-                            car.trailer_id,
-                        ))
-                    })
-                    .collect()
-            });
-        for (loco_id, loco_pos, team, hitch_r, templates, existing_trailer) in hitch_jobs {
-            let mut trailer = existing_trailer;
-            if trailer.is_none() {
-                let max_r = hitch_r * 2.0;
-                let mut best: Option<(ObjectId, f32)> = None;
-                for (oid, pos, role) in &living {
-                    if *oid == loco_id || *role == Some(RailroadTemplateRole::Locomotive) {
-                        continue;
-                    }
-                    if *role != Some(RailroadTemplateRole::Carriage)
-                        && self.with_railroad_registry(|r| {
-                            r.get(*oid).map(|c| c.is_locomotive).unwrap_or(true)
-                        })
-                    {
-                        continue;
-                    }
-                    let already = self.with_railroad_registry(|r| {
-                        r.get(*oid)
-                            .map(|c| c.has_ever_been_hitched)
-                            .unwrap_or(false)
-                    });
-                    if already {
-                        continue;
-                    }
-                    let d = xz_dist(loco_pos, *pos);
-                    if d <= max_r * 3.0 && best.map(|(_, bd)| d < bd).unwrap_or(true) {
-                        best = Some((*oid, d));
-                    }
-                }
-                trailer = best.map(|(id, _)| id);
-            }
-            if trailer.is_none() {
-                if let Some(first) = templates.first() {
-                    let spawn_pos = Vec3::new(loco_pos.x - hitch_r * 2.0, loco_pos.y, loco_pos.z);
-                    if let Some(cid) = self
-                        .create_object_with_script_effects(first, team, spawn_pos, None, effects)
-                    {
-                        trailer = Some(cid);
-                    }
-                }
-            }
-            if let Some(tid) = trailer {
-                let definition = self.objects.get(&tid).and_then(authored_railroad);
-                let reg = &mut self.railroad;
-                {
-                    if let Some(loco) = reg.get_mut(loco_id) {
-                        loco.trailer_id = Some(tid);
-                        loco.carriages_created = true;
-                    }
-                    let track = reg.get(loco_id).and_then(|c| c.track.clone());
-                    let car = reg.ensure_authored_car(tid, false, definition);
-                    car.has_ever_been_hitched = true;
-                    if car.track.is_none() {
-                        car.track = track;
-                    }
-                    car.track_data_loaded = true;
-                }
-                // Remaining INI carriages after the first.
-                let mut parent = tid;
-                for extra in templates.iter().skip(1) {
-                    let parent_pos = self
-                        .objects
-                        .get(&parent)
-                        .map(|o| o.get_position())
-                        .unwrap_or(loco_pos);
-                    let spawn_pos =
-                        Vec3::new(parent_pos.x - hitch_r * 2.0, parent_pos.y, parent_pos.z);
-                    let Some(cid) = self
-                        .create_object_with_script_effects(extra, team, spawn_pos, None, effects)
-                    else {
-                        break;
-                    };
-                    let definition = self.objects.get(&cid).and_then(authored_railroad);
-                    let reg = &mut self.railroad;
-                    {
-                        if let Some(p) = reg.get_mut(parent) {
-                            p.trailer_id = Some(cid);
-                        }
-                        let track = reg.get(loco_id).and_then(|c| c.track.clone());
-                        let car = reg.ensure_authored_car(cid, false, definition);
-                        car.has_ever_been_hitched = true;
-                        car.track = track;
-                        car.track_data_loaded = true;
-                    }
-                    parent = cid;
-                }
-            } else {
-                self.with_railroad_registry_mut(|reg| {
-                    if let Some(loco) = reg.get_mut(loco_id) {
-                        loco.carriages_created = true;
-                    }
-                });
+            if definition.is_some()
+                && let Some(object) = self.objects.get(id)
+                && let Some(car) = self.railroad.get_mut(*id)
+            {
+                car.hitch_radius = object.geometry_info().major_radius;
             }
         }
 
-        // Tick locomotives (lead cars) then pull the hitch chain.
-        let loco_ids: Vec<ObjectId> = living
+        let loco_ids: Vec<_> = living
             .iter()
             .filter_map(|(id, _, role)| {
                 (*role == Some(RailroadTemplateRole::Locomotive)).then_some(*id)
             })
             .collect();
 
+        for &loco_id in &loco_ids {
+            let Some(locomotive) = self.railroad.get(loco_id) else {
+                continue;
+            };
+            let Some(track) = locomotive.track.as_ref() else {
+                continue;
+            };
+            if locomotive.carriages_created {
+                continue;
+            }
+            let track = track.clone();
+            let templates = locomotive.carriage_template_names.clone();
+            self.create_railroad_carriages(loco_id, &track, &templates, &living, effects);
+            if let Some(locomotive) = self.railroad.get_mut(loco_id) {
+                locomotive.carriages_created = true;
+            }
+        }
+
         let mut poses: Vec<(ObjectId, Vec3, f32)> = Vec::new();
         let mut wall_ops: Vec<(ObjectId, bool)> = Vec::new();
         for loco_id in loco_ids {
             self.with_railroad_registry_mut(|reg| {
-                if let Some(track) = loco_tracks
-                    .iter()
-                    .find(|(id, _)| *id == loco_id)
-                    .map(|(_, t)| t.clone())
-                {
-                    if let Some(car) = reg.get_mut(loco_id) {
-                        if car.track.is_none() {
-                            car.track = Some(track);
-                        }
-                    }
-                }
                 let (
                     pos,
                     heading,
@@ -656,6 +536,145 @@ impl GameLogic {
         }
     }
 
+    /// C++ `RailroadBehavior::createCarriages` chooses a map chain or spawns the INI list.
+    fn create_railroad_carriages(
+        &mut self,
+        locomotive: ObjectId,
+        track: &HostTrainTrack,
+        templates: &[String],
+        living: &[(ObjectId, Vec3, Option<RailroadTemplateRole>)],
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        let Some(engine) = self.objects.get(&locomotive) else {
+            return;
+        };
+        let authored = authored_railroad(engine).is_some();
+        if authored {
+            let Some(first) = templates.first() else {
+                return;
+            };
+            if !self.templates.contains_key(first) && !self.ensure_host_spawn_template(first) {
+                return;
+            }
+        }
+
+        if !authored && templates.is_empty() {
+            // Standalone fixtures without receiving INI data can place a
+            // single carriage against the engine's synthetic geometry.
+            let Some(engine) = self.objects.get(&locomotive) else {
+                return;
+            };
+            let pos = engine.get_position();
+            let radius = self
+                .railroad
+                .get(locomotive)
+                .map_or(0.0, |car| car.hitch_radius * 6.0);
+            if let Some(car) = living
+                .iter()
+                .filter(|(id, _, role)| {
+                    *role == Some(RailroadTemplateRole::Carriage)
+                        && self
+                            .railroad
+                            .get(*id)
+                            .is_some_and(|car| !car.has_ever_been_hitched)
+                })
+                .map(|(id, other, _)| (*id, xz_dist(pos, *other)))
+                .filter(|(_, distance)| *distance <= radius)
+                .min_by(|(_, a), (_, b)| a.total_cmp(b))
+                .map(|(id, _)| id)
+            {
+                self.link_railroad_carriage(locomotive, car, locomotive, track);
+            }
+            return;
+        }
+
+        if let Some(mut carriage) = self.nearby_railroad_carriage(locomotive) {
+            let mut puller = locomotive;
+            while self.link_railroad_carriage(puller, carriage, puller, track) {
+                puller = carriage;
+                let Some(next) = self.nearby_railroad_carriage(puller) else {
+                    break;
+                };
+                carriage = next;
+            }
+            return;
+        }
+
+        // hitchNewCarriagebyTemplate carries the original locomotive ID
+        // through every recursive birth, even when the trailer link advances.
+        let mut puller = locomotive;
+        for template in templates {
+            let Some(carriage) = self.create_railroad_carriage(template, locomotive, effects)
+            else {
+                break;
+            };
+            if !self.link_railroad_carriage(puller, carriage, locomotive, track) {
+                break;
+            }
+            puller = carriage;
+        }
+    }
+
+    /// RailroadGuideAIUpdate.cpp queries the closest allied car centered
+    /// behind the puller, one diameter back and within that same radius.
+    fn nearby_railroad_carriage(&self, puller: ObjectId) -> Option<ObjectId> {
+        use game_engine::common::game_common::Relationship;
+
+        let parent = self.objects.lookup(&puller)?;
+        if let Some(existing) = self.railroad.get(puller)?.trailer_id
+            && self.objects.lookup(&existing).is_some()
+        {
+            return Some(existing);
+        }
+        let radius = parent.geometry_info().major_radius * 2.0;
+        let (sin, cos) = parent.get_orientation().sin_cos();
+        let rear = parent.get_position() - Vec3::new(cos, 0.0, sin) * radius;
+        self.partition_manager
+            .closest_in_radius(rear.x, rear.z, radius, |raw| {
+                let id = ObjectId(raw);
+                let other = self.objects.lookup(&id)?;
+                if id == puller
+                    || !other.is_alive()
+                    || authored_railroad(other)?.role != RailroadTemplateRole::Carriage
+                    || self
+                        .railroad
+                        .get(id)
+                        .is_some_and(|car| car.has_ever_been_hitched)
+                    || self.object_relationship(parent, other) != Relationship::Allies
+                {
+                    return None;
+                }
+                let delta = other.get_position() - rear;
+                Some(delta.x * delta.x + delta.z * delta.z)
+            })
+            .map(ObjectId)
+    }
+
+    fn link_railroad_carriage(
+        &mut self,
+        puller: ObjectId,
+        carriage: ObjectId,
+        producer: ObjectId,
+        track: &HostTrainTrack,
+    ) -> bool {
+        let Some(object) = self.objects.get_mut(&carriage) else {
+            return false;
+        };
+        let definition = authored_railroad(object);
+        if object.get_template().receiving_client_template.is_some() && definition.is_none() {
+            return false;
+        }
+        let radius = definition.map(|_| object.geometry_info().major_radius);
+        if !self
+            .railroad
+            .attach_carriage(puller, carriage, track, definition, radius)
+        {
+            return false;
+        }
+        object.producer_id = Some(producer);
+        true
+    }
+
     /// C++ `RailroadBehavior::onCollide` sites that call `playImpactSound`.
     fn queue_railroad_collide_impact_audio(&mut self) {
         let snaps = self
@@ -787,7 +806,7 @@ impl GameLogic {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::{KindOf, ThingTemplate};
+    use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
 
     fn straight_track(len: f32, station_at: Option<f32>) -> HostTrainTrack {
         let mut points = vec![
@@ -969,6 +988,144 @@ mod tests {
             coasting.track_distance,
             fast.track_distance + coasting.speed
         );
+    }
+
+    #[test]
+    fn railroad_hitches_allied_rear_chain_and_restores_its_producers() {
+        use crate::fixture_content::{FixtureObject, admit_fixture_content};
+        use crate::save_load::{SnapshotBuilder, WorldSnapshot};
+        use game_engine::common::game_common::Relationship;
+
+        fn world() -> (GameLogic, [ObjectId; 6]) {
+            let mut logic = GameLogic::new();
+            {
+                let mut shroud = logic.world_services.shroud().lock().unwrap();
+                shroud
+                    .init_shroud_grid_at_origin_with_cell_size(
+                        [0.0, 0.0],
+                        512.0,
+                        512.0,
+                        crate::game_logic::partition_manager::PARTITION_CELL_SIZE_RESIDUAL,
+                    )
+                    .unwrap();
+                logic.partition_manager.configure_grid_from_shroud(&shroud);
+            }
+            let rail = |name| {
+                FixtureObject::new(name)
+                    .kind_of("VEHICLE")
+                    .health(1000.0)
+                    .field("Geometry = CYLINDER")
+                    .field("GeometryMajorRadius = 10")
+                    .field("GeometryHeight = 4")
+            };
+            admit_fixture_content(
+                &mut logic,
+                &[
+                    rail("MapEngine").module("Behavior = RailroadBehavior Rail\n IsLocomotive = Yes\n CarriageTemplateName = AuthoredCar AuthoredCar\nEnd"),
+                    rail("MapCar").module("Behavior = RailroadBehavior Rail\nEnd"),
+                    rail("AuthoredCar").module("Behavior = RailroadBehavior Rail\nEnd"),
+                ],
+                &[],
+            );
+            let mut allies = Player::new(0, Team::USA, "Allies", true);
+            allies.set_map_relationship(1, Relationship::Enemies);
+            logic.add_player(allies);
+            logic.add_player(Player::new(1, Team::China, "Enemy", false));
+            let mut spawn = |name, owner, x| {
+                logic
+                    .create_object_for_player(name, owner, Vec3::new(x, 0.0, 64.0))
+                    .unwrap()
+            };
+            let engine = spawn("MapEngine", 0, 100.0);
+            let forward_decoy = spawn("MapCar", 0, 105.0);
+            let enemy = spawn("MapCar", 1, 80.0);
+            let first = spawn("MapCar", 0, 79.0);
+            let second = spawn("MapCar", 0, 59.0);
+            let third = spawn("MapCar", 0, 39.0);
+            let mut track = straight_track(400.0, None);
+            for point in &mut track.points {
+                point.position.z = 64.0;
+            }
+            logic.inject_railroad_track(engine, track);
+            // Map admission runs the receiving partition update before the
+            // first object update can search for map-placed carriages.
+            logic
+                .update_owned_partition_with_effects(&mut Default::default())
+                .unwrap();
+            (logic, [engine, forward_decoy, enemy, first, second, third])
+        }
+
+        // With the map-placed candidates gone, use the INI sequence and
+        // retain the puller's controlling player on both births.
+        let (mut fallback, [fallback_engine, candidates @ ..]) = world();
+        for candidate in candidates {
+            fallback.destroy_object(candidate).unwrap();
+        }
+        fallback.process_destroy_list();
+        fallback.update_railroads();
+        let first_spawn = fallback
+            .railroad_car(fallback_engine)
+            .unwrap()
+            .trailer_id
+            .unwrap();
+        let second_spawn = fallback
+            .railroad_car(first_spawn)
+            .unwrap()
+            .trailer_id
+            .unwrap();
+        for child in [first_spawn, second_spawn] {
+            let car = fallback.host_object(child).unwrap();
+            assert_eq!(car.template_name, "AuthoredCar");
+            assert_eq!(car.producer_id, Some(fallback_engine));
+            assert_eq!(car.owner_player_id, Some(0));
+        }
+        assert_eq!(fallback.host_objects().registered_len(), 3);
+
+        let (mut source, ids) = world();
+        let (mut receiver, peer_ids) = world();
+        assert_eq!(ids, peer_ids);
+        let [engine, forward_decoy, enemy, first, second, third] = ids;
+        let check_chain = |world: &GameLogic| {
+            for (parent, child) in [(engine, first), (first, second), (second, third)] {
+                let parent_state = world.railroad_car(parent).unwrap();
+                let child_state = world.railroad_car(child).unwrap();
+                assert_eq!(parent_state.trailer_id, Some(child));
+                assert_eq!(world.host_object(child).unwrap().producer_id, Some(parent));
+                assert_eq!(child_state.hitch_radius, 10.0);
+                assert_eq!(
+                    child_state.track_distance,
+                    parent_state.track_distance - 20.0
+                );
+            }
+            assert!(world.railroad_car(third).unwrap().trailer_id.is_none());
+            for decoy in [forward_decoy, enemy] {
+                assert!(!world.railroad_car(decoy).unwrap().has_ever_been_hitched);
+                assert!(world.host_object(decoy).unwrap().producer_id.is_none());
+            }
+            assert_eq!(world.host_objects().registered_len(), ids.len());
+        };
+
+        source.update_railroads();
+        check_chain(&source);
+        assert!(receiver.railroad_car(engine).is_none());
+
+        let builder = SnapshotBuilder::new();
+        let snapshot = builder.create_world_snapshot(&source).unwrap();
+        let decoded = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
+        builder
+            .restore_from_snapshot(&decoded, &mut receiver)
+            .unwrap();
+        check_chain(&receiver);
+        source.update_railroads();
+        receiver.update_railroads();
+        check_chain(&receiver);
+        for id in ids {
+            assert_eq!(source.railroad_car(id), receiver.railroad_car(id));
+            assert_eq!(
+                source.host_object(id).unwrap().get_position(),
+                receiver.host_object(id).unwrap().get_position(),
+            );
+        }
     }
 
     #[test]
