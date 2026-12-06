@@ -21,11 +21,13 @@ The writer publishes complete archives through an atomic file replacement.
 ## State and validation
 
 A save contains the world snapshot, the campaign state, map admission
-data, and the client state needed for restore. The world stores object
-state by ObjectId. Disable masks, their deadlines, and separate script flags
-are saved with each object, as are aircraft countermeasures and active crate
-pickups. Ordered requests,
-player state, and pickup history belong to the world.
+data, and the client state needed for restore. The world snapshot stores
+the raw height grid used by the simulation and the native renderer. The
+terrain visual companion stores water motion, trees, and scorch marks.
+
+The world stores objects by ObjectId, including disable masks and their
+deadlines, script flags, aircraft countermeasures, and active crate
+pickups. It also stores ordered requests, player state, and pickup history.
 
 The loader validates the archive, ownership references, and receiving
 templates before applying the snapshot. Post-load processing restores

@@ -7,6 +7,10 @@ impl TerrainLogic {
         &self.height_map
     }
 
+    pub fn height_map_mut(&mut self) -> &mut generals_sim::terrain::TerrainHeightMap {
+        &mut self.height_map
+    }
+
     /// Every admitted map is either the canonical unloaded tuple or a full grid.
     pub fn validate_height_map(&self) -> Result<(), String> {
         self.height_map.validate()

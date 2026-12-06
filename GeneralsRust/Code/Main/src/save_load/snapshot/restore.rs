@@ -1549,12 +1549,8 @@ impl SnapshotBuilder {
             // A detached load candidate has no installed native terrain visual.
             // Its bytes are published only through completed presentation data.
             terrain
-                .try_restore_logic_height_map_with_effects(
-                    width,
-                    height,
-                    &terrain_snapshot.logic_heights,
-                    &mut || {},
-                )
+                .height_map_mut()
+                .restore_snapshot(width, height, &terrain_snapshot.logic_heights)
                 .map_err(SaveLoadError::Corrupted)?;
         }
         game_logic.rebuild_receiving_partition_terrain();

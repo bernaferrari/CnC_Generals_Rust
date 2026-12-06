@@ -2,8 +2,8 @@
 //!
 //! C++ `W3DTerrainVisual::xfer` v3 (`W3DTerrainVisual.cpp:1174-1274`) writes
 //! water-grid enable, logic height-map bytes, and the terrain render object.
-//! Live host also persists the client scorch overlay so napalm / Particle
-//! Cannon / map scorches survive save/load.
+//! The world snapshot owns the height map. The companion holds water mesh
+//! state, trees, and the client scorch overlay.
 
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 pub const CHUNK_TERRAIN_VISUAL: &str = "CHUNK_TerrainVisual";
@@ -25,7 +25,6 @@ pub fn capture_receiving_terrain_visual_archive(
         .read()
         .map_err(|_| SaveLoadError::Serialization("receiving terrain lock poisoned".into()))?;
     game_client::terrain::terrain_visual_archive::capture_terrain_visual_archive(
-        terrain.height_map(),
         native_water.unwrap_or_else(|| terrain.regions().water_grid_state()),
         scorches,
         tree_records,
@@ -47,7 +46,6 @@ pub fn prepare_receiving_terrain_visual(
         .read()
         .map_err(|_| SaveLoadError::Corrupted("receiving terrain lock poisoned".into()))?;
     game_client::terrain::terrain_visual_archive::prepare_terrain_visual_archive(
-        terrain.height_map(),
         terrain.regions().water_grid_state(),
         archive,
     )
@@ -63,9 +61,6 @@ pub fn admit_receiving_terrain_visual(
         .terrain()
         .write()
         .map_err(|_| SaveLoadError::Corrupted("candidate terrain lock poisoned".into()))?;
-    terrain
-        .try_apply_logic_height_map_bytes_with_effects(prepared.heights(), &mut || {})
-        .map_err(SaveLoadError::Corrupted)?;
     terrain
         .regions_mut()
         .restore_water_grid_state(prepared.grid().clone());

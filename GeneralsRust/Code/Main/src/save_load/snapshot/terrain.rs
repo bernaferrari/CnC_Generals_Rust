@@ -16,7 +16,7 @@ pub struct TerrainSnapshot {
     pub logic_width: u32,
     #[serde(default)]
     pub logic_height: u32,
-    /// Raw u8 logic heights applied by `W3DTerrainVisual::xfer` v>=2.
+    /// Canonical samples for the simulation and the native terrain visual.
     #[serde(default)]
     pub logic_heights: Vec<u8>,
 }

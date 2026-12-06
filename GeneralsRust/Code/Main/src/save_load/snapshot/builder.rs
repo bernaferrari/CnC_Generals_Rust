@@ -1579,23 +1579,19 @@ impl SnapshotBuilder {
         Ok(snapshots)
     }
 
-    #[allow(dead_code)] // Save system: will be wired to full save/load integration
-    fn snapshot_terrain(&self, _game_logic: &GameLogic) -> SaveLoadResult<TerrainSnapshot> {
-        let (width, height, passability_map) = _game_logic.snapshot_pathfinding_passability();
-        let height_map = _game_logic
+    fn snapshot_terrain(&self, game_logic: &GameLogic) -> SaveLoadResult<TerrainSnapshot> {
+        let (width, height, passability_map) = game_logic.snapshot_pathfinding_passability();
+        let height_map = game_logic
             .snapshot_terrain_heights_for_path_grid()
             .unwrap_or_default();
-        let terrain = _game_logic
+        let terrain = game_logic
             .world_services
             .terrain()
             .read()
             .unwrap_or_else(|error| error.into_inner());
-        let (w, h) = terrain.logic_height_map_extents();
-        let (logic_width, logic_height, logic_heights) = (
-            w.max(0) as u32,
-            h.max(0) as u32,
-            terrain.logic_height_map_bytes().to_vec(),
-        );
+        let height_grid = terrain.height_map();
+        height_grid.validate().map_err(SaveLoadError::Serialization)?;
+        let (logic_width, logic_height) = height_grid.extents();
         Ok(TerrainSnapshot {
             width,
             height,
@@ -1603,9 +1599,9 @@ impl SnapshotBuilder {
             texture_map: Vec::new(),
             passability_map,
             modifications: Vec::new(),
-            logic_width,
-            logic_height,
-            logic_heights,
+            logic_width: logic_width as u32,
+            logic_height: logic_height as u32,
+            logic_heights: height_grid.samples().to_vec(),
         })
     }
 

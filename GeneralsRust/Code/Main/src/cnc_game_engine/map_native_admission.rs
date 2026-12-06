@@ -747,19 +747,15 @@ fn admit_native_map_restored_heights(
         .terrain()
         .read()
         .map_err(|_| "receiving restored terrain poisoned")?;
-    if !terrain.has_height_map() && visual.is_none() {
+    let heights = terrain.height_map();
+    if !heights.has_height_map() && visual.is_none() {
         return Ok(());
     }
     let visual = visual
         .as_mut()
         .ok_or("restored world has no prepared native terrain owner")?;
-    let (width, height) = terrain.logic_height_map_extents();
-    visual.admit_canonical_height_grid(
-        width,
-        height,
-        terrain.logic_height_map_border_size(),
-        terrain.logic_height_map_bytes(),
-    )
+    let (width, height) = heights.extents();
+    visual.admit_canonical_height_grid(width, height, heights.border_size(), heights.samples())
 }
 
 /// Terminal failed candidates remain application-owned for diagnostics. No

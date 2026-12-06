@@ -3064,9 +3064,8 @@ impl CnCGameEngine {
                     .map_err(|error| error.to_string())?;
             }
 
-            // Snapshot/companion admission may replace canonical raw heights after
-            // map factories ran. Finish that SAME detached native owner now; saved
-            // water and the optional scorch tail still apply at native commit.
+            // Publish the restored world's height grid to this same detached
+            // native owner. Water, trees, and scorches follow at native commit.
             if let Some(native) = native.as_mut() {
                 native.admit_restored_heights(&staged)?;
             }

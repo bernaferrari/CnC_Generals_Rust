@@ -8,7 +8,6 @@ fn capture_archive(
     tree_records: Vec<TreeSaveRecord>,
 ) -> Result<TerrainVisualArchive, String> {
     capture_terrain_visual_archive(
-        terrain.height_map(),
         native_water.unwrap_or_else(|| terrain.regions().water_grid_state()),
         scorches,
         tree_records,
@@ -20,16 +19,12 @@ fn prepare_archive(
     archive: &TerrainVisualArchive,
 ) -> Result<PreparedTerrainVisual, String> {
     prepare_terrain_visual_archive(
-        terrain.height_map(),
         terrain.regions().water_grid_state(),
         archive,
     )
 }
 
-fn admit_logical(prepared: &PreparedTerrainVisual, terrain: &mut gamelogic::terrain::TerrainLogic) {
-    terrain
-        .try_apply_logic_height_map_bytes_with_effects(prepared.heights(), &mut || {})
-        .unwrap();
+fn admit_water(prepared: &PreparedTerrainVisual, terrain: &mut gamelogic::terrain::TerrainLogic) {
     terrain
         .regions_mut()
         .restore_water_grid_state(prepared.grid().clone());
@@ -77,7 +72,7 @@ fn terrain(raw: u8, enabled: bool) -> gamelogic::terrain::TerrainLogic {
     owner
 }
 #[test]
-fn archive_restores_logical_and_optional_native_values_independently() {
+fn visual_archive_restores_water_without_changing_receiving_heights() {
     crate::test_support::ensure_ambient_host();
     let a = terrain(40, true);
     let b = terrain(90, false);
@@ -90,7 +85,6 @@ fn archive_restores_logical_and_optional_native_values_independently() {
     let b_archive = capture_archive(&b, None, None, Vec::new()).unwrap();
     let a_prepared = prepare_archive(&a, &a_archive).unwrap();
     let b_prepared = prepare_archive(&b, &b_archive).unwrap();
-    assert_eq!(a_prepared.heights(), &[40; 4]);
     assert_eq!(a_prepared.scorches(), Some([mark].as_slice()));
     assert!(a_prepared.grid().enabled);
     assert_eq!(
@@ -103,11 +97,11 @@ fn archive_restores_logical_and_optional_native_values_independently() {
     assert_eq!(b.logic_height_map_bytes(), &[90; 4]);
     let mut receiving_a = terrain(1, true);
     let mut receiving_b = terrain(2, false);
-    admit_logical(&b_prepared, &mut receiving_b);
-    admit_logical(&a_prepared, &mut receiving_a);
-    assert_eq!(receiving_a.logic_height_map_bytes(), &[40; 4]);
+    admit_water(&b_prepared, &mut receiving_b);
+    admit_water(&a_prepared, &mut receiving_a);
+    assert_eq!(receiving_a.logic_height_map_bytes(), &[1; 4]);
     assert!(receiving_a.regions().water_grid_state().enabled);
-    assert_eq!(receiving_b.logic_height_map_bytes(), &[90; 4]);
+    assert_eq!(receiving_b.logic_height_map_bytes(), &[2; 4]);
     assert!(!receiving_b.regions().water_grid_state().enabled);
     let explicit_clear = capture_archive(&b, None, Some(&[]), Vec::new()).unwrap();
     assert_eq!(
@@ -116,18 +110,6 @@ fn archive_restores_logical_and_optional_native_values_independently() {
             .scorches(),
         Some([].as_slice())
     );
-}
-
-#[test]
-fn archive_heights_require_a_loaded_receiving_map() {
-    crate::test_support::ensure_ambient_host();
-    let source = terrain(40, false);
-    let receiver = gamelogic::terrain::TerrainLogic::new();
-    let archive = capture_archive(&source, None, None, Vec::new()).unwrap();
-    let before = receiver.height_revision();
-    assert!(prepare_archive(&receiver, &archive).is_err());
-    assert!(receiver.logic_height_map_bytes().is_empty());
-    assert_eq!(receiver.height_revision(), before);
 }
 
 #[test]
@@ -251,7 +233,6 @@ fn native_water_motion_is_captured_from_the_supplied_visual() {
     assert!(!typed.water_cells.is_empty());
     let prepared = prepare_archive(&logical, &typed).unwrap();
     assert_eq!(prepared.grid().mesh_motion, observed.mesh_motion);
-    assert_eq!(prepared.heights(), &[40; 4]);
     let logical_archive = capture_archive(&logical, None, None, Vec::new()).unwrap();
     let logical_prepared = prepare_archive(&logical, &logical_archive).unwrap();
     assert!(logical_prepared.grid().mesh_motion.is_empty());
