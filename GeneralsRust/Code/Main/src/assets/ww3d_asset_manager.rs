@@ -895,18 +895,18 @@ impl WW3DAssetManager {
         .iter()
         .map(|(name, def)| (name.clone(), def.clone()))
         .collect();
-        let mut resolved_definitions = HashMap::with_capacity(raw_definitions.len());
-        for name in raw_definitions.keys() {
-            let mut stack = HashSet::new();
-            if let Some(definition) = Self::resolve_inherited_definition(
-                name,
-                &raw_definitions,
-                &mut resolved_definitions,
-                &mut stack,
-            ) {
-                resolved_definitions.insert(name.clone(), definition);
-            }
-        }
+        // Inheritance resolution is a pure deterministic function of each
+        // object's name given the fixed raw table: memoization is only a
+        // recompute cache, never an input.  That makes resolution safe to
+        // parallelize with per-worker memos, exactly preserving the serial
+        // recursion's output.  The default-template lookup is hoisted out of
+        // the per-object path (it was a linear scan per object before).
+        let default_template_name = raw_definitions
+            .keys()
+            .find(|key| Self::is_default_thing_template_name(key))
+            .cloned();
+        let mut resolved_definitions =
+            Self::resolve_inherited_definitions_parallel(&raw_definitions, &default_template_name);
         drop(raw_definitions);
         info!(
             "⏱️ bootstage ww3d.inheritance_resolve completed in {:.2}ms",
@@ -948,11 +948,98 @@ impl WW3DAssetManager {
         Ok(())
     }
 
-    fn resolve_inherited_definition(
+
+    /// Parallel inheritance resolution.  Resolution is a pure deterministic
+    /// function of each object name given the fixed raw table — memoization
+    /// is a recompute cache, never an input — so per-worker memos reproduce
+    /// the serial recursion exactly while chains resolve concurrently.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn resolve_inherited_definitions_parallel(
+        raw_definitions: &HashMap<String, ObjectDefinition>,
+        default_template_name: &Option<String>,
+    ) -> HashMap<String, ObjectDefinition> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let mut names: Vec<&String> = raw_definitions.keys().collect();
+        names.sort();
+        let cursor = AtomicUsize::new(0);
+        let worker_count = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(4)
+            .min(8);
+        let default_ref = default_template_name.as_deref();
+
+        let results: Vec<Vec<(String, ObjectDefinition)>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..worker_count)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut memo: HashMap<String, ObjectDefinition> = HashMap::new();
+                        let mut out = Vec::new();
+                        loop {
+                            let index = cursor.fetch_add(1, Ordering::Relaxed);
+                            let Some(&name) = names.get(index) else {
+                                break;
+                            };
+                            let mut stack = HashSet::new();
+                            if let Some(definition) = Self::resolve_inherited_definition_with_default(
+                                name,
+                                raw_definitions,
+                                &mut memo,
+                                &mut stack,
+                                default_ref,
+                            ) {
+                                memo.insert(name.clone(), definition.clone());
+                                out.push((name.clone(), definition));
+                            }
+                        }
+                        out
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("inheritance resolution worker panicked"))
+                .collect()
+        });
+
+        let mut resolved = HashMap::with_capacity(raw_definitions.len());
+        for worker in results {
+            for (name, definition) in worker {
+                resolved.insert(name, definition);
+            }
+        }
+        resolved
+    }
+
+    /// wasm stays on the serial recursive walk; the memo is shared exactly
+    /// like the legacy loop because there is only one thread.
+    #[cfg(target_arch = "wasm32")]
+    fn resolve_inherited_definitions_parallel(
+        raw_definitions: &HashMap<String, ObjectDefinition>,
+        default_template_name: &Option<String>,
+    ) -> HashMap<String, ObjectDefinition> {
+        let mut resolved_definitions = HashMap::with_capacity(raw_definitions.len());
+        for name in raw_definitions.keys() {
+            let mut stack = HashSet::new();
+            if let Some(definition) = Self::resolve_inherited_definition_with_default(
+                name,
+                raw_definitions,
+                &mut resolved_definitions,
+                &mut stack,
+                default_template_name.as_deref(),
+            ) {
+                resolved_definitions.insert(name.clone(), definition);
+            }
+        }
+        resolved_definitions
+    }
+
+    fn resolve_inherited_definition_with_default(
         name: &str,
         raw_definitions: &HashMap<String, ObjectDefinition>,
         resolved_definitions: &mut HashMap<String, ObjectDefinition>,
         stack: &mut HashSet<String>,
+        default_template_name: Option<&str>,
     ) -> Option<ObjectDefinition> {
         if let Some(existing) = resolved_definitions.get(name) {
             return Some(existing.clone());
@@ -968,11 +1055,12 @@ impl WW3DAssetManager {
         }
 
         let resolved = if let Some(parent_name) = raw.parent_name.as_deref() {
-            if let Some(parent) = Self::resolve_inherited_definition(
+            if let Some(parent) = Self::resolve_inherited_definition_with_default(
                 parent_name,
                 raw_definitions,
                 resolved_definitions,
                 stack,
+                default_template_name,
             ) {
                 Self::merge_definition_inheritance(parent, raw)
             } else {
@@ -982,16 +1070,13 @@ impl WW3DAssetManager {
             // C++ ThingFactory::newTemplate copies DefaultThingTemplate
             // into every new object before parse. ChildObject/ObjectReskin
             // already inherit that copy through their named parent.
-            if let Some(default_name) = raw_definitions
-                .keys()
-                .find(|key| Self::is_default_thing_template_name(key))
-                .cloned()
-            {
-                if let Some(default) = Self::resolve_inherited_definition(
-                    &default_name,
+            if let Some(default_name) = default_template_name {
+                if let Some(default) = Self::resolve_inherited_definition_with_default(
+                    default_name,
                     raw_definitions,
                     resolved_definitions,
                     stack,
+                    default_template_name,
                 ) {
                     Self::merge_default_thing_template(default, raw)
                 } else {
@@ -1886,20 +1971,26 @@ End
             .iter()
             .map(|(name, definition)| (name.clone(), definition.clone()))
             .collect();
+        let default_name = raw
+            .keys()
+            .find(|key| WW3DAssetManager::is_default_thing_template_name(key))
+            .cloned();
         let mut resolved = HashMap::new();
         let mut stack = HashSet::new();
-        let authored = WW3DAssetManager::resolve_inherited_definition(
+        let authored = WW3DAssetManager::resolve_inherited_definition_with_default(
             "BareUnit",
             &raw,
             &mut resolved,
             &mut stack,
+            default_name.as_deref(),
         )
         .expect("BareUnit");
-        let unauthored = WW3DAssetManager::resolve_inherited_definition(
+        let unauthored = WW3DAssetManager::resolve_inherited_definition_with_default(
             "UnauthoredUnit",
             &raw,
             &mut resolved,
             &mut stack,
+            default_name.as_deref(),
         )
         .expect("UnauthoredUnit");
 
