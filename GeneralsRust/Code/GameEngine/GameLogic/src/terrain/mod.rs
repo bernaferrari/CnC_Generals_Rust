@@ -24,8 +24,7 @@ use crate::physics::{SurfaceType, TerrainQuery};
 use crate::polygon_trigger::{PolygonTrigger, PolygonTriggerList};
 use crate::system::map_loader::MapWaypoint;
 use game_engine::system::geometry::GeometryType as EngineGeometryType;
-use generals_sim::terrain::{WATER_GRID_NAME_CPP, WaterTransition, WaterTransitions};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
@@ -51,45 +50,6 @@ use generals_sim::terrain::BridgeList;
 /// Legacy names and layer ordinals cross the terrain adapter unchanged.
 pub type Bridge = generals_sim::terrain::Bridge<AsciiString, PathfindLayerEnum>;
 
-/// Water handle for dynamic water management
-#[derive(Debug, Clone)]
-pub struct WaterHandle {
-    name: AsciiString,
-    current_height: f32,
-    base_height: f32,
-    bounds: Region3D,
-}
-
-impl WaterHandle {
-    pub fn new(name: AsciiString, height: f32, bounds: Region3D) -> Self {
-        Self {
-            name,
-            current_height: height,
-            base_height: height,
-            bounds,
-        }
-    }
-
-    pub fn get_name(&self) -> &AsciiString {
-        &self.name
-    }
-
-    pub fn get_current_height(&self) -> f32 {
-        self.current_height
-    }
-
-    pub fn set_height(&mut self, height: f32) {
-        self.current_height = height;
-    }
-
-    pub fn get_bounds(&self) -> &Region3D {
-        &self.bounds
-    }
-}
-
-/// Positional save data for the receiving timed water transitions.
-pub type TerrainDynamicWaterSnapshotEntry = WaterTransition<AsciiString>;
-
 /// Main terrain logic system
 pub struct TerrainLogic {
     height_map: generals_sim::terrain::TerrainHeightMap,
@@ -104,22 +64,9 @@ pub struct TerrainLogic {
     /// but we suppress the follow-up `new_map` finalization so probe-only loads do
     /// not trigger the client-facing side effects that C++ skips in query mode.
     query_load_pending: bool,
-    /// Water grid enabled flag
-    water_grid_enabled: bool,
-    water_grid: generals_sim::terrain::WaterGridState,
-    /// Grid water handle
-    grid_water_handle: WaterHandle,
-    /// Dynamic water tables to update
-    water_to_update: WaterTransitions<AsciiString>,
-    /// Map of named water handles
-    water_handles: HashMap<AsciiString, WaterHandle>,
-    /// Map of trigger-ID keyed handles for identity-stable water operations.
-    water_handles_by_trigger_id: HashMap<Int, WaterHandle>,
+    regions: generals_sim::terrain::TerrainRegions,
     /// Authored bridge geometry; height_map owns the live logical heights.
     authored_bridges: Vec<crate::system::map_loader::BridgeData>,
-    /// Polygon trigger areas for scripts
-    /// Matches C++ ThePolygonTriggerListPtr from PolygonTrigger.h
-    trigger_areas: PolygonTriggerList,
 }
 
 // Terrain behavior is divided by C++ subsystem responsibility. Each child module extends
@@ -143,7 +90,7 @@ pub use generals_sim::terrain::{
 #[cfg(test)]
 mod tests;
 mod water;
-pub use water::WaterHeightChange;
+pub use generals_sim::terrain::{TerrainDynamicWaterSnapshotEntry, WaterHandle, WaterHeightChange};
 mod waypoint;
 
 // Keep the wrapper's original public path (`crate::terrain::TerrainQueryWrapper`).

@@ -212,7 +212,7 @@ fn terrain_query_load_skips_new_map_finalization() {
     terrain.new_map(false);
 
     assert!(
-        !terrain.water_grid_enabled,
+        !terrain.is_water_grid_enabled(),
         "query-mode load should skip the follow-up new_map side effects"
     );
     assert!(
@@ -330,7 +330,7 @@ fn underwater_reports_dry_terrain_height_without_overwriting_water() {
 }
 
 #[test]
-fn water_handle_lookup_by_name_prefers_trigger_identity_over_name_cache() {
+fn water_handle_lookup_by_name_keeps_first_trigger_with_duplicate_name() {
     let mut terrain = TerrainLogic::new();
     terrain.add_trigger_area(make_water_trigger(11, "SharedWater", 12, 0, 0, 40, 40));
     terrain.add_trigger_area(make_water_trigger(
@@ -342,18 +342,6 @@ fn water_handle_lookup_by_name_prefers_trigger_identity_over_name_cache() {
         140,
         140,
     ));
-
-    terrain.water_handles.insert(
-        AsciiString::from("SharedWater"),
-        WaterHandle::new(
-            AsciiString::from("SharedWater"),
-            999.0,
-            Region3D::new(
-                Coord3D::new(-1.0, -1.0, -1.0),
-                Coord3D::new(-1.0, -1.0, -1.0),
-            ),
-        ),
-    );
 
     let by_name = terrain
         .get_water_handle_by_name(&AsciiString::from("SharedWater"))
@@ -373,22 +361,25 @@ fn water_handle_lookup_by_name_prefers_trigger_identity_over_name_cache() {
 }
 
 #[test]
-fn water_handle_lookup_by_name_ignores_orphaned_name_cache_entries() {
+fn replacing_trigger_areas_drops_old_water_handles() {
     let mut terrain = TerrainLogic::new();
-    terrain.water_handles.insert(
-        AsciiString::from("OrphanedWater"),
-        WaterHandle::new(
-            AsciiString::from("OrphanedWater"),
-            42.0,
-            Region3D::new(Coord3D::new(1.0, 1.0, 1.0), Coord3D::new(2.0, 2.0, 2.0)),
-        ),
+    let name = AsciiString::from("ReplacedWater");
+    terrain.replace_receiving_trigger_areas([make_water_trigger(
+        11, "ReplacedWater", 12, 0, 0, 40, 40,
+    )]);
+    assert_eq!(
+        terrain.get_water_handle_by_name(&name).unwrap().get_current_height(),
+        12.0
     );
-
-    assert!(
-        terrain
-            .get_water_handle_by_name(&AsciiString::from("OrphanedWater"))
-            .is_none(),
-        "C++ TerrainLogic::getWaterHandleByName only resolves polygon-trigger water handles"
+    terrain.replace_receiving_trigger_areas([]);
+    assert!(terrain.get_water_handle_by_name(&name).is_none());
+    assert!(terrain.get_water_handle(10.0, 10.0).is_none());
+    terrain.replace_receiving_trigger_areas([make_water_trigger(
+        11, "ReplacedWater", 31, 0, 0, 40, 40,
+    )]);
+    assert_eq!(
+        terrain.get_water_handle_by_name(&name).unwrap().get_current_height(),
+        31.0
     );
 }
 

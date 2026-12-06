@@ -838,7 +838,7 @@ pub(super) fn apply_world_runtime(
             .water_updates
             .iter()
             .map(
-                |entry| gamelogic::terrain::TerrainDynamicWaterSnapshotEntry {
+                |entry| generals_sim::terrain::TerrainDynamicWaterSnapshotEntry {
                     trigger_id: entry.trigger_id,
                     water_name: AsciiString::from(entry.water_name.as_str()),
                     change_per_frame: entry.change_per_frame,
@@ -849,6 +849,7 @@ pub(super) fn apply_world_runtime(
             )
             .collect();
         terrain
+            .regions_mut()
             .restore_saved_water(&persist.polygon_water, entries)
             .map_err(SaveLoadError::Corrupted)?;
         terrain.restore_active_boundary_from_snapshot(persist.terrain_active_boundary);

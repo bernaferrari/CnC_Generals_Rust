@@ -422,11 +422,11 @@ impl TerrainData {
     ///
     /// C++ `TerrainLogic::getWaterHandle` (TerrainLogic.cpp:2160) walks water
     /// polygon triggers; `isUnderwater` (2119) then compares ground < water Z.
-    pub fn copy_water_from_terrain_logic(&mut self, logic: &gamelogic::terrain::TerrainLogic) {
+    pub fn copy_water_from_regions(&mut self, regions: &generals_sim::terrain::TerrainRegions) {
         self.water_polygons.clear();
         let mut plane: Option<f32> = None;
 
-        for trigger in logic.get_trigger_areas().get_triggers() {
+        for trigger in regions.triggers().get_triggers() {
             if !trigger.is_water_area() {
                 continue;
             }
@@ -446,8 +446,8 @@ impl TerrainData {
             let mut height = trigger.get_point(0).map(|p| p.z as f32).unwrap_or(0.0);
             let cx = points.iter().map(|p| p.0 as f32).sum::<f32>() / points.len() as f32;
             let cy = points.iter().map(|p| p.1 as f32).sum::<f32>() / points.len() as f32;
-            if let Some(handle) = logic.get_water_handle(cx, cy) {
-                height = logic.get_water_height(handle);
+            if let Some(handle) = regions.get_water_handle(cx, cy) {
+                height = handle.get_current_height();
             }
             plane = Some(plane.map_or(height, |p| p.max(height)));
             self.water_polygons
@@ -455,9 +455,9 @@ impl TerrainData {
         }
 
         if let Some(grid) =
-            logic.get_water_handle_by_name(&game_engine::common::ascii_string::AsciiString::from("Water Grid"))
+            regions.get_water_handle_by_name(&game_engine::common::ascii_string::AsciiString::from("Water Grid"))
         {
-            let gh = logic.get_water_height(grid);
+            let gh = grid.get_current_height();
             plane = Some(plane.map_or(gh, |p| p.max(gh)));
         }
 
@@ -693,7 +693,7 @@ mod tests {
             );
             assert!(!t.is_underwater_at_world(Vec3::new(10.0, 0.0, 10.0)));
 
-            t.copy_water_from_terrain_logic(&logic);
+            t.copy_water_from_regions(logic.regions());
             assert!(
                 t.water_plane_y.is_some_and(|y| (y - 12.0).abs() < 0.01),
                 "copied lake height must fill water_plane_y, got {:?}",

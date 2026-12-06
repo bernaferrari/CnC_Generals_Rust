@@ -1,7 +1,8 @@
 //! Main owns synchronous water effects; Core terrain supplies one in-place change.
 use super::super::*;
+use gamelogic::terrain::TerrainLogic;
 use generals_sim::scripting::world::ScriptWaterRequest;
-use gamelogic::terrain::{TerrainLogic, WaterHeightChange};
+use generals_sim::terrain::WaterHeightChange;
 
 impl GameLogic {
     pub(in crate::game_logic) fn apply_owned_script_water(
@@ -23,7 +24,9 @@ impl GameLogic {
             })?;
             match request {
                 ScriptWaterRequest::SetHeight { name, height } => {
-                    terrain.mutate_named_water_height(&name.into(), height, 999_999.9, true)
+                    terrain
+                        .regions_mut()
+                        .mutate_named_water_height(&name.into(), height, 999_999.9, true)
                 }
                 ScriptWaterRequest::OverTime {
                     name,
@@ -31,7 +34,9 @@ impl GameLogic {
                     seconds,
                     damage,
                 } => {
-                    terrain.change_water_height_over_time(&name.into(), height, seconds, damage);
+                    terrain
+                        .regions_mut()
+                        .change_water_height_over_time(&name.into(), height, seconds, damage);
                     None
                 }
             }
@@ -60,17 +65,20 @@ impl GameLogic {
         let count = handle
             .read()
             .expect("owned terrain read")
+            .regions()
             .dynamic_water_count();
         for index in (0..count).rev() {
             let change = handle
                 .write()
                 .expect("owned terrain write")
+                .regions_mut()
                 .advance_dynamic_water(index, self.frame);
             if let Some((change, terminal)) = change {
                 self.apply_owned_water_change(change, effects)?;
                 handle
                     .write()
                     .expect("owned terrain write")
+                    .regions_mut()
                     .finish_dynamic_water(index, terminal);
             }
         }

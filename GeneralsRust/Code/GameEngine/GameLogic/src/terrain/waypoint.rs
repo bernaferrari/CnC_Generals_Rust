@@ -2,27 +2,6 @@
 
 use super::*;
 
-fn cache_polygon_water_handle(
-    trigger: &PolygonTrigger,
-    fallback_height: f32,
-    by_id: &mut HashMap<Int, WaterHandle>,
-    by_name: &mut HashMap<AsciiString, WaterHandle>,
-) {
-    if !trigger.is_water_area() {
-        return;
-    }
-    let name = trigger.get_trigger_name();
-    let height = trigger.get_point(0).map_or(fallback_height, |point| point.z as f32);
-    let bounds = trigger.get_bounds();
-    let water_bounds = Region3D::new(
-        Coord3D::new(bounds.lo.x as f32, bounds.lo.y as f32, height),
-        Coord3D::new(bounds.hi.x as f32, bounds.hi.y as f32, height),
-    );
-    let handle = WaterHandle::new(name.clone(), height, water_bounds);
-    by_id.entry(trigger.get_id()).or_insert(handle.clone());
-    by_name.entry(name.clone()).or_insert(handle);
-}
-
 impl TerrainLogic {
     pub fn waypoints(&self) -> &WaypointGraph<AsciiString> {
         &self.waypoints
@@ -70,22 +49,22 @@ impl TerrainLogic {
     /// Get trigger area by name
     /// Matches C++ ThePolygonTriggerListPtr->getPolygonTriggerByName
     pub fn get_trigger_area_by_name(&self, name: &str) -> Option<&PolygonTrigger> {
-        self.trigger_areas.get_by_name(name)
+        self.regions.triggers().get_by_name(name)
     }
 
     /// Get mutable trigger area by name
     pub fn get_trigger_area_by_name_mut(&mut self, name: &str) -> Option<&mut PolygonTrigger> {
-        self.trigger_areas.get_by_name_mut(name)
+        self.regions.triggers_mut().get_by_name_mut(name)
     }
 
     /// Get all trigger areas
     pub fn get_trigger_areas(&self) -> &PolygonTriggerList {
-        &self.trigger_areas
+        self.regions.triggers()
     }
 
     /// Get mutable trigger areas list
     pub fn get_trigger_areas_mut(&mut self) -> &mut PolygonTriggerList {
-        &mut self.trigger_areas
+        self.regions.triggers_mut()
     }
 
     /// Replace this map's ordered trigger table and its derived water handles.
@@ -109,9 +88,7 @@ impl TerrainLogic {
         triggers: impl IntoIterator<Item = PolygonTrigger>,
         standalone: bool,
     ) {
-        self.trigger_areas.clear();
-        self.water_handles.clear();
-        self.water_handles_by_trigger_id.clear();
+        self.regions.clear_triggers();
         for trigger in triggers {
             self.add_trigger_area_with_registration(trigger, standalone);
         }
@@ -122,29 +99,9 @@ impl TerrainLogic {
         self.add_trigger_area_with_registration(trigger, true);
     }
 
-    pub(super) fn rebuild_polygon_water_handles(&mut self) {
-        self.water_handles_by_trigger_id.clear();
-        self.water_handles.clear();
-        let fallback = self.grid_water_handle.get_current_height();
-        for trigger in self.trigger_areas.get_triggers() {
-            cache_polygon_water_handle(
-                trigger,
-                fallback,
-                &mut self.water_handles_by_trigger_id,
-                &mut self.water_handles,
-            );
-        }
-    }
-
     fn add_trigger_area_with_registration(&mut self, trigger: PolygonTrigger, standalone: bool) {
         let trigger_name = trigger.get_trigger_name().to_string();
-        cache_polygon_water_handle(
-            &trigger,
-            self.grid_water_handle.get_current_height(),
-            &mut self.water_handles_by_trigger_id,
-            &mut self.water_handles,
-        );
-        self.trigger_areas.add(trigger);
+        self.regions.add_trigger(trigger);
 
         if !standalone {
             return;

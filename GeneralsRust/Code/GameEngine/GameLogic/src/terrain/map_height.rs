@@ -14,18 +14,8 @@ impl TerrainLogic {
             bridges: BridgeList::default(),
             filename_string: String::new().into(),
             query_load_pending: false,
-            water_grid_enabled: false,
-            water_grid: generals_sim::terrain::WaterGridState::default(),
-            grid_water_handle: WaterHandle::new(
-                WATER_GRID_NAME_CPP.to_string().into(),
-                0.0,
-                Region3D::default(),
-            ),
-            water_to_update: WaterTransitions::default(),
-            water_handles: HashMap::new(),
-            water_handles_by_trigger_id: HashMap::new(),
+            regions: Default::default(),
             authored_bridges: Vec::new(),
-            trigger_areas: PolygonTriggerList::new(),
         }
     }
 
@@ -116,14 +106,8 @@ impl TerrainLogic {
         self.boundaries.replace(map_data.boundaries);
 
         // Rebuild grid-water handle using C++ sentinel name and map extent.
-        let grid_height = map_data
-            .water_height
-            .unwrap_or(self.grid_water_handle.get_current_height());
-        self.grid_water_handle = WaterHandle::new(
-            WATER_GRID_NAME_CPP.to_string().into(),
-            grid_height,
-            self.get_extent_including_border(),
-        );
+        let bounds = self.get_extent_including_border();
+        self.regions.admit_grid_handle(map_data.water_height, bounds);
 
         // Load polygon trigger areas from map data
         self.replace_trigger_areas(map_data.polygon_triggers);
@@ -222,14 +206,9 @@ impl TerrainLogic {
 
         self.waypoints.clear();
         self.bridges.clear();
-        self.water_to_update.clear();
-        self.water_handles.clear();
-        self.water_handles_by_trigger_id.clear();
+        self.regions.reset();
         self.authored_bridges.clear();
         self.bridges.begin_damage_frame();
-        self.trigger_areas.clear();
-        self.water_grid_enabled = false;
-        self.water_grid = generals_sim::terrain::WaterGridState::default();
 
         self.query_load_pending = false;
     }
@@ -373,16 +352,16 @@ impl TerrainLogic {
         self.waypoints.resample_ground(|x, y| heights.get_ground_height(x, y, None));
 
         let enable = self.waypoints.by_name("WaveGuide1").is_some();
-        self.water_grid_enabled = enable;
+        self.regions.set_grid_requested(enable);
         let configured = crate::terrain_water::configure_map_water(
-            &mut self.water_grid,
+            self.regions.water_grid_state_mut(),
             enable,
             map_name,
             definitions,
         );
         if configured {
             if let Some(deliver) = deliver {
-                deliver(&self.water_grid);
+                deliver(self.regions.water_grid_state());
             }
         }
     }

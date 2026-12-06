@@ -1178,7 +1178,7 @@ if let Ok(mut list) = __arc_bind.write() {
         if let Some(terrain) = self.terrain.as_mut() {
             let owner = self.world_services.terrain().clone();
             let logic = owner.read().unwrap_or_else(|e| e.into_inner());
-            terrain.copy_water_from_terrain_logic(&logic);
+            terrain.copy_water_from_regions(logic.regions());
         }
     }
 
@@ -1333,7 +1333,7 @@ if let Ok(mut list) = __arc_bind.write() {
         logical: &gamelogic::terrain::TerrainLogic,
     ) {
         if let Some(terrain) = self.terrain.as_mut() {
-            terrain.copy_water_from_terrain_logic(logical);
+            terrain.copy_water_from_regions(logical.regions());
         }
         let saved_blocks = self.pathfinding_system.grid.export_static_block_mask();
         self.classify_pathfinding_from_terrain(logical, &saved_blocks);
