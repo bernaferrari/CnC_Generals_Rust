@@ -50,7 +50,6 @@ pub mod attack;
 pub mod build_list_info;
 pub mod command_button;
 pub mod commands;
-pub mod contain_module;
 pub mod control_bar;
 pub mod damage;
 pub mod drawable;
@@ -67,12 +66,10 @@ pub mod polygon_trigger;
 pub mod resource;
 pub mod special_power;
 pub mod squad;
-pub mod stealth;
 pub mod stealth_update;
 pub mod supply_system;
 pub mod waypoint;
 pub use player::PlayerArcExt;
-pub mod alliance;
 pub mod object_creation_list;
 pub mod object_manager;
 pub mod pow_truck_ai_update;
@@ -83,21 +80,12 @@ pub mod team;
 pub mod template;
 pub mod terrain;
 pub mod terrain_bridge;
-pub mod terrain_cliff {
-    pub use generals_sim::terrain::{
-        CliffBitfield, PATHFIND_CLIFF_SLOPE_LIMIT_F, is_cliff_cell, is_cliff_from_raw_heights,
-    };
-}
-pub mod terrain_los;
 pub mod terrain_water;
 
 pub mod thing_template;
 pub mod tunnel_tracker;
 pub mod upgrade;
 pub mod upgrade_legacy;
-
-// Network transport layer
-pub mod transport;
 
 // Internal/common modules
 pub mod common;
