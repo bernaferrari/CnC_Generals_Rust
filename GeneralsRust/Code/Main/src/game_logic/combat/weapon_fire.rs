@@ -4,7 +4,6 @@ pub use generals_sim::combat::DamageEvent;
 
 #[derive(Debug, Clone)]
 pub(in crate::game_logic) enum ProjectileDetonationSource {
-    DelayedDamage,
     VirtualProjectile(VirtualProjectileImpact),
     Object {
         id: ObjectId,
@@ -56,18 +55,10 @@ impl VirtualProjectileImpact {
 #[derive(Debug, Clone)]
 pub struct ProjectileImpactFx {
     pub position: Vec3,
-    pub shooter_id: ObjectId,
     pub(in crate::game_logic) detonation_source: ProjectileDetonationSource,
     pub target_id: Option<ObjectId>,
     pub detonation_fx_name: String,
     pub detonation_ocl_name: String,
-    /// Frozen launch ownership used by the host OCL bridge when the shooter
-    /// was destroyed before the projectile detonated.
-    pub source_team: crate::game_logic::Team,
-    pub source_veterancy: crate::game_logic::VeterancyLevel,
-    /// Current projectile transform peels needed by generic OCL dispositions.
-    pub source_orientation: f32,
-    pub source_velocity: Vec3,
 }
 
 impl ProjectileImpactFx {
@@ -103,15 +94,10 @@ impl ProjectileImpactFx {
         };
         Some(Self {
             position,
-            shooter_id: projectile.shooter_id,
             detonation_source,
             target_id,
             detonation_fx_name: projectile.detonation_fx_name.clone(),
             detonation_ocl_name: projectile.detonation_ocl_name.clone(),
-            source_team: projectile.source_team,
-            source_veterancy: projectile.source_veterancy,
-            source_orientation: projectile.velocity.z.atan2(projectile.velocity.x),
-            source_velocity: projectile.velocity,
         })
     }
 }
@@ -139,6 +125,10 @@ pub(in crate::game_logic) enum ProjectileDieEffect {
 pub struct WeaponFireOcl {
     pub origin: Vec3,
     pub shooter_id: ObjectId,
+    pub target_id: Option<ObjectId>,
+    pub target_position: Option<Vec3>,
+    pub weapon_speed: f32,
+    pub primary_damage_radius: f32,
     pub source_team: crate::game_logic::Team,
     pub source_veterancy: crate::game_logic::VeterancyLevel,
     pub source_orientation: f32,
@@ -582,6 +572,10 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
         combat.fire_ocl.push(WeaponFireOcl {
             origin: p.shooter_pos,
             shooter_id: p.shooter_id,
+            target_id: p.target_id,
+            target_position: p.target_pos,
+            weapon_speed: p.speed_unit.distance_per_logic_frame(p.speed),
+            primary_damage_radius: p.splash_radius,
             source_team: source_context.source_team,
             source_veterancy: source_context.source_veterancy,
             source_orientation: source_context.source_orientation,

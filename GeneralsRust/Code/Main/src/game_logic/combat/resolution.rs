@@ -990,8 +990,6 @@ impl CombatSystem {
         proj.historic_bonus_count = p.historic_bonus_count;
         proj.historic_bonus_radius = p.historic_bonus_radius;
         proj.historic_bonus_weapon = p.historic_bonus_weapon.clone();
-        proj.detonation_fx_name = p.detonation_fx_name.clone();
-        proj.detonation_ocl_name = p.detonation_ocl_name.clone();
 
         Self::maybe_record_historic_bonus(
             &mut self.historic_bonus,
@@ -1024,20 +1022,8 @@ impl CombatSystem {
                 });
             }
         }
-        if !proj.detonation_fx_name.is_empty() || !proj.detonation_ocl_name.is_empty() {
-            self.impact_fx.push(ProjectileImpactFx {
-                position: shot.damage_pos,
-                shooter_id: proj.shooter_id,
-                detonation_source: ProjectileDetonationSource::DelayedDamage,
-                target_id: shot.damage_id,
-                detonation_fx_name: proj.detonation_fx_name.clone(),
-                detonation_ocl_name: proj.detonation_ocl_name.clone(),
-                source_team: proj.source_team,
-                source_veterancy: proj.source_veterancy,
-                source_orientation: 0.0,
-                source_velocity: Vec3::ZERO,
-            });
-        }
+        // C++ WeaponStore::update calls dealDamageInternal with
+        // isProjectileDetonation=false. Projectileless damage has no impact FX or OCL.
         events
     }
 

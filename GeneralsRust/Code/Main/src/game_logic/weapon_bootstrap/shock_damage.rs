@@ -1,5 +1,3 @@
-use super::*;
-
 /// C++ Weapon.ini ShockWaveAmount residual (Regular).
 ///
 /// Fail-closed: impulse residual on splash victims only — not full PhysicsBehavior
@@ -33,23 +31,6 @@ pub fn compute_shock_wave_force(
         input, amount, radius, taper_off,
     )
     .map(cpp_to_host)
-}
-
-/// C++ Weapon.ini PrimaryDamageRadius residual.
-pub fn host_primary_damage_radius_for_weapon_name(name: &str) -> f32 {
-
-    let from_store = read_legacy_weapon_definition(name, |rule| {
-        rule
-            .map(|wt| wt.primary_damage_radius.max(0.0))
-    })
-    .ok()
-    .flatten();
-    if let Some(v) = from_store {
-        if v > 0.0 {
-            return v;
-        }
-    }
-    seed_primary_damage_radius_for(name)
 }
 
 pub(crate) fn seed_primary_damage_radius_for(name: &str) -> f32 {

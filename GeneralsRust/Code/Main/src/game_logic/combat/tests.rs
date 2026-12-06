@@ -181,7 +181,13 @@ pub(in crate::game_logic) mod tests {
             }
             let impacts = combat.take_impact_fx();
             assert_eq!(impacts.len(), 1);
-            assert_eq!(impacts[0].source_team, Team::Neutral);
+            let ProjectileDetonationSource::VirtualProjectile(impact) =
+                &impacts[0].detonation_source
+            else {
+                panic!("expected virtual projectile detonation");
+            };
+            assert_eq!(impact.team, Team::Neutral);
+            assert_eq!(impact.controller, None);
             assert_eq!(impacts[0].detonation_ocl_name, "OCL_Impact");
         }
         assert!(unrelated.take_impact_fx().is_empty());
@@ -1491,7 +1497,7 @@ pub(in crate::game_logic) mod tests {
             damage: 10.0,
             speed: 100.0,
             speed_unit: ProjectileSpeedUnit::DistancePerSecond,
-            splash_radius: 0.0,
+            splash_radius: 24.0,
             is_homing: false,
             damage_type: DamageType::Explosive,
             death_type: crate::game_logic::host_usa_pilot::HostDeathType::Normal,
@@ -1546,6 +1552,10 @@ pub(in crate::game_logic) mod tests {
         let fire_ocls = combat.take_fire_ocl();
         assert_eq!(fire_ocls.len(), 1);
         assert_eq!(fire_ocls[0].fire_fx_name, "FX_HeroicGenericTankGunNoTracer");
+        assert_eq!(fire_ocls[0].target_id, Some(ObjectId(2)));
+        assert_eq!(fire_ocls[0].target_position, Some(Vec3::new(10.0, 0.0, 0.0)));
+        assert_eq!(fire_ocls[0].primary_damage_radius, 24.0);
+        assert_eq!(fire_ocls[0].weapon_speed, 100.0 / 30.0);
         assert_eq!(fire_ocls[0].fire_ocl_name, "OCL_FireFieldSmall");
         assert_eq!(fire_ocls[0].source_team, Team::China);
         assert_eq!(
@@ -3024,10 +3034,11 @@ pub(in crate::game_logic) mod tests {
             ),
         );
         let hp0 = objects.get(&ObjectId(502)).unwrap().health.current;
-        queue_projectile(
-            &mut combat,
-            projectileless_pending(parsed.projectile_speed, Vec3::new(100.0, 0.0, 0.0), NAME),
-        );
+        let mut pending =
+            projectileless_pending(parsed.projectile_speed, Vec3::new(100.0, 0.0, 0.0), NAME);
+        pending.detonation_fx_name = "FX_ProjectileOnly".into();
+        pending.detonation_ocl_name = "OCL_ProjectileOnly".into();
+        queue_projectile(&mut combat, pending);
         drain_pending_projectiles(
             &mut combat,
             objects.read(),
@@ -3073,6 +3084,7 @@ pub(in crate::game_logic) mod tests {
             "leftover delayed damage must apply on the live host ({hp0}->{hp1})"
         );
         assert_eq!(live_projectileless_delayed_count_for_test(&combat), 0);
+        assert!(combat.take_impact_fx().is_empty(), "only projectiles run detonation effects");
     }
 
     #[test]

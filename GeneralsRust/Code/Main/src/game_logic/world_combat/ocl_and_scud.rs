@@ -55,14 +55,6 @@ fn usable_ocl_particle_sys_name(name: &str) -> Option<&str> {
     (!name.is_empty() && !name.eq_ignore_ascii_case("none")).then_some(name)
 }
 
-/// C++ `getPrimaryDamageRadius` residual for FireFX / DetonationFX overrideRadius.
-fn host_fire_fx_override_radius(shooter: Option<&Object>) -> f32 {
-    shooter
-        .and_then(|o| o.weapon_name_for_slot(0))
-        .map(crate::game_logic::weapon_bootstrap::host_primary_damage_radius_for_weapon_name)
-        .unwrap_or(0.0)
-}
-
 impl GameLogic {
     /// Execute a parsed `Weapon.ini` OCL at a source origin.
     ///
@@ -771,23 +763,22 @@ impl GameLogic {
                 && !fire.fire_fx_name.trim().is_empty()
                 && !fire.fire_fx_name.trim().eq_ignore_ascii_case("None")
             {
-                let radius = host_fire_fx_override_radius(self.objects.get(&fire.shooter_id));
                 let matrix = self
                     .objects
                     .get(&fire.shooter_id)
                     .map(|o| o.get_transform_matrix());
                 let _ = self.spawn_receiving_weapon_fire_fx_with_effects(
                     fire.origin,
-                    None,
+                    fire.target_position,
                     self.frame,
                     fire.shooter_id,
-                    None,
+                    fire.target_id,
                     &fire.fire_fx_name,
                     "",
                     &fire.fire_ocl_name,
                     "",
-                    0.0,
-                    radius,
+                    fire.weapon_speed,
+                    fire.primary_damage_radius,
                     matrix,
                     presentation_effects,
                 );
@@ -899,30 +890,6 @@ impl GameLogic {
                         &impact.detonation_ocl_name, projectile, presentation_effects,
                     ).error
                 }
-                ProjectileDetonationSource::DelayedDamage
-                    if !impact.detonation_ocl_name.is_empty() =>
-                {
-                    let outcome = self.execute_parsed_weapon_ocl_with_births(
-                        &impact.detonation_ocl_name,
-                        Some(impact.shooter_id),
-                        impact.source_team,
-                        impact.source_veterancy,
-                        impact.source_orientation,
-                        impact.source_velocity,
-                        impact.position,
-                        None,
-                        presentation_effects,
-                    );
-                    for &(id, (generation, epoch)) in &outcome.created {
-                        if self.spawn_identity_matches(id, generation, epoch)
-                            && let Some(object) = self.objects.get_mut(&id)
-                            && object.has_native_emp_update()
-                        {
-                            object.producer_id = None;
-                        }
-                    }
-                    outcome.error
-                }
                 _ => None,
             };
             if let Some(error) = error {
@@ -1016,7 +983,7 @@ impl GameLogic {
         use crate::game_logic::combat::ProjectileDetonationSource;
         use crate::presentation_frame::{FrozenWeaponVisualFxRoute, FrozenWeaponVisualSourceGate};
 
-        let (name, position, matrix, radius) = match &impact.detonation_source {
+        match &impact.detonation_source {
             ProjectileDetonationSource::Object {
                 id, pre_physics_pose, primary_damage_radius, ..
             } => {
@@ -1084,20 +1051,17 @@ impl GameLogic {
             }
             ProjectileDetonationSource::VirtualProjectile(projectile) => {
                 let Some(name) = name else { return };
-                (name, impact.position, Some(projectile.pose), projectile.primary_damage_radius)
+                let _ = self.dispatch_fx_list_at_host_position_oriented_with_effects(
+                    name,
+                    impact.position,
+                    Some(impact.position),
+                    0.0,
+                    projectile.primary_damage_radius,
+                    Some(projectile.pose),
+                    effects,
+                );
             }
-            ProjectileDetonationSource::DelayedDamage => {
-                let Some(name) = name else { return };
-                let shooter = self.objects.get(&impact.shooter_id);
-                (
-                    name, impact.position, shooter.map(Object::get_transform_matrix),
-                    host_fire_fx_override_radius(shooter),
-                )
-            }
-        };
-        let _ = self.dispatch_fx_list_at_host_position_oriented_with_effects(
-            name, position, Some(impact.position), 0.0, radius, matrix, effects,
-        );
+        }
     }
 
 }
