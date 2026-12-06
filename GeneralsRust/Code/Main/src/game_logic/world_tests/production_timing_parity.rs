@@ -932,9 +932,6 @@ fn queued_duration_restore_accepts_retained_inactive_controlling_player() {
                         .objects
                         .get_mut(&producer)
                         .unwrap()
-                        .collector_runtime
-                        .as_mut()
-                        .unwrap()
                         .owner_player_id = None;
                 }
                 let bytes = bincode_legacy::serialize(&saved).unwrap();
@@ -1035,9 +1032,6 @@ fn queued_duration_restore_rejects_missing_unit_definition_and_stale_or_ambiguou
                 .objects
                 .get_mut(&producer)
                 .unwrap()
-                .collector_runtime
-                .as_mut()
-                .unwrap()
                 .owner_player_id = Some(99);
             let mut stale = production_restore_receiver(&source);
             let error = builder
@@ -1051,9 +1045,6 @@ fn queued_duration_restore_rejects_missing_unit_definition_and_stale_or_ambiguou
             ambiguous_snapshot
                 .objects
                 .get_mut(&producer)
-                .unwrap()
-                .collector_runtime
-                .as_mut()
                 .unwrap()
                 .owner_player_id = None;
             let mut ambiguous = production_restore_receiver(&source);

@@ -30,7 +30,8 @@ trees, and scorch marks.
 
 The world stores objects by ObjectId, including disable masks and their
 deadlines, script flags, aircraft countermeasures, and active crate
-pickups. It also stores ordered requests, player state, and pickup history.
+pickups. Each object record also stores its owner, target, and supply inventory.
+The world includes ordered requests, player state, and pickup history.
 The required partition record saves cell membership, pending work in order,
 and cash and threat totals for the admitted grid. Each installed weapon
 stores its firing deadlines, FX deadline, and barrel cursor with its slot.

@@ -736,23 +736,39 @@ fn snapshot_restore_rebuilds_logic_u8_heights_like_cpp_visual_xfer() {
 }
 
 #[test]
-fn snapshot_restore_rebuilds_resource_depots_and_harvesters() {
+fn snapshot_restores_overlapping_supplies_and_worker_orders_by_id() {
     const CONTENT: &str = "Object TestSupplyPile\nKindOf = SUPPLY_SOURCE\nBody = ActiveBody Body\nMaxHealth = 100\nInitialHealth = 100\nEnd\nEnd\nObject TestWorker\nKindOf = VEHICLE HARVESTER SELECTABLE\nBody = ActiveBody Body\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = SupplyTruckAIUpdate AI\nEnd\nEnd\n";
     let mut source = authored_snapshot_world(CONTENT);
+    source.add_player(Player::new(1, Team::USA, "Worker owner one", true));
+    source.add_player(Player::new(7, Team::USA, "Worker owner two", false));
 
     let supply_id = source
         .create_object("TestSupplyPile", Team::Neutral, Vec3::new(20.0, 0.0, 20.0))
         .expect("failed to create supply object");
+    let other_supply_id = source
+        .create_object("TestSupplyPile", Team::Neutral, Vec3::new(20.0, 0.0, 20.0))
+        .unwrap();
     let worker_id = source
-        .create_object("TestWorker", Team::USA, Vec3::new(15.0, 0.0, 20.0))
+        .create_object_for_player("TestWorker", 1, Vec3::new(15.0, 0.0, 20.0))
         .expect("failed to create worker object");
 
-    {
-        let supply = source
-            .host_object_mut(supply_id)
-            .expect("supply object should exist");
-        supply.stored_resources.supplies = 2500;
-    }
+    let idle_worker_id = source
+        .create_object_for_player("TestWorker", 7, Vec3::new(16.0, 0.0, 20.0))
+        .unwrap();
+    source
+        .host_object_mut(supply_id)
+        .unwrap()
+        .set_stored_supplies(2500);
+    source
+        .host_object_mut(other_supply_id)
+        .unwrap()
+        .set_stored_supplies(937);
+    let target_position = Vec3::new(21.0, 0.0, 20.0);
+    let idle_worker = source.host_object_mut(idle_worker_id).unwrap();
+    assert_eq!(idle_worker.ai_state(), AIState::Idle);
+    idle_worker.target = Some(other_supply_id);
+    idle_worker.preferred_dock_id = Some(other_supply_id);
+    idle_worker.target_location = Some(target_position);
     {
         let worker = source
             .host_object_mut(worker_id)
@@ -770,6 +786,8 @@ fn snapshot_restore_rebuilds_resource_depots_and_harvesters() {
         .create_world_snapshot(&source)
         .expect("snapshot creation failed");
 
+    let encoded = snapshot.to_bytes().unwrap();
+    let snapshot = WorldSnapshot::from_bytes(&encoded).unwrap();
     let mut restored = authored_snapshot_world(CONTENT);
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
@@ -779,12 +797,22 @@ fn snapshot_restore_rebuilds_resource_depots_and_harvesters() {
         .host_object(supply_id)
         .expect("restored supply object should exist");
     assert_eq!(restored_supply.stored_resources.supplies, 2500);
+    let other_supply = restored.host_object(other_supply_id).unwrap();
+    assert_eq!(other_supply.stored_resources.supplies, 937);
+    assert_eq!(restored_supply.get_position(), other_supply.get_position());
 
     let restored_worker = restored
         .host_object(worker_id)
         .expect("restored worker should exist");
+    assert_eq!(restored_worker.owner_player_id, Some(1));
     assert_eq!(restored_worker.target, Some(supply_id));
     assert_eq!(restored_worker.ai_state(), AIState::Gathering);
+    let idle_worker = restored.host_object(idle_worker_id).unwrap();
+    assert_eq!(idle_worker.owner_player_id, Some(7));
+    assert_eq!(idle_worker.ai_state(), AIState::Idle);
+    assert_eq!(idle_worker.target, Some(other_supply_id));
+    assert_eq!(idle_worker.preferred_dock_id, Some(other_supply_id));
+    assert_eq!(idle_worker.target_location, Some(target_position));
 }
 
 #[test]

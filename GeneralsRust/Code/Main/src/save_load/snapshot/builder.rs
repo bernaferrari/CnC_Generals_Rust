@@ -47,18 +47,6 @@ impl SnapshotBuilder {
         game_logic: &GameLogic,
         object: &Object,
     ) -> SaveLoadResult<ObjectSnapshot> {
-        // CPP Object::getControllingPlayer derives identity from the actual
-        // team instance, never its faction. This Rust snapshot scalar agrees
-        // with the exact optional owner in CollectorRuntimeSnapshot. Unowned
-        // records retain their existing u32 padding; the optional owner is
-        // authoritative because this scalar cannot represent absence.
-        let player_id = object.owner_player_id.unwrap_or_else(|| match object.team {
-            Team::USA => 0,
-            Team::China => 1,
-            Team::GLA => 2,
-            Team::Neutral => 3,
-        });
-
         // Snapshot the object's state
         let status = self.snapshot_object_status(game_logic, object);
         let object_type = self.snapshot_object_type(game_logic, object)?;
@@ -93,7 +81,7 @@ impl SnapshotBuilder {
             id: object.id,
             template_name: object.template_name.clone(),
             team: object.team,
-            player_id,
+            owner_player_id: object.owner_player_id,
             producer_id: object.producer_id.filter(|id| id.0 != 0),
             geometry: GeometryInfo {
                 shape: None,
@@ -144,6 +132,18 @@ impl SnapshotBuilder {
             // sync, so capturing raw occupants silently drops garrisoned units.
             contained_objects: object.contained_unit_ids().to_vec(),
             container_object: object.contained_by,
+            target: object.target,
+            target_location: object.target_location,
+            supply: SupplyRuntimeSnapshot {
+                preferred_dock_id: object.preferred_dock_id,
+                supply_center_spawn_behavior_fired: object.supply_center_spawn_behavior_fired,
+                supply_truck_state: object.supply_truck_state,
+                supply_truck_force_pending: object.supply_truck_force_pending,
+                supply_truck_next_dock_action_frame: object.supply_truck_next_dock_action_frame,
+                warehouse_boxes: object.warehouse_boxes(),
+                stored_supply_boxes: object.carried_supply_boxes(),
+                generic_stored_supplies: object.stored_resources.supplies,
+            },
             modules: self.snapshot_object_modules(game_logic, object)?,
             object_type,
             hacker_disable_channel: object.hacker_disable_channel,
@@ -154,18 +154,6 @@ impl SnapshotBuilder {
             last_weapon_discharge_slot: weapon_discharge_marker.weapon_slot,
             last_weapon_discharge_barrel: weapon_discharge_marker.fired_barrel,
             last_weapon_discharge_frame: weapon_discharge_marker.logic_frame,
-            collector_runtime: Some(CollectorRuntimeSnapshot {
-                owner_player_id: object.owner_player_id,
-                preferred_dock_id: object.preferred_dock_id,
-                target: object.target,
-                supply_center_spawn_behavior_fired: object.supply_center_spawn_behavior_fired,
-                supply_truck_state: object.supply_truck_state,
-                supply_truck_force_pending: object.supply_truck_force_pending,
-                supply_truck_next_dock_action_frame: object.supply_truck_next_dock_action_frame,
-                warehouse_boxes: object.warehouse_boxes(),
-                stored_supply_boxes: object.carried_supply_boxes(),
-                generic_stored_supplies: object.stored_resources.supplies,
-            }),
             temporary_weapon_runtime,
             aircraft_countermeasures: game_logic.countermeasures.get(object.id).cloned(),
             money_crate: game_logic.host_money_crates.get(object.id).cloned(),
@@ -450,22 +438,9 @@ impl SnapshotBuilder {
                 is_powered: object.power_provided >= object.power_consumed,
                 connected_buildings: Vec::new(),
             })),
-            ObjectType::Projectile => Ok(ObjectTypeSnapshot::Projectile(ProjectileSnapshot {
-                projectile_type: object.template_name.clone(),
-                source_object: object.id,
-                target_object: object.target,
-                target_position: object.target_location.unwrap_or(object.get_position()),
-                flight_time: 0.0,
-                max_flight_time: 1.0,
-            })),
-            ObjectType::Supply | ObjectType::Neutral => {
-                Ok(ObjectTypeSnapshot::Resource(ResourceSnapshot {
-                    resource_type: object.template_name.clone(),
-                    amount: object.stored_resources.supplies,
-                    depletion_rate: 0.0,
-                    is_infinite: false,
-                }))
-            }
+            ObjectType::Projectile => Ok(ObjectTypeSnapshot::Projectile),
+            ObjectType::Supply => Ok(ObjectTypeSnapshot::Supply),
+            ObjectType::Neutral => Ok(ObjectTypeSnapshot::Neutral),
         }
     }
 
@@ -1549,48 +1524,6 @@ impl SnapshotBuilder {
         })
     }
 
-    #[allow(dead_code)] // Save system: will be wired to full save/load integration
-    fn snapshot_resource_manager(
-        &self,
-        _game_logic: &GameLogic,
-    ) -> SaveLoadResult<ResourceManagerSnapshot> {
-        let mut resource_ids: Vec<ObjectId> = _game_logic
-            .host_objects()
-            .registered()
-            .filter_map(|(id, object)| Self::is_resource_source_object(object).then_some(*id))
-            .collect();
-        resource_ids.sort();
-
-        let mut supply_deposits = Vec::new();
-        for resource_id in resource_ids {
-            let Some(resource) = _game_logic.host_object(resource_id) else {
-                continue;
-            };
-
-            let harvesters = _game_logic
-                .host_objects()
-                .registered()
-                .filter_map(|(id, object)| {
-                    (object.target == Some(resource_id)
-                        && (object.ai_state() == AIState::Gathering || object.is_worker()))
-                    .then_some(*id)
-                })
-                .collect();
-
-            supply_deposits.push(SupplyDepositSnapshot {
-                position: resource.get_position(),
-                amount: resource.stored_resources.supplies,
-                depletion_rate: 0.0,
-                harvesters,
-            });
-        }
-
-        Ok(ResourceManagerSnapshot {
-            supply_deposits,
-            resource_zones: Vec::new(),
-        })
-    }
-
     fn snapshot_pathfinding_cache(
         &self,
         game_logic: &GameLogic,
@@ -1804,17 +1737,6 @@ impl SnapshotBuilder {
             next_id: reg.next_id(),
             entries: reg.entries_snapshot(),
         })
-    }
-
-    pub(super) fn is_resource_source_object(object: &Object) -> bool {
-        // Authored inventory, pose and orders travel with the exact actor ID.
-        let template = &object.thing().template;
-        template.dock_kind != crate::game_logic::DockKind::SupplyWarehouse
-            && template.supply_truck_metadata.is_none()
-            && (object.object_type == ObjectType::Supply
-                || object.is_kind_of(KindOf::Resource)
-                || object.is_kind_of(KindOf::Harvestable)
-                || object.template_name.to_ascii_lowercase().contains("supply"))
     }
 
     pub(super) fn veterancy_bonuses_for_level(level: VeterancyLevel) -> VeterancyBonuses {

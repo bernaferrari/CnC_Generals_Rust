@@ -1,32 +1,9 @@
-//! Resource, combat, experience, and pathfinding snapshot records.
+//! Combat, experience, and pathfinding snapshot records.
 
 use super::SerializableVec3;
-use crate::game_logic::{GeometryInfo, ObjectId};
+use crate::game_logic::ObjectId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-
-/// Resource manager snapshot
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ResourceManagerSnapshot {
-    pub supply_deposits: Vec<SupplyDepositSnapshot>,
-    pub resource_zones: Vec<ResourceZoneSnapshot>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SupplyDepositSnapshot {
-    pub position: glam::Vec3,
-    pub amount: u32,
-    pub depletion_rate: f32,
-    pub harvesters: Vec<ObjectId>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ResourceZoneSnapshot {
-    pub bounds: GeometryInfo,
-    pub resource_type: String,
-    pub total_amount: u32,
-    pub remaining_amount: u32,
-}
 
 /// Combat tracking snapshot
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

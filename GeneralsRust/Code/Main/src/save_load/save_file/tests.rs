@@ -22,7 +22,6 @@ use crate::game_logic::{
     HackerDisableChannelPhase, HackerDisableChannelState, KindOf, ObjectId, Player,
     SupplyTruckState, Team, ThingTemplate,
 };
-use crate::save_load::snapshot::CollectorRuntimeSnapshot;
 use glam::Vec3;
 use std::time::{SystemTime, UNIX_EPOCH};
 

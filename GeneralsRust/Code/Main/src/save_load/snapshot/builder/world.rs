@@ -287,7 +287,6 @@ impl SnapshotBuilder {
             teams: self.snapshot_all_teams(game_logic)?,
             terrain: self.snapshot_terrain(game_logic)?,
             weather: self.snapshot_weather(game_logic)?,
-            resource_manager: self.snapshot_resource_manager(game_logic)?,
             combat_tracker: self.snapshot_combat_tracker(game_logic)?,
             experience_tracker: self.snapshot_experience_tracker(game_logic)?,
             pathfinding_cache: self.snapshot_pathfinding_cache(game_logic)?,
@@ -873,7 +872,6 @@ impl SnapshotBuilder {
         // ObjectSnapshot movement records are authoritative and must not be
         // reconstructed from a shared position-keyed cache.
         self.restore_weather(&snapshot.weather, game_logic)?;
-        self.restore_resource_manager(&snapshot.resource_manager, game_logic)?;
         self.restore_combat_tracker(&snapshot.combat_tracker, game_logic)?;
         // AI::xfer transfers its version alone. The admitted PlayerList
         // already owns build permissions, and each saved AI owns difficulty.

@@ -730,31 +730,23 @@ impl SnapshotBuilder {
         object.hacker_disable_channel = snapshot.hacker_disable_channel;
         object.producer_id = snapshot.producer_id.filter(|id| id.0 != 0);
 
-        if let Some(runtime) = &snapshot.collector_runtime {
-            object.owner_player_id = runtime.owner_player_id;
-            object.preferred_dock_id = runtime.preferred_dock_id;
-            // Do not route snapshot restoration through `set_target`: the
-            // live order setter intentionally moves a target-less object to
-            // Idle, while the independently serialized AIState may be
-            // SpecialAbility, Gathering, or ReturningResources.
-            object.target = runtime.target;
-            if runtime.target.is_none() {
-                object.target_location = None;
-            }
-            object.supply_center_spawn_behavior_fired = runtime.supply_center_spawn_behavior_fired;
-            object.supply_truck_state = runtime.supply_truck_state;
-            object.supply_truck_force_pending = runtime.supply_truck_force_pending;
-            object.supply_truck_next_dock_action_frame =
-                runtime.supply_truck_next_dock_action_frame;
-            // C++ SupplyWarehouseDockUpdate::loadPostProcess
-            // updateDrawableSupplyStatus(startingBoxes, boxesStored).
-            object.set_stored_supplies(runtime.generic_stored_supplies);
-            if object.thing().template.supply_truck_metadata.is_some() {
-                object.set_carried_supply_boxes(runtime.stored_supply_boxes);
-            }
-            if object.thing().template.dock_kind == crate::game_logic::DockKind::SupplyWarehouse {
-                object.set_warehouse_boxes(runtime.warehouse_boxes);
-            }
+        object.owner_player_id = snapshot.owner_player_id;
+        // These are saved state. The live order setter can change the AI state.
+        object.target = snapshot.target;
+        object.target_location = snapshot.target_location;
+        let supply = &snapshot.supply;
+        object.preferred_dock_id = supply.preferred_dock_id;
+        object.supply_center_spawn_behavior_fired = supply.supply_center_spawn_behavior_fired;
+        object.supply_truck_state = supply.supply_truck_state;
+        object.supply_truck_force_pending = supply.supply_truck_force_pending;
+        object.supply_truck_next_dock_action_frame = supply.supply_truck_next_dock_action_frame;
+        object.set_stored_supplies(supply.generic_stored_supplies);
+        if object.thing().template.supply_truck_metadata.is_some() {
+            object.set_carried_supply_boxes(supply.stored_supply_boxes);
+        }
+        // C++ SupplyWarehouseDockUpdate::loadPostProcess updates its drawable.
+        if object.thing().template.dock_kind == crate::game_logic::DockKind::SupplyWarehouse {
+            object.set_warehouse_boxes(supply.warehouse_boxes);
         }
 
         // C++ TempWeaponBonusHelper::xfer (`TempWeaponBonusHelper.cpp:112-113`)
@@ -1024,8 +1016,8 @@ impl SnapshotBuilder {
 
                     // A saved controlling player can be defeated but retained.
                     // Reference validity is independent of live eligibility to
-                    // produce. Legacy ownerless records require one unambiguous
-                    // retained player; never select the first active teammate.
+                    // produce. Faction-only producers can queue live. On load
+                    // their faction must resolve to one retained player.
                     let production_owner = match object.owner_player_id {
                         Some(id) => game_logic
                             .get_player(id)
@@ -1221,21 +1213,9 @@ impl SnapshotBuilder {
                     object.power_provided = building_snapshot.power_provided;
                 }
             }
-            ObjectTypeSnapshot::Projectile(projectile_snapshot) => {
-                object.object_type = ObjectType::Projectile;
-                object.target = projectile_snapshot.target_object;
-                object.target_location = Some(projectile_snapshot.target_position);
-            }
-            ObjectTypeSnapshot::Resource(resource_snapshot) => {
-                object.object_type = if object.is_kind_of(KindOf::Resource)
-                    || object.is_kind_of(KindOf::Harvestable)
-                {
-                    ObjectType::Supply
-                } else {
-                    ObjectType::Neutral
-                };
-                object.set_stored_supplies(resource_snapshot.amount);
-            }
+            ObjectTypeSnapshot::Projectile => object.object_type = ObjectType::Projectile,
+            ObjectTypeSnapshot::Supply => object.object_type = ObjectType::Supply,
+            ObjectTypeSnapshot::Neutral => object.object_type = ObjectType::Neutral,
         }
 
         Ok(())
@@ -1489,76 +1469,6 @@ impl SnapshotBuilder {
             weather_snapshot.next_weather_change,
         );
         game_logic.set_weather_visible(weather_snapshot.visible);
-
-        Ok(())
-    }
-
-    pub(super) fn restore_resource_manager(
-        &self,
-        resource_mgr_snapshot: &ResourceManagerSnapshot,
-        game_logic: &mut GameLogic,
-    ) -> SaveLoadResult<()> {
-        let mut resource_ids: Vec<ObjectId> = game_logic
-            .host_objects()
-            .registered()
-            .filter_map(|(id, object)| Self::is_resource_source_object(object).then_some(*id))
-            .collect();
-        resource_ids.sort();
-
-        let mut used = std::collections::HashSet::new();
-        for depot in &resource_mgr_snapshot.supply_deposits {
-            let mut best: Option<(ObjectId, f32)> = None;
-            for resource_id in &resource_ids {
-                if used.contains(resource_id) {
-                    continue;
-                }
-                let Some(object) = game_logic.host_object(*resource_id) else {
-                    continue;
-                };
-                let dist_sq = object.get_position().distance_squared(depot.position);
-                match best {
-                    Some((_, best_dist)) if dist_sq >= best_dist => {}
-                    _ => best = Some((*resource_id, dist_sq)),
-                }
-            }
-
-            let Some((resource_id, _)) = best else {
-                log::warn!(
-                    "No resource object available while restoring supply depot at {:?}",
-                    depot.position
-                );
-                continue;
-            };
-
-            used.insert(resource_id);
-
-            {
-                if !game_logic.set_registered_object_position_with_effects(
-                    resource_id, depot.position, 0, &mut Default::default(),
-                ) {
-                    continue;
-                }
-                let Some(resource_obj) = game_logic.host_object_mut(resource_id) else {
-                    continue;
-                };
-                resource_obj.set_stored_supplies(depot.amount);
-                if resource_obj.object_type != ObjectType::Supply
-                    && (resource_obj.is_kind_of(KindOf::Resource)
-                        || resource_obj.is_kind_of(KindOf::Harvestable))
-                {
-                    resource_obj.object_type = ObjectType::Supply;
-                }
-            }
-
-            for harvester_id in &depot.harvesters {
-                if let Some(harvester) = game_logic.host_object_mut(*harvester_id) {
-                    harvester.target = Some(resource_id);
-                    if matches!(harvester.ai_state(), AIState::Idle | AIState::Moving) {
-                        harvester.restore_ai_state(AIState::Gathering);
-                    }
-                }
-            }
-        }
 
         Ok(())
     }

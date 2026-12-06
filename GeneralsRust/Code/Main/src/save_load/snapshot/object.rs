@@ -29,14 +29,10 @@ pub struct WeaponSlotSnapshot {
     pub barrel: WeaponBarrelStateSnapshot,
 }
 
-/// Mutable economy/collector ownership state appended at schema v5.  It is a
-/// separate object tail so v1-v4 object records preserve their exact layout.
-/// Physical counts belong to the actor record; generic stored supplies retain their own units.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CollectorRuntimeSnapshot {
-    pub owner_player_id: Option<u32>,
+/// Supply behavior state, signed box counts, and generic supply units.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupplyRuntimeSnapshot {
     pub preferred_dock_id: Option<ObjectId>,
-    pub target: Option<ObjectId>,
     pub supply_center_spawn_behavior_fired: bool,
     pub supply_truck_state: SupplyTruckState,
     pub supply_truck_force_pending: bool,
@@ -52,7 +48,7 @@ pub struct ObjectSnapshot {
     pub id: ObjectId,
     pub template_name: String,
     pub team: Team,
-    pub player_id: u32,
+    pub owner_player_id: Option<u32>,
     /// C++ Object::m_producerID, retained even after the producer is destroyed.
     pub producer_id: Option<ObjectId>,
 
@@ -70,6 +66,9 @@ pub struct ObjectSnapshot {
     pub weapons: [Option<WeaponSlotSnapshot>; 3],
     pub contained_objects: Vec<ObjectId>,
     pub container_object: Option<ObjectId>,
+    pub target: Option<ObjectId>,
+    pub target_location: Option<Vec3>,
+    pub supply: SupplyRuntimeSnapshot,
 
     // Module states
     /// Keyed by explicit module name; ordered so archives encode
@@ -96,11 +95,6 @@ pub struct ObjectSnapshot {
     pub last_weapon_discharge_barrel: u8,
     #[serde(default)]
     pub last_weapon_discharge_frame: u32,
-
-    /// v5 collector/ownership tail. Older saves leave this absent and retain
-    /// their historic fail-closed fresh collector state.
-    #[serde(default)]
-    pub collector_runtime: Option<CollectorRuntimeSnapshot>,
 
     /// v8 source-keyed C++ FireWeaponWhenDamaged/Dead behavior runtime.
     /// This tail is deliberately separate from ordinary WeaponSet slots:
@@ -553,8 +547,9 @@ pub struct UpgradeModuleSnapshot {
 pub enum ObjectTypeSnapshot {
     Unit(UnitSnapshot),
     Building(BuildingSnapshot),
-    Projectile(ProjectileSnapshot),
-    Resource(ResourceSnapshot),
+    Projectile,
+    Supply,
+    Neutral,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -574,41 +569,6 @@ pub struct BuildingSnapshot {
     pub power_required: i32,
     pub is_powered: bool,
     pub connected_buildings: Vec<ObjectId>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ProjectileSnapshot {
-    pub projectile_type: String,
-    pub source_object: ObjectId,
-    pub target_object: Option<ObjectId>,
-    pub target_position: glam::Vec3,
-    pub flight_time: f32,
-    pub max_flight_time: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ResourceSnapshot {
-    pub resource_type: String,
-    pub amount: u32,
-    pub depletion_rate: f32,
-    pub is_infinite: bool,
-}
-
-impl Default for CollectorRuntimeSnapshot {
-    fn default() -> Self {
-        Self {
-            owner_player_id: None,
-            preferred_dock_id: None,
-            target: None,
-            supply_center_spawn_behavior_fired: false,
-            supply_truck_state: SupplyTruckState::Idle,
-            supply_truck_force_pending: false,
-            supply_truck_next_dock_action_frame: 0,
-            warehouse_boxes: 0,
-            stored_supply_boxes: 0,
-            generic_stored_supplies: 0,
-        }
-    }
 }
 
 impl ObjectSnapshot {

@@ -419,10 +419,11 @@ fn typed_world_round_trips_exact_player_template_binding_tail() {
     let mut collector = default_object_snapshot();
     collector.id = ObjectId(81);
     collector.producer_id = Some(ObjectId(80));
-    collector.collector_runtime = Some(CollectorRuntimeSnapshot {
-        owner_player_id: Some(7),
+    collector.owner_player_id = Some(7);
+    collector.target = Some(ObjectId(79));
+    collector.target_location = Some(glam::Vec3::new(12.5, 0.0, -2.0));
+    collector.supply = SupplyRuntimeSnapshot {
         preferred_dock_id: Some(ObjectId(80)),
-        target: Some(ObjectId(79)),
         supply_center_spawn_behavior_fired: true,
         supply_truck_state: SupplyTruckState::DockingCenter,
         supply_truck_force_pending: true,
@@ -430,7 +431,7 @@ fn typed_world_round_trips_exact_player_template_binding_tail() {
         warehouse_boxes: -2,
         stored_supply_boxes: 6,
         generic_stored_supplies: 37,
-    });
+    };
     world.lifecycle_records.object_order.push(collector.id);
     world.objects.insert(collector.id, collector);
 
@@ -445,20 +446,15 @@ fn typed_world_round_trips_exact_player_template_binding_tail() {
             template_index: 12,
         }]
     );
+    let collector = &restored.objects[&ObjectId(81)];
+    assert_eq!(collector.producer_id, Some(ObjectId(80)));
+    assert_eq!(collector.owner_player_id, Some(7));
+    assert_eq!(collector.target, Some(ObjectId(79)));
+    assert_eq!(collector.target_location, Some(glam::Vec3::new(12.5, 0.0, -2.0)));
     assert_eq!(
-        restored.objects[&ObjectId(81)].producer_id,
-        Some(ObjectId(80))
-    );
-    assert_eq!(
-        restored
-            .objects
-            .get(&ObjectId(81))
-            .and_then(|object| object.collector_runtime.as_ref())
-            .expect("v5 collector tail"),
-        &CollectorRuntimeSnapshot {
-            owner_player_id: Some(7),
+        collector.supply,
+        SupplyRuntimeSnapshot {
             preferred_dock_id: Some(ObjectId(80)),
-            target: Some(ObjectId(79)),
             supply_center_spawn_behavior_fired: true,
             supply_truck_state: SupplyTruckState::DockingCenter,
             supply_truck_force_pending: true,

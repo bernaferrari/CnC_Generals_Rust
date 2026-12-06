@@ -116,25 +116,9 @@ fn test_object_snapshot_serialization() {
     let mut world = SnapshotBuilder::new()
         .create_world_snapshot(&logic)
         .unwrap();
-    assert_eq!(world.objects[&id].player_id, 1);
-    assert_eq!(world.objects[&second_id].player_id, 7);
-    assert_eq!(
-        world.objects[&second_id]
-            .collector_runtime
-            .as_ref()
-            .unwrap()
-            .owner_player_id,
-        Some(7)
-    );
-    assert_eq!(world.objects[&unowned_id].player_id, 0);
-    assert_eq!(
-        world.objects[&unowned_id]
-            .collector_runtime
-            .as_ref()
-            .unwrap()
-            .owner_player_id,
-        None
-    );
+    assert_eq!(world.objects[&id].owner_player_id, Some(1));
+    assert_eq!(world.objects[&second_id].owner_player_id, Some(7));
+    assert_eq!(world.objects[&unowned_id].owner_player_id, None);
     let mut snapshot = world.objects.remove(&id).unwrap();
     // This is a scalar encoding control, not an ObjectId allocation test.
     snapshot.id = ObjectId(123);
@@ -148,7 +132,7 @@ fn test_object_snapshot_serialization() {
     assert_eq!(deserialized.id, ObjectId(123));
     assert_eq!(deserialized.template_name, "TestUnit");
     assert_eq!(deserialized.team, Team::USA);
-    assert_eq!(deserialized.player_id, 1);
+    assert_eq!(deserialized.owner_player_id, Some(1));
 }
 
 #[test]

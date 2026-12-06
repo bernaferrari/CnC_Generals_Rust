@@ -8,7 +8,7 @@ use super::{
     AIPlayerSnapshot, ClientDrawableWorldSnapshot, CombatParticleRegistrySnapshot,
     CombatTrackerSnapshot, ExperienceTrackerSnapshot,
     HostUpgradeRegistrySnapshot, ObjectSnapshot, ObjectStatusSnapshot, PathfindingCacheSnapshot,
-    PlayerSnapshot, ResourceManagerSnapshot, SpecialPowerStrikeRegistrySnapshot, TeamSnapshot,
+    PlayerSnapshot, SpecialPowerStrikeRegistrySnapshot, TeamSnapshot,
     TerrainSnapshot, WeatherSnapshot,
 };
 use crate::game_logic::*;
@@ -150,7 +150,6 @@ pub struct WorldSnapshot {
     pub weather: WeatherSnapshot,
 
     // Game logic state
-    pub resource_manager: ResourceManagerSnapshot,
     pub combat_tracker: CombatTrackerSnapshot,
     pub experience_tracker: ExperienceTrackerSnapshot,
     pub pathfinding_cache: PathfindingCacheSnapshot,
@@ -581,7 +580,6 @@ impl Default for WorldSnapshot {
             teams: Vec::new(),
             terrain: TerrainSnapshot::default(),
             weather: WeatherSnapshot::default(),
-            resource_manager: ResourceManagerSnapshot::default(),
             combat_tracker: CombatTrackerSnapshot::default(),
             experience_tracker: ExperienceTrackerSnapshot::default(),
             pathfinding_cache: PathfindingCacheSnapshot::default(),
