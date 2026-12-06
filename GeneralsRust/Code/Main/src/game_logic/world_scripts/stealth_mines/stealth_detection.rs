@@ -742,11 +742,13 @@ impl GameLogic {
             let local_owner = self.is_object_locally_controlled(id);
             let module = obj.stealth_update_data().copied();
             let hint = module.is_some_and(|data| {
+                use generals_sim::object::ObjectStatusMaskType as Mask;
+                let configured = Mask::from_bits_retain(data.hint_detectable_status);
                 !obj.status.stealthed
                     && obj.stealth_update_runs(&data)
                     && local_owner
-                    && ((data.hint_detectable.is_firing_weapon && obj.status.is_firing_weapon)
-                        || (data.hint_detectable.is_using_ability && obj.status.using_ability))
+                    && ((configured.contains(Mask::IS_FIRING_WEAPON) && obj.status.is_firing_weapon)
+                        || (configured.contains(Mask::IS_USING_ABILITY) && obj.status.using_ability))
             });
             let can_disguise = module.is_some_and(|data| data.disguises_as_team);
             // C++ isDisguised() is `m_disguiseAsTemplate != NULL` (set on

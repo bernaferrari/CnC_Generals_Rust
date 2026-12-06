@@ -9,6 +9,8 @@
 //! Faithful to C++ implementation where stealth affects visibility independent
 //! of fog-of-war (can be stealthed even in visible area, or revealed despite FOW)
 
+pub use generals_game_domain::stealth::{StealthForbiddenConditions, StealthUpdateData};
+
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
 use game_engine::common::message_stream::ObjectID;
 use log::{debug, trace};

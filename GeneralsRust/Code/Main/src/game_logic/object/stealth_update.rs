@@ -13,270 +13,87 @@ use super::*;
 use crate::assets::ini_parser::BehaviorModuleDefinition;
 use game_engine::common::ini::INI;
 
-/// C++ `StealthLevel` bits in `TheStealthLevelNames` order (StealthUpdate.h:43-62).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct StealthForbiddenConditions(u32);
-
-impl StealthForbiddenConditions {
-    pub const ATTACKING: Self = Self(1 << 0);
-    pub const MOVING: Self = Self(1 << 1);
-    pub const USING_ABILITY: Self = Self(1 << 2);
-    pub const FIRING_PRIMARY: Self = Self(1 << 3);
-    pub const FIRING_SECONDARY: Self = Self(1 << 4);
-    pub const FIRING_TERTIARY: Self = Self(1 << 5);
-    pub const NO_BLACK_MARKET: Self = Self(1 << 6);
-    pub const TAKING_DAMAGE: Self = Self(1 << 7);
-    pub const RIDERS_ATTACKING: Self = Self(1 << 8);
-    /// C++ `STEALTH_NOT_WHILE_FIRING_WEAPON`.
-    pub const FIRING_WEAPON: Self = Self(
-        Self::FIRING_PRIMARY.0 | Self::FIRING_SECONDARY.0 | Self::FIRING_TERTIARY.0,
-    );
-
-    const NAMES: [(&'static str, Self); 9] = [
-        ("ATTACKING", Self::ATTACKING),
-        ("MOVING", Self::MOVING),
-        ("USING_ABILITY", Self::USING_ABILITY),
-        ("FIRING_PRIMARY", Self::FIRING_PRIMARY),
-        ("FIRING_SECONDARY", Self::FIRING_SECONDARY),
-        ("FIRING_TERTIARY", Self::FIRING_TERTIARY),
-        ("NO_BLACK_MARKET", Self::NO_BLACK_MARKET),
-        ("TAKING_DAMAGE", Self::TAKING_DAMAGE),
-        ("RIDERS_ATTACKING", Self::RIDERS_ATTACKING),
-    ];
-
-    pub const fn empty() -> Self {
-        Self(0)
+/// Parse one authored `Behavior = StealthUpdate` block with the C++
+/// field parsers (StealthUpdate.cpp:72-104). A malformed value keeps the
+/// constructor default, as an INI parse failure leaves the field untouched.
+pub(crate) fn stealth_update_from_module(module: &BehaviorModuleDefinition) -> StealthUpdateData {
+    let mut data = StealthUpdateData::default();
+    let field = |name: &str| {
+        module
+            .attribute(name)
+            .map(|value| value.split(';').next().unwrap_or_default().trim())
+            .filter(|value| !value.is_empty())
+    };
+    let first = |name: &str| field(name).and_then(|value| value.split_whitespace().next());
+    if let Some(v) = first("StealthDelay").and_then(|v| INI::parse_duration_unsigned_int(v).ok()) {
+        data.stealth_delay_frames = v;
     }
-
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
+    if let Some(v) = first("MoveThresholdSpeed").and_then(|v| INI::parse_velocity_real(v).ok()) {
+        data.move_threshold_speed = v;
     }
-
-    /// Any bit of `other` is set.
-    pub const fn intersects(self, other: Self) -> bool {
-        self.0 & other.0 != 0
+    if let Some(v) = field("StealthForbiddenConditions").and_then(StealthForbiddenConditions::parse) {
+        data.forbidden_conditions = v;
     }
-
-    /// Every bit of `other` is set.
-    pub const fn contains(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-
-    /// C++ `INI::parseBitString32` against `TheStealthLevelNames`
-    /// (INI.cpp:880-910): `NONE` clears, names OR together. Unknown names
-    /// reject the value.
-    pub fn parse(value: &str) -> Option<Self> {
-        let mut bits = Self::empty();
-        for token in value.split_whitespace() {
-            if token.eq_ignore_ascii_case("NONE") {
-                bits = Self::empty();
-                continue;
-            }
-            let (_, flag) = Self::NAMES
-                .iter()
-                .find(|(name, _)| name.eq_ignore_ascii_case(token))?;
-            bits = bits.union(*flag);
-        }
-        Some(bits)
-    }
-}
-
-/// C++ `HintDetectableConditions` (an `ObjectStatusMaskType`) over the two
-/// statuses the host tracks for stealth hints.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct StealthHintConditions {
-    /// `IS_FIRING_WEAPON`.
-    pub is_firing_weapon: bool,
-    /// `USING_ABILITY`.
-    pub is_using_ability: bool,
-}
-
-impl StealthHintConditions {
-    /// C++ `ObjectStatusMaskType::parseFromINI`; status names outside the
-    /// two tracked bits contribute nothing.
-    fn parse(value: &str) -> Self {
-        let mut hint = Self::default();
-        for token in value.split_whitespace() {
+    if let Some(v) = field("HintDetectableConditions") {
+        use generals_sim::object::ObjectStatusMaskType as Mask;
+        for token in v.split_whitespace() {
             if token.eq_ignore_ascii_case("IS_FIRING_WEAPON") {
-                hint.is_firing_weapon = true;
+                data.hint_detectable_status |= Mask::IS_FIRING_WEAPON.bits();
             } else if token.eq_ignore_ascii_case("USING_ABILITY") {
-                hint.is_using_ability = true;
+                data.hint_detectable_status |= Mask::IS_USING_ABILITY.bits();
             }
         }
-        hint
     }
+    if let Some(v) = field("RequiredStatus")
+        .and_then(crate::game_logic::host_temporary_weapon_behavior::parse_cxx_object_status_mask)
+    {
+        data.required_status = v.0;
+    }
+    if let Some(v) = field("ForbiddenStatus")
+        .and_then(crate::game_logic::host_temporary_weapon_behavior::parse_cxx_object_status_mask)
+    {
+        data.forbidden_status = v.0;
+    }
+    if let Some(v) = first("FriendlyOpacityMin").and_then(|v| INI::parse_percent_to_real(v).ok()) {
+        data.friendly_opacity_min = v;
+    }
+    if let Some(v) = first("FriendlyOpacityMax").and_then(|v| INI::parse_percent_to_real(v).ok()) {
+        data.friendly_opacity_max = v;
+    }
+    if let Some(v) = first("PulseFrequency").and_then(|v| INI::parse_duration_unsigned_int(v).ok()) {
+        data.pulse_frames = v;
+    }
+    if let Some(v) = first("DisguiseTransitionTime").and_then(|v| INI::parse_duration_unsigned_int(v).ok()) {
+        data.disguise_transition_frames = v;
+    }
+    if let Some(v) = first("DisguiseRevealTransitionTime").and_then(|v| INI::parse_duration_unsigned_int(v).ok()) {
+        data.disguise_reveal_transition_frames = v;
+    }
+    let flag = |name: &str| first(name).and_then(|v| INI::parse_bool(v).ok());
+    if let Some(v) = flag("DisguisesAsTeam") {
+        data.disguises_as_team = v;
+    }
+    if let Some(v) = first("RevealDistanceFromTarget").and_then(|v| INI::parse_real(v).ok()) {
+        data.reveal_distance_from_target = v;
+    }
+    if let Some(v) = flag("OrderIdleEnemiesToAttackMeUponReveal") {
+        data.order_idle_enemies_to_attack_me_upon_reveal = v;
+    }
+    if let Some(v) = flag("InnateStealth") {
+        data.innate_stealth = v;
+    }
+    if let Some(v) = flag("UseRiderStealth") {
+        data.use_rider_stealth = v;
+    }
+    if let Some(v) = first("BlackMarketCheckDelay").and_then(|v| INI::parse_duration_unsigned_int(v).ok()) {
+        data.black_market_check_frames = v;
+    }
+    if let Some(v) = flag("GrantedBySpecialPower") {
+        data.granted_by_special_power = v;
+    }
+    data
 }
 
-/// C++ `StealthUpdateModuleData` (StealthUpdate.cpp:45-104).
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct StealthUpdateData {
-    /// `StealthDelay` (parseDurationUnsignedInt). C++ default `UINT_MAX`.
-    pub stealth_delay_frames: u32,
-    /// `StealthForbiddenConditions` (`m_stealthLevel`).
-    pub forbidden_conditions: StealthForbiddenConditions,
-    /// `MoveThresholdSpeed` (parseVelocityReal, distance per frame).
-    pub move_threshold_speed: f32,
-    /// `HintDetectableConditions`.
-    pub hint_detectable: StealthHintConditions,
-    /// Status bits all required for stealth.
-    pub required_status: u64,
-    /// Status bits that prohibit stealth when any is set.
-    pub forbidden_status: u64,
-    /// `FriendlyOpacityMin` (parsePercentToReal).
-    pub friendly_opacity_min: f32,
-    /// `FriendlyOpacityMax` (parsePercentToReal).
-    pub friendly_opacity_max: f32,
-    /// `PulseFrequency` (parseDurationUnsignedInt).
-    pub pulse_frames: u32,
-    /// Authored gain and reveal transition durations in logic frames.
-    pub disguise_transition_frames: u32,
-    pub disguise_reveal_transition_frames: u32,
-    /// `DisguisesAsTeam` (`m_teamDisguised`).
-    pub disguises_as_team: bool,
-    /// `RevealDistanceFromTarget`.
-    pub reveal_distance_from_target: f32,
-    /// `OrderIdleEnemiesToAttackMeUponReveal`.
-    pub order_idle_enemies_to_attack_me_upon_reveal: bool,
-    /// `InnateStealth`. C++ default true.
-    pub innate_stealth: bool,
-    /// `UseRiderStealth`.
-    pub use_rider_stealth: bool,
-    /// `BlackMarketCheckDelay` (parseDurationUnsignedInt).
-    pub black_market_check_frames: u32,
-    /// `GrantedBySpecialPower`: the module sleeps until `receiveGrant`.
-    pub granted_by_special_power: bool,
-}
-
-impl Default for StealthUpdateData {
-    /// C++ `StealthUpdateModuleData::StealthUpdateModuleData` (StealthUpdate.cpp:45-68).
-    fn default() -> Self {
-        Self {
-            stealth_delay_frames: u32::MAX,
-            forbidden_conditions: StealthForbiddenConditions::empty(),
-            move_threshold_speed: 0.0,
-            hint_detectable: StealthHintConditions::default(),
-            required_status: 0,
-            forbidden_status: 0,
-            friendly_opacity_min: 0.5,
-            friendly_opacity_max: 1.0,
-            pulse_frames: 30,
-            disguise_transition_frames: 0,
-            disguise_reveal_transition_frames: 0,
-            disguises_as_team: false,
-            reveal_distance_from_target: 0.0,
-            order_idle_enemies_to_attack_me_upon_reveal: false,
-            innate_stealth: true,
-            use_rider_stealth: false,
-            black_market_check_frames: 0,
-            granted_by_special_power: false,
-        }
-    }
-}
-
-impl StealthUpdateData {
-    /// Copy the effective typed module selected by ThingTemplate inheritance.
-    pub(crate) fn from_admitted_module(module: &gamelogic::stealth_update::StealthUpdateModuleData) -> Self {
-        use generals_sim::object::ObjectStatusMaskType;
-        let data = module.authored_fields();
-        Self {
-            stealth_delay_frames: data.stealth_delay_frames,
-            forbidden_conditions: StealthForbiddenConditions(data.stealth_level_mask),
-            move_threshold_speed: data.stealth_speed,
-            hint_detectable: StealthHintConditions {
-                is_firing_weapon: data.hint_detectable_states.contains(ObjectStatusMaskType::IS_FIRING_WEAPON),
-                is_using_ability: data.hint_detectable_states.contains(ObjectStatusMaskType::IS_USING_ABILITY),
-            },
-            required_status: data.required_status.bits(),
-            forbidden_status: data.forbidden_status.bits(),
-            friendly_opacity_min: data.friendly_opacity_min,
-            friendly_opacity_max: data.friendly_opacity_max,
-            pulse_frames: data.pulse_frames,
-            disguise_transition_frames: data.disguise_transition_frames,
-            disguise_reveal_transition_frames: data.disguise_reveal_transition_frames,
-            disguises_as_team: data.team_disguised,
-            reveal_distance_from_target: data.reveal_distance_from_target,
-            order_idle_enemies_to_attack_me_upon_reveal: data.order_idle_enemies_to_attack,
-            innate_stealth: data.innate_stealth,
-            use_rider_stealth: data.use_rider_stealth,
-            black_market_check_frames: data.black_market_check_frames,
-            granted_by_special_power: data.granted_by_special_power,
-        }
-    }
-
-    /// Parse one authored `Behavior = StealthUpdate` block with the C++
-    /// field parsers (StealthUpdate.cpp:72-104). A malformed value keeps the
-    /// constructor default, as an INI parse failure leaves the field untouched.
-    pub fn from_module(module: &BehaviorModuleDefinition) -> Self {
-        let mut data = Self::default();
-        let field = |name: &str| {
-            module
-                .attribute(name)
-                .map(|value| value.split(';').next().unwrap_or_default().trim())
-                .filter(|value| !value.is_empty())
-        };
-        let first = |name: &str| field(name).and_then(|value| value.split_whitespace().next());
-        if let Some(v) = first("StealthDelay").and_then(|v| INI::parse_duration_unsigned_int(v).ok()) {
-            data.stealth_delay_frames = v;
-        }
-        if let Some(v) = first("MoveThresholdSpeed").and_then(|v| INI::parse_velocity_real(v).ok()) {
-            data.move_threshold_speed = v;
-        }
-        if let Some(v) = field("StealthForbiddenConditions").and_then(StealthForbiddenConditions::parse) {
-            data.forbidden_conditions = v;
-        }
-        if let Some(v) = field("HintDetectableConditions") {
-            data.hint_detectable = StealthHintConditions::parse(v);
-        }
-        if let Some(v) = field("RequiredStatus")
-            .and_then(crate::game_logic::host_temporary_weapon_behavior::parse_cxx_object_status_mask)
-        {
-            data.required_status = v.0;
-        }
-        if let Some(v) = field("ForbiddenStatus")
-            .and_then(crate::game_logic::host_temporary_weapon_behavior::parse_cxx_object_status_mask)
-        {
-            data.forbidden_status = v.0;
-        }
-        if let Some(v) = first("FriendlyOpacityMin").and_then(|v| INI::parse_percent_to_real(v).ok()) {
-            data.friendly_opacity_min = v;
-        }
-        if let Some(v) = first("FriendlyOpacityMax").and_then(|v| INI::parse_percent_to_real(v).ok()) {
-            data.friendly_opacity_max = v;
-        }
-        if let Some(v) = first("PulseFrequency").and_then(|v| INI::parse_duration_unsigned_int(v).ok()) {
-            data.pulse_frames = v;
-        }
-        if let Some(v) = first("DisguiseTransitionTime").and_then(|v| INI::parse_duration_unsigned_int(v).ok()) {
-            data.disguise_transition_frames = v;
-        }
-        if let Some(v) = first("DisguiseRevealTransitionTime").and_then(|v| INI::parse_duration_unsigned_int(v).ok()) {
-            data.disguise_reveal_transition_frames = v;
-        }
-        let flag = |name: &str| first(name).and_then(|v| INI::parse_bool(v).ok());
-        if let Some(v) = flag("DisguisesAsTeam") {
-            data.disguises_as_team = v;
-        }
-        if let Some(v) = first("RevealDistanceFromTarget").and_then(|v| INI::parse_real(v).ok()) {
-            data.reveal_distance_from_target = v;
-        }
-        if let Some(v) = flag("OrderIdleEnemiesToAttackMeUponReveal") {
-            data.order_idle_enemies_to_attack_me_upon_reveal = v;
-        }
-        if let Some(v) = flag("InnateStealth") {
-            data.innate_stealth = v;
-        }
-        if let Some(v) = flag("UseRiderStealth") {
-            data.use_rider_stealth = v;
-        }
-        if let Some(v) = first("BlackMarketCheckDelay").and_then(|v| INI::parse_duration_unsigned_int(v).ok()) {
-            data.black_market_check_frames = v;
-        }
-        if let Some(v) = flag("GrantedBySpecialPower") {
-            data.granted_by_special_power = v;
-        }
-        data
-    }
-}
 
 /// Inputs to C++ `StealthUpdate::allowedToStealth` that live outside the
 /// stealthing Object (StealthUpdate.cpp:234-401).

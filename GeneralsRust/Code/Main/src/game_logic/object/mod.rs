@@ -2310,7 +2310,8 @@ pub use stealth::{
     stealth_second_material_pass_opacity, stealth_update_pulse_opacity,
 };
 pub(crate) use stealth_update::StealthWorldFacts;
-pub use stealth_update::{StealthForbiddenConditions, StealthHintConditions, StealthUpdateData};
+pub(crate) use stealth_update::stealth_update_from_module;
+pub use generals_sim::stealth::{StealthForbiddenConditions, StealthUpdateData};
 pub use visual::ObjectVisualInfo;
 
 #[cfg(test)]

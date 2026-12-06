@@ -7,15 +7,17 @@ fn stealth_rider_template() -> Arc<dyn ThingTemplate> {
     base.add_kind_of(KindOf::Infantry);
     base.add_kind_of(KindOf::StealthGarrison);
     let mut modules = infantry_template().get_behavior_module_info().to_vec();
+    let mut data = game_engine::common::thing::stealth_update_data::StealthUpdateModuleData::default();
+    game_engine::common::ini::INI::new()
+        .with_inline_source(
+            "StealthDelay = 1000\nOrderIdleEnemiesToAttackMeUponReveal = Yes\nEnd",
+            |ini| data.parse_from_ini(ini),
+        )
+        .unwrap();
     modules.push(TemplateModuleInfo {
         name: "StealthUpdate".into(),
         module_tag: "NativeStealth".into(),
-        data: game_engine::common::thing::module::ModuleDataHandle::new(
-            crate::stealth_update::StealthUpdateModuleData::from_owned_test_fields(&[
-                ("StealthDelay", &["1000"]),
-                ("OrderIdleEnemiesToAttackMeUponReveal", &["Yes"]),
-            ]),
-        ),
+        data: game_engine::common::thing::module::ModuleDataHandle::new(data),
         interface_mask: ModuleInterfaceType::UPDATE,
     });
     Arc::new(EntryTemplate { base, modules })

@@ -353,8 +353,9 @@ ChildObject RemovedStealth InheritedStealth\nRemoveModule DefaultStealth\nEnd\n"
     assert!(inherited.granted_by_special_power);
     assert!(!inherited.innate_stealth);
     assert_eq!(inherited.move_threshold_speed, 1.0);
-    assert!(inherited.hint_detectable.is_firing_weapon);
-    assert!(inherited.hint_detectable.is_using_ability);
+    use generals_sim::object::ObjectStatusMaskType as Mask;
+    assert!(Mask::from_bits_retain(inherited.hint_detectable_status)
+        .contains(Mask::IS_FIRING_WEAPON | Mask::IS_USING_ABILITY));
     assert_eq!(inherited.required_status, 1 << 18);
     assert_eq!(inherited.forbidden_status, 1 << 24);
     assert_eq!(inherited.disguise_transition_frames, 120);

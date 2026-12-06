@@ -389,9 +389,9 @@ use crate::object::upgrade::{
     WeaponBonusUpgrade, WeaponBonusUpgradeModuleData, WeaponSetUpgrade, WeaponSetUpgradeModuleData,
 };
 
+use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
 use crate::stealth_update::{
     StealthUpdateModule as CoreStealthUpdateModule,
-    StealthUpdateModuleData as CoreStealthUpdateModuleData,
 };
 
 #[macro_use]

@@ -2491,7 +2491,7 @@ impl GameLogic {
     ) {
         let module = definition.behavior_modules.iter().rev()
             .find(|module| module.class_name.eq_ignore_ascii_case("StealthUpdate"));
-        template.stealth_update = module.map(crate::game_logic::object::StealthUpdateData::from_module);
+        template.stealth_update = module.map(crate::game_logic::object::stealth_update_from_module);
         let name = |key| module.and_then(|module| module.attribute(key))
             .map(str::trim)
             .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("none"))
@@ -2515,9 +2515,9 @@ impl GameLogic {
         if let Some(entry) = entry {
             let guard = entry.data.read();
             let data = guard.as_any()
-                .downcast_ref::<gamelogic::stealth_update::StealthUpdateModuleData>()
+                .downcast_ref::<game_engine::common::thing::stealth_update_data::StealthUpdateModuleData>()
                 .ok_or_else(|| format!("Invalid receiving StealthUpdate data on '{name}'"))?;
-            template.stealth_update = Some(crate::game_logic::object::StealthUpdateData::from_admitted_module(data));
+            template.stealth_update = Some(data.tuning);
             let (gain, reveal, enemy, own) = data.authored_presentation_names();
             template.stealth_disguise_fx = gain.map(str::to_owned);
             template.stealth_disguise_reveal_fx = reveal.map(str::to_owned);

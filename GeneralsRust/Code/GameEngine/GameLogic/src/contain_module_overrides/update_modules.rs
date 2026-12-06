@@ -639,7 +639,7 @@ pub(super) fn grant_stealth_behavior_module_factory(
 }
 
 pub(super) fn stealth_update_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
-    let mut data = CoreStealthUpdateModuleData::default();
+    let mut data = StealthUpdateModuleData::default();
     if let Some(ini) = ini {
         if let Err(err) = data.parse_from_ini(ini) {
             warn!(
@@ -656,7 +656,7 @@ pub(super) fn stealth_update_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CoreStealthUpdateModuleData>());
+    assert!(module_data.is::<StealthUpdateModuleData>());
     let object_id = resolve_owner_id(&thing);
     let module_name_key = NameKeyGenerator::name_to_key("StealthUpdate");
     Box::new(CoreStealthUpdateModule::new_staged(

@@ -167,7 +167,7 @@ pub(super) fn register(factory: &mut impl DataParserRegistrar) {
         factory,
         Behavior,
         "StealthUpdate",
-        CoreStealthUpdateModuleData,
+        StealthUpdateModuleData,
         default
     );
     register_parsed!(

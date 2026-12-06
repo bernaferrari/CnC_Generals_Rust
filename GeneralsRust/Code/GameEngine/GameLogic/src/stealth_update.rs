@@ -17,7 +17,7 @@ use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::{Object, ObjectScriptStatusBit};
 use crate::player::{player_list, PlayerArcExt};
-use game_engine::common::ini::{FieldParse, INIError, INI};
+use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
 use game_engine::common::system::xfer::XferMode;
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
@@ -121,208 +121,7 @@ fn refresh_radar_for_object(object_id: ObjectID) {
     }
 }
 
-/// Stealth configuration ported from the legacy StealthUpdateModuleData.
-#[derive(Debug, Clone)]
-pub struct StealthUpdateModuleData {
-    module_tag_name_key: NameKeyType,
-    hint_detectable_states: ObjectStatusMaskType,
-    required_status: ObjectStatusMaskType,
-    forbidden_status: ObjectStatusMaskType,
-    stealth_speed: Real,
-    friendly_opacity_min: Real,
-    friendly_opacity_max: Real,
-    reveal_distance_from_target: Real,
-    disguise_transition_frames: UnsignedInt,
-    disguise_reveal_transition_frames: UnsignedInt,
-    pulse_frames: UnsignedInt,
-    stealth_delay_frames: UnsignedInt,
-    black_market_check_frames: UnsignedInt,
-    stealth_level_mask: u32,
-    innate_stealth: Bool,
-    team_disguised: Bool,
-    use_rider_stealth: Bool,
-    order_idle_enemies_to_attack: Bool,
-    granted_by_special_power: Bool,
-    disguise_fx: Option<String>,
-    disguise_reveal_fx: Option<String>,
-    enemy_detection_eva_event: Option<String>,
-    own_detection_eva_event: Option<String>,
-    raw_stealth_forbidden_conditions: Option<String>,
-}
 
-/// Immutable authored facts consumed by the host stealth projection.
-#[derive(Debug, Clone, Copy)]
-pub struct StealthUpdateAuthoredFields {
-    pub hint_detectable_states: ObjectStatusMaskType,
-    pub required_status: ObjectStatusMaskType,
-    pub forbidden_status: ObjectStatusMaskType,
-    pub stealth_speed: Real,
-    pub friendly_opacity_min: Real,
-    pub friendly_opacity_max: Real,
-    pub reveal_distance_from_target: Real,
-    pub disguise_transition_frames: UnsignedInt,
-    pub disguise_reveal_transition_frames: UnsignedInt,
-    pub pulse_frames: UnsignedInt,
-    pub stealth_delay_frames: UnsignedInt,
-    pub black_market_check_frames: UnsignedInt,
-    pub stealth_level_mask: u32,
-    pub innate_stealth: bool,
-    pub team_disguised: bool,
-    pub use_rider_stealth: bool,
-    pub order_idle_enemies_to_attack: bool,
-    pub granted_by_special_power: bool,
-}
-
-impl Default for StealthUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            hint_detectable_states: ObjectStatusMaskType::none(),
-            required_status: ObjectStatusMaskType::none(),
-            forbidden_status: ObjectStatusMaskType::none(),
-            stealth_speed: 0.0,
-            friendly_opacity_min: 0.5,
-            friendly_opacity_max: 1.0,
-            reveal_distance_from_target: 0.0,
-            disguise_transition_frames: 0,
-            disguise_reveal_transition_frames: 0,
-            pulse_frames: 30,
-            stealth_delay_frames: u32::MAX,
-            black_market_check_frames: 0,
-            stealth_level_mask: 0,
-            innate_stealth: true,
-            team_disguised: false,
-            use_rider_stealth: false,
-            order_idle_enemies_to_attack: false,
-            granted_by_special_power: false,
-            disguise_fx: None,
-            disguise_reveal_fx: None,
-            enemy_detection_eva_event: None,
-            own_detection_eva_event: None,
-            raw_stealth_forbidden_conditions: None,
-        }
-    }
-}
-
-impl StealthUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, STEALTH_UPDATE_FIELDS)
-    }
-
-    /// Project the effective typed module after ThingTemplate inheritance.
-    pub fn authored_fields(&self) -> StealthUpdateAuthoredFields {
-        StealthUpdateAuthoredFields {
-            hint_detectable_states: self.hint_detectable_states,
-            required_status: self.required_status,
-            forbidden_status: self.forbidden_status,
-            stealth_speed: self.stealth_speed,
-            friendly_opacity_min: self.friendly_opacity_min,
-            friendly_opacity_max: self.friendly_opacity_max,
-            reveal_distance_from_target: self.reveal_distance_from_target,
-            pulse_frames: self.pulse_frames,
-            disguise_transition_frames: self.disguise_transition_frames,
-            disguise_reveal_transition_frames: self.disguise_reveal_transition_frames,
-            stealth_delay_frames: self.stealth_delay_frames,
-            black_market_check_frames: self.black_market_check_frames,
-            stealth_level_mask: self.stealth_level_mask,
-            innate_stealth: self.innate_stealth,
-            team_disguised: self.team_disguised,
-            use_rider_stealth: self.use_rider_stealth,
-            order_idle_enemies_to_attack: self.order_idle_enemies_to_attack,
-            granted_by_special_power: self.granted_by_special_power,
-        }
-    }
-
-    /// Authored FX-list and EVA names retained by this module data.
-    pub fn authored_presentation_names(&self) -> (Option<&str>, Option<&str>, Option<&str>, Option<&str>) {
-        (
-            self.disguise_fx.as_deref(),
-            self.disguise_reveal_fx.as_deref(),
-            self.enemy_detection_eva_event.as_deref(),
-            self.own_detection_eva_event.as_deref(),
-        )
-    }
-
-    pub fn hint_detectable_states(&self) -> ObjectStatusMaskType {
-        self.hint_detectable_states
-    }
-
-    pub fn required_status(&self) -> ObjectStatusMaskType {
-        self.required_status
-    }
-
-    pub fn forbidden_status(&self) -> ObjectStatusMaskType {
-        self.forbidden_status
-    }
-
-    pub fn stealth_delay_frames(&self) -> UnsignedInt {
-        self.stealth_delay_frames
-    }
-
-    pub fn innate_stealth(&self) -> Bool {
-        self.innate_stealth
-    }
-
-    pub fn stealth_speed(&self) -> Real {
-        self.stealth_speed
-    }
-
-    pub fn set_hint_detectable_states_from_tokens(
-        &mut self,
-        tokens: &[&str],
-    ) -> Result<(), String> {
-        self.hint_detectable_states = parse_status_tokens(tokens)?;
-        Ok(())
-    }
-
-    pub fn set_required_status_from_tokens(&mut self, tokens: &[&str]) -> Result<(), String> {
-        self.required_status = parse_status_tokens(tokens)?;
-        Ok(())
-    }
-
-    pub fn set_forbidden_status_from_tokens(&mut self, tokens: &[&str]) -> Result<(), String> {
-        self.forbidden_status = parse_status_tokens(tokens)?;
-        Ok(())
-    }
-
-    pub fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-impl ModuleData for StealthUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-impl Snapshotable for StealthUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Concrete stealth controller implementing the runtime interface.
 pub struct StealthController {
@@ -397,7 +196,7 @@ impl StealthController {
         });
         let (stealth_delay, starts_enabled) = {
             let data = data.read();
-            (data.stealth_delay_frames, !data.team_disguised)
+            (data.tuning.stealth_delay_frames, !data.tuning.disguises_as_team)
         };
         Self {
             owner: None,
@@ -464,8 +263,8 @@ impl StealthController {
     fn enforce_required_status(&self) -> Result<bool, StealthUpdateError> {
         let status = self.current_status()?;
         let data = self.data.read();
-        let has_required = status.contains(data.required_status());
-        let forbidden_hit = status.intersects(data.forbidden_status());
+        let has_required = status.contains(ObjectStatusMaskType::from_bits_retain(data.tuning.required_status));
+        let forbidden_hit = status.intersects(ObjectStatusMaskType::from_bits_retain(data.tuning.forbidden_status));
         Ok(has_required && !forbidden_hit)
     }
 
@@ -606,12 +405,8 @@ impl StealthController {
     /// C++ StealthUpdate.cpp:407-421 hintDetectableWhileUnstealthed.
     fn hint_detectable_while_unstealthed(&self) {
         let _ = OBJECT_REGISTRY.with_object(self.object_id, |obj| {
-            if !self
-                .data
-                .read()
-                .hint_detectable_states
-                .intersects(obj.get_status_bits())
-            {
+            let hints = self.data.read().tuning.hint_detectable_status;
+            if hints & obj.get_status_bits().bits() == 0 {
                 return;
             }
             if !obj.is_locally_controlled() {
@@ -639,9 +434,9 @@ impl StealthController {
         if self.disguise_transition_frames > 0 {
             self.disguise_transition_frames -= 1;
             let total_frames = if self.transitioning_to_disguise {
-                self.data.read().disguise_transition_frames
+                self.data.read().tuning.disguise_transition_frames
             } else {
-                self.data.read().disguise_reveal_transition_frames
+                self.data.read().tuning.disguise_reveal_transition_frames
             };
             let factor = if total_frames == 0 {
                 1.0
@@ -887,7 +682,7 @@ impl StealthController {
     }
 
     pub fn get_friendly_opacity(&self) -> Real {
-        self.data.read().friendly_opacity_min
+        self.data.read().tuning.friendly_opacity_min
     }
 
     pub fn is_temporary_grant(&self) -> bool {
@@ -908,7 +703,7 @@ impl StealthController {
                 .unwrap_or(0);
             self.enabled = true;
             self.transitioning_to_disguise = true;
-            self.disguise_transition_frames = self.data.read().disguise_transition_frames;
+            self.disguise_transition_frames = self.data.read().tuning.disguise_transition_frames;
             self.disguise_halfpoint_reached = false;
             let now = TheGameLogic::get_frame();
             if let Some(object) = TheGameLogic::find_object_by_id(self.object_id)
@@ -921,7 +716,7 @@ impl StealthController {
         } else if self.disguised || self.disguise_as_template_name.is_some() {
             self.disguise_as_template_name = None;
             self.disguise_as_player_index = 0;
-            self.disguise_transition_frames = self.data.read().disguise_reveal_transition_frames;
+            self.disguise_transition_frames = self.data.read().tuning.disguise_reveal_transition_frames;
             self.transitioning_to_disguise = false;
             self.disguise_halfpoint_reached = false;
             self.disguised = false;
@@ -930,19 +725,19 @@ impl StealthController {
 
     /// Get the stealth level mask (StealthForbiddenConditions bitmask)
     pub fn get_stealth_level(&self) -> UnsignedInt {
-        self.data.read().stealth_level_mask
+        self.data.read().tuning.forbidden_conditions.bits()
     }
 
     pub fn get_stealth_delay(&self) -> UnsignedInt {
-        self.data.read().stealth_delay_frames
+        self.data.read().tuning.stealth_delay_frames
     }
 
     pub fn is_granted_by_special_power(&self) -> bool {
-        self.data.read().granted_by_special_power
+        self.data.read().tuning.granted_by_special_power
     }
 
     pub fn get_order_idle_enemies_to_attack_me_upon_reveal(&self) -> bool {
-        self.data.read().order_idle_enemies_to_attack
+        self.data.read().tuning.order_idle_enemies_to_attack_me_upon_reveal
     }
 
     pub fn enemy_detection_eva_event(&self) -> Option<String> {
@@ -968,7 +763,7 @@ impl StealthController {
         trace!(
             "Object {} entered stealth (delay {} frames)",
             self.object_id,
-            self.data.read().stealth_delay_frames()
+            self.data.read().tuning.stealth_delay_frames
         );
         Ok(())
     }
@@ -1024,7 +819,7 @@ impl StealthController {
 
     fn calc_stealth_owner(&self) -> ObjectID {
         // C++ StealthUpdate.cpp:531-556 — first contained rider when UseRiderStealth.
-        if dual_world_registry_unavailable() || !self.data.read().use_rider_stealth {
+        if dual_world_registry_unavailable() || !self.data.read().tuning.use_rider_stealth {
             return self.object_id;
         }
         OBJECT_REGISTRY
@@ -1046,7 +841,11 @@ impl StealthController {
     fn stealth_rules_for(&self, owner_id: ObjectID) -> (UnsignedInt, u32, bool) {
         let own_rules = || {
             let data = self.data.read();
-            (data.stealth_delay_frames, data.stealth_level_mask, data.order_idle_enemies_to_attack)
+            (
+                data.tuning.stealth_delay_frames,
+                data.tuning.forbidden_conditions.bits(),
+                data.tuning.order_idle_enemies_to_attack_me_upon_reveal,
+            )
         };
         if owner_id == self.object_id {
             return own_rules();
@@ -1057,9 +856,9 @@ impl StealthController {
                     handle.lock().ok().map(|guard| {
                         let data = guard.data.read();
                         (
-                            data.stealth_delay_frames,
-                            data.stealth_level_mask,
-                            data.order_idle_enemies_to_attack,
+                            data.tuning.stealth_delay_frames,
+                            data.tuning.forbidden_conditions.bits(),
+                            data.tuning.order_idle_enemies_to_attack_me_upon_reveal,
                         )
                     })
                 })
@@ -1120,7 +919,7 @@ impl StealthController {
             return Ok(());
         }
 
-        if self.data.read().team_disguised {
+        if self.data.read().tuning.disguises_as_team {
             return Ok(());
         }
 
@@ -1181,8 +980,8 @@ impl StealthController {
     pub fn allowed_to_stealth(&self, object: &Object) -> bool {
         let status = object.get_status_bits();
         let data = self.data.read();
-        status.contains(data.required_status())
-            && !status.intersects(data.forbidden_status())
+        status.contains(ObjectStatusMaskType::from_bits_retain(data.tuning.required_status))
+            && !status.intersects(ObjectStatusMaskType::from_bits_retain(data.tuning.forbidden_status))
     }
 
     fn allowed_to_stealth_runtime(
@@ -1230,7 +1029,7 @@ impl StealthController {
             && self.next_black_market_check_frame < current_frame
         {
             self.next_black_market_check_frame = current_frame
-                .saturating_add(self.data.read().black_market_check_frames)
+                .saturating_add(self.data.read().tuning.black_market_check_frames)
                 .saturating_add(game_logic_random_value(0, 10));
 
             if !self.check_black_market_available(object) {
@@ -1274,10 +1073,11 @@ impl StealthController {
 
         {
             let data = self.data.read();
-            if data.required_status.any() && !status.contains(data.required_status()) {
+            let required = ObjectStatusMaskType::from_bits_retain(data.tuning.required_status);
+            if !status.contains(required) {
                 return false;
             }
-            if status.intersects(data.forbidden_status()) {
+            if status.intersects(ObjectStatusMaskType::from_bits_retain(data.tuning.forbidden_status)) {
                 return false;
             }
         }
@@ -1365,7 +1165,7 @@ impl StealthController {
                 if let Ok(physics_guard) = physics.access() {
                     if leftover_not_while_moving_destalths(
                         physics_guard.get_velocity().length(),
-                        self.data.read().stealth_speed,
+                        self.data.read().tuning.move_threshold_speed,
                     ) {
                         return false;
                     }
@@ -1386,13 +1186,13 @@ impl StealthController {
             return false;
         }
 
-        if self.data.read().reveal_distance_from_target <= 0.0 {
+        if self.data.read().tuning.reveal_distance_from_target <= 0.0 {
             return false;
         }
         let Some(victim_id) = object.get_current_victim_id() else {
             return false;
         };
-        let reveal_dist = self.data.read().reveal_distance_from_target;
+        let reveal_dist = self.data.read().tuning.reveal_distance_from_target;
         let Some(dist_sq) =
             crate::object::registry::OBJECT_REGISTRY.with_object(victim_id, |victim_guard| {
                 ThePartitionManager::get_distance_squared(object, victim_guard, FROM_CENTER_2D)
@@ -1500,7 +1300,7 @@ impl StealthUpdateModule {
         let data = ModuleDataView::new(data, |data| {
             data.as_any().downcast_ref::<StealthUpdateModuleData>().expect("incorrect StealthUpdate module data")
         });
-        let wake = if data.read().granted_by_special_power {
+        let wake = if data.read().tuning.granted_by_special_power {
             crate::modules::UpdateSleepTime::Forever.to_u32()
         } else {
             now.saturating_add(1)
@@ -1552,7 +1352,7 @@ impl Module for StealthUpdateModule {
 
     fn on_object_created(&mut self) {
         self.register_with_object();
-        if self.data.read().innate_stealth() {
+        if self.data.read().tuning.innate_stealth {
             if let Ok(guard) = self.controller.lock() {
                 let _ = guard.set_status_flag(ObjectStatusMaskType::CAN_STEALTH, true);
             }
@@ -1733,291 +1533,12 @@ impl std::fmt::Display for StealthUpdateError {
 
 impl std::error::Error for StealthUpdateError {}
 
-fn parse_status_tokens(tokens: &[&str]) -> Result<ObjectStatusMaskType, String> {
-    let normalized: Vec<&str> = tokens
-        .iter()
-        .copied()
-        .filter(|token| *token != "=")
-        .collect();
-    if normalized.is_empty() {
-        return Ok(ObjectStatusMaskType::none());
-    }
-    ObjectStatusMaskType::parse_tokens(normalized)
-}
-
-fn parse_to_string(tokens: &[&str]) -> Option<String> {
-    let combined = tokens
-        .iter()
-        .copied()
-        .filter(|token| *token != "=")
-        .collect::<Vec<&str>>();
-    if combined.is_empty() {
-        None
-    } else {
-        Some(combined.join(" "))
-    }
-}
-
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
-    tokens.iter().copied().find(|token| *token != "=")
-}
-
-fn parse_hint_detectable_conditions(
-    _ini: &mut INI,
-    data: &mut StealthUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.set_hint_detectable_states_from_tokens(tokens)
-        .map_err(|_| INIError::InvalidData)
-}
-
-fn parse_required_status(
-    _ini: &mut INI,
-    data: &mut StealthUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.set_required_status_from_tokens(tokens)
-        .map_err(|_| INIError::InvalidData)
-}
-
-fn parse_forbidden_status(
-    _ini: &mut INI,
-    data: &mut StealthUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.set_forbidden_status_from_tokens(tokens)
-        .map_err(|_| INIError::InvalidData)
-}
-
-fn parse_duration_field(field: &mut UnsignedInt, tokens: &[&str]) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    *field = INI::parse_duration_unsigned_int(value)?;
-    Ok(())
-}
-
-fn parse_real_field(field: &mut Real, tokens: &[&str]) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    *field = INI::parse_real(value)?;
-    Ok(())
-}
-
-fn parse_percent_field(field: &mut Real, tokens: &[&str]) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    *field = INI::parse_percent_to_real(value)?;
-    Ok(())
-}
-
-fn parse_bool_field(field: &mut Bool, tokens: &[&str]) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    *field = INI::parse_bool(value)?;
-    Ok(())
-}
-
-fn parse_fx_field(field: &mut Option<String>, tokens: &[&str]) -> Result<(), INIError> {
-    *field = parse_to_string(tokens);
-    Ok(())
-}
-
-fn parse_eva_field(field: &mut Option<String>, tokens: &[&str]) -> Result<(), INIError> {
-    *field = parse_to_string(tokens);
-    Ok(())
-}
-
-fn parse_stealth_level_conditions(
-    _ini: &mut INI,
-    data: &mut StealthUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.raw_stealth_forbidden_conditions = parse_to_string(tokens);
-    let mut mask = 0u32;
-    for token in tokens.iter().copied().filter(|token| *token != "=") {
-        if let Ok(bits) = INI::parse_unsigned_int(token) {
-            mask |= bits;
-            continue;
-        }
-
-        let normalized = token.trim().trim_start_matches('+').to_ascii_uppercase();
-        match normalized.as_str() {
-            "ATTACKING" => mask |= STEALTH_NOT_WHILE_ATTACKING,
-            "MOVING" => mask |= STEALTH_NOT_WHILE_MOVING,
-            "USING_ABILITY" => mask |= STEALTH_NOT_WHILE_USING_ABILITY,
-            "FIRING_PRIMARY" => mask |= STEALTH_NOT_WHILE_FIRING_PRIMARY,
-            "FIRING_SECONDARY" => mask |= STEALTH_NOT_WHILE_FIRING_SECONDARY,
-            "FIRING_TERTIARY" => mask |= STEALTH_NOT_WHILE_FIRING_TERTIARY,
-            "NO_BLACK_MARKET" => mask |= STEALTH_ONLY_WITH_BLACK_MARKET,
-            "TAKING_DAMAGE" => mask |= STEALTH_NOT_WHILE_TAKING_DAMAGE,
-            "RIDERS_ATTACKING" => mask |= STEALTH_NOT_WHILE_RIDERS_ATTACKING,
-            _ => {}
-        }
-    }
-    data.stealth_level_mask = mask;
-    Ok(())
-}
-
-fn parse_move_threshold_speed(
-    _ini: &mut INI,
-    data: &mut StealthUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.stealth_speed = INI::parse_velocity_real(value)?;
-    Ok(())
-}
-
-fn parse_reveal_distance(
-    _ini: &mut INI,
-    data: &mut StealthUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_real_field(&mut data.reveal_distance_from_target, tokens)
-}
-
-fn parse_disguise_transition_time(
-    _ini: &mut INI,
-    data: &mut StealthUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_duration_field(&mut data.disguise_transition_frames, tokens)
-}
-
-fn parse_disguise_reveal_transition_time(
-    _ini: &mut INI,
-    data: &mut StealthUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_duration_field(&mut data.disguise_reveal_transition_frames, tokens)
-}
-
-fn parse_stealth_delay(
-    _ini: &mut INI,
-    data: &mut StealthUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_duration_field(&mut data.stealth_delay_frames, tokens)
-}
-
-fn parse_pulse_frequency(
-    _ini: &mut INI,
-    data: &mut StealthUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_duration_field(&mut data.pulse_frames, tokens)
-}
-
-fn parse_black_market_delay(
-    _ini: &mut INI,
-    data: &mut StealthUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_duration_field(&mut data.black_market_check_frames, tokens)
-}
-
-const STEALTH_UPDATE_FIELDS: &[FieldParse<StealthUpdateModuleData>] = &[
-    FieldParse {
-        token: "StealthDelay",
-        parse: parse_stealth_delay,
-    },
-    FieldParse {
-        token: "MoveThresholdSpeed",
-        parse: parse_move_threshold_speed,
-    },
-    FieldParse {
-        token: "StealthForbiddenConditions",
-        parse: parse_stealth_level_conditions,
-    },
-    FieldParse {
-        token: "HintDetectableConditions",
-        parse: parse_hint_detectable_conditions,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_required_status,
-    },
-    FieldParse {
-        token: "ForbiddenStatus",
-        parse: parse_forbidden_status,
-    },
-    FieldParse {
-        token: "FriendlyOpacityMin",
-        parse: |_, data, tokens| parse_percent_field(&mut data.friendly_opacity_min, tokens),
-    },
-    FieldParse {
-        token: "FriendlyOpacityMax",
-        parse: |_, data, tokens| parse_percent_field(&mut data.friendly_opacity_max, tokens),
-    },
-    FieldParse {
-        token: "PulseFrequency",
-        parse: parse_pulse_frequency,
-    },
-    FieldParse {
-        token: "DisguisesAsTeam",
-        parse: |_, data, tokens| parse_bool_field(&mut data.team_disguised, tokens),
-    },
-    FieldParse {
-        token: "RevealDistanceFromTarget",
-        parse: parse_reveal_distance,
-    },
-    FieldParse {
-        token: "OrderIdleEnemiesToAttackMeUponReveal",
-        parse: |_, data, tokens| parse_bool_field(&mut data.order_idle_enemies_to_attack, tokens),
-    },
-    FieldParse {
-        token: "DisguiseFX",
-        parse: |_, data, tokens| parse_fx_field(&mut data.disguise_fx, tokens),
-    },
-    FieldParse {
-        token: "DisguiseRevealFX",
-        parse: |_, data, tokens| parse_fx_field(&mut data.disguise_reveal_fx, tokens),
-    },
-    FieldParse {
-        token: "DisguiseTransitionTime",
-        parse: parse_disguise_transition_time,
-    },
-    FieldParse {
-        token: "DisguiseRevealTransitionTime",
-        parse: parse_disguise_reveal_transition_time,
-    },
-    FieldParse {
-        token: "InnateStealth",
-        parse: |_, data, tokens| parse_bool_field(&mut data.innate_stealth, tokens),
-    },
-    FieldParse {
-        token: "UseRiderStealth",
-        parse: |_, data, tokens| parse_bool_field(&mut data.use_rider_stealth, tokens),
-    },
-    FieldParse {
-        token: "EnemyDetectionEvaEvent",
-        parse: |_, data, tokens| parse_eva_field(&mut data.enemy_detection_eva_event, tokens),
-    },
-    FieldParse {
-        token: "OwnDetectionEvaEvent",
-        parse: |_, data, tokens| parse_eva_field(&mut data.own_detection_eva_event, tokens),
-    },
-    FieldParse {
-        token: "BlackMarketCheckDelay",
-        parse: parse_black_market_delay,
-    },
-    FieldParse {
-        token: "GrantedBySpecialPower",
-        parse: |_, data, tokens| parse_bool_field(&mut data.granted_by_special_power, tokens),
-    },
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use game_engine::common::system::snapshot::Snapshotable;
     use game_engine::common::system::xfer::{XferBlockSize, XferStatus};
     use std::sync::RwLock;
-
-    fn parse_field(data: &mut StealthUpdateModuleData, token: &str, values: &[&str]) {
-        let field = STEALTH_UPDATE_FIELDS
-            .iter()
-            .find(|field| field.token == token)
-            .expect("field exists");
-        let mut ini = INI::new();
-        (field.parse)(&mut ini, data, values).expect("field parses");
-    }
 
     struct MemoryXfer {
         mode: XferMode,
@@ -2170,17 +1691,18 @@ mod tests {
     fn duration_fields_parse_ini_milliseconds_to_logic_frames() {
         let mut data = StealthUpdateModuleData::default();
 
-        parse_field(&mut data, "StealthDelay", &["=", "1000"]);
-        parse_field(&mut data, "PulseFrequency", &["=", "1000"]);
-        parse_field(&mut data, "DisguiseTransitionTime", &["=", "1000"]);
-        parse_field(&mut data, "DisguiseRevealTransitionTime", &["=", "1000"]);
-        parse_field(&mut data, "BlackMarketCheckDelay", &["=", "500"]);
+        game_engine::common::ini::INI::new()
+            .with_inline_source(
+                "StealthDelay = 1000\nPulseFrequency = 1000\nDisguiseTransitionTime = 1000\nDisguiseRevealTransitionTime = 1000\nBlackMarketCheckDelay = 500\nEnd",
+                |ini| data.parse_from_ini(ini),
+            )
+            .unwrap();
 
-        assert_eq!(data.stealth_delay_frames, 30);
-        assert_eq!(data.pulse_frames, 30);
-        assert_eq!(data.disguise_transition_frames, 30);
-        assert_eq!(data.disguise_reveal_transition_frames, 30);
-        assert_eq!(data.black_market_check_frames, 15);
+        assert_eq!(data.tuning.stealth_delay_frames, 30);
+        assert_eq!(data.tuning.pulse_frames, 30);
+        assert_eq!(data.tuning.disguise_transition_frames, 30);
+        assert_eq!(data.tuning.disguise_reveal_transition_frames, 30);
+        assert_eq!(data.tuning.black_market_check_frames, 15);
     }
 
     #[test]
@@ -2193,17 +1715,13 @@ mod tests {
         data.set_forbidden_status_from_tokens(&["MASKED"])
             .expect("forbidden");
 
-        assert!(data
-            .hint_detectable_states()
+        assert!(ObjectStatusMaskType::from_bits_retain(data.tuning.hint_detectable_status)
             .contains(ObjectStatusMaskType::STEALTHED));
-        assert!(data
-            .hint_detectable_states()
+        assert!(ObjectStatusMaskType::from_bits_retain(data.tuning.hint_detectable_status)
             .contains(ObjectStatusMaskType::DETECTED));
-        assert!(data
-            .required_status()
+        assert!(ObjectStatusMaskType::from_bits_retain(data.tuning.required_status)
             .contains(ObjectStatusMaskType::CAN_STEALTH));
-        assert!(data
-            .forbidden_status()
+        assert!(ObjectStatusMaskType::from_bits_retain(data.tuning.forbidden_status)
             .contains(ObjectStatusMaskType::MASKED));
     }
 
@@ -2287,7 +1805,7 @@ mod tests {
         OBJECT_REGISTRY.register_object(object_id, &object);
 
         let mut data = StealthUpdateModuleData::default();
-        data.stealth_delay_frames = 3;
+        data.tuning.stealth_delay_frames = 3;
         let data = ModuleDataHandle::new(data);
         let mut controller = StealthController::new(data, object_id);
         let now = TheGameLogic::get_frame();
@@ -2373,8 +1891,8 @@ mod tests {
     #[test]
     fn stealth_update_module_exposes_disguise_control_interface() {
         let mut data = StealthUpdateModuleData::default();
-        data.disguise_transition_frames = 12;
-        data.disguise_reveal_transition_frames = 7;
+        data.tuning.disguise_transition_frames = 12;
+        data.tuning.disguise_reveal_transition_frames = 7;
         let data = ModuleDataHandle::new(data);
         let mut module = StealthUpdateModule::new(9, data, 4245);
 
@@ -2421,8 +1939,8 @@ mod tests {
         OBJECT_REGISTRY.register_object(object_id, &object);
 
         let mut data = StealthUpdateModuleData::default();
-        data.order_idle_enemies_to_attack = true;
-        data.use_rider_stealth = true;
+        data.tuning.order_idle_enemies_to_attack_me_upon_reveal = true;
+        data.tuning.use_rider_stealth = true;
         let mut controller = StealthController::new(ModuleDataHandle::new(data), object_id);
         controller.disguise_as_template(Some("GLAVehicleBombTruck".to_string()), 0);
         assert!(controller.is_disguised());
@@ -2437,10 +1955,10 @@ mod tests {
     #[test]
     fn stealth_defaults_match_cpp() {
         let data = StealthUpdateModuleData::default();
-        assert_eq!(data.stealth_delay_frames, u32::MAX);
-        assert_eq!(data.pulse_frames, 30);
-        assert!(data.innate_stealth);
-        assert!(!data.use_rider_stealth);
+        assert_eq!(data.tuning.stealth_delay_frames, u32::MAX);
+        assert_eq!(data.tuning.pulse_frames, 30);
+        assert!(data.tuning.innate_stealth);
+        assert!(!data.tuning.use_rider_stealth);
     }
 
     #[test]

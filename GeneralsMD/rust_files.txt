@@ -617,7 +617,6 @@
 ../GeneralsRust/Code/GameEngine/GameLogic/src/object/behavior/spawn_behavior.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/object/behavior/stealth_behavior.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/object/behavior/stealth_detector_update.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/object/behavior/stealth_update.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/object/behavior/sticky_bomb_update.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/object/behavior/structure_collapse_update.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/object/behavior/supply_center_create.rs

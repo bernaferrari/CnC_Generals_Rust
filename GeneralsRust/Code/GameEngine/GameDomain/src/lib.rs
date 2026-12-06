@@ -15,6 +15,7 @@ pub mod object_status;
 pub mod polygons;
 pub mod primitives;
 pub mod script_opcodes;
+pub mod stealth;
 pub mod terrain;
 pub mod weapon;
 pub use difficulty::AIDifficulty;
