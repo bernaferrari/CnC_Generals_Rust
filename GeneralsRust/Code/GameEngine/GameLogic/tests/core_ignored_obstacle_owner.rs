@@ -17,7 +17,7 @@ fn structure(id: u32, x: f32) -> Object {
     // math the tests drive afterwards is fully world-local.
     with_world_services(&new_world_services(), || {
         object.set_geometry_info(GeometryInfo {
-            shape: Shape::new(GeometryType::Box, false, 10.0, 5.0, 10.0),
+            shape: Shape::new(GeometryType::Box, false, 10.0, 10.0, 5.0),
             ..GeometryInfo::default()
         });
         object.set_position(&Vec3::new(x, 55.0, 0.0)).unwrap();
@@ -63,63 +63,67 @@ fn ignored_obstacle_is_resolved_from_the_receiving_grid() {
 
 #[test]
 fn path_search_ignores_only_the_receiving_grids_obstacle_owner() {
-    use gamelogic::ai::pathfind_complete::PathRequest;
-    use gamelogic::common::INVALID_ID;
-    let first = structure(41, 55.0);
-    let second = structure(42, 55.0);
-    let mut world = PathfindingSystem::new(12, 10);
-    let mut peer = PathfindingSystem::new(12, 10);
-    world.new_map();
-    peer.new_map();
-    world.classify_object_footprint(&first).unwrap();
-    peer.classify_object_footprint(&second).unwrap();
-    world.new_map_from_classified_cells();
-    peer.new_map_from_classified_cells();
-    let request = PathRequest {
-        object_id: INVALID_ID,
-        from: GridCoord::new(1, 5).to_world(0.0),
-        to: GridCoord::new(5, 5).to_world(0.0),
-        surfaces: SURFACE_GROUND,
-        is_crusher: false,
-        unit_radius: 0.0,
-        allow_partial: false,
-        move_allies: false,
-        ignore_obstacle_id: Some(41),
-        is_human: false,
-    };
-    assert!(
-        world.find_path(request.clone()).success,
-        "the world must use its own stored obstacle identity"
-    );
-    assert!(
-        !peer.find_path(request.clone()).success,
-        "a different obstacle owner cannot be ignored"
-    );
-    assert!(
-        world.find_path(request).success,
-        "the peer query must not affect the first world"
-    );
+    with_world_services(&new_world_services(), || {
+        use gamelogic::ai::pathfind_complete::PathRequest;
+        use gamelogic::common::INVALID_ID;
+        let first = structure(41, 55.0);
+        let second = structure(42, 55.0);
+        let mut world = PathfindingSystem::new(12, 10);
+        let mut peer = PathfindingSystem::new(12, 10);
+        world.new_map();
+        peer.new_map();
+        world.classify_object_footprint(&first).unwrap();
+        peer.classify_object_footprint(&second).unwrap();
+        world.new_map_from_classified_cells();
+        peer.new_map_from_classified_cells();
+        let request = PathRequest {
+            object_id: INVALID_ID,
+            from: GridCoord::new(1, 5).to_world(0.0),
+            to: GridCoord::new(5, 5).to_world(0.0),
+            surfaces: SURFACE_GROUND,
+            is_crusher: false,
+            unit_radius: 0.0,
+            allow_partial: false,
+            move_allies: false,
+            ignore_obstacle_id: Some(41),
+            is_human: false,
+        };
+        assert!(
+            world.find_path(request.clone()).success,
+            "the world must use its own stored obstacle identity"
+        );
+        assert!(
+            !peer.find_path(request.clone()).success,
+            "a different obstacle owner cannot be ignored"
+        );
+        assert!(
+            world.find_path(request).success,
+            "the peer query must not affect the first world"
+        );
+    });
 }
 
 #[test]
 fn line_passability_uses_each_worlds_stored_obstacle_owner() {
-    let first = structure(41, 55.0);
-    let second = structure(42, 55.0);
-    let mut world = PathfindingSystem::new(12, 10);
-    let mut peer = PathfindingSystem::new(12, 10);
-    world.new_map();
-    peer.new_map();
-    world.classify_object_footprint(&first).unwrap();
-    peer.classify_object_footprint(&second).unwrap();
-    let from = GridCoord::new(1, 5).to_world(0.0);
-    let to = GridCoord::new(9, 5).to_world(0.0);
-    assert!(
-        world.is_line_passable_ex(&from, &to, SURFACE_GROUND, false, Some(41), true),
-        "the matching obstacle belongs to this grid"
-    );
-    assert!(
-        !peer.is_line_passable_ex(&from, &to, SURFACE_GROUND, false, Some(41), true),
-        "the other grid's different obstacle remains blocked"
-    );
-    assert!(world.is_line_passable_ex(&from, &to, SURFACE_GROUND, false, Some(41), true));
+    with_world_services(&new_world_services(), || {
+        let first = structure(41, 55.0);
+        let second = structure(42, 55.0);
+        let mut world = PathfindingSystem::new(12, 10);
+        let mut peer = PathfindingSystem::new(12, 10);
+        world.new_map();
+        peer.new_map();
+        world.classify_object_footprint(&first).unwrap();
+        peer.classify_object_footprint(&second).unwrap();
+        let from = GridCoord::new(1, 5).to_world(0.0);
+        let to = GridCoord::new(9, 5).to_world(0.0);
+        assert!(
+            world.is_line_passable_ex(&from, &to, SURFACE_GROUND, false, Some(41), true),
+            "the matching obstacle belongs to this grid"
+        );
+        assert!(
+            !peer.is_line_passable_ex(&from, &to, SURFACE_GROUND, false, Some(41), true),
+            "the other grid's different obstacle remains blocked"
+        );
+        assert!(world.is_line_passable_ex(&from, &to, SURFACE_GROUND, false, Some(41), true));
+    });
 }

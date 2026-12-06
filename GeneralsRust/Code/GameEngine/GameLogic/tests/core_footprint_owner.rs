@@ -64,7 +64,7 @@ fn two_unregistered_structures_with_the_same_id_use_their_own_footprints() {
         let mut first = Object::new_raw(Arc::new(template), 41, ObjectStatusMaskType::NONE, None);
         let mut second = Object::new_raw(Arc::new(opaque), 41, ObjectStatusMaskType::NONE, None);
         for (object, x) in [(&mut first, 55.0), (&mut second, 25.0)] {
-            let shape = Shape::new(GeometryType::Box, false, 10.0, 5.0, 10.0);
+            let shape = Shape::new(GeometryType::Box, false, 10.0, 10.0, 5.0);
             object.set_geometry_info(GeometryInfo {
                 shape,
                 ..GeometryInfo::default()
@@ -207,7 +207,7 @@ fn body_observation_failure_is_returned_before_mutating_the_grid() {
         template.add_kind_of(KindOf::Immobile);
         let mut object = Object::new_test_from_template(45, 100.0, Arc::new(template));
         object.set_geometry_info(GeometryInfo {
-            shape: Shape::new(GeometryType::Box, false, 10.0, 5.0, 10.0),
+            shape: Shape::new(GeometryType::Box, false, 10.0, 10.0, 5.0),
             ..GeometryInfo::default()
         });
         object.set_position(&Vec3::new(55.0, 55.0, 0.0)).unwrap();
@@ -235,7 +235,7 @@ fn rubble_body_produces_an_ownerless_rubble_footprint() {
         template.add_kind_of(KindOf::Immobile);
         let mut object = Object::new_test_from_template(46, 100.0, Arc::new(template));
         object.set_geometry_info(GeometryInfo {
-            shape: Shape::new(GeometryType::Box, false, 10.0, 5.0, 10.0),
+            shape: Shape::new(GeometryType::Box, false, 10.0, 10.0, 5.0),
             ..GeometryInfo::default()
         });
         object.set_position(&Vec3::new(55.0, 55.0, 0.0)).unwrap();
@@ -309,7 +309,7 @@ fn footprint_update_clears_only_its_worlds_intersecting_bridge_block() {
         template.add_kind_of(KindOf::Immobile);
         let mut object = Object::new_raw(Arc::new(template), 50, ObjectStatusMaskType::NONE, None);
         object.set_geometry_info(GeometryInfo {
-            shape: Shape::new(GeometryType::Box, false, 10.0, 5.0, 10.0),
+            shape: Shape::new(GeometryType::Box, false, 10.0, 10.0, 5.0),
             ..GeometryInfo::default()
         });
         object.set_position(&Vec3::new(55.0, 55.0, 0.0)).unwrap();
