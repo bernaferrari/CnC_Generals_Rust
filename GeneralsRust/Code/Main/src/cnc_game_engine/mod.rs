@@ -35,7 +35,7 @@ use game_engine::common::system::subsystem_interface::{
 };
 use glam::{Mat4, Vec2, Vec3};
 use log::{debug, error, info, warn};
-use rodio_compat::{OutputStream, OutputStreamHandle, Sink, Source};
+use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::f32::consts::{PI, TAU};
 use std::fs;

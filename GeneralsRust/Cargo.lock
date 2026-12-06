@@ -3538,7 +3538,7 @@ dependencies = [
  "parking_lot",
  "pollster 1.0.1",
  "raw-window-handle",
- "rodio_compat",
+ "rodio",
  "rustix 1.1.4",
  "serde",
  "serde_json",
@@ -8989,13 +8989,6 @@ dependencies = [
  "rtrb",
  "symphonia 0.5.5",
  "thiserror 2.0.20",
-]
-
-[[package]]
-name = "rodio_compat"
-version = "0.1.0"
-dependencies = [
- "rodio",
 ]
 
 [[package]]

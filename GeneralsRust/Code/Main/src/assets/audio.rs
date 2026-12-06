@@ -10,7 +10,8 @@
 use crate::assets::archive::ArchiveFileSystem;
 use anyhow::{Result, anyhow};
 use log::{debug, error, info, warn};
-use rodio_compat::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
+use rodio::mixer::Mixer;
+use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::sync::mpsc;
@@ -38,7 +39,7 @@ pub enum AudioFormat {
 
 /// Audio channel information (matches C++ AudioChannel structure)
 struct AudioChannel {
-    sink: Sink,
+    sink: Player,
     affect_type: AudioAffect,
     volume: f32,
     enabled: bool,
@@ -52,7 +53,7 @@ impl std::fmt::Debug for AudioChannel {
             .field("volume", &self.volume)
             .field("enabled", &self.enabled)
             .field("priority", &self.priority)
-            .field("sink", &"<Sink>")
+            .field("sink", &"<Player>")
             .finish()
     }
 }
@@ -72,17 +73,8 @@ impl AudioFormat {
     }
 }
 
-/// Owns a rodio `OutputStream` on the thread that created it.
-///
-/// rodio 0.17: `Sink`, `SpatialSink`, and `OutputStreamHandle` are already
-/// `Send + Sync`. `OutputStream` is not — it contains `cpal::Stream`, which
-/// cpal marks `!Send + !Sync` on every platform via
-/// `NotSendSyncAcrossAllPlatforms` (Android AAudio is not thread-safe).
-///
-/// `AudioManager` lives in `Mutex<AssetManager>` / `Mutex<SubsystemManager>`
-/// and can be moved across threads, so the stream is created and dropped on a
-/// dedicated owner thread. Only the already-Send handle is stored here.
-/// No blanket `unsafe impl Send/Sync` for arbitrary `T`.
+/// Keeps the device stream on the thread that opened it. AudioManager only
+/// shares the mixer, which can queue players from other threads.
 struct OutputStreamKeepalive {
     shutdown: Option<mpsc::Sender<()>>,
     thread: Option<JoinHandle<()>>,
@@ -99,15 +91,16 @@ impl Drop for OutputStreamKeepalive {
     }
 }
 
-fn spawn_output_stream_owner() -> Result<(OutputStreamKeepalive, OutputStreamHandle)> {
+fn spawn_output_stream_owner() -> Result<(OutputStreamKeepalive, Mixer)> {
     let (ready_tx, ready_rx) = mpsc::channel();
     let (shutdown_tx, shutdown_rx) = mpsc::channel();
 
     let thread = thread::Builder::new()
         .name("rodio-output-stream".into())
-        .spawn(move || match OutputStream::try_default() {
-            Ok((output, handle)) => {
-                if ready_tx.send(Ok(handle)).is_err() {
+        .spawn(move || match DeviceSinkBuilder::open_default_sink() {
+            Ok(mut output) => {
+                output.log_on_drop(false);
+                if ready_tx.send(Ok(output.mixer().clone())).is_err() {
                     return;
                 }
                 let _output = output;
@@ -119,8 +112,8 @@ fn spawn_output_stream_owner() -> Result<(OutputStreamKeepalive, OutputStreamHan
         })
         .map_err(|e| anyhow!("Failed to spawn audio stream thread: {}", e))?;
 
-    let handle = match ready_rx.recv() {
-        Ok(Ok(handle)) => handle,
+    let mixer = match ready_rx.recv() {
+        Ok(Ok(mixer)) => mixer,
         Ok(Err(err)) => {
             let _ = thread.join();
             return Err(anyhow!("Failed to initialize audio output: {}", err));
@@ -138,7 +131,7 @@ fn spawn_output_stream_owner() -> Result<(OutputStreamKeepalive, OutputStreamHan
             shutdown: Some(shutdown_tx),
             thread: Some(thread),
         },
-        handle,
+        mixer,
     ))
 }
 
@@ -309,8 +302,7 @@ pub struct AudioManager {
     /// Keeps the cpal/rodio output stream alive on its owner thread.
     #[allow(dead_code)]
     output: Option<OutputStreamKeepalive>,
-    /// Already `Send + Sync` rodio mixer handle used to create sinks.
-    pub handle: Option<OutputStreamHandle>,
+    mixer: Option<Mixer>,
 
     // Multi-channel audio system matching C++ implementation
     audio_channels: HashMap<AudioAffect, Vec<AudioChannel>>,
@@ -318,8 +310,8 @@ pub struct AudioManager {
     channel_enabled: HashMap<AudioAffect, bool>,
 
     // Legacy single-channel support for backward compatibility
-    background_music: Option<Sink>,
-    sound_effects: Vec<Sink>,
+    background_music: Option<Player>,
+    sound_effects: Vec<Player>,
     current_music_track: Option<String>,
 
     // Global audio settings (matching C++ member variables)
@@ -375,7 +367,7 @@ impl AudioManager {
             // shell on immediate device activation, and opening the host audio device here can
             // stall first-frame startup badly on some platforms.
             output: None,
-            handle: None,
+            mixer: None,
             audio_channels,
             channel_volumes,
             channel_enabled,
@@ -397,13 +389,13 @@ impl AudioManager {
     }
 
     fn ensure_output_device(&mut self) -> Result<()> {
-        if self.handle.is_some() {
+        if self.mixer.is_some() {
             return Ok(());
         }
 
-        let (output, handle) = spawn_output_stream_owner()?;
+        let (output, mixer) = spawn_output_stream_owner()?;
         self.output = Some(output);
-        self.handle = Some(handle);
+        self.mixer = Some(mixer);
         info!("Audio output device activated");
         Ok(())
     }
@@ -505,21 +497,14 @@ impl AudioManager {
         };
 
         // Create sink and play
-        if let Some(ref handle) = self.handle {
-            match Sink::try_new(handle) {
-                Ok(sink) => {
-                    sink.set_volume(self.music_volume * self.master_volume);
-                    sink.append(source);
-                    self.background_music = Some(sink);
-                    self.current_music_track = Some(resolved_track.clone());
-                    self.is_music_already_loaded = true;
-                    info!("Started playing background music: {}", resolved_track);
-                }
-                Err(e) => {
-                    error!("Failed to create audio sink: {}", e);
-                    return Err(anyhow!("Failed to create audio sink: {}", e));
-                }
-            }
+        if let Some(mixer) = &self.mixer {
+            let sink = Player::connect_new(mixer);
+            sink.set_volume(self.music_volume * self.master_volume);
+            sink.append(source);
+            self.background_music = Some(sink);
+            self.current_music_track = Some(resolved_track.clone());
+            self.is_music_already_loaded = true;
+            info!("Started playing background music: {}", resolved_track);
         }
 
         Ok(())
@@ -592,21 +577,12 @@ impl AudioManager {
             .map_err(|e| anyhow!("Failed to decode sound effect {}: {}", sound_name, e))?;
 
         // Create sink and play
-        if let Some(ref handle) = self.handle {
-            match Sink::try_new(handle) {
-                Ok(sink) => {
-                    sink.set_volume(
-                        (self.sfx_volume * self.master_volume * volume_scale).clamp(0.0, 1.0),
-                    );
-                    sink.append(source);
-                    self.sound_effects.push(sink);
-                    debug!("Started playing sound effect: {}", sound_name);
-                }
-                Err(e) => {
-                    error!("Failed to create sound effect sink: {}", e);
-                    return Err(anyhow!("Failed to create sound effect sink: {}", e));
-                }
-            }
+        if let Some(mixer) = &self.mixer {
+            let sink = Player::connect_new(mixer);
+            sink.set_volume((self.sfx_volume * self.master_volume * volume_scale).clamp(0.0, 1.0));
+            sink.append(source);
+            self.sound_effects.push(sink);
+            debug!("Started playing sound effect: {}", sound_name);
         }
 
         Ok(())
@@ -952,45 +928,38 @@ impl AudioManager {
             .map_err(|e| anyhow!("Failed to decode audio file {}: {}", sound_name, e))?;
 
         // Create sink
-        if let Some(ref handle) = self.handle {
-            match Sink::try_new(handle) {
-                Ok(sink) => {
-                    let base_volume = self.channel_volumes.get(&affect).unwrap_or(&0.7);
-                    let final_volume = base_volume * self.master_volume;
+        if let Some(mixer) = &self.mixer {
+            let sink = Player::connect_new(mixer);
+            let base_volume = self.channel_volumes.get(&affect).unwrap_or(&0.7);
+            let final_volume = base_volume * self.master_volume;
 
-                    sink.set_volume(final_volume);
-                    sink.append(source);
+            sink.set_volume(final_volume);
+            sink.append(source);
 
-                    let channel = AudioChannel {
-                        sink,
-                        affect_type: affect,
-                        volume: *base_volume,
-                        enabled: true,
-                        priority,
-                    };
+            let channel = AudioChannel {
+                sink,
+                affect_type: affect,
+                volume: *base_volume,
+                enabled: true,
+                priority,
+            };
 
-                    // Add to appropriate channel list
-                    if let Some(channels) = self.audio_channels.get_mut(&affect) {
-                        // Enforce max concurrent sounds
-                        if affect == AudioAffect::Sound
-                            && channels.len() >= self.max_concurrent_sounds
-                        {
-                            // Remove oldest sound
-                            if let Some(oldest) = channels.first() {
-                                oldest.sink.stop();
-                            }
-                            channels.remove(0);
-                        }
-                        channels.push(channel);
+            // Add to appropriate channel list
+            if let Some(channels) = self.audio_channels.get_mut(&affect) {
+                // Enforce max concurrent sounds
+                if affect == AudioAffect::Sound
+                    && channels.len() >= self.max_concurrent_sounds
+                {
+                    // Remove oldest sound
+                    if let Some(oldest) = channels.first() {
+                        oldest.sink.stop();
                     }
-
-                    debug!("Started playing {} with affect {:?}", sound_name, affect);
+                    channels.remove(0);
                 }
-                Err(e) => {
-                    error!("Failed to create audio sink: {}", e);
-                    return Err(anyhow!("Failed to create audio sink: {}", e));
-                }
+                channels.push(channel);
             }
+
+            debug!("Started playing {} with affect {:?}", sound_name, affect);
         }
 
         Ok(())
@@ -1242,22 +1211,45 @@ mod tests {
     fn send_sync_wrapper_is_gone_and_audio_types_are_honestly_send() {
         // The old generic wrapper marked every T as thread-safe. That type must stay gone.
 
-        // rodio 0.17: control types are already Send + Sync. OutputStream is not
-        // (cpal::Stream / NotSendSyncAcrossAllPlatforms); it lives on a dedicated
-        // owner thread so AudioManager can sit in Mutex<AssetManager>.
-        assert_send::<rodio_compat::Sink>();
-        assert_send::<rodio_compat::SpatialSink>();
-        assert_send::<rodio_compat::OutputStreamHandle>();
-        assert_sync::<rodio_compat::Sink>();
-        assert_sync::<rodio_compat::SpatialSink>();
-        assert_sync::<rodio_compat::OutputStreamHandle>();
+        assert_send::<Player>();
+        assert_sync::<Player>();
+        assert_send::<Mixer>();
+        assert_sync::<Mixer>();
         assert_send::<AudioManager>();
         assert_send::<OutputStreamKeepalive>();
 
         let manager = AudioManager::new().expect("AudioManager constructs without a device");
-        assert!(manager.handle.is_none());
+        assert!(manager.mixer.is_none());
         assert!(!manager.is_music_playing());
         assert_eq!(manager.get_master_volume(), 1.0);
+    }
+
+    #[test]
+    fn fallback_wav_plays_only_on_its_owners_mixer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut wav = b"RIFF\xa4\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x80\0\0\0".to_vec();
+        wav.extend([0, 0x40].repeat(64));
+        let cue = directory.path().join("cue.wav");
+        std::fs::write(&cue, wav).unwrap();
+        let mut archive = ArchiveFileSystem::new();
+
+        let rate = rodio::SampleRate::new(8_000).unwrap();
+        let (mixer, output) = rodio::mixer::mixer(rodio::ChannelCount::MIN, rate);
+        let (peer_mixer, mut peer_output) = rodio::mixer::mixer(rodio::ChannelCount::MIN, rate);
+        let mut owner = AudioManager::new().unwrap();
+        let mut peer = AudioManager::new().unwrap();
+        owner.mixer = Some(mixer);
+        peer.mixer = Some(peer_mixer);
+
+        owner
+            .play_sound_effect_scaled_sync(&mut archive, cue.to_str().unwrap(), 0.5)
+            .unwrap();
+
+        // Allow the player's initial silent queue span to drain.
+        let peak = output.take(4_096).map(f32::abs).fold(0.0, f32::max);
+        assert!((peak - 0.2).abs() < 0.001, "scaled WAV peak was {peak}");
+        assert_eq!(peer_output.next(), None);
+        assert!(peer.sound_effects.is_empty());
     }
 
     #[test]
@@ -1273,7 +1265,7 @@ mod tests {
         );
 
         // Same addAudioEvent contract the live wrapper uses once a handle exists.
-        // Local manager: no global init, no OutputStream::try_default hang.
+        // Local manager: no global init, no audio device startup.
         let mut audio = game_engine::common::audio::AudioManager::new();
         let before = audio.pending_play_request_count();
         let _ = audio.new_audio_event_info("UnitSelect".to_string());

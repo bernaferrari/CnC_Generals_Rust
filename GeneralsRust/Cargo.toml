@@ -51,7 +51,6 @@ members = [
     "Code/Libraries/Source/Compression/EAC",
     "Code/Libraries/Source/Compression/LZHCompress",
     "Code/Libraries/Source/bincode_legacy",
-    "Code/Libraries/Source/rodio_compat",
 
     # Small experimental crates (no gpui)
 
@@ -239,7 +238,6 @@ png = "0.18.1"
 ww3d-core = { path = "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-core" }
 generals_compression = { path = "Code/Libraries/Source/Compression" }
 bincode_legacy = { path = "Code/Libraries/Source/bincode_legacy" }
-rodio_compat = { path = "Code/Libraries/Source/rodio_compat" }
 
 # Normal builds omit debug information to keep compile output bounded.
 # Use release-with-debug explicitly when source-level diagnosis is needed.

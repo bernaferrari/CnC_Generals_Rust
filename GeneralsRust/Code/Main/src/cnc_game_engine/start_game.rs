@@ -474,15 +474,13 @@ impl CnCGameEngine {
         let Some(bytes) = self.ui_sound_cache.get(&path).cloned() else {
             return;
         };
-        let Some(handle) = self.audio_handle.as_ref() else {
+        let Some(output) = &self.audio_output else {
             return;
         };
-        let Ok(sink) = Sink::try_new(handle) else {
-            return;
-        };
+        let sink = Player::connect_new(output.mixer());
 
         let cursor = std::io::Cursor::new(bytes);
-        let Ok(decoder) = rodio_compat::Decoder::new(cursor) else {
+        let Ok(decoder) = rodio::Decoder::new(cursor) else {
             return;
         };
         let source = decoder;

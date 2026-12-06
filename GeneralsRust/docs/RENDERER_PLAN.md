@@ -300,7 +300,7 @@ These were checked by Cargo dependency or call graph. Items marked (v) need one 
 - In `ww3d-gpu`: `PIPELINE_CACHE` (`pipeline_cache.rs:231`), `DYNAMIC_BUFFERS` (`dynamic_buffer.rs:377`), `GPU_CONTEXT` (`lib.rs:515`), `SHADER_CONSTANTS` (`shader_constants.rs:248`), and the `pipeline`/`texture`/`buffer` managers held by `Renderer` (`ww3d-renderer-3d/src/lib.rs:241-244`) (v).
 - `ww3d-renderer-3d/src/rendering/shader_system/pipeline_cache.rs` is a second ShaderClass pipeline cache (v).
 - `GraphicsSystem` global uniform buffer, material bind groups, and the `update_global_uniforms` upload (`graphics_system.rs:125-212, 262`) have no draw consumer. Only the model cache and device accessors are used.
-- `Main/src/simple_game_engine.rs`, `win32_game_engine.rs`, `src/bin/*` demos, `Experimental/game_runtime`, `Tools/*`, and `*.bak*` files (`wgpu_polygon_renderer.rs.bak2`, `wgpu_pipeline_manager.rs.bak2`, `wgpu_shader.rs.bak2`, `Main/src/effects/lighting_system.rs.bak3/.bak4`).
+- `win32_game_engine.rs`, `src/bin/*` demos, `Experimental/game_runtime`, `Tools/*`, and `*.bak*` files (`wgpu_polygon_renderer.rs.bak2`, `wgpu_pipeline_manager.rs.bak2`, `wgpu_shader.rs.bak2`, `Main/src/effects/lighting_system.rs.bak3/.bak4`).
 - `RenderPipeline::execute_ui_pass` (`pipeline_collect.rs:2220`) is an empty body.
 
 ### 1.6 Resource churn and hot-path problems (file:line evidence)

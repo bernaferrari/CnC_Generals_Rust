@@ -1,5 +1,9 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
+use rodio::buffer::SamplesBuffer;
+
+const TONE_SAMPLE_RATE: rodio::SampleRate = rodio::SampleRate::new(44_100).unwrap();
+
 impl CnCGameEngine {
     /// Move full resolved GameLogic requests into this engine's AudioManager
     /// after a completed logic step. The audio subsystem drains them next frame,
@@ -106,24 +110,18 @@ impl CnCGameEngine {
     }
 
     pub(super) fn start_background_music(&mut self) {
-        let handle = match &self.audio_handle {
-            Some(handle) => handle,
+        let output = match &self.audio_output {
+            Some(output) => output,
             None => {
                 info!("Background music skipped (-noaudio)");
                 return;
             }
         };
 
-        let sink = match Sink::try_new(handle) {
-            Ok(sink) => sink,
-            Err(err) => {
-                error!("Failed to create music sink: {err}");
-                return;
-            }
-        };
+        let sink = Player::connect_new(output.mixer());
 
         // Create ambient RTS music
-        let sample_rate = 44_100;
+        let sample_rate = TONE_SAMPLE_RATE.get();
         let duration = 30.0; // 30 second loop
         let samples: Vec<f32> = (0..(sample_rate as f32 * duration) as usize)
             .map(|i| {
@@ -135,7 +133,8 @@ impl CnCGameEngine {
             })
             .collect();
 
-        let source = rodio_compat::samples_buffer(1, sample_rate, samples).repeat_infinite();
+        let source =
+            SamplesBuffer::new(rodio::ChannelCount::MIN, TONE_SAMPLE_RATE, samples).repeat_infinite();
         sink.append(source);
 
         self.background_music = Some(sink);
@@ -143,7 +142,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn toggle_background_music(&mut self) {
-        if self.audio_handle.is_none() {
+        if self.audio_output.is_none() {
             info!("Background music unavailable (-noaudio)");
             return;
         }
@@ -206,20 +205,14 @@ impl CnCGameEngine {
         }
 
         // Boot residual only — synthetic tones when no TheAudio handle.
-        let handle = match &self.audio_handle {
-            Some(handle) => handle,
+        let output = match &self.audio_output {
+            Some(output) => output,
             None => {
                 return;
             }
         };
 
-        let sink = match Sink::try_new(handle) {
-            Ok(sink) => sink,
-            Err(err) => {
-                error!("Failed to create sound effect sink: {err}");
-                return;
-            }
-        };
+        let sink = Player::connect_new(output.mixer());
 
         let (frequency, duration) = match sound_type {
             SoundType::Select | SoundType::Command => return,
@@ -231,7 +224,7 @@ impl CnCGameEngine {
             SoundType::Build => (1000.0, 0.3),
         };
 
-        let sample_rate = 44_100;
+        let sample_rate = TONE_SAMPLE_RATE.get();
         let samples: Vec<f32> = (0..(sample_rate as f32 * duration) as usize)
             .map(|i| {
                 let t = i as f32 / sample_rate as f32;
@@ -240,7 +233,7 @@ impl CnCGameEngine {
             })
             .collect();
 
-        let source = rodio_compat::samples_buffer(1, sample_rate, samples);
+        let source = SamplesBuffer::new(rodio::ChannelCount::MIN, TONE_SAMPLE_RATE, samples);
         sink.append(source);
         self.sound_effects.push(sink);
     }

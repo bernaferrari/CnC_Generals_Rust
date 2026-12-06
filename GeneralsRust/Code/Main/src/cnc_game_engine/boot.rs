@@ -837,26 +837,29 @@ impl CnCGameEngine {
 
         // Initialize audio system unless disabled
         let audio_output_timer = BootStageTimer::start("boot.audio_output_stream");
-        let (audio_output, audio_handle) = if no_audio_command_line {
-            (None, None)
+        let audio_output = if no_audio_command_line {
+            None
         } else {
-            match OutputStream::try_default() {
-                Ok((output, handle)) => (Some(output), Some(handle)),
+            match DeviceSinkBuilder::open_default_sink() {
+                Ok(mut output) => {
+                    output.log_on_drop(false);
+                    Some(output)
+                }
                 Err(e) => {
                     warn!(
                         "Failed to initialize audio output: {e}; C++ init would quit when music is not ready, so startup will exit"
                     );
-                    (None, None)
+                    None
                 }
             }
         };
         audio_output_timer.finish();
         let audio_startup_requires_quit =
-            Self::startup_audio_should_quit(no_audio_command_line, audio_handle.is_some());
+            Self::startup_audio_should_quit(no_audio_command_line, audio_output.is_some());
 
         let ui_sound_timer = BootStageTimer::start("boot.ui_sound_cache");
         let mut ui_sound_cache: HashMap<String, Arc<[u8]>> = HashMap::new();
-        if audio_handle.is_some() {
+        if audio_output.is_some() {
             {
                 let mut manager = application_assets.lock().unwrap_or_else(|e| e.into_inner());
                 for &path in &[
@@ -1327,7 +1330,6 @@ impl CnCGameEngine {
             subsystem_app_active: false,
             subsystem_audio_has_focus: true,
             audio_output,
-            audio_handle,
             background_music: None,
             sound_effects: Vec::new(),
             ui_sound_cache,
