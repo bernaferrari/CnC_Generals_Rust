@@ -421,6 +421,53 @@ mod tests {
     }
 
     #[test]
+    fn nested_shock_and_collision_preserve_flat_wire_bytes() {
+        let shock = generals_sim::shock::ShockPhysicsContinuation {
+            stun_frames: 24,
+            yaw_rate: 0.4,
+            pitch_rate: -0.2,
+            roll_rate: 0.1,
+            allow_bounce: true,
+            was_airborne: false,
+            grounded_once: true,
+            up_z: -0.75,
+        };
+        assert_eq!(
+            bincode_legacy::serialize(&shock).unwrap(),
+            bincode_legacy::serialize(&(
+                shock.stun_frames,
+                shock.yaw_rate,
+                shock.pitch_rate,
+                shock.roll_rate,
+                shock.allow_bounce,
+                shock.was_airborne,
+                shock.grounded_once,
+                shock.up_z,
+            ))
+            .unwrap(),
+            "nesting the shock continuation preserves the existing save fields"
+        );
+
+        let collision = generals_sim::collision_interaction::CollisionInteractionState {
+            current_overlap: Some(ObjectId(8)),
+            previous_overlap: Some(ObjectId(9)),
+            ignore_collisions_with: Some(ObjectId(3)),
+            last_collidee: Some(ObjectId(11)),
+        };
+        assert_eq!(
+            bincode_legacy::serialize(&collision).unwrap(),
+            bincode_legacy::serialize(&(
+                collision.current_overlap,
+                collision.previous_overlap,
+                collision.ignore_collisions_with,
+                collision.last_collidee,
+            ))
+            .unwrap(),
+            "nesting collision interaction preserves the existing save fields"
+        );
+    }
+
+    #[test]
     fn snapshot_round_trips_stun_bus_death_radar() {
         let mut source = GameLogic::new();
         source.templates.insert(

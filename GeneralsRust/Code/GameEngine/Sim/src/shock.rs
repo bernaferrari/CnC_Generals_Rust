@@ -28,6 +28,33 @@ pub struct ShockRotationImpulse {
     pub roll: f32,
 }
 
+/// Positional archive continuation written by C++ `PhysicsBehavior::xfer`.
+///
+/// This wire record deliberately excludes authored module data (`resistance`
+/// and the maximum rotation rates): those values belong to the receiving
+/// template and are not overwritten by a load. Its zero defaults are archive
+/// defaults; unlike live shock state, a default wire `up_z` is `0.0`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ShockPhysicsContinuation {
+    /// C++ `IS_STUNNED` residual (`u32::MAX` = armed with no duration, 0 = clear).
+    pub stun_frames: u32,
+    /// C++ `PhysicsBehavior::m_yawRate`.
+    pub yaw_rate: f32,
+    /// C++ `PhysicsBehavior::m_pitchRate`.
+    pub pitch_rate: f32,
+    /// C++ `PhysicsBehavior::m_rollRate`.
+    pub roll_rate: f32,
+    /// C++ `ALLOW_BOUNCE` physics flag residual.
+    pub allow_bounce: bool,
+    /// Shock-contact airborne latch used while the host splits the C++ update
+    /// into force, motion, and stun-contact phases.
+    pub was_airborne: bool,
+    /// First ground contact while stunned (`STUNNED_FLAILING` → `STUNNED`).
+    pub grounded_once: bool,
+    /// C++ transform Z-up residual (1 upright, negative inverted).
+    pub up_z: f32,
+}
+
 /// Shock physics state owned by one object.
 ///
 /// `stun_frames` is the host representation of C++ `IS_STUNNED`: the original
@@ -131,6 +158,34 @@ impl ShockPhysicsState {
             allow_bounce,
             ..Self::default()
         }
+    }
+
+    /// Capture only the continuation fields written by C++ `PhysicsBehavior::xfer`.
+    pub fn continuation(&self) -> ShockPhysicsContinuation {
+        ShockPhysicsContinuation {
+            stun_frames: self.stun_frames,
+            yaw_rate: self.yaw_rate,
+            pitch_rate: self.pitch_rate,
+            roll_rate: self.roll_rate,
+            allow_bounce: self.allow_bounce,
+            was_airborne: self.was_airborne,
+            grounded_once: self.grounded_once,
+            up_z: self.up_z,
+        }
+    }
+
+    /// Restore the positional continuation without overwriting authored module
+    /// data already seeded on the receiving object (`resistance`, `max_yaw`,
+    /// `max_pitch`, and `max_roll`).
+    pub fn apply_continuation(&mut self, continuation: ShockPhysicsContinuation) {
+        self.stun_frames = continuation.stun_frames;
+        self.yaw_rate = continuation.yaw_rate;
+        self.pitch_rate = continuation.pitch_rate;
+        self.roll_rate = continuation.roll_rate;
+        self.allow_bounce = continuation.allow_bounce;
+        self.was_airborne = continuation.was_airborne;
+        self.grounded_once = continuation.grounded_once;
+        self.up_z = continuation.up_z;
     }
 
     /// C++ `PhysicsBehavior::applyShock` (`PhysicsUpdate.cpp:342-349`):
@@ -280,6 +335,43 @@ mod tests {
         assert_eq!(state.roll_rate, 0.0);
         assert!(!state.allow_bounce);
         assert_eq!(state.up_z, 1.0);
+    }
+
+    #[test]
+    fn continuation_wire_default_is_zero_not_live_upright_default() {
+        let continuation = ShockPhysicsContinuation::default();
+        assert_eq!(continuation.stun_frames, 0);
+        assert_eq!(continuation.yaw_rate, 0.0);
+        assert_eq!(continuation.pitch_rate, 0.0);
+        assert_eq!(continuation.roll_rate, 0.0);
+        assert!(!continuation.allow_bounce);
+        assert!(!continuation.was_airborne);
+        assert!(!continuation.grounded_once);
+        assert_eq!(continuation.up_z, 0.0);
+        assert_eq!(ShockPhysicsState::default().up_z, 1.0);
+    }
+
+    #[test]
+    fn apply_continuation_preserves_authored_module_data() {
+        let mut state = ShockPhysicsState::from_module_data(0.5, 0.4, 0.3, 0.2, false);
+        let continuation = ShockPhysicsContinuation {
+            stun_frames: 24,
+            yaw_rate: 0.4,
+            pitch_rate: -0.2,
+            roll_rate: 0.1,
+            allow_bounce: true,
+            was_airborne: false,
+            grounded_once: true,
+            up_z: -0.75,
+        };
+
+        state.apply_continuation(continuation);
+
+        assert_eq!(state.continuation(), continuation);
+        assert_eq!(state.resistance, 0.5);
+        assert_eq!(state.max_yaw, 0.4);
+        assert_eq!(state.max_pitch, 0.3);
+        assert_eq!(state.max_roll, 0.2);
     }
 
     #[test]

@@ -8,6 +8,8 @@ use super::Object;
 use crate::command_system::SpecialPowerType;
 use crate::game_logic::ObjectId;
 use crate::game_logic::object::WeaponLockType;
+use generals_sim::collision_interaction::CollisionInteractionState;
+use generals_sim::shock::ShockPhysicsContinuation;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -74,18 +76,8 @@ pub(crate) struct PhysicsBehaviorResidual {
     pub immune_to_falling_damage: bool,
     pub pending_ground_collide: bool,
     pub landing_splat_done: bool,
-    pub shock_stun_frames: u32,
-    pub shock_yaw_rate: f32,
-    pub shock_pitch_rate: f32,
-    pub shock_roll_rate: f32,
-    pub shock_allow_bounce: bool,
-    pub shock_was_airborne: bool,
-    pub shock_grounded_once: bool,
-    pub shock_up_z: f32,
-    pub current_overlap: Option<ObjectId>,
-    pub previous_overlap: Option<ObjectId>,
-    pub ignore_collisions_with: Option<ObjectId>,
-    pub last_collidee: Option<ObjectId>,
+    pub shock: ShockPhysicsContinuation,
+    pub collision: CollisionInteractionState,
     pub motive_force_expires: u32,
     pub extra_friction: f32,
 }
@@ -263,10 +255,10 @@ impl PhysicsBehaviorResidual {
             && self.extra_bounciness.is_finite()
             && self.extra_friction.is_finite()
             && self.velocity_magnitude_cache.is_finite()
-            && self.shock_yaw_rate.is_finite()
-            && self.shock_pitch_rate.is_finite()
-            && self.shock_roll_rate.is_finite()
-            && self.shock_up_z.is_finite()
+            && self.shock.yaw_rate.is_finite()
+            && self.shock.pitch_rate.is_finite()
+            && self.shock.roll_rate.is_finite()
+            && self.shock.up_z.is_finite()
     }
 
     pub(crate) fn from_object(object: &Object) -> Self {
@@ -286,18 +278,8 @@ impl PhysicsBehaviorResidual {
             immune_to_falling_damage: object.immune_to_falling_damage,
             pending_ground_collide: object.physics_motion.pending_ground_collide,
             landing_splat_done: object.physics_motion.landing_splat_done,
-            shock_stun_frames: object.shock.stun_frames,
-            shock_yaw_rate: object.shock.yaw_rate,
-            shock_pitch_rate: object.shock.pitch_rate,
-            shock_roll_rate: object.shock.roll_rate,
-            shock_allow_bounce: object.shock.allow_bounce,
-            shock_was_airborne: object.shock.was_airborne,
-            shock_grounded_once: object.shock.grounded_once,
-            shock_up_z: object.shock.up_z,
-            current_overlap: object.collision_interaction.current_overlap,
-            previous_overlap: object.collision_interaction.previous_overlap,
-            ignore_collisions_with: object.collision_interaction.ignore_collisions_with,
-            last_collidee: object.collision_interaction.last_collidee,
+            shock: object.shock.continuation(),
+            collision: object.collision_interaction,
             motive_force_expires: object.motive_force_expires,
             extra_friction: object.physics_motion.extra_friction,
         }
@@ -318,18 +300,8 @@ impl PhysicsBehaviorResidual {
         object.immune_to_falling_damage = self.immune_to_falling_damage;
         object.physics_motion.pending_ground_collide = self.pending_ground_collide;
         object.physics_motion.landing_splat_done = self.landing_splat_done;
-        object.shock.stun_frames = self.shock_stun_frames;
-        object.shock.yaw_rate = self.shock_yaw_rate;
-        object.shock.pitch_rate = self.shock_pitch_rate;
-        object.shock.roll_rate = self.shock_roll_rate;
-        object.shock.allow_bounce = self.shock_allow_bounce;
-        object.shock.was_airborne = self.shock_was_airborne;
-        object.shock.grounded_once = self.shock_grounded_once;
-        object.shock.up_z = self.shock_up_z;
-        object.collision_interaction.current_overlap = self.current_overlap;
-        object.collision_interaction.previous_overlap = self.previous_overlap;
-        object.collision_interaction.ignore_collisions_with = self.ignore_collisions_with;
-        object.collision_interaction.last_collidee = self.last_collidee;
+        object.shock.apply_continuation(self.shock);
+        object.collision_interaction = self.collision;
         object.motive_force_expires = self.motive_force_expires;
         object.physics_motion.extra_friction = self.extra_friction;
         object.refresh_model_condition_bits();
