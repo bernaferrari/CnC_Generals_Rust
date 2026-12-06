@@ -342,7 +342,11 @@ pub struct TerrainVisualImpl {
     flat_lod_meshes: Vec<GpuRoadMesh>,
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(
+    target_arch = "wasm32",
+    target_os = "unknown",
+    not(target_feature = "atomics")
+))]
 // SAFETY: wasm32-only. The wgpu `Buffer`/`Texture`/`Sampler`/`BindGroup`
 // fields are `Rc`-like and `!Send` on the web backend, but wasm32 has no
 // threads, so the handles can never move to or be observed from another

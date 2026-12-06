@@ -91,7 +91,11 @@ pub(crate) enum W3dAssetSource {
     Archive,
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(
+    target_arch = "wasm32",
+    target_os = "unknown",
+    not(target_feature = "atomics")
+))]
 // SAFETY: wasm32-only. The loader/manager members (`TextureManager`,
 // `W3DLoader`, `WW3DAssetManager`, the `W3DModel` cache) own `Rc`-backed wgpu
 // texture handles, which are `!Send` on the web backend — but wasm32 has no

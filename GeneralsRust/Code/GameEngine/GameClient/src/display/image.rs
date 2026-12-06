@@ -222,14 +222,22 @@ pub struct Image {
     gpu_texture: Option<Arc<GPUTexture>>,
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(
+    target_arch = "wasm32",
+    target_os = "unknown",
+    not(target_feature = "atomics")
+))]
 // SAFETY: only compiled on wasm32, where the `wgpu::Texture`/`TextureView`/
 // `Sampler` inside `gpu_texture` are `Rc`-backed JS handles and thus `!Send`
 // by default. wasm32-unknown-unknown has no threads, so the handles can never
 // be moved to or touched from another thread; the impl just lets `Image`
 // satisfy the `Send` bounds of the containers that hold it.
 unsafe impl Send for Image {}
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(
+    target_arch = "wasm32",
+    target_os = "unknown",
+    not(target_feature = "atomics")
+))]
 // SAFETY: same wasm32-only scope: the target is single-threaded, so `&Image`
 // is never shared between threads and the JS handles' `!Sync` default is
 // unreachable.
@@ -543,7 +551,7 @@ impl Image {
         }
     }
 
-    pub fn ensure_image_data_loaded(&mut self) -> Result<(), GameImageError> {
+    fn ensure_image_data_loaded(&mut self) -> Result<(), GameImageError> {
         if self.image_data.is_some() {
             return Ok(());
         }
