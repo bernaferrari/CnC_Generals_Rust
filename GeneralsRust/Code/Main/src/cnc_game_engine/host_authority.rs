@@ -1690,6 +1690,14 @@ impl CnCGameEngine {
         if epoch != self.next_native_world_epoch() {
             return Err("saved native candidate epoch is stale".into());
         }
+        // The retail ControlBar keeps its scheme manager through loadGame.
+        // Capture the current UI binding before publishing the receiving world.
+        #[cfg(feature = "game_client")]
+        let control_bar_scheme = game_engine::common::common_services::common_services()
+            .ini
+            .control_bar_scheme
+            .read()
+            .clone();
         // Immutable application policy transfers; the old live reader never does.
         // This prepares only the detached candidate and cannot reset the receiver.
         let mut recorder_inputs = self
@@ -1753,6 +1761,10 @@ impl CnCGameEngine {
         #[cfg(not(feature = "game_client"))]
         let pending_map_audio = native_map.install_visuals(&mut self.render_pipeline);
 
+        #[cfg(feature = "game_client")]
+        {
+            *logic.world_services.common().ini.control_bar_scheme.write() = control_bar_scheme;
+        }
         runtime_world.publish_services();
         // Only admitted replacement cancels a source prepared start. Failed
         // staging/preflight above retains its live pending owner and windows.

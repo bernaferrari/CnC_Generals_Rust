@@ -771,7 +771,7 @@ impl ControlBarScheme {
 }
 
 /// Control bar scheme manager for handling collections of control bar schemes
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ControlBarSchemeManager {
     schemes: HashMap<String, ControlBarScheme>,
     scheme_order: Vec<String>,

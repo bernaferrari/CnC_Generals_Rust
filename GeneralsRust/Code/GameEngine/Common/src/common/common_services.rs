@@ -25,6 +25,7 @@ use crate::common::resource_manager::ResourceManager;
 use crate::common::ini::ini_online_chat_colors::OnlineChatColors;
 use crate::common::ini::ini_webpage_url::WebBrowser;
 use crate::common::ini::ini_credits::CreditsManager;
+use crate::common::ini::ini_mapped_image::MappedImageLoadCache;
 use crate::common::ini_stores::IniStores;
 use crate::common::system_stores::SystemStores;
 
@@ -168,6 +169,8 @@ pub struct ApplicationChannels {
     pub file_system: Arc<Mutex<FileSystem>>,
     /// The BIG index used by loose-file fallback and legacy archive readers.
     pub(crate) archives: std::sync::OnceLock<Arc<ParkingMutex<ArchiveFileSystem>>>,
+    /// Authored HUD images and animations admitted once for this application.
+    pub(crate) mapped_image_load_cache: std::sync::OnceLock<Arc<MappedImageLoadCache>>,
     /// Typed application singletons of crates above Common (for example the
     /// GameClient command list), created on first use.
     extensions: ParkingMutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
@@ -179,6 +182,7 @@ impl ApplicationChannels {
             message_stream: Arc::new(RwLock::new(MessageStream::new())),
             file_system: Arc::new(Mutex::new(FileSystem::new())),
             archives: Default::default(),
+            mapped_image_load_cache: Default::default(),
             extensions: ParkingMutex::new(HashMap::new()),
         }
     }

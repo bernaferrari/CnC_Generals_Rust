@@ -440,24 +440,12 @@ pub(crate) struct MappedImageLoadCache {
 
 pub(crate) fn mapped_image_load_cache() -> Option<Arc<MappedImageLoadCache>> {
     let services = crate::common::common_services::try_common_services()?;
-    services
-        .ini
-        .mapped_image_load_cache
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .clone()
+    services.application.mapped_image_load_cache.get().cloned()
 }
 
 fn store_first_mapped_image_load_cache(cache: MappedImageLoadCache) {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .ini
-        .mapped_image_load_cache
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    if slot.is_none() {
-        *slot = Some(Arc::new(cache));
-    }
+    let _ = services.application.mapped_image_load_cache.set(Arc::new(cache));
 }
 
 fn restore_owned_images(collection: &mut ImageCollection, images: &OwnedMappedImages) {
@@ -1180,6 +1168,39 @@ mod tests {
         let replacement = collection.remove_image("mappedordersecond");
         assert!(replacement.is_some());
         assert!(collection.find_image_by_name("MAPPEDORDERSECOND").is_none());
+    }
+
+    #[test]
+    fn replacement_world_reuses_its_application_mapped_images() {
+        use crate::common::common_services::{CommonServices, with_common_services};
+
+        let source = Arc::new(CommonServices::new());
+        let replacement = Arc::new(CommonServices::in_application(Arc::clone(&source.application)));
+        let unrelated = Arc::new(CommonServices::new());
+        with_common_services(&source, || {
+            let mut catalog = ImageCollection::new();
+            let mut image = Image::new();
+            image.set_name("OnlyInTheReceivingApplication".to_owned());
+            image.set_filename("retail_hud.tga".to_owned());
+            catalog.add_image(image);
+            store_first_mapped_image_load_cache(MappedImageLoadCache {
+                texture_size: 512,
+                images: OwnedMappedImages::from_collection(&catalog),
+                animations: Anim2DCollectionSnapshot::default(),
+            });
+        });
+
+        with_common_services(&replacement, || {
+            init_global_mapped_image_collection();
+            let catalog = ensure_mapped_image_collection();
+            let catalog = catalog.read();
+            let image = catalog.find_image_by_name("OnlyInTheReceivingApplication");
+            assert_eq!(image.map(Image::get_filename), Some("retail_hud.tga"));
+        });
+        with_common_services(&unrelated, || {
+            init_global_mapped_image_collection();
+            assert!(ensure_mapped_image_collection().read().is_empty());
+        });
     }
 
     #[test]

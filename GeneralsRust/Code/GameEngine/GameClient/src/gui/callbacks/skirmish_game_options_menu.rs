@@ -1024,8 +1024,6 @@ fn handle_combo_selection(
                     };
                     slot.set_state(state_value, name, 0);
                 }
-                drop(setup);
-                update_slot_selection(state, index, receiving_manager, receiving_window, effects);
             }
             return true;
         }
@@ -1047,10 +1045,6 @@ fn handle_combo_selection(
                     if let Some(slot) = setup.lobby_mut().get_slot_mut(index) {
                         slot.set_color(color);
                     }
-                }
-                drop(setup);
-                if color_taken {
-                    update_slot_selection(state, index, receiving_manager, receiving_window, effects);
                 }
             }
             return true;
@@ -2418,8 +2412,13 @@ pub fn skirmish_game_options_menu_system(
             if effects.with_manager(|receiving_manager, effects| {
                 handle_combo_selection(state, control_id, receiving_manager, Some(_window), effects)
             }) {
-                effects.with_manager(|receiving_manager, effects| {
-                    skirmish_update_slot_list(state, receiving_manager, Some(_window), effects)
+                // The combo's button or listbox can still be borrowed while
+                // its selection bubbles to this callback. Refresh the whole
+                // slot list after those loans end, in the same input dispatch.
+                effects.queue_window_operation(|manager, effects| {
+                    with_state_on_owner(effects.window_manager_owner, |state| {
+                        skirmish_update_slot_list(state, manager, None, effects)
+                    });
                 });
                 handled = true;
                 return;
@@ -2436,8 +2435,10 @@ pub fn skirmish_game_options_menu_system(
             if effects.with_manager(|receiving_manager, effects| {
                 handle_combo_selection(state, control_id, receiving_manager, Some(_window), effects)
             }) {
-                effects.with_manager(|receiving_manager, effects| {
-                    skirmish_update_slot_list(state, receiving_manager, Some(_window), effects)
+                effects.queue_window_operation(|manager, effects| {
+                    with_state_on_owner(effects.window_manager_owner, |state| {
+                        skirmish_update_slot_list(state, manager, None, effects)
+                    });
                 });
                 handled = true;
                 return;
