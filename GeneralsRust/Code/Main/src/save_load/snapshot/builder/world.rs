@@ -1050,6 +1050,7 @@ impl SnapshotBuilder {
             game_logic,
         );
         let drawable_conditions = super::super::weapon_set_persist::apply(weapon_sets, game_logic);
+        Self::restore_all_weapon_barrel_cursors(&snapshot.objects, game_logic);
         super::super::ai_team_persist::apply_prepared(
             ai_team_candidate,
             game_logic,

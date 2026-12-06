@@ -136,7 +136,9 @@ impl SnapshotBuilder {
             &HashMap::new(),
             false,
             game_logic,
-        )
+        )?;
+        Self::restore_all_weapon_barrel_cursors(objects, game_logic);
+        Ok(())
     }
 
     pub(super) fn restore_object_roster(
@@ -264,7 +266,36 @@ impl SnapshotBuilder {
         snapshot.validate_receiving_body(game_logic)?;
         self.restore_object_with_context(
             snapshot, None, None, false, game_logic,
-        )
+        )?;
+        if let Some(object) = game_logic.host_object_mut(snapshot.id) {
+            Self::restore_weapon_barrel_cursors(object, snapshot);
+        }
+        Ok(())
+    }
+
+    /// The saved WeaponSet flags must be installed before the cursor claims
+    /// the selected weapon's authored identity and cadence.
+    pub(super) fn restore_all_weapon_barrel_cursors(
+        objects: &BTreeMap<ObjectId, ObjectSnapshot>,
+        game_logic: &mut GameLogic,
+    ) {
+        for (&id, saved) in objects {
+            if let Some(object) = game_logic.host_object_mut(id) {
+                Self::restore_weapon_barrel_cursors(object, saved);
+            }
+        }
+    }
+
+    fn restore_weapon_barrel_cursors(object: &mut Object, saved: &ObjectSnapshot) {
+        for (slot, state) in saved.weapon_barrel_states.iter().enumerate() {
+            if object.weapon_slot(slot as u8).is_some() {
+                object.restore_weapon_barrel_runtime_for_slot(
+                    slot as u8,
+                    state.current_barrel,
+                    state.shots_left_on_barrel,
+                );
+            }
+        }
     }
 
     pub(super) fn validate_object_restore_admission(
@@ -731,19 +762,6 @@ impl SnapshotBuilder {
                 weapon.next_fire_frame = deadline;
                 weapon.frame_clock_active = active;
                 weapon.reload_started_frame = reload_started;
-            }
-        }
-        // v4 stores only the mutable C++ Weapon cursor. Authored cadence and
-        // draw topology are rebuilt by Object; a saved multi-barrel cursor is
-        // staged losslessly until that topology is validated, rather than
-        // being normalized against the temporary one-barrel default.
-        for (slot, state) in snapshot.weapon_barrel_states.iter().enumerate() {
-            if object.weapon_slot(slot as u8).is_some() {
-                object.restore_weapon_barrel_runtime_for_slot(
-                    slot as u8,
-                    state.current_barrel,
-                    state.shots_left_on_barrel,
-                );
             }
         }
         // Restore only the normalized accepted-discharge marker. A zero

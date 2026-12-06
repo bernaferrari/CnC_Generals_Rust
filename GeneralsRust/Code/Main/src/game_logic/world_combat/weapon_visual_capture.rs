@@ -8,7 +8,6 @@ use super::super::*;
 use crate::presentation_frame::FrozenWeaponVisualSourceGate;
 use generals_sim::weapon::WeaponSlotType;
 use generals_sim::weapon::WeaponDefinition as WeaponTemplate;
-use std::sync::Arc;
 
 /// Object-local facts sampled before ammo / stealth mutation.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,8 +29,9 @@ pub struct PendingWeaponVisualDispatchCapture {
     pub target_id: Option<ObjectId>,
     pub target_pos: Option<[f32; 3]>,
     pub is_contact_weapon: bool,
-    /// A private weapon supplies FireFX speed and radius outside the WeaponSet.
-    pub temporary_weapon_fx_parameters: Option<(f32, f32)>,
+    /// FireFX inputs captured from the accepted weapon before callbacks.
+    pub weapon_speed: f32,
+    pub damage_radius: f32,
     pub ammo_at_capture: Option<u32>,
     pub stealthed_at_capture: bool,
     pub template_name: String,
@@ -99,8 +99,8 @@ pub(super) fn select_weapon_template_fx(
     fx.map_or("", |list| list.name())
 }
 
-fn compatibility_weapon_rule(name: &str) -> Option<Arc<WeaponTemplate>> {
-    crate::game_logic::weapon_bootstrap::legacy_weapon_definition(name)
+fn fire_fx_speed(speed: f32) -> f32 {
+    if speed > 0.0 && speed < 999_000.0 { speed } else { 0.0 }
 }
 
 impl Object {
@@ -137,21 +137,20 @@ impl Object {
             self.pending_weapon_visual_capture = None;
             return false;
         };
-        let (rule, compatibility) = match self.selected_native_weapon_rule(slot) {
-            Some(rule) => (Some(rule), false),
-            None => (
-                self.weapon_name_for_slot(slot).and_then(compatibility_weapon_rule),
-                true,
-            ),
-        };
-        let fx_name = rule.as_deref().map_or("", |rule| {
+        let rule = self.borrow_selected_native_weapon_rule(slot);
+        let selected_fx = rule.map_or("", |rule| {
             select_weapon_template_fx(rule, self.experience.level, is_projectile_detonation)
-        });
-        let selected_fx = if compatibility { fx_name.trim() } else { fx_name }.to_owned();
-        let (suspend_fx_frame, ammo, fallback_range) = self
-            .weapon_slot(slot)
-            .map(|weapon| (weapon.suspend_fx_frame, weapon.ammo, weapon.range))
-            .unwrap_or((0, None, 0.0));
+        }).to_owned();
+        let Some(weapon) = self.weapon_slot(slot) else {
+            self.pending_weapon_visual_capture = None;
+            return false;
+        };
+        let weapon_speed = fire_fx_speed(rule.map_or(weapon.projectile_speed, |rule| rule.weapon_speed));
+        let damage_radius = rule.map_or(weapon.splash_radius, |rule| rule.primary_damage_radius);
+        let is_contact_weapon = rule.map_or_else(
+            || generals_sim::weapon::is_contact_weapon(weapon.range),
+            WeaponTemplate::is_contact_weapon,
+        );
         let source_pos = self.get_position();
         let capture = PendingWeaponVisualDispatchCapture {
             weapon_slot,
@@ -166,18 +165,16 @@ impl Object {
                 .is_some_and(|rule| rule.play_fx_when_stealthed),
             selected_fx_is_present: !selected_fx.is_empty(),
             logic_frame,
-            suspend_fx_frame,
-            recoil_amount: rule.as_ref().map_or(0.0, |rule| rule.weapon_recoil),
+            suspend_fx_frame: weapon.suspend_fx_frame,
+            recoil_amount: rule.map_or(0.0, |rule| rule.weapon_recoil),
             source_orientation: self.get_orientation(),
             source_pos: [source_pos.x, source_pos.y, source_pos.z],
             target_id,
             target_pos: target_pos.map(|pos| [pos.x, pos.y, pos.z]),
-            is_contact_weapon: rule.as_deref().map_or_else(
-                || (fallback_range - 2.5) < 10.0,
-                WeaponTemplate::is_contact_weapon,
-            ),
-            temporary_weapon_fx_parameters: None,
-            ammo_at_capture: ammo,
+            is_contact_weapon,
+            weapon_speed,
+            damage_radius,
+            ammo_at_capture: weapon.ammo,
             stealthed_at_capture: self.status.stealthed,
             template_name: self.template_name.clone(),
             draw_state_revision: self.visual_draw_state_revision.max(1),
@@ -202,11 +199,6 @@ impl Object {
     ) -> bool {
         let fired_barrel = u8::try_from(current_barrel.max(0)).unwrap_or(0);
         let selected_fx = select_weapon_template_fx(rule, self.experience.level, false).to_owned();
-        let speed = if rule.weapon_speed > 0.0 && rule.weapon_speed < 999_000.0 {
-            rule.weapon_speed
-        } else {
-            0.0
-        };
         let source_pos = self.get_position();
         self.pending_weapon_visual_capture = Some(PendingWeaponVisualDispatchCapture {
             weapon_slot: WeaponSlotType::Primary,
@@ -226,7 +218,8 @@ impl Object {
             target_id: None,
             target_pos: Some([target_pos.x, target_pos.y, target_pos.z]),
             is_contact_weapon: rule.is_contact_weapon(),
-            temporary_weapon_fx_parameters: Some((speed, damage_radius)),
+            weapon_speed: fire_fx_speed(rule.weapon_speed),
+            damage_radius,
             ammo_at_capture: ammo_in_clip,
             stealthed_at_capture: self.status.stealthed,
             template_name: self.template_name.clone(),

@@ -1773,5 +1773,59 @@ End
     );
 }
 
+
+#[test]
+fn conditional_weapon_barrel_cursor_roundtrips_with_the_selected_row() {
+    let content = r#"
+Weapon BaseBarrelWeapon
+  AttackRange = 100
+  PrimaryDamage = 25
+  ShotsPerBarrel = 2
+End
+Weapon UpgradeBarrelWeapon
+  AttackRange = 100
+  PrimaryDamage = 25
+  ShotsPerBarrel = 3
+End
+Object ConditionalBarrelTank
+  KindOf = VEHICLE CAN_ATTACK
+  Body = ActiveBody Body
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY BaseBarrelWeapon
+  End
+  WeaponSet
+    Conditions = PLAYER_UPGRADE
+    Weapon = PRIMARY UpgradeBarrelWeapon
+  End
+End
+"#;
+    let mut source = authored_snapshot_world(content);
+    let id = source.create_object("ConditionalBarrelTank", Team::USA, Vec3::ZERO).unwrap();
+    let object = source.host_object_mut(id).unwrap();
+    object.set_weapon_condition_at_frame(generals_sim::weapon::WeaponSetType::PlayerUpgrade as u8, true, 0);
+    assert_eq!(
+        object.active_weapon_barrel_source_identities()[0].as_deref(),
+        Some("UpgradeBarrelWeapon"),
+    );
+    assert!(object.set_weapon_barrel_count_for_slot(0, 2));
+    for _ in 0..4 {
+        object.advance_weapon_barrel_after_shot(0);
+    }
+    assert_eq!(object.weapon_barrel_cursor_for_snapshot(0), Some((1, 2)));
+
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let mut restored = authored_snapshot_world(content);
+    builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
+    let object = restored.host_object_mut(id).unwrap();
+    assert!(object.set_weapon_barrel_count_for_slot(0, 2));
+    assert_eq!(object.fired_barrel_for_slot(0), Some(1));
+    assert_eq!(object.weapon_barrel_cursor_for_snapshot(0), Some((1, 2)));
+}
+
 mod drawable_and_typed_world;
 mod queued_strikes_and_upgrades;

@@ -267,3 +267,56 @@ fn admitted_visual_generation_survives_first_accepted_weapon_discharge() {
         replacement_generation
     );
 }
+
+#[test]
+fn accepted_secondary_keeps_its_fx_parameters_when_the_live_slot_changes() {
+    let mut logic = GameLogic::new();
+    let mut object = test_object(86);
+    let id = object.id;
+    object.has_drawable = true;
+    let secondary = Weapon {
+        projectile_speed: 450.0,
+        splash_radius: 25.0,
+        ..Weapon::default()
+    };
+    crate::fixture_content::arm_slot_with_stats(&mut object, 1, secondary);
+    logic.frame = 1;
+
+    assert!(object.capture_pending_weapon_visual_dispatch(1, 1, None, Some(Vec3::X)));
+    crate::fixture_content::arm_slot_with_stats(&mut object, 1, Weapon {
+        projectile_speed: 180.0,
+        splash_radius: 1.0,
+        ..Weapon::default()
+    });
+    logic.add_object(object);
+    let event = logic.record_accepted_weapon_discharge(id, 1).unwrap();
+    let plan = event.visual_plan.expect("accepted shot publishes a visual plan");
+    assert_eq!(event.weapon_slot, 1);
+    assert!((plan.impulse.weapon_speed - 15.0).abs() < 0.001);
+    assert_eq!(plan.impulse.damage_radius, 25.0);
+}
+
+#[test]
+fn unbound_weapon_name_cannot_import_ambient_fx_or_barrel_cadence() {
+    use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+    use generals_sim::weapon::{WeaponDefinition, WeaponFxName};
+
+    let services = new_world_services();
+    with_world_services(&services, || {
+        gamelogic::initialize_weapon_store().unwrap();
+        let mut rule = WeaponDefinition::new("CollisionOnNamedSlot".into());
+        rule.weapon_recoil = 5.0;
+        rule.shots_per_barrel = 9;
+        rule.fire_fx[0] = Some(WeaponFxName::new("WrongWorldFX"));
+        gamelogic::with_weapon_store_mut(|store| store.add_weapon_template(rule)).unwrap();
+
+        let mut object = Object::new(ThingTemplate::new("OrdinaryUnboundSlot"), ObjectId(87), Team::USA);
+        object.template_mut().set_primary_weapon_name("CollisionOnNamedSlot");
+        object.weapon = Some(Weapon::default());
+        assert!(object.capture_pending_weapon_visual_dispatch(0, 1, None, None));
+        let capture = object.pending_weapon_visual_capture.as_ref().unwrap();
+        assert!(!capture.selected_fx_is_present);
+        assert_eq!(capture.recoil_amount, 0.0);
+        assert_eq!(object.weapon_barrel_state_for_slot(0).unwrap().shots_per_barrel, 1);
+    });
+}

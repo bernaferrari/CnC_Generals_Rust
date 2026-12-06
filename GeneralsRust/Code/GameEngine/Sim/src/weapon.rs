@@ -4,6 +4,7 @@ use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 
 mod approach;
 mod assist;
+mod barrels;
 mod bonus;
 mod catalog;
 mod definition;
@@ -29,6 +30,7 @@ pub use approach::{
     boundary_vector_2d, evaluate_weapon_approach, minimum_range_backup_direction,
     minimum_range_backup_position, minimum_range_backup_required,
 };
+pub use barrels::WeaponBarrelState;
 pub use assist::{AssistedTargeting, requests_assistance, within_request_assist_range};
 pub use bonus::{
     WeaponBonusCompositionFacts, WeaponBonusContainerFacts, compose_weapon_bonus_condition_flags,

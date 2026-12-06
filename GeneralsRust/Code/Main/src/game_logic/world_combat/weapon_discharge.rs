@@ -134,14 +134,6 @@ impl GameLogic {
                         )
                     });
                 let target = capture.target_pos.map(|p| Vec3::new(p[0], p[1], p[2]));
-                let (speed, radius) =
-                    capture.temporary_weapon_fx_parameters.unwrap_or_else(|| {
-                        let object = self.objects.get(&source);
-                        (
-                            fire_fx_weapon_speed(object, capture.weapon_slot),
-                            fire_fx_primary_damage_radius(object, capture.weapon_slot),
-                        )
-                    });
                 let matrix = self
                     .objects
                     .get(&source)
@@ -160,8 +152,8 @@ impl GameLogic {
                     "",
                     "",
                     "",
-                    speed,
-                    radius,
+                    capture.weapon_speed,
+                    capture.damage_radius,
                     matrix,
                     presentation_effects,
                 );
@@ -301,8 +293,6 @@ impl GameLogic {
                 .map(|(pos, _)| *pos)
                 .unwrap_or(source_pos)
         };
-        let speed = fire_fx_weapon_speed(self.objects.get(&source), capture.weapon_slot);
-        let radius = fire_fx_primary_damage_radius(self.objects.get(&source), capture.weapon_slot);
         let matrix = self
             .objects
             .get(&source)
@@ -321,8 +311,8 @@ impl GameLogic {
             "",
             "",
             "",
-            speed,
-            radius,
+            capture.weapon_speed,
+            capture.damage_radius,
             matrix,
             presentation_effects,
         );
@@ -335,55 +325,6 @@ impl GameLogic {
     ) -> Vec<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent> {
         self.weapon_discharge_log.take_for_presentation()
     }
-}
-
-/// C++ `Weapon::getWeaponSpeed()` for FireFX / TracerFXNugget primarySpeed.
-pub(in super::super) fn fire_fx_weapon_speed(
-    object: Option<&Object>,
-    slot: WeaponSlotType,
-) -> f32 {
-    let Some(object) = object else {
-        return 0.0;
-    };
-    let slot = slot as u8;
-    if let Some(rule) = object.selected_native_weapon_rule(slot) {
-        return if rule.weapon_speed > 0.0 && rule.weapon_speed < 999_000.0 {
-            rule.weapon_speed
-        } else {
-            0.0
-        };
-    }
-    if let Some(weapon) = object.weapon_slot(slot).or(object.weapon.as_ref()) {
-        if weapon.projectile_speed > 0.0 && weapon.projectile_speed < 999_000.0 {
-            return weapon.projectile_speed;
-        }
-    }
-    let Some(name) = object.weapon_name_for_slot(slot) else {
-        return 0.0;
-    };
-    let Some(peel) = crate::game_logic::weapon_bootstrap::host_weapon_speed_peel_for_weapon_name(name) else {
-        return 0.0;
-    };
-    if peel.weapon_speed > 0.0 && peel.weapon_speed < 999_000.0 {
-        peel.weapon_speed
-    } else {
-        0.0
-    }
-}
-
-/// C++ `Weapon::getPrimaryDamageRadius(bonus)` for FireFX `overrideRadius`.
-pub(in super::super) fn fire_fx_primary_damage_radius(
-    object: Option<&Object>,
-    slot: WeaponSlotType,
-) -> f32 {
-    let slot = slot as u8;
-    if let Some(rule) = object.and_then(|object| object.selected_native_weapon_rule(slot)) {
-        return rule.primary_damage_radius;
-    }
-    let Some(name) = object.and_then(|o| o.weapon_name_for_slot(slot)) else {
-        return 0.0;
-    };
-    crate::game_logic::weapon_bootstrap::host_primary_damage_radius_for_weapon_name(name)
 }
 
 /// The receiving session supplies immediate FX while the particle registry is
@@ -606,76 +547,7 @@ mod tests {
             WeaponDischargeMarker::unseen()
         );
     }
-
-    #[test]
-    fn fire_fx_primary_damage_radius_uses_weapon_template() {
-        let _ = crate::game_logic::weapon_bootstrap::ensure_host_weapon_store();
-        let mut tpl = ThingTemplate::new("RadiusHowitzer");
-        tpl.set_primary_weapon_name("HowitzerBogus");
-        let object = Object::new(tpl, ObjectId(703), Team::USA);
-        assert!(
-            (fire_fx_primary_damage_radius(Some(&object), WeaponSlotType::Primary) - 25.0).abs() < f32::EPSILON,
-            "seeded howitzer PrimaryDamageRadius residual"
-        );
-        assert_eq!(fire_fx_primary_damage_radius(None, WeaponSlotType::Primary), 0.0);
-    }
 }
-
-#[cfg(test)]
-
-    #[test]
-    fn fire_fx_broadcast_passes_secondary_speed_and_radius() {
-        // C++ Weapon.cpp923–940: doFXPos gets speed, radius, and secondary targetPos.
-        // Capture retains secondary; helpers supply speed/radius to broadcast path.
-        assert_eq!(fire_fx_weapon_speed(None, WeaponSlotType::Primary), 0.0);
-        assert_eq!(fire_fx_primary_damage_radius(None, WeaponSlotType::Primary), 0.0);
-        let mut object = Object::new(ThingTemplate::new("FxRadius"), ObjectId(2), Team::USA);
-        object.weapon = Some(crate::game_logic::Weapon {
-            projectile_speed: 150.0,
-            splash_radius: 25.0,
-            ..crate::game_logic::Weapon::default()
-        });
-        let speed = fire_fx_weapon_speed(Some(&object), WeaponSlotType::Primary);
-        let radius = fire_fx_primary_damage_radius(Some(&object), WeaponSlotType::Primary);
-        assert!(speed >= 0.0);
-        assert!(radius >= 0.0);
-        let capture = super::weapon_visual_capture::PendingWeaponVisualDispatchCapture {
-            weapon_slot: WeaponSlotType::Primary,
-            fired_barrel: 0,
-            source_has_drawable: true,
-            source_is_stealthed: false,
-            source_is_detected: false,
-            source_is_disguised: false,
-            source_is_mine: false,
-            weapon_plays_fx_when_stealthed: false,
-            selected_fx_is_present: true,
-            logic_frame: 1,
-            suspend_fx_frame: 0,
-            recoil_amount: 0.0,
-            source_orientation: 0.0,
-            source_pos: [0.0, 0.0, 0.0],
-            target_id: Some(ObjectId(9)),
-            target_pos: Some([10.0, 0.0, 5.0]),
-            is_contact_weapon: false,
-            temporary_weapon_fx_parameters: None,
-            ammo_at_capture: Some(1),
-            stealthed_at_capture: false,
-            template_name: "FxRadius".into(),
-            draw_state_revision: 1,
-            model_condition_bits: 0,
-            selected_fx_name: "TestFireFX".into(),
-            is_projectile_detonation: false,
-            skip_object_barrel_advance: false,
-        };
-        assert_eq!(
-            capture.target_pos,
-            Some([10.0, 0.0, 5.0]),
-            "FireFX capture must retain secondary target position"
-        );
-        // Broadcast fallback in begin_accepted_weapon_discharge reads these helpers.
-        let _ = (speed, radius, capture);
-    }
-
 
 #[cfg(test)]
 #[path = "weapon_discharge_owner_tests.rs"]

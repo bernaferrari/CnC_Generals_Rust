@@ -706,22 +706,12 @@ fn direct_weapon_set_replacement_resets_only_its_own_barrel_cursor() {
 
 #[test]
 fn authored_shots_per_barrel_configures_the_exact_active_slot() {
-    let ini_content = r#"
-Weapon __RustObjectSlotBarrelAuthored
-  AttackRange = 100.0
-  PrimaryDamage = 25.0
-  ShotsPerBarrel = 3
-End
-"#;
-    assert_eq!(
-        crate::assets::ini_template_loader::register_weapons_from_ini_text(ini_content),
-        1
+    let mut o = Object::new(ThingTemplate::new("AuthoredSlotBarrelObject"), ObjectId(1), Team::USA);
+    crate::fixture_content::arm_with_slot_stats_and_fields(
+        &mut o,
+        [Some(Weapon::default()), None, None],
+        [&["ShotsPerBarrel = 3"], &[], &[]],
     );
-
-    let mut vt = ThingTemplate::new("AuthoredSlotBarrelObject");
-    vt.set_primary_weapon_name("__RustObjectSlotBarrelAuthored");
-    let mut o = Object::new(vt, ObjectId(1), Team::USA);
-    o.weapon = Some(Weapon::default());
 
     assert_eq!(o.fired_barrel_for_slot(0), Some(0));
     let state = o.weapon_barrel_state_for_slot(0).expect("configured state");
@@ -784,35 +774,31 @@ fn live_fire_before_topology_never_replays_a_stale_restored_cursor() {
     );
 }
 
+fn mine_detail_barrel_fixture() -> Object {
+    use crate::fixture_content::{FixtureWeapon, fixture_weapon_rules};
+    use generals_sim::weapon::WeaponCatalog;
+
+    let ordinary = FixtureWeapon::new("OrdinaryBarrelWeapon")
+        .range(100.0)
+        .damage(25.0)
+        .field("ShotsPerBarrel = 3");
+    let detail = FixtureWeapon::new("MineDetailBarrelWeapon")
+        .range(100.0)
+        .damage(25.0)
+        .field("ShotsPerBarrel = 5");
+    let mut template = ThingTemplate::new("DeferredCursorWeaponSetSwap");
+    template.set_primary_weapon_name("OrdinaryBarrelWeapon");
+    template.set_mine_clearing_primary_weapon_name("MineDetailBarrelWeapon");
+    let catalog = WeaponCatalog::from_named_definitions(fixture_weapon_rules(&[ordinary, detail])).unwrap();
+    template.bind_receiving_weapon_sets(&catalog);
+    let mut object = Object::new(template, ObjectId(1), Team::USA);
+    assert!(object.rebind_receiving_weapon_row_if_changed(None, 0));
+    object
+}
+
 #[test]
 fn deferred_restored_cursor_never_crosses_to_a_replaced_weapon_set_slot() {
-    let ini_content = r#"
-Weapon __RustPendingOriginalBarrelWeapon
-  AttackRange = 100.0
-  PrimaryDamage = 25.0
-  ShotsPerBarrel = 3
-End
-
-Weapon __RustPendingReplacementBarrelWeapon
-  AttackRange = 100.0
-  PrimaryDamage = 25.0
-  ShotsPerBarrel = 5
-End
-"#;
-    assert_eq!(
-        crate::assets::ini_template_loader::register_weapons_from_ini_text(ini_content),
-        2
-    );
-
-    let mut vt = ThingTemplate::new("DeferredCursorWeaponSetSwap");
-    vt.set_primary_weapon_name("__RustPendingOriginalBarrelWeapon");
-    vt.set_mine_clearing_primary_weapon_name("__RustPendingReplacementBarrelWeapon");
-    let mut o = Object::new(vt, ObjectId(1), Team::USA);
-    crate::fixture_content::arm_slot_with_stats(
-        &mut o,
-        0,
-        Weapon::default(),
-    );
+    let mut o = mine_detail_barrel_fixture();
 
     assert_eq!(o.fired_barrel_for_slot(0), Some(0));
     assert!(o.restore_weapon_barrel_runtime_for_slot(0, 2, 2));
@@ -838,33 +824,7 @@ End
 
 #[test]
 fn snapshot_cursor_projection_rejects_pending_cursor_after_weapon_set_swap() {
-    let ini_content = r#"
-Weapon __RustSnapshotPendingOriginalWeapon
-  AttackRange = 100.0
-  PrimaryDamage = 25.0
-  ShotsPerBarrel = 3
-End
-
-Weapon __RustSnapshotPendingReplacementWeapon
-  AttackRange = 100.0
-  PrimaryDamage = 25.0
-  ShotsPerBarrel = 5
-End
-"#;
-    assert_eq!(
-        crate::assets::ini_template_loader::register_weapons_from_ini_text(ini_content),
-        2
-    );
-
-    let mut template = ThingTemplate::new("SnapshotPendingWeaponSetSwap");
-    template.set_primary_weapon_name("__RustSnapshotPendingOriginalWeapon");
-    template.set_mine_clearing_primary_weapon_name("__RustSnapshotPendingReplacementWeapon");
-    let mut object = Object::new(template, ObjectId(1), Team::USA);
-    crate::fixture_content::arm_slot_with_stats(
-        &mut object,
-        0,
-        Weapon::default(),
-    );
+    let mut object = mine_detail_barrel_fixture();
 
     assert_eq!(object.fired_barrel_for_slot(0), Some(0));
     assert!(object.restore_weapon_barrel_runtime_for_slot(0, 2, 2));
