@@ -15,11 +15,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "audio")]
-use cpal::{
-    Device, Host, Stream, StreamConfig, SupportedStreamConfig,
-    traits::{DeviceTrait, HostTrait, StreamTrait},
-};
-#[cfg(feature = "audio")]
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 #[cfg(feature = "audio")]
 use rodio_compat::{Decoder, OutputStream, OutputStreamHandle, Sink, Source, SpatialSink};

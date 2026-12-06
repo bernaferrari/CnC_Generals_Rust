@@ -141,7 +141,6 @@ spirv-reflect = "0.2.3"
 
 # Audio / input
 rodio = { version = "0.22.2", features = ["playback", "wav", "symphonia", "symphonia-adpcm"] }
-cpal = "0.18.2"
 hound = "3.5.1"
 symphonia = { version = "0.6.1", features = ["all"] }
 lewton = "0.10.2"

@@ -33,7 +33,6 @@ serde_json = {workspace = true}
 
 # Modern audio libraries for high-quality audio system
 
-cpal = {workspace = true, optional = true}
 symphonia = {workspace = true, features = ["all"], optional = true}
 # hound = { version = "3.5", optional = true }  # Now required
 realfft = {workspace = true, optional = true}
@@ -81,7 +80,7 @@ count_script_usage = []
 # Test-only: per-thread owned CommonServices for tests that never publish a world.
 test-ambient-services = []
 default = []
-audio = ["cpal", "symphonia", "realfft"]
+audio = ["symphonia", "realfft"]
 browser-audio = ["audio", "dep:rodio", "dep:rodio_compat", "rodio/wasm-bindgen"]
 compression = ["lz4", "zstd"]
 graphics = ["wgpu", "winit"]
