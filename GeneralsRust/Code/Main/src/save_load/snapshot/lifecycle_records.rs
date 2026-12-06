@@ -20,7 +20,6 @@ use super::hotkey_squad_persist::HotkeySquadRecordSnapshot;
 use super::inferno_fire_persist::InfernoFireRecordSnapshot;
 use super::jet_ai_persist::JetAiRecordSnapshot;
 use generals_sim::money_crate::MoneyCrateRegistrySnapshot;
-use super::module_runtime_persist::ModuleRuntimeRecordSnapshot;
 use super::score_keeper_persist::ScoreKeeperRecordSnapshot;
 use super::object_module_xfer_persist::ObjectModuleXferRecordSnapshot;
 use super::object_xfer_persist::ObjectXferRecordSnapshot;
@@ -85,8 +84,6 @@ pub struct LifecycleRecordSnapshots {
     pub ai_teams: Option<AiTeamRecordSnapshot>,
     #[serde(default)]
     pub dock_queues: Option<DockQueueRecordSnapshot>,
-    #[serde(default)]
-    pub module_runtimes: Option<ModuleRuntimeRecordSnapshot>,
     #[serde(default)]
     pub deliver_payloads: Option<DeliverPayloadRecordSnapshot>,
     /// `OXFR` record body (tag and positional ordering removed).
@@ -241,9 +238,6 @@ impl LifecycleRecordSnapshots {
         }
         if let Some(row) = &self.deliver_payloads {
             super::deliver_payload_persist::validate_typed_payload(row)?;
-        }
-        if let Some(row) = &self.module_runtimes {
-            super::module_runtime_persist::validate_typed_payload(row)?;
         }
         if let Some(row) = &self.score_keeper {
             super::score_keeper_persist::validate_typed_payload(row)?;

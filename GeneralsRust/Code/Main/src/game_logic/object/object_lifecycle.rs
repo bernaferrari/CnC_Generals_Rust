@@ -22,7 +22,7 @@ impl Object {
                 component: "RepairDock authored duration",
             });
         }
-        Ok(ObjectLifecycleSnapshot {
+        let snapshot = ObjectLifecycleSnapshot {
             object_status_bits: self.core.object_status_bits,
             body_kind: self.thing().template.body_kind,
             geometry_shape: Some(*self.geometry_info()),
@@ -34,9 +34,13 @@ impl Object {
                 last_repair: self.repair_dock_cache.last_repair,
                 health_per_frame_bits: self.repair_dock_cache.health_per_frame.to_bits(),
             }),
+            checkpoint_update: self.checkpoint_update.clone(),
+            enemy_near: self.enemy_near.clone(),
             behaviors: Box::new(ObjectBehaviorRecords::capture(self)?),
             components: ObjectLifecycleComponents::capture(self)?,
-        })
+        };
+        snapshot.validate_proximity_updates()?;
+        Ok(snapshot)
     }
 
     pub(crate) fn apply_object_lifecycle(

@@ -159,8 +159,8 @@ use std::time::SystemTime;
 /// Version 171 stores shape and Body class on their Object and removes GMSH and BDKD.
 /// Version 172 stores the current layer and exit-busy frame on the Object.
 /// Version 173 stores the repair-dock cache on the Object.
-/// Version 174 stores projectile continuation on its owning flight.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 174;
+/// Version 175 stores checkpoint and enemy-near continuation on each Object.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 175;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -461,6 +461,7 @@ pub struct WorldSnapshot {
     /// Required by schema 23; a missing payload must never default to an empty queue.
     pub pending_combat: crate::game_logic::combat::PendingCombatSnapshot,
     pub combat_projectile: super::combat_projectile_persist::CombatContinuationSnapshot,
+    pub countermeasures: super::countermeasures_persist::CountermeasuresSnapshot,
     /// Required versioned match audio policy; physical device preferences are not a save field.
     pub audio_policy: AudioPolicySnapshot,
 
@@ -768,6 +769,7 @@ impl Default for WorldSnapshot {
             next_object_id: 0,
             pending_combat: Default::default(),
             combat_projectile: super::combat_projectile_persist::empty_record(),
+            countermeasures: Default::default(),
             audio_policy: Default::default(),
             dynamic_debris_generations: 0,
             lifecycle_records: LifecycleRecordSnapshots::default(),

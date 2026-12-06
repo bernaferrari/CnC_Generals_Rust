@@ -17,8 +17,13 @@ pub(super) fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Save
 
 pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     super::player::validate_player_records(&snapshot.players)?;
+    snapshot.countermeasures.validate()?;
     for object in snapshot.objects.values() {
         object.validate_geometry_and_layer()?;
+        object
+            .lifecycle
+            .validate_proximity_updates()
+            .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
         if let Some(repair_dock) = object.lifecycle.repair_dock {
             repair_dock.validate()?;
         }
@@ -1216,31 +1221,12 @@ mod tests {
     }
 
     #[test]
-    fn schema108_109_typed_msrt_sckp_round_trips() {
-        use crate::game_logic::host_checkpoint_update::CheckpointDoorAnim;
-        use crate::game_logic::{ObjectId, Player, Team};
-        use crate::save_load::snapshot::module_runtime_persist::{
-            CheckpointSnapshot, ModuleRuntimeRecordSnapshot,
-        };
+    fn score_keeper_record_round_trips() {
+        use crate::game_logic::{Player, Team};
         use crate::save_load::snapshot::score_keeper_persist::{
             ScoreKeeperPlayerSnapshot, ScoreKeeperRecordSnapshot,
         };
 
-        let msrt = ModuleRuntimeRecordSnapshot {
-            checkpoints: vec![CheckpointSnapshot {
-                object_id: ObjectId(7),
-                enemy_near: false,
-                ally_near: true,
-                scan_delay: 17,
-                scan_delay_time: 30,
-                max_minor_radius_bits: (-0.0f32).to_bits(),
-                path_radius_bits: 1.0e-42f32.to_bits(),
-                door_anim: CheckpointDoorAnim::Opening,
-                open: true,
-                vision_range_bits: f32::MIN_POSITIVE.to_bits(),
-            }],
-            ..Default::default()
-        };
         let player = Player::new(0, Team::USA, "USA", true);
         let sckp = ScoreKeeperRecordSnapshot {
             players: vec![ScoreKeeperPlayerSnapshot {
@@ -1249,10 +1235,8 @@ mod tests {
             }],
         };
         let records = round_trip_records(|records| {
-            records.module_runtimes = Some(msrt.clone());
             records.score_keeper = Some(sckp.clone());
         });
-        assert_eq!(records.module_runtimes, Some(msrt));
         assert_eq!(records.score_keeper, Some(sckp));
     }
 

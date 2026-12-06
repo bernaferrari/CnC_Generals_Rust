@@ -66,7 +66,7 @@ pub const VOLLEY_ARC_ANGLE_DEG: f32 = 90.0;
 pub const VOLLEY_VELOCITY_FACTOR: f32 = 2.0;
 
 /// Per-aircraft countermeasures residual state.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostCountermeasuresState {
     pub available: u32,
     pub active: u32,
@@ -160,7 +160,7 @@ pub fn victim_locomotor_is_supersonic(locomotor_set: Option<&str>) -> bool {
 
 /// Host registry of countermeasures residual by aircraft ObjectId.
 /// Pending CountermeasureFlare SpecialObject spawn residual.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingCountermeasureFlareSpawn {
     pub aircraft_id: ObjectId,
     pub frame: u32,

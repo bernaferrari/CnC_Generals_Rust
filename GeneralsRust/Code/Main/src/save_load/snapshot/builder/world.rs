@@ -219,7 +219,6 @@ impl SnapshotBuilder {
             weapon_sets: snapshot::weapon_set_persist::capture_record(game_logic)?,
             ability_hijack: snapshot::ability_hijack_persist::capture_record(game_logic)?,
             dock_queues: snapshot::dock_queue_persist::capture_record(game_logic)?,
-            module_runtimes: snapshot::module_runtime_persist::capture_record(game_logic)?,
             deliver_payloads: snapshot::deliver_payload_persist::capture_record(game_logic)?,
             helix_napalm: snapshot::helix_napalm_persist::capture_record(game_logic)?,
             money_crates: snapshot::money_crate_persist::capture_record(game_logic)?,
@@ -363,6 +362,9 @@ impl SnapshotBuilder {
             next_object_id: game_logic.next_object_id_for_snapshot().0,
             pending_combat,
             combat_projectile,
+            countermeasures: super::super::countermeasures_persist::CountermeasuresSnapshot::capture(
+                &game_logic.countermeasures,
+            )?,
             audio_policy: AudioPolicySnapshot {
                 version: 1,
                 policy: game_logic.queued_audio_events.policy().clone(),
@@ -1074,10 +1076,10 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.dock_queues.as_ref(),
             game_logic,
         )?;
-        super::super::module_runtime_persist::apply(
-            snapshot.lifecycle_records.module_runtimes.as_ref(),
-            game_logic,
-        )?;
+        snapshot.countermeasures.apply(&mut game_logic.countermeasures);
+        for saved in snapshot.objects.values() {
+            saved.lifecycle.apply_proximity_updates(saved.id, game_logic);
+        }
         super::super::deliver_payload_persist::apply(
             snapshot.lifecycle_records.deliver_payloads.as_ref(),
             game_logic,

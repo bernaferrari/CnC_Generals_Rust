@@ -126,7 +126,7 @@ pub(crate) use hacker_income_persist::{HackerIncomeRegistrySnapshot};
 mod helix_napalm_persist;
 mod inferno_fire_persist;
 mod jet_ai_persist;
-mod module_runtime_persist;
+mod countermeasures_persist;
 mod money_crate_persist;
 mod neutron_slow_death_persist;
 mod object_module_xfer_persist;

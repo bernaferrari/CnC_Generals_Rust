@@ -2322,7 +2322,7 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
 }
 
 #[test]
-fn msrt_sckp_archive_round_trip_uses_typed_records_without_legacy_frames() {
+fn archive_round_trips_countermeasures_proximity_updates_and_score_keeper() {
     use crate::game_logic::host_checkpoint_update::{
         CheckpointDoorAnim, HostCheckpointUpdateData,
     };
@@ -2383,12 +2383,14 @@ fn msrt_sckp_archive_round_trip_uses_typed_records_without_legacy_frames() {
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot.lifecycle_records.module_runtimes.clone().expect("typed MSRT record");
-    let msrt = &typed;
-    let checkpoint = msrt.checkpoints.iter().find(|row| row.object_id == gate).expect("checkpoint row");
-    assert_eq!(checkpoint.max_minor_radius_bits, (-0.0f32).to_bits());
-    assert_eq!(checkpoint.path_radius_bits, 1.0e-42f32.to_bits());
-    assert_eq!(checkpoint.vision_range_bits, f32::MIN_POSITIVE.to_bits());
+    let checkpoint = snapshot.objects[&gate]
+        .lifecycle
+        .checkpoint_update
+        .as_ref()
+        .expect("checkpoint continuation on the gate");
+    assert_eq!(checkpoint.max_minor_radius.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(checkpoint.path_radius.to_bits(), 1.0e-42f32.to_bits());
+    assert_eq!(checkpoint.vision_range.to_bits(), f32::MIN_POSITIVE.to_bits());
     let typed = snapshot.lifecycle_records.score_keeper.clone().expect("typed SCKP record");
     let sckp = &typed;
     assert_eq!(sckp.players.len(), 1);
@@ -2398,12 +2400,12 @@ fn msrt_sckp_archive_round_trip_uses_typed_records_without_legacy_frames() {
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
     let decoded = decode_versioned_archive(&archive);
-    assert_eq!(decoded.snapshot.lifecycle_records.module_runtimes, snapshot.lifecycle_records.module_runtimes);
+    assert_eq!(decoded.snapshot.countermeasures, snapshot.countermeasures);
     assert_eq!(decoded.snapshot.lifecycle_records.score_keeper, snapshot.lifecycle_records.score_keeper);
     assert_eq!(
         encode_snapshot_archive(&decoded.snapshot, &save_info),
         archive,
-        "compressed archive must re-encode to exact bits after typed MSRT/SCKP decode"
+        "compressed archive must re-encode to exact bits after decoding the typed continuations"
     );
 
     let mut receiving = GameLogic::new();
