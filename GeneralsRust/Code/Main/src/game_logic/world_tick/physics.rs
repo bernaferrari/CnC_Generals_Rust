@@ -130,6 +130,22 @@ impl GameLogic {
         a_id: ObjectId,
         b_id: ObjectId,
         us_radius: f32,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        let contact_point = self.railroad.get(a_id).and_then(|_| {
+            let a = self.objects.get(&a_id)?;
+            let b = self.objects.get(&b_id)?;
+            super::collide_dispatch::host_geom_collides(a, b).map(|(pos, _)| pos)
+        });
+        self.try_physics_contact_with_effects(a_id, b_id, us_radius, contact_point, effects)
+    }
+
+    pub(crate) fn try_physics_contact_with_effects(
+        &mut self,
+        a_id: ObjectId,
+        b_id: ObjectId,
+        us_radius: f32,
+        contact_point: Option<glam::Vec3>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         // Snapshot flags without holding borrows across mutates.
@@ -174,7 +190,17 @@ impl GameLogic {
         }
         // C++ Object::onCollide walks only this object's collide modules.
         // Reverse side is the pair loop's second try_physics_collide.
-        self.dispatch_host_collide_modules_with_effects(a_id, b_id, presentation_effects)?;
+        self.dispatch_host_collide_modules_at(a_id, b_id, contact_point, presentation_effects)?;
+        if contact_point.is_some()
+            && self.railroad.get(a_id).is_some()
+            && self.objects.get(&a_id).is_some_and(|actor| {
+                actor.get_template().receiving_client_template.is_some()
+                    && !actor.authors_behavior_module("PhysicsBehavior")
+            })
+        {
+            // RailroadBehavior itself supplies the collide interface, not PhysicsBehavior.
+            return Ok(true);
+        }
         // A crate module may have consumed this actor. C++ Object::onCollide
         // then stops dispatching before Physics, which also skips containment pairs.
         if self

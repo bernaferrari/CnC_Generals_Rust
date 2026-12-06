@@ -278,14 +278,14 @@ impl GameLogic {
             if a.status.no_collisions || b.status.no_collisions {
                 continue;
             }
-            if super::collide_dispatch::host_geom_collides(a, b).is_none() {
+            let Some((contact_point, _)) = super::collide_dispatch::host_geom_collides(a, b) else {
                 continue;
-            }
+            };
             let a_radius = a.physics_on_collide_radius();
             let b_radius = b.physics_on_collide_radius();
             // Main actors dispatch receiving modules in try_physics_collide.
             // Core OBJECT_REGISTRY is a different world and must not be probed.
-            if self.try_physics_collide_with_effects(a_id, b_id, a_radius, effects)? {
+            if self.try_physics_contact_with_effects(a_id, b_id, a_radius, Some(contact_point), effects)? {
                 handled = handled.saturating_add(1);
             }
             let reverse = self
@@ -296,7 +296,7 @@ impl GameLogic {
                     .objects
                     .get(&b_id)
                     .is_some_and(|object| !object.status.destroyed);
-            if reverse && self.try_physics_collide_with_effects(b_id, a_id, b_radius, effects)? {
+            if reverse && self.try_physics_contact_with_effects(b_id, a_id, b_radius, Some(contact_point), effects)? {
                 handled = handled.saturating_add(1);
             }
             // Source rereads partition attachment after both onCollide calls.

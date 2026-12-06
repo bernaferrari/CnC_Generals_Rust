@@ -903,7 +903,7 @@ impl AudioManagerSubsystem {
                     let position = event.position.map(|p| (p.x, p.y, p.z));
                     // Native Common admission owns category gain and falloff. The
                     // separate asset fallback below retains its own observation.
-                    let volume_scale = 1.0;
+                    let volume_scale = event.volume.unwrap_or(1.0);
                     // C++ MilesAudioManager::playSample3D — keep pose + object_id
                     // on TheAudio so Common SpatialSink follows the unit.
                     // Leftover addAudioEvent already applied mute / not-for-local.
@@ -920,6 +920,7 @@ impl AudioManagerSubsystem {
                                 position,
                                 object.as_ref(),
                                 event.player_index,
+                                event.volume,
                                 &locality,
                                 event
                                     .script_audio_policy

@@ -77,19 +77,6 @@ pub struct RailroadAudioCue {
     pub stop: bool,
     pub position: Option<Vec3>,
     pub player_index: Option<i32>,
-    /// C++ `AudioEventRTS::setVolume` residual (impact only).
-    pub volume: Option<f32>,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct RailroadCollideSnap {
-    pub id: ObjectId,
-    pub waiting_in_wings: bool,
-    pub end_of_line: bool,
-    pub is_locomotive: bool,
-    pub conductor_state: HostConductorState,
-    pub speed: f32,
-    pub hitch_radius: f32,
 }
 
 pub const FACADE_HANDLE: u32 = 0x00_FACADE;
@@ -448,7 +435,6 @@ impl HostRailroadCar {
             stop: false,
             position: None,
             player_index: None,
-            volume: None,
         });
     }
 
@@ -463,7 +449,6 @@ impl HostRailroadCar {
             stop: true,
             position: None,
             player_index: None,
-            volume: None,
         });
     }
 
@@ -471,22 +456,12 @@ impl HostRailroadCar {
         std::mem::take(&mut self.pending_audio)
     }
 
-    /// C++ `RailroadBehavior::playImpactSound` → pending TheAudio cue.
-    pub fn play_impact_sound(
-        &mut self,
-        sound: RailroadSound,
-        position: Vec3,
-        player_index: Option<i32>,
-        volume: f32,
-    ) {
-        self.pending_audio.push(RailroadAudioCue {
-            sound,
-            looping: false,
-            stop: false,
-            position: Some(position),
-            player_index,
-            volume: Some(volume),
-        });
+    /// Only an active end of a train reports the railroad collision interface.
+    pub fn is_railroad_contact_end(&self) -> bool {
+        self.track.is_some()
+            && !self.waiting_in_wings
+            && !self.end_of_line
+            && (self.is_lead_carriage || self.trailer_id.is_none())
     }
 
     /// C++ locomotive conductor block inside `RailroadBehavior::update`.
@@ -523,7 +498,6 @@ impl HostRailroadCar {
                         stop: false,
                         position: None,
                         player_index: None,
-                        volume: None,
                     });
                 }
             }
@@ -607,7 +581,6 @@ impl HostRailroadCar {
                             stop: false,
                             position: Some(pos),
                             player_index: None,
-                            volume: None,
                         });
                     }
                 }
@@ -767,21 +740,6 @@ impl HostRailroadRegistry {
         // start the receiving template's loop on its own mixer.
         car.running_sound_playing = false;
         self.cars.insert(car.object_id, car);
-    }
-
-    pub fn collide_snaps(&self, order: impl Iterator<Item = ObjectId>) -> Vec<RailroadCollideSnap> {
-        order
-            .filter_map(|id| self.cars.get(&id))
-            .map(|c| RailroadCollideSnap {
-                id: c.object_id,
-                waiting_in_wings: c.waiting_in_wings,
-                end_of_line: c.end_of_line,
-                is_locomotive: c.is_locomotive,
-                conductor_state: c.conductor_state,
-                speed: c.speed,
-                hitch_radius: c.hitch_radius,
-            })
-            .collect()
     }
 
     pub fn drain_audio(

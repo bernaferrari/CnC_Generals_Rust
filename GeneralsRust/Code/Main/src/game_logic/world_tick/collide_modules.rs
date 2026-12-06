@@ -19,6 +19,16 @@ impl super::super::GameLogic {
         other_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        self.dispatch_host_collide_modules_at(self_id, other_id, None, effects)
+    }
+
+    pub(in super::super) fn dispatch_host_collide_modules_at(
+        &mut self,
+        self_id: ObjectId,
+        other_id: ObjectId,
+        contact_point: Option<glam::Vec3>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
         if self_id == other_id {
             return Ok(());
         }
@@ -310,6 +320,9 @@ impl super::super::GameLogic {
         }
         if crate_other {
             self.update_money_crate_collides_with_effects(effects);
+        }
+        if let Some(point) = contact_point {
+            self.dispatch_railroad_contact(self_id, other_id, point, effects)?;
         }
         self.fire_host_weapon_collide_with_effects(self_id, other_id, effects);
         Ok(())

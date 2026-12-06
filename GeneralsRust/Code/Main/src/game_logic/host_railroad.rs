@@ -11,8 +11,7 @@
 //! - `FindPosByPathDistance` (~1355-1482)
 //! - `createCarriages` / `getPulled` / `updatePositionTrackDistance`
 //!
-//! Fail-closed: not full collide crush / xfer. Collide audio is C++
-//! `playImpactSound` uses the victim's bounce override or the train's authored cue.
+//! Railroad contact callbacks run in the receiving partition collision phase.
 
 use super::ObjectId;
 use crate::game_logic::{AudioEventRequest, GameLogic, KindOf};
@@ -166,69 +165,8 @@ fn leftover_mu_law(value: f32, max_value: f32, mu: f32) -> f32 {
     normalized.signum() * (numerator / denominator)
 }
 
-fn leftover_railroad_faction_structure(obj: &crate::game_logic::Object) -> bool {
-    // Leftover on_collide: FSPower / Factory / Defense / FSTechnology / RebuildHole.
-    obj.is_kind_of(KindOf::FSPower)
-        || obj.is_kind_of(KindOf::FSWarFactory)
-        || obj.is_kind_of(KindOf::FSBarracks)
-        || obj.is_kind_of(KindOf::FSAirfield)
-        || obj.is_kind_of(KindOf::FSBaseDefense)
-        || obj.is_kind_of(KindOf::FSTechnology)
-        || obj
-            .template_name
-            .to_ascii_lowercase()
-            .contains("rebuildhole")
-}
-
-fn leftover_railroad_demo_trap(obj: &crate::game_logic::Object) -> bool {
-    obj.is_kind_of(KindOf::DemoTrap)
-}
-
-/// Leftover `on_collide` sites that call `play_impact_sound`.
-fn leftover_railroad_should_play_impact(
-    is_locomotive: bool,
-    conductor: HostConductorState,
-    speed: f32,
-    victim_is_structure: bool,
-    victim_is_faction: bool,
-    victim_is_demo_trap: bool,
-    victim_contained_by_train: bool,
-    victim_entering_train: bool,
-    victim_dead: bool,
-    definition: Option<&RailroadDefinition>,
-) -> bool {
-    let running_garrison_speed_max = definition
-        .map_or(RAILROAD_RUNNING_GARRISON_SPEED_MAX, |rules| {
-            rules.running_garrison_speed_max
-        });
-    let kill_speed_min = definition.map_or(RAILROAD_KILL_SPEED_MIN, |rules| rules.kill_speed_min);
-    if victim_is_structure && victim_is_faction {
-        return true;
-    }
-    if victim_is_structure && victim_is_demo_trap {
-        return true;
-    }
-    if conductor == HostConductorState::WaitAtStation
-        && speed < running_garrison_speed_max
-        && victim_entering_train
-    {
-        return false;
-    }
-    if victim_contained_by_train {
-        return false;
-    }
-    if conductor == HostConductorState::WaitAtStation
-        || (conductor == HostConductorState::Coast && speed < running_garrison_speed_max)
-        || !is_locomotive
-    {
-        return false;
-    }
-    if victim_dead {
-        return false;
-    }
-    // Leftover kill-speed path kills without play_impact_sound.
-    speed < kill_speed_min
-}
+#[path = "host_railroad/contact.rs"]
+mod contact;
 
 impl GameLogic {
     /// RailroadBehavior::~RailroadBehavior releases the running sound handle.
@@ -496,9 +434,6 @@ impl GameLogic {
             }
         }
 
-        // C++ RailroadBehavior::onCollide → playImpactSound.
-        self.queue_railroad_collide_impact_audio();
-
         // C++ TheAudio add/remove on the locomotive / car pose.
         let audio = self
             .railroad
@@ -511,14 +446,10 @@ impl GameLogic {
                 continue;
             };
             let pos = cue.position.unwrap_or_else(|| object.get_position());
-            let priority = cue
-                .volume
-                .map(|vol| (64.0 + vol * 136.0).clamp(0.0, 255.0) as u8)
-                .unwrap_or(140);
             let mut req = AudioEventRequest::new(&event_name)
                 .with_object(id)
-                .with_priority(priority);
-            req = req.with_position(pos);
+                .with_priority(140)
+                .with_position(pos);
             if cue.looping {
                 req = req.looping();
             }
@@ -669,91 +600,6 @@ impl GameLogic {
         }
         object.producer_id = Some(producer);
         true
-    }
-
-    /// C++ `RailroadBehavior::onCollide` sites that call `playImpactSound`.
-    fn queue_railroad_collide_impact_audio(&mut self) {
-        let snaps = self
-            .railroad
-            .collide_snaps(self.objects.registered_keys().copied());
-        let mut jobs: Vec<(ObjectId, RailroadSound, Vec3, Option<i32>, f32)> = Vec::new();
-        for snap in snaps {
-            if snap.waiting_in_wings || snap.end_of_line {
-                continue;
-            }
-            let Some(train) = self.objects.get(&snap.id) else {
-                continue;
-            };
-            if !train.is_alive() {
-                continue;
-            }
-            let definition = authored_railroad(train);
-            let train_pos = train.get_position();
-            let us_r = snap.hitch_radius.max(train.physics_collide_circle_radius());
-            for (&id, victim) in self.objects.registered() {
-                if id == snap.id || !victim.is_alive() || victim.is_kind_of(KindOf::NoCollide) {
-                    continue;
-                }
-                let them_r = victim.physics_collide_circle_radius();
-                let dist = xz_dist(train_pos, victim.get_position());
-                if (us_r + them_r) - dist + 1.0 <= 0.0 {
-                    continue;
-                }
-                if self.railroad.get(id).is_some()
-                    || railroad_role(&mut self.railroad, victim).is_some()
-                {
-                    continue;
-                }
-                let faction = leftover_railroad_faction_structure(victim);
-                let demo = leftover_railroad_demo_trap(victim);
-                let entering = victim.target == Some(snap.id);
-                let contained = victim.contained_by == Some(snap.id);
-                let dead = victim.status.effectively_dead;
-                if !leftover_railroad_should_play_impact(
-                    snap.is_locomotive,
-                    snap.conductor_state,
-                    snap.speed,
-                    victim.is_kind_of(KindOf::Structure),
-                    faction,
-                    demo,
-                    contained,
-                    entering,
-                    dead,
-                    definition,
-                ) {
-                    continue;
-                }
-                let Some(event) = railroad_impact_sound(
-                    &victim.bounce_sound_name,
-                    victim.is_kind_of(KindOf::Infantry),
-                    victim.is_kind_of(KindOf::HugeVehicle),
-                    victim.is_kind_of(KindOf::Structure),
-                    victim.is_kind_of(KindOf::Vehicle),
-                ) else {
-                    continue;
-                };
-                // C++ buildings typically lack PhysicsBehavior → max MuLaw volume.
-                let has_physics = !victim.is_kind_of(KindOf::Structure);
-                let vel = victim.movement.velocity;
-                let vel_len = (vel.x * vel.x + vel.y * vel.y + vel.z * vel.z).sqrt();
-                let volume =
-                    leftover_railroad_impact_volume(vel_len, victim.physics_mass, has_physics);
-                jobs.push((
-                    snap.id,
-                    event,
-                    victim.get_position(),
-                    victim.owner_player_id.map(|p| p as i32),
-                    volume,
-                ));
-            }
-        }
-        self.with_railroad_registry_mut(|reg| {
-            for (car_id, event, pos, player, volume) in jobs {
-                if let Some(car) = reg.get_mut(car_id) {
-                    car.play_impact_sound(event, pos, player, volume);
-                }
-            }
-        });
     }
 
     pub fn set_railroad_held(&mut self, id: ObjectId, held: bool) {
@@ -1752,10 +1598,13 @@ mod tests {
         logic.inject_railroad_track(loco, straight_track(400.0, None));
         let victim = spawn_victim(&mut logic, "AmericaRanger", Vec3::ZERO, &[KindOf::Infantry]);
         logic.update_railroads();
+        logic
+            .dispatch_railroad_contact(loco, victim, Vec3::ZERO, &mut Default::default())
+            .unwrap();
         assert!(
             logic.queued_audio_events.iter().any(|e| {
                 e.event_type == RAILROAD_MEATY_SOUND
-                    && e.object_id == Some(loco)
+                    && e.object_id.is_none()
                     && e.player_index == Some(3)
                     && e.position.is_some()
                     && !e.stop
@@ -1763,7 +1612,6 @@ mod tests {
             "sub-kill infantry collide must queue TrainMeatyHit: {:?}",
             logic.queued_audio_events
         );
-        let _ = victim;
     }
 
     #[test]
@@ -1771,17 +1619,21 @@ mod tests {
         let mut logic = GameLogic::new();
         let loco = spawn_train(&mut logic, "CivilianTrainEngine", Vec3::ZERO);
         logic.inject_railroad_track(loco, straight_track(400.0, None));
-        let _victim = spawn_victim(
+        let victim = spawn_victim(
             &mut logic,
             "AmericaTankCrusader",
             Vec3::ZERO,
             &[KindOf::Vehicle],
         );
         logic.update_railroads();
+        logic
+            .dispatch_railroad_contact(loco, victim, Vec3::ZERO, &mut Default::default())
+            .unwrap();
         assert!(
-            logic.queued_audio_events.iter().any(|e| {
-                e.event_type == RAILROAD_SMALL_METAL_SOUND && e.object_id == Some(loco)
-            }),
+            logic
+                .queued_audio_events
+                .iter()
+                .any(|e| { e.event_type == RAILROAD_SMALL_METAL_SOUND && e.object_id.is_none() }),
             "vehicle collide must queue TrainSmallMetalHit: {:?}",
             logic.queued_audio_events
         );
@@ -1792,18 +1644,21 @@ mod tests {
         let mut logic = GameLogic::new();
         let loco = spawn_train(&mut logic, "CivilianTrainEngine", Vec3::ZERO);
         logic.inject_railroad_track(loco, straight_track(400.0, None));
-        let _victim = spawn_victim(
+        let victim = spawn_victim(
             &mut logic,
             "ChinaTankOverlord",
             Vec3::ZERO,
             &[KindOf::Vehicle, KindOf::HugeVehicle],
         );
         logic.update_railroads();
+        logic
+            .dispatch_railroad_contact(loco, victim, Vec3::ZERO, &mut Default::default())
+            .unwrap();
         assert!(
             logic
                 .queued_audio_events
                 .iter()
-                .any(|e| { e.event_type == RAILROAD_BIG_METAL_SOUND && e.object_id == Some(loco) }),
+                .any(|e| { e.event_type == RAILROAD_BIG_METAL_SOUND && e.object_id.is_none() }),
             "huge-vehicle collide must queue TrainBigMetalHit: {:?}",
             logic.queued_audio_events
         );
@@ -1814,7 +1669,7 @@ mod tests {
         let mut logic = GameLogic::new();
         let loco = spawn_train(&mut logic, "CivilianTrainEngine", Vec3::ZERO);
         logic.inject_railroad_track(loco, straight_track(400.0, None));
-        let _victim = spawn_victim(
+        let victim = spawn_victim(
             &mut logic,
             "AmericaPowerPlant",
             Vec3::ZERO,
@@ -1827,11 +1682,14 @@ mod tests {
             }
         });
         logic.update_railroads();
+        logic
+            .dispatch_railroad_contact(loco, victim, Vec3::ZERO, &mut Default::default())
+            .unwrap();
         assert!(
             logic
                 .queued_audio_events
                 .iter()
-                .any(|e| { e.event_type == RAILROAD_BIG_METAL_SOUND && e.object_id == Some(loco) }),
+                .any(|e| { e.event_type == RAILROAD_BIG_METAL_SOUND && e.object_id.is_none() }),
             "faction structure collide must queue TrainBigMetalHit: {:?}",
             logic.queued_audio_events
         );
@@ -1847,11 +1705,14 @@ mod tests {
             o.bounce_sound_name = "VictimBounce".into();
         }
         logic.update_railroads();
+        logic
+            .dispatch_railroad_contact(loco, victim, Vec3::ZERO, &mut Default::default())
+            .unwrap();
         assert!(
             logic
                 .queued_audio_events
                 .iter()
-                .any(|e| { e.event_type == "VictimBounce" && e.object_id == Some(loco) }),
+                .any(|e| { e.event_type == "VictimBounce" && e.object_id.is_none() }),
             "leftover bounce sound must win: {:?}",
             logic.queued_audio_events
         );
@@ -1879,8 +1740,11 @@ mod tests {
             }
         });
         let loco_pos = logic.host_object(loco).unwrap().get_position();
-        let _victim = spawn_victim(&mut logic, "KillSpeedRanger", loco_pos, &[KindOf::Infantry]);
+        let victim = spawn_victim(&mut logic, "KillSpeedRanger", loco_pos, &[KindOf::Infantry]);
         logic.update_railroads();
+        logic
+            .dispatch_railroad_contact(loco, victim, Vec3::ZERO, &mut Default::default())
+            .unwrap();
         assert!(
             logic
                 .queued_audio_events

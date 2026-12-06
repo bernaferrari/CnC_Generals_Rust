@@ -137,6 +137,7 @@ pub struct AudioEventRequest {
     pub event_type: String, // e.g., "WeaponFire", "UnitDie", "Explosion"
     pub object_id: Option<ObjectId>, // Source object
     pub position: Option<Vec3>, // 3D world position
+    pub(crate) volume: Option<f32>,
     pub priority: u8,       // 0-255 (higher = more important)
     pub is_looping: bool,   // false = fire-and-forget, true = continuous
     /// C++ `TheAudio->removeAudioEvent` — stop a previously queued looping event.
@@ -156,6 +157,7 @@ impl AudioEventRequest {
             object_id: None,
             position: None,
             priority: 128,
+            volume: None,
             is_looping: false,
             stop: false,
             object_loop_stop_only: false,
@@ -170,6 +172,11 @@ impl AudioEventRequest {
 
     pub fn with_position(mut self, position: Vec3) -> Self {
         self.position = Some(position);
+        self
+    }
+
+    pub(crate) fn with_volume(mut self, volume: f32) -> Self {
+        self.volume = Some(volume);
         self
     }
 
