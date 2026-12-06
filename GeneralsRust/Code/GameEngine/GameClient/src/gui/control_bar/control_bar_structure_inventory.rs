@@ -9,19 +9,12 @@ use game_engine::common::message_stream::CommandType;
 use game_engine::common::thing::update_module::DisabledType;
 use gamelogic::object::registry::OBJECT_REGISTRY;
 
-/// C++ `MAX_STRUCTURE_INVENTORY_BUTTONS` (ControlBar.h:389).
-pub const MAX_STRUCTURE_INVENTORY_BUTTONS: usize = 10;
-/// C++ `STOP_ID` / `EVACUATE_ID` (ControlBarStructureInventory.cpp:29-30).
-pub const STRUCTURE_INVENTORY_STOP_ID: usize = 10;
-pub const STRUCTURE_INVENTORY_EVACUATE_ID: usize = 11;
-
-/// Occupant portrait assigned to an inventory exit slot.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct StructureInventoryOccupant {
-    pub object_id: u32,
-    pub button_image: String,
-    pub overlay_image: Option<String>,
-}
+pub use generals_presentation::hud::{
+    MAX_STRUCTURE_INVENTORY_BUTTONS, STRUCTURE_INVENTORY_EVACUATE_COMMAND_NAME,
+    STRUCTURE_INVENTORY_EVACUATE_ID, STRUCTURE_INVENTORY_EXIT_COMMAND_NAME,
+    STRUCTURE_INVENTORY_STOP_COMMAND_NAME, STRUCTURE_INVENTORY_STOP_ID,
+    StructureInventoryOccupant,
+};
 
 /// C++ `ThingTemplate::getButtonImage()` / `get_name()`.
 fn button_image_from_template_name(template_name: &str) -> String {
@@ -550,9 +543,6 @@ pub fn residual_structure_inventory_stop_visible(latch: &StructureInventoryLatch
 }
 
 /// Retail structure inventory command names residual.
-pub const STRUCTURE_INVENTORY_EXIT_COMMAND_NAME: &str = "Command_StructureExit";
-pub const STRUCTURE_INVENTORY_EVACUATE_COMMAND_NAME: &str = "Command_Evacuate";
-pub const STRUCTURE_INVENTORY_STOP_COMMAND_NAME: &str = "Command_Stop";
 
 /// Residual: populate inventory from presentation counts (no OBJECT_REGISTRY).
 pub fn simulate_structure_inventory_populate(

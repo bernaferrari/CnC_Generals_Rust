@@ -59,7 +59,6 @@ use game_client::system::SubsystemInterface;
 #[cfg(feature = "game_client")]
 use game_client::terrain::TerrainVisual;
 
-#[cfg(feature = "game_client")]
 pub(super) fn terrain_to_main_axis_matrix() -> Mat4 {
     Mat4::from_cols(
         Vec4::new(1.0, 0.0, 0.0, 0.0),
@@ -69,12 +68,10 @@ pub(super) fn terrain_to_main_axis_matrix() -> Mat4 {
     )
 }
 
-#[cfg(feature = "game_client")]
 pub(crate) fn gameplay_to_render_axis_matrix() -> Mat4 {
     terrain_to_main_axis_matrix()
 }
 
-#[cfg(feature = "game_client")]
 pub(crate) fn gameplay_to_render_transform(matrix: Mat4) -> Mat4 {
     // Main gameplay objects are already stored in the active world basis
     // (X/Z ground, Y-up). Only imported mesh vertex payloads still need axis

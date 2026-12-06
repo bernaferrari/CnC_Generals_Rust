@@ -24,6 +24,7 @@ impl RenderPipeline {
     /// GameClient has completed its source-ordered Drawable reset. This is
     /// intentionally separate from full world invalidation, which occurs
     /// after GameLogic's Object teardown callbacks.
+    #[cfg(feature = "game_client")]
     pub(crate) fn retire_native_drawables_after_client_reset(
         &mut self,
         client: &game_client::core::game_client::NativeDrawableOwner<'_>,
@@ -64,7 +65,6 @@ impl RenderPipeline {
             view_filter_resources: Default::default(),
             #[cfg(feature = "game_client")]
             camera_fade_resources: Default::default(),
-            #[cfg(feature = "game_client")]
             selection_renderer_cache: Default::default(),
             occlusion_overlay_pipeline: None,
             minimap_renderer: None, // Will be initialized when needed

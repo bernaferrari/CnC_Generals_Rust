@@ -1,6 +1,7 @@
 //! One native UI draw's radar input and receiving receipt sink.
 //! Camera/radar facts are immutable; draw admission borrows the receiving UI.
 use super::radar_view::RadarCamera;
+#[cfg(feature = "game_client")]
 use game_client::{
     core::subsystems::InGameUISubsystem,
     gui::{
@@ -17,6 +18,7 @@ pub struct NativeRadarFrame {
     radar: Option<Arc<RadarPresentation>>,
 }
 impl NativeRadarFrame {
+    #[cfg(feature = "game_client")]
     pub(crate) fn capture(
         camera: RadarCamera,
         owner: &RadarSystem,
@@ -37,6 +39,7 @@ impl NativeRadarFrame {
     pub(crate) fn project_hint(&self, position: glam::Vec3) -> Option<glam::Vec2> {
         self.camera.project_world(position)
     }
+    #[cfg(feature = "game_client")]
     pub(crate) fn draw_windows(
         &self,
         windows: &mut WindowManager,
@@ -66,6 +69,6 @@ impl NativeRadarFrame {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "game_client"))]
 #[path = "ui_radar_tests.rs"]
 mod tests;

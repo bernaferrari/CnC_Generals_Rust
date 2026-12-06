@@ -2249,6 +2249,7 @@ mod jets;
 #[path = "jet_attack_loco_owner_tests.rs"]
 mod jet_attack_loco_owner_tests;
 
+#[cfg(feature = "game_client")]
 pub(crate) use jets::NativeJetLockon;
 mod orders;
 mod containment_door;

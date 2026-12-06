@@ -105,6 +105,7 @@ pub(crate) mod ini_crc_boot;
 mod input;
 #[cfg(feature = "game_client")]
 mod map_cache_io;
+#[cfg(feature = "game_client")]
 mod menu_audio;
 #[cfg(feature = "game_client")]
 mod minimap_bridge;

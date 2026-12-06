@@ -506,7 +506,7 @@ impl PresentationFrame {
     fn presentation_inventory_occupants(
         &self,
         ro: &RenderableObject,
-    ) -> Vec<game_client::gui::control_bar::StructureInventoryOccupant> {
+    ) -> Vec<generals_presentation::hud::StructureInventoryOccupant> {
         // C++ Object::getContain()->getContainedObjects() is a single list; the
         // host carries it split across garrisoned_units (structures) and
         // occupants (transports), so both feed inventory/exit binding.
@@ -527,7 +527,7 @@ impl PresentationFrame {
 
     /// C++ `populateOCLTimer` — countdown display plus Sell or SetRallyPoint.
     fn populate_ocl_timer_strip(&self, ro: &RenderableObject) -> Vec<UnitCommandButton> {
-        use game_client::gui::control_bar::control_bar_ocl_timer::{
+        use generals_presentation::hud::{
             OclTimerButtonKind, format_ocl_timer_display, ocl_timer_button_kind,
         };
         let is_tech = Self::object_has_kind(ro, crate::game_logic::KindOf::TechBuilding);
@@ -559,7 +559,7 @@ impl PresentationFrame {
 
     /// C++ `populateStructureInventory` — slots 0-9 StructureExit + Stop/Evacuate.
     fn populate_structure_inventory_strip(&self, ro: &RenderableObject) -> Vec<UnitCommandButton> {
-        use game_client::gui::control_bar::{
+        use generals_presentation::hud::{
             MAX_STRUCTURE_INVENTORY_BUTTONS, STRUCTURE_INVENTORY_EVACUATE_COMMAND_NAME,
             STRUCTURE_INVENTORY_EVACUATE_ID, STRUCTURE_INVENTORY_EXIT_COMMAND_NAME,
             STRUCTURE_INVENTORY_STOP_COMMAND_NAME, STRUCTURE_INVENTORY_STOP_ID,

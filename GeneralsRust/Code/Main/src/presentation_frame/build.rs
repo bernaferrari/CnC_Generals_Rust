@@ -337,15 +337,14 @@ impl PresentationFrame {
         Ok(frame)
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn inventory_occupants_for(
         logic: &GameLogic,
         objects: &[RenderableObject],
     ) -> std::collections::HashMap<
         u32,
-        game_client::gui::control_bar::StructureInventoryOccupant,
+        generals_presentation::hud::StructureInventoryOccupant,
     > {
-        use game_client::gui::control_bar::StructureInventoryOccupant;
+        use generals_presentation::hud::StructureInventoryOccupant;
         use std::collections::hash_map::Entry;
 
         // ControlBarCommand.cpp iterates the transport's actual occupants.
@@ -1945,7 +1944,6 @@ impl PresentationFrame {
         let selected_players = super::science_purchase::freeze_selected_owners(logic);
         #[cfg(feature = "game_client")]
         let receiving_shortcuts = super::shortcuts::freeze(logic, local_player_id);
-        #[cfg(feature = "game_client")]
         let inventory_occupants = Self::inventory_occupants_for(logic, &objects);
         #[cfg(feature = "game_client")]
         let disabled_only_underpowered = logic
@@ -2055,7 +2053,6 @@ impl PresentationFrame {
             selected_players,
             #[cfg(feature = "game_client")]
             receiving_shortcuts,
-            #[cfg(feature = "game_client")]
             inventory_occupants,
             #[cfg(feature = "game_client")]
             selected_portraits: Default::default(),

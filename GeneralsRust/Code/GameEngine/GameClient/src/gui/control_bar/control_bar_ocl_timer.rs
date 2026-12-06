@@ -7,6 +7,9 @@
 //! and a progress bar.
 
 use super::ControlBarContext;
+pub use generals_presentation::hud::{
+    OclTimerButtonKind, format_ocl_timer_display, ocl_timer_button_kind,
+};
 use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
 
 /// State tracked between frames to avoid redundant UI redraws.
@@ -14,22 +17,6 @@ use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
 pub struct OCLTimerDisplayState {
     /// The last number of seconds shown to the user.
     pub displayed_seconds: u32,
-}
-
-/// Format the OCL timer text and progress for display.
-///
-/// Returns `(formatted_text, progress_percent)` where:
-/// - `formatted_text` is a "M:SS" string suitable for UI display.
-/// - `progress_percent` is 0.0–100.0.
-pub fn format_ocl_timer_display(total_seconds: u32, percent: f32) -> (String, f32) {
-    let minutes = total_seconds / 60;
-    let seconds = total_seconds % 60;
-    let text = if seconds < 10 {
-        format!("{}:0{}", minutes, seconds)
-    } else {
-        format!("{}:{}", minutes, seconds)
-    };
-    (text, (percent * 100.0).clamp(0.0, 100.0))
 }
 
 /// Compute remaining seconds and countdown percentage from raw frame counts.
@@ -104,28 +91,6 @@ pub fn update_context_ocl_timer(
     state.displayed_seconds = seconds;
     let (text, progress) = format_ocl_timer_display(seconds, percent);
     Some((text, progress, seconds))
-}
-
-/// C++ ControlBarOCLTimer.cpp:71-104 sell / rally / hide choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OclTimerButtonKind {
-    Sell,
-    RallyPoint,
-    Hidden,
-}
-
-/// C++ `populateOCLTimer`: !TECH_BUILDING → Sell; TECH+AUTO_RALLYPOINT → Rally; else hide.
-pub fn ocl_timer_button_kind(
-    is_tech_building: bool,
-    is_auto_rallypoint: bool,
-) -> OclTimerButtonKind {
-    if !is_tech_building {
-        OclTimerButtonKind::Sell
-    } else if is_auto_rallypoint {
-        OclTimerButtonKind::RallyPoint
-    } else {
-        OclTimerButtonKind::Hidden
-    }
 }
 
 pub fn ocl_timer_kind_for_object(obj_id: u32) -> OclTimerButtonKind {

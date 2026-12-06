@@ -1,5 +1,7 @@
 //! One borrowed native UI overlay, submitted after the scene on the same frame.
+#[cfg(feature = "game_client")]
 use game_client::display::display_fx::DisplayDrawFacts;
+#[cfg(feature = "game_client")]
 use game_client::gui::{
     ui_renderer::UIRenderer, window_draw_context::WindowDrawContext,
     window_manager::WindowManagerOwner,
@@ -13,6 +15,7 @@ pub(crate) type NativeUiOverlay<'a> = dyn FnMut(
     + 'a;
 
 /// This receiver cannot outlive the driving GameClient's renderer loan.
+#[cfg(feature = "game_client")]
 pub(crate) struct NativeUiDraw<'a> {
     renderer: &'a mut UIRenderer,
     windows: &'a WindowManagerOwner,
@@ -25,6 +28,7 @@ pub(crate) struct NativeUiDraw<'a> {
     ui: Option<&'a mut game_client::core::subsystems::InGameUISubsystem>,
     receiving_power: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
 }
+#[cfg(feature = "game_client")]
 impl<'a> NativeUiDraw<'a> {
     pub(crate) fn new(
         renderer: &'a mut UIRenderer,
@@ -209,6 +213,7 @@ trait UiFrameLifecycle {
     fn is_frame_open(&self) -> bool;
     fn end_frame(&mut self);
 }
+#[cfg(feature = "game_client")]
 impl UiFrameLifecycle for UIRenderer {
     fn is_frame_open(&self) -> bool {
         UIRenderer::is_frame_open(self)

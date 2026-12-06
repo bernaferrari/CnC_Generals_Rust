@@ -74,3 +74,86 @@ impl<'a> PresentationHudFrame<'a> {
         self.players.iter().find(|player| player.id == id)
     }
 }
+
+/// C++ `Drawable::drawHealthBar` color (`Drawable.cpp:3871-3916`).
+pub fn health_bar_colors(
+    health_ratio: f32,
+    under_construction_or_disabled: bool,
+    really_damaged: bool,
+    damaged: bool,
+) -> ([f32; 4], [f32; 4]) {
+    let ratio = health_ratio.clamp(0.0, 1.0);
+    if under_construction_or_disabled {
+        return ([0.0, ratio, 1.0, 1.0], [0.0, ratio * 0.5, 0.5, 1.0]);
+    }
+    let (mut red, mut green) = if ratio >= 0.5 {
+        (1.0 - ((ratio - 0.5) / 0.5), 1.0)
+    } else {
+        (1.0, 1.0 - ((0.5 - ratio) / 0.5))
+    };
+    let outline = [red * 0.5, green * 0.5, 0.0, 1.0];
+    if really_damaged {
+        red = (1.0 + red) * 0.5;
+        green *= 0.5;
+    } else if !damaged {
+        green = (1.0 + green) * 0.5;
+        red *= 0.5;
+    }
+    ([red, green, 0.0, 1.0], outline)
+}
+
+/// Format the OCL timer text and progress for display.
+///
+/// Returns `(formatted_text, progress_percent)` where:
+/// - `formatted_text` is a "M:SS" string suitable for UI display.
+/// - `progress_percent` is 0.0–100.0.
+pub fn format_ocl_timer_display(total_seconds: u32, percent: f32) -> (String, f32) {
+    let minutes = total_seconds / 60;
+    let seconds = total_seconds % 60;
+    let text = if seconds < 10 {
+        format!("{}:0{}", minutes, seconds)
+    } else {
+        format!("{}:{}", minutes, seconds)
+    };
+    (text, (percent * 100.0).clamp(0.0, 100.0))
+}
+
+/// C++ ControlBarOCLTimer.cpp:71-104 sell / rally / hide choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OclTimerButtonKind {
+    Sell,
+    RallyPoint,
+    Hidden,
+}
+
+/// C++ `populateOCLTimer`: !TECH_BUILDING → Sell; TECH+AUTO_RALLYPOINT → Rally; else hide.
+pub fn ocl_timer_button_kind(
+    is_tech_building: bool,
+    is_auto_rallypoint: bool,
+) -> OclTimerButtonKind {
+    if !is_tech_building {
+        OclTimerButtonKind::Sell
+    } else if is_auto_rallypoint {
+        OclTimerButtonKind::RallyPoint
+    } else {
+        OclTimerButtonKind::Hidden
+    }
+}
+
+/// C++ `MAX_STRUCTURE_INVENTORY_BUTTONS` (ControlBar.h:389).
+pub const MAX_STRUCTURE_INVENTORY_BUTTONS: usize = 10;
+/// C++ `STOP_ID` / `EVACUATE_ID` (ControlBarStructureInventory.cpp:29-30).
+pub const STRUCTURE_INVENTORY_STOP_ID: usize = 10;
+pub const STRUCTURE_INVENTORY_EVACUATE_ID: usize = 11;
+
+/// Occupant portrait assigned to an inventory exit slot.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StructureInventoryOccupant {
+    pub object_id: u32,
+    pub button_image: String,
+    pub overlay_image: Option<String>,
+}
+
+pub const STRUCTURE_INVENTORY_EXIT_COMMAND_NAME: &str = "Command_StructureExit";
+pub const STRUCTURE_INVENTORY_EVACUATE_COMMAND_NAME: &str = "Command_Evacuate";
+pub const STRUCTURE_INVENTORY_STOP_COMMAND_NAME: &str = "Command_Stop";

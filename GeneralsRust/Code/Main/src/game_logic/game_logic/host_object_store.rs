@@ -527,7 +527,6 @@ impl<'a> HostObjectRead<'a> {
 
     /// Resolve an Object still on the receiving registration list, including
     /// the interval where C++ reset hides ordinary ObjectID lookup.
-    #[cfg(feature = "game_client")]
     pub(crate) fn lookup_registered(self, id: &ObjectId) -> Option<&'a Object> {
         self.store.get_registered(id)
     }

@@ -396,32 +396,7 @@ mod construction_text_tests {
     }
 }
 
-/// C++ `Drawable::drawHealthBar` color (`Drawable.cpp:3871-3916`).
-pub fn health_bar_colors(
-    health_ratio: f32,
-    under_construction_or_disabled: bool,
-    really_damaged: bool,
-    damaged: bool,
-) -> ([f32; 4], [f32; 4]) {
-    let ratio = health_ratio.clamp(0.0, 1.0);
-    if under_construction_or_disabled {
-        return ([0.0, ratio, 1.0, 1.0], [0.0, ratio * 0.5, 0.5, 1.0]);
-    }
-    let (mut red, mut green) = if ratio >= 0.5 {
-        (1.0 - ((ratio - 0.5) / 0.5), 1.0)
-    } else {
-        (1.0, 1.0 - ((0.5 - ratio) / 0.5))
-    };
-    let outline = [red * 0.5, green * 0.5, 0.0, 1.0];
-    if really_damaged {
-        red = (1.0 + red) * 0.5;
-        green *= 0.5;
-    } else if !damaged {
-        green = (1.0 + green) * 0.5;
-        red *= 0.5;
-    }
-    ([red, green, 0.0, 1.0], outline)
-}
+pub use generals_presentation::hud::health_bar_colors;
 
 impl Color {
     pub fn new(r: f32, g: f32, b: f32, a: f32) -> Self {

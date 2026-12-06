@@ -1116,11 +1116,6 @@ impl PresentationFrame {
         }
     }
 
-    /// Headless-safe: uses only presentation fields. Does not claim full WND shell.
-    #[cfg(feature = "game_client")]
-
-    /// Feed ControlBar HelpBox CanMake residual from presentation.
-
     /// Feed ConstructionPanel CanMake residual from presentation.
     pub fn apply_can_make_cameos_to_panel(
         &self,
@@ -1154,6 +1149,7 @@ impl PresentationFrame {
         ui.can_make_producer_id = self.can_make_producer_id;
     }
 
+    #[cfg(feature = "game_client")]
     fn control_bar_object_availability(
         &self,
         object: Option<&RenderableObject>,
@@ -1213,6 +1209,7 @@ impl PresentationFrame {
         residual
     }
 
+    #[cfg(feature = "game_client")]
     pub fn apply_to_control_bar(
         &self,
         control_bar: &mut game_client::gui::control_bar::ControlBar,
@@ -1230,6 +1227,7 @@ impl PresentationFrame {
         );
     }
 
+    #[cfg(feature = "game_client")]
     pub(crate) fn apply_to_control_bar_with_selection<R>(
         &self,
         control_bar: &mut game_client::gui::control_bar::ControlBar,

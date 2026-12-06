@@ -940,7 +940,7 @@ fn pack_health_bar_quads(
         let damaged = host_model_condition_has(object.model_condition_bits, MC_BIT_DAMAGED);
         // C++ `isDisabled() && !isDisabledByType(DISABLED_HELD)` (`:3872`);
         let disabled_not_held = object.disabled && !object.disabled_held;
-        let (fill, outline) = game_client::drawable::drawable::health_bar_colors(
+        let (fill, outline) = generals_presentation::hud::health_bar_colors(
             ratio,
             object.under_construction || disabled_not_held,
             really_damaged,

@@ -1376,6 +1376,7 @@ impl SubsystemInterface for MessageStreamSubsystem {
 }
 
 impl_bootstrap_subsystem!(MetaMapSubsystem, "MetaMap", {
+    #[cfg(feature = "game_client")]
     let _ = game_client::message_stream::meta_event::get_command_map_entries();
     Ok(())
 });

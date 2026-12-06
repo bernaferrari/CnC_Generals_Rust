@@ -166,10 +166,9 @@ pub struct PresentationFrame {
     #[serde(skip)]
     pub(crate) selected_production_images: std::collections::HashMap<String, String>,
     /// Inventory portraits include hidden passengers, owned by this frame.
-    #[cfg(feature = "game_client")]
     #[serde(skip)]
     pub(crate) inventory_occupants:
-        std::collections::HashMap<u32, game_client::gui::control_bar::StructureInventoryOccupant>,
+        std::collections::HashMap<u32, generals_presentation::hud::StructureInventoryOccupant>,
     #[cfg(feature = "game_client")]
     #[serde(skip)]
     pub(crate) disabled_only_underpowered: std::collections::HashSet<u32>,
