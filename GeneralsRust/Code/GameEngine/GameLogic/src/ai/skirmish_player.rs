@@ -1,10 +1,8 @@
 use super::ai_player::{AIPlayer, AiPlayerTrait, WorkOrder};
 use crate::ai::the_ai;
 use crate::build_list_info::BuildListInfo;
-use crate::common::Snapshot;
 use crate::common::coord::*;
 use crate::common::coord_ext::Coord2DExt;
-use crate::common::xfer::{Xfer, XferExt};
 use crate::common::*;
 use crate::helpers::{TheGameLogic, ThePartitionManager, TheTerrainLogic, TheThingFactory};
 use crate::modules::AIUpdateInterfaceExt;
@@ -1951,75 +1949,6 @@ impl AISkirmishPlayer {
     }
 }
 
-impl Snapshot for AISkirmishPlayer {
-    /// C++ `AISkirmishPlayer::crc` is empty (does not call base or xfer fields).
-    fn crc(&self, _xfer: &mut dyn Xfer) {
-        // Intentionally empty — matches GeneralsMD AISkirmishPlayer.cpp.
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        let mut version: u8 = 1;
-        let _ = xfer.xfer_version(&mut version, 1);
-
-        self.base.xfer(xfer);
-
-        let mut cur_front_base_defense = self.cur_front_base_defense;
-        let _ = xfer.xfer_int(&mut cur_front_base_defense);
-        if xfer.is_loading() {
-            self.cur_front_base_defense = cur_front_base_defense;
-        }
-
-        let mut cur_flank_base_defense = self.cur_flank_base_defense;
-        let _ = xfer.xfer_int(&mut cur_flank_base_defense);
-        if xfer.is_loading() {
-            self.cur_flank_base_defense = cur_flank_base_defense;
-        }
-
-        let mut cur_front_left_defense_angle = self.cur_front_left_defense_angle;
-        let _ = xfer.xfer_real(&mut cur_front_left_defense_angle);
-        if xfer.is_loading() {
-            self.cur_front_left_defense_angle = cur_front_left_defense_angle;
-        }
-
-        let mut cur_front_right_defense_angle = self.cur_front_right_defense_angle;
-        let _ = xfer.xfer_real(&mut cur_front_right_defense_angle);
-        if xfer.is_loading() {
-            self.cur_front_right_defense_angle = cur_front_right_defense_angle;
-        }
-
-        let mut cur_left_flank_left_defense_angle = self.cur_left_flank_left_defense_angle;
-        let _ = xfer.xfer_real(&mut cur_left_flank_left_defense_angle);
-        if xfer.is_loading() {
-            self.cur_left_flank_left_defense_angle = cur_left_flank_left_defense_angle;
-        }
-
-        let mut cur_left_flank_right_defense_angle = self.cur_left_flank_right_defense_angle;
-        let _ = xfer.xfer_real(&mut cur_left_flank_right_defense_angle);
-        if xfer.is_loading() {
-            self.cur_left_flank_right_defense_angle = cur_left_flank_right_defense_angle;
-        }
-
-        let mut cur_right_flank_left_defense_angle = self.cur_right_flank_left_defense_angle;
-        let _ = xfer.xfer_real(&mut cur_right_flank_left_defense_angle);
-        if xfer.is_loading() {
-            self.cur_right_flank_left_defense_angle = cur_right_flank_left_defense_angle;
-        }
-
-        let mut cur_right_flank_right_defense_angle = self.cur_right_flank_right_defense_angle;
-        let _ = xfer.xfer_real(&mut cur_right_flank_right_defense_angle);
-        if xfer.is_loading() {
-            self.cur_right_flank_right_defense_angle = cur_right_flank_right_defense_angle;
-        }
-
-        // PARITY_NOTE: C++ does not xfer m_currentEnemy or m_frameToCheckEnemy
-        // (runtime). Enemy is re-acquired via getAiEnemy/acquireEnemy after load.
-    }
-
-    fn load_post_process(&mut self) {
-        self.current_enemy = None;
-    }
-}
-
 #[cfg(test)]
 impl AISkirmishPlayer {
     pub(super) fn base_for_test(&mut self) -> &mut AIPlayer {
@@ -2030,8 +1959,6 @@ impl AISkirmishPlayer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::system::xfer_save::XferSave;
-    use std::io::Cursor;
 
     #[test]
     fn empty_registry_still_marks_priority_build_like_cpp() {
@@ -2099,26 +2026,5 @@ mod tests {
                 assert_eq!(ai.base_for_test().get_build_delay(), 0);
             })
         });
-    }
-
-    #[test]
-    fn skirmish_xfer_does_not_write_runtime_enemy_check_frame() {
-        let mut player = AISkirmishPlayer::new(3);
-        player.frame_to_check_enemy = 0x1234_5678;
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            save.open("skirmish_player_frame").unwrap();
-            player.xfer(&mut save);
-            save.close().unwrap();
-        }
-
-        assert!(
-            !bytes
-                .windows(4)
-                .any(|window| window == &0x1234_5678u32.to_le_bytes())
-        );
     }
 }

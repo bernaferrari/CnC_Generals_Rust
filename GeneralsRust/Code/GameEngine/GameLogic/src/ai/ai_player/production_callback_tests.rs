@@ -7,8 +7,6 @@ use crate::object::Object;
 use crate::object::registry::test_isolation_lock;
 use crate::team::TeamPrototype;
 use crate::team::{TeamFactory, get_team_factory};
-use game_engine::system::{xfer_load::XferLoad, xfer_save::XferSave};
-use std::io::Cursor;
 
 struct ProductionObjects {
     factory: Arc<RwLock<Object>>,
@@ -63,17 +61,8 @@ impl Drop for FactoryRestore {
     }
 }
 
-fn roundtrip(ai: &mut AIPlayer) -> AIPlayer {
-    let mut bytes = Vec::new();
-    ai.xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1));
-    let mut loaded = AIPlayer::new(ai.player_id);
-    loaded.xfer(&mut XferLoad::new(Cursor::new(bytes), 1));
-    loaded.load_post_process();
-    loaded
-}
-
 #[test]
-fn restored_skirmish_delivery_completes_first_order_and_assigns_team() {
+fn skirmish_delivery_completes_first_order_and_assigns_team() {
     let _isolation = test_isolation_lock().lock().unwrap();
     let _factory = FactoryRestore::new();
     let objects = ProductionObjects::new(false);
@@ -102,16 +91,6 @@ fn restored_skirmish_delivery_completes_first_order_and_assigns_team() {
     completed.num_completed = 2;
     queued.work_orders = vec![wrong_factory, completed, order.clone(), order];
     ai.base_for_test().team_build_queue.push_back(queued);
-    // The real queue Xfer resolves the team ID from TeamFactory before delivery.
-    let restored = roundtrip(ai.base_for_test());
-    *ai.base_for_test() = restored;
-    assert!(Arc::ptr_eq(
-        ai.base_for_test().team_build_queue[0]
-            .team
-            .as_ref()
-            .unwrap(),
-        &team
-    ));
     ai.on_unit_produced(&objects.world, &objects.player, &objects.factory, &objects.unit);
     let queued = &ai.base_for_test().team_build_queue[0];
     assert_eq!(queued.work_orders[0].num_completed, 0);
@@ -126,11 +105,6 @@ fn restored_skirmish_delivery_completes_first_order_and_assigns_team() {
         &objects.unit.read().unwrap().get_team().unwrap(),
         &team
     ));
-    let loaded = roundtrip(ai.base_for_test());
-    assert_eq!(loaded.team_build_queue[0].work_orders[2].num_completed, 1);
-    assert_eq!(loaded.team_build_queue[0].work_orders[2].factory_id, None);
-    assert_eq!(loaded.team_build_queue[0].reinforcement_id, Some(unit_id));
-    assert_eq!(loaded.get_team_delay(), 0);
 }
 
 #[test]
@@ -184,13 +158,6 @@ fn no_object_production_notifications_keep_local_timer_and_null_factory_contract
     assert_eq!(ai.structure_timer, 60);
     assert_eq!(other.team_delay, 77);
     assert_eq!(other.build_delay, 66);
-    let loaded = roundtrip(&mut ai);
-    assert_eq!(loaded.team_delay, 0);
-    assert_eq!(loaded.build_delay, 0);
-    assert_eq!(loaded.structure_timer, 60);
-    let other_loaded = roundtrip(&mut other);
-    assert_eq!(other_loaded.team_delay, 77);
-    assert_eq!(other_loaded.build_delay, 66);
 }
 
 #[test]

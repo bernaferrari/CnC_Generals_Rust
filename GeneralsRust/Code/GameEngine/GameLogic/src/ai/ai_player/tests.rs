@@ -415,35 +415,6 @@ fn test_strategy_state() {
 }
 
 #[test]
-fn ai_player_xfer_writes_team_seconds_as_cpp_int() {
-    use game_engine::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    let mut ai_player = AIPlayer::new(7);
-    ai_player.team_seconds = 66_051.0;
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("ai_player_team_seconds").unwrap();
-        ai_player.xfer(&mut save);
-        save.close().unwrap();
-    }
-
-    assert!(
-        bytes
-            .windows(4)
-            .any(|window| window == &66_051i32.to_le_bytes())
-    );
-    assert!(
-        !bytes
-            .windows(4)
-            .any(|window| window == &66_051.0f32.to_le_bytes())
-    );
-}
-
-#[test]
 fn superweapon_target_uses_receiving_world_and_its_random_continuation() {
     use crate::system::engine_stores::{EngineStores, with_active_stores};
     use game_engine::common::common_services::ReceivingLogicRandom;

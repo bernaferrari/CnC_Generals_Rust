@@ -25,8 +25,6 @@ use crate::ai::modules::{
 };
 use crate::ai::{AI, AiError, AiGroup, AttitudeType, ScienceType, the_ai};
 use crate::ai::{CommandSourceType, GuardMode};
-use crate::common::Snapshot;
-use crate::common::xfer::{Xfer, XferExt};
 use crate::common::{
     AsciiString, ControlBarInterface, Coord2D, Coord3D, CoordOrigin, INVALID_ID, KindOf,
     LocomotorSetType, ObjectID, ObjectStatusMaskType, ObjectStatusTypes, PlayerId, Real,

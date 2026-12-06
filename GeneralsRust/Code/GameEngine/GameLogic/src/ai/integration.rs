@@ -11,10 +11,7 @@ use std::sync::{Arc, RwLock};
 
 use crate::common::KindOf;
 use crate::common::ObjectID;
-use crate::common::Snapshot;
 use crate::common::types::{Coord3D, Real};
-#[cfg(test)]
-use crate::common::xfer::Xfer;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::player::{GameDifficulty, player_list};
 use crate::system::game_logic::get_game_logic;
@@ -250,14 +247,6 @@ impl IntegratedAiPlayer {
             IntegratedAiPlayer::Skirmish(player) => {
                 player.guard_supply_center(team_name, min_supplies)
             }
-        }
-    }
-
-    #[cfg(test)]
-    fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        match self {
-            IntegratedAiPlayer::Standard(player) => player.xfer(xfer),
-            IntegratedAiPlayer::Skirmish(player) => player.xfer(xfer),
         }
     }
 
@@ -862,43 +851,4 @@ pub fn ai_player_interface(
             .map(|bridge| bridge as Arc<dyn game_engine::common::rts::player::AIPlayerInterface>)
     })
     .flatten()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::object::Object;
-    use crate::object::registry::OBJECT_REGISTRY;
-    use game_engine::system::xfer_load::XferLoad;
-    use game_engine::system::xfer_save::XferSave;
-    use std::io::Cursor;
-    use std::sync::{Arc, RwLock};
-
-    #[test]
-    fn integration_manager_xfers_ai_player_snapshot_on_load() {
-        let player_id = 5;
-        let mut original = AiIntegrationManager::new();
-        original.ensure_ai_player(player_id, false);
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            original
-                .with_player_mut(player_id, |player| player.xfer(&mut save))
-                .expect("AI player should serialize");
-        }
-
-        let mut loaded = AiIntegrationManager::new();
-        loaded.ensure_ai_player(player_id, false);
-        {
-            let cursor = Cursor::new(bytes.as_slice());
-            let mut load = XferLoad::new(cursor, 1);
-            loaded
-                .with_player_mut(player_id, |player| player.xfer(&mut load))
-                .expect("AI player should deserialize");
-        }
-
-        assert!(loaded.has_ai_player(player_id));
-    }
 }
