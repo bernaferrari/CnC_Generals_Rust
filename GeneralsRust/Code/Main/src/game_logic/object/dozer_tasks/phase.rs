@@ -47,7 +47,7 @@ impl GameLogic {
             && target.is_kind_of(KindOf::Structure)
             && !target.is_kind_of(KindOf::Bridge)
             && !target.is_kind_of(KindOf::BridgeTower)
-            && !target.is_rebuild_hole
+            && !target.rebuild_hole.present
             && !target.status.under_construction
             && target.health.current != target.health.maximum
             && self.repair_relationship_is_not_enemy(id, target.id)

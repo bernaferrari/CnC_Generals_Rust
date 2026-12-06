@@ -351,7 +351,7 @@ fn tick_physics_collisions_all_crushes_nearby() {
     tank.forward_friction = 0.0;
     tank.lateral_friction = 0.0;
     tank.aerodynamic_friction = 0.0;
-    tank.extra_friction = 0.0;
+    tank.physics_motion.extra_friction = 0.0;
     tank.selection_radius = 8.0;
 
     let mut it = ThingTemplate::new("DispInf");
@@ -542,7 +542,7 @@ fn higher_id_crusher_still_squishes() {
     tank.forward_friction = 0.0;
     tank.lateral_friction = 0.0;
     tank.aerodynamic_friction = 0.0;
-    tank.extra_friction = 0.0;
+    tank.physics_motion.extra_friction = 0.0;
     tank.selection_radius = 8.0;
 
     let _ = logic.tick_physics_collisions_all();
@@ -584,7 +584,7 @@ fn first_overlap_crush_requires_geom_contact() {
     let tank = logic.objects.get(&tid).unwrap();
     let car = logic.objects.get(&cid).unwrap();
     assert!(
-        tank.physics_previous_overlap.is_none(),
+        tank.collision_interaction.previous_overlap.is_none(),
         "shared cell without geom contact must not stamp overlap"
     );
     assert!(

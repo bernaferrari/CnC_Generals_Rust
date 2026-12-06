@@ -32,7 +32,7 @@ fn rules_world(gravity: f32, ground: f32, structure: f32) -> (GameLogic, ObjectI
     object.shock.stun_frames = 20;
     object.shock.allow_bounce = true;
     object.movement.velocity = Vec3::new(0.0, -1.0, 0.0);
-    object.was_airborne_last_frame = true;
+    object.physics_motion.was_airborne_last_frame = true;
     (world, id)
 }
 

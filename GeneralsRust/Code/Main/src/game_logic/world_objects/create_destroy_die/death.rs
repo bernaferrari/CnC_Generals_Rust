@@ -729,7 +729,7 @@ impl GameLogic {
                 (
                     o.status.sold,
                     o.status.under_construction,
-                    o.is_rebuild_hole,
+                    o.rebuild_hole.present,
                 )
             })
             .unwrap_or((false, false, false));

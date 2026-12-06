@@ -57,7 +57,7 @@ impl GameLogic {
         let bridge_or_hole = self.objects.get(&repair_target_id).is_some_and(|target| {
             target.is_kind_of(KindOf::Bridge)
                 || target.is_kind_of(KindOf::BridgeTower)
-                || target.is_rebuild_hole
+                || target.rebuild_hole.present
         });
         if bridge_or_hole
             || !repair_target_alive

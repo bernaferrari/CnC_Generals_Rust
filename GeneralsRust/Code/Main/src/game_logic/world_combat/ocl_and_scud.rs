@@ -726,8 +726,8 @@ impl GameLogic {
                 // Mass and bounce properties are installed after initial
                 // health, at the start of disposition handling.
                 object.physics_mass = generic.mass;
-                object.extra_bounciness = generic.extra_bounciness;
-                object.extra_friction = generic.extra_friction;
+                object.set_extra_bounciness(generic.extra_bounciness);
+                object.set_extra_friction(generic.extra_friction);
                 object.set_allow_bouncing(true);
                 object.bounce_sound_name = generic.bounce_sound.clone();
                 let (force, [yaw, roll, pitch]) =

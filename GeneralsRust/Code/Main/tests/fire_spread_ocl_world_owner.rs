@@ -174,14 +174,14 @@ fn authored_random_force_embers_launch_with_authored_physics() {
     assert_eq!(ember.physics_mass, 2.0, "authored PhysicsBehavior Mass");
     // parseFrictionPerSec stores ExtraFriction / 30 per frame.
     assert!(
-        (ember.extra_friction - 1.0).abs() < 1e-6,
+        (ember.physics_motion.extra_friction - 1.0).abs() < 1e-6,
         "ExtraFriction = 30 parses to 1.0 per frame, got {}",
-        ember.extra_friction
+        ember.physics_motion.extra_friction
     );
     assert!(
-        (ember.extra_bounciness - (-1.0)).abs() < 1e-6,
+        (ember.physics_motion.extra_bounciness - (-1.0)).abs() < 1e-6,
         "ExtraBounciness = -1.0 preserved, got {}",
-        ember.extra_bounciness
+        ember.physics_motion.extra_bounciness
     );
     // apply_physics_force stores force/mass in physics_accel; if the same
     // tick already integrated it, the impulse lives in velocity.y instead

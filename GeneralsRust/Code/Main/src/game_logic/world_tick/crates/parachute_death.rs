@@ -140,8 +140,8 @@ impl GameLogic {
             .as_ref()
             .is_some_and(|template| template.has_behavior_module("PhysicsBehavior"))
         {
-            rider.allow_to_fall = true;
-            rider.is_in_freefall = true;
+            rider.physics_motion.allow_to_fall = true;
+            rider.physics_motion.is_in_freefall = true;
             rider.apply_physics_force(Vec3::ZERO, self.frame);
         }
         Ok(())

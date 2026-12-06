@@ -18,7 +18,7 @@ pub(crate) fn apply_host_locomotor_template_facts(
     object.circling_radius = binding.circling_radius;
     object.max_thrust_angle = binding.max_thrust_angle;
     object.turn_pivot_offset = binding.turn_pivot_offset;
-    object.stick_to_ground = binding.stick_to_ground;
+    object.physics_motion.stick_to_ground = binding.stick_to_ground;
     object.locomotor_surfaces = binding.locomotor_surfaces;
     object.wander_width_factor = binding.wander_width_factor;
 }
@@ -73,7 +73,7 @@ mod tests {
         fact!(circling_radius, circling_radius);
         fact!(max_thrust_angle, max_thrust_angle);
         fact!(turn_pivot_offset, turn_pivot_offset);
-        fact!(stick_to_ground, stick_to_ground);
+        assert_eq!(object.physics_motion.stick_to_ground, binding.stick_to_ground);
         fact!(locomotor_surfaces, locomotor_surfaces);
         fact!(wander_width_factor, wander_width_factor);
         assert_eq!(object.wander_angle_offset, 0.37);

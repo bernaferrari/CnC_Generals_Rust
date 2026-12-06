@@ -218,7 +218,7 @@ impl Object {
 
     /// C++ PhysicsBehavior::wasPreviouslyOverlapped residual.
     pub fn was_previously_overlapped(&self, id: ObjectId) -> bool {
-        self.physics_previous_overlap == Some(id)
+        self.collision_interaction.was_previously_overlapped(id)
     }
 
     /// C++ PhysicsBehavior::addOverlap residual.
@@ -324,7 +324,7 @@ impl Object {
 
     /// End-of-frame overlap residual: previous = current, clear current.
     pub fn advance_physics_overlap_frame(&mut self) {
-        self.physics_previous_overlap = self.collision_interaction.end_frame_overlap();
+        self.collision_interaction.advance_overlap_frame();
     }
 
     pub fn scrub_velocity_2d(&mut self, desired_velocity: f32) {
@@ -675,7 +675,7 @@ impl Object {
             Some(glam::Vec3::new(0.0, force_y, 0.0))
         } else {
             // Restore original allow bounce residual.
-            self.shock.allow_bounce = self.original_allow_bounce;
+            self.shock.allow_bounce = self.physics_motion.original_allow_bounce;
             None
         }
     }

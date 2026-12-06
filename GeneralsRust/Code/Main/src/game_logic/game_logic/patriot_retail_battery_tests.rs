@@ -247,9 +247,9 @@ fn assert_missile_object_state_eq(a: &crate::game_logic::object::Object, b: &cra
     assert_eq!(a.physics_previous_accel, b.physics_previous_accel);
     assert_eq!(a.motive_force_expires, b.motive_force_expires);
     assert_eq!(a.physics_turning, b.physics_turning);
-    assert_eq!(a.is_in_freefall, b.is_in_freefall);
-    assert_eq!(a.was_airborne_last_frame, b.was_airborne_last_frame);
-    assert_eq!(a.pending_ground_collide, b.pending_ground_collide);
+    assert_eq!(a.physics_motion.is_in_freefall, b.physics_motion.is_in_freefall);
+    assert_eq!(a.physics_motion.was_airborne_last_frame, b.physics_motion.was_airborne_last_frame);
+    assert_eq!(a.physics_motion.pending_ground_collide, b.physics_motion.pending_ground_collide);
 }
 
 #[test]

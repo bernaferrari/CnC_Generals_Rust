@@ -200,8 +200,8 @@ fn no_selected_locomotor_keeps_source_physics_options_and_blocked_order() {
         let actor = logic.host_object_mut(object_id).unwrap();
         assert!(actor.has_ai_update_interface());
         assert!(actor.cur_locomotor_name.is_none());
-        actor.extra_friction = 3.5;
-        actor.apply_friction_2d_when_airborne = true;
+        actor.physics_motion.extra_friction = 3.5;
+        actor.physics_motion.apply_friction_2d_when_airborne = true;
         actor.is_blocked = true;
         actor.num_frames_blocked = 2;
         if angle_goal {
@@ -227,8 +227,8 @@ fn no_selected_locomotor_keeps_source_physics_options_and_blocked_order() {
     assert_eq!(logic.update_with_dt(1.0 / 30.0).steps_run, 1);
     for (object_id, position) in [(id, poses[0]), (angle_id, poses[1])] {
         let actor = logic.host_object(object_id).unwrap();
-        assert_eq!(actor.extra_friction, 3.5);
-        assert!(actor.apply_friction_2d_when_airborne);
+        assert_eq!(actor.physics_motion.extra_friction, 3.5);
+        assert!(actor.physics_motion.apply_friction_2d_when_airborne);
         assert_eq!(actor.num_frames_blocked, 3);
         assert!(!actor.is_blocked);
         // Physics may reconcile terrain height independently of doLocomotor.
@@ -628,7 +628,7 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     let restored = restored.host_object(first_id).unwrap();
     assert_eq!(restored.movement.max_speed, 40.0);
     assert_eq!(restored.wander_width_factor, 2.0);
-    assert!(restored.stick_to_ground);
+    assert!(restored.physics_motion.stick_to_ground);
     let mut missing = world_with_catalog(&first_map, LocomotorStore::new_owned());
     assert!(
         builder

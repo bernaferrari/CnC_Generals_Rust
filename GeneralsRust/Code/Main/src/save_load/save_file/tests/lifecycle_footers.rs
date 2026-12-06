@@ -267,11 +267,11 @@ fn versioned_archive_roundtrip_preserves_typed_rebuild_hole_record() {
         .unwrap();
     {
         let object = source.host_object_mut(hole).unwrap();
-        object.is_rebuild_hole = true;
-        object.rebuild_template_name = Some("GLABarracks".to_string());
-        object.rebuild_ready_frame = 780;
-        object.rebuild_spawner_id = Some(ObjectId(11));
-        object.rebuild_worker_id = Some(ObjectId(22));
+        object.rebuild_hole.present = true;
+        object.rebuild_hole.template_name = Some("GLABarracks".to_string());
+        object.rebuild_hole.ready_frame = 780;
+        object.rebuild_hole.spawner_id = Some(ObjectId(11));
+        object.rebuild_hole.worker_id = Some(ObjectId(22));
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -308,11 +308,14 @@ fn versioned_archive_roundtrip_preserves_typed_rebuild_hole_record() {
         .restore_from_snapshot(&archive.snapshot, &mut restored)
         .unwrap();
     let object = restored.host_object(hole).unwrap();
-    assert!(object.is_rebuild_hole);
-    assert_eq!(object.rebuild_template_name.as_deref(), Some("GLABarracks"));
-    assert_eq!(object.rebuild_ready_frame, 780);
-    assert_eq!(object.rebuild_spawner_id, Some(ObjectId(11)));
-    assert_eq!(object.rebuild_worker_id, Some(ObjectId(22)));
+    assert!(object.rebuild_hole.present);
+    assert_eq!(
+        object.rebuild_hole.template_name.as_deref(),
+        Some("GLABarracks")
+    );
+    assert_eq!(object.rebuild_hole.ready_frame, 780);
+    assert_eq!(object.rebuild_hole.spawner_id, Some(ObjectId(11)));
+    assert_eq!(object.rebuild_hole.worker_id, Some(ObjectId(22)));
 }
 
 #[test]

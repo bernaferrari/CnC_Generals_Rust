@@ -785,8 +785,8 @@ impl GameLogic {
             // C++ ParachuteContain::onDie: chute gone, rider setAllowToFall + setIsInFreeFall.
             r.set_status_parachute_open(false);
             r.set_status_parachuting(false);
-            r.allow_to_fall = true;
-            r.is_in_freefall = true;
+            r.physics_motion.allow_to_fall = true;
+            r.physics_motion.is_in_freefall = true;
             r.status.airborne_target = true;
             r.set_status_masked(false);
             r.set_status_unselectable(false);
@@ -807,8 +807,8 @@ impl GameLogic {
                 .get_mut(&receiving_damage_id)
                 .expect("bounded residual victim remains installed");
             if !killed {
-                r.allow_to_fall = true;
-                r.is_in_freefall = true;
+                r.physics_motion.allow_to_fall = true;
+                r.physics_motion.is_in_freefall = true;
                 r.status.airborne_target = true;
             }
             killed

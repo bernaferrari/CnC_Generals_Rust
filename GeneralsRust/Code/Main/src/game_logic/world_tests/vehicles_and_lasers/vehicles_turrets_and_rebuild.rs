@@ -2332,7 +2332,7 @@ fn reconstructing_death_transfers_attackers_back_to_hole() {
         o.construction_percent = 0.3;
     }
     if let Some(h) = logic.host_object_mut(hole) {
-        h.rebuild_reconstructing_id = Some(rid);
+        h.rebuild_hole.reconstructing_id = Some(rid);
         h.set_status_masked(true);
     }
     let aid = logic
@@ -2357,11 +2357,11 @@ fn reconstructing_death_transfers_attackers_back_to_hole() {
     assert!(logic.rebuild_hole_recon_deaths > 0);
     assert_eq!(logic.host_object(aid).unwrap().target, Some(hole));
     let h = logic.host_object(hole).unwrap();
-    assert!(h.rebuild_reconstructing_id.is_none());
+    assert!(h.rebuild_hole.reconstructing_id.is_none());
     assert!(!h.status.masked);
-    assert!(h.rebuild_ready_frame > 0);
-    assert_eq!(h.rebuild_spawner_id, Some(rid));
-    assert_eq!(h.rebuild_template_name.as_deref(), Some("GLATunnelNetwork"));
+    assert!(h.rebuild_hole.ready_frame > 0);
+    assert_eq!(h.rebuild_hole.spawner_id, Some(rid));
+    assert_eq!(h.rebuild_hole.template_name.as_deref(), Some("GLATunnelNetwork"));
 }
 
 #[test]
@@ -2394,13 +2394,13 @@ fn rebuild_hole_transfers_sticky_bombs_to_reconstruction() {
     // Force reconstruct path.
     let now = logic.frame.max(1);
     if let Some(h) = logic.host_object_mut(hole) {
-        h.rebuild_ready_frame = now;
+        h.rebuild_hole.ready_frame = now;
     }
     logic.frame = now;
     logic.update_rebuild_holes();
     let rid = logic
         .host_object(hole)
-        .and_then(|h| h.rebuild_reconstructing_id)
+        .and_then(|h| h.rebuild_hole.reconstructing_id)
         .expect("recon");
     assert_eq!(
         logic
@@ -2496,12 +2496,13 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
         o.construction_percent = 1.0;
     }
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
-    assert!(logic.host_object(hole).unwrap().is_rebuild_hole);
+    assert!(logic.host_object(hole).unwrap().rebuild_hole.present);
     assert_eq!(
         logic
             .host_object(hole)
             .unwrap()
-            .rebuild_template_name
+            .rebuild_hole
+            .template_name
             .as_deref(),
         Some("GLATunnelNetwork")
     );
@@ -2510,7 +2511,7 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
         "must keep authored hole-template HP, not force 500"
     );
     assert_eq!(
-        logic.host_object(hole).unwrap().rebuild_ready_frame,
+        logic.host_object(hole).unwrap().rebuild_hole.ready_frame,
         logic.frame.max(1).saturating_add(600),
         "WorkerRespawnDelay 20000ms → 600 frames"
     );
@@ -2524,7 +2525,7 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
     // Force ready → worker + reconstructing building; hole stays masked.
     let now = logic.frame.max(1);
     if let Some(h) = logic.host_object_mut(hole) {
-        h.rebuild_ready_frame = now;
+        h.rebuild_hole.ready_frame = now;
     }
     logic.frame = now;
     logic.update_rebuild_holes();
@@ -2534,8 +2535,8 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
         .host_object(hole)
         .expect("hole still present while reconstructing");
     assert!(h.status.masked);
-    let rid = h.rebuild_reconstructing_id.expect("recon id");
-    let wid = h.rebuild_worker_id.expect("worker id");
+    let rid = h.rebuild_hole.reconstructing_id.expect("recon id");
+    let wid = h.rebuild_hole.worker_id.expect("worker id");
     assert!(logic.host_object(wid).unwrap().status.unselectable);
     assert_eq!(
         logic.host_object(wid).unwrap().template_name,
@@ -2630,15 +2631,15 @@ fn rebuild_hole_worker_death_resumes_existing_scaffold() {
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
     let now = logic.frame.max(1);
     if let Some(h) = logic.host_object_mut(hole) {
-        h.rebuild_ready_frame = now;
+        h.rebuild_hole.ready_frame = now;
     }
     logic.frame = now;
     logic.update_rebuild_holes();
     let (rid, wid) = {
         let h = logic.host_object(hole).expect("hole");
         (
-            h.rebuild_reconstructing_id.expect("recon"),
-            h.rebuild_worker_id.expect("worker"),
+            h.rebuild_hole.reconstructing_id.expect("recon"),
+            h.rebuild_hole.worker_id.expect("worker"),
         )
     };
     // Kill the generated worker; scaffold stays up.
@@ -2648,20 +2649,20 @@ fn rebuild_hole_worker_death_resumes_existing_scaffold() {
     }
     logic.update_rebuild_holes();
     let h = logic.host_object(hole).expect("hole after worker death");
-    assert!(h.rebuild_worker_id.is_none());
-    assert_eq!(h.rebuild_reconstructing_id, Some(rid));
+    assert!(h.rebuild_hole.worker_id.is_none());
+    assert_eq!(h.rebuild_hole.reconstructing_id, Some(rid));
     assert!(logic.rebuild_hole_worker_restarts > 0);
     // After WorkerRespawnDelay, a new worker must resume the same scaffold.
     let later = logic.frame.max(1).saturating_add(600);
     if let Some(h) = logic.host_object_mut(hole) {
-        h.rebuild_ready_frame = later;
+        h.rebuild_hole.ready_frame = later;
     }
     logic.frame = later;
     logic.update_rebuild_holes();
     let h = logic.host_object(hole).expect("hole after resume");
-    let wid2 = h.rebuild_worker_id.expect("replacement worker");
+    let wid2 = h.rebuild_hole.worker_id.expect("replacement worker");
     assert_ne!(wid2, wid);
-    assert_eq!(h.rebuild_reconstructing_id, Some(rid));
+    assert_eq!(h.rebuild_hole.reconstructing_id, Some(rid));
     // C++ aiResumeConstruction: the replacement worker's Dozer machine owns the BUILD
     // request on the standing scaffold.
     assert_eq!(
@@ -2721,13 +2722,13 @@ fn rebuild_hole_complete_transfers_script_name() {
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
     let now = logic.frame.max(1);
     if let Some(h) = logic.host_object_mut(hole) {
-        h.rebuild_ready_frame = now;
+        h.rebuild_hole.ready_frame = now;
     }
     logic.frame = now;
     logic.update_rebuild_holes();
     let rid = logic
         .host_object(hole)
-        .and_then(|h| h.rebuild_reconstructing_id)
+        .and_then(|h| h.rebuild_hole.reconstructing_id)
         .expect("recon");
     if let Some(b) = logic.host_object_mut(rid) {
         b.set_status_under_construction(false);
@@ -2766,7 +2767,7 @@ fn captured_gla_building_exposes_rebuild_hole() {
         .maybe_spawn_rebuild_hole(sid)
         .expect("captured GLA must expose a hole");
     let h = logic.host_object(hole).expect("hole");
-    assert!(h.is_rebuild_hole);
+    assert!(h.rebuild_hole.present);
     assert_eq!(h.team, Team::USA);
     assert_eq!(h.owner_player_id, Some(1));
 }
@@ -2816,15 +2817,15 @@ fn rebuild_hole_and_scaffold_death_destroys_worker() {
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
     let now = logic.frame.max(1);
     if let Some(h) = logic.host_object_mut(hole) {
-        h.rebuild_ready_frame = now;
+        h.rebuild_hole.ready_frame = now;
     }
     logic.frame = now;
     logic.update_rebuild_holes();
     let (rid, wid) = {
         let h = logic.host_object(hole).expect("hole");
         (
-            h.rebuild_reconstructing_id.expect("recon"),
-            h.rebuild_worker_id.expect("worker"),
+            h.rebuild_hole.reconstructing_id.expect("recon"),
+            h.rebuild_hole.worker_id.expect("worker"),
         )
     };
     assert!(
@@ -2833,7 +2834,7 @@ fn rebuild_hole_and_scaffold_death_destroys_worker() {
             .expect("reconstruction death handling")
     );
     assert!(
-        logic.host_object(hole).unwrap().rebuild_worker_id.is_none(),
+        logic.host_object(hole).unwrap().rebuild_hole.worker_id.is_none(),
         "scaffold death must drop the worker id"
     );
     let worker_destroyed = logic
@@ -2857,20 +2858,21 @@ fn rebuild_hole_and_scaffold_death_destroys_worker() {
     let hole2 = logic.maybe_spawn_rebuild_hole(sid2).expect("hole2");
     let now2 = logic.frame.max(1);
     if let Some(h) = logic.host_object_mut(hole2) {
-        h.rebuild_ready_frame = now2;
+        h.rebuild_hole.ready_frame = now2;
     }
     logic.frame = now2;
     logic.update_rebuild_holes();
     let wid2 = logic
         .host_object(hole2)
-        .and_then(|h| h.rebuild_worker_id)
+        .and_then(|h| h.rebuild_hole.worker_id)
         .expect("worker2");
     assert!(logic.maybe_spawn_rebuild_hole(hole2).is_none());
     assert!(
         logic
             .host_object(hole2)
             .unwrap()
-            .rebuild_worker_id
+            .rebuild_hole
+            .worker_id
             .is_none()
     );
     let worker2_destroyed = logic
@@ -2977,7 +2979,7 @@ fn rebuild_hole_clock_starts_at_death_start_not_topple_done() {
     let hole = logic
         .objects
         .registered_values()
-        .find(|o| o.is_rebuild_hole)
+        .find(|o| o.rebuild_hole.present)
         .map(|o| o.id)
         .expect("hole at death start");
     assert!(
@@ -2985,7 +2987,7 @@ fn rebuild_hole_clock_starts_at_death_start_not_topple_done() {
         "husk still present while toppling"
     );
     assert_eq!(
-        logic.host_object(hole).unwrap().rebuild_ready_frame,
+        logic.host_object(hole).unwrap().rebuild_hole.ready_frame,
         10u32.max(1).saturating_add(600)
     );
 }
@@ -3027,13 +3029,13 @@ fn finished_rebuild_hole_goes_through_destroy_object() {
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
     let now = logic.frame.max(1);
     if let Some(h) = logic.host_object_mut(hole) {
-        h.rebuild_ready_frame = now;
+        h.rebuild_hole.ready_frame = now;
     }
     logic.frame = now;
     logic.update_rebuild_holes();
     let rid = logic
         .host_object(hole)
-        .and_then(|h| h.rebuild_reconstructing_id)
+        .and_then(|h| h.rebuild_hole.reconstructing_id)
         .expect("recon");
     if let Some(b) = logic.host_object_mut(rid) {
         b.set_status_under_construction(false);

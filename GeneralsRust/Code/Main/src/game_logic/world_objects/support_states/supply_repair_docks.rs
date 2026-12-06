@@ -512,7 +512,7 @@ impl GameLogic {
                 if rail_waiting.is_some() {
                     if let Some(docker) = self.railed_birth(docker_id) {
                         if let Some(dock) = self.objects.get_mut(&dock_id) {
-                            dock.railed_dock.queue_moves.insert(docker_id, crate::game_logic::host_railed_transport::RailedQueueMove { docker, goal, started });
+                            dock.railed_dock.queue_moves.insert(docker_id, generals_sim::railed_transport::RailedQueueMove { docker, goal, started });
                         }
                     }
                 }

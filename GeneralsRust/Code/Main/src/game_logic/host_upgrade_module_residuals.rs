@@ -1144,7 +1144,7 @@ mod tests {
         assert!((shoes.acceleration_damaged - 75.0).abs() < 0.01);
         assert!((shoes.movement.turn_rate - 500.0 * DEG_TO_RAD).abs() < 0.001);
         assert!((shoes.braking - 150.0).abs() < 0.01);
-        assert!(shoes.stick_to_ground);
+        assert!(shoes.physics_motion.stick_to_ground);
         assert_eq!(
             shoes.locomotor_surfaces,
             crate::game_logic::object::LOCO_SURFACE_GROUND

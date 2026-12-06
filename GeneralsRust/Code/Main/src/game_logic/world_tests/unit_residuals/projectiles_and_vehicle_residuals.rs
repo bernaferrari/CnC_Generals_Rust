@@ -717,7 +717,7 @@ fn shock_random_rotation_scales_by_authored_max_rates() {
     let mut stock_t = ThingTemplate::new("ShockStock");
     stock_t.add_kind_of(KindOf::Vehicle);
     let mut stock = Object::new(stock_t, ObjectId(9301), Team::USA);
-    stock.stick_to_ground = false;
+    stock.physics_motion.stick_to_ground = false;
     stock.shock.yaw_rate = 0.0;
     stock.shock.pitch_rate = 0.0;
     stock.shock.roll_rate = 0.0;
@@ -742,7 +742,7 @@ fn shock_random_rotation_scales_by_authored_max_rates() {
     wide_t.shock_max_pitch = 0.2;
     wide_t.shock_max_roll = 0.1;
     let mut wide = Object::new(wide_t, ObjectId(9302), Team::USA);
-    wide.stick_to_ground = false;
+    wide.physics_motion.stick_to_ground = false;
     wide.shock.yaw_rate = 0.0;
     wide.shock.pitch_rate = 0.0;
     wide.shock.roll_rate = 0.0;

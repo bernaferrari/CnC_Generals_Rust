@@ -109,10 +109,10 @@ impl GameLogic {
                 let physics_active = o.can_move()
                     || o.shock.stun_frames > 0
                     || o.bounce_audio_pending > 0
-                    || o.pending_ground_collide
+                    || o.physics_motion.pending_ground_collide
                     || o.movement.velocity.length_squared() > 1e-6
                     || o.physics_accel.length_squared() > 1e-6
-                    || o.allow_to_fall
+                    || o.physics_motion.allow_to_fall
                     || o.is_physics_held()
                     || o.is_motive(self.frame)
                     || (o.selected_locomotor_definition.is_some()
@@ -122,7 +122,7 @@ impl GameLogic {
                 if !physics_active {
                     continue;
                 }
-                if o.is_kind_of(KindOf::Structure) && !o.allow_to_fall && !wreck_airborne {
+                if o.is_kind_of(KindOf::Structure) && !o.physics_motion.allow_to_fall && !wreck_airborne {
                     continue;
                 }
                 let p = o.get_position();
@@ -179,7 +179,7 @@ impl GameLogic {
             if self
                 .objects
                 .lookup(&id)
-                .is_some_and(|o| o.pending_ground_collide)
+                .is_some_and(|o| o.physics_motion.pending_ground_collide)
             {
                 self.dispatch_physics_ground_collide_with_effects(id, effects)?;
             }
@@ -325,7 +325,7 @@ impl GameLogic {
             let wreck_physics = wreck
                 && (object.movement.velocity.length_squared() > 1e-6
                     || object.get_position().y > object.ground_height
-                    || object.allow_to_fall
+                    || object.physics_motion.allow_to_fall
                     || object.shock.stun_frames > 0);
             let non_mobile_stun = !wreck
                 && !mobile
@@ -333,7 +333,7 @@ impl GameLogic {
             if (!hidden && (mobile || wreck_physics)) || non_mobile_stun {
                 object.advance_physics_overlap_frame();
             }
-            object.landing_splat_done = false;
+            object.physics_motion.clear_frame_landing_splat();
         });
         Ok(handled)
     }

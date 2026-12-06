@@ -3,8 +3,8 @@
 //! C++ (`RebuildHoleBehavior.cpp:382-456`) writes worker id, reconstructing
 //! id, spawner id, worker-wait counter, and the rebuild template name. After
 //! load the 20s worker clock and scaffold resume. Live host stores the same
-//! values as `Object.is_rebuild_hole` / `rebuild_template_name` /
-//! `rebuild_ready_frame` / worker / reconstructing / spawner ids, but
+//! values nested under `Object.rebuild_hole` (module presence / template name
+//! / ready frame / worker / reconstructing / spawner ids), but
 //! `save_load/` had zero coverage — restore rebuilt a fresh Object from the
 //! hole template with constructor defaults, so the crater sat forever.
 //!
@@ -62,23 +62,23 @@ fn capture(game_logic: &GameLogic) -> Vec<RebuildHoleRecordSnapshot> {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        if !object.is_rebuild_hole
-            && object.rebuild_template_name.is_none()
-            && object.rebuild_ready_frame == 0
-            && object.rebuild_spawner_id.is_none()
-            && object.rebuild_worker_id.is_none()
-            && object.rebuild_reconstructing_id.is_none()
+        if !object.rebuild_hole.present
+            && object.rebuild_hole.template_name.is_none()
+            && object.rebuild_hole.ready_frame == 0
+            && object.rebuild_hole.spawner_id.is_none()
+            && object.rebuild_hole.worker_id.is_none()
+            && object.rebuild_hole.reconstructing_id.is_none()
         {
             continue;
         }
         objects.push(RebuildHoleRecordSnapshot {
             object_id: id,
-            is_rebuild_hole: object.is_rebuild_hole,
-            rebuild_template_name: object.rebuild_template_name.clone(),
-            rebuild_ready_frame: object.rebuild_ready_frame,
-            rebuild_spawner_id: object.rebuild_spawner_id,
-            rebuild_worker_id: object.rebuild_worker_id,
-            rebuild_reconstructing_id: object.rebuild_reconstructing_id,
+            is_rebuild_hole: object.rebuild_hole.present,
+            rebuild_template_name: object.rebuild_hole.template_name.clone(),
+            rebuild_ready_frame: object.rebuild_hole.ready_frame,
+            rebuild_spawner_id: object.rebuild_hole.spawner_id,
+            rebuild_worker_id: object.rebuild_hole.worker_id,
+            rebuild_reconstructing_id: object.rebuild_hole.reconstructing_id,
         });
     }
     objects
@@ -106,12 +106,15 @@ fn apply_payload(game_logic: &mut GameLogic, rows: &[RebuildHoleRecordSnapshot])
         let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
         };
-        object.is_rebuild_hole = entry.is_rebuild_hole;
-        object.rebuild_template_name.clone_from(&entry.rebuild_template_name);
-        object.rebuild_ready_frame = entry.rebuild_ready_frame;
-        object.rebuild_spawner_id = entry.rebuild_spawner_id;
-        object.rebuild_worker_id = entry.rebuild_worker_id;
-        object.rebuild_reconstructing_id = entry.rebuild_reconstructing_id;
+        object.rebuild_hole.present = entry.is_rebuild_hole;
+        object
+            .rebuild_hole
+            .template_name
+            .clone_from(&entry.rebuild_template_name);
+        object.rebuild_hole.ready_frame = entry.rebuild_ready_frame;
+        object.rebuild_hole.spawner_id = entry.rebuild_spawner_id;
+        object.rebuild_hole.worker_id = entry.rebuild_worker_id;
+        object.rebuild_hole.reconstructing_id = entry.rebuild_reconstructing_id;
     }
 }
 
@@ -142,12 +145,12 @@ mod tests {
             .expect("hole");
         {
             let hole = source.host_object_mut(hole_id).expect("hole");
-            hole.is_rebuild_hole = true;
-            hole.rebuild_template_name = Some("GLABarracks".to_string());
-            hole.rebuild_ready_frame = 780;
-            hole.rebuild_spawner_id = Some(ObjectId(11));
-            hole.rebuild_worker_id = Some(ObjectId(22));
-            hole.rebuild_reconstructing_id = Some(ObjectId(33));
+            hole.rebuild_hole.present = true;
+            hole.rebuild_hole.template_name = Some("GLABarracks".to_string());
+            hole.rebuild_hole.ready_frame = 780;
+            hole.rebuild_hole.spawner_id = Some(ObjectId(11));
+            hole.rebuild_hole.worker_id = Some(ObjectId(22));
+            hole.rebuild_hole.reconstructing_id = Some(ObjectId(33));
         }
 
         let builder = super::super::SnapshotBuilder::new();
@@ -164,19 +167,19 @@ mod tests {
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
         let loaded = restored.host_object(hole_id).expect("restored hole");
-        assert!(loaded.is_rebuild_hole, "hole must stay a rebuild crater");
+        assert!(loaded.rebuild_hole.present, "hole must stay a rebuild crater");
         assert_eq!(
-            loaded.rebuild_template_name.as_deref(),
+            loaded.rebuild_hole.template_name.as_deref(),
             Some("GLABarracks"),
             "m_rebuildTemplate must survive load"
         );
         assert_eq!(
-            loaded.rebuild_ready_frame, 780,
+            loaded.rebuild_hole.ready_frame, 780,
             "worker-wait / ready frame must survive load"
         );
-        assert_eq!(loaded.rebuild_spawner_id, Some(ObjectId(11)));
-        assert_eq!(loaded.rebuild_worker_id, Some(ObjectId(22)));
-        assert_eq!(loaded.rebuild_reconstructing_id, Some(ObjectId(33)));
+        assert_eq!(loaded.rebuild_hole.spawner_id, Some(ObjectId(11)));
+        assert_eq!(loaded.rebuild_hole.worker_id, Some(ObjectId(22)));
+        assert_eq!(loaded.rebuild_hole.reconstructing_id, Some(ObjectId(33)));
     }
 
     #[test]
@@ -205,7 +208,11 @@ mod tests {
         let hole_id = source
             .create_object("GLAHole", Team::GLA, Vec3::ZERO)
             .unwrap();
-        source.host_object_mut(hole_id).unwrap().is_rebuild_hole = true;
+        source
+            .host_object_mut(hole_id)
+            .unwrap()
+            .rebuild_hole
+            .present = true;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
         let rows = snapshot.lifecycle_records.rebuild_holes.as_mut().unwrap();

@@ -262,7 +262,7 @@ impl GameLogic {
         let force =
             generals_sim::object_creation_list::calc_random_force_xyz(azimuth, pitch, magnitude);
         let object = self.objects.get_mut(&id).unwrap();
-        object.allow_to_fall = true;
+        object.physics_motion.allow_to_fall = true;
         object.apply_physics_force(Vec3::new(force.x, force.z, force.y), self.frame);
         object.set_extra_bounciness(-1.0);
         object.set_extra_friction(

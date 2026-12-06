@@ -682,15 +682,21 @@ fn rebuilt_structure_callback_rebinds_only_exact_owned_hole_successor() {
     let unrelated_hole = world
         .create_object_for_player("OwnedDozer", 0, Vec3::ZERO)
         .unwrap();
-    world.host_object_mut(hole).unwrap().is_rebuild_hole = true;
     world
         .host_object_mut(hole)
         .unwrap()
-        .rebuild_reconstructing_id = Some(structure);
+        .rebuild_hole
+        .present = true;
+    world
+        .host_object_mut(hole)
+        .unwrap()
+        .rebuild_hole
+        .reconstructing_id = Some(structure);
     world
         .host_object_mut(unrelated_hole)
         .unwrap()
-        .is_rebuild_hole = true;
+        .rebuild_hole
+        .present = true;
     prime_ai_completion(&mut world, structure);
     let ai = world.ai_manager.ai_players.get_mut(&0).unwrap();
     let mut unrelated = ai.building_queue[0].clone();

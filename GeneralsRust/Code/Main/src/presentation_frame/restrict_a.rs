@@ -52,7 +52,7 @@ impl PresentationRestrictA {
         let desired = door.and_then(|s| s.desired_plan.or(s.door_plan));
         let dock_open = logic
             .host_object(id)
-            .map(|obj| obj.is_railed_transport() && !obj.railed_in_transit)
+            .map(|obj| obj.is_railed_transport() && !obj.railed_transit.in_transit)
             .unwrap_or(false);
         Self {
             has_battle_plan_update: is_center,
@@ -308,7 +308,7 @@ mod restrict_a_tests {
         }
         if let Some(o) = logic.host_object_mut(fid) {
             o.status.selected = true;
-            o.railed_in_transit = false;
+            o.railed_transit.in_transit = false;
         }
         if let Some(p) = logic.get_player_mut(0) {
             p.selected_objects = vec![fid];
@@ -316,7 +316,7 @@ mod restrict_a_tests {
         let ferry_frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         assert!(ferry_frame.restrict_a.dock_open);
         if let Some(o) = logic.host_object_mut(fid) {
-            o.railed_in_transit = true;
+            o.railed_transit.in_transit = true;
         }
         let closed = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         assert!(!closed.restrict_a.dock_open);

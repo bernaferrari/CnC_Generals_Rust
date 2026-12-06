@@ -658,7 +658,7 @@ fn zero_hp_dying_body_keeps_owned_physics_motion_without_peer_revival() {
         );
         body.ground_height = 0.0;
         body.movement.velocity = Vec3::new(1.0, 0.0, 0.0);
-        body.allow_to_fall = true;
+        body.physics_motion.allow_to_fall = true;
         assert_eq!(body.health.current, 0.0);
         assert!(!body.is_alive() && !body.can_move());
     }
@@ -692,7 +692,7 @@ fn saved_zero_hp_dying_body_preserves_motion_and_final_deadline() {
             fixture_partition_body,
         );
         body.movement.velocity = Vec3::new(1.0, 0.0, 0.0);
-        body.allow_to_fall = true;
+        body.physics_motion.allow_to_fall = true;
     }
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&owner).unwrap();

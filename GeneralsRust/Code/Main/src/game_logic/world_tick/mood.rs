@@ -2586,10 +2586,10 @@ mod common_target_parity {
         tank.status.disabled_held = false;
         tank.set_position(glam::Vec3::new(0.0, 5.0, 0.0));
         tank.ground_height = 0.0;
-        tank.allow_to_fall = true;
+        tank.physics_motion.allow_to_fall = true;
         assert!(!PathfindingGrid::is_doing_ground_movement(&tank));
         assert!(!PathfindingGrid::is_doing_ground_movement_full(&tank));
-        tank.allow_to_fall = false;
+        tank.physics_motion.allow_to_fall = false;
         assert!(PathfindingGrid::is_doing_ground_movement(&tank));
         assert!(PathfindingGrid::is_doing_ground_movement_full(&tank));
     }

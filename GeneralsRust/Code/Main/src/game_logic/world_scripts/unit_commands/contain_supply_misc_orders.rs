@@ -370,7 +370,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let Some(ferry) = self.objects.get(&ferry_id) else { return Ok(false) };
-        if !ferry.is_railed_transport() || ferry.railed_in_transit || ferry.railed_dock.busy() {
+        if !ferry.is_railed_transport() || ferry.railed_transit.in_transit || ferry.railed_dock.busy() {
             return Ok(false);
         }
         let Some(config) = self.railed_dock_config(ferry_id) else { return Ok(false) };

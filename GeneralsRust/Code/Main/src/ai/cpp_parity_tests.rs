@@ -1247,8 +1247,8 @@ fn captured_pad_unbinds_and_gla_hole_rebinds() {
     if let Some((hole, ownership_events, partition)) =
         logic.host_object_ownership_partition_mut(hole_id)
     {
-        hole.is_rebuild_hole = true;
-        hole.rebuild_spawner_id = Some(factory_id);
+        hole.rebuild_hole.present = true;
+        hole.rebuild_hole.spawner_id = Some(factory_id);
         hole.owner_player_id = Some(1);
         hole.set_team_with_partition_owner(Team::USA, ownership_events, partition);
     }

@@ -118,7 +118,7 @@ impl MissileBody for ObjectMissileBody<'_, '_, '_, '_, '_> {
         MissileBodyState {
             movement: &mut self.actor.movement,
             ground_height: &mut self.actor.ground_height,
-            was_airborne: &mut self.actor.was_airborne_last_frame,
+            was_airborne: &mut self.actor.physics_motion.was_airborne_last_frame,
             precise_elevation: &mut self.actor.precise_z_pos,
             preferred_height: self.actor.loco_preferred_height,
             min_speed: self.actor.min_speed,
@@ -612,6 +612,6 @@ mod tests {
             None
         ));
         assert_eq!(actor.get_position().y, 0.02);
-        assert!(actor.was_airborne_last_frame);
+        assert!(actor.physics_motion.was_airborne_last_frame);
     }
 }

@@ -439,6 +439,6 @@ pub(super) fn body_for_object(
         minor_radius,
         bounding_circle_radius,
         current_overlap: overlap,
-        previous_overlap_valid: obj.physics_previous_overlap.is_some(),
+        previous_overlap_valid: obj.collision_interaction.previous_overlap.is_some(),
     }
 }

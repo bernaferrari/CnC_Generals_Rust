@@ -50,7 +50,7 @@ fn angle_min_speed_uses_same_thrust_position_kernel_without_changing_canonical_g
     object.movement.velocity = Vec3::ZERO;
     object.physics_rules.gravity = 0.0;
     object.aerodynamic_friction = 0.0;
-    object.extra_friction = 0.0;
+    object.physics_motion.extra_friction = 0.0;
     let stale = Vec3::new(-500.0, 2.0, -500.0);
     object.movement.target_position = Some(stale);
     object.movement.set_path_coords(vec![stale]);

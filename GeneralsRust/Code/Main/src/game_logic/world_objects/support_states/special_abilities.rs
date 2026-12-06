@@ -2767,7 +2767,7 @@ impl GameLogic {
             let delay = container.transport_exit_delay_frames();
             let rider = self.objects.get_mut(&rider_id).unwrap();
             if airborne {
-                rider.allow_to_fall = true;
+                rider.physics_motion.allow_to_fall = true;
             }
             if let Some(velocity) = velocity {
                 rider.apply_motive_force(velocity * rider.physics_get_mass(), self.frame);

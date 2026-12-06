@@ -124,7 +124,7 @@ impl Object {
         operation_frame: u32,
         operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        if self.stick_to_ground {
+        if self.physics_motion.stick_to_ground {
             return;
         }
         use crate::game_logic::host_rng_residual::pure_logic_random_real;
@@ -138,7 +138,7 @@ impl Object {
         // accumulates the rates and enables bounce; Main keeps the transform kick.
         let Some(rotation) = self
             .shock
-            .apply_random_rotation(self.stick_to_ground, yaw_m, pitch_m, roll_m)
+            .apply_random_rotation(self.physics_motion.stick_to_ground, yaw_m, pitch_m, roll_m)
         else {
             return;
         };
@@ -1032,13 +1032,16 @@ impl Object {
                 .map(|s| !s.is_active())
                 .unwrap_or(true)
         {
-            let ultra = if self.ultra_accurate { 0.5 } else { 0.0 };
-            self.extra_friction = self
+            let extra_2d_friction = self
                 .locomotor_definition()
-                .map_or(0.0, |definition| definition.extra_2d_friction)
-                + ultra;
+                .map_or(0.0, |definition| definition.extra_2d_friction);
+            self.physics_motion.extra_friction =
+                generals_sim::physics_motion::PhysicsMotionState::locomotor_extra_friction(
+                    extra_2d_friction,
+                    self.ultra_accurate,
+                );
         }
-        self.apply_friction_2d_when_airborne = self
+        self.physics_motion.apply_friction_2d_when_airborne = self
             .locomotor_definition()
             .is_some_and(|definition| definition.apply_2d_friction_when_airborne);
         // C++ setStickToGround(getStickToGround()). The binding already wrote
@@ -1061,12 +1064,12 @@ impl Object {
 
     /// C++ PhysicsBehavior::setExtraFriction (OCL / SlowDeath).
     pub fn set_extra_friction(&mut self, friction: f32) {
-        self.extra_friction = friction;
+        self.physics_motion.extra_friction = friction;
     }
 
     /// C++ PhysicsBehavior::setExtraBounciness (OCL CreateDebris / SlowDeath).
     pub fn set_extra_bounciness(&mut self, bounciness: f32) {
-        self.extra_bounciness = bounciness;
+        self.physics_motion.extra_bounciness = bounciness;
     }
 
     /// C++ PhysicsBehavior::setBounceSound.
@@ -2070,20 +2073,20 @@ impl Object {
 
     /// C++ getAerodynamicFriction residual (clamped).
     pub fn get_aerodynamic_friction(&self) -> f32 {
-        let f = self.aerodynamic_friction + self.extra_friction;
-        f.max(MIN_AERO_FRICTION_RESIDUAL).min(MAX_FRICTION_RESIDUAL)
+        self.physics_motion
+            .effective_aerodynamic_friction(self.aerodynamic_friction)
     }
 
     /// C++ getForwardFriction residual.
     pub fn get_forward_friction(&self) -> f32 {
-        let f = self.forward_friction + self.extra_friction;
-        f.clamp(MIN_NON_AERO_FRICTION_RESIDUAL, MAX_FRICTION_RESIDUAL)
+        self.physics_motion
+            .effective_forward_friction(self.forward_friction)
     }
 
     /// C++ getLateralFriction residual.
     pub fn get_lateral_friction(&self) -> f32 {
-        let f = self.lateral_friction + self.extra_friction;
-        f.clamp(MIN_NON_AERO_FRICTION_RESIDUAL, MAX_FRICTION_RESIDUAL)
+        self.physics_motion
+            .effective_lateral_friction(self.lateral_friction)
     }
 
     /// C++ Thing::isSignificantlyAboveTerrain — height > -(3*3)*gravity.
@@ -2112,7 +2115,7 @@ impl Object {
     /// C++ PhysicsBehavior::applyFrictionalForces residual (host XZ ground).
     pub fn apply_frictional_forces(&mut self, frame: u32) {
         // C++: APPLY_FRICTION2D_WHEN_AIRBORNE || !isSignificantlyAboveTerrain || deckTaxiing
-        let use_2d = self.apply_friction_2d_when_airborne
+        let use_2d = self.physics_motion.apply_friction_2d_when_airborne
             || !self.is_significantly_above_terrain()
             || self.is_deck_taxiing();
 

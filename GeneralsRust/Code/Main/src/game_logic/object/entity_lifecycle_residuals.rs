@@ -276,16 +276,16 @@ impl PhysicsBehaviorResidual {
             previous_accel: object.physics_previous_accel,
             turning: object.physics_turning,
             mass: object.physics_mass,
-            extra_bounciness: object.extra_bounciness,
+            extra_bounciness: object.physics_motion.extra_bounciness,
             velocity_magnitude_cache: object.velocity_magnitude_cache,
-            apply_friction_2d_when_airborne: object.apply_friction_2d_when_airborne,
-            stick_to_ground: object.stick_to_ground,
-            allow_to_fall: object.allow_to_fall,
-            is_in_freefall: object.is_in_freefall,
-            was_airborne_last_frame: object.was_airborne_last_frame,
+            apply_friction_2d_when_airborne: object.physics_motion.apply_friction_2d_when_airborne,
+            stick_to_ground: object.physics_motion.stick_to_ground,
+            allow_to_fall: object.physics_motion.allow_to_fall,
+            is_in_freefall: object.physics_motion.is_in_freefall,
+            was_airborne_last_frame: object.physics_motion.was_airborne_last_frame,
             immune_to_falling_damage: object.immune_to_falling_damage,
-            pending_ground_collide: object.pending_ground_collide,
-            landing_splat_done: object.landing_splat_done,
+            pending_ground_collide: object.physics_motion.pending_ground_collide,
+            landing_splat_done: object.physics_motion.landing_splat_done,
             shock_stun_frames: object.shock.stun_frames,
             shock_yaw_rate: object.shock.yaw_rate,
             shock_pitch_rate: object.shock.pitch_rate,
@@ -295,11 +295,11 @@ impl PhysicsBehaviorResidual {
             shock_grounded_once: object.shock.grounded_once,
             shock_up_z: object.shock.up_z,
             current_overlap: object.collision_interaction.current_overlap,
-            previous_overlap: object.physics_previous_overlap,
+            previous_overlap: object.collision_interaction.previous_overlap,
             ignore_collisions_with: object.collision_interaction.ignore_collisions_with,
             last_collidee: object.collision_interaction.last_collidee,
             motive_force_expires: object.motive_force_expires,
-            extra_friction: object.extra_friction,
+            extra_friction: object.physics_motion.extra_friction,
         }
     }
 
@@ -308,16 +308,16 @@ impl PhysicsBehaviorResidual {
         object.physics_previous_accel = self.previous_accel;
         object.physics_turning = self.turning;
         object.physics_mass = self.mass;
-        object.extra_bounciness = self.extra_bounciness;
+        object.physics_motion.extra_bounciness = self.extra_bounciness;
         object.velocity_magnitude_cache = self.velocity_magnitude_cache;
-        object.apply_friction_2d_when_airborne = self.apply_friction_2d_when_airborne;
-        object.stick_to_ground = self.stick_to_ground;
-        object.allow_to_fall = self.allow_to_fall;
-        object.is_in_freefall = self.is_in_freefall;
-        object.was_airborne_last_frame = self.was_airborne_last_frame;
+        object.physics_motion.apply_friction_2d_when_airborne = self.apply_friction_2d_when_airborne;
+        object.physics_motion.stick_to_ground = self.stick_to_ground;
+        object.physics_motion.allow_to_fall = self.allow_to_fall;
+        object.physics_motion.is_in_freefall = self.is_in_freefall;
+        object.physics_motion.was_airborne_last_frame = self.was_airborne_last_frame;
         object.immune_to_falling_damage = self.immune_to_falling_damage;
-        object.pending_ground_collide = self.pending_ground_collide;
-        object.landing_splat_done = self.landing_splat_done;
+        object.physics_motion.pending_ground_collide = self.pending_ground_collide;
+        object.physics_motion.landing_splat_done = self.landing_splat_done;
         object.shock.stun_frames = self.shock_stun_frames;
         object.shock.yaw_rate = self.shock_yaw_rate;
         object.shock.pitch_rate = self.shock_pitch_rate;
@@ -327,11 +327,11 @@ impl PhysicsBehaviorResidual {
         object.shock.grounded_once = self.shock_grounded_once;
         object.shock.up_z = self.shock_up_z;
         object.collision_interaction.current_overlap = self.current_overlap;
-        object.physics_previous_overlap = self.previous_overlap;
+        object.collision_interaction.previous_overlap = self.previous_overlap;
         object.collision_interaction.ignore_collisions_with = self.ignore_collisions_with;
         object.collision_interaction.last_collidee = self.last_collidee;
         object.motive_force_expires = self.motive_force_expires;
-        object.extra_friction = self.extra_friction;
+        object.physics_motion.extra_friction = self.extra_friction;
         object.refresh_model_condition_bits();
     }
 }
@@ -384,10 +384,10 @@ mod tests {
         src.shock.yaw_rate = 0.3;
         src.shock.pitch_rate = -0.1;
         src.collision_interaction.current_overlap = Some(ObjectId(7));
-        src.physics_previous_overlap = Some(ObjectId(8));
+        src.collision_interaction.previous_overlap = Some(ObjectId(8));
         src.collision_interaction.ignore_collisions_with = Some(ObjectId(3));
         src.motive_force_expires = 5;
-        src.extra_friction = -0.02;
+        src.physics_motion.extra_friction = -0.02;
         src.refresh_model_condition_bits();
         let envelope = src
             .capture_object_lifecycle()
@@ -400,10 +400,10 @@ mod tests {
         assert_eq!(dst.shock.stun_frames, 40);
         assert!((dst.shock.yaw_rate - 0.3).abs() < 1e-6);
         assert_eq!(dst.collision_interaction.current_overlap, Some(ObjectId(7)));
-        assert_eq!(dst.physics_previous_overlap, Some(ObjectId(8)));
+        assert_eq!(dst.collision_interaction.previous_overlap, Some(ObjectId(8)));
         assert_eq!(dst.collision_interaction.ignore_collisions_with, Some(ObjectId(3)));
         assert_eq!(dst.motive_force_expires, 5);
-        assert!((dst.extra_friction + 0.02).abs() < 1e-6);
+        assert!((dst.physics_motion.extra_friction + 0.02).abs() < 1e-6);
         assert!(host_model_condition_has(
             dst.model_condition_bits,
             MC_BIT_STUNNED_FLAILING

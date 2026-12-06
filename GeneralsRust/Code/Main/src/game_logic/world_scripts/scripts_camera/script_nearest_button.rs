@@ -66,7 +66,7 @@ impl GameLogic {
             SpecialPowerType::HackerDisableBuilding => {
                 target.is_kind_of(KindOf::Structure)
                     && target.thing().template.capturable
-                    && !target.is_rebuild_hole
+                    && !target.rebuild_hole.present
                     && relationship == Relationship::Enemies
             }
             // Other authored power validators need their own exact update-module

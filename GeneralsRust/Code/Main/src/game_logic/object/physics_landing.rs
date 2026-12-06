@@ -130,16 +130,16 @@ impl Object {
         services: &mut super::PhysicsDamageServices<'_>,
     ) {
         let airborne_end = self.get_position().y > ground_y + 0.05;
-        if self.was_airborne_last_frame
+        if self.physics_motion.was_airborne_last_frame
             && !airborne_end
             && !self.immune_to_falling_damage
-            && !self.landing_splat_done
+            && !self.physics_motion.landing_splat_done
         {
             self.record_bounce_land(old_y);
-            self.pending_ground_collide = true;
+            self.physics_motion.mark_pending_ground_collide();
             let _ = self.apply_shock_fall_damage_with_services(impact_vy, services);
         }
-        self.was_airborne_last_frame = airborne_end;
+        self.physics_motion.was_airborne_last_frame = airborne_end;
         self.stamp_airborne_target_from_locomotor();
         if !airborne_end {
             let _ = self.maybe_kill_when_resting_on_ground_with_services(services);

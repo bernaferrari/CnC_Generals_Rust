@@ -360,7 +360,7 @@ impl GameLogic {
                 .expect("installed detached child");
             if transport && !helix {
                 if airborne {
-                    child.allow_to_fall = true;
+                    child.physics_motion.allow_to_fall = true;
                 }
                 if let Some(velocity) = velocity {
                     child.apply_motive_force(velocity * child.physics_get_mass(), self.frame);

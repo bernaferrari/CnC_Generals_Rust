@@ -290,10 +290,6 @@ pub use super::host_radar_scan::{
     RADAR_SCAN_STEALTH_DETECTION_RANGE, RADAR_SCAN_VISION_RANGE, RADAR_VAN_PING_TEMPLATE,
     radar_scan_dynamic_shroud_radius_at_elapsed,
 };
-pub use super::host_railed_transport::{
-    RAILED_ARRIVE_DISTANCE, RAILED_INVALID_PATH, RAILED_MAX_WAYPOINT_PATHS,
-    default_railed_current_path,
-};
 pub use super::host_railroad::{
     HostConductorState, HostRailroadCar, HostTrainTrack, RAILROAD_SPEED_MAX,
     RAILROAD_WAIT_AT_STATION_FRAMES, is_railroad_carriage_template, is_railroad_locomotive_template,

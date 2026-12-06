@@ -1406,10 +1406,10 @@ fn america_parachute_midair_death_free_fall_damages_rider() {
     assert!(h.contained_by.is_none(), "removeAllContained on chute die");
     assert!(!h.is_parachute_open(), "chute closed residual");
     assert!(
-        h.is_in_freefall || !h.is_alive(),
+        h.physics_motion.is_in_freefall || !h.is_alive(),
         "setIsInFreeFall residual"
     );
-    assert!(h.allow_to_fall || !h.is_alive(), "setAllowToFall residual");
+    assert!(h.physics_motion.allow_to_fall || !h.is_alive(), "setAllowToFall residual");
     let expected = free_fall_damage_amount(max_hp);
     assert!(
         (hp_before - h.health.current - expected).abs() < 0.1 || !h.is_alive(),

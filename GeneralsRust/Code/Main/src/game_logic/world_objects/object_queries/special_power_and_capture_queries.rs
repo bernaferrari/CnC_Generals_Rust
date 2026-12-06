@@ -671,7 +671,7 @@ impl GameLogic {
             || source.is_disabled()
             || !target.is_alive()
             || !target.is_kind_of(KindOf::Structure)
-            || target.is_rebuild_hole
+            || target.rebuild_hole.present
             || target.status.under_construction
             || target.is_effectively_stealthed()
         {
@@ -742,7 +742,7 @@ impl GameLogic {
         // C++ permits either a normal capturable building or its FSTechnology
         // exception.  The exception has to remain separate: a technology
         // structure is legal even if it lacks CAPTURABLE, but not if immune.
-        let capturable = target.thing().template.capturable && !target.is_rebuild_hole;
+        let capturable = target.thing().template.capturable && !target.rebuild_hole.present;
         let technology_exception =
             target.is_kind_of(KindOf::FSTechnology) && !target.thing().template.immune_to_capture;
         if !(capturable || technology_exception) {

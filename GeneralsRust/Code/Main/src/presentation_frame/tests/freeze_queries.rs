@@ -1809,7 +1809,7 @@ fn reconstructing_freezes_into_presentation() {
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = true;
         o.status.reconstructing = true;
-        o.is_rebuild_hole = false;
+        o.rebuild_hole.present = false;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");

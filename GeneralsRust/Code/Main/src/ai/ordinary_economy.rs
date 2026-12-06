@@ -125,7 +125,8 @@ impl GameLogic {
                     self.host_objects()
                         .registered_values()
                         .filter(|object| {
-                            object.is_rebuild_hole && object.rebuild_spawner_id == Some(id)
+                            object.rebuild_hole.present
+                                && object.rebuild_hole.spawner_id == Some(id)
                         })
                         .last()
                         .map(|object| object.id)

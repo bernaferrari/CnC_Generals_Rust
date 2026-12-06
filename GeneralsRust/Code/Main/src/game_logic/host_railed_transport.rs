@@ -14,12 +14,10 @@ use crate::game_logic::{AIState, DockKind, GameLogic};
 use glam::Vec3;
 use std::collections::{HashMap, HashSet};
 
-/// C++ `RailedTransportAIUpdate::MAX_WAYPOINT_PATHS`.
-pub const RAILED_MAX_WAYPOINT_PATHS: usize = 32;
-/// C++ `INVALID_PATH`.
-pub const RAILED_INVALID_PATH: i32 = -1;
-/// C++ arrival threshold in `RailedTransportAIUpdate::update`.
-pub const RAILED_ARRIVE_DISTANCE: f32 = 5.0;
+use generals_sim::railed_transport::{
+    RAILED_INVALID_PATH, RAILED_MAX_WAYPOINT_PATHS, RailedApproachPhase, RailedDockApproach,
+    RailedDockObject, RailedDockPositions, RailedQueueMove,
+};
 
 impl GameLogic {
     pub fn railed_waypoint_overlay_reset(&mut self) {
@@ -86,10 +84,6 @@ fn load_prefix_paths(prefix: &str, snaps: &[HostWaypointSnap]) -> Vec<(u32, u32)
     paths
 }
 
-pub fn default_railed_current_path() -> i32 {
-    RAILED_INVALID_PATH
-}
-
 impl GameLogic {
     fn ensure_railed_waypoint_data(
         &self,
@@ -109,8 +103,11 @@ impl GameLogic {
 
     fn set_railed_in_transit(&mut self, id: ObjectId, in_transit: bool) {
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.railed_in_transit = in_transit;
-            obj.railed_dock.dock_open = !in_transit;
+            generals_sim::railed_transport::apply_in_transit(
+                &mut obj.railed_transit,
+                &mut obj.railed_dock,
+                in_transit,
+            );
         }
     }
 
@@ -146,7 +143,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get(&id) else {
                 return false;
             };
-            (obj.get_position(), obj.railed_paths.clone())
+            (obj.get_position(), obj.railed_transit.paths.clone())
         };
         if paths.is_empty() {
             return false;
@@ -173,7 +170,7 @@ impl GameLogic {
             return false;
         }
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.railed_current_path = closest_path;
+            obj.railed_transit.current_path = closest_path;
         }
         self.set_railed_in_transit(id, true);
         true
@@ -192,9 +189,9 @@ impl GameLogic {
                 obj.thing().template.railed_path_prefix_name.clone(),
                 obj.thing().template.dock_kind,
                 obj.railed_dock.busy(),
-                obj.railed_waypoint_data_loaded,
-                obj.railed_current_path,
-                obj.railed_paths.clone(),
+                obj.railed_transit.waypoint_data_loaded,
+                obj.railed_transit.current_path,
+                obj.railed_transit.paths.clone(),
             )
         };
         if prefix.is_empty() || dock_kind != DockKind::RailedTransport {
@@ -203,10 +200,11 @@ impl GameLogic {
         if loading {
             return false;
         }
-        let (loaded, paths) = self.ensure_railed_waypoint_data(&prefix, loaded, &paths);
+        // C++ `loadWaypointData` latches the loaded flag once the scan runs;
+        // the ensure helper's flag is always true, so only the window is bound.
+        let (_, paths) = self.ensure_railed_waypoint_data(&prefix, loaded, &paths);
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.railed_waypoint_data_loaded = loaded;
-            obj.railed_paths = paths.clone();
+            obj.railed_transit.install_waypoint_data(paths.clone());
         }
         if paths.is_empty() {
             return false;
@@ -220,7 +218,10 @@ impl GameLogic {
             return false;
         }
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.railed_current_path = next;
+            // The object's current path and window length are still the values
+            // `next` was computed from, so the pre-increment wrap lands on the
+            // same index (C++ `if (++m_currentPath >= m_numPaths) m_currentPath = 0`).
+            obj.railed_transit.advance_path();
         }
         self.set_railed_in_transit(id, true);
         true
@@ -253,21 +254,23 @@ impl GameLogic {
                 obj.set_ultra_accurate(true);
                 (
                     obj.thing().template.railed_path_prefix_name.clone(),
-                    obj.railed_waypoint_data_loaded,
-                    obj.railed_paths.clone(),
-                    obj.railed_current_path,
-                    obj.railed_in_transit,
+                    obj.railed_transit.waypoint_data_loaded,
+                    obj.railed_transit.paths.clone(),
+                    obj.railed_transit.current_path,
+                    obj.railed_transit.in_transit,
                     obj.get_position(),
                     matches!(obj.ai_state(), AIState::Idle)
                         || obj.movement.path_cursor.current().is_none(),
                 )
             };
-            let (loaded, paths) = self.ensure_railed_waypoint_data(&prefix, loaded, &paths);
+            // The ensure helper's flag is always true; only the window is bound.
+            let (_, paths) = self.ensure_railed_waypoint_data(&prefix, loaded, &paths);
             if let Some(obj) = self.objects.get_mut(&id) {
-                obj.railed_waypoint_data_loaded = loaded;
-                obj.railed_paths = paths.clone();
+                obj.railed_transit.install_waypoint_data(paths.clone());
             }
-            if current == RAILED_INVALID_PATH && !paths.is_empty() {
+            // The writeback above leaves the object's transit state matching
+            // the local copies, so the C++ update gate reads the object directly.
+            if self.objects.get(&id).is_some_and(|obj| obj.railed_transit.needs_initial_pick()) {
                 let _ = self.pick_and_move_to_initial_railed_location(id);
                 continue;
             }
@@ -282,117 +285,20 @@ impl GameLogic {
                 continue;
             };
             let dist = (end.position - pos).length();
-            if dist <= RAILED_ARRIVE_DISTANCE || idle {
+            if generals_sim::railed_transport::RailedTransitState::has_arrived(dist, idle) {
                 self.set_railed_in_transit(id, false);
             }
         }
     }
 }
 
-/// State of one `RailedTransportDockUpdate`. Store this on the ferry, not on
-/// the world scheduler: the two object references are independent of the base
-/// dock's approach queue.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
-pub(crate) struct RailedDockState {
-    /// Base DockUpdate's `m_dockOpen`.
-    pub dock_open: bool,
-    pub docking: Option<RailedDockObject>,
-    pub pull_per_frame: f32,
-    pub unloading: Option<RailedDockObject>,
-    pub push_per_frame: f32,
-    pub unload_count: i32,
-    pub approach: Option<RailedDockApproach>,
-    /// DockUpdate::xfer persists the pristine local coordinates and loaded flag.
-    pub positions: Option<RailedDockPositions>,
-    pub queue_moves: HashMap<ObjectId, RailedQueueMove>,
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
-pub(crate) struct RailedDockPositions {
-    enter: Vec3,
-    action: Vec3,
-    exit: Vec3,
-    waiting: Vec<Vec3>,
-    /// m_numberApproachPositionBones is not transferred by DockUpdate::xfer.
-    #[serde(skip)]
-    restored: bool,
-}
-impl RailedDockPositions {
-    fn empty() -> Self { Self { enter: Vec3::ZERO, action: Vec3::ZERO, exit: Vec3::ZERO, waiting: Vec::new(), restored: false } }
-}
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
-pub(crate) struct RailedQueueMove {
-    pub docker: RailedDockObject,
-    pub goal: Vec3,
-    pub started: bool,
-}
-
-
-
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
-pub(crate) struct RailedDockApproach {
-    docker: RailedDockObject,
-    phase: RailedApproachPhase,
-    goal: Vec3,
-    enter_bone: Vec3,
-    action_bone: Vec3,
-    started: bool,
-}
-
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
-enum RailedApproachPhase { Entry, Dock, Action }
-
-/// A reference to an admitted object birth. Restore must rebind `generation`
-/// after all snapshot objects have been admitted to the receiving world.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
-pub(crate) struct RailedDockObject {
-    pub id: ObjectId,
-    #[serde(skip)]
-    pub generation: u64,
-}
-
-impl Default for RailedDockState {
-    fn default() -> Self {
-        Self { dock_open: true, docking: None, pull_per_frame: 0.0, unloading: None, push_per_frame: 0.0, unload_count: -1, approach: None, positions: None, queue_moves: HashMap::new() }
-    }
-}
-
+/// Per-use bundle of the authored `RailedTransportDockUpdateModuleData`
+/// durations and tolerance (template constants, not runtime state).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RailedDockConfig {
     pub pull_frames: u32,
     pub push_frames: u32,
     pub tolerance: f32,
-}
-
-impl RailedDockState {
-    /// A snapshot carries object IDs, with runtime generations rebound after admission.
-    pub(crate) fn snapshot(&self) -> Self {
-        let mut state = self.clone();
-        for reference in state.docking.iter_mut().chain(state.unloading.iter_mut()) {
-            reference.generation = 0;
-        }
-        if let Some(approach) = &mut state.approach {
-            approach.docker.generation = 0;
-        }
-        for queued in state.queue_moves.values_mut() {
-            queued.docker.generation = 0;
-        }
-        if let Some(positions) = &mut state.positions {
-            positions.restored = false;
-        }
-        state
-    }
-
-    pub(crate) fn busy(&self) -> bool {
-        self.docking.is_some() || self.unloading.is_some()
-    }
-
-    pub(crate) fn cancel_approach(&mut self, docker: ObjectId) {
-        self.queue_moves.remove(&docker);
-        if self.approach.is_some_and(|stage| stage.docker.id == docker) {
-            self.approach = None;
-        }
-    }
 }
 
 impl GameLogic {
@@ -961,7 +867,7 @@ impl GameLogic {
             }
         }
         if let Some(object) = self.objects.get_mut(&passenger) {
-            if airborne { object.allow_to_fall = true; }
+            if airborne { object.physics_motion.allow_to_fall = true; }
             if aggressive && object.has_ai_update_interface() {
                 object.set_ai_attitude(crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive);
             }
@@ -988,8 +894,7 @@ impl GameLogic {
     ) -> Result<(), String> {
         let Some(ferry_birth) = self.railed_birth(ferry) else { return Ok(()) };
         let Some(container) = self.objects.get_mut(&ferry) else { return Ok(()) };
-        container.railed_dock.unloading = None;
-        if container.railed_dock.unload_count == 0 { return Ok(()); }
+        if !container.railed_dock.prepare_unload_next() { return Ok(()); }
         let Some(container) = self.objects.get(&ferry) else { return Ok(()) };
         let Some(&passenger) = container.contained_unit_ids().first() else { return Ok(()) };
         let Some(birth) = self.railed_birth(passenger) else { return Ok(()) };
@@ -1010,7 +915,7 @@ impl GameLogic {
             let state = &mut container.railed_dock;
             state.push_per_frame = (destination - position).length() / config.push_frames as f32;
             state.unloading = Some(birth);
-            if state.unload_count != -1 { state.unload_count -= 1; }
+            state.consume_unload_count();
         }
         Ok(())
     }
@@ -1020,8 +925,11 @@ impl GameLogic {
         all: bool, effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Result<(), String> {
         let Some(container) = self.objects.get_mut(&ferry) else { return Ok(()) };
-        if all && container.railed_dock.unloading.is_some() { return Ok(()); }
-        container.railed_dock.unload_count = if all { -1 } else { 1 };
+        if all {
+            if !container.railed_dock.begin_unload_all() { return Ok(()); }
+        } else {
+            container.railed_dock.begin_unload_single();
+        }
         self.railed_dock_unload_next(ferry, config, effects)
     }
     /// Run after the base DockUpdate each logic frame.
@@ -1628,8 +1536,8 @@ End
         assert!(logic.execute_railed_transport_for(id));
 
         let ferry = logic.host_object(id).expect("ferry after execute");
-        assert!(ferry.railed_in_transit);
-        assert_eq!(ferry.railed_current_path, 0);
+        assert!(ferry.railed_transit.in_transit);
+        assert_eq!(ferry.railed_transit.current_path, 0);
         assert_eq!(ferry.ai_state(), AIState::Moving);
         assert_eq!(
             ferry.movement.path.coords(),
@@ -1664,8 +1572,8 @@ End
         logic.update_railed_transports();
         {
             let ferry = logic.host_object(id).expect("parked");
-            assert!(ferry.railed_in_transit);
-            assert_eq!(ferry.railed_current_path, 0);
+            assert!(ferry.railed_transit.in_transit);
+            assert_eq!(ferry.railed_transit.current_path, 0);
             assert_eq!(ferry.movement.path.coords(), vec![Vec3::new(10.0, 0.0, 0.0)]);
         }
 
@@ -1684,6 +1592,6 @@ End
         }
         logic.update_railed_transports();
         let ferry = logic.host_object(id).expect("dock open");
-        assert!(!ferry.railed_in_transit);
+        assert!(!ferry.railed_transit.in_transit);
     }
 }

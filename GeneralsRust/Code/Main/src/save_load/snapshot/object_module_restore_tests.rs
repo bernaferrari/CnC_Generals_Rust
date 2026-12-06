@@ -122,7 +122,7 @@ mod tests {
             let object = source.host_object_mut(id).unwrap();
             object.physics_mass = 1.;
             object.aerodynamic_friction = 0.;
-            object.allow_to_fall = true;
+            object.physics_motion.allow_to_fall = true;
             object.is_braking = true;
             object.apply_motive_force(Vec3::new(2., 1., 0.), 0);
             object.motive_force_expires = 2;
@@ -370,16 +370,16 @@ mod tests {
             object.physics_accel = Vec3::new(0.3, 0.2, -0.1);
             object.physics_previous_accel = Vec3::new(0.4, 0.5, 0.6);
             object.physics_mass = 4.0;
-            object.extra_bounciness = 0.6;
-            object.extra_friction = 0.1;
+            object.physics_motion.extra_bounciness = 0.6;
+            object.physics_motion.extra_friction = 0.1;
             object.shock.stun_frames = 24;
             object.shock.yaw_rate = 0.3;
             object.shock.allow_bounce = true;
-            object.allow_to_fall = true;
-            object.was_airborne_last_frame = true;
+            object.physics_motion.allow_to_fall = true;
+            object.physics_motion.was_airborne_last_frame = true;
             object.immune_to_falling_damage = true;
             object.collision_interaction.current_overlap = Some(ObjectId(8));
-            object.physics_previous_overlap = Some(ObjectId(9));
+            object.collision_interaction.previous_overlap = Some(ObjectId(9));
             object.motive_force_expires = 3;
         }
         let builder = super::super::SnapshotBuilder::new();
@@ -401,9 +401,9 @@ mod tests {
                 object.physics_accel,
                 object.physics_previous_accel,
                 object.shock.allow_bounce,
-                object.was_airborne_last_frame,
+                object.physics_motion.was_airborne_last_frame,
                 object.collision_interaction.current_overlap,
-                object.physics_previous_overlap,
+                object.collision_interaction.previous_overlap,
                 object.motive_force_expires,
             )
         };

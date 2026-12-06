@@ -443,12 +443,12 @@ fn rebuild_frame_keeps_receiving_actor_links_and_deadline() {
         .expect("worker");
     {
         let o = logic.host_object_mut(hole).expect("o");
-        o.is_rebuild_hole = true;
-        o.rebuild_template_name = Some("BldA".into());
-        o.rebuild_ready_frame = 100;
-        o.rebuild_spawner_id = Some(bld);
-        o.rebuild_worker_id = Some(worker);
-        o.rebuild_reconstructing_id = Some(bld);
+        o.rebuild_hole.present = true;
+        o.rebuild_hole.template_name = Some("BldA".into());
+        o.rebuild_hole.ready_frame = 100;
+        o.rebuild_hole.spawner_id = Some(bld);
+        o.rebuild_hole.worker_id = Some(worker);
+        o.rebuild_hole.reconstructing_id = Some(bld);
         o.producer_id = Some(hole);
         o.construction_complete_clear_frame = 250;
     }
@@ -471,7 +471,7 @@ fn rebuild_frame_keeps_receiving_actor_links_and_deadline() {
     );
 
     let actor = logic.host_object_mut(hole).unwrap();
-    actor.rebuild_ready_frame = 101;
+    actor.rebuild_hole.ready_frame = 101;
     let refreshed = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let next = refreshed.objects.iter().find(|row| row.id == hole).unwrap();
     assert_eq!(next.rebuild_ready_frame, 101);

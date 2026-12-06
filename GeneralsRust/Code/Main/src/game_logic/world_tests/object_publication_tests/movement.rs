@@ -745,8 +745,8 @@ fn publication_preserves_motive_force_and_collision_state() {
         o.is_panicking = true;
         o.movement_yield.move_away_frames = 5;
         o.aerodynamic_friction = 0.05;
-        o.extra_friction = 0.02;
-        o.apply_friction_2d_when_airborne = true;
+        o.physics_motion.extra_friction = 0.02;
+        o.physics_motion.apply_friction_2d_when_airborne = true;
         o.center_of_mass_offset = -0.5;
         o.pitch_roll_yaw_factor = 1.2;
         o.immune_to_falling_damage = true;
@@ -830,7 +830,7 @@ fn publication_preserves_locomotor_height_turning_and_path_state() {
         let o = logic.host_object_mut(oid).expect("o");
         o.is_approach_path = true;
         o.on_invalid_movement_terrain = true;
-        o.was_airborne_last_frame = true;
+        o.physics_motion.was_airborne_last_frame = true;
         o.moving_backwards = true;
         o.no_slow_down_as_approaching_dest = true;
         o.turn_pivot_offset = -0.5;
@@ -847,7 +847,7 @@ fn publication_preserves_locomotor_height_turning_and_path_state() {
     assert!(row.moving_backwards);
     let o = logic.host_object(oid).unwrap();
 
-    assert!(o.is_approach_path && o.was_airborne_last_frame && o.moving_backwards);
+    assert!(o.is_approach_path && o.physics_motion.was_airborne_last_frame && o.moving_backwards);
     assert_eq!((o.turn_pivot_offset, o.loco_preferred_height), (-0.5, 40.0));
     assert_eq!(o.loco_appearance, LocomotorAppearance::Wings);
     assert_eq!(o.loco_behavior_z, LocomotorBehaviorZ::AbsoluteHeight);

@@ -262,7 +262,7 @@ impl GameLogic {
                 !(1u128 << crate::game_logic::host_enum_table_residual::loaded_model_bit());
         }
         let object = self.objects.get_mut(&rider).unwrap();
-        if airborne { object.allow_to_fall = true; }
+        if airborne { object.physics_motion.allow_to_fall = true; }
         if aggressive && object.has_ai_update_interface() {
             object.set_ai_attitude(crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive);
         }
@@ -1511,8 +1511,8 @@ impl GameLogic {
             }
             if !skip_follow {
                 if !is_garrison {
-                    let previous_allow_to_fall = unit.allow_to_fall;
-                    unit.allow_to_fall = false;
+                    let previous_allow_to_fall = unit.physics_motion.allow_to_fall;
+                    unit.physics_motion.allow_to_fall = false;
                     unit.set_destination_with_operation(
                         dest,
                         &mut self.movement_events.writer(self.frame),
@@ -1520,7 +1520,7 @@ impl GameLogic {
                         self.frame,
                         &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     );
-                    unit.allow_to_fall = previous_allow_to_fall;
+                    unit.physics_motion.allow_to_fall = previous_allow_to_fall;
                     let mut path = vec![start, door_end, door_end];
                     if let Some(rally_point) = rally {
                         path.push(rally_point);
@@ -1572,7 +1572,7 @@ impl GameLogic {
                 }
                 if airborne {
                     // TransportContain::onRemoving isAboveTerrain → setAllowToFall.
-                    unit.allow_to_fall = true;
+                    unit.physics_motion.allow_to_fall = true;
                 }
             }
         }

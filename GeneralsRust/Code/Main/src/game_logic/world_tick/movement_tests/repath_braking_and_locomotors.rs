@@ -591,7 +591,7 @@ fn immune_landing_does_not_bounce() {
     tmpl.add_kind_of(KindOf::Projectile);
     tmpl.set_health(50.0);
     let mut unit = Object::new(tmpl, ObjectId(9517), Team::USA);
-    unit.was_airborne_last_frame = true;
+    unit.physics_motion.was_airborne_last_frame = true;
     unit.immune_to_falling_damage = true;
     unit.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
@@ -601,7 +601,7 @@ fn immune_landing_does_not_bounce() {
     logic.update_movement_for_test(&[ObjectId(9517)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9517)).expect("shell");
     assert_eq!(obj.bounce_land_events, 0);
-    assert!(!obj.pending_ground_collide);
+    assert!(!obj.physics_motion.pending_ground_collide);
     assert!((obj.health.current - 50.0).abs() < 0.01);
 }
 
@@ -634,7 +634,7 @@ fn stunned_landing_does_not_splat_twice() {
     tmpl.add_kind_of(KindOf::Infantry);
     tmpl.set_health(200.0);
     let mut unit = Object::new(tmpl, ObjectId(9519), Team::USA);
-    unit.was_airborne_last_frame = true;
+    unit.physics_motion.was_airborne_last_frame = true;
     unit.shock.was_airborne = true;
     unit.shock.stun_frames = 40;
     unit.physics_mass = 1.0;
@@ -658,8 +658,8 @@ fn stunned_landing_does_not_splat_twice() {
     logic.tick_physics_collisions_all();
     {
         let o = logic.objects.get_mut(&ObjectId(9519)).expect("faller");
-        assert!(!o.landing_splat_done);
-        o.was_airborne_last_frame = true;
+        assert!(!o.physics_motion.landing_splat_done);
+        o.physics_motion.was_airborne_last_frame = true;
         o.health.current = 200.0;
         o.set_position(Vec3::ZERO);
         o.movement.velocity = Vec3::new(0.0, -40.0, 0.0);

@@ -35,11 +35,11 @@ fn receiving_actor(id: ObjectId, mode: LocomotorBehaviorZ) -> Object {
     object.crusher_level = 2;
     object.selection_radius = 4.;
     object.owner_player_id = Some(1);
-    object.stick_to_ground = false;
+    object.physics_motion.stick_to_ground = false;
     object.shock.allow_bounce = false;
-    object.apply_friction_2d_when_airborne = false;
+    object.physics_motion.apply_friction_2d_when_airborne = false;
     object.aerodynamic_friction = 0.;
-    object.extra_friction = 0.;
+    object.physics_motion.extra_friction = 0.;
     object
 }
 #[test]

@@ -139,7 +139,7 @@ impl Object {
                             != crate::game_logic::ContainModuleKind::Parachute,
                         "Parachute ground collision requires its receiving World"
                     );
-                    self.pending_ground_collide = true;
+                    self.physics_motion.mark_pending_ground_collide();
                     state = next;
                 }
                 ContactStep::Damage { request, next } => {
@@ -251,7 +251,7 @@ impl Object {
         }
     }
     fn clear_ground_freefall(&mut self) {
-        self.is_in_freefall = false;
+        self.physics_motion.is_in_freefall = false;
         self.set_status_disabled_freefall(false);
         self.model_condition_bits &=
             !(1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_FREEFALL);
@@ -280,7 +280,7 @@ impl Object {
                 let mut pos = self.get_position();
                 if pos.y <= ground_y {
                     let impact_vy = self.movement.velocity.y;
-                    let was_airborne = self.was_airborne_last_frame;
+                    let was_airborne = self.physics_motion.was_airborne_last_frame;
                     let old_y = pos.y;
                     self.movement.velocity.y += ground_y - pos.y;
                     if self.movement.velocity.y > 0.0 {
@@ -298,7 +298,7 @@ impl Object {
                         };
                     }
                     self.set_position_with_effects(pos, frame, effects);
-                    self.allow_to_fall = false;
+                    self.physics_motion.clear_allow_to_fall_on_ground();
                     if was_airborne && !self.immune_to_falling_damage {
                         self.record_bounce_land(old_y);
                         return ContactStep::GroundCollide {
@@ -306,7 +306,7 @@ impl Object {
                         };
                     }
                     if was_airborne && !self.immune_to_falling_damage {
-                        self.landing_splat_done = true;
+                        self.physics_motion.mark_landing_splat_done();
                     }
                     return self.step_stamp_contact_with_effects(
                         StampContact::Grounded,
@@ -317,11 +317,11 @@ impl Object {
                         effects,
                         audio,
                     );
-                } else if self.is_in_freefall {
+                } else if self.physics_motion.is_in_freefall {
                     self.set_status_disabled_freefall(true);
                     self.model_condition_bits |=
                         1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_FREEFALL;
-                } else if self.stick_to_ground && !self.allow_to_fall {
+                } else if self.physics_motion.stick_to_ground && !self.physics_motion.allow_to_fall {
                     pos.y = ground_y;
                     if let Some(trigger_position) = trigger_position {
                         let reaction = self.prepare_owned_position_tree_reaction(
@@ -336,7 +336,7 @@ impl Object {
                 }
             }
             StampContact::AfterGroundPosition { impact_vy, was_airborne, old_y } => {
-                self.allow_to_fall = false;
+                self.physics_motion.clear_allow_to_fall_on_ground();
                 if was_airborne && !self.immune_to_falling_damage {
                     self.record_bounce_land(old_y);
                     return ContactStep::GroundCollide {
@@ -356,7 +356,7 @@ impl Object {
                         next: StampContact::AfterFall,
                     };
                 }
-                self.landing_splat_done = true;
+                self.physics_motion.mark_landing_splat_done();
                 return self.step_stamp_contact_with_effects(
                     StampContact::Grounded,
                     false,
@@ -369,7 +369,7 @@ impl Object {
             }
             StampContact::AfterFall => {
                 self.finish_fall_contact();
-                self.landing_splat_done = true;
+                self.physics_motion.mark_landing_splat_done();
                 return self.step_stamp_contact_with_effects(
                     StampContact::Grounded,
                     false,
@@ -381,7 +381,7 @@ impl Object {
                 );
             }
             StampContact::Grounded => {
-                self.was_airborne_last_frame = false;
+                self.physics_motion.was_airborne_last_frame = false;
                 self.clear_ground_freefall();
                 if self.shock.stun_frames > 0 {
                     self.shock.grounded_once = true;
@@ -453,7 +453,7 @@ impl Object {
                 }
 
                 // C++ does not bail on isEffectivelyDead — wrecks keep Euler.
-                if self.is_kind_of(crate::game_logic::KindOf::Structure) && !self.allow_to_fall {
+                if self.is_kind_of(crate::game_logic::KindOf::Structure) && !self.physics_motion.allow_to_fall {
                     return ContactStep::Complete(false);
                 }
 
@@ -531,13 +531,13 @@ impl Object {
                     }
                     self.invalidate_velocity_magnitude();
                     new_pos.y = ground_y;
-                    self.allow_to_fall = false;
+                    self.physics_motion.clear_allow_to_fall_on_ground();
                     // Stunned flailing → stunned residual on first ground hit.
                     if self.shock.stun_frames > 0 && !self.shock.grounded_once {
                         self.shock.grounded_once = true;
                     }
                 } else if new_pos.y > ground_y {
-                    if self.stick_to_ground && !self.allow_to_fall {
+                    if self.physics_motion.stick_to_ground && !self.physics_motion.allow_to_fall {
                         new_pos.y = ground_y;
                     }
                     // Uphill refusal is moveTowardsPositionLegs, not PhysicsBehavior.
@@ -645,10 +645,10 @@ impl Object {
         }
     }
     fn begin_motion_landing(&mut self, tail: LandingTail) -> ContactStep<MotionContact, bool> {
-        if self.was_airborne_last_frame
+        if self.physics_motion.was_airborne_last_frame
             && !tail.airborne
             && !self.immune_to_falling_damage
-            && !self.landing_splat_done
+            && !self.physics_motion.landing_splat_done
         {
             self.record_bounce_land(tail.old_y);
             return ContactStep::GroundCollide {
@@ -661,7 +661,7 @@ impl Object {
         if !tail.airborne {
             self.clear_ground_freefall();
         }
-        self.was_airborne_last_frame = tail.airborne;
+        self.physics_motion.was_airborne_last_frame = tail.airborne;
         self.stamp_airborne_target_from_locomotor();
         if !tail.airborne {
             if let Some(request) = self.prepare_resting_kill() {
@@ -870,7 +870,7 @@ impl Object {
             self.movement.velocity.y = bounce;
             (bounce, self.prepare_stun_kill())
         } else {
-            self.shock.allow_bounce = self.original_allow_bounce;
+            self.shock.allow_bounce = self.physics_motion.original_allow_bounce;
             (0.0, None)
         }
     }
@@ -902,7 +902,7 @@ impl Object {
         if !self.shock.grounded_once {
             self.shock.grounded_once = true;
         }
-        if data.was_air && !self.landing_splat_done {
+        if data.was_air && !self.physics_motion.landing_splat_done {
             self.record_bounce_land(data.old_y);
             return ContactStep::GroundCollide {
                 next: StunContact::AfterGroundCollide(data),

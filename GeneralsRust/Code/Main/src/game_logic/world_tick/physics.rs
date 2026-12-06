@@ -1562,7 +1562,7 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if let Some(object) = self.objects.get_mut(&id) {
-            object.pending_ground_collide = false;
+            object.physics_motion.take_pending_ground_collide();
             object.collision_interaction.last_collidee = None;
             if object.thing().template.contain_module.kind == ContainModuleKind::Parachute {
                 return self.parachute_on_ground_collide_owned(id, presentation_effects);
@@ -1581,7 +1581,7 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 return Ok(());
             };
-            o.pending_ground_collide = false;
+            o.physics_motion.take_pending_ground_collide();
             o.collision_interaction.last_collidee = None;
             let chute =
                 o.is_parachuting() || o.template_name.to_ascii_lowercase().contains("parachute");

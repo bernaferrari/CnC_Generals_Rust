@@ -169,8 +169,8 @@ impl GameLogic {
         }
         let _ = self.adjust_to_possible_destination(child_id, &mut end);
         if let Some(child) = self.objects.get_mut(&child_id) {
-            let allow_fall = child.allow_to_fall;
-            child.allow_to_fall = false;
+            let allow_fall = child.physics_motion.allow_to_fall;
+            child.physics_motion.allow_to_fall = false;
             child.set_destination_with_operation(
                 end,
                 &mut self.movement_events.writer(self.frame),
@@ -179,7 +179,7 @@ impl GameLogic {
                 &mut effects
                     .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
-            child.allow_to_fall = allow_fall;
+            child.physics_motion.allow_to_fall = allow_fall;
             let mut path = vec![start, end, end];
             if let Some(rally) = rally {
                 path.push(rally);

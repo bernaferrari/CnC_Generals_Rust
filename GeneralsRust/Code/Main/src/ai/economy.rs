@@ -560,7 +560,7 @@ impl AIPlayer {
             .host_objects()
             .registered()
             .find_map(|(&id, object)| {
-                (object.is_rebuild_hole && object.rebuild_spawner_id == Some(prior_id))
+                (object.rebuild_hole.present && object.rebuild_hole.spawner_id == Some(prior_id))
                     .then_some(id)
             })
     }
@@ -585,7 +585,7 @@ impl AIPlayer {
                 // (unbind + timestamp + GLA-hole scan), not the captured path.
                 Some(object) => {
                     if Self::pad_object_still_ours(object, self.player_id, self.team) {
-                        building.is_built = object.is_constructed() && !object.is_rebuild_hole;
+                        building.is_built = object.is_constructed() && !object.rebuild_hole.present;
                     } else {
                         // C++: captured — clear objectID + stamp timestamp.
                         building.object_id = None;

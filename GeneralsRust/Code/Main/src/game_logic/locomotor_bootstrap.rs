@@ -1442,8 +1442,8 @@ mod tests {
         {
             let actor = world.host_object_mut(id).unwrap();
             actor.set_ultra_accurate(true);
-            assert_eq!(actor.extra_friction, friction);
-            assert_eq!(actor.apply_friction_2d_when_airborne, enabled);
+            assert_eq!(actor.physics_motion.extra_friction, friction);
+            assert_eq!(actor.physics_motion.apply_friction_2d_when_airborne, enabled);
             assert_eq!(actor.allows_airborne_motive_force(), enabled);
             assert_eq!(actor.can_move_backward(), enabled);
             assert_eq!(actor.ultra_accurate_slide_factor(), slide_frames);
@@ -1453,8 +1453,8 @@ mod tests {
         builder.restore_from_snapshot(&saved, &mut a).unwrap();
         let restored = a.host_object_mut(id).unwrap();
         restored.set_locomotor_physics_options();
-        assert_eq!(restored.extra_friction, 0.25);
-        assert!(restored.apply_friction_2d_when_airborne);
+        assert_eq!(restored.physics_motion.extra_friction, 0.25);
+        assert!(restored.physics_motion.apply_friction_2d_when_airborne);
         assert!(restored.allows_airborne_motive_force());
         assert!(restored.can_move_backward());
         assert_eq!(restored.ultra_accurate_slide_factor(), 3.0);

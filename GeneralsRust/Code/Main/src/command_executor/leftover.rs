@@ -617,7 +617,7 @@ impl<'a> CommandExecutor<'a> {
                 target.is_kind_of(KindOf::Structure),
                 target.health.current < target.health.maximum,
                 target.status.under_construction,
-                target.is_rebuild_hole,
+                target.rebuild_hole.present,
                 host_object_is_bridge_or_tower(target),
                 target.sole_healing_benefactor,
                 target.sole_healing_benefactor_expiration_frame,
@@ -1688,7 +1688,7 @@ impl GameLogic {
                     && t.is_kind_of(KindOf::Structure)
                     && !t.is_kind_of(KindOf::Bridge)
                     && !t.is_kind_of(KindOf::BridgeTower)
-                    && !t.is_rebuild_hole
+                    && !t.rebuild_hole.present
                     && !t.status.under_construction
                     && t.health.current < t.health.maximum
             });

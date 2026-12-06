@@ -432,13 +432,13 @@ fn native_residual_and_physics_armor_tails_use_their_receiving_services() {
             let victim = falling.objects.get_mut(&VICTIM).unwrap();
             victim.experience.level = VeterancyLevel::Veteran;
             victim.set_position(Vec3::new(7., -1., 11.));
-            victim.was_airborne_last_frame = true;
+            victim.physics_motion.was_airborne_last_frame = true;
             victim.immune_to_falling_damage = false;
             victim.movement.velocity = Vec3::new(0., -4., 0.);
             victim.physics_mass = 1.;
             victim.fall_height_damage_factor = 1.;
-            victim.stick_to_ground = false;
-            victim.allow_to_fall = true;
+            victim.physics_motion.stick_to_ground = false;
+            victim.physics_motion.allow_to_fall = true;
             falling.stamp_airborne_targets_from_locomotor(&[VICTIM]);
             one(&events, VETERAN, Some(VICTIM));
             assert!(falling.objects[&VICTIM].health.current < 1000.);

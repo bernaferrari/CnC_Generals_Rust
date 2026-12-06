@@ -30,7 +30,7 @@ fn is_legal_superweapon_cash_hack_victim(victim: &Object, caster_team: Option<Te
     if !victim.thing().template.capturable || victim.thing().template.immune_to_capture {
         return false;
     }
-    if victim.is_rebuild_hole {
+    if victim.rebuild_hole.present {
         return false;
     }
     if victim.status.under_construction
@@ -2959,7 +2959,7 @@ mod cash_hack_target_tests {
             .create_object("AmericaSupplyCenter", Team::USA, Vec3::new(160.0, 0.0, 0.0))
             .expect("hole");
         if let Some(o) = logic.host_object_mut(hole) {
-            o.is_rebuild_hole = true;
+            o.rebuild_hole.present = true;
         }
 
         logic.queued_audio_events.clear();

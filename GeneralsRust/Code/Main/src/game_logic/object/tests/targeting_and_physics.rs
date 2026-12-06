@@ -466,7 +466,7 @@ fn physics_force_euler_trajectory_matches_retail_witness() {
     o.set_position(Vec3::new(0.0, 1.0, 0.0));
     o.ground_height = 0.0;
     o.movement.velocity = Vec3::ZERO;
-    o.allow_to_fall = true;
+    o.physics_motion.allow_to_fall = true;
     o.immune_to_falling_damage = true;
 
     // Pending slow-death-style force: F/m = (2, 4, 0). Retail gravity is
@@ -651,7 +651,7 @@ fn crush_overlap_collision_kills_infantry() {
     a.crushable_level = 0;
     a.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
     tank.collision_interaction.current_overlap = None;
-    tank.physics_previous_overlap = None;
+    tank.collision_interaction.previous_overlap = None;
     assert!(!tank.can_crush_only(&a, true));
     assert!(!tank.check_for_overlap_collision(0, &mut a, true, &mut health_events));
 }
@@ -1112,7 +1112,7 @@ fn physics_wave10_held_wreck_friction_stun_shock() {
     wreck.status.effectively_dead = true;
     wreck.set_position(Vec3::new(0.0, 5.0, 0.0));
     wreck.movement.velocity = Vec3::new(0.0, -2.0, 0.0);
-    wreck.allow_to_fall = true;
+    wreck.physics_motion.allow_to_fall = true;
     wreck.immune_to_falling_damage = true;
     let _ = wreck.tick_physics_motion_step(0, 0.0, &mut health_events);
     assert!(
@@ -1141,7 +1141,7 @@ fn physics_wave10_held_wreck_friction_stun_shock() {
 
     // MIN_NON_AERO floor 0.01.
     hop.forward_friction = 0.0;
-    hop.extra_friction = -1.0;
+    hop.physics_motion.extra_friction = -1.0;
     assert!((hop.get_forward_friction() - MIN_NON_AERO_FRICTION_RESIDUAL).abs() < 1e-6);
     assert!((hop.get_lateral_friction() - MIN_NON_AERO_FRICTION_RESIDUAL).abs() < 1e-6);
     // Stun relief at 3-frame height (9 with g=-1), not 5cm.
@@ -1192,12 +1192,12 @@ fn physics_wave10_held_wreck_friction_stun_shock() {
     land.set_position(Vec3::new(0.0, 3.0, 0.0));
     land.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
     land.health.current = 10_000.0;
-    land.was_airborne_last_frame = true;
+    land.physics_motion.was_airborne_last_frame = true;
     land.immune_to_falling_damage = false;
     let _ = land.tick_physics_motion_step(0, 0.0, &mut health_events);
     assert!(land.bounce_land_events > 0);
     assert_eq!(land.bounce_audio_pending, 0);
-    assert!(land.pending_ground_collide);
+    assert!(land.physics_motion.pending_ground_collide);
 }
 
 #[test]
@@ -1210,7 +1210,7 @@ fn tick_physics_motion_step_destroys_nan_position() {
     let mut o = Object::new(tmpl, ObjectId(9201), Team::USA);
     o.set_position(Vec3::new(3.0, 4.0, 5.0));
     o.ground_height = 0.0;
-    o.allow_to_fall = true;
+    o.physics_motion.allow_to_fall = true;
     o.movement.target_position = None;
     o.movement.path.clear();
     o.movement.velocity = Vec3::new(f32::NAN, 0.0, 0.0);
@@ -1243,14 +1243,14 @@ fn airborne_target_uses_airborne_targeting_height_not_5cm() {
     tank.set_position(Vec3::new(0.0, 1.0, 0.0));
     tank.movement.target_position = Some(Vec3::new(10.0, 1.0, 0.0));
     tank.movement.velocity = Vec3::ZERO;
-    tank.was_airborne_last_frame = false;
+    tank.physics_motion.was_airborne_last_frame = false;
     let _ = tank.tick_physics_motion_step(0, 0.0, &mut health_events);
     assert!(
         !tank.status.airborne_target,
         "physics 5cm airborne must not set AIRBORNE_TARGET"
     );
     assert!(
-        tank.was_airborne_last_frame,
+        tank.physics_motion.was_airborne_last_frame,
         "1m above terrain is still physically airborne"
     );
 
@@ -1493,7 +1493,7 @@ fn motion_step_bounce_rights_tilted_not_just_flipped() {
         "tilted but not flipped: {up_before}"
     );
     o.shock.allow_bounce = true;
-    o.original_allow_bounce = false;
+    o.physics_motion.original_allow_bounce = false;
     o.movement.velocity = glam::Vec3::new(0.0, -4.0, 0.0);
     o.immune_to_falling_damage = true;
     let force = o.compute_ground_bounce_force(2.0, -0.1, 0.0);
@@ -1861,7 +1861,7 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
     let mut it = ThingTemplate::new("RotInf");
     it.add_kind_of(KindOf::Infantry);
     let mut inf = Object::new(it, ObjectId(81), Team::USA);
-    inf.stick_to_ground = false;
+    inf.physics_motion.stick_to_ground = false;
     let i0 = inf.get_orientation();
     inf.apply_shock_random_rotation(123);
     let inf_tumbled = (inf.get_orientation() - i0).abs() > 1e-6
@@ -1872,7 +1872,7 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
     let mut stuck_t = ThingTemplate::new("RotStuck");
     stuck_t.add_kind_of(KindOf::Infantry);
     let mut stuck = Object::new(stuck_t, ObjectId(82), Team::USA);
-    stuck.stick_to_ground = true;
+    stuck.physics_motion.stick_to_ground = true;
     let st0 = stuck.get_orientation();
     stuck.apply_shock_random_rotation(123);
     assert!((stuck.get_orientation() - st0).abs() < 1e-6);
@@ -1887,7 +1887,7 @@ fn handle_shock_ground_bounce_restores_original_allow_bounce() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(91), Team::USA);
     o.shock.allow_bounce = true;
-    o.original_allow_bounce = true;
+    o.physics_motion.original_allow_bounce = true;
     o.movement.velocity = glam::Vec3::ZERO;
     let bounced = o.handle_shock_ground_bounce(
         0,
@@ -1913,7 +1913,7 @@ fn handle_shock_ground_bounce_restores_original_allow_bounce() {
         Team::USA,
     );
     authored_off.shock.allow_bounce = true;
-    authored_off.original_allow_bounce = false;
+    authored_off.physics_motion.original_allow_bounce = false;
     authored_off.movement.velocity = glam::Vec3::ZERO;
     let bounced_off = authored_off.handle_shock_ground_bounce(
         0,
@@ -2751,7 +2751,7 @@ fn extra_friction_overlap_force_and_rest_kill() {
     debris.status.disabled_unmanned = true;
     debris.set_extra_friction(-0.01);
     debris.set_locomotor_physics_options();
-    assert!((debris.extra_friction + 0.01).abs() < 1e-6);
+    assert!((debris.physics_motion.extra_friction + 0.01).abs() < 1e-6);
     debris.forward_friction = 0.15;
     assert!((debris.get_forward_friction() - 0.14).abs() < 1e-5);
 

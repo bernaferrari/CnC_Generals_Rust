@@ -129,7 +129,7 @@ fn resting(world: &mut GameLogic, id: ObjectId) {
         object.kill_when_resting_on_ground,
         "receiving authored PhysicsBehavior, not snapshot-only fixture mutation"
     );
-    object.is_in_freefall = true;
+    object.physics_motion.is_in_freefall = true;
     object.set_status_disabled_freefall(true);
     object.movement.velocity = Vec3::ZERO;
     object.model_condition_bits |=
@@ -240,7 +240,7 @@ fn actual_shock_stun_fall_completes_installed_die_before_self_source_armor() {
             object.shock.stun_frames = 20;
             object.shock.allow_bounce = false;
             object.shock.was_airborne = true;
-            object.was_airborne_last_frame = true;
+            object.physics_motion.was_airborne_last_frame = true;
             object.movement.velocity = Vec3::new(0., -10., 0.);
             object.physics_mass = 1.;
             object.min_fall_speed_for_damage = 0.;
@@ -288,7 +288,7 @@ fn stamp_clears_freefall_before_resting_request_and_rereads_effective_death_for_
         crate::game_logic::combat::DamageType::Unresistable
     );
     assert!(!object.status.disabled_freefall, "CPP875 precedes kill891");
-    assert!(!object.is_in_freefall);
+    assert!(!object.physics_motion.is_in_freefall);
     assert_eq!(
         object.model_condition_bits
             & (1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_FREEFALL),
@@ -301,7 +301,7 @@ fn stamp_clears_freefall_before_resting_request_and_rereads_effective_death_for_
     object.health.current = 0.;
     object.status.effectively_dead = true;
     object.status.destroyed = false;
-    object.was_airborne_last_frame = true;
+    object.physics_motion.was_airborne_last_frame = true;
     object.movement.velocity = Vec3::new(0., -10., 0.);
     object.min_fall_speed_for_damage = 0.;
     object.fall_height_damage_factor = 100.;

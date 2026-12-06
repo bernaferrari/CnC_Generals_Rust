@@ -380,7 +380,7 @@ impl PathfindingGrid {
         if obj.status.disabled_held {
             return false;
         }
-        if obj.is_above_terrain() && obj.allow_to_fall {
+        if obj.is_above_terrain() && obj.physics_motion.allow_to_fall {
             return false;
         }
         true

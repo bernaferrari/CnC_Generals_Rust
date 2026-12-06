@@ -109,8 +109,8 @@ impl GameLogic {
                         .object_id
                         .and_then(|hole| self.host_object(hole))
                         .is_some_and(|hole| {
-                            hole.is_rebuild_hole
-                                && hole.rebuild_reconstructing_id == Some(structure)
+                            hole.rebuild_hole.present
+                                && hole.rebuild_hole.reconstructing_id == Some(structure)
                         })
             })
         });

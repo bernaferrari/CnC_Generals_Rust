@@ -567,8 +567,8 @@ fn stick_to_ground_pulls_a_walker_down_to_the_layer() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, ObjectId(9510), Team::USA);
     unit.loco_appearance = LocomotorAppearance::LegsTwo;
-    unit.stick_to_ground = true;
-    unit.allow_to_fall = false;
+    unit.physics_motion.stick_to_ground = true;
+    unit.physics_motion.allow_to_fall = false;
     unit.ground_height = 0.0;
     unit.set_position(Vec3::new(0.0, 5.0, 0.0));
     unit.movement.max_speed = 30.0;
@@ -614,8 +614,8 @@ fn ground_slam_lifts_a_vehicle_onto_the_cell_just_entered() {
     let mut unit = Object::new(tmpl, ObjectId(9511), Team::USA);
     hand_locomotor(&mut unit, LocomotorAppearance::WheelsFour);
     unit.loco_appearance = LocomotorAppearance::WheelsFour;
-    unit.stick_to_ground = false;
-    unit.allow_to_fall = true;
+    unit.physics_motion.stick_to_ground = false;
+    unit.physics_motion.allow_to_fall = true;
     unit.allow_invalid_position = true;
     unit.ground_height = 0.0;
     unit.set_position(start);
@@ -653,10 +653,10 @@ fn ground_slam_marks_a_stunned_unit_already_on_its_cell() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(9512), Team::USA);
     unit.loco_appearance = LocomotorAppearance::WheelsFour;
-    unit.stick_to_ground = false;
+    unit.physics_motion.stick_to_ground = false;
     unit.ground_height = 20.0;
-    unit.allow_to_fall = true;
-    unit.is_in_freefall = true;
+    unit.physics_motion.allow_to_fall = true;
+    unit.physics_motion.is_in_freefall = true;
     unit.set_status_disabled_freefall(true);
     unit.shock.stun_frames = 40;
     unit.set_position(Vec3::new(0.0, 0.0, 0.0));
@@ -665,9 +665,9 @@ fn ground_slam_marks_a_stunned_unit_already_on_its_cell() {
     logic.update_movement_for_test(&[ObjectId(9512)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9512)).expect("stunned");
     assert!(obj.shock.grounded_once);
-    assert!(!obj.allow_to_fall);
+    assert!(!obj.physics_motion.allow_to_fall);
     assert!(!obj.status.disabled_freefall);
-    assert!(!obj.is_in_freefall);
+    assert!(!obj.physics_motion.is_in_freefall);
     assert!(obj.movement.velocity.y <= 0.0);
 }
 
@@ -679,9 +679,9 @@ fn airborne_freefall_is_disabled_without_parachuting() {
     wreck_t.add_kind_of(KindOf::Vehicle);
     let mut wreck = Object::new(wreck_t, ObjectId(9513), Team::USA);
     hand_locomotor(&mut wreck, LocomotorAppearance::Other);
-    wreck.is_in_freefall = true;
-    wreck.stick_to_ground = false;
-    wreck.allow_to_fall = true;
+    wreck.physics_motion.is_in_freefall = true;
+    wreck.physics_motion.stick_to_ground = false;
+    wreck.physics_motion.allow_to_fall = true;
     wreck.ground_height = 0.0;
     wreck.set_position(Vec3::new(0.0, 30.0, 0.0));
     logic.objects.insert(ObjectId(9513), wreck);
@@ -690,8 +690,8 @@ fn airborne_freefall_is_disabled_without_parachuting() {
     let mut chute = Object::new(chute_t, ObjectId(9514), Team::USA);
     hand_locomotor(&mut chute, LocomotorAppearance::Other);
     chute.set_status_parachuting(true);
-    chute.is_in_freefall = false;
-    chute.stick_to_ground = false;
+    chute.physics_motion.is_in_freefall = false;
+    chute.physics_motion.stick_to_ground = false;
     chute.ground_height = 0.0;
     chute.set_position(Vec3::new(10.0, 30.0, 0.0));
     logic.objects.insert(ObjectId(9514), chute);
@@ -718,9 +718,9 @@ fn landing_from_last_frame_air_deals_falling_damage() {
     tmpl.set_health(200.0);
     let mut unit = Object::new(tmpl, ObjectId(9515), Team::USA);
     hand_locomotor(&mut unit, LocomotorAppearance::Other);
-    unit.was_airborne_last_frame = true;
+    unit.physics_motion.was_airborne_last_frame = true;
     unit.immune_to_falling_damage = false;
-    unit.stick_to_ground = false;
+    unit.physics_motion.stick_to_ground = false;
     unit.ground_height = 0.0;
     // Already on the layer. The bounce correction is zero; damage uses vy.
     unit.set_position(Vec3::ZERO);
@@ -734,10 +734,10 @@ fn landing_from_last_frame_air_deals_falling_damage() {
         "steep landing must deal falling damage, hp={}",
         obj.health.current
     );
-    assert!(!obj.was_airborne_last_frame);
+    assert!(!obj.physics_motion.was_airborne_last_frame);
     // The landing's onCollide(NULL) runs inside the same Physics update
     // (PhysicsUpdate.cpp:822-831), so the ground contact is already consumed.
-    assert!(!obj.pending_ground_collide);
+    assert!(!obj.physics_motion.pending_ground_collide);
     assert!(obj.bounce_land_events > 0);
     assert!(obj.last_bounce_fall_dy.abs() < 0.05);
 }
@@ -749,9 +749,9 @@ fn unit_still_above_the_layer_does_not_bounce() {
     tmpl.add_kind_of(KindOf::Infantry);
     tmpl.set_health(200.0);
     let mut unit = Object::new(tmpl, ObjectId(9518), Team::USA);
-    unit.was_airborne_last_frame = true;
+    unit.physics_motion.was_airborne_last_frame = true;
     unit.immune_to_falling_damage = false;
-    unit.stick_to_ground = false;
+    unit.physics_motion.stick_to_ground = false;
     unit.ground_height = 0.0;
     unit.set_position(Vec3::new(0.0, 30.0, 0.0));
     unit.movement.velocity = Vec3::new(0.0, -40.0, 0.0);
@@ -765,7 +765,7 @@ fn unit_still_above_the_layer_does_not_bounce() {
         obj.get_position().y
     );
     assert_eq!(obj.bounce_land_events, 0);
-    assert!(!obj.pending_ground_collide);
+    assert!(!obj.physics_motion.pending_ground_collide);
     assert!((obj.health.current - 200.0).abs() < 0.01);
 }
 
@@ -781,7 +781,7 @@ fn march_applies_locomotor_physics_options() {
         &["Extra2DFriction = 0.1"],
     );
     unit.ultra_accurate = true;
-    unit.stick_to_ground = false;
+    unit.physics_motion.stick_to_ground = false;
     unit.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.movement.max_speed = 10.0;
@@ -790,9 +790,9 @@ fn march_applies_locomotor_physics_options() {
     logic.objects.insert(ObjectId(9520), unit);
     logic.update_movement_for_test(&[ObjectId(9520)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9520)).expect("inf");
-    assert!((obj.extra_friction - 0.6).abs() < 1e-5);
+    assert!((obj.physics_motion.extra_friction - 0.6).abs() < 1e-5);
     assert!(
-        !obj.stick_to_ground,
+        !obj.physics_motion.stick_to_ground,
         "the march must not force StickToGround on"
     );
 }

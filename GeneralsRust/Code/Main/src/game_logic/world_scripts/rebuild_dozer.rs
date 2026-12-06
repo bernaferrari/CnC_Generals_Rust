@@ -45,7 +45,7 @@ impl ObjectDeathReconstructionHost for OwnedObjectDeathReconstructionHost<'_, '_
     ) -> Option<ObjectDeathReconstructionHoleFacts> {
         let hole = self.world.objects.get(&ObjectId(hole_id))?;
         Some(ObjectDeathReconstructionHoleFacts {
-            rebuild_hole_behavior_present: hole.is_rebuild_hole,
+            rebuild_hole_behavior_present: hole.rebuild_hole.present,
             restart_base_frame: self.world.frame.max(1),
             worker_respawn_delay: REBUILD_HOLE_WORKER_RESPAWN_FRAMES,
         })
@@ -65,12 +65,10 @@ impl ObjectDeathReconstructionHost for OwnedObjectDeathReconstructionHost<'_, '_
         let Some(hole) = self.world.objects.get_mut(&hole_id) else {
             return Ok(());
         };
-        hole.rebuild_template_name = Some(template_name.to_owned());
-        hole.rebuild_spawner_id = Some(ObjectId(spawner_id));
-        hole.rebuild_reconstructing_id = None;
+        hole.rebuild_hole
+            .begin_rebuild(template_name.to_owned(), ObjectId(spawner_id), worker_due_frame);
         hole.set_status_masked(false);
         hole.set_status_unselectable(false);
-        hole.rebuild_ready_frame = worker_due_frame;
         Ok(())
     }
 
@@ -1496,7 +1494,7 @@ impl GameLogic {
                     || obj.is_kind_of(KindOf::Bridge)
                     || obj.is_kind_of(KindOf::BridgeTower)
                     || obj.status.under_construction
-                    || obj.is_rebuild_hole
+                    || obj.rebuild_hole.present
                     || obj.health.current >= obj.health.maximum
                 {
                     return None;
@@ -1765,14 +1763,18 @@ impl GameLogic {
         hole_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some(wid) = self.objects.get(&hole_id).and_then(|h| h.rebuild_worker_id) else {
+        let Some(wid) = self
+            .objects
+            .get(&hole_id)
+            .and_then(|h| h.rebuild_hole.worker_id)
+        else {
             return Ok(());
         };
         if self.objects.contains_key(&wid) {
             self.destroy_object_with_effects(wid, effects)?;
         }
         if let Some(h) = self.objects.get_mut(&hole_id) {
-            h.rebuild_worker_id = None;
+            h.rebuild_hole.worker_id = None;
         }
         Ok(())
     }
@@ -1786,7 +1788,7 @@ impl GameLogic {
         };
         self.objects
             .get(&producer)
-            .is_some_and(|hole| hole.rebuild_spawner_id == Some(destroyed_id))
+            .is_some_and(|hole| hole.rebuild_hole.spawner_id == Some(destroyed_id))
     }
 
     /// Execute the reconstruction phase through its sim decision owner.
@@ -1938,7 +1940,7 @@ impl GameLogic {
                 o.template_name.clone(),
                 o.status.under_construction,
                 o.is_kind_of(KindOf::Structure),
-                o.is_rebuild_hole,
+                o.rebuild_hole.present,
                 o.name.clone(),
                 o.thing().geometry.clone(),
                 o.selection_radius,
@@ -1954,7 +1956,7 @@ impl GameLogic {
         if self
             .objects
             .registered_values()
-            .any(|o| o.is_rebuild_hole && o.rebuild_spawner_id == Some(destroyed_id))
+            .any(|o| o.rebuild_hole.present && o.rebuild_hole.spawner_id == Some(destroyed_id))
         {
             return None;
         }
@@ -2014,6 +2016,12 @@ impl GameLogic {
             h.set_orientation_with_partition_owner(orient, &mut self.partition_manager);
         }
         self.set_object_under_construction_with_effects(hole_id, false, effects);
+        // C++ startRebuildProcess restarts the worker clock from the current
+        // frame; frame is immutable across the mutation block below.
+        let worker_due = generals_sim::rebuild_hole::RebuildHoleState::worker_due_frame(
+            self.frame,
+            REBUILD_HOLE_WORKER_RESPAWN_FRAMES,
+        );
         if let Some(h) = self.objects.get_mut(&hole_id) {
             // Defer percent only when shadow sole-ticks construction; host-only
             // must set percent immediately or rebuild holes stay incomplete forever.
@@ -2023,17 +2031,12 @@ impl GameLogic {
             // This is initial state, before the hole can take damage. Match
             // setMaxHealth's max and clipped current HP on both host and shadow.
             h.set_body_max_health(hole_max_health);
-            h.is_rebuild_hole = true;
-            h.rebuild_template_name = Some(template_name);
-            h.rebuild_spawner_id = Some(destroyed_id);
+            // C++ RebuildHoleExposeDie.cpp:151 rhbi->startRebuildProcess(template, id).
+            h.rebuild_hole.begin_rebuild(template_name, destroyed_id, worker_due);
             // C++ RebuildHoleExposeDie.cpp:126 hole->setGeometryInfo(us->getGeometryInfo()).
             // Preserve the dying pad's collision / selection / pathfind footprint.
             h.set_geometry_info_with_partition_owner(dying_geometry, &mut self.partition_manager);
             h.selection_radius = dying_selection_radius;
-            h.rebuild_ready_frame = self
-                .frame
-                .max(1)
-                .saturating_add(REBUILD_HOLE_WORKER_RESPAWN_FRAMES);
         }
         self.rebuild_hole_spawns = self.rebuild_hole_spawns.saturating_add(1);
         // C++ RebuildHoleExposeDie.cpp:131 TheScriptEngine->transferObjectName.
@@ -2071,7 +2074,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.is_alive() && o.is_rebuild_hole)
+            .filter(|(_, o)| o.is_alive() && o.rebuild_hole.present)
             .map(|(id, _)| *id)
             .collect();
         let mut holes_to_remove: Vec<ObjectId> = Vec::new();
@@ -2098,7 +2101,7 @@ impl GameLogic {
                     let Some(h) = self.objects.get(&hole_id) else {
                         continue;
                     };
-                    (h.rebuild_worker_id, h.rebuild_reconstructing_id)
+                    (h.rebuild_hole.worker_id, h.rebuild_hole.reconstructing_id)
                 };
                 let worker_gone = match worker_id {
                     Some(wid) => self
@@ -2118,15 +2121,13 @@ impl GameLogic {
                         None => false,
                     };
                     if let Some(h) = self.objects.get_mut(&hole_id) {
-                        h.rebuild_worker_id = None;
+                        h.rebuild_hole
+                            .restart_worker_respawn(now, REBUILD_HOLE_WORKER_RESPAWN_FRAMES);
                         if !recon_alive {
-                            h.rebuild_reconstructing_id = None;
+                            h.rebuild_hole.reconstructing_id = None;
                         }
                         // C++ newWorkerRespawnProcess always maskObject(FALSE).
                         h.set_status_masked(false);
-                        h.rebuild_ready_frame = now
-                            .max(1)
-                            .saturating_add(REBUILD_HOLE_WORKER_RESPAWN_FRAMES);
                         self.rebuild_hole_worker_restarts =
                             self.rebuild_hole_worker_restarts.saturating_add(1);
                     }
@@ -2138,7 +2139,7 @@ impl GameLogic {
                 let Some(h) = self.objects.get(&hole_id) else {
                     continue;
                 };
-                if let Some(rid) = h.rebuild_reconstructing_id {
+                if let Some(rid) = h.rebuild_hole.reconstructing_id {
                     match self.objects.get(&rid) {
                         None => {
                             // Building gone — clear and respawn worker residual next cycle.
@@ -2155,7 +2156,7 @@ impl GameLogic {
                 let finished = self
                     .objects
                     .get(&hole_id)
-                    .and_then(|h| h.rebuild_reconstructing_id)
+                    .and_then(|h| h.rebuild_hole.reconstructing_id)
                     .and_then(|rid| self.objects.get(&rid))
                     .map(|b| b.is_alive() && !b.status.under_construction)
                     .unwrap_or(false);
@@ -2164,7 +2165,7 @@ impl GameLogic {
                     if let Some(rid) = self
                         .objects
                         .get(&hole_id)
-                        .and_then(|h| h.rebuild_reconstructing_id)
+                        .and_then(|h| h.rebuild_hole.reconstructing_id)
                     {
                         let _ = self.transfer_script_object_name(hole_id, rid);
                         if let Some(b) = self.objects.get_mut(&rid) {
@@ -2173,7 +2174,10 @@ impl GameLogic {
                         }
                     }
                     // Destroy residual unselectable worker if still around.
-                    if let Some(wid) = self.objects.get(&hole_id).and_then(|h| h.rebuild_worker_id)
+                    if let Some(wid) = self
+                        .objects
+                        .get(&hole_id)
+                        .and_then(|h| h.rebuild_hole.worker_id)
                     {
                         self.destroy_object_with_effects(wid, effects)?;
                     }
@@ -2184,11 +2188,10 @@ impl GameLogic {
                     // Reconstructing object died — C++ newWorkerRespawnProcess(worker).
                     self.destroy_rebuild_hole_worker_with_effects(hole_id, effects)?;
                     if let Some(h) = self.objects.get_mut(&hole_id) {
-                        h.rebuild_reconstructing_id = None;
+                        h.rebuild_hole.reconstructing_id = None;
+                        h.rebuild_hole
+                            .restart_worker_respawn(now, REBUILD_HOLE_WORKER_RESPAWN_FRAMES);
                         h.set_status_masked(false);
-                        h.rebuild_ready_frame = now
-                            .max(1)
-                            .saturating_add(REBUILD_HOLE_WORKER_RESPAWN_FRAMES);
                     }
                     continue;
                 }
@@ -2200,17 +2203,17 @@ impl GameLogic {
             // Already reconstructing with a live worker — keep masked.
             // Worker-gone keeps reconstructing_id so a later spawn can
             // aiResumeConstruction instead of creating a second scaffold.
-            if h.rebuild_reconstructing_id.is_some() && h.rebuild_worker_id.is_some() {
+            if h.rebuild_hole.reconstructing_id.is_some() && h.rebuild_hole.worker_id.is_some() {
                 continue;
             }
-            if h.rebuild_ready_frame == 0 || now < h.rebuild_ready_frame {
+            if !h.rebuild_hole.worker_due(now) {
                 continue;
             }
             let team = h.team;
             let owner_player_id = self.player_owner_for_host_object(h);
             let pos = h.get_position();
             let orient = h.get_orientation();
-            let rebuild_name = match h.rebuild_template_name.clone() {
+            let rebuild_name = match h.rebuild_hole.template_name.clone() {
                 Some(n) => n,
                 None => continue,
             };
@@ -2228,7 +2231,7 @@ impl GameLogic {
                 continue;
             };
             if let Some(hole) = self.objects.get_mut(&hole_id) {
-                hole.rebuild_worker_id = Some(worker_id);
+                hole.rebuild_hole.worker_id = Some(worker_id);
             }
             self.rebuild_hole_workers = self.rebuild_hole_workers.saturating_add(1);
 
@@ -2236,7 +2239,7 @@ impl GameLogic {
             let existing_recon = self
                 .objects
                 .get(&hole_id)
-                .and_then(|h| h.rebuild_reconstructing_id)
+                .and_then(|h| h.rebuild_hole.reconstructing_id)
                 .filter(|&rid| {
                     self.objects
                         .get(&rid)
@@ -2260,7 +2263,7 @@ impl GameLogic {
                 }
 
                 if let Some(h) = self.objects.get_mut(&hole_id) {
-                    h.rebuild_worker_id = Some(worker_id);
+                    h.rebuild_hole.worker_id = Some(worker_id);
                     h.set_status_masked(true);
                     h.set_status_unselectable(true);
                 }
@@ -2297,8 +2300,8 @@ impl GameLogic {
                 worker.set_status_unselectable(true);
             }
             if let Some(h) = self.objects.get_mut(&hole_id) {
-                h.rebuild_worker_id = Some(worker_id);
-                h.rebuild_reconstructing_id = Some(new_id);
+                h.rebuild_hole.worker_id = Some(worker_id);
+                h.rebuild_hole.reconstructing_id = Some(new_id);
                 // C++ maskObject(TRUE) while reconstructing.
                 h.set_status_masked(true);
                 h.set_status_unselectable(true);

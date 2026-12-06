@@ -902,7 +902,7 @@ fn execute_exit_airborne_allows_fall_without_hull_velocity_kick() {
     assert!(rider.contained_by.is_none());
     assert_eq!(rider.ai_state(), AIState::Moving);
     assert!(
-        rider.allow_to_fall,
+        rider.physics_motion.allow_to_fall,
         "C++ onRemoving setAllowToFall when hull is above terrain"
     );
     assert_eq!(
@@ -1568,7 +1568,7 @@ fn railed_evacuate_refuses_while_in_transit() {
         .create_object("RAIL_PT", Team::USA, Vec3::new(5.0, 0.0, 0.0))
         .unwrap();
     contain_pair(&mut logic, ferry, pax);
-    logic.host_object_mut(ferry).unwrap().railed_in_transit = true;
+    logic.host_object_mut(ferry).unwrap().railed_transit.in_transit = true;
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(

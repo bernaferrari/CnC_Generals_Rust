@@ -386,7 +386,7 @@ fn actual_parachute_remove_preserves_cached_offset_and_detaches_after_source_cal
     assert!(!object.is_parachuting());
     assert!(!object.status.masked);
     assert!(
-        !object.allow_to_fall,
+        !object.physics_motion.allow_to_fall,
         "physics fields do not imply an authored PhysicsBehavior"
     );
     assert_eq!(object.pathfind_layer, 1);
@@ -644,11 +644,11 @@ End
         let object = world.objects.get_mut(&chute).unwrap();
         object.health.current = 1.;
         object.health.maximum = 1.;
-        object.was_airborne_last_frame = true;
+        object.physics_motion.was_airborne_last_frame = true;
         object.immune_to_falling_damage = false;
-        object.landing_splat_done = false;
+        object.physics_motion.landing_splat_done = false;
         object.movement.velocity = Vec3::new(0., -100., 0.);
-        object.allow_to_fall = true;
+        object.physics_motion.allow_to_fall = true;
         object.min_fall_speed_for_damage = 0.;
         object.fall_height_damage_factor = 100.;
     }
@@ -667,5 +667,5 @@ End
     );
     assert!(world.objects.get(&rider).unwrap().contained_by.is_none());
     assert!(world.objects.get(&chute).unwrap().occupants.is_empty());
-    assert!(!world.objects.get(&chute).unwrap().pending_ground_collide);
+    assert!(!world.objects.get(&chute).unwrap().physics_motion.pending_ground_collide);
 }

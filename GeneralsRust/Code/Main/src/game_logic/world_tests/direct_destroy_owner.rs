@@ -388,7 +388,7 @@ fn invalid_physics_motion_uses_receiving_direct_delete_without_body_death() {
         "invalid_physics_motion_uses_receiving_direct_delete_without_body_death",
         || {
             let (mut finite, finite_id) = world_with_owner();
-            finite.host_object_mut(finite_id).unwrap().allow_to_fall = true;
+            finite.host_object_mut(finite_id).unwrap().physics_motion.allow_to_fall = true;
             finite
                 .host_object_mut(finite_id)
                 .unwrap()
@@ -414,7 +414,7 @@ fn invalid_physics_motion_uses_receiving_direct_delete_without_body_death() {
                 let before_particles = world.combat_particles.system_count();
                 let before_pose = world.host_object(id).unwrap().get_position();
                 let object = world.host_object_mut(id).unwrap();
-                object.allow_to_fall = true;
+                object.physics_motion.allow_to_fall = true;
                 object.movement.velocity = velocity;
                 object.indestructible = true;
                 if ordinary_tick {
@@ -498,7 +498,7 @@ fn invalid_physics_contact_runs_transport_delete_callbacks_before_physical_retir
                 world.set_fixture_object_contained_by(child, Some(parent));
             }
             let object = world.host_object_mut(parent).unwrap();
-            object.allow_to_fall = true;
+            object.physics_motion.allow_to_fall = true;
             object.movement.velocity.x = f32::NAN;
             world.integrate_owned_physics_motion_with_effects(&mut Default::default());
             let pending = world.pending_object_removal_snapshot();

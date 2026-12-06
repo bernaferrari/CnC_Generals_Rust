@@ -1397,7 +1397,7 @@ fn ground_movement_requires_live_ground_locomotor_and_not_held_or_falling() {
     );
     mover.status.disabled_held = false;
 
-    mover.allow_to_fall = true;
+    mover.physics_motion.allow_to_fall = true;
     mover.set_position(Vec3::new(20.0, 5.0, 20.0));
     assert!(mover.is_above_terrain());
     assert!(

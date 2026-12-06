@@ -127,13 +127,13 @@ fn prepare_fall(world: &mut GameLogic, shipping: bool, lethal: bool) {
         &mut Default::default(),
         fixture_partition_object,
     );
-    object.was_airborne_last_frame = true;
+    object.physics_motion.was_airborne_last_frame = true;
     object.immune_to_falling_damage = false;
     object.movement.velocity = Vec3::new(0., -4., 0.);
     object.physics_mass = if lethal { 100. } else { 1. };
     object.fall_height_damage_factor = 1.;
-    object.stick_to_ground = false;
-    object.allow_to_fall = true;
+    object.physics_motion.stick_to_ground = false;
+    object.physics_motion.allow_to_fall = true;
 }
 fn assert_effects(
     events: &Receiver<Observation>,

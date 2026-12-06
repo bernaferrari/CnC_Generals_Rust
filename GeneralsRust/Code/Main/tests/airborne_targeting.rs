@@ -355,7 +355,7 @@ fn live_case(token: &str, height: f32, initial: bool) {
         assert_eq!(host.loco_appearance, LocomotorAppearance::Other);
         assert!(host.is_mobile() && host.can_move() && host.is_alive());
         assert!(!host.worker_ai_update);
-        assert!(!host.stick_to_ground);
+        assert!(!host.physics_motion.stick_to_ground);
         host.status.airborne_target = initial;
     }
     assert!(game.move_object_to(id, Vec3::new(1000.0, height, 0.0)));

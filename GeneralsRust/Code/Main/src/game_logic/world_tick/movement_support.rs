@@ -1116,7 +1116,7 @@ impl GameLogic {
             };
             'unit: {
                 if let Some(mut obj) = self.objects.get_mut(&id) {
-                    obj.landing_splat_done = false;
+                    obj.physics_motion.clear_frame_landing_splat();
                     if obj.is_disabled() {
                         if obj.status.disabled_freefall {
                             // Release both the object and borrowed terrain view before original Body callbacks.

@@ -306,8 +306,8 @@ End";
     assert_eq!(wreck.movement.velocity, initial_velocity);
     assert_eq!(wreck.get_position().y, 1.0);
     assert!((wreck.get_orientation() - force.z.atan2(force.x)).abs() < 1e-6);
-    assert_eq!(wreck.extra_bounciness, -1.0);
-    assert!(wreck.allow_to_fall && wreck.shock.allow_bounce);
+    assert_eq!(wreck.physics_motion.extra_bounciness, -1.0);
+    assert!(wreck.physics_motion.allow_to_fall && wreck.shock.allow_bounce);
     assert_ne!(
         wreck.model_condition_bits & (1u128 << exploded_flailing_model_bit()),
         0

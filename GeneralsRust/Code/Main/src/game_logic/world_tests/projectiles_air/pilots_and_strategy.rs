@@ -858,7 +858,7 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage_residual() {
         // physical freefall; PARACHUTING describes the intact chute instead.
         assert!(!p.is_parachuting());
         assert!(
-            p.allow_to_fall && p.is_in_freefall,
+            p.physics_motion.allow_to_fall && p.physics_motion.is_in_freefall,
             "rider continues physical freefall"
         );
         assert_eq!(
@@ -931,7 +931,7 @@ fn parachute_loss_falling_damage_observes_defensive_body_scalar() {
     assert!((100.0 - object.health.current - expected).abs() < 0.01);
     assert!(object.is_alive());
     assert!(!object.is_parachuting() && !object.is_parachute_open());
-    assert!(object.allow_to_fall && object.is_in_freefall);
+    assert!(object.physics_motion.allow_to_fall && object.physics_motion.is_in_freefall);
 }
 
 #[test]

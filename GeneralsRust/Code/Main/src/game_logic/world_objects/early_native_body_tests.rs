@@ -449,7 +449,7 @@ fn actual_authored_bridge_death_retains_physics_survivor_and_native_receiving_id
         owner.host_object(physics).unwrap().pathfind_layer,
         generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
     );
-    assert!(owner.host_object(physics).unwrap().allow_to_fall);
+    assert!(owner.host_object(physics).unwrap().physics_motion.allow_to_fall);
     assert_eq!(owner.host_object(physics).unwrap().health.current, 100.);
     assert!(owner.host_object(no_physics).unwrap().status.on_die_started);
     assert!(
@@ -467,13 +467,13 @@ fn actual_authored_bridge_death_retains_physics_survivor_and_native_receiving_id
         peer.host_object(peer_physics).unwrap().pathfind_layer,
         generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
     );
-    assert!(!peer.host_object(peer_physics).unwrap().allow_to_fall);
+    assert!(!peer.host_object(peer_physics).unwrap().physics_motion.allow_to_fall);
     assert_eq!(
         peer.host_object(peer_no_physics).unwrap().health.current,
         100.
     );
     peer.reset();
     drop(peer);
-    assert!(owner.host_object(physics).unwrap().allow_to_fall);
+    assert!(owner.host_object(physics).unwrap().physics_motion.allow_to_fall);
     assert_eq!(owner.host_object(physics).unwrap().health.current, 100.);
 }

@@ -1,9 +1,9 @@
 //! C++ `PhysicsBehavior` collision-interaction residuals.
 //!
 //! These object identities coordinate overlap crushing, temporary collision
-//! ignores, and slow-death contact reactions. The current-overlap slot is
-//! consumed by the host's end-of-frame rotation into its previous-overlap
-//! continuation; `last_collidee` deliberately has no such frame expiry.
+//! ignores, and slow-death contact reactions. At the end of each physics
+//! update the current-overlap slot rotates into the previous-overlap slot;
+//! `last_collidee` deliberately has no such frame expiry.
 
 use generals_game_domain::ObjectId;
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,9 @@ pub struct CollisionInteractionState {
     /// C++ `PhysicsBehavior::m_currentOverlap` (`INVALID_ID` as `None`).
     #[serde(default)]
     pub current_overlap: Option<ObjectId>,
+    /// C++ `PhysicsBehavior::m_previousOverlap` (`INVALID_ID` as `None`).
+    #[serde(default)]
+    pub previous_overlap: Option<ObjectId>,
     /// C++ `PhysicsBehavior::m_ignoreCollisionsWith` (`INVALID_ID` as `None`).
     #[serde(default)]
     pub ignore_collisions_with: Option<ObjectId>,
@@ -41,6 +44,11 @@ impl CollisionInteractionState {
         self.current_overlap == Some(id)
     }
 
+    /// C++ `PhysicsBehavior::wasPreviouslyOverlapped`.
+    pub fn was_previously_overlapped(&self, id: ObjectId) -> bool {
+        self.previous_overlap == Some(id)
+    }
+
     /// C++ `PhysicsBehavior::addOverlap`. The original only tests whether the
     /// incoming object is the current overlap; a different overlapping object
     /// replaces the existing id rather than being ignored.
@@ -50,12 +58,12 @@ impl CollisionInteractionState {
         }
     }
 
-    /// C++ physics-update frame transition for the current-overlap slot.
-    ///
-    /// Returns the id the caller must preserve as its previous-overlap value,
-    /// then leaves current overlap cleared for the next collision pass.
-    pub fn end_frame_overlap(&mut self) -> Option<ObjectId> {
-        self.current_overlap.take()
+    /// C++ physics-update frame transition (`PhysicsUpdate.cpp:807-809`):
+    /// previous overlap is overwritten with the current slot every frame, then
+    /// current overlap is cleared for the next collision pass. An empty current
+    /// slot therefore also clears a stale previous overlap on the next frame.
+    pub fn advance_overlap_frame(&mut self) {
+        self.previous_overlap = self.current_overlap.take();
     }
 }
 
@@ -67,6 +75,7 @@ mod tests {
     fn defaults_match_invalid_id_constructor_state() {
         let state = CollisionInteractionState::default();
         assert_eq!(state.current_overlap, None);
+        assert_eq!(state.previous_overlap, None);
         assert_eq!(state.ignore_collisions_with, None);
         assert_eq!(state.last_collidee, None);
     }
@@ -100,21 +109,36 @@ mod tests {
     }
 
     #[test]
-    fn end_frame_returns_current_and_clears_only_current_overlap() {
+    fn frame_rotation_moves_current_into_previous_and_clears_current() {
         let mut state = CollisionInteractionState::default();
         state.add_overlap(ObjectId(7));
+        state.ignore_collisions_with = Some(ObjectId(5));
         state.last_collidee = Some(ObjectId(11));
-        assert_eq!(state.end_frame_overlap(), Some(ObjectId(7)));
+        state.advance_overlap_frame();
+        assert_eq!(state.previous_overlap, Some(ObjectId(7)));
         assert_eq!(state.current_overlap, None);
+        assert!(state.was_previously_overlapped(ObjectId(7)));
+        assert!(!state.was_previously_overlapped(ObjectId(8)));
+        assert_eq!(state.ignore_collisions_with, Some(ObjectId(5)));
         assert_eq!(state.last_collidee, Some(ObjectId(11)));
-        assert_eq!(state.end_frame_overlap(), None);
+    }
+
+    #[test]
+    fn empty_current_rotation_overwrites_stale_previous_overlap() {
+        let mut state = CollisionInteractionState::default();
+        state.add_overlap(ObjectId(7));
+        state.advance_overlap_frame();
+        assert_eq!(state.previous_overlap, Some(ObjectId(7)));
+        state.advance_overlap_frame();
+        assert_eq!(state.previous_overlap, None);
+        assert!(!state.was_previously_overlapped(ObjectId(7)));
     }
 
     #[test]
     fn collidee_identity_has_no_frame_expiry() {
         let mut state = CollisionInteractionState::default();
         state.last_collidee = Some(ObjectId(7));
-        assert_eq!(state.end_frame_overlap(), None);
+        state.advance_overlap_frame();
         assert_eq!(state.last_collidee, Some(ObjectId(7)));
         state.last_collidee = Some(ObjectId(9));
         assert_eq!(state.last_collidee, Some(ObjectId(9)));

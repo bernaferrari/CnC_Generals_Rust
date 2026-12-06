@@ -13,7 +13,7 @@ fn thrust_actor(id: ObjectId) -> Object {
     source.appearance = A::Thrust;
     source.behavior_z = Z::NoZMotiveForce;
     source.allow_motive_force_while_airborne = true;
-    source.stick_to_ground = false;
+    source.physics_motion.stick_to_ground = false;
     source.max_speed = 1.;
     source.max_speed_damaged = 1.;
     source.acceleration = 1.;
@@ -29,8 +29,8 @@ fn thrust_actor(id: ObjectId) -> Object {
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(&mut object, &binding);
     object.movement.velocity = glam::Vec3::ZERO;
     object.aerodynamic_friction = 0.0;
-    object.extra_friction = 0.0;
-    object.apply_friction_2d_when_airborne = false;
+    object.physics_motion.extra_friction = 0.0;
+    object.physics_motion.apply_friction_2d_when_airborne = false;
     object.physics_rules.gravity = 0.0;
     object
 }

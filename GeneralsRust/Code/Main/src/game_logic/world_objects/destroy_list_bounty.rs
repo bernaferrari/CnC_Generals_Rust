@@ -112,7 +112,7 @@ impl GameLogic {
                 self.handle_reconstructing_death_with_effects(event.id, presentation_effects)?;
             // C++ RebuildHoleExposeDie residual. Primary peel is death-start
             // in mark_object_for_destruction; this is the snapshot fallback.
-            // maybe_spawn_rebuild_hole is idempotent via rebuild_spawner_id.
+            // maybe_spawn_rebuild_hole is idempotent via rebuild_hole.spawner_id.
             if !handled_recon {
                 let _ = self.maybe_spawn_rebuild_hole_with_effects(event.id, presentation_effects);
             }

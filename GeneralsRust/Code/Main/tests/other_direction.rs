@@ -69,7 +69,7 @@ fn active_guards(object: &Object, ultra: bool) {
     assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
     assert!(!object.is_disabled() && !object.is_shock_stunned());
     assert!(!object.is_physics_held() && !object.is_freefall_disabled() && !object.is_rappelling());
-    assert!(!object.allow_to_fall && !object.is_in_freefall && !object.shock.allow_bounce);
+    assert!(!object.physics_motion.allow_to_fall && !object.physics_motion.is_in_freefall && !object.shock.allow_bounce);
     assert!(object.contained_units().is_empty());
     assert_eq!(object.contained_items_mass, 0.0);
     assert_eq!(object.physics_get_mass(), 1.0);
@@ -108,20 +108,20 @@ fn active_guards(object: &Object, ultra: bool) {
     assert_eq!(object.physics_accel.z, 0.0);
     assert_eq!(object.ground_height, 0.0);
     assert!(!object.height_treats_as_airborne(object.get_position().y));
-    assert!(object.collision_interaction.current_overlap.is_none() && object.physics_previous_overlap.is_none());
+    assert!(object.collision_interaction.current_overlap.is_none() && object.collision_interaction.previous_overlap.is_none());
     assert!(object.collision_interaction.last_collidee.is_none());
     // Keep the ordinary physics options installed by the public ultra setter.
     assert_eq!(object.lateral_friction, 0.15);
     assert_eq!(object.forward_friction, 0.15);
     let definition = object.locomotor_definition().expect("authored Other locomotor");
     assert_eq!(definition.extra_2d_friction, 0.0);
-    assert_eq!(object.extra_friction, if ultra { 0.5 } else { 0.0 });
+    assert_eq!(object.physics_motion.extra_friction, if ultra { 0.5 } else { 0.0 });
     assert_eq!(
         object.get_lateral_friction(),
         0.15 + if ultra { 0.5 } else { 0.0 }
     );
     assert_eq!(
-        object.apply_friction_2d_when_airborne,
+        object.physics_motion.apply_friction_2d_when_airborne,
         definition.apply_2d_friction_when_airborne
     );
 }

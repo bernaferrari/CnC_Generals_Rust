@@ -7,7 +7,7 @@ use glam::Vec3;
 /// without treating m_prevAccel (captured before friction) as the friction.
 pub fn marched_velocity(object: &Object, before: Vec3) -> Vec3 {
     let velocity = object.movement.velocity;
-    if object.apply_friction_2d_when_airborne
+    if object.physics_motion.apply_friction_2d_when_airborne
         || !object.height_treats_as_airborne(before.y - object.ground_height)
         || object.is_deck_taxiing()
     {

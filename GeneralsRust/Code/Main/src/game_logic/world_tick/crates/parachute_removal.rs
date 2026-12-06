@@ -78,7 +78,7 @@ impl GameLogic {
             .as_ref()
             .is_some_and(|template| template.has_behavior_module("PhysicsBehavior"))
         {
-            rider.allow_to_fall = true;
+            rider.physics_motion.allow_to_fall = true;
             rider.apply_physics_force(Vec3::ZERO, self.frame);
         }
         self.objects

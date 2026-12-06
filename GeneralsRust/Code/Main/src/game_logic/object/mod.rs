@@ -332,18 +332,11 @@ pub struct Object {
     /// Per-exit door timing and hold state from C++ ProductionUpdate.
     #[serde(default)]
     pub production_doors: generals_sim::production::ProductionDoorState,
-    /// C++ RebuildHoleBehavior residual: this object is a rebuild hole.
-    pub is_rebuild_hole: bool,
-    /// Template name to reconstruct (C++ m_rebuildTemplate).
-    pub rebuild_template_name: Option<String>,
-    /// Absolute frame when hole may spawn reconstruction (worker delay residual).
-    pub rebuild_ready_frame: u32,
-    /// Original structure that spawned this hole.
-    pub rebuild_spawner_id: Option<ObjectId>,
-    /// C++ RebuildHoleBehavior m_workerID residual.
-    pub rebuild_worker_id: Option<ObjectId>,
-    /// C++ RebuildHoleBehavior m_reconstructingID residual.
-    pub rebuild_reconstructing_id: Option<ObjectId>,
+    /// C++ RebuildHoleBehavior per-object runtime residuals (module presence,
+    /// `m_rebuildTemplate`, worker-wait clock deadline, `m_spawnerObjectID`,
+    /// `m_workerID`, `m_reconstructingID`).
+    #[serde(default)]
+    pub rebuild_hole: generals_sim::rebuild_hole::RebuildHoleState,
     /// C++ Object::m_producerID residual (hole is producer of reconstructing building).
     pub producer_id: Option<ObjectId>,
     /// C++ Object::m_builderID residual — exclusive dozer/worker building this
@@ -388,21 +381,13 @@ pub struct Object {
     /// C++ `DockUpdate::m_activeDocker` — only this docker may enter/act.
     #[serde(default)]
     pub dock_active_docker: Option<ObjectId>,
-    /// C++ `RailedTransportAIUpdate::m_inTransit`.
+    /// C++ `RailedTransportAIUpdate` runtime residuals (`m_inTransit`,
+    /// `m_waypointDataLoaded`, `m_currentPath`, `m_path[0..m_numPaths]`).
     #[serde(default)]
-    pub railed_in_transit: bool,
-    /// C++ `RailedTransportAIUpdate::m_waypointDataLoaded`.
-    #[serde(default)]
-    pub railed_waypoint_data_loaded: bool,
-    /// C++ `RailedTransportAIUpdate::m_currentPath` (`INVALID_PATH` = -1).
-    #[serde(default = "crate::game_logic::default_railed_current_path")]
-    pub railed_current_path: i32,
-    /// C++ `m_path[0..m_numPaths]` Start/End waypoint IDs.
-    #[serde(default)]
-    pub railed_paths: Vec<(u32, u32)>,
+    pub railed_transit: generals_sim::railed_transport::RailedTransitState,
     /// Mutable RailedTransportDockUpdate state belongs to this object.
     #[serde(default)]
-    pub(crate) railed_dock: crate::game_logic::host_railed_transport::RailedDockState,
+    pub(crate) railed_dock: generals_sim::railed_transport::RailedDockState,
 
     /// C++ `Drawable::updateDrawableSupplyStatus` current boxes.
     #[serde(default)]
@@ -452,9 +437,6 @@ pub struct Object {
     /// C++ PhysicsBehaviorModuleData::m_fallHeightDamageFactor residual.
     #[serde(default = "default_fall_height_damage_factor")]
     pub fall_height_damage_factor: f32,
-    /// C++ PhysicsBehavior::update ground onCollide(NULL) pending residual.
-    #[serde(default)]
-    pub pending_ground_collide: bool,
     /// C++ IMMUNE_TO_FALLING_DAMAGE residual (projectiles / special).
     #[serde(default)]
     pub immune_to_falling_damage: bool,
@@ -487,14 +469,11 @@ pub struct Object {
     /// C++ BodyModule back crushed residual.
     #[serde(default)]
     pub back_crushed: bool,
-    /// C++ PhysicsBehavior collision-interaction residuals
-    /// (`m_currentOverlap`, `m_ignoreCollisionsWith`, `m_lastCollidee`).
+    /// C++ PhysicsBehavior collision-interaction residuals (`m_currentOverlap`,
+    /// `m_previousOverlap`, `m_ignoreCollisionsWith`, `m_lastCollidee`).
     #[serde(default)]
     pub collision_interaction:
         generals_sim::collision_interaction::CollisionInteractionState,
-    /// C++ PhysicsBehavior m_previousOverlap residual.
-    #[serde(default)]
-    pub physics_previous_overlap: Option<ObjectId>,
     /// C++ PhysicsBehaviorModuleData m_allowCollideForce residual (default true).
     #[serde(default = "default_true")]
     pub allow_collide_force: bool,
@@ -565,6 +544,10 @@ pub struct Object {
     /// C++ movement yield-negotiation residuals (m_moveOutOfWay1/2 and friends).
     #[serde(default)]
     pub movement_yield: generals_sim::movement_yield::MovementYieldState,
+    /// C++ PhysicsBehavior runtime friction modifiers and airborne/contact flags.
+    /// Authored base friction and other module-data constants remain flat below.
+    #[serde(default)]
+    pub physics_motion: generals_sim::physics_motion::PhysicsMotionState,
     /// C++ PhysicsBehaviorModuleData m_forwardFriction residual (per frame).
     #[serde(default = "default_forward_friction")]
     pub forward_friction: f32,
@@ -577,36 +560,9 @@ pub struct Object {
     /// C++ m_aerodynamicFriction residual (per frame).
     #[serde(default)]
     pub aerodynamic_friction: f32,
-    /// C++ m_extraFriction residual.
-    #[serde(default)]
-    pub extra_friction: f32,
-    /// C++ m_extraBounciness residual (OCL CreateDebris / SlowDeath).
-    #[serde(default)]
-    pub extra_bounciness: f32,
-    /// C++ APPLY_FRICTION2D_WHEN_AIRBORNE flag residual.
-    #[serde(default)]
-    pub apply_friction_2d_when_airborne: bool,
     /// Cached velocity magnitude residual (negative = invalid).
     #[serde(default = "default_invalid_vel_mag")]
     pub velocity_magnitude_cache: f32,
-    /// C++ m_originalAllowBounce residual.
-    #[serde(default)]
-    pub original_allow_bounce: bool,
-    /// C++ STICK_TO_GROUND flag residual.
-    #[serde(default)]
-    pub stick_to_ground: bool,
-    /// C++ ALLOW_TO_FALL flag residual.
-    #[serde(default)]
-    pub allow_to_fall: bool,
-    /// C++ PhysicsBehavior `IS_IN_FREEFALL` (`setIsInFreeFall`). Not parachuting.
-    #[serde(default)]
-    pub is_in_freefall: bool,
-    /// C++ WAS_AIRBORNE_LAST_FRAME residual (general physics, not only shock).
-    #[serde(default)]
-    pub was_airborne_last_frame: bool,
-    /// March stamp already applied this frame's landing splat.
-    #[serde(default)]
-    pub landing_splat_done: bool,
     /// C++ PhysicsBehaviorModuleData m_centerOfMassOffset residual.
     #[serde(default)]
     pub center_of_mass_offset: f32,

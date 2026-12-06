@@ -1187,7 +1187,7 @@ fn bridge_on_die_moves_physics_survivor_and_kills_without_physics_in_original_or
                 world.objects[&physics].pathfind_layer,
                 generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
             );
-            assert!(world.objects[&physics].allow_to_fall);
+            assert!(world.objects[&physics].physics_motion.allow_to_fall);
             assert_eq!(world.objects[&physics].health.current, 100.);
             assert_eq!(
                 world.objects[&no_physics].pathfind_layer,

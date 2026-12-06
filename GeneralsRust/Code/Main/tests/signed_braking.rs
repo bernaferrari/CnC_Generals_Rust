@@ -66,7 +66,7 @@ fn assert_isolated(object: &Object) {
     assert_eq!(object.ground_height, 0.0);
     assert!(!object.height_treats_as_airborne(object.get_position().y));
     assert!(object.collision_interaction.current_overlap.is_none());
-    assert!(object.physics_previous_overlap.is_none());
+    assert!(object.collision_interaction.previous_overlap.is_none());
     assert!(object.collision_interaction.last_collidee.is_none());
 }
 

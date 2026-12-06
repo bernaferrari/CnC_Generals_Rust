@@ -393,7 +393,7 @@ impl GameLogic {
             owner.set_owned_pathfinder_layer(id, generals_sim::pathfinding::PathfindLayerEnum::Ground as u8);
             if let Some(object) = owner.objects.get_mut(&id) {
                 if physics {
-                    object.allow_to_fall = true;
+                    object.physics_motion.allow_to_fall = true;
                 }
             }
             if !physics {

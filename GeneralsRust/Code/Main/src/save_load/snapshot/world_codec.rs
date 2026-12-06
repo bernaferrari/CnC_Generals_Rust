@@ -338,10 +338,10 @@ mod tests {
             )
             .unwrap();
         let object = source.host_object_mut(hole).unwrap();
-        object.is_rebuild_hole = true;
-        object.rebuild_template_name = Some("GLABarracks".to_string());
-        object.rebuild_ready_frame = 780;
-        object.rebuild_spawner_id = Some(crate::game_logic::ObjectId(11));
+        object.rebuild_hole.present = true;
+        object.rebuild_hole.template_name = Some("GLABarracks".to_string());
+        object.rebuild_hole.ready_frame = 780;
+        object.rebuild_hole.spawner_id = Some(crate::game_logic::ObjectId(11));
         crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap()

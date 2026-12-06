@@ -57,7 +57,7 @@ fn active_guards(object: &Object) {
     );
     assert!(!object.is_disabled() && !object.is_shock_stunned());
     assert!(!object.is_physics_held() && !object.is_freefall_disabled() && !object.is_rappelling());
-    assert!(!object.allow_to_fall && !object.is_in_freefall && !object.shock.allow_bounce);
+    assert!(!object.physics_motion.allow_to_fall && !object.physics_motion.is_in_freefall && !object.shock.allow_bounce);
     assert!(object.contained_units().is_empty());
     assert_eq!(object.contained_items_mass, 0.0);
     assert_eq!(object.physics_get_mass(), 1.0);
@@ -85,7 +85,7 @@ fn active_guards(object: &Object) {
     assert_eq!(object.physics_accel.z, 0.0);
     assert_eq!(object.ground_height, 0.0);
     assert!(!object.height_treats_as_airborne(object.get_position().y));
-    assert!(object.collision_interaction.current_overlap.is_none() && object.physics_previous_overlap.is_none());
+    assert!(object.collision_interaction.current_overlap.is_none() && object.collision_interaction.previous_overlap.is_none());
     assert!(object.collision_interaction.last_collidee.is_none());
 }
 

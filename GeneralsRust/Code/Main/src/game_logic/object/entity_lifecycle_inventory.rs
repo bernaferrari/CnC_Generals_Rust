@@ -41,7 +41,7 @@ pub(crate) struct PathFollowResidual {
 pub(crate) struct ObjectLifecycleComponents {
     pub active_body: Option<ActiveBodyCrushResidual>,
     pub physics: Option<PhysicsBehaviorResidual>,
-    pub railed_dock: Option<crate::game_logic::host_railed_transport::RailedDockState>,
+    pub railed_dock: Option<generals_sim::railed_transport::RailedDockState>,
     pub path_follow: Option<PathFollowResidual>,
     pub overlord_addon: Option<OverlordAddonResidual>,
 }

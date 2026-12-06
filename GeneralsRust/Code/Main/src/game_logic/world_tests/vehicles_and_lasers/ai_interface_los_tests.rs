@@ -288,7 +288,7 @@ fn authored_ai_interface_los_preserves_held_airborne_target_and_leech_exceptions
             logic.host_object_mut(source).unwrap().status.disabled_held = false;
             let (object, fixture_partition_object) =
                 logic.host_object_and_partition_mut(source).unwrap();
-            object.allow_to_fall = true;
+            object.physics_motion.allow_to_fall = true;
             object.set_position_with_partition_owner(
                 glam::Vec3::new(10.0, 60.0, 10.0),
                 0,
@@ -305,7 +305,7 @@ fn authored_ai_interface_los_preserves_held_airborne_target_and_leech_exceptions
                 &mut Default::default(),
                 fixture_partition_object,
             );
-            object.allow_to_fall = false;
+            object.physics_motion.allow_to_fall = false;
             assert!(logic.out_of_weapon_range_object(source, target));
             let (object, fixture_partition_object) =
                 logic.host_object_and_partition_mut(target).unwrap();

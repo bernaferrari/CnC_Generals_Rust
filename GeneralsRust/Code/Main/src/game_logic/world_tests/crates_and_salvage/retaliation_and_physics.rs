@@ -2917,8 +2917,8 @@ fn physics_keeps_upward_speed_when_downhill_only() {
     let mut o = Object::new(t, ObjectId(1003), Team::USA);
     o.loco_appearance = LocomotorAppearance::WheelsFour;
     o.downhill_only = true;
-    o.stick_to_ground = false;
-    o.allow_to_fall = true;
+    o.physics_motion.stick_to_ground = false;
+    o.physics_motion.allow_to_fall = true;
     o.set_position(Vec3::new(0.0, 5.0, 0.0));
     o.movement.velocity = Vec3::new(0.0, 10.0, 0.0);
     o.movement.target_position = None;
@@ -3186,7 +3186,7 @@ fn ultra_accurate_adds_extra_friction() {
     crate::fixture_content::locomote(&mut o, &["Surfaces = GROUND", "Extra2DFriction = 0.1"]);
     o.ultra_accurate = true;
     o.set_locomotor_physics_options();
-    assert!((o.extra_friction - 0.6).abs() < 1e-5);
+    assert!((o.physics_motion.extra_friction - 0.6).abs() < 1e-5);
 }
 
 #[test]
@@ -3392,17 +3392,17 @@ fn loco_set_physics_options_sticks_infantry() {
             "Apply2DFrictionWhenAirborne = Yes",
         ],
     );
-    o.stick_to_ground = true;
+    o.physics_motion.stick_to_ground = true;
     o.set_locomotor_physics_options();
-    assert!(o.stick_to_ground);
-    assert!((o.extra_friction - 0.2).abs() < 1e-6);
-    assert!(o.apply_friction_2d_when_airborne);
+    assert!(o.physics_motion.stick_to_ground);
+    assert!((o.physics_motion.extra_friction - 0.2).abs() < 1e-6);
+    assert!(o.physics_motion.apply_friction_2d_when_airborne);
     let mut loose = Object::new(ThingTemplate::new("LocoInfLoose"), ObjectId(953), Team::USA);
     loose.template_mut().add_kind_of(KindOf::Infantry);
-    loose.stick_to_ground = false;
+    loose.physics_motion.stick_to_ground = false;
     loose.set_locomotor_physics_options();
     assert!(
-        !loose.stick_to_ground,
+        !loose.physics_motion.stick_to_ground,
         "StickToGround = No must survive setPhysicsOptions"
     );
 }
@@ -3471,7 +3471,7 @@ fn motion_step_kills_when_resting() {
     o.set_position(Vec3::new(0.0, 0.0, 0.0));
     o.movement.velocity = Vec3::ZERO;
     o.status.airborne_target = false;
-    o.was_airborne_last_frame = false;
+    o.physics_motion.was_airborne_last_frame = false;
     o.kill_when_resting_on_ground = true;
     o.immune_to_falling_damage = true;
     let mut health_events = crate::game_logic::HostHealthEvents::default();
@@ -3492,8 +3492,8 @@ fn tick_physics_motion_step_clamps_ground() {
     o.set_position(Vec3::new(0.0, 1.0, 0.0));
     o.movement.velocity = Vec3::new(0.0, -3.0, 0.0); // crosses ground in one frame
     o.shock.allow_bounce = true;
-    o.original_allow_bounce = false;
-    o.was_airborne_last_frame = true;
+    o.physics_motion.original_allow_bounce = false;
+    o.physics_motion.was_airborne_last_frame = true;
     o.immune_to_falling_damage = true; // isolate clamp
     let mut health_events = crate::game_logic::HostHealthEvents::default();
     let bounced = o.tick_physics_motion_step(0, 0.0, &mut health_events);
@@ -3528,7 +3528,7 @@ fn compute_ground_bounce_force_rights_tilted_unflipped_body() {
     o.set_position(Vec3::new(0.0, 2.0, 0.0));
     o.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
     o.shock.allow_bounce = true;
-    o.original_allow_bounce = true;
+    o.physics_motion.original_allow_bounce = true;
     let pos = o.get_position();
     let yaw = o.get_orientation();
     o.set_transform_matrix(
@@ -3579,7 +3579,7 @@ fn tick_physics_motion_step_flying_aircraft_without_lift_falls() {
     o.set_position(Vec3::new(0.0, 20.0, 0.0));
     o.movement.velocity = Vec3::ZERO;
     o.status.airborne_target = true;
-    o.allow_to_fall = false;
+    o.physics_motion.allow_to_fall = false;
     o.shock.was_airborne = false;
     o.max_lift = 0.0;
     o.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
@@ -3608,8 +3608,8 @@ fn stick_to_ground_snaps_when_not_falling() {
     let mut o = Object::new(t, ObjectId(932), Team::USA);
     o.set_position(Vec3::new(0.0, 1.5, 0.0));
     o.movement.velocity = Vec3::ZERO;
-    o.stick_to_ground = true;
-    o.allow_to_fall = false;
+    o.physics_motion.stick_to_ground = true;
+    o.physics_motion.allow_to_fall = false;
     let mut health_events = crate::game_logic::HostHealthEvents::default();
     let _ = o.tick_physics_motion_step(0, 0.0, &mut health_events);
     assert!((o.get_position().y - 0.0).abs() < 1e-4);

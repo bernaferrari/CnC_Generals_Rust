@@ -1626,7 +1626,7 @@ fn walk_unit_via_open_contain_exit_airborne_falls_without_invented_hull_kick() {
     }
     logic.walk_unit_via_open_contain_exit(rider, transport);
     let u = logic.host_object(rider).unwrap();
-    assert!(u.allow_to_fall);
+    assert!(u.physics_motion.allow_to_fall);
     assert_eq!(u.motive_force_expires, 0);
     assert_eq!(u.physics_accel, Vec3::ZERO);
 }
@@ -1668,7 +1668,7 @@ fn walk_unit_via_open_contain_exit_keep_velocity_applies_authored_kick() {
         crate::game_logic::MOTIVE_FRAMES_RESIDUAL
     );
     assert!((u.physics_accel.x - 9.0).abs() < 1e-4);
-    assert!(!u.allow_to_fall);
+    assert!(!u.physics_motion.allow_to_fall);
 }
 
 #[test]
@@ -1818,7 +1818,7 @@ fn walk_unit_via_open_contain_exit_copies_layer_and_gates_allow_to_fall() {
         .create_object("LAYER_HV_P", Team::USA, Vec3::new(1.0, 0.0, 0.0))
         .unwrap();
     if let Some((u, fixture_partition_u)) = logic.host_object_and_partition_mut(rider) {
-        u.allow_to_fall = true;
+        u.physics_motion.allow_to_fall = true;
         u.pathfind_layer = 1;
         u.set_contained_by_with_partition_owner(Some(transport), true, fixture_partition_u);
     }
@@ -1826,7 +1826,7 @@ fn walk_unit_via_open_contain_exit_copies_layer_and_gates_allow_to_fall() {
     let u = logic.host_object(rider).unwrap();
     assert_eq!(u.pathfind_layer, 3, "rider must copy container layer");
     assert!(
-        u.allow_to_fall,
+        u.physics_motion.allow_to_fall,
         "allowToFall restored after pathfind gate (hull not airborne)"
     );
     assert_eq!(u.ai_state(), AIState::Moving);
