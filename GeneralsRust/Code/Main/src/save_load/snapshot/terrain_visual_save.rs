@@ -25,8 +25,8 @@ pub fn capture_receiving_terrain_visual_archive(
         .read()
         .map_err(|_| SaveLoadError::Serialization("receiving terrain lock poisoned".into()))?;
     game_client::terrain::terrain_visual_archive::capture_terrain_visual_archive(
-        &terrain,
-        native_water,
+        terrain.height_map(),
+        native_water.unwrap_or_else(|| terrain.regions().water_grid_state()),
         scorches,
         tree_records,
     )
@@ -46,9 +46,13 @@ pub fn prepare_receiving_terrain_visual(
         .terrain()
         .read()
         .map_err(|_| SaveLoadError::Corrupted("receiving terrain lock poisoned".into()))?;
-    game_client::terrain::terrain_visual_archive::prepare_terrain_visual_archive(&terrain, archive)
-        .map(Some)
-        .map_err(SaveLoadError::Corrupted)
+    game_client::terrain::terrain_visual_archive::prepare_terrain_visual_archive(
+        terrain.height_map(),
+        terrain.regions().water_grid_state(),
+        archive,
+    )
+    .map(Some)
+    .map_err(SaveLoadError::Corrupted)
 }
 pub fn admit_receiving_terrain_visual(
     world: &mut crate::game_logic::GameLogic,
@@ -59,7 +63,11 @@ pub fn admit_receiving_terrain_visual(
         .terrain()
         .write()
         .map_err(|_| SaveLoadError::Corrupted("candidate terrain lock poisoned".into()))?;
-    prepared
-        .admit_logical(&mut terrain)
-        .map_err(SaveLoadError::Corrupted)
+    terrain
+        .try_apply_logic_height_map_bytes_with_effects(prepared.heights(), &mut || {})
+        .map_err(SaveLoadError::Corrupted)?;
+    terrain
+        .regions_mut()
+        .restore_water_grid_state(prepared.grid().clone());
+    Ok(())
 }

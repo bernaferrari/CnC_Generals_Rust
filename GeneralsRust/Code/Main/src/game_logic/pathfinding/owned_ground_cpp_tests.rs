@@ -180,7 +180,7 @@ fn original_water_classification_observes_four_corners_and_real_structure_overri
         water.enabled = true;
         water.set_resolution(4., 4., 10.);
         water.set_height(number(&row, 2));
-        owner.restore_water_grid_state(water);
+        owner.regions_mut().restore_water_grid_state(water);
         let ground = PathfindingGround::receiving(&owner);
         let wet = [(0., 0.), (0., 10.), (10., 10.), (10., 0.)]
             .into_iter()

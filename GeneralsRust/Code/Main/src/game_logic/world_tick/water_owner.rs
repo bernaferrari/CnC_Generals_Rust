@@ -99,7 +99,7 @@ impl GameLogic {
             }
             let ids = self.owned_water_damage_candidates(&terrain, change);
             if let Some(receiver) = effects.terrain.as_mut() {
-                receiver.water_state(terrain.water_grid_state());
+                receiver.water_state(terrain.regions().water_grid_state());
             }
             ids
         }; // Release terrain before object damage/destruction callbacks.

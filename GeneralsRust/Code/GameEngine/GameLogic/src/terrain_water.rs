@@ -1,7 +1,5 @@
 //! Native water delivery and GameData.INI adaptation.
-use glam::Vec3;
-
-use generals_sim::terrain::{WaterGridSettings, WaterGridState, water_grid_setting_index};
+use generals_sim::terrain::WaterGridState;
 
 /// Live GameClient `TerrainVisualImpl` hooks (registered from GameClient).
 #[derive(Clone, Copy, Default)]
@@ -59,58 +57,6 @@ pub fn publish_water_grid(state: &WaterGridState) {
     if let Some(hook) = hooks.publish_grid {
         hook(state);
     }
-}
-
-/// Apply a receiving map's explicit definitions. Visual delivery is separate.
-pub(super) fn configure_map_water(
-    state: &mut WaterGridState,
-    enable: bool,
-    map_name: &str,
-    definitions: Option<&game_engine::common::ini::ini_game_data::GlobalData>,
-) -> bool {
-    if !enable {
-        state.enabled = false;
-        return true;
-    }
-    let Some(global) = definitions else {
-        return false;
-    };
-    let map_name = map_name.trim();
-    if map_name.is_empty() {
-        return false;
-    }
-    let Some(i) = water_grid_setting_index(map_name, &global.vertex_water_available_maps) else {
-        log::error!(
-            "!!!!!! Deformable water won't work because there was no group of vertex water data defined in GameData.INI for this map name '{}' !!!!!! (C. Day)",
-            map_name
-        );
-        return false;
-    };
-
-    state.apply_settings(WaterGridSettings {
-        height_clamps: (
-            global.vertex_water_height_clamp_low[i],
-            global.vertex_water_height_clamp_hi[i],
-        ),
-        position: Vec3::new(
-            global.vertex_water_x_position[i],
-            global.vertex_water_y_position[i],
-            global.vertex_water_z_position[i],
-        ),
-        angle: global.vertex_water_angle[i],
-        resolution: (
-            global.vertex_water_x_grid_cells[i] as f32,
-            global.vertex_water_y_grid_cells[i] as f32,
-            global.vertex_water_grid_size[i],
-        ),
-        attenuation: (
-            global.vertex_water_attenuation_a[i],
-            global.vertex_water_attenuation_b[i],
-            global.vertex_water_attenuation_c[i],
-            global.vertex_water_attenuation_range[i],
-        ),
-    });
-    true
 }
 
 /// Temporary standalone native delivery boundary. Disable has no configuration

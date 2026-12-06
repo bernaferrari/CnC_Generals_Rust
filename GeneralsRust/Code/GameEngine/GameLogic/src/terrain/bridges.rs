@@ -313,11 +313,6 @@ impl TerrainLogic {
         );
     }
 
-    /// C++ `TerrainLogic` water-grid enable flag after `newMap`.
-    pub fn is_water_grid_enabled(&self) -> bool {
-        self.regions.grid_requested()
-    }
-
     /// Delete a specific bridge from the terrain system.
     /// Reference: C++ TerrainLogic::deleteBridge()
     ///

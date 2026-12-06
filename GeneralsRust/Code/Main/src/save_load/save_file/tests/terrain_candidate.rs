@@ -13,7 +13,7 @@ fn world(raw: u8, enabled: bool) -> GameLogic {
                 map
             })
             .unwrap();
-        terrain.water_grid_state_mut().enabled = enabled;
+        terrain.regions_mut().water_grid_state_mut().enabled = enabled;
     }
     owner
 }
@@ -35,7 +35,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
                 foreign
                     .try_restore_logic_height_map_with_effects(2, 2, &[200; 4], &mut || {})
                     .unwrap();
-                foreign.water_grid_state_mut().enabled = false;
+                foreign.regions_mut().water_grid_state_mut().enabled = false;
             }
             manager
                 .save_game("terrain_a", &a, &fixture_save_info())
@@ -104,7 +104,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
                     .terrain()
                     .read()
                     .unwrap()
-                    .water_grid_state()
+                    .regions().water_grid_state()
                     .enabled
             );
             assert_eq!(
@@ -122,7 +122,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
                     .terrain()
                     .read()
                     .unwrap()
-                    .water_grid_state()
+                    .regions().water_grid_state()
                     .enabled
             );
             assert_eq!(
@@ -322,7 +322,7 @@ fn direct_archive_load_stages_actual_saved_map_for_fresh_and_foreign_receivers()
                 .terrain()
                 .write()
                 .unwrap()
-                .water_grid_state_mut()
+                .regions_mut().water_grid_state_mut()
                 .enabled = true;
             manager.load_game("actual_terrain", &mut foreign).unwrap();
             assert_eq!(
@@ -340,7 +340,7 @@ fn direct_archive_load_stages_actual_saved_map_for_fresh_and_foreign_receivers()
                     .terrain()
                     .read()
                     .unwrap()
-                    .water_grid_state()
+                    .regions().water_grid_state()
                     .enabled
             );
         },
@@ -392,7 +392,7 @@ fn direct_archive_bad_terrain_companion_preserves_running_foreign_world() {
                 .terrain()
                 .write()
                 .unwrap()
-                .water_grid_state_mut()
+                .regions_mut().water_grid_state_mut()
                 .enabled = true;
             let map = running.get_current_map_name().to_owned();
             let revision = running
@@ -420,7 +420,7 @@ fn direct_archive_bad_terrain_companion_preserves_running_foreign_world() {
             let terrain = running.world_services.terrain().read().unwrap();
             assert_eq!(terrain.logic_height_map_bytes(), &[90; 16]);
             assert_eq!(terrain.height_revision(), revision);
-            assert!(terrain.water_grid_state().enabled);
+            assert!(terrain.regions().water_grid_state().enabled);
             assert_eq!(
                 game_client::terrain::scorch_mesh::terrain_scorch_marks(),
                 native

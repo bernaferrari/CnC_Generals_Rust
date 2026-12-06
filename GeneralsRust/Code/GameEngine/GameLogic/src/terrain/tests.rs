@@ -162,10 +162,10 @@ fn new_map_enables_water_grid_when_waveguide1_exists() {
         path_label3: String::new(),
         bi_directional: false,
     });
-    assert!(!terrain.is_water_grid_enabled());
+    assert!(!terrain.regions().grid_requested());
     terrain.new_map(false);
     assert!(
-        terrain.is_water_grid_enabled(),
+        terrain.regions().grid_requested(),
         "C++ TerrainLogic::newMap enables the water grid when WaveGuide1 is present"
     );
 }
@@ -212,7 +212,7 @@ fn terrain_query_load_skips_new_map_finalization() {
     terrain.new_map(false);
 
     assert!(
-        !terrain.is_water_grid_enabled(),
+        !terrain.regions().grid_requested(),
         "query-mode load should skip the follow-up new_map side effects"
     );
     assert!(

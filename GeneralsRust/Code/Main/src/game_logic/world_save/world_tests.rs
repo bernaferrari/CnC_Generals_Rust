@@ -335,9 +335,9 @@ mod landmark_bridge_and_new_map_tests {
             });
         let mut terrain = gamelogic::terrain::TerrainLogic::new();
         terrain.load_map_data(map_data);
-        assert!(!terrain.is_water_grid_enabled());
+        assert!(!terrain.regions().grid_requested());
         terrain.new_map(false);
-        assert!(terrain.is_water_grid_enabled());
+        assert!(terrain.regions().grid_requested());
     }
 
     fn lifecycle_map_bytes(height: u8, waypoint_name: &str) -> Vec<u8> {
@@ -382,7 +382,7 @@ mod landmark_bridge_and_new_map_tests {
         (
             waypoint.get_name().as_str().to_owned(),
             location.z,
-            terrain.is_water_grid_enabled(),
+            terrain.regions().grid_requested(),
         )
     }
 

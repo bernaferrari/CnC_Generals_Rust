@@ -80,7 +80,7 @@ fn terrain(world: &GameLogic, raw_ground: u8, water: Option<i32>) {
         grid.set_height(height as f32);
     }
     // Actual owned restore admission; no global water hooks or area tracker.
-    terrain.restore_water_grid_state(grid);
+    terrain.regions_mut().restore_water_grid_state(grid);
 
     assert_eq!(
         terrain.get_ground_height(40., 40., None),

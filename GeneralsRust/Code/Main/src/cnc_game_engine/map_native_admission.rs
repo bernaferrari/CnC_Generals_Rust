@@ -687,7 +687,7 @@ fn prepare_native_map_visual(
             .collect(),
         ..Default::default()
     };
-    let water = terrain.water_grid_state().clone();
+    let water = terrain.regions().water_grid_state().clone();
     let source = terrain.get_source_filename().clone();
     drop(terrain);
     let mut prepared_visual =

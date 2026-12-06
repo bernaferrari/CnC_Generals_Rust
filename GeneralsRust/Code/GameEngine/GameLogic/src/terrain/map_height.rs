@@ -352,13 +352,7 @@ impl TerrainLogic {
         self.waypoints.resample_ground(|x, y| heights.get_ground_height(x, y, None));
 
         let enable = self.waypoints.by_name("WaveGuide1").is_some();
-        self.regions.set_grid_requested(enable);
-        let configured = crate::terrain_water::configure_map_water(
-            self.regions.water_grid_state_mut(),
-            enable,
-            map_name,
-            definitions,
-        );
+        let configured = self.regions.configure_map_grid(enable, map_name, definitions);
         if configured {
             if let Some(deliver) = deliver {
                 deliver(self.regions.water_grid_state());

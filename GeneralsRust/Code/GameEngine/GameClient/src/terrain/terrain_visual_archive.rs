@@ -5,27 +5,21 @@
 
 use crate::terrain::scorch_mesh::ScorchMark;
 use crate::terrain::tree_buffer::{MAX_TREES, TreeRandom, TreeSaveRecord};
+pub use generals_sim::terrain::WaterGridCellSnapshot as TerrainWaterCellArchive;
+use generals_sim::terrain::{TerrainHeightMap, WaterGridState};
 use glam::Mat4;
 use serde::{Deserialize, Serialize};
 
 /// Validated against the receiving map before applying any terrain effects.
 #[derive(Debug, Clone)]
 pub struct PreparedTerrainVisual {
-    grid: generals_sim::terrain::WaterGridState,
+    grid: WaterGridState,
     heights: Vec<u8>,
     tree_records: Vec<TreeSaveRecord>,
     scorches: Option<Vec<ScorchMark>>,
 }
 impl PreparedTerrainVisual {
-    pub fn admit_logical(
-        &self,
-        terrain: &mut gamelogic::terrain::TerrainLogic,
-    ) -> Result<(), String> {
-        terrain.try_apply_logic_height_map_bytes_with_effects(&self.heights, &mut || {})?;
-        terrain.restore_water_grid_state(self.grid.clone());
-        Ok(())
-    }
-    pub fn grid(&self) -> &generals_sim::terrain::WaterGridState {
+    pub fn grid(&self) -> &WaterGridState {
         &self.grid
     }
     pub fn heights(&self) -> &[u8] {
@@ -72,16 +66,6 @@ pub struct TerrainVisualArchive {
     pub scorches: Option<Vec<ScorchMark>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct TerrainWaterCellArchive {
-    pub x: i32,
-    pub y: i32,
-    pub height_delta: f32,
-    pub velocity: f32,
-    pub status: u8,
-    pub preferred_height: u8,
-}
-
 fn canonical_tree_record(record: &TreeSaveRecord) -> TreeSaveRecord {
     let mut record = record.clone();
     // The original matrix xfer stores the first three affine rows. Row three
@@ -98,49 +82,16 @@ fn canonical_tree_record(record: &TreeSaveRecord) -> TreeSaveRecord {
 
 /// Capture the terrain continuation from the driving logical and visual owners.
 pub fn capture_terrain_visual_archive(
-    terrain: &gamelogic::terrain::TerrainLogic,
-    native_water: Option<&generals_sim::terrain::WaterGridState>,
+    heights: &TerrainHeightMap,
+    grid: &WaterGridState,
     scorches: Option<&[ScorchMark]>,
     tree_records: Vec<TreeSaveRecord>,
 ) -> Result<TerrainVisualArchive, String> {
-    terrain.validate_height_map()?;
-    let grid = native_water
-        .unwrap_or_else(|| terrain.water_grid_state())
-        .clone();
-    let mut water_cells = Vec::new();
-    if grid.enabled {
-        let cells_x = grid.resolution.0 as i32;
-        let cells_y = grid.resolution.1 as i32;
-        let mesh_size = (cells_x as i64 + 1 + 2)
-            .saturating_mul(cells_y as i64 + 1 + 2)
-            .max(0) as usize;
-        let stride = cells_x as usize + 3;
-        for index in 0..mesh_size {
-            let x = (index % stride) as i32 - 1;
-            let y = (index / stride) as i32 - 1;
-            let key = (x, y);
-            let height_delta = grid.height_deltas.get(&key).copied().unwrap_or(0.0);
-            let motion = grid.mesh_motion.get(&key).copied().unwrap_or_default();
-            if height_delta.to_bits() != 0
-                || motion.velocity.to_bits() != 0
-                || motion.status != 0
-                || motion.preferred_height != 0
-            {
-                water_cells.push(TerrainWaterCellArchive {
-                    x,
-                    y,
-                    height_delta,
-                    velocity: motion.velocity,
-                    status: motion.status,
-                    preferred_height: motion.preferred_height,
-                });
-            }
-        }
-    }
+    heights.validate()?;
     Ok(TerrainVisualArchive {
         water_enabled: grid.enabled,
-        water_cells,
-        heights: terrain.logic_height_map_bytes().to_vec(),
+        water_cells: grid.capture_cells(),
+        heights: heights.samples().to_vec(),
         tree_records: tree_records.iter().map(canonical_tree_record).collect(),
         scorches: scorches.map(|marks| marks.to_vec()),
     })
@@ -154,51 +105,12 @@ fn canonical_matrix_row(matrix: Mat4) -> [f32; 4] {
 /// Prepare typed archive data against the receiving map without touching live
 /// logical or native terrain state.
 pub fn prepare_terrain_visual_archive(
-    terrain: &gamelogic::terrain::TerrainLogic,
+    heights: &TerrainHeightMap,
+    grid: &WaterGridState,
     archive: &TerrainVisualArchive,
 ) -> Result<PreparedTerrainVisual, String> {
-    terrain.validate_height_map()?;
-    let mut grid = terrain.water_grid_state().clone();
-    let receiving_water_enabled = grid.enabled;
-    if archive.water_enabled != receiving_water_enabled {
-        return Err("water-grid enabled flag differs from receiving map".into());
-    }
-    if archive.water_enabled {
-        let cells_x = grid.resolution.0 as i32;
-        let cells_y = grid.resolution.1 as i32;
-        grid.height_deltas.clear();
-        grid.mesh_motion.clear();
-        let mut keys = std::collections::HashSet::with_capacity(archive.water_cells.len());
-        for cell in &archive.water_cells {
-            if cell.x < -1
-                || cell.y < -1
-                || cell.x > cells_x + 1
-                || cell.y > cells_y + 1
-                || !keys.insert((cell.x, cell.y))
-            {
-                return Err(
-                    "invalid or duplicate water-grid cell in terrain visual archive".into(),
-                );
-            }
-            let key = (cell.x, cell.y);
-            if cell.height_delta.to_bits() != 0 {
-                grid.height_deltas.insert(key, cell.height_delta);
-            }
-            if cell.velocity.to_bits() != 0 || cell.status != 0 || cell.preferred_height != 0 {
-                grid.mesh_motion.insert(
-                    key,
-                    generals_sim::terrain::WaterGridMeshMotion {
-                        velocity: cell.velocity,
-                        status: cell.status,
-                        preferred_height: cell.preferred_height,
-                    },
-                );
-            }
-        }
-    } else if !archive.water_cells.is_empty() {
-        return Err("disabled water grid cannot carry water cells".into());
-    }
-    grid.enabled = archive.water_enabled;
+    heights.validate()?;
+    let grid = grid.with_saved_cells(archive.water_enabled, &archive.water_cells)?;
 
     if archive.tree_records.len() > MAX_TREES {
         return Err(format!(
@@ -213,7 +125,7 @@ pub fn prepare_terrain_visual_archive(
     {
         return Err("tree matrix contains a non-affine bottom row".into());
     }
-    if terrain.logic_height_map_bytes().is_empty() && !archive.heights.is_empty() {
+    if heights.samples().is_empty() && !archive.heights.is_empty() {
         return Err("terrain visual heights require a loaded receiving map".into());
     }
     Ok(PreparedTerrainVisual {

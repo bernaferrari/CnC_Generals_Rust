@@ -213,18 +213,6 @@ impl TerrainLogic {
             .mutate_named_water_height(name, height, damage, force)
     }
 
-    pub fn water_grid_state(&self) -> &generals_sim::terrain::WaterGridState {
-        self.regions.water_grid_state()
-    }
-
-    pub fn water_grid_state_mut(&mut self) -> &mut generals_sim::terrain::WaterGridState {
-        self.regions.water_grid_state_mut()
-    }
-
-    pub fn restore_water_grid_state(&mut self, state: generals_sim::terrain::WaterGridState) {
-        self.regions.restore_water_grid_state(state)
-    }
-
     /// Schedule the original float accumulator; even a zero duration completes
     /// on the next terrain phase, never inside the requesting script action.
     pub fn change_water_height_over_time(

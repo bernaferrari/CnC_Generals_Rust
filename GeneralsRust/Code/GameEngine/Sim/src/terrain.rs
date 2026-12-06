@@ -15,7 +15,8 @@ pub use crate::terrain_regions::{
     TerrainDynamicWaterSnapshotEntry, TerrainRegions, WaterHandle, WaterHeightChange,
 };
 pub use crate::terrain_water::{
-    WaterGridMeshMotion, WaterGridSettings, WaterGridState, WaterSurface, select_water_surface,
+    WaterGridCellSnapshot, WaterGridMeshMotion, WaterGridSettings, WaterGridState, WaterSurface,
+    select_water_surface,
     water_grid_setting_index,
 };
 pub use crate::terrain_waypoints::{

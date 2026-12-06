@@ -1812,7 +1812,7 @@ End
                             .terrain()
                             .read()
                             .unwrap()
-                            .water_grid_state(),
+                            .regions().water_grid_state(),
                     );
                     visual.add_water_velocity(0.0, 0.0, 3.0, 17.0);
                     let observed = visual.capture_water_state();
@@ -1823,7 +1823,7 @@ End
                             .terrain()
                             .read()
                             .unwrap()
-                            .water_grid_state()
+                            .regions().water_grid_state()
                             .mesh_motion
                             .is_empty()
                     );
@@ -2164,7 +2164,7 @@ End
                         .terrain()
                         .read()
                         .unwrap()
-                        .water_grid_state()
+                        .regions().water_grid_state()
                         .mesh_motion
                         .is_empty(),
                     "failed detached stage leaves receiving logical water unchanged"
@@ -2284,7 +2284,7 @@ End
                         .terrain()
                         .read()
                         .unwrap()
-                        .water_grid_state()
+                        .regions().water_grid_state()
                         .mesh_motion,
                     saved_native_water.mesh_motion,
                     "actual native archive retains receiving water motion through map staging"

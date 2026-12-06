@@ -228,7 +228,7 @@ fn grid_water_constructor_reset_and_queries_are_instance_owned() {
             let handle = first.world_services.terrain().clone();
             {
                 let mut terrain = handle.write().unwrap();
-                let grid = terrain.water_grid_state_mut();
+                let grid = terrain.regions_mut().water_grid_state_mut();
                 grid.enabled = true;
                 grid.resolution = (8.0, 8.0, 10.0);
                 grid.set_height(12.0);
@@ -249,7 +249,7 @@ fn grid_water_constructor_reset_and_queries_are_instance_owned() {
                 handle
                     .read()
                     .unwrap()
-                    .water_grid_state()
+                    .regions().water_grid_state()
                     .height_at(20.0, 20.0),
                 Some(12.0)
             );
@@ -328,12 +328,12 @@ fn water_mesh_archive_admits_only_the_validated_owner_and_preserves_cpp_fields()
         "water_mesh_archive_admits_only_the_validated_owner_and_preserves_cpp_fields",
         || {
             let (first, _) = owner_world();
-            let (second, _) = owner_world();
+            let (mut second, _) = owner_world();
             let first_handle = first.world_services.terrain().clone();
             let second_handle = second.world_services.terrain().clone();
             {
                 let mut terrain = first_handle.write().unwrap();
-                let grid = terrain.water_grid_state_mut();
+                let grid = terrain.regions_mut().water_grid_state_mut();
                 grid.enabled = true;
                 grid.resolution = (2.0, 2.0, 10.0);
                 grid.height_deltas.insert((1, 1), 3.5);
@@ -348,7 +348,7 @@ fn water_mesh_archive_admits_only_the_validated_owner_and_preserves_cpp_fields()
             }
             {
                 let mut receiving = second_handle.write().unwrap();
-                let grid = receiving.water_grid_state_mut();
+                let grid = receiving.regions_mut().water_grid_state_mut();
                 // The original wire enabled flag is validated against the
                 // receiving map, never used to reconfigure a disabled owner.
                 grid.enabled = true;
@@ -361,26 +361,25 @@ fn water_mesh_archive_admits_only_the_validated_owner_and_preserves_cpp_fields()
                 Vec::new(),
             )
             .unwrap();
-            let before = second_handle.read().unwrap().water_grid_state().clone();
+            let before = second_handle.read().unwrap().regions().water_grid_state().clone();
             let mut invalid = archive.clone();
             invalid.water_cells.push(invalid.water_cells[0]);
             assert!(
                 crate::save_load::snapshot::prepare_receiving_terrain_visual(&second, Some(&invalid))
                     .is_err()
             );
-            assert_eq!(second_handle.read().unwrap().water_grid_state(), &before);
+            assert_eq!(second_handle.read().unwrap().regions().water_grid_state(), &before);
             let prepared = crate::save_load::snapshot::prepare_receiving_terrain_visual(
                 &second,
                 Some(&archive),
             )
             .unwrap()
             .unwrap();
-            prepared
-                .admit_logical(&mut second_handle.write().unwrap())
+            crate::save_load::snapshot::admit_receiving_terrain_visual(&mut second, &prepared)
                 .unwrap();
             let second = second_handle.read().unwrap();
-            assert_eq!(second.water_grid_state().height_deltas[&(1, 1)], 3.5);
-            let motion = second.water_grid_state().mesh_motion[&(1, 1)];
+            assert_eq!(second.regions().water_grid_state().height_deltas[&(1, 1)], 3.5);
+            let motion = second.regions().water_grid_state().mesh_motion[&(1, 1)];
             assert_eq!(
                 (motion.velocity, motion.status, motion.preferred_height),
                 (2.25, 7, 9)
@@ -389,7 +388,7 @@ fn water_mesh_archive_admits_only_the_validated_owner_and_preserves_cpp_fields()
                 first_handle
                     .read()
                     .unwrap()
-                    .water_grid_state()
+                    .regions().water_grid_state()
                     .height_deltas[&(1, 1)],
                 3.5
             );
@@ -645,7 +644,7 @@ fn owned_grid_water_queries_and_detached_terrain_construction_ignore_active_worl
             let (second, _) = owner_world();
             for (world, base, delta) in [(&first, 2.0, 9.0), (&second, 30.0, 7.0)] {
                 let mut terrain = world.world_services.terrain().write().unwrap();
-                let grid = terrain.water_grid_state_mut();
+                let grid = terrain.regions_mut().water_grid_state_mut();
                 grid.enabled = true;
                 grid.set_resolution(20.0, 20.0, 10.0);
                 grid.set_height(base);

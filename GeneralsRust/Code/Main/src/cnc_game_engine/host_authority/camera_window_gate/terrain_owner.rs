@@ -181,7 +181,7 @@ impl CnCGameEngine {
             .terrain()
             .write()
             .map_err(|_| "receiving terrain poisoned")?;
-        let grid = terrain.water_grid_state();
+        let grid = terrain.regions().water_grid_state();
         require(
             grid.enabled,
             "real map definitions did not enable receiving water grid",
@@ -300,7 +300,7 @@ impl CnCGameEngine {
                 .read()
                 .map_err(|_| "peer terrain poisoned")?;
             terrain
-                .water_grid_state()
+                .regions().water_grid_state()
                 .transform
                 .w_axis
                 .truncate()

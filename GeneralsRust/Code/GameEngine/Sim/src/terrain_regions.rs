@@ -1,10 +1,13 @@
 //! A receiving map's ordered trigger regions and logical water continuations.
 
-use crate::terrain_water::{WaterGridState, WaterSurface, select_water_surface};
+use crate::terrain_water::{
+    WaterGridSettings, WaterGridState, WaterSurface, select_water_surface, water_grid_setting_index,
+};
 use crate::water_transitions::{
     WATER_GRID_NAME_CPP, WaterTransition, WaterTransitions, is_grid_water_name,
 };
 use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::ini::ini_game_data::GlobalData;
 use game_engine::polygon_trigger::{PolygonTrigger, PolygonTriggerList, PolygonWaterElevations};
 use generals_game_domain::primitives::{Coord3D, ICoord3D, Int, Region3D};
 use std::collections::HashMap;
@@ -113,8 +116,58 @@ impl TerrainRegions {
         self.water_grid = WaterGridState::default();
     }
 
-    pub fn set_grid_requested(&mut self, enabled: bool) {
-        self.grid_requested = enabled;
+    /// Apply a receiving map's explicit definitions. Visual delivery is separate.
+    pub fn configure_map_grid(
+        &mut self,
+        enable: bool,
+        map_name: &str,
+        definitions: Option<&GlobalData>,
+    ) -> bool {
+        self.grid_requested = enable;
+        if !enable {
+            self.water_grid.enabled = false;
+            return true;
+        }
+        let Some(global) = definitions else {
+            return false;
+        };
+        let map_name = map_name.trim();
+        if map_name.is_empty() {
+            return false;
+        }
+        let Some(i) = water_grid_setting_index(map_name, &global.vertex_water_available_maps)
+        else {
+            log::error!(
+                "!!!!!! Deformable water won't work because there was no group of vertex water data defined in GameData.INI for this map name '{}' !!!!!! (C. Day)",
+                map_name
+            );
+            return false;
+        };
+
+        self.water_grid.apply_settings(WaterGridSettings {
+            height_clamps: (
+                global.vertex_water_height_clamp_low[i],
+                global.vertex_water_height_clamp_hi[i],
+            ),
+            position: Coord3D::new(
+                global.vertex_water_x_position[i],
+                global.vertex_water_y_position[i],
+                global.vertex_water_z_position[i],
+            ),
+            angle: global.vertex_water_angle[i],
+            resolution: (
+                global.vertex_water_x_grid_cells[i] as f32,
+                global.vertex_water_y_grid_cells[i] as f32,
+                global.vertex_water_grid_size[i],
+            ),
+            attenuation: (
+                global.vertex_water_attenuation_a[i],
+                global.vertex_water_attenuation_b[i],
+                global.vertex_water_attenuation_c[i],
+                global.vertex_water_attenuation_range[i],
+            ),
+        });
+        true
     }
 
     pub fn grid_requested(&self) -> bool {

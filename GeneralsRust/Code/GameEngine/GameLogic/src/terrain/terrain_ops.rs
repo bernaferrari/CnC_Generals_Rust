@@ -3,6 +3,10 @@
 use super::*;
 
 impl TerrainLogic {
+    pub fn height_map(&self) -> &generals_sim::terrain::TerrainHeightMap {
+        &self.height_map
+    }
+
     /// Every admitted map is either the canonical unloaded tuple or a full grid.
     pub fn validate_height_map(&self) -> Result<(), String> {
         self.height_map.validate()

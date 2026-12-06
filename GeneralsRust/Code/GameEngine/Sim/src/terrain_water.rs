@@ -1,6 +1,7 @@
 //! Water mesh sampling and authored configuration for the receiving world.
 use glam::{Mat4, Vec3};
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 /// Mutable water mesh and authored settings for the receiving simulation.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,6 +18,17 @@ pub struct WaterGridState {
 /// Original WaterMeshData fields accompanying each logical height delta.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WaterGridMeshMotion {
+    pub velocity: f32,
+    pub status: u8,
+    pub preferred_height: u8,
+}
+
+/// Sparse cell in the saved padded mesh, including the original motion flags.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WaterGridCellSnapshot {
+    pub x: i32,
+    pub y: i32,
+    pub height_delta: f32,
     pub velocity: f32,
     pub status: u8,
     pub preferred_height: u8,
@@ -67,6 +79,97 @@ pub fn water_grid_setting_index(map_name: &str, configured_maps: &[String]) -> O
 }
 
 impl WaterGridState {
+    /// Capture nonzero rows in the original row-major mesh order.
+    pub fn capture_cells(&self) -> Vec<WaterGridCellSnapshot> {
+        if !self.enabled {
+            return Vec::new();
+        }
+
+        let keys: HashSet<_> = self
+            .height_deltas
+            .keys()
+            .chain(self.mesh_motion.keys())
+            .copied()
+            .collect();
+        let mut cells = Vec::with_capacity(keys.len());
+        for (x, y) in keys {
+            if !self.contains_saved_cell(x, y) {
+                continue;
+            }
+            let key = (x, y);
+            let height_delta = self.height_deltas.get(&key).copied().unwrap_or_default();
+            let motion = self.mesh_motion.get(&key).copied().unwrap_or_default();
+            if height_delta.to_bits() != 0
+                || motion.velocity.to_bits() != 0
+                || motion.status != 0
+                || motion.preferred_height != 0
+            {
+                cells.push(WaterGridCellSnapshot {
+                    x,
+                    y,
+                    height_delta,
+                    velocity: motion.velocity,
+                    status: motion.status,
+                    preferred_height: motion.preferred_height,
+                });
+            }
+        }
+        cells.sort_unstable_by_key(|cell| (cell.y, cell.x));
+        cells
+    }
+
+    /// Validate the saved continuation against this map's authored configuration.
+    pub fn with_saved_cells(
+        &self,
+        enabled: bool,
+        cells: &[WaterGridCellSnapshot],
+    ) -> Result<Self, String> {
+        if self.enabled != enabled {
+            return Err("water-grid enabled flag differs from receiving map".into());
+        }
+        if !enabled {
+            return if cells.is_empty() {
+                Ok(self.clone())
+            } else {
+                Err("disabled water grid cannot carry water cells".into())
+            };
+        }
+
+        let mut grid = self.clone();
+        grid.height_deltas.clear();
+        grid.mesh_motion.clear();
+        let mut keys = HashSet::with_capacity(cells.len());
+        for cell in cells {
+            let key = (cell.x, cell.y);
+            if !self.contains_saved_cell(cell.x, cell.y) || !keys.insert(key) {
+                return Err(
+                    "invalid or duplicate water-grid cell in terrain visual archive".into(),
+                );
+            }
+            if cell.height_delta.to_bits() != 0 {
+                grid.height_deltas.insert(key, cell.height_delta);
+            }
+            if cell.velocity.to_bits() != 0 || cell.status != 0 || cell.preferred_height != 0 {
+                grid.mesh_motion.insert(
+                    key,
+                    WaterGridMeshMotion {
+                        velocity: cell.velocity,
+                        status: cell.status,
+                        preferred_height: cell.preferred_height,
+                    },
+                );
+            }
+        }
+        Ok(grid)
+    }
+
+    fn contains_saved_cell(&self, x: i32, y: i32) -> bool {
+        x >= -1
+            && y >= -1
+            && i64::from(x) <= i64::from(self.resolution.0 as i32) + 1
+            && i64::from(y) <= i64::from(self.resolution.1 as i32) + 1
+    }
+
     pub fn height_at(&self, x: f32, y: f32) -> Option<f32> {
         sample_grid_height(self, x, y)
     }
@@ -178,6 +281,50 @@ pub fn select_water_surface(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sparse_snapshot_keeps_cpp_mesh_order_and_exact_motion_bits() {
+        let mut grid = WaterGridState {
+            enabled: true,
+            resolution: (2.0, 3.0, 10.0),
+            ..Default::default()
+        };
+        grid.height_deltas
+            .extend([((3, 4), 2.0), ((1, 0), -0.0), ((0, 0), 0.0), ((4, 4), 19.0)]);
+        grid.mesh_motion.insert(
+            (1, 0),
+            WaterGridMeshMotion {
+                velocity: -0.0,
+                status: 7,
+                preferred_height: 9,
+            },
+        );
+        grid.mesh_motion.insert(
+            (-1, -1),
+            WaterGridMeshMotion {
+                preferred_height: 1,
+                ..Default::default()
+            },
+        );
+
+        let rows = grid.capture_cells();
+        assert_eq!(
+            rows.iter().map(|row| (row.x, row.y)).collect::<Vec<_>>(),
+            [(-1, -1), (1, 0), (3, 4)]
+        );
+        assert_eq!(rows[1].height_delta.to_bits(), (-0.0f32).to_bits());
+        assert_eq!(rows[1].velocity.to_bits(), (-0.0f32).to_bits());
+
+        let restored = grid.with_saved_cells(true, &rows).unwrap();
+        assert_eq!(restored.capture_cells(), rows);
+        assert_eq!(
+            restored.height_deltas[&(1, 0)].to_bits(),
+            (-0.0f32).to_bits()
+        );
+        assert!(!restored.height_deltas.contains_key(&(4, 4)));
+        assert!(grid.with_saved_cells(true, &[rows[0], rows[0]]).is_err());
+        assert!(grid.with_saved_cells(false, &[]).is_err());
+    }
+
     use super::*;
 
     #[test]
