@@ -1642,7 +1642,7 @@ pub struct Object {
     /// C++ AssistedTargetingUpdate module data (AssistingClipSize / AssistingWeaponSlot).
     #[serde(default)]
     pub assisted_targeting:
-        Option<crate::game_logic::host_base_defense::HostAssistedTargetingData>,
+        Option<generals_sim::weapon::AssistedTargeting>,
 
     /// StealthDetectorUpdate configuration and current scan deadline.
     #[serde(default)]

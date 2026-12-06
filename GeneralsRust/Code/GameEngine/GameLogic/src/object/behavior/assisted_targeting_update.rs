@@ -14,6 +14,7 @@ use crate::modules::{
 use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
 use crate::object::{OBJECT_REGISTRY, Object as GameObject};
 use crate::weapon::{WeaponLockType, WeaponSlotType, WeaponStatus};
+use generals_sim::weapon::AssistedTargeting;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
@@ -29,8 +30,7 @@ fn dual_world_registry_unavailable() -> bool {
 #[derive(Clone, Debug)]
 pub struct AssistedTargetingUpdateModuleData {
     pub base: BehaviorModuleData,
-    pub clip_size: i32,
-    pub weapon_slot: WeaponSlotType,
+    pub targeting: AssistedTargeting,
     pub laser_from_assisted_name: AsciiString,
     pub laser_to_target_name: AsciiString,
 }
@@ -39,8 +39,7 @@ impl Default for AssistedTargetingUpdateModuleData {
     fn default() -> Self {
         Self {
             base: BehaviorModuleData::default(),
-            clip_size: 1,
-            weapon_slot: WeaponSlotType::Primary,
+            targeting: AssistedTargeting::default(),
             laser_from_assisted_name: AsciiString::new(),
             laser_to_target_name: AsciiString::new(),
         }
@@ -251,7 +250,8 @@ impl AssistedTargetingUpdateInterface for AssistedTargetingUpdate {
         let data = guard.downcast_ref::<AssistedTargetingUpdateModuleData>()
             .expect("Invalid module data");
         me.set_weapon_lock(
-            data.weapon_slot,
+            WeaponSlotType::from_u32(u32::from(data.targeting.weapon_slot))
+                .unwrap_or(WeaponSlotType::Primary),
             WeaponLockType::LockedTemporarily,
         );
         let me_id = me.get_id();
@@ -259,7 +259,7 @@ impl AssistedTargetingUpdateInterface for AssistedTargetingUpdate {
         let mut params =
             AiCommandParams::new(AiCommandType::AttackObject, CommandSourceType::FromAi);
         params.obj = Some(victim_object_id);
-        params.int_value = data.clip_size;
+        params.int_value = data.targeting.clip_size as i32;
         drop(guard);
         let _ = ai_arc.lock().ok().map(|mut ai| ai.execute_command(&params));
 
@@ -385,7 +385,7 @@ fn parse_clip_size(
     if tokens.is_empty() {
         return Err(INIError::InvalidData);
     }
-    data.clip_size = tokens[0].parse().map_err(|_| INIError::InvalidData)?;
+    data.targeting.clip_size = tokens[0].parse::<i32>().map_err(|_| INIError::InvalidData)? as u32;
     Ok(())
 }
 
@@ -407,7 +407,7 @@ fn parse_weapon_slot(
         "TERTIARY" => WeaponSlotType::Tertiary,
         _ => return Err(INIError::InvalidData),
     };
-    data.weapon_slot = slot;
+    data.targeting.weapon_slot = slot as u8;
     Ok(())
 }
 
@@ -494,7 +494,7 @@ mod tests {
         }
 
         let module_data = game_engine::common::thing::module::ModuleDataHandle::new(AssistedTargetingUpdateModuleData {
-            weapon_slot: WeaponSlotType::Secondary,
+            targeting: AssistedTargeting { clip_size: 1, weapon_slot: WeaponSlotType::Secondary as u8 },
             ..Default::default()
         });
         let assisted = AssistedTargetingUpdate::new_with_module_data(Arc::clone(&object), module_data).unwrap();
@@ -514,9 +514,9 @@ mod tests {
         let mut ini = INI::new();
         let mut data = AssistedTargetingUpdateModuleData::default();
         parse_weapon_slot(&mut ini, &mut data, &["secondary"]).unwrap();
-        assert_eq!(data.weapon_slot, WeaponSlotType::Secondary);
+        assert_eq!(data.targeting.weapon_slot, WeaponSlotType::Secondary as u8);
         parse_weapon_slot(&mut ini, &mut data, &["TERTIARY"]).unwrap();
-        assert_eq!(data.weapon_slot, WeaponSlotType::Tertiary);
+        assert_eq!(data.targeting.weapon_slot, WeaponSlotType::Tertiary as u8);
         assert!(
             parse_weapon_slot(&mut ini, &mut data, &["SECONDARY_WEAPON"]).is_err(),
             "C++ parseLookupList recognizes only PRIMARY/SECONDARY/TERTIARY"

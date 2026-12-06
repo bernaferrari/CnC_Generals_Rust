@@ -14,6 +14,7 @@ fn patriot_assist_binary_data_stream_laser_residual() {
 
     ensure_host_weapon_store();
     let mut game_logic = GameLogic::new();
+    ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_tank_template(&mut game_logic);
 
     let mut patriot_tpl = crate::game_logic::ThingTemplate::new("USA_Patriot");
@@ -50,6 +51,8 @@ fn patriot_assist_binary_data_stream_laser_residual() {
     }
     for id in [requester_id, assistant_id] {
         if let Some(p) = game_logic.host_object_mut(id) {
+            p.assisted_targeting =
+                Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
             if let Some(w) = p.weapon.as_mut() {
                 w.last_fire_time = -10.0;
             }
@@ -195,6 +198,7 @@ fn lazr_patriot_assist_equivalent_family_residual() {
 
     ensure_host_weapon_store();
     let mut game_logic = GameLogic::new();
+    ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_tank_template(&mut game_logic);
 
     let mut lazr_tpl = crate::game_logic::ThingTemplate::new("TestLazrPatriot");
@@ -256,6 +260,8 @@ fn lazr_patriot_assist_equivalent_family_residual() {
     }
     for id in [lazr_a, lazr_b, stock] {
         if let Some(p) = game_logic.host_object_mut(id) {
+            p.assisted_targeting =
+                Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
             if let Some(w) = p.weapon.as_mut() {
                 w.last_fire_time = -10.0;
             }

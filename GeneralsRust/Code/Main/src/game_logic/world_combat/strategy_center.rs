@@ -590,12 +590,7 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ Weapon::processRequestAssistance residual for leftover RequestAssistRange.
-    ///
-    /// Same-team equivalent Patriots within leftover `getRequestAssistRange()` that
-    /// are free to assist accept a clip of **4** assist-weapon shots (range **450**).
-    /// Zero skips the request; signed negative nonzero ranges still scan and
-    /// square to a positive radius (C++ `if (getRequestAssistRange() && victimObj)`).
+    /// Ask only the firing object's controller's equivalent batteries.
     pub(in super::super) fn process_patriot_assist_request(
         &mut self,
         requester_id: ObjectId,
@@ -604,20 +599,19 @@ impl GameLogic {
     ) {
         use crate::game_logic::host_base_defense::{
             PendingPatriotAssist, is_patriot_free_to_assist, make_patriot_assist_lasers,
-            patriot_request_assist_range_for_template,
         };
 
         let Some(requester) = self.objects.get(&requester_id) else {
             return;
         };
-        let requester_team = requester.team;
+        let Some(controller) = self.player_owner_for_host_object(requester) else {
+            return;
+        };
+        let Some(rule) = requester.borrow_selected_native_weapon_rule(slot) else {
+            return;
+        };
+        let request_range = rule.get_request_assist_range();
         let requester_template = requester.template_name.clone();
-        let requester_primary = requester
-            .authored_weapon_name_for_slot(0)
-            .map(str::to_owned);
-        let requester_slot_weapon = requester
-            .authored_weapon_name_for_slot(slot)
-            .map(str::to_owned);
         let requester_pos = requester.get_position();
 
         let Some(victim) = self.objects.get(&victim_id) else {
@@ -629,21 +623,6 @@ impl GameLogic {
         // victim therefore recruits exactly like a live one.
         let victim_pos = victim.get_position();
 
-        // Weapon.cpp:2477 reads the fired WeaponTemplate, not a process store
-        // entry with the same name. Retain the legacy adapter only for
-        // programmatic objects that have no bound native WeaponSet row.
-        let request_range = requester
-            .selected_native_weapon_rule(slot)
-            .map(|weapon| weapon.get_request_assist_range())
-            .unwrap_or_else(|| {
-                self.with_own_services(|| {
-                    patriot_request_assist_range_for_template(
-                        &requester_template,
-                        slot == crate::game_logic::host_base_defense::PATRIOT_AIR_WEAPON_SLOT,
-                        requester_slot_weapon.as_deref(),
-                    )
-                })
-            });
         // C++ Weapon.cpp:2477-2478 tests floating-point nonzero, not `> 0`:
         // a signed nonzero range still requests assistance and is squared below.
         if !generals_sim::weapon::requests_assistance(request_range, true) {
@@ -653,15 +632,14 @@ impl GameLogic {
         self.patriot_assist_residual_requests =
             self.patriot_assist_residual_requests.saturating_add(1);
 
-        // Pure residual acquire: free equivalent Patriots in leftover
-        // RequestAssistRange, in controlling-player object iteration order.
-        // C++ does not sort nearest-first or test helper-to-victim weapon range.
+        // C++ Weapon.cpp:2865–2893 checks the distance to the requester.
+        // The AI attack owns the distance to the eventual victim.
         let current_time = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
-        let cand_snap: Vec<_> = self
+        let candidates: Vec<_> = self
             .objects
             .registered()
             .filter_map(|(&id, obj)| {
-                if id == requester_id || obj.team != requester_team {
+                if id == requester_id || obj.owner_player_id != Some(controller) {
                     return None;
                 }
                 // C++ Weapon.cpp:2874 requestOf->getTemplate()->isEquivalentTo(
@@ -674,7 +652,10 @@ impl GameLogic {
                     (Some(a), Some(b)) => b.is_equivalent_to(a),
                     _ => requester_template == obj.template_name,
                 };
-                if !equivalent {
+                let assistant_pos = obj.get_position();
+                if !equivalent || !generals_sim::weapon::within_request_assist_range(
+                    requester_pos, assistant_pos, request_range,
+                ) {
                     return None;
                 }
                 // C++ Weapon::processRequestAssistance: only Objects with an
@@ -682,41 +663,24 @@ impl GameLogic {
                 let assist = obj.assisted_targeting?;
                 // C++ isFreeToAssist (AssistedTargetingUpdate.cpp:61-70) only checks
                 // isAbleToAttack + READY_TO_FIRE: no already-assisting gate.
-                let already_assisting = false;
-                let weapon_ready = obj
-                    .weapon
-                    .as_ref()
-                    .is_some_and(|w| Object::weapon_ready(w, current_time));
+                let weapon_ready = obj.selected_weapon_slot()
+                    .and_then(|slot| obj.weapon_slot(slot))
+                    .is_some_and(|weapon| Object::weapon_ready(weapon, current_time));
                 if !is_patriot_free_to_assist(
                     obj.is_alive(),
                     obj.is_constructed(),
                     obj.can_attack(),
                     obj.status.under_construction,
-                    already_assisting,
+                    false,
                     weapon_ready,
                 ) {
                     return None;
                 }
                 // C++ makeAssistanceRequest (Weapon.cpp:2865-2893) has no
                 // assistant-to-victim range check.
-                let assistant_pos = obj.get_position();
                 Some((id, obj.template_name.clone(), assistant_pos, assist))
             })
             .collect();
-        // C++ Player::iterateObjects order is not nearest-first acquisition
-        // order. Test squared center distance in the registered iteration
-        // order (Weapon.cpp:2907-2909); do not route through the target filter.
-        let candidates: Vec<(ObjectId, String, Vec3, _)> = cand_snap
-            .into_iter()
-            .filter(|(_, _, assistant_pos, _)| {
-                generals_sim::weapon::within_request_assist_range(
-                    requester_pos,
-                    *assistant_pos,
-                    request_range,
-                )
-            })
-            .collect();
-
         for (assistant_id, assistant_template, assistant_pos, assist) in candidates {
             // C++ re-assistAttack -> aiAttackObject(victim, clip) retargets and
             // resets max shots (AIUpdate.cpp:3417): replace, never stack.

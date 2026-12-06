@@ -2,7 +2,7 @@
 //! AssistedTargetingUpdate module (AssistedTargetingUpdate.cpp:74-75,
 //! AssistedTargetingUpdate.h:26-27 defaults), not hardcoded clip 4 / slot 0.
 use super::*;
-use crate::game_logic::host_base_defense::HostAssistedTargetingData;
+use generals_sim::weapon::AssistedTargeting;
 use crate::game_logic::{Player, Team};
 use glam::Vec3;
 
@@ -42,7 +42,7 @@ fn authored_assist_module_binds_clip_and_slot() {
     let id = w.create_object_for_player("AmericaPatriotBattery", 0, Vec3::ZERO).unwrap();
     assert_eq!(
         w.host_object(id).unwrap().assisted_targeting,
-        Some(HostAssistedTargetingData { clip_size: 2, weapon_slot: 1 })
+        Some(AssistedTargeting { clip_size: 2, weapon_slot: 1 })
     );
 }
 
@@ -52,7 +52,7 @@ fn authored_assist_module_defaults_match_cpp() {
     let id = w.create_object_for_player("AmericaPatriotBattery", 0, Vec3::ZERO).unwrap();
     assert_eq!(
         w.host_object(id).unwrap().assisted_targeting,
-        Some(HostAssistedTargetingData { clip_size: 1, weapon_slot: 0 })
+        Some(AssistedTargeting { clip_size: 1, weapon_slot: 0 })
     );
 }
 
@@ -301,4 +301,47 @@ fn unauthored_ranger_create_primary_is_empty_as_cpp() {
         "unauthored Ranger SECONDARY not empty: {:?}",
         o.weapon_slot(1)
     );
+}
+
+#[test]
+fn assist_uses_the_fired_rule_and_only_recruits_the_exact_controller() {
+    use generals_sim::weapon::WeaponDefinition;
+
+    const NAME: &str = "AmericaPatriotBattery";
+    let mut w = world(&patriot(concat!(
+        "  WeaponSet\n Conditions = NONE\n Weapon = PRIMARY OwnedAssistRequest\n",
+        " Weapon = SECONDARY OwnedAssistShot\n End\n",
+        " Behavior = AssistedTargetingUpdate AssistTag\n AssistingClipSize = 2\n",
+        " AssistingWeaponSlot = SECONDARY\n End\n",
+    )));
+    w.add_player(Player::new(2, Team::USA, "SameFactionPeer", false));
+    let mut request = WeaponDefinition::new("OwnedAssistRequest".into());
+    request.request_assist_range = -100.0;
+    request.attack_range = 200.0;
+    request.primary_damage = 10.0;
+    let mut assist = WeaponDefinition::new("OwnedAssistShot".into());
+    assist.attack_range = 200.0;
+    assist.primary_damage = 10.0;
+    w.admit_receiving_weapon_snapshot(vec![(request.name.clone(), request), (assist.name.clone(), assist)]).unwrap();
+
+    let requester = w.create_object_for_player(NAME, 0, Vec3::ZERO).unwrap();
+    let helper = w.create_object_for_player(NAME, 0, Vec3::new(40.0, 0.0, 0.0)).unwrap();
+    let peer = w.create_object_for_player(NAME, 2, Vec3::new(10.0, 0.0, 0.0)).unwrap();
+    let victim = w.create_object_for_player("AuthoredVictim", 1, Vec3::new(80.0, 0.0, 0.0)).unwrap();
+    w.frame = 100;
+    for id in [helper, peer] {
+        let weapon = w.objects.get_mut(&id).unwrap().weapon.as_mut().unwrap();
+        weapon.last_fire_time = -10.0;
+        weapon.next_fire_frame = 0;
+    }
+
+    w.process_patriot_assist_request(requester, victim, 1);
+    assert!(w.pending_patriot_assists.is_empty(), "the zero-range weapon cannot recruit");
+    w.process_patriot_assist_request(requester, victim, 0);
+    let recruits: Vec<_> = w.pending_patriot_assists.iter().map(|request| request.assistant_id).collect();
+    assert_eq!(recruits, vec![helper]);
+    w.pending_patriot_assists.clear();
+    w.objects.get_mut(&requester).unwrap().owner_player_id = None;
+    w.process_patriot_assist_request(requester, victim, 0);
+    assert!(w.pending_patriot_assists.is_empty());
 }

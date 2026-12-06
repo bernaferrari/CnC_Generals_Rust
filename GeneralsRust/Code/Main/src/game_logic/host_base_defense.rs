@@ -1635,39 +1635,6 @@ pub fn is_patriot_free_to_assist(
         && weapon_ready
 }
 
-/// Leftover `WeaponTemplate::getRequestAssistRange` (C++ Weapon.cpp:2477 / :2907).
-///
-/// Live Patriot assist must read the leftover store. Missing template → 0
-/// (C++ default `m_requestAssistRange`).
-pub fn leftover_request_assist_range(weapon_name: &str) -> f32 {
-    crate::game_logic::weapon_bootstrap::read_legacy_weapon_definition(weapon_name, |rule| {
-        // C++ preserves the authored signed Real. A negative nonzero range
-        // still requests assistance and acquires a positive squared radius.
-        rule.map(|wt| wt.get_request_assist_range())
-    })
-    .ok()
-    .flatten()
-    .unwrap_or(0.0)
-}
-
-/// RequestAssistRange for the weapon that fired. An authored zero is
-/// authoritative; the residual template table is only for unbound weapons.
-pub fn patriot_request_assist_range_for_template(
-    template_name: &str,
-    air_slot: bool,
-    authored_weapon: Option<&str>,
-) -> f32 {
-    if let Some(weapon_name) = authored_weapon {
-        return leftover_request_assist_range(weapon_name);
-    }
-    let weapon_name = if air_slot {
-        secondary_weapon_name_for_defense(template_name)
-    } else {
-        primary_weapon_name_for_defense(template_name)
-    };
-    leftover_request_assist_range(weapon_name.unwrap_or(PATRIOT_PRIMARY_WEAPON))
-}
-
 /// Whether assistant is within leftover RequestAssistRange of the requesting Patriot.
 pub fn is_within_patriot_request_assist_range(dist_2d: f32, request_assist_range: f32) -> bool {
     // C++ Weapon.cpp:2906-2909 compares squared 2D center distance with the
@@ -1685,58 +1652,12 @@ pub fn is_within_patriot_assist_weapon_range(dist_2d: f32) -> bool {
     dist_2d <= PATRIOT_ASSIST_RANGE
 }
 
-/// Authored AssistedTargetingUpdate module data bound onto a Main Object.
-///
-/// C++ AssistedTargetingUpdate.h:26-27 defaults (clip 1, PRIMARY_WEAPON);
-/// AssistedTargetingUpdate.cpp:74-75 locks `m_weaponSlot` and attacks with `m_clipSize`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct HostAssistedTargetingData {
-    /// Bit-preserved C++ signed Int clip size in the existing u32 storage shape.
-    pub clip_size: u32,
-    /// 0 = PRIMARY, 1 = SECONDARY, 2 = TERTIARY.
-    pub weapon_slot: u8,
-}
-
-impl HostAssistedTargetingData {
-    /// Retail AmericaPatriotBattery ModuleTag_07 residual for unadmitted templates.
-    pub const RETAIL_PATRIOT: Self = Self {
+#[cfg(test)]
+pub(crate) const RETAIL_PATRIOT_ASSIST: generals_sim::weapon::AssistedTargeting =
+    generals_sim::weapon::AssistedTargeting {
         clip_size: PATRIOT_ASSISTING_CLIP_SIZE,
-        // FactionBuilding.ini ModuleTag_07: AssistingWeaponSlot = SECONDARY
-        // (PatriotMissileAssistWeapon, retail slots from hq-2qedt.32.2).
         weapon_slot: 1,
     };
-
-    /// Bind from the Object's admitted module declarations; `None` when the
-    /// Object declares no AssistedTargetingUpdate.
-    pub fn from_modules(
-        modules: &[crate::assets::ini_parser::BehaviorModuleDefinition],
-    ) -> Option<Self> {
-        let module = modules
-            .iter()
-            .find(|m| m.class_name.eq_ignore_ascii_case("AssistedTargetingUpdate"))?;
-        let mut data = Self {
-            clip_size: 1,
-            weapon_slot: 0,
-        };
-        if let Some(v) = module
-            .attribute("AssistingClipSize")
-            .and_then(|v| v.trim().parse::<i32>().ok())
-        {
-            // C++ INI::parseInt preserves a signed negative clip. Keep the
-            // existing u32 storage/wire shape as the bit pattern of that Int;
-            // consumers cast back to i32 when issuing aiAttackObject.
-            data.clip_size = v as u32;
-        }
-        if let Some(v) = module.attribute("AssistingWeaponSlot") {
-            data.weapon_slot = match v.trim().to_ascii_uppercase().as_str() {
-                "SECONDARY" | "SECONDARY_WEAPON" => 1,
-                "TERTIARY" | "TERTIARY_WEAPON" => 2,
-                _ => 0,
-            };
-        }
-        Some(data)
-    }
-}
 
 /// Pending assist clip residual (AssistingClipSize shots at DelayBetweenShots).
 #[derive(Debug, Clone, PartialEq)]
@@ -1761,7 +1682,7 @@ impl PendingPatriotAssist {
         requester_id: ObjectId,
         start_frame: u32,
         assistant_template: impl Into<String>,
-        assist: HostAssistedTargetingData,
+        assist: generals_sim::weapon::AssistedTargeting,
         assistant_laser: bool,
     ) -> Self {
         Self {
@@ -2542,7 +2463,7 @@ mod tests {
             ObjectId(3),
             10,
             "AmericaPatriotBattery",
-            HostAssistedTargetingData::RETAIL_PATRIOT,
+            RETAIL_PATRIOT_ASSIST,
             false,
         );
         assert_eq!(pending.shots_remaining, 4);
@@ -2630,35 +2551,6 @@ mod tests {
         assert_eq!(live.len(), 2);
         assert_eq!(expire_patriot_assist_lasers(&mut live, 28), 2);
         assert!(live.is_empty());
-    }
-
-    #[test]
-    fn leftover_request_assist_range_reads_store_not_hardcode() {
-        use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
-        use gamelogic::weapon::{WeaponTemplate, with_weapon_store_mut};
-
-        ensure_host_weapon_store();
-        const NAME: &str = "__RustRequestAssistRangePeel";
-        let _ = with_weapon_store_mut(|store| {
-            let mut template = WeaponTemplate::new(NAME.to_string());
-            template.request_assist_range = 50.0;
-            store.add_weapon_template(template);
-        });
-        assert!((leftover_request_assist_range(NAME) - 50.0).abs() < 0.01);
-        assert!(generals_sim::weapon::within_request_assist_range(
-            Vec3::ZERO,
-            Vec3::new(50.0, 0.0, 0.0),
-            leftover_request_assist_range(NAME)
-        ));
-        assert!(!generals_sim::weapon::within_request_assist_range(
-            Vec3::ZERO,
-            Vec3::new(51.0, 0.0, 0.0),
-            leftover_request_assist_range(NAME)
-        ));
-        assert_eq!(
-            leftover_request_assist_range("__MissingRequestAssistWeapon"),
-            0.0
-        );
     }
 
     #[test]

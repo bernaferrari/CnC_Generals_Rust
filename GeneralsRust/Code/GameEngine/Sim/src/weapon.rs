@@ -29,7 +29,7 @@ pub use approach::{
     boundary_vector_2d, evaluate_weapon_approach, minimum_range_backup_direction,
     minimum_range_backup_position, minimum_range_backup_required,
 };
-pub use assist::{requests_assistance, within_request_assist_range};
+pub use assist::{AssistedTargeting, requests_assistance, within_request_assist_range};
 pub use bonus::{
     WeaponBonusCompositionFacts, WeaponBonusContainerFacts, compose_weapon_bonus_condition_flags,
     compute_weapon_bonus, compute_weapon_bonus_from_composed_flags,

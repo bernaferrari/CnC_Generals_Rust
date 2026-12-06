@@ -2699,6 +2699,7 @@ fn patriot_does_not_request_assist_while_weapon_not_ready() {
 
     ensure_host_weapon_store();
     let mut game_logic = GameLogic::new();
+    ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_tank_template(&mut game_logic);
     let mut patriot_tpl = crate::game_logic::ThingTemplate::new("USA_Patriot");
     patriot_tpl
@@ -2774,6 +2775,7 @@ fn patriot_temp_locked_assistant_does_not_re_request_assist() {
 
     ensure_host_weapon_store();
     let mut game_logic = GameLogic::new();
+    ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_tank_template(&mut game_logic);
     let mut patriot_tpl = crate::game_logic::ThingTemplate::new("USA_Patriot");
     patriot_tpl
@@ -2853,6 +2855,7 @@ fn patriot_assist_clip_counts_exactly_four_fire_commits_via_update() {
 
     ensure_host_weapon_store();
     let mut game_logic = GameLogic::new();
+    ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_tank_template(&mut game_logic);
     let mut patriot_tpl = crate::game_logic::ThingTemplate::new("USA_Patriot");
     patriot_tpl
@@ -2877,6 +2880,10 @@ fn patriot_assist_clip_counts_exactly_four_fire_commits_via_update() {
     let assistant_id = game_logic
         .create_object("USA_Patriot", Team::USA, Vec3::new(190.0, 0.0, 0.0))
         .expect("assistant");
+    for id in [assistant_id] {
+        game_logic.host_object_mut(id).unwrap().assisted_targeting =
+            Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
+    }
     let enemy_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(-200.0, 0.0, 0.0))
         .expect("enemy");
@@ -2937,6 +2944,7 @@ fn patriot_assist_request_ignores_helper_victim_range_and_already_assisting() {
 
     ensure_host_weapon_store();
     let mut game_logic = GameLogic::new();
+    ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_tank_template(&mut game_logic);
     let mut patriot_tpl = crate::game_logic::ThingTemplate::new("USA_Patriot");
     patriot_tpl
@@ -2967,6 +2975,10 @@ fn patriot_assist_request_ignores_helper_victim_range_and_already_assisting() {
         .create_object("USA_Patriot", Team::USA, Vec3::new(0.0, 0.0, 50.0))
         .expect("busy helper");
     let victim_far = PATRIOT_REQUEST_ASSIST_RANGE * 0.5 + 600.0;
+    for id in [far_helper, busy_helper] {
+        game_logic.host_object_mut(id).unwrap().assisted_targeting =
+            Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
+    }
     let enemy_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(victim_far, 0.0, 0.0))
         .expect("enemy");
@@ -3020,24 +3032,19 @@ fn patriot_assist_request_ignores_helper_victim_range_and_already_assisting() {
 #[test]
 fn signed_negative_request_assist_range_recruits_within_squared_radius_residual() {
     use crate::game_logic::host_base_defense::{
-        HostAssistedTargetingData, PATRIOT_SECONDARY_WEAPON,
+        RETAIL_PATRIOT_ASSIST, PATRIOT_SECONDARY_WEAPON,
     };
-    use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
-    use gamelogic::weapon::{WeaponTemplate, with_weapon_store_mut};
-
     const NEGATIVE_REQUEST_WEAPON: &str = "__NegativeRequestAssistRangeWitness";
     let mut game_logic = GameLogic::new();
-    game_logic.with_own_services(|| {
-        ensure_host_weapon_store();
-        let _ = with_weapon_store_mut(|store| {
-            let mut template = WeaponTemplate::new(NEGATIVE_REQUEST_WEAPON.to_string());
-            template.request_assist_range = -100.0;
-            template.primary_damage = 10.0;
-            template.attack_range = 300.0;
-            template.clip_size = 1;
-            store.add_weapon_template(template);
-        });
-    });
+    let mut template = generals_sim::weapon::WeaponDefinition::new(NEGATIVE_REQUEST_WEAPON.into());
+    template.request_assist_range = -100.0;
+    template.primary_damage = 10.0;
+    template.attack_range = 300.0;
+    template.clip_size = 1;
+    game_logic
+        .admit_receiving_weapon_snapshot(vec![(NEGATIVE_REQUEST_WEAPON.into(), template)])
+        .unwrap();
+    ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_tank_template(&mut game_logic);
     let mut tpl = crate::game_logic::ThingTemplate::new("NegativeRangePatriot");
     tpl.add_kind_of(KindOf::Structure)
@@ -3065,7 +3072,7 @@ fn signed_negative_request_assist_range_recruits_within_squared_radius_residual(
         .expect("victim");
     for id in [requester, near_helper, far_helper] {
         let object = game_logic.host_object_mut(id).unwrap();
-        object.assisted_targeting = Some(HostAssistedTargetingData::RETAIL_PATRIOT);
+        object.assisted_targeting = Some(RETAIL_PATRIOT_ASSIST);
         for slot in 0..3u8 {
             if let Some(weapon) = object.weapon_slot_mut(slot) {
                 weapon.last_fire_time = -10.0;
@@ -3102,13 +3109,14 @@ fn signed_negative_request_assist_range_recruits_within_squared_radius_residual(
 #[test]
 fn assist_scan_does_not_recheck_victim_aliveness_residual() {
     use crate::game_logic::host_base_defense::{
-        HostAssistedTargetingData, PATRIOT_PRIMARY_WEAPON, PATRIOT_REQUEST_ASSIST_RANGE,
+        RETAIL_PATRIOT_ASSIST, PATRIOT_PRIMARY_WEAPON, PATRIOT_REQUEST_ASSIST_RANGE,
         PATRIOT_SECONDARY_WEAPON,
     };
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
     ensure_host_weapon_store();
     let mut game_logic = GameLogic::new();
+    ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_tank_template(&mut game_logic);
     let mut tpl = crate::game_logic::ThingTemplate::new("DeadVictimAssistPatriot");
     tpl.add_kind_of(KindOf::Structure)
@@ -3137,7 +3145,7 @@ fn assist_scan_does_not_recheck_victim_aliveness_residual() {
         .expect("victim");
     for id in [requester, helper] {
         let object = game_logic.host_object_mut(id).unwrap();
-        object.assisted_targeting = Some(HostAssistedTargetingData::RETAIL_PATRIOT);
+        object.assisted_targeting = Some(RETAIL_PATRIOT_ASSIST);
         for slot in 0..3u8 {
             if let Some(weapon) = object.weapon_slot_mut(slot) {
                 weapon.last_fire_time = -10.0;
@@ -3179,6 +3187,7 @@ fn patriot_re_ask_replaces_pending_assist_and_resets_clip() {
 
     ensure_host_weapon_store();
     let mut game_logic = GameLogic::new();
+    ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_tank_template(&mut game_logic);
     let mut patriot_tpl = crate::game_logic::ThingTemplate::new("USA_Patriot");
     patriot_tpl
@@ -3201,6 +3210,10 @@ fn patriot_re_ask_replaces_pending_assist_and_resets_clip() {
     let helper = game_logic
         .create_object("USA_Patriot", Team::USA, Vec3::new(0.0, 0.0, 50.0))
         .expect("helper");
+    for id in [helper] {
+        game_logic.host_object_mut(id).unwrap().assisted_targeting =
+            Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
+    }
     let old_victim = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(200.0, 0.0, -50.0))
         .expect("old victim");
@@ -3260,6 +3273,7 @@ fn patriot_assist_laser_family_keys_on_authored_weapon_not_template_name() {
         ("Lazr_AmericaPatriotBattery", PATRIOT_PRIMARY_WEAPON, PATRIOT_ASSIST_WEAPON, PATRIOT_SECONDARY_WEAPON, false),
     ] {
         let mut game_logic = GameLogic::new();
+        ensure_test_player_for_team(&mut game_logic, Team::USA);
         ensure_test_tank_template(&mut game_logic);
         let mut tpl = crate::game_logic::ThingTemplate::new(name);
         tpl.add_kind_of(KindOf::Structure)
@@ -3282,7 +3296,7 @@ fn patriot_assist_laser_family_keys_on_authored_weapon_not_template_name() {
             let o = game_logic.host_object_mut(id).unwrap();
             // Programmatic templates do not carry an admitted Behavior block.
             // Install the authored module explicitly rather than deriving it from the name.
-            o.assisted_targeting = Some(crate::game_logic::host_base_defense::HostAssistedTargetingData::RETAIL_PATRIOT);
+            o.assisted_targeting = Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
             for slot in 0..3u8 {
                 if let Some(w) = o.weapon_slot_mut(slot) {
                     w.last_fire_time = -10.0;
@@ -3301,7 +3315,7 @@ fn patriot_assist_laser_family_keys_on_authored_weapon_not_template_name() {
         game_logic.process_patriot_assist_request(requester, enemy, 0);
         assert!(game_logic.pending_patriot_assists.is_empty(), "{name}: helper without module cannot assist");
         game_logic.host_object_mut(helper).unwrap().assisted_targeting =
-            Some(crate::game_logic::host_base_defense::HostAssistedTargetingData::RETAIL_PATRIOT);
+            Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
         game_logic.process_patriot_assist_request(requester, enemy, 0);
         let clip = game_logic
             .pending_patriot_assists

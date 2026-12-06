@@ -2161,27 +2161,14 @@ impl GameLogic {
                 }
             }
 
-            // Constructor data precedes player upgrade application in initObject.
-            // C++ AssistedTargetingUpdate.cpp:74-75: authored slot/clip from the
-            // admitted module; retail Patriot residual only when unadmitted.
-            object.assisted_targeting = match object
-                .thing()
-                .template
-                .receiving_object_definition
-                .as_ref()
-            {
-                Some(definition) => {
-                    crate::game_logic::host_base_defense::HostAssistedTargetingData::from_modules(
-                        &definition.behavior_modules,
-                    )
-                }
-                None => crate::game_logic::host_base_defense::is_patriot_battery_structure(
-                    template_name,
+            // C++ AssistedTargetingUpdate.cpp:74–75 uses the authored clip
+            // and slot. Capture the immutable configuration at object birth.
+            object.assisted_targeting = object
+                .get_template()
+                .authored_module_data::<gamelogic::object::behavior::AssistedTargetingUpdateModuleData>(
+                    "AssistedTargetingUpdate",
                 )
-                .then_some(
-                    crate::game_logic::host_base_defense::HostAssistedTargetingData::RETAIL_PATRIOT,
-                ),
-            };
+                .map(|data| data.targeting);
             // Typed admission: a captured Object's declared mine module selects
             // and parameterizes the runtime (MinefieldBehavior.cpp:59-112 /
             // DemoTrapUpdate.cpp:46-87 / StickyBombUpdate.cpp:29-42 only

@@ -2,6 +2,20 @@
 
 use glam::Vec3;
 
+/// Authored clip budget and slot for AssistedTargetingUpdate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AssistedTargeting {
+    /// The signed C++ Int is stored as its bit pattern.
+    pub clip_size: u32,
+    pub weapon_slot: u8,
+}
+
+impl Default for AssistedTargeting {
+    fn default() -> Self {
+        Self { clip_size: 1, weapon_slot: 0 }
+    }
+}
+
 /// C++ `Weapon::shouldRequestAssist` truth gate (Weapon.cpp:2477-2478):
 /// floating-point nonzero range plus a victim. Signed ranges are not clamped.
 pub fn requests_assistance(request_assist_range: f32, victim_exists: bool) -> bool {
