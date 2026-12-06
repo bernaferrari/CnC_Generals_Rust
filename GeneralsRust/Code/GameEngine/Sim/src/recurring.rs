@@ -26,7 +26,8 @@ pub enum RecurringUpdate {
     DozerBoredRepair,
     RebuildHoles,
     Movement,
-    SpecialPowers,
+    /// Keeps the final-phase heap entry that determines the next frame's tie order.
+    FrameBoundary,
 }
 
 impl RecurringUpdate {
@@ -36,7 +37,7 @@ impl RecurringUpdate {
         RecurringUpdate::DozerBoredRepair,
         RecurringUpdate::RebuildHoles,
         RecurringUpdate::Movement,
-        RecurringUpdate::SpecialPowers,
+        RecurringUpdate::FrameBoundary,
     ];
 
     fn phase(self) -> UpdatePhase {
@@ -46,7 +47,7 @@ impl RecurringUpdate {
             | RecurringUpdate::DozerBoredRepair
             | RecurringUpdate::RebuildHoles => UpdatePhase::Initial,
             RecurringUpdate::Movement => UpdatePhase::Normal,
-            RecurringUpdate::SpecialPowers => UpdatePhase::Final,
+            RecurringUpdate::FrameBoundary => UpdatePhase::Final,
         }
     }
 }
@@ -235,14 +236,32 @@ mod tests {
     }
 
     #[test]
+    fn final_heap_entry_preserves_the_next_frames_tied_callback_order() {
+        use RecurringUpdate::{
+            Construction as C, DozerBoredRepair as B, FrameBoundary as F, Movement as M,
+            RebuildHoles as R, SellList as S,
+        };
+
+        let mut heap = RecurringUpdates::new();
+        for (frame, expected) in [
+            (1, [C, S, R, B, M, F]),
+            (2, [B, C, S, R, M, F]),
+            (3, [C, B, R, S, M, F]),
+            (4, [C, S, R, B, M, F]),
+        ] {
+            assert_eq!(run_due(&mut heap, frame), expected);
+        }
+    }
+
+    #[test]
     fn current_callback_can_wake_another_entry_before_selection_continues() {
         let mut heap = RecurringUpdates::new();
-        heap.wake(RecurringUpdate::SpecialPowers, 0, 50);
+        heap.wake(RecurringUpdate::FrameBoundary, 0, 50);
         let current = heap.next_due(1).unwrap();
         assert_eq!(heap.len(), 6, "current receiver remains indexed");
-        assert!(heap.wake(RecurringUpdate::SpecialPowers, 1, 1));
+        assert!(heap.wake(RecurringUpdate::FrameBoundary, 1, 1));
         assert!(heap.finish(current, 1, UPDATE_SLEEP_NONE));
-        assert!(run_due(&mut heap, 1).contains(&RecurringUpdate::SpecialPowers));
+        assert!(run_due(&mut heap, 1).contains(&RecurringUpdate::FrameBoundary));
         assert_eq!(heap.len(), 6);
     }
 

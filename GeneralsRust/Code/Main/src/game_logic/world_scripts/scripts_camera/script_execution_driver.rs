@@ -327,8 +327,16 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     }
 
     fn script_audio_duration_ms(&self, name: &str) -> Option<f32> {
-        let event = gamelogic::common::audio::AudioEventRts::new(name);
-        Some(gamelogic::helpers::TheAudio::of(&self.world.world_services).get_audio_length_ms(&event))
+        use game_engine::common::audio::{AudioEventRts, game_audio};
+        use game_engine::common::common_services::with_common_services;
+
+        Some(with_common_services(self.world.world_services.common(), || {
+            let manager = game_audio::get_global_audio_manager()
+                .unwrap_or_else(game_audio::initialize_global_audio_manager);
+            manager.lock().map_or(0.0, |mut audio| {
+                audio.get_audio_length_ms(&AudioEventRts::with_event_name(name))
+            })
+        }))
     }
 
     fn script_player_name_token(

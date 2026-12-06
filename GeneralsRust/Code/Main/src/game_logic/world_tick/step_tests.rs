@@ -682,6 +682,33 @@ fn another_world_step_does_not_replace_the_driving_object_phase() {
     assert!(!first.host_logic_step_active);
 }
 #[test]
+fn main_step_does_not_advance_a_core_only_special_power() {
+    use gamelogic::special_power_module::{
+        SpecialPowerKind, SpecialPowerModule, SpecialPowerModuleData, get_power, register_power,
+    };
+
+    let mut world = GameLogic::new();
+    let power = world.with_own_services(|| {
+        let mut definition =
+            SpecialPowerModuleData::new("CoreOnlyPower".into(), SpecialPowerKind::OCL);
+        definition.init_charge_time = 5.0;
+        let id = register_power(Box::new(SpecialPowerModule::new(definition)), None).unwrap();
+        get_power(id).unwrap()
+    });
+    let remaining = || power.lock().unwrap().get_remaining_cooldown();
+    assert_eq!(remaining(), 5.0);
+
+    for _ in 0..2 {
+        world.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, Some(1));
+    }
+    assert_eq!(world.frame, 2);
+    assert_eq!(remaining(), 5.0);
+
+    world.with_own_services(gamelogic::special_power_module::update);
+    assert!(remaining() < 5.0);
+}
+
+#[test]
 fn empty_scheduler_clock_boundary_admits_maximum_then_wraps_logic_once() {
     let mut logic = GameLogic::new();
     // Isolate UnsignedInt frame arithmetic. C++ sleepy priorities have a

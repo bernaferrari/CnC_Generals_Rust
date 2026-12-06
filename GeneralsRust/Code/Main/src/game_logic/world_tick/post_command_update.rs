@@ -189,9 +189,7 @@ impl GameLogic {
                 self.tick_host_pre_locomotor_movement_states(object_ids, ui)?;
                 self.update_movement_with_effects(object_ids, dt, ui)?;
             }
-            RecurringUpdate::SpecialPowers => {
-                update_special_powers();
-            }
+            RecurringUpdate::FrameBoundary => {}
         }
         Ok(())
     }
