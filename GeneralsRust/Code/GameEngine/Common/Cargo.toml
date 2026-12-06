@@ -70,10 +70,6 @@ pollster = { workspace = true }
 nix = {workspace = true, optional = true}
 sysinfo = { workspace = true, optional = true }
 
-# Graphics system (optional for fallback)
-wgpu = {workspace = true, optional = true}
-winit = {workspace = true, optional = true}
-
 
 [features]
 count_script_usage = []
@@ -83,7 +79,6 @@ default = []
 audio = ["symphonia", "realfft"]
 browser-audio = ["audio", "dep:rodio", "dep:rodio_compat", "rodio/wasm-bindgen"]
 compression = ["lz4", "zstd"]
-graphics = ["wgpu", "winit"]
 windows = []
 unix = ["nix"]
 sysinfo = ["dep:sysinfo"]

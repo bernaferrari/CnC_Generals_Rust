@@ -67,7 +67,7 @@ generals_map = { path = "../GameEngine/Map" }
 rodio_compat = { workspace = true }
 bincode_legacy = { workspace = true }
 # Core game engine dependencies
-game_engine = { path = "../GameEngine/Common", features = ["graphics", "audio"] }
+game_engine = { path = "../GameEngine/Common", features = ["audio"] }
 gamelogic = { path = "../GameEngine/GameLogic" }
 generals-sim = { path = "../GameEngine/Sim" }
 generals_save = { path = "../GameEngine/Save" }

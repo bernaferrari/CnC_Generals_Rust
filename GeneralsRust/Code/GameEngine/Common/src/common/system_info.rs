@@ -3,7 +3,7 @@
 //! Provides comprehensive system information detection:
 //! - CPU information (model, cores, frequency)
 //! - Memory information (total, available)
-//! - GPU information (vendor, model, memory)
+//! - GPU information types
 //! - Operating system details
 //! - Display information
 
@@ -195,32 +195,6 @@ impl Default for DisplayInfo {
     }
 }
 
-impl DisplayInfo {
-    /// Observe the existing application's display capability.
-    ///
-    /// This does not construct a second event loop or a hidden window. A
-    /// missing display is an error, not a fabricated monitor. Winit does not
-    /// expose the current pixel depth; zero records that it is unknown.
-    #[cfg(feature = "graphics")]
-    pub fn from_window(window: &winit::window::Window) -> Result<Self, &'static str> {
-        let monitor = window
-            .primary_monitor()
-            .or_else(|| window.available_monitors().next())
-            .ok_or("application window has no available monitor")?;
-        let size = monitor.size();
-        Ok(Self {
-            width: size.width,
-            height: size.height,
-            refresh_rate: monitor
-                .refresh_rate_millihertz()
-                .map(|millihertz| millihertz / 1000)
-                .unwrap_or(0),
-            bits_per_pixel: 0,
-            display_count: window.available_monitors().count(),
-        })
-    }
-}
-
 /// Comprehensive system information
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SystemInfo {
@@ -249,11 +223,9 @@ impl Default for SystemInfo {
 }
 
 impl SystemInfo {
-    /// Gather system information using an observation owned by the caller.
+    /// Gather system information using a display observation owned by the caller.
     ///
-    /// Native callers obtain display data from their existing application
-    /// window with `DisplayInfo::from_window`. This probe never creates an
-    /// event loop, window, or process/thread cache.
+    /// This probe never creates an event loop, window, or process/thread cache.
     pub fn detect(display: DisplayInfo) -> Self {
         let mut info = SystemInfo::default();
 
@@ -262,9 +234,6 @@ impl SystemInfo {
 
         // Detect memory information
         info.memory = Self::detect_memory();
-
-        // Detect GPU information
-        info.gpu = Self::detect_gpu();
 
         // Detect OS information
         info.os = Self::detect_os();
@@ -346,55 +315,6 @@ impl SystemInfo {
         }
 
         memory
-    }
-
-    /// Detect GPU information
-    fn detect_gpu() -> GpuInfo {
-        let mut gpu = GpuInfo::default();
-
-        #[cfg(feature = "graphics")]
-        {
-            fn score_device_type(device_type: wgpu::DeviceType) -> u8 {
-                match device_type {
-                    wgpu::DeviceType::DiscreteGpu => 0,
-                    wgpu::DeviceType::IntegratedGpu => 1,
-                    wgpu::DeviceType::VirtualGpu => 2,
-                    wgpu::DeviceType::Cpu => 3,
-                    wgpu::DeviceType::Other => 4,
-                }
-            }
-
-            let instance =
-                wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-            let mut selected_info: Option<wgpu::AdapterInfo> = None;
-
-            for adapter in pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all())) {
-                let info = adapter.get_info();
-                let should_select = selected_info
-                    .as_ref()
-                    .map(|current| {
-                        score_device_type(info.device_type) < score_device_type(current.device_type)
-                    })
-                    .unwrap_or(true);
-
-                if should_select {
-                    selected_info = Some(info);
-                }
-            }
-
-            if let Some(info) = selected_info {
-                gpu.model = info.name;
-                gpu.vendor = match info.vendor {
-                    0x10DE => GpuVendor::NVIDIA,
-                    0x1002 | 0x1022 => GpuVendor::AMD,
-                    0x8086 => GpuVendor::Intel,
-                    _ => GpuVendor::Unknown,
-                };
-                gpu.driver_version = format!("{:?}", info.backend);
-            }
-        }
-
-        gpu
     }
 
     /// Detect operating system information
