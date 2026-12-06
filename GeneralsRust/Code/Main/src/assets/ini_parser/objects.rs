@@ -631,13 +631,13 @@ impl ObjectDefinition {
 
     /// C++ current-state `ParticleSysBone` list across Draw modules.
     pub fn particle_sys_bones_for_conditions(&self, condition_bits: u128) -> Vec<(String, String)> {
-        self.particle_sys_bones_for_unowned_draws(condition_bits, |_| false)
+        self.particle_sys_bones_for_unowned_draws(condition_bits, |_, _| false)
     }
 
     pub(crate) fn particle_sys_bones_for_unowned_draws(
         &self,
         condition_bits: u128,
-        mut has_installed_particle_owner: impl FnMut(&str) -> bool,
+        mut skip_module: impl FnMut(&str, bool) -> bool,
     ) -> Vec<(String, String)> {
         let mut bones = Vec::new();
         for module in self.draw_modules.iter().filter(|module| module.has_selectable_particles()) {
@@ -648,7 +648,7 @@ impl ObjectDefinition {
             module.append_unowned_particles(
                 state,
                 module.condition_states.iter().any(|state| state.is_transition),
-                &mut has_installed_particle_owner,
+                &mut skip_module,
                 &mut bones,
             );
         }
@@ -697,7 +697,7 @@ impl ObjectDefinition {
         &self,
         draws: &[CompiledParticleDraw],
         condition_bits: u128,
-        mut has_installed_particle_owner: impl FnMut(&str) -> bool,
+        mut skip_module: impl FnMut(&str, bool) -> bool,
     ) -> Vec<(String, String)> {
         let mut bones = Vec::new();
         for draw in draws {
@@ -717,7 +717,7 @@ impl ObjectDefinition {
             module.append_unowned_particles(
                 state,
                 draw.has_transition,
-                &mut has_installed_particle_owner,
+                &mut skip_module,
                 &mut bones,
             );
         }
@@ -1094,13 +1094,15 @@ impl DrawModuleDefinition {
         &self,
         state: Option<&DrawConditionStateDefinition>,
         has_transition: bool,
-        owner: &mut impl FnMut(&str) -> bool,
+        skip_module: &mut impl FnMut(&str, bool) -> bool,
         output: &mut Vec<(String, String)>,
     ) {
         let Some(state) = state.filter(|state| !state.particle_sys_bones.is_empty()) else {
             return;
         };
-        if has_transition && self.declaration.split_whitespace().nth(1).is_some_and(owner) {
+        if self.declaration.split_whitespace().nth(1)
+            .is_some_and(|tag| skip_module(tag, has_transition))
+        {
             return;
         }
         output.extend(state.particle_sys_bones.iter().cloned());
@@ -1321,12 +1323,21 @@ mod native_render_roster_tests {
         object.draw_modules = vec![empty, first, transition_only, last];
 
         let mut owner_checks = Vec::new();
-        let installed = object.particle_sys_bones_for_unowned_draws(0, |tag| {
-            owner_checks.push(tag.to_owned());
-            true
+        let installed = object.particle_sys_bones_for_unowned_draws(0, |tag, has_transition| {
+            owner_checks.push((tag.to_owned(), has_transition));
+            has_transition
         });
-        assert_eq!(owner_checks, ["FirstOwner"]);
+        assert_eq!(
+            owner_checks,
+            [("FirstOwner".to_owned(), true), ("Tag".to_owned(), false)]
+        );
         assert_eq!(installed, [("last".to_owned(), "LastFx".to_owned())]);
+        let draws = object.compile_particle_draws();
+        assert_eq!(
+            object.particle_sys_bones_for_compiled_draws(&draws, 0, |tag, _| tag == "Tag"),
+            [("first".to_owned(), "FirstFx".to_owned())],
+            "an omitted Draw can have particles without a transition"
+        );
         assert_eq!(
             object.particle_sys_bones_for_conditions(0),
             [

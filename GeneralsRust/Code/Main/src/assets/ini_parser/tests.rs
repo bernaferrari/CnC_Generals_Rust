@@ -392,12 +392,12 @@ End
         (attacking, "AttackParticles"),
         (attacking | moving, "MovingParticles"),
     ] {
-        let selected = definition.particle_sys_bones_for_compiled_draws(&draws, bits, |_| false);
+        let selected = definition.particle_sys_bones_for_compiled_draws(&draws, bits, |_, _| false);
         assert!(selected.iter().any(|(_, system)| system == expected));
         assert_eq!(selected, definition.particle_sys_bones_for_conditions(bits));
         assert_eq!(
-            definition.particle_sys_bones_for_compiled_draws(&draws, bits, |tag| tag == "ParticleDraw"),
-            definition.particle_sys_bones_for_unowned_draws(bits, |tag| tag == "ParticleDraw"),
+            definition.particle_sys_bones_for_compiled_draws(&draws, bits, |tag, transition| transition && tag == "ParticleDraw"),
+            definition.particle_sys_bones_for_unowned_draws(bits, |tag, transition| transition && tag == "ParticleDraw"),
         );
     }
 }

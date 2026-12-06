@@ -172,7 +172,7 @@ impl ReceivingObjectDefinitions {
         &self,
         name: &str,
         condition_bits: u128,
-        has_installed_particle_owner: impl FnMut(&str) -> bool,
+        skip_module: impl FnMut(&str, bool) -> bool,
     ) -> Vec<(String, String)> {
         let Some(row) = self.current.get(name) else {
             return Vec::new();
@@ -183,7 +183,7 @@ impl ReceivingObjectDefinitions {
         row.definition.particle_sys_bones_for_compiled_draws(
             draws,
             condition_bits,
-            has_installed_particle_owner,
+            skip_module,
         )
     }
     pub(crate) fn rows(&self) -> impl Iterator<Item = &Arc<ObjectDefinition>> {

@@ -369,10 +369,11 @@ pub(crate) trait NativeViewEffects {
         None
     }
 
-    fn accepts_installed_state_particles(
+    fn skips_host_state_particles(
         &mut self,
         _identity: &LiveDrawPlaybackIdentity,
         _module_tag: &str,
+        _has_transition: bool,
     ) -> bool {
         false
     }

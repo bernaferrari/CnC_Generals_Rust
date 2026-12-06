@@ -562,16 +562,17 @@ impl NativeViewEffects for NativeRendererViewEffects<'_> {
         }
     }
 
-    fn accepts_installed_state_particles(
+    fn skips_host_state_particles(
         &mut self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
         module_tag: &str,
+        has_transition: bool,
     ) -> bool {
         self.drawables
             .binding_key(self.host_epoch, identity.object_id())
             .is_some_and(|key| {
                 self.poses.validate_object_retirement(identity, key).is_ok()
-                    && self.drawables.accepts_installed_state_particles(key, module_tag)
+                    && self.drawables.skips_host_state_particles(key, module_tag, has_transition)
             })
     }
 

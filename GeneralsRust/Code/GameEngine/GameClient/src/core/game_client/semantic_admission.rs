@@ -408,18 +408,25 @@ impl NativeDrawableOwner<'_> {
         });
     }
 
-    pub fn accepts_installed_state_particles(
+    /// C++ Drawable.cpp applies the detail filter before constructing Draw
+    /// modules. An omitted module cannot create state particles.
+    pub fn skips_host_state_particles(
         &mut self,
         key: PresentationDirectDrawableBindingKey,
         module_tag: &str,
+        has_transition: bool,
     ) -> bool {
         if self.binding_key(key.host_epoch, key.object_id) != Some(key) {
             return false;
         }
-        self.drawables.drawable_map.get_mut(&key.drawable_id)
+        let Some(drawable) = self.drawables.drawable_map.get_mut(&key.drawable_id)
             .and_then(|drawable| drawable.as_any_mut().downcast_mut::<crate::drawable::drawable::BasicDrawable>())
-            .and_then(|drawable| drawable.installed_state_particle_module(module_tag))
-            .is_some()
+        else {
+            return false;
+        };
+        let admitted = drawable.get_draw_modules().iter()
+            .any(|module| module.snapshot_module_identifier() == Some(module_tag));
+        !admitted || (has_transition && drawable.installed_state_particle_module(module_tag).is_some())
     }
 
     pub fn receive_installed_state_particle_rows(

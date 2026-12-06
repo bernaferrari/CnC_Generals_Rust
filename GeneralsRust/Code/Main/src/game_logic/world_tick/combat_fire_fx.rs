@@ -74,11 +74,11 @@ impl GameLogic {
         if self.receiving_module_content.is_some() {
             self.receiving_object_definitions.as_ref().map_or_else(Vec::new, |definitions| {
                 let mut identity = None;
-                definitions.particle_sys_bones(template_name, condition_bits, |module_tag| {
+                definitions.particle_sys_bones(template_name, condition_bits, |module_tag, has_transition| {
                     object.is_some_and(|object| {
                         let identity = identity
                             .get_or_insert_with(|| self.live_draw_playback_identity(object));
-                        particle_owner.accepts_installed_state_particles(identity, module_tag)
+                        particle_owner.skips_host_state_particles(identity, module_tag, has_transition)
                     })
                 })
             })
