@@ -198,7 +198,7 @@ fn admit_construction_worker(
         world.game_logic_mutex().lock().unwrap().set_current_frame(frame);
         let terrain = world.services().terrain();
         terrain.write().unwrap()
-            .try_restore_logic_height_map_with_effects(40, 40, &[0; 1600], &mut || {}).unwrap();
+            .height_map_mut().admit(40, 40, 0, vec![0; 1600]).unwrap();
         let pathfinder = world.ai().read().unwrap().pathfinder().unwrap();
         pathfinder.write().unwrap().rebuild_from_terrain(&terrain.read().unwrap());
         let definition = "

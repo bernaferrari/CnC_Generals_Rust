@@ -1,5 +1,6 @@
 //! Receiving height mutation and effects without published visual state.
 use super::*;
+use generals_sim::terrain::TerrainHeightMapSnapshot;
 
 fn world(raw: u8) -> TerrainLogic {
     let mut terrain = TerrainLogic::new();
@@ -61,32 +62,24 @@ fn owned_raw_effect_runs_after_accepted_write_even_if_receiving_effect_panics() 
 }
 
 #[test]
-fn owned_bulk_apply_and_restore_keep_prefix_zero_fill_and_single_lighting_phase() {
+fn typed_restore_installs_border_and_only_changes_revision_once() {
     let mut owner = world(30);
     let before = owner.height_revision();
-    let mut lighting = 0;
-    owner.apply_logic_height_map_bytes_with_effects(&[1, 2], &mut || lighting += 1);
-    assert_eq!(&owner.logic_height_map_bytes()[..4], &[1, 2, 30, 30]);
-    assert_eq!(lighting, 1);
+    let saved = TerrainHeightMapSnapshot {
+        width: 4,
+        height: 3,
+        border: 0,
+        samples: vec![8; 12],
+    };
+
+    owner.height_map_mut().restore_saved(&saved).unwrap();
+    assert_eq!(owner.logic_height_map_extents(), (4, 3));
+    assert_eq!(owner.logic_height_map_border_size(), 0);
+    assert_eq!(owner.logic_height_map_bytes(), saved.samples);
     assert_eq!(owner.height_revision(), before + 1);
-    owner.apply_logic_height_map_bytes_with_effects(&[1, 2], &mut || lighting += 1);
-    assert_eq!(
-        lighting, 2,
-        "original Xfer notification still occurs for identical payload"
-    );
-    assert_eq!(
-        owner.height_revision(),
-        before + 1,
-        "cache identity changes only with bytes"
-    );
-    owner.restore_logic_height_map_with_effects(2, 2, &[8, 9], &mut || lighting += 1);
-    assert_eq!(owner.logic_height_map_extents(), (2, 2));
-    assert_eq!(owner.logic_height_map_bytes(), &[8, 9, 0, 0]);
-    assert_eq!(lighting, 3);
-    assert_eq!(owner.height_revision(), before + 2);
-    owner.restore_logic_height_map_with_effects(0, 2, &[1], &mut || lighting += 1);
-    assert_eq!(lighting, 3);
-    assert_eq!(owner.height_revision(), before + 2);
+
+    owner.height_map_mut().restore_saved(&saved).unwrap();
+    assert_eq!(owner.height_revision(), before + 1);
 }
 
 #[test]
@@ -196,37 +189,28 @@ fn original_box_neighbour_callbacks_keep_explicit_cpp_order_and_preflight_reject
 }
 
 #[test]
-fn typed_height_admission_rejects_before_bytes_revision_metadata_or_effect_changes() {
+fn typed_height_admission_rejects_before_bytes_revision_or_metadata_changes() {
     let mut owner = world(30);
-    let bytes = owner.logic_height_map_bytes().to_vec();
+    let before = owner.height_map().capture_snapshot().unwrap().unwrap();
     let revision = owner.height_revision();
-    let border = owner.logic_height_map_border_size();
-    let extents = owner.logic_height_map_extents();
-    let mut bad = crate::system::map_loader::MapData::new();
-    bad.width = 8;
-    bad.height = 6;
-    bad.heightmap = vec![1; 8];
-    assert!(owner.try_load_map_geometry(bad).is_err());
-    assert!(
-        owner
-            .try_restore_logic_height_map_with_effects(i32::MAX, 2, &[1], &mut || panic!(
-                "effect after invalid admission"
-            ))
-            .is_err()
-    );
-    assert_eq!(owner.logic_height_map_bytes(), bytes);
-    assert_eq!(owner.height_revision(), revision);
-    assert_eq!(owner.logic_height_map_border_size(), border);
-    assert_eq!(owner.logic_height_map_extents(), extents);
-    owner.validate_height_map().unwrap();
+    let mut bad_map = crate::system::map_loader::MapData::new();
+    bad_map.width = 8;
+    bad_map.height = 6;
+    bad_map.heightmap = vec![1; 8];
+    assert!(owner.try_load_map_geometry(bad_map).is_err());
+
     let mut empty = TerrainLogic::new();
-    assert!(
-        empty
-            .try_apply_logic_height_map_bytes_with_effects(&[1], &mut || panic!("orphan effect"))
-            .is_err()
-    );
-    assert!(empty.logic_height_map_bytes().is_empty());
-    assert_eq!(empty.logic_height_map_extents(), (0, 0));
+    for invalid in [
+        TerrainHeightMapSnapshot { width: i32::MAX, ..before.clone() },
+        TerrainHeightMapSnapshot { border: -1, ..before.clone() },
+        TerrainHeightMapSnapshot { samples: vec![1; 24], ..before.clone() },
+        TerrainHeightMapSnapshot { samples: vec![1; 26], ..before.clone() },
+    ] {
+        assert!(owner.height_map_mut().restore_saved(&invalid).is_err());
+        assert!(empty.height_map_mut().restore_saved(&invalid).is_err());
+    }
+    assert_eq!(owner.height_map().capture_snapshot().unwrap(), Some(before));
+    assert_eq!(owner.height_revision(), revision);
+    assert_eq!(empty.height_map().capture_snapshot().unwrap(), None);
     assert_eq!(empty.height_revision(), 0);
-    empty.validate_height_map().unwrap();
 }

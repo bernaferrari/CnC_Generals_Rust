@@ -216,26 +216,6 @@ impl TerrainHeightMap {
         !self.map_data.is_empty() && self.map_dx > 0 && self.map_dy > 0
     }
 
-    /// Apply a W3DTerrainVisual Xfer payload to the receiving grid.
-    /// Returns whether there is a loaded grid to notify about the payload.
-    pub fn apply_snapshot_prefix(&mut self, data: &[u8]) -> Result<bool, String> {
-        self.validate()?;
-        if self.map_data.is_empty() {
-            if data.is_empty() {
-                return Ok(false);
-            }
-            return Err("cannot apply height bytes without an admitted receiving grid".into());
-        }
-        let len = self.map_data.len().min(data.len());
-        if self.map_data[..len] != data[..len] {
-            self.bump_height_revision();
-        }
-        self.map_data[..len].copy_from_slice(&data[..len]);
-        self.cliff_state
-            .rebuild(&self.map_data, self.map_dx, self.map_dy);
-        Ok(true)
-    }
-
     pub fn capture_snapshot(&self) -> Result<Option<TerrainHeightMapSnapshot>, String> {
         self.validate()?;
         Ok(self.has_height_map().then(|| TerrainHeightMapSnapshot {
@@ -261,21 +241,6 @@ impl TerrainHeightMap {
             .map_err(|_| "terrain height allocation failed")?;
         samples.extend_from_slice(&saved.samples);
         self.replace_samples(saved.width, saved.height, saved.border, samples);
-        Ok(())
-    }
-
-    /// Restore a complete grid with the receiving border and zero-fill any short payload.
-    pub fn restore_snapshot(&mut self, width: i32, height: i32, data: &[u8]) -> Result<(), String> {
-        self.validate()?;
-        let expected = Self::checked_height_sample_len(width, height, self.border_size)?;
-        let mut replacement = Vec::new();
-        replacement
-            .try_reserve_exact(expected)
-            .map_err(|_| "terrain height allocation failed")?;
-        replacement.resize(expected, 0);
-        let n = expected.min(data.len());
-        replacement[..n].copy_from_slice(&data[..n]);
-        self.replace_samples(width, height, self.border_size, replacement);
         Ok(())
     }
 

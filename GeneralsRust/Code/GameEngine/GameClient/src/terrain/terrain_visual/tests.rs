@@ -466,7 +466,9 @@ mod tests {
         visual.height_map.as_mut().unwrap().heights[0] = 0.5;
         let expected = visual.select_stable_chunk_texture_ids(&[]);
         visual.set_raw_map_height(0, 0, 64);
-        visual.apply_logic_height_map_bytes(&[96; 64]);
+        let mut canonical = generals_sim::terrain::TerrainHeightMap::default();
+        canonical.admit(8, 8, 0, vec![96; 64]).unwrap();
+        visual.admit_canonical_height_grid(&canonical).unwrap();
         assert_eq!(visual.select_stable_chunk_texture_ids(&[]), expected);
         assert_eq!(visual.texture_class_rank_builds, 1);
     }
@@ -769,7 +771,13 @@ mod tests {
         assert_eq!(visual.draw_area_ground_height(), Some(96.0));
         visual.apply_accepted_height(5, 2, 17);
         assert_eq!(visual.draw_area_ground_height(), Some(17.0));
-        visual.apply_logic_height_map_bytes(&[83; 24]);
+        let mut canonical = generals_sim::terrain::TerrainHeightMap::default();
+        canonical.admit(6, 4, 1, vec![83; 24]).unwrap();
+        assert!(visual.admit_canonical_height_grid(&canonical).is_err());
+        assert_eq!(visual.draw_area_ground_height(), Some(17.0));
+
+        canonical.admit(6, 4, 0, vec![83; 24]).unwrap();
+        visual.admit_canonical_height_grid(&canonical).unwrap();
         assert_eq!(visual.draw_area_ground_height(), Some(83.0));
     }
 

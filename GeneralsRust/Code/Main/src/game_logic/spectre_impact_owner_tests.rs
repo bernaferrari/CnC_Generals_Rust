@@ -47,7 +47,7 @@ fn actual_host_strafe_impact_uses_receiving_ground_with_foreign_owner_locked() {
                 // Construction alone cannot publish over either driving owner.
                 let _peer = GameLogic::new();
                 guard
-                    .try_apply_logic_height_map_bytes_with_effects(&[8; 64], &mut || {})
+                    .height_map_mut().admit(8, 8, 0, vec![8; 64])
                     .unwrap();
                 assert_eq!(impact(&a).y, 10.);
                 assert_eq!(impact(&b).y, 50.);

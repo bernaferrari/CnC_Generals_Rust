@@ -33,7 +33,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
                 let mut foreign = handle.write().unwrap();
                 foreign.reset();
                 foreign
-                    .try_restore_logic_height_map_with_effects(2, 2, &[200; 4], &mut || {})
+                    .height_map_mut().admit(2, 2, 0, vec![200; 4])
                     .unwrap();
                 foreign.regions_mut().water_grid_state_mut().enabled = false;
             }

@@ -167,14 +167,14 @@ fn original_adjusted_coordinates_sample_receiving_ground_and_clip_buried_bridge(
 fn original_water_classification_observes_four_corners_and_real_structure_override() {
     for row in inputs("water") {
         let mut owner = terrain(50.);
-        let mut raw = owner.logic_height_map_bytes().to_vec();
+        let mut saved = owner.height_map().capture_snapshot().unwrap().unwrap();
         for (index, input) in [(0, 3), (1, 4), (16, 5), (17, 6)] {
             let value = number(&row, input) / 0.625;
             assert_eq!(value.fract(), 0.);
-            raw[index] = value as u8;
+            saved.samples[index] = value as u8;
         }
         owner
-            .try_apply_logic_height_map_bytes_with_effects(&raw, &mut || {})
+            .height_map_mut().restore_saved(&saved)
             .unwrap();
         let mut water = generals_sim::terrain::WaterGridState::default();
         water.enabled = true;

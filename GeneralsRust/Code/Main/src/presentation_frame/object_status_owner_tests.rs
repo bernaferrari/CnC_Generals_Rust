@@ -134,7 +134,7 @@ fn command_set_and_geometry_follow_the_receiving_vehicle() {
             .terrain()
             .write()
             .unwrap()
-            .try_restore_logic_height_map_with_effects(8, 8, &[sample; 64], &mut || {})
+            .height_map_mut().admit(8, 8, 0, vec![sample; 64])
             .unwrap();
     }
 

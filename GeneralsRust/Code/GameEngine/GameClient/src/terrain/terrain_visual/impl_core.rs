@@ -607,23 +607,27 @@ impl TerrainVisualImpl {
     /// grid, without replacing this owner or its authored/factory effects.
     pub fn admit_canonical_height_grid(
         &mut self,
-        width: i32,
-        height: i32,
-        border: i32,
-        data: &[u8],
+        canonical: &generals_sim::terrain::TerrainHeightMap,
     ) -> Result<(), String> {
+        canonical.validate()?;
         let map = self
             .height_map
-            .as_ref()
+            .as_mut()
             .ok_or("receiving native terrain is absent")?;
-        if i32::try_from(map.width).ok() != Some(width)
+        let (width, height) = canonical.extents();
+        let samples = canonical.samples();
+        if !canonical.has_height_map()
+            || i32::try_from(map.width).ok() != Some(width)
             || i32::try_from(map.height).ok() != Some(height)
-            || map.border_size != border
-            || map.heights.len() != data.len()
+            || map.border_size != canonical.border_size()
+            || map.heights.len() != samples.len()
         {
             return Err("restored canonical grid differs from receiving native map shape".into());
         }
-        self.apply_logic_height_map_bytes(data);
+        for (height, &sample) in map.heights.iter_mut().zip(samples) {
+            *height = sample as f32 / crate::terrain::height_map::K_MAX_HEIGHT as f32;
+        }
+        self.static_lighting_changed();
         Ok(())
     }
 
@@ -756,23 +760,6 @@ impl TerrainVisualImpl {
         self.chunk_manager.refresh_dirty_chunks(height_map);
         self.chunk_meshes.clear();
         self.road_system.invalidate_terrain_lighting();
-    }
-
-    /// Apply C++ `W3DTerrainVisual::xfer` v>=2 raw height-map bytes.
-    pub fn apply_logic_height_map_bytes(&mut self, data: &[u8]) {
-        let Some(height_map) = self.height_map.as_mut() else {
-            return;
-        };
-        let expected = (height_map.width as usize).saturating_mul(height_map.height as usize);
-        if expected == 0 {
-            return;
-        }
-        let n = expected.min(data.len()).min(height_map.heights.len());
-        for i in 0..n {
-            height_map.heights[i] =
-                data[i] as f32 / crate::terrain::height_map::K_MAX_HEIGHT as f32;
-        }
-        self.static_lighting_changed();
     }
 
     /// C++ `WaterTracksRenderSystem::flush` from the live water record.

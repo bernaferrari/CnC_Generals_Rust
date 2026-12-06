@@ -1526,7 +1526,7 @@ fn installed_dozer_enters_parent_movement_from_its_authored_start_dock() {
     let place = |world: &Arc<EngineStores>, builder, x| with_active_stores(world, || {
         let terrain = world.services().terrain();
         terrain.write().unwrap()
-            .try_restore_logic_height_map_with_effects(40, 40, &[0; 1600], &mut || {}).unwrap();
+            .height_map_mut().admit(40, 40, 0, vec![0; 1600]).unwrap();
         let pathfinder = world.ai().read().unwrap().pathfinder().unwrap();
         pathfinder.write().unwrap().rebuild_from_terrain(&terrain.read().unwrap());
         GameLogicBuildAssistantBackend.build_object_now(
@@ -1599,7 +1599,7 @@ fn admit_physical_construction_builder(
         crate::contain_module_overrides::ensure_module_overrides_installed().unwrap();
         let terrain = world.services().terrain();
         terrain.write().unwrap()
-            .try_restore_logic_height_map_with_effects(40, 40, &[0; 1600], &mut || {}).unwrap();
+            .height_map_mut().admit(40, 40, 0, vec![0; 1600]).unwrap();
         let pathfinder = world.ai().read().unwrap().pathfinder().unwrap();
         pathfinder.write().unwrap().rebuild_from_terrain(&terrain.read().unwrap());
 

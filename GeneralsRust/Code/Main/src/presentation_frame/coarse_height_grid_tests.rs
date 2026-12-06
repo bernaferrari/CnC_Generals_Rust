@@ -64,7 +64,7 @@ fn receiving_publication_shares_unchanged_grid_and_observes_bridge_order_resize_
     {
         let mut terrain = terrain.write().unwrap();
         terrain
-            .try_restore_logic_height_map_with_effects(8, 8, &[0; 64], &mut || {})
+            .height_map_mut().admit(8, 8, 0, vec![0; 64])
             .unwrap();
         add_bridge(&mut terrain, 100, 20.);
         add_bridge(&mut terrain, 200, 40.);
@@ -125,7 +125,7 @@ fn receiving_publication_shares_unchanged_grid_and_observes_bridge_order_resize_
     terrain
         .write()
         .unwrap()
-        .try_restore_logic_height_map_with_effects(8, 8, &[2; 64], &mut || {})
+        .height_map_mut().admit(8, 8, 0, vec![2; 64])
         .unwrap();
     let changed_ground = publish(&mut world).world_env;
     assert_ne!(

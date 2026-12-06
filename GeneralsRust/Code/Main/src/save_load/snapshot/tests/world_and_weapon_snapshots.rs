@@ -694,7 +694,7 @@ fn snapshot_restore_rebuilds_logic_u8_heights_like_cpp_visual_xfer() {
     {
         let terrain_owner_handle = source.world_services.terrain().clone();
         let mut terrain = terrain_owner_handle.write().expect("terrain logic");
-        terrain.restore_logic_height_map(2, 2, &[10, 20, 30, 40]);
+        terrain.height_map_mut().admit(2, 2, 0, vec![10, 20, 30, 40]).unwrap();
     }
 
     let builder = SnapshotBuilder::new();
@@ -711,7 +711,7 @@ fn snapshot_restore_rebuilds_logic_u8_heights_like_cpp_visual_xfer() {
     {
         let terrain_owner_handle = restored.world_services.terrain().clone();
         let mut terrain = terrain_owner_handle.write().expect("terrain logic");
-        terrain.restore_logic_height_map(2, 2, &[0, 0, 0, 0]);
+        terrain.height_map_mut().admit(2, 2, 0, vec![0, 0, 0, 0]).unwrap();
     }
     builder
         .restore_from_snapshot(&snapshot, &mut restored)

@@ -254,9 +254,7 @@ mod tests {
 
         with_active_stores(world, || {
             assert!(ensure_thing_factory_exists());
-            world.services().terrain().write().unwrap().try_restore_logic_height_map_with_effects(
-                40, 40, &[100; 1600], &mut || {},
-            ).unwrap();
+            world.services().terrain().write().unwrap().height_map_mut().admit(40, 40, 0, vec![100; 1600]).unwrap();
             let definitions = "
                 Object FootprintScaffold
                     KindOf = STRUCTURE IMMOBILE

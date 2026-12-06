@@ -47,9 +47,9 @@ fn receiving_cast_reads_restored_heights_and_misses_after_its_owner_resets() {
     assert_eq!(cast(&receiving).result.contact_point.z, 5.0);
     assert_eq!(cast(&peer).result.contact_point.z, 10.0);
 
-    receiving
-        .try_apply_logic_height_map_bytes_with_effects(&[24; 16], &mut || {})
-        .unwrap();
+    let mut saved = receiving.height_map().capture_snapshot().unwrap().unwrap();
+    saved.samples.fill(24);
+    receiving.height_map_mut().restore_saved(&saved).unwrap();
     assert_eq!(cast(&receiving).result.contact_point.z, 15.0);
     assert_eq!(cast(&peer).result.contact_point.z, 10.0);
 

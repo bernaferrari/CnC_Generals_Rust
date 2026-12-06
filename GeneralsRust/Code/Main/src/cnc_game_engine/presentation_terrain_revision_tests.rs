@@ -22,12 +22,18 @@ fn actual_core_mutation_invalidates_snapshot_without_engine_boundary_call() {
     let mut cache = PresentationTerrainCache::default();
     let first = cache.runtime_heightmap_for_logic(&logic).unwrap();
     let first_bytes = first.heights.clone();
+    let saved = generals_sim::terrain::TerrainHeightMapSnapshot {
+        width: 4,
+        height: 4,
+        border: 0,
+        samples: vec![16; 16],
+    };
     logic
         .world_services
         .terrain()
         .write()
         .unwrap()
-        .apply_logic_height_map_bytes(&[16; 16]);
+        .height_map_mut().restore_saved(&saved).unwrap();
     let changed = cache.runtime_heightmap_for_logic(&logic).unwrap();
     assert!(!Arc::ptr_eq(&first, &changed));
     assert_eq!(
@@ -40,7 +46,7 @@ fn actual_core_mutation_invalidates_snapshot_without_engine_boundary_call() {
         .terrain()
         .write()
         .unwrap()
-        .apply_logic_height_map_bytes(&[16; 16]);
+        .height_map_mut().restore_saved(&saved).unwrap();
     let unchanged = cache.runtime_heightmap_for_logic(&logic).unwrap();
     assert!(Arc::ptr_eq(&changed, &unchanged));
 }

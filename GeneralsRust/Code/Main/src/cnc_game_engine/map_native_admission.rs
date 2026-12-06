@@ -309,15 +309,17 @@ mod tests {
                     .terrain()
                     .read()
                     .unwrap()
-                    .logic_height_map_bytes()
-                    .to_vec();
-                saved[9] = 7;
+                    .height_map()
+                    .capture_snapshot()
+                    .unwrap()
+                    .unwrap();
+                saved.samples[9] = 7;
                 world
                     .world_services
                     .terrain()
                     .write()
                     .unwrap()
-                    .try_apply_logic_height_map_bytes_with_effects(&saved, &mut || {})
+                    .height_map_mut().restore_saved(&saved)
                     .unwrap();
                 receiving.admit_restored_heights(&world).unwrap();
                 assert_eq!(
@@ -754,8 +756,7 @@ fn admit_native_map_restored_heights(
     let visual = visual
         .as_mut()
         .ok_or("restored world has no prepared native terrain owner")?;
-    let (width, height) = heights.extents();
-    visual.admit_canonical_height_grid(width, height, heights.border_size(), heights.samples())
+    visual.admit_canonical_height_grid(heights)
 }
 
 /// Terminal failed candidates remain application-owned for diagnostics. No

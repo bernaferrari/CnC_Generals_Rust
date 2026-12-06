@@ -199,7 +199,7 @@ fn actual_receiving_projectile_initialization_and_retarget_ignore_locked_foreign
                     .restore_live_projectile_arena(saved.validate().unwrap());
                 b.reset();
                 foreign_terrain
-                    .try_apply_logic_height_map_bytes_with_effects(&[8; 1024], &mut || {})
+                    .height_map_mut().admit(32, 32, 0, vec![8; 1024])
                     .unwrap();
                 a.update_owned_projectile_impacts(1. / 30.).unwrap();
                 restored.update_owned_projectile_impacts(1. / 30.).unwrap();
@@ -229,7 +229,7 @@ fn authored_shot_uses_off_chord_peak_in_visited_partition_cell() {
                 let mut terrain = owner.write().unwrap();
                 let mut heights = vec![16; 1024];
                 heights[4 * 32 + 4] = 160;
-                terrain.try_apply_logic_height_map_bytes_with_effects(&heights, &mut || {}).unwrap();
+                terrain.height_map_mut().admit(32, 32, 0, heights).unwrap();
             }
             peaked.initialize_receiving_partition_grid().unwrap();
             let flat_id = initialize(&mut flat);
@@ -302,7 +302,7 @@ fn authored_shot_uses_receiving_grid_with_nonzero_origin() {
             let mut heights = vec![16; 1024];
             heights[4 * 32 + 4] = 160;
             b.world_services.terrain().write().unwrap()
-                .try_apply_logic_height_map_bytes_with_effects(&heights, &mut || {}).unwrap();
+                .height_map_mut().admit(32, 32, 0, heights).unwrap();
             for world in [&mut a, &mut b] {
                 {
                     let mut shroud = world.world_services.shroud().lock().unwrap();
@@ -329,7 +329,7 @@ fn fractional_partition_cell_uses_source_float_step_loop() {
             let mut heights = vec![0; 1024];
             heights[7 * 32 + 7] = 255;
             peaked.world_services.terrain().write().unwrap()
-                .try_apply_logic_height_map_bytes_with_effects(&heights, &mut || {}).unwrap();
+                .height_map_mut().admit(32, 32, 0, heights).unwrap();
             for world in [&mut flat, &mut peaked] {
                 world.admit_camera_application_movement(
                     game_engine::common::ini::ini_game_data::CameraMovementRules {

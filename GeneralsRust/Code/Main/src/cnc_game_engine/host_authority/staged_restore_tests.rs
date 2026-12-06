@@ -1781,16 +1781,18 @@ End
                     .terrain()
                     .read()
                     .unwrap()
-                    .logic_height_map_bytes()
-                    .to_vec();
-                assert_eq!(saved_heights[9], 40, "authored map base");
-                saved_heights[9] = 7;
+                    .height_map()
+                    .capture_snapshot()
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(saved_heights.samples[9], 40, "authored map base");
+                saved_heights.samples[9] = 7;
                 source
                     .world_services
                     .terrain()
                     .write()
                     .unwrap()
-                    .try_apply_logic_height_map_bytes_with_effects(&saved_heights, &mut || {})
+                    .height_map_mut().restore_saved(&saved_heights)
                     .unwrap();
                 source.set_logic_random_seed(0x5EED_A001);
                 let _ = source.logic_random.next_u32();
@@ -2176,7 +2178,7 @@ End
                         .read()
                         .unwrap()
                         .logic_height_map_bytes(),
-                    saved_heights.as_slice(),
+                    saved_heights.samples.as_slice(),
                     "failed staged restore cannot change receiving saved heights"
                 );
                 assert_eq!(
@@ -2268,7 +2270,7 @@ End
                         .read()
                         .unwrap()
                         .logic_height_map_bytes(),
-                    saved_heights.as_slice()
+                    saved_heights.samples.as_slice()
                 );
                 #[cfg(feature = "game_client")]
                 assert_eq!(

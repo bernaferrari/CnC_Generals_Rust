@@ -1104,7 +1104,7 @@ fn mounted_retaliation_response(shot: RetaliationShot) {
         with_active_stores(world, || {
             if must_move || installed_attack {
                 world.services().terrain().write().unwrap()
-                    .try_restore_logic_height_map_with_effects(40, 40, &[0; 1600], &mut || {})
+                    .height_map_mut().admit(40, 40, 0, vec![0; 1600])
                     .unwrap();
                 world.ai().read().unwrap().pathfinder().unwrap().write().unwrap()
                     .rebuild_from_terrain(&world.services().terrain().read().unwrap());

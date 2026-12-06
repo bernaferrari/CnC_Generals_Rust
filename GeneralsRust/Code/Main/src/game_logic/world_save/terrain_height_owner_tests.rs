@@ -30,7 +30,7 @@ fn loaded_core_ground_and_raw_ground_ignore_detached_height_copies() {
         .terrain()
         .write()
         .unwrap()
-        .apply_logic_height_map_bytes(&[16; 16]);
+        .height_map_mut().admit(4, 4, 0, vec![16; 16]).unwrap();
     assert_eq!(logic.terrain_ground_height_at(position), Some(10.));
     assert_eq!(logic.raw_terrain_ground_height_at(position), 10.);
     assert_eq!(logic.surface_ht_at(position), Some(10.));
@@ -242,12 +242,7 @@ fn actual_chunky_zero_and_positive_borders_survive_core_freeze_and_native_admiss
                 // Saved canonical-grid admission validates the exact preserved native shape.
                 let terrain = world.world_services.terrain().read().unwrap();
                 native
-                    .admit_canonical_height_grid(
-                        size,
-                        size,
-                        border,
-                        terrain.logic_height_map_bytes(),
-                    )
+                    .admit_canonical_height_grid(terrain.height_map())
                     .unwrap();
                 assert_eq!(native.get_raw_map_height(1, 1), 255);
             }
