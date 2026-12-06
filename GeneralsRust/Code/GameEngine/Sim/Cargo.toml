@@ -28,3 +28,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+# Scripted-draw test sources (script_raw/script_int) are cfg-gated behind
+# test-ambient-services in the Common crate; cfg(test) there only applies to
+# Common's own tests, so sim tests must opt the feature in explicitly.
+game_engine = { path = "../Common", default-features = false, features = ["test-ambient-services"] }
