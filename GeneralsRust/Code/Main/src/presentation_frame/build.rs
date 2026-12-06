@@ -650,6 +650,15 @@ impl PresentationFrame {
                 draw_playback_identity: Some(draw_identity),
                 id: obj.id,
                 template_name: obj.template_name.clone(),
+                has_flame_weapon: (0..3).any(|slot| {
+                    obj.weapon_slot(slot).is_some()
+                        && obj.borrow_selected_native_weapon_rule(slot)
+                            .or_else(|| {
+                                let name = obj.weapon_name_for_slot(slot)?;
+                                logic.weapon_definitions.as_ref()?.get_by_name(name)
+                            })
+                            .is_some_and(|rule| rule.damage_type == generals_sim::damage::DamageType::Flame)
+                }),
                 beacon_caption: crate::command_executor::host_beacon_caption(logic, obj.id),
                 is_beacon,
                 team: garrison_apparent_team,

@@ -1358,18 +1358,14 @@ pub fn particle_beam_authored_types(
 }
 
 /// C++ TrailRemnant FireWeaponUpdate weapon types (PARTICLE_BEAM / BURNED).
-pub fn particle_remnant_authored_types() -> (
+pub fn particle_remnant_authored_types(
+    catalog: Option<&generals_sim::weapon::WeaponCatalog>,
+) -> (
     crate::game_logic::combat::DamageType,
     crate::game_logic::host_usa_pilot::HostDeathType,
 ) {
-    if let Some(damage) = crate::game_logic::armor::host_damage_type_for_weapon_name(
-        PARTICLE_REMNANT_WEAPON_NAME,
-    ) {
-        let death = crate::game_logic::armor::resolve_host_death_type(
-            Some(PARTICLE_REMNANT_WEAPON_NAME),
-            damage,
-        );
-        return (damage, death);
+    if let Some(rule) = catalog.and_then(|catalog| catalog.get_by_name(PARTICLE_REMNANT_WEAPON_NAME)) {
+        return rule.combat_damage_types();
     }
     (
         crate::game_logic::combat::DamageType::ParticleBeam,

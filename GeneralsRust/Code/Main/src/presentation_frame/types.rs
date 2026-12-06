@@ -238,6 +238,9 @@ pub struct RenderableObject {
     pub(crate) draw_playback_identity: Option<crate::assets::LiveDrawPlaybackIdentity>,
     pub id: ObjectId,
     pub template_name: String,
+    /// Whether the actor has a flame weapon in its current WeaponSet.
+    #[serde(skip)]
+    pub(crate) has_flame_weapon: bool,
     /// Receiving live beacon state; preserves explicitly entered captions,
     /// including captions equal to the object's template name.
     #[serde(default)]

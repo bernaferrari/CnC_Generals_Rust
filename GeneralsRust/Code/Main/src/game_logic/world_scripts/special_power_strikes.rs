@@ -835,13 +835,14 @@ impl GameLogic {
                     // DamageType through Armor.ini. Not DAMAGE_UNRESISTABLE.
                     let destroyed = {
                         let owned_victim_id = target.id;
-                        let owned_damage_type = plan.kind.authored_damage_type();
+                        let (damage_type, death_type) =
+                            plan.kind.blast_damage_types(self.weapon_definitions.as_ref());
                         self.apply_residual_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(plan.source_object),
-                            owned_damage_type,
-                            plan.kind.authored_death_type(),
+                            damage_type,
+                            death_type,
                             None,
                             effects,
                         )?
@@ -3396,7 +3397,9 @@ impl GameLogic {
             let mut destroyed = 0_u32;
             let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
             let (damage_type, death_type) =
-                crate::game_logic::special_power_strikes::particle_remnant_authored_types();
+                crate::game_logic::special_power_strikes::particle_remnant_authored_types(
+                    self.weapon_definitions.as_ref(),
+                );
 
             for hit in &plan.hits {
                 if let Some(target) = self.objects.get_mut(&hit.target_id) {

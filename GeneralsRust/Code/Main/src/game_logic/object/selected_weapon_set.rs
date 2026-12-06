@@ -315,7 +315,7 @@ impl Object {
         true
     }
     /// Borrow the current slot's immutable rule for read-only queries.
-    pub(in crate::game_logic) fn borrow_selected_native_weapon_rule(
+    pub(crate) fn borrow_selected_native_weapon_rule(
         &self,
         slot: u8,
     ) -> Option<&generals_sim::weapon::WeaponDefinition> {

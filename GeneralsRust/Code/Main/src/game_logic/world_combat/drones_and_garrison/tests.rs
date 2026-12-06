@@ -2516,16 +2516,21 @@ fn poison_garrison_shot_skips_muzzle_flash() {
         .unwrap();
     {
         let (r, fixture_partition_r) = logic.host_object_and_partition_mut(rebel).unwrap();
-        crate::fixture_content::arm_with_stats(
+        crate::fixture_content::arm_with_slot_stats_and_fields(
             r,
-            crate::game_logic::Weapon {
-            damage: 20.0,
-            range: 100.0,
-            reload_time: 0.1,
-            last_fire_time: -10.0,
-            projectile_speed: 0.0, // WeaponSpeed 999999: instant hit
-            ..crate::game_logic::Weapon::default()
-        },
+            [
+                Some(crate::game_logic::Weapon {
+                    damage: 20.0,
+                    range: 100.0,
+                    reload_time: 0.1,
+                    last_fire_time: -10.0,
+                    projectile_speed: 0.0, // WeaponSpeed 999999: instant hit
+                    ..crate::game_logic::Weapon::default()
+                }),
+                None,
+                None,
+            ],
+            [&["DamageType = POISON"], &[], &[]],
         );
         r.set_contained_by_with_partition_owner(Some(bunker), true, fixture_partition_r);
         r.set_ai_state(

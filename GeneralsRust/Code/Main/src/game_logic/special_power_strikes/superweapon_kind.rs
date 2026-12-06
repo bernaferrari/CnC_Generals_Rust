@@ -474,37 +474,22 @@ impl HostSuperweaponKind {
         }
     }
 
-    /// C++ DamageInfo.m_damageType for the blast (Weapon.ini / SlowDeath).
-    /// Live take_damage must use this so Armor.ini applies. Not UNRESISTABLE.
-    pub fn authored_damage_type(self) -> crate::game_logic::combat::DamageType {
-        use crate::game_logic::combat::DamageType;
-        if let Some(name) = self.blast_weapon_name() {
-            if let Some(damage_type) = crate::game_logic::armor::host_damage_type_for_weapon_name(name) {
-                return damage_type;
-            }
+    /// C++ Weapon::dealDamageInternal uses the selected weapon's damage and death ordinals.
+    pub fn blast_damage_types(
+        self,
+        catalog: Option<&generals_sim::weapon::WeaponCatalog>,
+    ) -> (
+        crate::game_logic::combat::DamageType,
+        crate::game_logic::host_usa_pilot::HostDeathType,
+    ) {
+        use crate::game_logic::{combat::DamageType, host_usa_pilot::HostDeathType};
+        if let Some(rule) = catalog.and_then(|catalog| catalog.get_by_name(self.blast_weapon_name()?)) {
+            return rule.combat_damage_types();
         }
         match self {
-            HostSuperweaponKind::ParticleCannon => DamageType::ParticleBeam,
-            HostSuperweaponKind::NapalmStrike => DamageType::Fire,
-            _ => DamageType::Explosive,
-        }
-    }
-
-    /// C++ DamageInfo.m_deathType for the blast.
-    pub fn authored_death_type(self) -> crate::game_logic::host_usa_pilot::HostDeathType {
-        use crate::game_logic::host_usa_pilot::HostDeathType;
-        if let Some(name) = self.blast_weapon_name() {
-            if crate::game_logic::thing::ThingTemplate::weapon_from_host_store(name).is_some() {
-                return crate::game_logic::armor::resolve_host_death_type(
-                    Some(name),
-                    self.authored_damage_type(),
-                );
-            }
-        }
-        match self {
-            HostSuperweaponKind::ParticleCannon => HostDeathType::Lasered,
-            HostSuperweaponKind::NapalmStrike => HostDeathType::Burned,
-            _ => HostDeathType::Exploded,
+            Self::ParticleCannon => (DamageType::ParticleBeam, HostDeathType::Lasered),
+            Self::NapalmStrike => (DamageType::Fire, HostDeathType::Burned),
+            _ => (DamageType::Explosive, HostDeathType::Exploded),
         }
     }
 }
@@ -776,4 +761,32 @@ pub fn scud_storm_points(target: Vec3) -> Vec<Vec3> {
         points.push(target);
     }
     points
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::HostSuperweaponKind;
+    use generals_sim::{
+        damage::{CombatDamage, DamageType, DeathOutcome, DeathType},
+        weapon::{WeaponCatalog, WeaponDefinition},
+    };
+
+    #[test]
+    fn superweapon_blast_uses_both_authored_damage_ordinals() {
+        let kind = HostSuperweaponKind::A10Strike;
+        let name = kind.blast_weapon_name().unwrap();
+        let mut definition = WeaponDefinition::new(name.into());
+        definition.damage_type = DamageType::Flame;
+        definition.death_type = DeathType::Normal;
+        let catalog = WeaponCatalog::from_named_definitions([(name.into(), definition)]).unwrap();
+        assert_eq!(
+            kind.blast_damage_types(Some(&catalog)),
+            (CombatDamage::Flame, DeathOutcome::Normal)
+        );
+        assert_eq!(
+            kind.blast_damage_types(None),
+            (CombatDamage::Explosive, DeathOutcome::Exploded)
+        );
+    }
 }

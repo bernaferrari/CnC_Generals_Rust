@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::damage::{DamageType, DeathType};
+use crate::damage::{CombatDamage, DamageType, DeathOutcome, DeathType};
 use crate::object::{VeterancyLevel, WeaponDamageStatus};
 
 use super::{
@@ -285,6 +285,14 @@ impl WeaponDefinition {
     }
 
     /// Get attack range with bonus applied.
+    /// C++ DamageInfo receives both authored ordinals independently.
+    pub fn combat_damage_types(&self) -> (CombatDamage, DeathOutcome) {
+        (
+            CombatDamage::from_store(self.damage_type),
+            DeathOutcome::from_store(self.death_type),
+        )
+    }
+
     pub fn get_attack_range(&self, bonus: &WeaponBonus) -> f32 {
         bonus.attack_range(self.attack_range)
     }

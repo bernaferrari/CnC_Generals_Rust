@@ -95,14 +95,6 @@ fn profile_has_widened_bits(profile: HostContextPickProfile) -> bool {
     profile.include_mines || profile.include_shrubbery || profile.include_force_attackable
 }
 
-fn presentation_object_has_flame_weapon(o: &crate::presentation_frame::RenderableObject) -> bool {
-    let Some(name) = crate::game_logic::primary_weapon_name_for_unit(&o.template_name) else {
-        return false;
-    };
-    crate::game_logic::armor::host_damage_type_for_weapon_name(name)
-        == Some(crate::game_logic::combat::DamageType::Flame)
-}
-
 /// Nearest mine/shrubbery/force-attackable under the cursor when the pick profile widens.
 pub(super) fn pick_widened_context_target(
     frame: &crate::presentation_frame::PresentationFrame,
@@ -349,24 +341,9 @@ impl CnCGameEngine {
             return false;
         };
         let selected = self.ui_selected_ids(self.current_player_id);
-        for id in selected {
-            if let Some(obj) = self.game_logic.host_object(id) {
-                if let Some(name) = obj.get_template().primary_weapon_name.as_deref() {
-                    if crate::game_logic::armor::host_damage_type_for_weapon_name(
-                        name,
-                    ) == Some(crate::game_logic::combat::DamageType::Flame)
-                    {
-                        return true;
-                    }
-                }
-            }
-            if let Some(o) = frame.objects.iter().find(|o| o.id == id) {
-                if presentation_object_has_flame_weapon(o) {
-                    return true;
-                }
-            }
-        }
-        false
+        frame.objects.iter().any(|object| {
+            object.has_flame_weapon && selected.contains(&object.id)
+        })
     }
 
     pub(super) fn host_find_object_at_position(
@@ -1974,6 +1951,43 @@ mod idle_worker_selection_tests {
                 include_force_attackable: true,
             }
         );
+    }
+
+    #[test]
+    fn flame_weapon_selection_freezes_the_receiving_definition() {
+        use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+        use generals_sim::{damage::DamageType, weapon::{WeaponCatalog, WeaponDefinition}};
+
+        fn world(damage_type: DamageType) -> (GameLogic, ObjectId) {
+            let mut world = GameLogic::new();
+            let mut definition = WeaponDefinition::new("TestFlameSelectionRule".into());
+            definition.damage_type = damage_type;
+            definition.attack_range = 100.0;
+            definition.primary_damage = 2.0;
+            world.weapon_definitions = Some(
+                WeaponCatalog::from_named_definitions([(definition.name.clone(), definition)])
+                    .unwrap(),
+            );
+            let mut template = ThingTemplate::new("TestFlameSelectionUnit");
+            template.add_kind_of(KindOf::Vehicle);
+            template.set_secondary_weapon_name("TestFlameSelectionRule");
+            world.templates.insert(template.name.clone(), template);
+            let id = world
+                .create_object("TestFlameSelectionUnit", Team::USA, glam::Vec3::ZERO)
+                .unwrap();
+            (world, id)
+        }
+
+        let (mut first, first_id) = world(DamageType::Flame);
+        let (mut peer, peer_id) = world(DamageType::Laser);
+        assert_eq!(first_id, peer_id);
+        let first_frame = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
+        let peer_frame = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
+        let first_actor = first_frame.objects.iter().find(|actor| actor.id == first_id).unwrap();
+        let peer_actor = peer_frame.objects.iter().find(|actor| actor.id == peer_id).unwrap();
+        assert!(first_actor.has_flame_weapon);
+        assert!(!peer_actor.has_flame_weapon);
     }
 
     #[test]

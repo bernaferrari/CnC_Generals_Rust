@@ -1419,10 +1419,9 @@ impl GameLogic {
             // OccupantDamageWeaponTemplate, harmAndForceExitAllContained deals
             // 100 of its damage/death type; without one, killAllContained
             // (Object::kill: DAMAGE_UNRESISTABLE, DEATH_NORMAL).
-            let occupant_weapon =
-                crate::game_logic::armor::host_damage_type_for_weapon_name(
-                    BUNKER_BUSTER_OCCUPANT_WEAPON,
-                );
+            let occupant_weapon = self.weapon_definitions.as_ref()
+                .and_then(|catalog| catalog.get_by_name(BUNKER_BUSTER_OCCUPANT_WEAPON))
+                .map(generals_sim::weapon::WeaponDefinition::combat_damage_types);
             let Some(occ) = self.objects.get(&occ_id) else {
                 continue;
             };
@@ -1430,12 +1429,7 @@ impl GameLogic {
                 continue;
             }
             let identity = self.live_draw_playback_identity(occ);
-            let killed = if let Some(occupant_damage_type) = occupant_weapon {
-                let occupant_death_type =
-                    crate::game_logic::armor::resolve_host_death_type(
-                        Some(BUNKER_BUSTER_OCCUPANT_WEAPON),
-                        occupant_damage_type,
-                    );
+            let killed = if let Some((occupant_damage_type, occupant_death_type)) = occupant_weapon {
                 let context = crate::game_logic::object::DamageHitContext::new(
                     attacker_id.and_then(|id| self.objects.get(&id)),
                     Some(BUNKER_BUSTER_OCCUPANT_WEAPON),

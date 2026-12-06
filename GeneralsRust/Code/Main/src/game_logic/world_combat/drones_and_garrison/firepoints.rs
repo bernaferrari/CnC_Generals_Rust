@@ -240,16 +240,22 @@ pub(super) fn garrison_occupant_fire_point(
 }
 
 /// C++ `Weapon::getDamageType() == DAMAGE_POISON` (Toxin / Anthrax).
-pub(super) fn occupant_weapon_is_poison(obj: &Object, slot: u8) -> bool {
+pub(super) fn occupant_weapon_is_poison(
+    obj: &Object,
+    slot: u8,
+    catalog: Option<&generals_sim::weapon::WeaponCatalog>,
+) -> bool {
     let Some(name) = obj.weapon_name_for_slot(slot) else {
         return false;
     };
-    if crate::game_logic::armor::host_damage_type_for_weapon_name(name)
-        .is_some_and(crate::game_logic::host_poisoned_behavior::is_poison_damage_type)
+    if let Some(rule) = obj.borrow_selected_native_weapon_rule(slot)
+        .or_else(|| catalog.and_then(|catalog| catalog.get_by_name(name)))
     {
-        return true;
+        return crate::game_logic::host_poisoned_behavior::is_poison_damage_type(
+            generals_sim::damage::CombatDamage::from_store(rule.damage_type),
+        );
     }
-    // Store-miss residual: same name peel the weapon seed uses for Poison.
+    // Detached fixtures name their weapon without a receiving definition.
     let n = name.to_ascii_lowercase();
     n.contains("toxin") || n.contains("anthrax") || n.contains("poison")
 }

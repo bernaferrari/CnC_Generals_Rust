@@ -513,7 +513,7 @@ impl GameLogic {
         let flash_muzzle = self
             .objects
             .get(&garrisoned_id)
-            .is_some_and(|a| !occupant_weapon_is_poison(a, slot));
+            .is_some_and(|a| !occupant_weapon_is_poison(a, slot, self.weapon_definitions.as_ref()));
         let aim_at = self.objects.get(&target_id).map(|t| t.get_position());
         self.ensure_garrison_gun_effect_with_effects(
             container_id,

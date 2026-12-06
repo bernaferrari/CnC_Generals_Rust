@@ -654,6 +654,38 @@ mod tests {
     }
 
     #[test]
+    fn bunker_buster_uses_the_receiving_occupant_damage_weapon() {
+        use crate::game_logic::host_bunker_buster::BUNKER_BUSTER_OCCUPANT_WEAPON;
+        use generals_sim::{damage::DamageType, weapon::WeaponDefinition};
+
+        let (mut armed, target, _, rider, key) = setup_two_tunnels_and_rider();
+        let (mut unarmed, peer_target, _, peer_rider, peer_key) = setup_two_tunnels_and_rider();
+        assert_eq!((target, rider, key), (peer_target, peer_rider, peer_key));
+        for world in [&mut armed, &mut unarmed] {
+            let body = &mut world.host_object_mut(rider).unwrap().health;
+            body.maximum = 250.0;
+            body.current = 250.0;
+        }
+        let mut weapon = WeaponDefinition::new(BUNKER_BUSTER_OCCUPANT_WEAPON.into());
+        weapon.damage_type = DamageType::Unresistable;
+        armed.admit_weapon_content_snapshot(vec![(weapon.name.clone(), weapon)], &[]).unwrap();
+
+        let (kills, _, _) = unarmed.with_own_services(|| {
+            armed.apply_bunker_buster_to_target(target, Team::USA, 100.0, None)
+        }).unwrap();
+        assert_eq!(kills, 0);
+        assert!(armed.host_object(rider).unwrap().is_alive());
+        assert!(!armed.tunnel_network.is_in_network(key, rider));
+        assert!(unarmed.tunnel_network.is_in_network(key, rider));
+
+        let (kills, _, _) = armed.with_own_services(|| {
+            unarmed.apply_bunker_buster_to_target(target, Team::USA, 100.0, None)
+        }).unwrap();
+        assert_eq!(kills, 1);
+        assert!(!unarmed.tunnel_network.is_in_network(key, rider));
+    }
+
+    #[test]
     fn tunnel_occupant_immune_to_entrance_splash() {
         // hq-vsp1v: C++ Weapon.cpp dealDamageInternal partition-world only.
         let (mut logic, t1, _t2, uid, key) = setup_two_tunnels_and_rider();
