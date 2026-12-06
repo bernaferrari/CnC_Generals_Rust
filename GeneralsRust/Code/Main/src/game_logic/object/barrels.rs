@@ -88,6 +88,11 @@ impl Object {
         self.weapon_barrel_states.get(usize::from(slot))
     }
 
+    pub(in crate::game_logic) fn weapon_instance_revision(&self, slot: u8) -> Option<u64> {
+        self.weapon_slot(slot)?;
+        self.weapon_barrel_state_for_slot(slot).map(WeaponBarrelState::instance_revision)
+    }
+
     /// Snapshot the mutable cursor against the currently selected weapon.
     pub fn weapon_barrel_cursor_for_snapshot(&self, slot: u8) -> Option<(u8, u32)> {
         let state = self.weapon_barrel_states.get(usize::from(slot))?;
@@ -119,7 +124,9 @@ impl Object {
     /// caller first compares active source identities so ordinary flag writes
     /// that leave the set unchanged do not erase a live firing sequence.
     pub fn reset_weapon_barrel_states(&mut self) {
-        self.weapon_barrel_states = std::array::from_fn(|_| WeaponBarrelState::default());
+        for state in &mut self.weapon_barrel_states {
+            state.replace_weapon_instance();
+        }
     }
 
     /// Reset only one slot when host code replaces that slot's concrete
@@ -129,7 +136,7 @@ impl Object {
     /// was installed instead of inheriting an old barrel cursor.
     pub fn reset_weapon_barrel_state_for_slot(&mut self, slot: u8) {
         if let Some(state) = self.weapon_barrel_states.get_mut(usize::from(slot)) {
-            *state = WeaponBarrelState::default();
+            state.replace_weapon_instance();
         }
     }
 

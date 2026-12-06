@@ -2462,22 +2462,7 @@ impl GameLogic {
         };
 
         if let Some((slot, shot)) = prepared {
-            let capture = self
-                .objects
-                .get_mut(&unit_id)
-                .and_then(Object::take_pending_weapon_visual_capture);
-            if !self.deliver_owned_weapon_shot_with_effects(
-                slot,
-                shot,
-                capture,
-                presentation_effects,
-            )? {
-                if let Some(unit) = self.objects.get_mut(&unit_id) {
-                    unit.advance_weapon_barrel_after_shot(slot);
-                }
-            }
-            // C++ Weapon.cpp2617–2669: ammo/timers after fireWeaponTemplate effects.
-            self.commit_current_weapon_fire_after_effects(unit_id);
+            self.deliver_and_commit_authored_shot(unit_id, slot, shot, presentation_effects)?;
             // max_shots_to_fire is decremented inside the accepted Object
             // shot (C++ Weapon::m_maxShotCount).
             Ok(AttackFireResult::Success)

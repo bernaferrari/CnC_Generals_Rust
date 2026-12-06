@@ -79,12 +79,7 @@ impl GameLogic {
         ) else {
             return Ok(false);
         };
-        let capture = shooter.take_pending_weapon_visual_capture();
-        // Release the shooter loan before effects; ammo commit waits until after
-        // FireFX/FireOCL per C++ Weapon.cpp2617–2669.
-        drop(shooter);
-        self.deliver_owned_weapon_shot_with_effects(slot, shot, capture, presentation_effects)?;
-        self.commit_owned_weapon_fire_after_effects(source);
+        self.deliver_and_commit_prepared_shot(source, slot, shot, presentation_effects, false)?;
         Ok(true)
     }
 }

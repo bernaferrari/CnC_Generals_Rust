@@ -246,6 +246,8 @@ fn default_adjust_destinations() -> bool {
 #[derive(Debug, Clone)]
 pub(crate) struct PendingWeaponFireCommit {
     pub slot: u8,
+    pub weapon_revision: u64,
+    pub rule: Option<std::sync::Arc<generals_sim::weapon::WeaponDefinition>>,
     pub current_time: f32,
     pub logic_frame: u32,
     pub target_id: Option<ObjectId>,

@@ -297,6 +297,30 @@ fn accepted_secondary_keeps_its_fx_parameters_when_the_live_slot_changes() {
 }
 
 #[test]
+fn accepted_weapon_discharge_does_not_advance_a_replaced_slot() {
+    let mut world = GameLogic::new();
+    world.frame = 10;
+    let source = ObjectId(88);
+    let mut object = test_object(88);
+    object.has_drawable = true;
+    assert!(object.set_weapon_barrel_count_for_slot(0, 2));
+    object.weapon_barrel_states[0].current_barrel = 1;
+    assert!(object.capture_pending_weapon_visual_dispatch(0, 10, None, None));
+    world.add_object(object);
+    let accepted = world.begin_accepted_weapon_discharge_with_effects(
+        source, 0, &mut Default::default(),
+    ).expect("shot accepted before replacing the slot");
+    let object = world.host_object_mut(source).unwrap();
+    assert!(object.replace_weapon_set_slot(0, Some(Weapon::default())));
+    assert!(object.set_weapon_barrel_count_for_slot(0, 2));
+    let event = world.finish_accepted_weapon_discharge(accepted);
+    assert_eq!(event.fired_barrel, 1);
+    assert_eq!(world.take_weapon_discharges_for_presentation(), vec![event]);
+    let state = world.host_object(source).unwrap().weapon_barrel_state_for_slot(0).unwrap();
+    assert_eq!((state.current_barrel, state.shots_left_on_barrel), (0, 1));
+}
+
+#[test]
 fn unbound_weapon_name_cannot_import_ambient_fx_or_barrel_cadence() {
     use gamelogic::system::engine_stores::{new_world_services, with_world_services};
     use generals_sim::weapon::{WeaponDefinition, WeaponFxName};

@@ -191,51 +191,62 @@ impl GameLogic {
 
     /// FireFX -> FireOCL -> delivery, then the post-fire ammo/timer commit
     /// (Weapon.cpp:889-949, 2617-2669) for a prepared authored shot.
-    fn deliver_and_commit_authored_shot(
+    pub(in crate::game_logic) fn deliver_and_commit_authored_shot(
         &mut self,
         attacker_id: ObjectId,
         slot: u8,
         shot: crate::game_logic::combat::PendingProjectile,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let capture = self
-            .objects
-            .get_mut(&attacker_id)
-            .and_then(Object::take_pending_weapon_visual_capture);
-        if !self.deliver_owned_weapon_shot_with_effects(slot, shot, capture, effects)? {
-            if let Some(attacker) = self.objects.get_mut(&attacker_id) {
-                attacker.advance_weapon_barrel_after_shot(slot);
+        self.deliver_and_commit_prepared_shot(attacker_id, slot, shot, effects, true)
+    }
+
+    pub(in crate::game_logic) fn deliver_and_commit_prepared_shot(
+        &mut self,
+        attacker_id: ObjectId,
+        slot: u8,
+        shot: crate::game_logic::combat::PendingProjectile,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        blow_defector_cover: bool,
+    ) -> generals_sim::GameLogicResult<()> {
+        let Some(attacker) = self.objects.get_mut(&attacker_id) else { return Ok(()); };
+        let birth = attacker.visual_draw_identity_token.clone();
+        let capture = attacker.take_pending_weapon_visual_capture();
+        let commit = attacker.pending_weapon_fire_commit.take();
+        let rule = commit.as_ref().and_then(|commit| commit.rule.clone());
+        let delivered = self.deliver_owned_weapon_shot_with_rule_and_effects(
+            slot, shot, capture, rule, effects,
+        )?;
+
+        let Some(commit) = commit else { return Ok(()); };
+        let Some(attacker) = self.objects.get(&attacker_id).filter(|attacker| {
+            std::sync::Arc::ptr_eq(&birth, &attacker.visual_draw_identity_token)
+                && attacker.weapon_instance_revision(slot) == Some(commit.weapon_revision)
+        }) else { return Ok(()); };
+        // reloadAmmo recomputes bonuses after fireWeaponTemplate callbacks.
+        let rates = self.receiving_weapon_rates_of_fire(attacker);
+        let Some(attacker) = self.objects.get_mut(&attacker_id) else { return Ok(()); };
+        if !delivered && blow_defector_cover {
+            attacker.advance_weapon_barrel_after_shot(slot);
+        }
+        let committed = attacker.commit_prepared_weapon_fire_after_effects(
+            commit,
+            &mut self.combat_system.fire_sound_loop_events,
+            Some(&self.solo_weapon_bonus_set),
+            Some(&self.logic_random),
+            Some(&rates),
+        );
+        if let Some((slot, target, name)) = committed {
+            self.record_owned_weapon_shot(attacker_id, slot, target, name.as_deref());
+            if blow_defector_cover
+                && let Some(attacker) = self.objects.get_mut(&attacker_id).filter(|attacker| {
+                    std::sync::Arc::ptr_eq(&birth, &attacker.visual_draw_identity_token)
+                })
+            {
+                attacker.blow_defector_cover();
             }
         }
-        self.commit_current_weapon_fire_after_effects(attacker_id);
         Ok(())
-    }
-
-    /// Object::fireCurrentWeapon reveals its shooter after the shot and the
-    /// firing tracker callback. Passive Weapon::fireWeapon callers commit the
-    /// same weapon state without writing the Object's defection cover.
-    pub(in crate::game_logic) fn commit_current_weapon_fire_after_effects(&mut self, id: ObjectId) {
-        if self.commit_owned_weapon_fire_after_effects(id)
-            && let Some(object) = self.objects.get_mut(&id)
-        {
-            object.blow_defector_cover();
-        }
-    }
-
-    pub(in crate::game_logic) fn commit_owned_weapon_fire_after_effects(&mut self, id: ObjectId) -> bool {
-        // reloadAmmo recomputes bonuses after fireWeaponTemplate callbacks;
-        // between-shot delay uses the bonus frozen for the actual shot.
-        let rates = self.objects.get(&id).map(|object| self.receiving_weapon_rates_of_fire(object));
-        let committed = self.objects.get_mut(&id).and_then(|object| {
-            object.commit_deferred_weapon_fire_after_effects(
-                &mut self.combat_system.fire_sound_loop_events,
-                Some(&self.solo_weapon_bonus_set), Some(&self.logic_random),
-                rates.as_ref(),
-            )
-        });
-        let Some((slot, target, name)) = committed else { return false };
-        self.record_owned_weapon_shot(id, slot, target, name.as_deref());
-        true
     }
 
     /// FiringTracker.cpp:66-160: condition callbacks precede the coast stamp,

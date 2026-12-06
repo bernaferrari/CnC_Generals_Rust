@@ -41,8 +41,8 @@ pub struct PendingWeaponVisualDispatchCapture {
     pub selected_fx_name: String,
     /// C++ `isProjectileDetonation` argument to `fireWeaponTemplate`.
     pub is_projectile_detonation: bool,
-    /// Temporary behavior weapons must not advance the Object WeaponSet cursor.
-    pub skip_object_barrel_advance: bool,
+    /// Temporary behavior weapons have no Object WeaponSet instance.
+    pub weapon_revision: Option<u64>,
 }
 
 impl PendingWeaponVisualDispatchCapture {
@@ -181,7 +181,7 @@ impl Object {
             model_condition_bits: self.model_condition_bits,
             selected_fx_name: selected_fx,
             is_projectile_detonation,
-            skip_object_barrel_advance: false,
+            weapon_revision: self.weapon_instance_revision(slot),
         };
         self.pending_weapon_visual_capture = Some(capture);
         true
@@ -227,7 +227,7 @@ impl Object {
             model_condition_bits: self.model_condition_bits,
             selected_fx_name: selected_fx,
             is_projectile_detonation: false,
-            skip_object_barrel_advance: true,
+            weapon_revision: None,
         });
         true
     }

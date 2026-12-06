@@ -45,6 +45,8 @@ pub struct WeaponBarrelState {
     /// primitive cursor values directly.
     #[serde(skip)]
     pending_restored_cursor: Option<PendingRestoredWeaponBarrelCursor>,
+    #[serde(skip)]
+    instance_revision: u64,
 }
 
 impl Default for WeaponBarrelState {
@@ -67,6 +69,7 @@ impl WeaponBarrelState {
             shots_left_on_barrel: shots_per_barrel,
             source_weapon_name,
             pending_restored_cursor: None,
+            instance_revision: 0,
         }
     }
 
@@ -126,12 +129,25 @@ impl WeaponBarrelState {
         self.normalize_cadence_only();
     }
 
+    /// Identifies this slot's concrete weapon across synchronous callbacks.
+    pub fn instance_revision(&self) -> u64 {
+        self.instance_revision
+    }
+
+    pub fn replace_weapon_instance(&mut self) {
+        let revision = self.instance_revision.wrapping_add(1);
+        *self = Self::default();
+        self.instance_revision = revision;
+    }
+
     /// Refresh one slot against its selected weapon. Returns whether the
     /// source identity changed so callers can invalidate weapon scatter state.
     pub fn bind_source(&mut self, source: Option<&str>, shots_per_barrel: u32) -> bool {
         let source_changed = self.source_weapon_name.as_deref() != source;
         if source_changed || source.is_some() && self.shots_per_barrel != shots_per_barrel {
+            let revision = self.instance_revision;
             *self = Self::new(shots_per_barrel, 1, source.map(str::to_owned));
+            self.instance_revision = revision;
         } else {
             self.normalize_cadence_only();
         }

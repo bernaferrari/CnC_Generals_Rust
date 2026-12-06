@@ -1251,6 +1251,8 @@ impl Object {
             // CPP privateFireWeapon commits ammo/timers only after fireWeaponTemplate.
             self.pending_weapon_fire_commit = Some(super::PendingWeaponFireCommit {
                 slot,
+                weapon_revision: self.weapon_instance_revision(slot)?,
+                rule: native_rule,
                 current_time,
                 logic_frame,
                 target_id: target_object,
@@ -1278,6 +1280,7 @@ impl Object {
     }
 
     /// Apply C++ Weapon.cpp2617–2669 ammo/timer/tracker commit after FireFX/FireOCL.
+    #[cfg(test)]
     pub(crate) fn commit_deferred_weapon_fire_after_effects(
         &mut self,
         sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
@@ -1286,15 +1289,28 @@ impl Object {
         reload_rates: Option<&[f32; 3]>,
     ) -> Option<(u8, Option<ObjectId>, Option<String>)> {
         let commit = self.pending_weapon_fire_commit.take()?;
+        self.commit_prepared_weapon_fire_after_effects(commit, sound_events, solo_set, random, reload_rates)
+    }
+
+    pub(in crate::game_logic) fn commit_prepared_weapon_fire_after_effects(
+        &mut self,
+        commit: super::PendingWeaponFireCommit,
+        sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
+        solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
+        random: Option<&game_engine::common::random_value::SessionRandom>,
+        reload_rates: Option<&[f32; 3]>,
+    ) -> Option<(u8, Option<ObjectId>, Option<String>)> {
+        if self.weapon_instance_revision(commit.slot) != Some(commit.weapon_revision) {
+            return None;
+        }
         let slot = commit.slot;
         let name = commit.fire_weapon_name.as_deref();
-        let native_owned = self.selected_native_weapon_rule(slot);
         let auto_reloaded_clip = self.commit_weapon_ammo_and_clock(
             slot,
             commit.current_time,
             commit.logic_frame,
             name,
-            native_owned.as_deref(),
+            commit.rule.as_deref(),
             commit.shot_rof,
             reload_rates.map_or(commit.shot_rof, |rates| rates[slot as usize]),
             random,
@@ -1308,7 +1324,7 @@ impl Object {
             commit.owned_rof.as_ref(),
             solo_set,
             random,
-            native_owned.as_deref(),
+            commit.rule.as_deref(),
             auto_reloaded_clip,
             false,
             sound_events,

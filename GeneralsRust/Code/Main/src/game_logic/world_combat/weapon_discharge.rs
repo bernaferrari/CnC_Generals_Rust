@@ -14,7 +14,7 @@ pub(in crate::game_logic) struct AcceptedWeaponDischarge {
     pub(in crate::game_logic) has_authored_fire_fx: bool,
     event: crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent,
     pub(in crate::game_logic) source_generation: u64,
-    skip_object_barrel: bool,
+    weapon_revision: Option<u64>,
 }
 
 impl GameLogic {
@@ -88,6 +88,10 @@ impl GameLogic {
                     .fired_barrel_for_slot(weapon_slot)
             })?;
 
+        let weapon_revision = pending.as_ref().map_or_else(
+            || self.objects.get(&source)?.weapon_instance_revision(weapon_slot),
+            |capture| capture.weapon_revision,
+        );
         // Zero is reserved for an unseen Object marker. A malformed restored
         // counter is normalized by the setter below; keep this defensive guard
         // too because this is the only allocator.
@@ -173,9 +177,7 @@ impl GameLogic {
                 .is_some_and(|capture| capture.selected_fx_is_present),
             event,
             source_generation: source_object_generation,
-            skip_object_barrel: pending
-                .as_ref()
-                .is_some_and(|capture| capture.skip_object_barrel_advance),
+            weapon_revision,
         })
     }
 
@@ -232,7 +234,9 @@ impl GameLogic {
                 fired_barrel: event.fired_barrel,
                 logic_frame: event.logic_frame,
             });
-            if !accepted.skip_object_barrel {
+            if accepted.weapon_revision.is_some()
+                && accepted.weapon_revision == object.weapon_instance_revision(event.weapon_slot)
+            {
                 object.advance_weapon_barrel_after_shot(event.weapon_slot);
             }
         }

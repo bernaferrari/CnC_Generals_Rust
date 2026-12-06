@@ -448,4 +448,25 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
     );
     assert_eq!(source.last_fire_frame, 7);
     assert!(source.pending_weapon_fire_commit.is_none());
+
+    // The same physical slot is replaced after a second shot is prepared.
+    let (_, pending) = source.prepare_passive_weapon_shot_with_operation_and_solo_set(
+        1, TARGET, 30.0, false, false, 900, MUZZLE, &mut sound, &mut attacks,
+        None, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()), 900,
+        &mut Default::default(), &solo, 1.0, 1.0, rates, &random, None, false,
+    ).expect("second prepared shot");
+    assert_eq!(pending.target_id, Some(TARGET));
+    assert!(source.replace_weapon_set_slot(1, Some(crate::game_logic::Weapon {
+        ammo: Some(4),
+        clip_size: 4,
+        ..crate::game_logic::Weapon::default()
+    })));
+    assert!(source.commit_deferred_weapon_fire_after_effects(
+        &mut sound, Some(&solo), Some(&random), None,
+    ).is_none());
+    let replacement = source.weapon_slot(1).unwrap();
+    assert_eq!(replacement.ammo, Some(4));
+    assert_eq!(replacement.last_fire_frame, 0);
+    assert!(source.pending_weapon_fire_commit.is_none());
+
 }
