@@ -1256,9 +1256,6 @@ pub struct GameLogic {
     pub(super) spawned_map_object_ids: Vec<(ObjectId, usize)>,
     pub(super) terrain: Option<super::terrain::TerrainData>,
     pub(super) runtime_road_segments: Arc<[crate::presentation_frame::PresentationRoadSegment]>,
-    /// Authored map water geometry retained by this game instance for the
-    /// presentation freeze (C++ PolygonTrigger water areas).
-    pub(super) runtime_water_triggers: Vec<game_engine::polygon_trigger::PolygonTrigger>,
     pub(super) runtime_terrain_texture_classes: Vec<super::script_loader::BlendTileTextureClass>,
     /// HeightMapData/BlendTileData from fast sync — world_load must not re-parse.
     pub(super) pending_map_heightmap: Option<super::script_loader::HeightMapData>,

@@ -79,8 +79,7 @@ impl FlightTerrainView<'_> {
             }
         }
         self.terrain
-            .filter(|terrain| terrain.is_underwater_at_world(pos))
-            .and_then(|terrain| terrain.water_surface_at_world(pos))
+            .and_then(|terrain| terrain.underwater_surface_at_world(pos))
             .unwrap_or(ground)
     }
 

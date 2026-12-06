@@ -328,14 +328,6 @@ impl GameLogic {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .set_trigger_areas(&polygon_triggers);
-        // Freeze the same authored polygons that C++ WaterRenderObjClass::renderWater
-        // traverses. Rendering must not depend on a later read of process-global
-        // TerrainLogic, which can be a different instance or unavailable.
-        self.runtime_water_triggers = polygon_triggers
-            .iter()
-            .filter(|trigger| trigger.is_water_area() && trigger.get_num_points() > 2)
-            .cloned()
-            .collect();
         {
             let terrain_owner = self.world_services.terrain();
             let mut terrain = terrain_owner
@@ -477,7 +469,6 @@ impl GameLogic {
                 log::error!("Cannot initialize receiving partition grid after terrain admission: {error}");
                 return Ok(false);
             }
-            self.copy_crate_water_into_host_terrain();
         } else {
             log::info!(
                 "Fast legacy runtime sync skipped terrain write for '{}' (no payload) in {:.2}s",

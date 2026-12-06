@@ -8,6 +8,47 @@ fn visual(raw: u8) -> game_client::terrain::terrain_visual::TerrainVisualImpl {
 }
 #[test]
 #[ignore = "requires native GPU for actual RenderPipeline construction"]
+fn installed_terrain_water_tracks_completed_frame_changes() {
+    use crate::presentation_frame::{PresentationFrame, PresentationWaterArea};
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 32,
+        height: 32,
+        ..Default::default()
+    })
+    .unwrap();
+    let graphics = {
+        let engine = engine.lock();
+        GraphicsSystem::new(
+            engine.device(),
+            engine.queue(),
+            engine.color_format(),
+            engine.depth_format(),
+        )
+        .unwrap()
+    };
+    let mut render = RenderPipeline::initialize(engine, &graphics).unwrap();
+    render.install_native_terrain_cpu(Some(visual(0)));
+    render.hydrate_native_terrain_gpu(&graphics.device_arc(), &graphics.queue_arc()).unwrap();
+    let mut logic = crate::game_logic::GameLogic::new();
+    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    let dry = Rc::new(frame.clone());
+    frame.world_env.water_areas.push(PresentationWaterArea {
+        points: vec![[10., 10., 12.], [40., 10., 12.], [40., 40., 12.], [10., 40., 12.]],
+        is_river: false,
+        river_start: 0,
+    });
+    let wet = Rc::new(frame);
+    for (frame, has_water) in [(Rc::clone(&wet), true), (dry, false), (wet, true)] {
+        render.set_presentation_frame(Some(frame));
+        assert_eq!(
+            render.native_terrain().unwrap().polygon_water_mesh_count() > 0,
+            has_water,
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires native GPU for actual RenderPipeline construction"]
 fn two_actual_pipeline_terrain_owners_accept_canonical_bytes_without_global_selection() {
     let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
         width: 16,

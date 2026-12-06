@@ -842,6 +842,75 @@ fn float_update_ferry_sways() {
 }
 
 #[test]
+fn float_update_and_completed_frame_read_the_receiving_pond() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "float_update_and_completed_frame_read_the_receiving_pond",
+        || {
+            let boat_world = |height| {
+                let mut world = GameLogic::new();
+                world.admit_object_ini_sources([(
+                    "floating-pond.ini".into(),
+                    "Object PondFerry\n KindOf = VEHICLE\n Behavior = FloatUpdate ModuleTag_Float\n Enabled = Yes\n End\nEnd\n".into(),
+                )]).unwrap();
+                let id = world
+                    .create_object("PondFerry", Team::Neutral, Vec3::new(10.0, 0.0, 10.0))
+                    .unwrap();
+                assert!(world.host_object(id).unwrap().float_update.as_ref().unwrap().enabled);
+
+                let mut mapless = crate::game_logic::terrain::TerrainData::flat(
+                    Vec3::ZERO,
+                    Vec3::new(30.0, 0.0, 30.0),
+                );
+                mapless.water_plane_y = Some(99.0);
+                world.terrain = Some(mapless);
+                let mut pond = game_engine::polygon_trigger::PolygonTrigger::new(
+                    7,
+                    "ReceivingPond".into(),
+                    [(0, 0), (30, 0), (30, 30), (0, 30)]
+                        .map(|(x, y)| glam::IVec3::new(x, y, height))
+                        .to_vec(),
+                );
+                pond.set_water_area(true);
+                {
+                    let mut terrain = world.world_services.terrain().write().unwrap();
+                    terrain.height_map_mut().admit(4, 4, 0, vec![0; 16]).unwrap();
+                    terrain.regions_mut().add_trigger(pond);
+                }
+                (world, id)
+            };
+
+            let (mut first, id) = boat_world(12);
+            let (mut peer, peer_id) = boat_world(26);
+            assert_eq!(id, peer_id);
+            first.update_float_update();
+            peer.update_float_update();
+            assert_eq!(first.host_object(id).unwrap().get_position().y, 12.0);
+            assert_eq!(peer.host_object(peer_id).unwrap().get_position().y, 26.0);
+
+            let before = crate::presentation_frame::PresentationFrame::try_build_from_logic(
+                &mut first, 1,
+            ).unwrap();
+            first.world_services.terrain().write().unwrap().regions_mut()
+                .mutate_named_water_height(&"ReceivingPond".into(), 18.0, 0.0, false)
+                .unwrap();
+            first.update_float_update();
+            assert_eq!(first.host_object(id).unwrap().get_position().y, 18.0);
+            let after = crate::presentation_frame::PresentationFrame::try_build_from_logic(
+                &mut first, 2,
+            ).unwrap();
+            let other = crate::presentation_frame::PresentationFrame::try_build_from_logic(
+                &mut peer, 2,
+            ).unwrap();
+            assert_eq!(before.world_env.water_areas[0].points[0][2], 12.0);
+            assert_eq!(after.world_env.water_areas[0].points[0][2], 18.0);
+            assert_eq!(other.world_env.water_areas[0].points[0][2], 26.0);
+            assert_eq!(peer.host_object(peer_id).unwrap().get_position().y, 26.0);
+        },
+    );
+}
+
+#[test]
 fn ocl_create_debris_disposition_spawn() {
     use crate::game_logic::KindOf;
     use generals_sim::debris::DebrisPlan;

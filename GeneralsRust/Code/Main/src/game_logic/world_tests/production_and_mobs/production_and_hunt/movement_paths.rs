@@ -359,12 +359,19 @@ fn empty_truck_regroups_outside_the_supply_center() {
         unit.movement.target_position = None;
         unit.ignored_obstacle_id = Some(center);
     }
-    let mut terrain = crate::game_logic::terrain::TerrainData::flat(
+    logic.terrain = Some(crate::game_logic::terrain::TerrainData::flat(
         Vec3::new(-1000.0, 0.0, -1000.0),
         Vec3::new(1000.0, 0.0, 1000.0),
+    ));
+    let mut water = game_engine::polygon_trigger::PolygonTrigger::new(
+        7,
+        "RegroupPond".into(),
+        [(247, -3), (253, -3), (253, 3), (247, 3)]
+            .map(|(x, y)| glam::IVec3::new(x, y, 10))
+            .to_vec(),
     );
-    terrain.add_water_polygon(vec![(247, -3), (253, -3), (253, 3), (247, 3)], 10.0);
-    logic.terrain = Some(terrain);
+    water.set_water_area(true);
+    logic.world_services.terrain().write().unwrap().regions_mut().add_trigger(water);
     logic.update_support_states_for_test(&[truck], 1.0 / 30.0);
     let regrouped = logic.host_object(truck).expect("truck");
     assert_eq!(regrouped.ai_state(), AIState::Moving);

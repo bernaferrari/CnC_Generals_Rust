@@ -299,19 +299,7 @@ impl GameLogic {
             let position = object.get_position();
             let enabled = object.float_update.as_ref().unwrap().enabled;
             if enabled {
-                let water_y = self
-                    .terrain
-                    .as_ref()
-                    .and_then(|terrain| terrain.water_surface_at_world(position))
-                    .or_else(|| {
-                        let terrain = self
-                            .world_services
-                            .terrain()
-                            .read()
-                            .unwrap_or_else(|error| error.into_inner());
-                        terrain.regions().water_height_at_location(position.x, position.z)
-                    });
-                if let Some(water_y) = water_y {
+                if let Some(water_y) = self.water_surface_at(position) {
                     let mut target = position;
                     target.y = water_y;
                     if !self.set_owned_object_position_with_effects(id, target, frame, effects)

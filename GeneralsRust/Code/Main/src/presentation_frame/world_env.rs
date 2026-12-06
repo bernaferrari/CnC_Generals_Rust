@@ -799,16 +799,44 @@ impl PresentationWorldEnv {
                     .and_then(|m| m.heightmap_path.as_ref())
                     .and_then(|p| p.to_str().map(|s| s.to_string()))
             });
-        let height_grid = height_grid.unwrap_or_else(|| {
+        let (height_grid, water_areas, runtime_heightmap) = {
             let terrain = logic
                 .world_services
                 .terrain()
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
-            CoarseHeightGrid::sample((wmin, wmax), |world| {
-                logic.terrain_height_with_geometry(world, terrain.geometry())
-            })
-        });
+            let height_grid = height_grid.unwrap_or_else(|| {
+                CoarseHeightGrid::sample((wmin, wmax), |world| {
+                    logic.terrain_height_with_geometry(world, terrain.geometry())
+                })
+            });
+            // W3DWater::renderWater traverses the receiving region table in order.
+            let water_areas = terrain
+                .regions()
+                .triggers()
+                .get_triggers()
+                .iter()
+                .filter_map(PresentationWaterArea::from_trigger)
+                .collect();
+            #[cfg(feature = "game_client")]
+            let runtime_heightmap = runtime_heightmap.or_else(|| {
+                let height_map = terrain.height_map();
+                logic
+                    .terrain_heightmap_snapshot_with_height_map(height_map)
+                    .map(|heightmap| {
+                        let mut snapshot = PresentationRuntimeHeightmap::from_height_map(&heightmap);
+                        snapshot.source_byte_heights = height_map.has_height_map();
+                        snapshot.adjust_cliff_textures = logic.lighting_rules().adjust_cliff_textures;
+                        Arc::new(snapshot)
+                    })
+            });
+            #[cfg(not(feature = "game_client"))]
+            let runtime_heightmap = {
+                let _ = runtime_heightmap;
+                None
+            };
+            (height_grid, water_areas, runtime_heightmap)
+        };
 
         let bridge_segments: Vec<PresentationBridgeSegment> = logic
             .terrain_bridge_segments_snapshot()
@@ -822,33 +850,6 @@ impl PresentationWorldEnv {
                 },
             )
             .collect();
-        let water_areas = logic
-            .terrain_water_triggers_snapshot()
-            .iter()
-            .filter_map(PresentationWaterArea::from_trigger)
-            .collect();
-        #[cfg(feature = "game_client")]
-        let runtime_heightmap = runtime_heightmap.or_else(|| {
-            let terrain = logic
-                .world_services
-                .terrain()
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
-            let height_map = terrain.height_map();
-            logic
-                .terrain_heightmap_snapshot_with_height_map(height_map)
-                .map(|heightmap| {
-                    let mut snapshot = PresentationRuntimeHeightmap::from_height_map(&heightmap);
-                    snapshot.source_byte_heights = height_map.has_height_map();
-                    snapshot.adjust_cliff_textures = logic.lighting_rules().adjust_cliff_textures;
-                    Arc::new(snapshot)
-                })
-        });
-        #[cfg(not(feature = "game_client"))]
-        let runtime_heightmap = {
-            let _ = runtime_heightmap;
-            None
-        };
         let terrain_texture_classes: Vec<PresentationTerrainTextureClass> = logic
             .terrain_texture_classes_snapshot()
             .into_iter()

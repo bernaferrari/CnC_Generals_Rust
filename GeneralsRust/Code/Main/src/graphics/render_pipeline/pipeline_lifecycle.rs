@@ -179,6 +179,14 @@ impl RenderPipeline {
             terrain.set_use_3way_terrain_blends(
                 frame.world_env.use_3way_terrain_blends.unwrap_or(1),
             );
+            let water_areas = &frame.world_env.water_areas;
+            if self.presentation_frame.as_ref().is_none_or(|previous| {
+                &previous.world_env.water_areas != water_areas
+            }) {
+                terrain.set_map_water_areas(
+                    water_areas.iter().map(|area| area.to_terrain_water_area()).collect(),
+                );
+            }
         }
         #[cfg(feature = "game_client")]
         specialized_draw_inputs::FrozenSpecializedDrawFrame::retain_for_frame(

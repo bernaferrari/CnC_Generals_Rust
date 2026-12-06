@@ -867,7 +867,6 @@ impl GameLogic {
                                 self.world_max,
                                 border,
                             ));
-                            self.copy_crate_water_into_host_terrain();
                         }
                     }
                     if let (Some(terrain), Some(blend)) =
@@ -1324,7 +1323,6 @@ impl GameLogic {
                                 border,
                             );
                             self.terrain = Some(terrain);
-                            self.copy_crate_water_into_host_terrain();
                             if let Some(settings) = self.last_map_settings.clone() {
                                 let spawned_map_object_ids = self.spawned_map_object_ids.clone();
                                 self.ground_loaded_map_objects_to_terrain(

@@ -48,14 +48,6 @@ pub fn triangle_split_height_sample(
     generals_sim::terrain::triangle_height(h00, h10, h01, h11, fx, fy)
 }
 
-/// Copied crate `TerrainLogic` water polygon (C++ `PolygonTrigger` water area).
-/// Points are C++ X/Y, which the host samples as world X/Z.
-#[derive(Debug, Clone)]
-struct HostWaterPolygon {
-    points: Vec<(i32, i32)>,
-    height: f32,
-}
-
 /// Terrain data loaded from a heightmap with a world-space mapping.
 #[derive(Debug, Clone)]
 pub struct TerrainData {
@@ -66,11 +58,8 @@ pub struct TerrainData {
     scale_z: f32,
     border_size: u32,
     construction_restrictions: Option<std::sync::Arc<[bool]>>,
-    /// Optional host water-plane Y residual for isUnderwater stun destruction.
-    /// Also filled from crate water-handle / polygon heights on map load.
+    /// Explicit water height for a mapless terrain fixture.
     pub water_plane_y: Option<f32>,
-    /// C++ `TerrainLogic::getWaterHandle` water polygons copied from crate.
-    water_polygons: Vec<HostWaterPolygon>,
 }
 
 impl TerrainData {
@@ -102,7 +91,6 @@ impl TerrainData {
             border_size,
             construction_restrictions: None,
             water_plane_y: None,
-            water_polygons: Vec::new(),
         }
     }
 
@@ -139,7 +127,6 @@ impl TerrainData {
             scale_x: (world_max.x - world_min.x) / (playable_w - 1.0),
             scale_z: (world_max.z - world_min.z) / (playable_h - 1.0),
             water_plane_y: None,
-            water_polygons: Vec::new(),
         })
     }
 
@@ -166,14 +153,8 @@ impl TerrainData {
                 border_size: 0,
                 construction_restrictions: None,
                 water_plane_y: None,
-                water_polygons: Vec::new(),
             }
         }
-    }
-
-    pub fn add_water_polygon(&mut self, points: Vec<(i32, i32)>, height: f32) {
-        self.water_polygons
-            .push(HostWaterPolygon { points, height });
     }
 
     pub(crate) fn admit_construction_restrictions(
@@ -418,133 +399,18 @@ impl TerrainData {
         false
     }
 
-    /// Copy crate `TerrainLogic` water handles/polygons into the live host.
-    ///
-    /// C++ `TerrainLogic::getWaterHandle` (TerrainLogic.cpp:2160) walks water
-    /// polygon triggers; `isUnderwater` (2119) then compares ground < water Z.
-    pub fn copy_water_from_regions(&mut self, regions: &generals_sim::terrain::TerrainRegions) {
-        self.water_polygons.clear();
-        let mut plane: Option<f32> = None;
-
-        for trigger in regions.triggers().get_triggers() {
-            if !trigger.is_water_area() {
-                continue;
-            }
-            let n = trigger.get_num_points();
-            if n < 3 {
-                continue;
-            }
-            let mut points = Vec::with_capacity(n as usize);
-            for i in 0..n {
-                if let Some(p) = trigger.get_point(i) {
-                    points.push((p.x, p.y));
-                }
-            }
-            if points.len() < 3 {
-                continue;
-            }
-            let mut height = trigger.get_point(0).map(|p| p.z as f32).unwrap_or(0.0);
-            let cx = points.iter().map(|p| p.0 as f32).sum::<f32>() / points.len() as f32;
-            let cy = points.iter().map(|p| p.1 as f32).sum::<f32>() / points.len() as f32;
-            if let Some(handle) = regions.get_water_handle(cx, cy) {
-                height = handle.get_current_height();
-            }
-            plane = Some(plane.map_or(height, |p| p.max(height)));
-            self.water_polygons
-                .push(HostWaterPolygon { points, height });
-        }
-
-        if let Some(grid) =
-            regions.get_water_handle_by_name(&game_engine::common::ascii_string::AsciiString::from("Water Grid"))
-        {
-            let gh = grid.get_current_height();
-            plane = Some(plane.map_or(gh, |p| p.max(gh)));
-        }
-
-        self.water_plane_y = plane;
-    }
-
-    /// C++ `TerrainLogic::isUnderwater` (TerrainLogic.cpp:2119-2154).
-    ///
-    /// When water polygons were copied from crate TerrainLogic, a point is wet
-    /// only inside the highest containing water polygon. With no polygons, fall
-    /// back to `water_plane_y` so existing host residuals stay usable.
     pub fn is_underwater_at_world(&self, world: Vec3) -> bool {
         self.underwater_surface_at_world(world).is_some()
     }
 
     pub(crate) fn underwater_surface_at_world(&self, world: Vec3) -> Option<f32> {
-        let water_y = self.water_surface_at_world(world)?;
+        let water_y = self.water_plane_y?;
         #[cfg(feature = "game_client")]
         let terrain_y = self.height_at_world(world);
         #[cfg(not(feature = "game_client"))]
         let terrain_y = world.y;
         (terrain_y < water_y).then_some(water_y)
     }
-
-    pub fn water_surface_at_world(&self, world: Vec3) -> Option<f32> {
-        if !self.water_polygons.is_empty() {
-            let qx = world.x;
-            let qy = world.z;
-            let mut best: Option<f32> = None;
-            for poly in &self.water_polygons {
-                if point_in_host_water_polygon(&poly.points, qx, qy) {
-                    best = Some(best.map_or(poly.height, |h| h.max(poly.height)));
-                }
-            }
-            return best;
-        }
-        self.water_plane_y
-    }
-}
-
-fn point_in_host_water_polygon(points: &[(i32, i32)], x: f32, y: f32) -> bool {
-    if points.len() < 3 {
-        return false;
-    }
-    // C++ TerrainLogic.cpp:2166 REAL_TO_INT_FLOOR(x + 0.5f)
-    let px = (x + 0.5).floor() as i32;
-    let py = (y + 0.5).floor() as i32;
-
-    let mut min_x = i32::MAX;
-    let mut min_y = i32::MAX;
-    let mut max_x = i32::MIN;
-    let mut max_y = i32::MIN;
-    for &(vx, vy) in points {
-        min_x = min_x.min(vx);
-        min_y = min_y.min(vy);
-        max_x = max_x.max(vx);
-        max_y = max_y.max(vy);
-    }
-    if px < min_x || py < min_y || px > max_x || py > max_y {
-        return false;
-    }
-
-    let mut inside = false;
-    let n = points.len();
-    for i in 0..n {
-        let (x1, y1) = points[i];
-        let (x2, y2) = if i + 1 == n { points[0] } else { points[i + 1] };
-        if y1 == y2 {
-            continue;
-        }
-        if y1 < py && y2 < py {
-            continue;
-        }
-        if y1 >= py && y2 >= py {
-            continue;
-        }
-        if x1 < px && x2 < px {
-            continue;
-        }
-        let dy = (y2 - y1) as f32;
-        let dx = (x2 - x1) as f32;
-        let intersection_x = x1 as f32 + dx * ((py - y1) as f32) / dy;
-        if intersection_x >= px as f32 {
-            inside = !inside;
-        }
-    }
-    inside
 }
 
 #[cfg(test)]
@@ -647,68 +513,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn crate_water_polygons_copy_into_host_is_underwater() {
-        // C++ TerrainLogic.cpp:2119-2160 isUnderwater via getWaterHandle polygons.
-        // Pre-fix: TerrainData.water_plane_y stayed None, lakes always dry.
-        use game_engine::common::ascii_string::AsciiString;
-        use glam::IVec3 as ICoord3D;
-        use game_engine::polygon_trigger::PolygonTrigger;
-        use game_engine::map_data::MapData;
-        use gamelogic::terrain::TerrainLogic;
-
-        let mut trigger = PolygonTrigger::new(3, AsciiString::from("Lake"), Vec::new());
-        trigger.set_water_area(true);
-        trigger.add_point(ICoord3D::new(0, 0, 12));
-        trigger.add_point(ICoord3D::new(40, 0, 12));
-        trigger.add_point(ICoord3D::new(40, 40, 12));
-        trigger.add_point(ICoord3D::new(0, 40, 12));
-
-        let mut map_data = MapData::new();
-        map_data.water_height = Some(7.5);
-        map_data.polygon_triggers.push(trigger);
-        let mut logic = TerrainLogic::new();
-        logic.load_map_data(map_data);
-        assert!(
-            logic.is_underwater(10.0, 10.0, None, None),
-            "crate lake must be wet before host copy"
-        );
-
-        #[cfg(feature = "game_client")]
-        {
-            use game_client::terrain::height_map::HeightMap;
-            let mut hm = HeightMap::new(4, 4, 100.0, 1.0);
-            for h in hm.heights.iter_mut() {
-                *h = 0.05; // ground = 5
-            }
-            let mut t = TerrainData::from_heightmap(
-                hm,
-                Vec3::new(0.0, 0.0, 0.0),
-                Vec3::new(30.0, 0.0, 30.0),
-                0,
-            );
-            assert!(
-                t.water_plane_y.is_none(),
-                "pre-copy host water plane must stay dry"
-            );
-            assert!(!t.is_underwater_at_world(Vec3::new(10.0, 0.0, 10.0)));
-
-            t.copy_water_from_regions(logic.regions());
-            assert!(
-                t.water_plane_y.is_some_and(|y| (y - 12.0).abs() < 0.01),
-                "copied lake height must fill water_plane_y, got {:?}",
-                t.water_plane_y
-            );
-            assert!(
-                t.is_underwater_at_world(Vec3::new(10.0, 0.0, 10.0)),
-                "inside lake + ground 5 < water 12"
-            );
-            assert!(
-                !t.is_underwater_at_world(Vec3::new(100.0, 0.0, 100.0)),
-                "outside lake must stay dry (C++ getWaterHandle NULL)"
-            );
-        }
-    }
 }
 
 /// Copy a map's decoded `BlendTileData` (tile, blend and extra-blend indices

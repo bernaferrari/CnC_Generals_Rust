@@ -752,7 +752,7 @@ if let Ok(mut list) = __arc_bind.write() {
                 }
                 self.terrain
                     .as_ref()
-                    .and_then(|terrain| terrain.water_surface_at_world(world_pos))
+                    .and_then(|terrain| terrain.water_plane_y)
             })
     }
 
@@ -960,12 +960,6 @@ if let Ok(mut list) = __arc_bind.write() {
         Arc::clone(&self.runtime_road_segments)
     }
 
-    /// C++ WaterRenderObjClass::renderWater uses every authored water polygon,
-    /// including river flag/start and per-point Z. Instance owned map data.
-    pub fn terrain_water_triggers_snapshot(&self) -> &[game_engine::polygon_trigger::PolygonTrigger] {
-        &self.runtime_water_triggers
-    }
-
     pub fn terrain_texture_classes_snapshot(
         &self,
     ) -> Vec<super::script_loader::BlendTileTextureClass> {
@@ -1153,7 +1147,6 @@ if let Ok(mut list) = __arc_bind.write() {
                 0,
             );
             self.terrain = Some(terrain);
-            self.copy_crate_water_into_host_terrain();
             self.seed_pathfinding_from_terrain_with_effects(effects);
             let wall_height = self.pathfind_ai_rules().wall_height;
             ({
@@ -1179,17 +1172,6 @@ if let Ok(mut list) = __arc_bind.write() {
         #[cfg(not(feature = "game_client"))]
         {
             true
-        }
-    }
-
-    /// Copy crate `TerrainLogic` water handles/polygons into live host
-    /// `TerrainData.water_plane_y` / water polygons.
-    /// C++ `TerrainLogic::isUnderwater` / `getWaterHandle` (TerrainLogic.cpp:2119-2160).
-    pub(in super::super) fn copy_crate_water_into_host_terrain(&mut self) {
-        if let Some(terrain) = self.terrain.as_mut() {
-            let owner = self.world_services.terrain().clone();
-            let logic = owner.read().unwrap_or_else(|e| e.into_inner());
-            terrain.copy_water_from_regions(logic.regions());
         }
     }
 
@@ -1345,9 +1327,6 @@ if let Ok(mut list) = __arc_bind.write() {
         geometry: &TerrainGeometry<AsciiString>,
         regions: &TerrainRegions,
     ) {
-        if let Some(terrain) = self.terrain.as_mut() {
-            terrain.copy_water_from_regions(regions);
-        }
         let saved_blocks = self.pathfinding_system.grid.export_static_block_mask();
         self.classify_pathfinding_from_terrain(geometry, regions, &saved_blocks);
     }
