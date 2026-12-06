@@ -2,9 +2,9 @@
 
 use super::ObjectStatusMaskType;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct CollisionWeapon {
-    pub weapon_name: String,
+    pub weapon_name: Option<String>,
     pub gate: CollisionWeaponGate,
 }
 
@@ -15,13 +15,17 @@ pub struct CollisionWeaponGate {
     pub forbidden_status: ObjectStatusMaskType,
 }
 
-impl CollisionWeaponGate {
-    pub const UNRESTRICTED: Self = Self {
-        fire_once: false,
-        required_status: ObjectStatusMaskType::empty(),
-        forbidden_status: ObjectStatusMaskType::empty(),
-    };
+impl Default for CollisionWeaponGate {
+    fn default() -> Self {
+        Self {
+            fire_once: false,
+            required_status: ObjectStatusMaskType::empty(),
+            forbidden_status: ObjectStatusMaskType::empty(),
+        }
+    }
+}
 
+impl CollisionWeaponGate {
     pub fn can_fire(&self, status: ObjectStatusMaskType, ever_fired: bool) -> bool {
         status.contains(self.required_status)
             && !status.intersects(self.forbidden_status)

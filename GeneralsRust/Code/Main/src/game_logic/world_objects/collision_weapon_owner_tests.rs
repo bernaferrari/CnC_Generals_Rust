@@ -102,3 +102,31 @@ fn contact_weapon_reads_the_receiving_module_and_weapon_after_save() {
     assert_eq!(contact(&mut missing_weapon), (100., None));
     assert_eq!(contact(&mut missing_module), (100., None));
 }
+
+#[test]
+fn detached_fire_field_cannot_dispatch_an_ambient_collision_weapon() {
+    use crate::game_logic::ThingTemplate;
+    use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+
+    let services = new_world_services();
+    with_world_services(&services, || {
+        gamelogic::initialize_weapon_store().unwrap();
+        let mut rule = WeaponDefinition::new(WEAPON.to_owned());
+        rule.primary_damage = 75.0;
+        rule.damage_type = DamageType::Unresistable;
+        gamelogic::with_weapon_store_mut(|store| store.add_weapon_template(rule)).unwrap();
+
+        let mut world = GameLogic::new();
+        let mut source = ThingTemplate::new(SHARED_SOURCE);
+        source.set_primary_weapon_name(WEAPON);
+        world.templates.insert(SHARED_SOURCE.into(), source);
+        let mut target = ThingTemplate::new("DetachedContactVictim");
+        target.set_health(100.0);
+        world.templates.insert("DetachedContactVictim".into(), target);
+        let source = world.create_object(SHARED_SOURCE, Team::China, Vec3::ZERO).unwrap();
+        let target = world.create_object("DetachedContactVictim", Team::USA, Vec3::ZERO).unwrap();
+
+        world.dispatch_host_collide_modules(source, target).unwrap();
+        assert_eq!(world.host_object(target).unwrap().health.current, 100.0);
+    });
+}

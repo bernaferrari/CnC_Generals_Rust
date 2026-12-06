@@ -72,20 +72,6 @@ where
     }
 }
 
-impl ModuleData for FireWeaponCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        crate::common::LegacyModuleData::set_module_tag_name_key(self, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        crate::common::LegacyModuleData::get_module_tag_name_key(self)
-    }
-}
-
 impl ModuleData for SquishCollideModuleData {
     fn as_any(&self) -> &dyn Any {
         self

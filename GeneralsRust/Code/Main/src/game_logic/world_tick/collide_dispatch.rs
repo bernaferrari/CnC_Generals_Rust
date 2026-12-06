@@ -3,8 +3,6 @@
 
 use crate::game_logic::partition_coi::HostPartitionFootprint;
 use crate::game_logic::{KindOf, Object, ObjectId};
-use generals_sim::object::collision_weapon::{CollisionWeapon, CollisionWeaponGate};
-use generals_sim::object::ObjectStatusMaskType;
 
 /// Convert a host object into C++ `CollideInfo` inputs (XY = host XZ, Z = host Y).
 pub fn host_object_collide_geom(obj: &Object) -> (generals_sim::object::collision_geometry::GeometryInfo, f32) {
@@ -123,74 +121,6 @@ pub fn host_geom_collides(a: &Object, b: &Object) -> Option<(glam::Vec3, glam::V
         glam::Vec3::new(cinfo.loc.x, cinfo.loc.z, cinfo.loc.y),
         glam::Vec3::new(cinfo.normal.x, cinfo.normal.z, cinfo.normal.y),
     ))
-}
-
-/// Resolve collision metadata from the installed definition. Detached
-/// programmatic objects can still use the legacy asset and fire-field data.
-pub(super) fn collision_weapon(obj: &Object, allow_detached: bool) -> Option<CollisionWeapon> {
-    let template = &obj.thing().template;
-    if let Some(definition) = &template.receiving_object_definition {
-        return collision_weapon_from_definition(definition);
-    }
-    if !allow_detached {
-        return None;
-    }
-    if let Some(spec) = crate::assets::get_asset_manager().and_then(|manager| {
-        let assets = manager.lock().ok()?;
-        collision_weapon_from_definition(assets.get_object_definition(&obj.template_name)?)
-    }) {
-        return Some(spec);
-    }
-    let n = obj.template_name.to_ascii_lowercase();
-    if !["firestorm", "firefield", "firewallsegment", "fireweaponcollide"]
-        .iter()
-        .any(|name| n.contains(name))
-    {
-        return None;
-    }
-    Some(CollisionWeapon {
-        weapon_name: template
-            .primary_weapon_name
-            .clone()
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| "FirestormSmall".to_string()),
-        gate: CollisionWeaponGate::UNRESTRICTED,
-    })
-}
-
-fn collision_weapon_from_definition(
-    definition: &crate::assets::ObjectDefinition,
-) -> Option<CollisionWeapon> {
-    let module = definition
-        .behavior_modules
-        .iter()
-        .find(|module| module.class_name.eq_ignore_ascii_case("FireWeaponCollide"))?;
-    let name = module.attribute("CollideWeapon")?.trim();
-    if name.is_empty() || name.eq_ignore_ascii_case("None") {
-        return None;
-    }
-    let status = |field| {
-        let value = module.attribute(field).unwrap_or_default();
-        ObjectStatusMaskType::parse_tokens(
-            value
-                .split(|c: char| c.is_ascii_whitespace() || matches!(c, ',' | '|'))
-                .filter(|token| !token.is_empty()),
-        )
-        .ok()
-    };
-    Some(CollisionWeapon {
-        weapon_name: name.to_owned(),
-        gate: CollisionWeaponGate {
-            fire_once: module.attribute("FireOnce").is_some_and(|value| {
-                matches!(
-                    value.trim().to_ascii_lowercase().as_str(),
-                    "yes" | "true" | "1" | "on"
-                )
-            }),
-            required_status: status("RequiredStatus")?,
-            forbidden_status: status("ForbiddenStatus")?,
-        },
-    })
 }
 
 #[cfg(test)]

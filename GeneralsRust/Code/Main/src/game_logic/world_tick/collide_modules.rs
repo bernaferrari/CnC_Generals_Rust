@@ -326,6 +326,7 @@ impl super::super::GameLogic {
     ) {
         use crate::game_logic::combat::DamageType;
         use crate::game_logic::host_usa_pilot::HostDeathType;
+        use gamelogic::object::collide::fire_weapon_collide::FireWeaponCollideModuleData;
         use generals_sim::object::ObjectStatusMaskType;
 
         let Some(us) = self.objects.get(&self_id) else {
@@ -334,29 +335,19 @@ impl super::super::GameLogic {
         if !us.is_alive() {
             return;
         }
-        let detached = self.receiving_module_content.is_none();
-        let Some(spec) = super::collide_dispatch::collision_weapon(us, detached) else {
-            return;
-        };
-        // FireWeaponCollide.cpp never sets m_everFired after construction.
-        let status = ObjectStatusMaskType::from_bits_retain(us.object_status_mask_for_queries());
-        if !spec.gate.can_fire(status, false) {
-            return;
-        }
-        let impact = match &self.weapon_definitions {
-            Some(catalog) => catalog
-                .get(&spec.weapon_name.to_ascii_lowercase())
-                .map(|rule| (rule.primary_damage, rule.damage_type, rule.death_type)),
-            None if detached => {
-                crate::game_logic::weapon_bootstrap::read_legacy_weapon_definition(
-                    &spec.weapon_name,
-                    |rule| rule.map(|rule| (rule.primary_damage, rule.damage_type, rule.death_type)),
-                )
-                .ok()
-                .flatten()
+        let impact = (|| {
+            let data = us
+                .get_template()
+                .authored_module_data::<FireWeaponCollideModuleData>("FireWeaponCollide")?;
+            // FireWeaponCollide.cpp leaves m_everFired unchanged after dispatch.
+            let status = ObjectStatusMaskType::from_bits_retain(us.object_status_mask_for_queries());
+            if !data.weapon.gate.can_fire(status, false) {
+                return None;
             }
-            None => None,
-        };
+            let name = data.weapon.weapon_name.as_deref()?;
+            let rule = self.weapon_definitions.as_ref()?.get_by_name(name)?;
+            Some((rule.primary_damage, rule.damage_type, rule.death_type))
+        })();
         let Some((damage, damage_type, death_type)) = impact else {
             return;
         };
@@ -365,10 +356,7 @@ impl super::super::GameLogic {
             return;
         }
         let damage_type = DamageType::from_store(damage_type);
-        let mut death_type = HostDeathType::from_store(death_type);
-        if self.weapon_definitions.is_none() && death_type == HostDeathType::Normal {
-            death_type = HostDeathType::from_host_damage_type(damage_type);
-        }
+        let death_type = HostDeathType::from_store(death_type);
         let _ = self.apply_residual_damage_owned_with_effects(
             other_id,
             damage,
