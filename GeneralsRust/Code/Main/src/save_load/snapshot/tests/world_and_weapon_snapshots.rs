@@ -537,28 +537,18 @@ fn snapshot_current_rejects_stale_template_pair() {
         is_human: true,
         is_active: true,
         resources: Resources::default(),
-        population: PopulationInfo {
-            current: 0,
-            maximum: 0,
-        },
-        tech_tree: TechTreeSnapshot {
-            unlocked_units: Vec::new(),
-            unlocked_buildings: Vec::new(),
-            unlocked_upgrades: Vec::new(),
-            research_progress: Default::default(),
-        },
+        rank_level: 1,
+        skill_points: 0,
+        science_purchase_points: 0,
+        power_sabotaged_till_frame: 0,
         upgrades: Vec::new(),
-        build_queue: Vec::new(),
         research_queue: Vec::new(),
         statistics: PlayerStatisticsSnapshot {
             units_built: 0,
             units_lost: 0,
             buildings_built: 0,
             buildings_lost: 0,
-            damage_dealt: 0.0,
-            damage_received: 0.0,
             resources_gathered: 0,
-            experience_gained: 0.0,
         },
     });
     let builder = SnapshotBuilder::new();
@@ -1041,7 +1031,7 @@ fn snapshot_restore_preserves_building_production_modules_and_object_upgrades() 
 }
 
 #[test]
-fn snapshot_player_state_captures_population_build_queue_and_research() {
+fn player_research_and_building_production_restore_from_their_owners() {
     let mut source = GameLogic::new();
     source.add_player(Player::new(3, Team::USA, "Commander", true));
     {
@@ -1051,6 +1041,7 @@ fn snapshot_player_state_captures_population_build_queue_and_research() {
         player
             .unlocked_sciences
             .insert("SciencePathfinder".to_string());
+        player.add_completed_upgrade("UpgradeVeteranTraining");
         player
             .queued_upgrades
             .insert("UpgradeAdvancedTraining".to_string());
@@ -1092,40 +1083,27 @@ fn snapshot_player_state_captures_population_build_queue_and_research() {
         .find(|p| p.id == 3)
         .expect("player snapshot should exist");
 
-    assert_eq!(player_snapshot.population.current, 1);
-    assert_eq!(
-        player_snapshot.build_queue,
-        vec!["USA_Ranger".to_string(), "USA_Ranger".to_string()]
-    );
-    assert!(
-        player_snapshot
-            .tech_tree
-            .unlocked_buildings
-            .contains(&"USA_Barracks".to_string())
-    );
-    assert!(
-        player_snapshot
-            .tech_tree
-            .unlocked_units
-            .contains(&"USA_Ranger".to_string())
-    );
-    assert!(
-        player_snapshot
-            .tech_tree
-            .unlocked_upgrades
-            .contains(&"SciencePathfinder".to_string())
-    );
-    assert!(
-        player_snapshot
-            .research_queue
-            .contains(&"UpgradeAdvancedTraining".to_string())
-    );
-    assert!(
-        player_snapshot
-            .tech_tree
-            .research_progress
-            .contains_key("UpgradeAdvancedTraining")
-    );
+    assert_eq!(player_snapshot.research_queue, ["UpgradeAdvancedTraining"]);
+    assert_eq!(player_snapshot.upgrades, ["UpgradeVeteranTraining"]);
+
+    let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
+    let mut restored = GameLogic::new();
+    restored.templates = source.templates.clone();
+    builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
+    let player = restored.get_player(3).unwrap();
+    assert!(player.unlocked_sciences.contains("SciencePathfinder"));
+    assert!(player.queued_upgrades.contains("UpgradeAdvancedTraining"));
+    assert!(player.completed_upgrades.contains("UpgradeVeteranTraining"));
+    assert!(!player.completed_upgrades.contains("SciencePathfinder"));
+    let queue = &restored
+        .host_object(barracks_id)
+        .unwrap()
+        .building_data
+        .as_ref()
+        .unwrap()
+        .production_queue;
+    assert_eq!(queue.len(), 2);
+    assert!(queue.iter().all(|item| item.template_name == "USA_Ranger"));
 }
 
 #[test]

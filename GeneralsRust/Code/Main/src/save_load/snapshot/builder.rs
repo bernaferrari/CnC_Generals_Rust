@@ -442,7 +442,6 @@ impl SnapshotBuilder {
             let Some(player) = game_logic.get_player(player_id) else {
                 continue;
             };
-            let tech_tree = self.snapshot_tech_tree(player, game_logic)?;
             let snapshot = PlayerSnapshot {
                 id: player.id,
                 name: player.name.clone(),
@@ -462,13 +461,11 @@ impl SnapshotBuilder {
                 is_human: player.is_human,
                 is_active: player.is_alive,
                 resources: player.resources,
-                population: PopulationInfo {
-                    current: self.snapshot_population_used(game_logic, player.team),
-                    maximum: 100,
-                },
-                tech_tree: tech_tree.clone(),
-                upgrades: tech_tree.unlocked_upgrades.clone(),
-                build_queue: self.snapshot_player_build_queue(game_logic, player.team),
+                rank_level: player.rank_level,
+                skill_points: player.skill_points,
+                science_purchase_points: player.science_purchase_points,
+                power_sabotaged_till_frame: player.power_sabotaged_till_frame,
+                upgrades: Vec::new(),
                 research_queue: Self::sorted_unique_strings(player.queued_upgrades.iter().cloned()),
                 statistics: self.snapshot_player_statistics(player),
             };
@@ -477,86 +474,6 @@ impl SnapshotBuilder {
 
         super::player::validate_player_records(&players)?;
         Ok(players)
-    }
-
-    fn snapshot_tech_tree(
-        &self,
-        player: &Player,
-        game_logic: &GameLogic,
-    ) -> SaveLoadResult<TechTreeSnapshot> {
-        let mut unlocked_units = HashSet::new();
-        let mut unlocked_buildings = HashSet::new();
-
-        for object in game_logic.host_objects().registered_values() {
-            if object.team != player.team || !object.is_alive() {
-                continue;
-            }
-            match object.object_type {
-                ObjectType::Infantry | ObjectType::Vehicle | ObjectType::Aircraft => {
-                    unlocked_units.insert(object.template_name.clone());
-                }
-                ObjectType::Building => {
-                    unlocked_buildings.insert(object.template_name.clone());
-                }
-                _ => {}
-            }
-        }
-
-        let unlocked_upgrades =
-            Self::sorted_unique_strings(player.unlocked_sciences.iter().cloned());
-        let mut research_progress = BTreeMap::new();
-        for upgrade_name in Self::sorted_unique_strings(player.queued_upgrades.iter().cloned()) {
-            research_progress.insert(upgrade_name, 0.0);
-        }
-
-        Ok(TechTreeSnapshot {
-            unlocked_units: Self::sorted_unique_strings(unlocked_units),
-            unlocked_buildings: Self::sorted_unique_strings(unlocked_buildings),
-            unlocked_upgrades,
-            research_progress,
-        })
-    }
-
-    /// C++ `Player::xfer` (`Player.cpp:4268-4275`) persists `m_rankLevel`,
-    /// `m_skillPoints`, and `m_sciencePurchasePoints`. Host `PlayerSnapshot`
-    /// historically omitted them, so load reset rank 1 / 0 / 0. Keep the
-    /// values as a world tail rather than mutating nested PlayerSnapshot.
-    fn snapshot_player_ranks(
-        &self,
-        game_logic: &GameLogic,
-    ) -> SaveLoadResult<Vec<PlayerRankSnapshot>> {
-        let mut ranks = Vec::new();
-        let mut player_ids: Vec<u32> = game_logic.get_players().keys().copied().collect();
-        player_ids.sort_unstable();
-        for player_id in player_ids {
-            let Some(player) = game_logic.get_player(player_id) else {
-                continue;
-            };
-            ranks.push(PlayerRankSnapshot {
-                player_id,
-                rank_level: player.rank_level,
-                skill_points: player.skill_points,
-                science_purchase_points: player.science_purchase_points,
-            });
-        }
-        Ok(ranks)
-    }
-
-    /// C++ `Energy::xfer` v3 persists `m_powerSabotagedTillFrame`.
-    fn snapshot_player_energy(&self, game_logic: &GameLogic) -> Vec<PlayerEnergySnapshot> {
-        let mut energy = Vec::new();
-        let mut player_ids: Vec<u32> = game_logic.get_players().keys().copied().collect();
-        player_ids.sort_unstable();
-        for player_id in player_ids {
-            let Some(player) = game_logic.get_player(player_id) else {
-                continue;
-            };
-            energy.push(PlayerEnergySnapshot {
-                player_id,
-                power_sabotaged_till_frame: player.power_sabotaged_till_frame,
-            });
-        }
-        energy
     }
 
     /// C++ `Object::xfer` (`Object.cpp:4068`) and `AIUpdateInterface::xfer`
@@ -1230,56 +1147,6 @@ impl SnapshotBuilder {
         Ok(())
     }
 
-    fn restore_player_ranks(
-        &self,
-        snapshot: &WorldSnapshot,
-        game_logic: &mut GameLogic,
-    ) -> SaveLoadResult<()> {
-        let mut seen_players = HashSet::new();
-        for rank in &snapshot.player_ranks {
-            if !seen_players.insert(rank.player_id) {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "Duplicate PlayerRank snapshot for player {}",
-                    rank.player_id
-                )));
-            }
-            let Some(player) = game_logic.get_player_mut(rank.player_id) else {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "PlayerRank snapshot references missing player {}",
-                    rank.player_id
-                )));
-            };
-            player.rank_level = rank.rank_level.max(1);
-            player.skill_points = rank.skill_points;
-            player.science_purchase_points = rank.science_purchase_points.max(0);
-        }
-        Ok(())
-    }
-
-    fn restore_player_energy(
-        &self,
-        snapshot: &WorldSnapshot,
-        game_logic: &mut GameLogic,
-    ) -> SaveLoadResult<()> {
-        let mut seen_players = HashSet::new();
-        for energy in &snapshot.player_energy {
-            if !seen_players.insert(energy.player_id) {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "Duplicate PlayerEnergy snapshot for player {}",
-                    energy.player_id
-                )));
-            }
-            let Some(player) = game_logic.get_player_mut(energy.player_id) else {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "PlayerEnergy snapshot references missing player {}",
-                    energy.player_id
-                )));
-            };
-            player.power_sabotaged_till_frame = energy.power_sabotaged_till_frame;
-        }
-        Ok(())
-    }
-
     /// Capture canonical, indexed identities as a world tail instead of
     /// changing the historical positional `PlayerSnapshot` layout.  A stored
     /// name without its exact Common-store index would allow a reordered data
@@ -1393,88 +1260,14 @@ impl SnapshotBuilder {
         Ok(())
     }
 
-    fn snapshot_population_used(&self, game_logic: &GameLogic, team: Team) -> u32 {
-        game_logic
-            .host_objects()
-            .registered_values()
-            .filter(|object| object.team == team && object.is_alive() && object.is_mobile())
-            .count() as u32
-    }
-
-    fn snapshot_player_build_queue(&self, game_logic: &GameLogic, team: Team) -> Vec<String> {
-        let mut object_ids: Vec<ObjectId> = game_logic
-            .host_objects()
-            .registered_keys()
-            .copied()
-            .collect();
-        object_ids.sort_by_key(|id| id.0);
-
-        let mut build_queue = Vec::new();
-        for object_id in object_ids {
-            let Some(object) = game_logic.host_object(object_id) else {
-                continue;
-            };
-            if object.team != team {
-                continue;
-            }
-            let Some(building_data) = &object.building_data else {
-                continue;
-            };
-            for item in &building_data.production_queue {
-                build_queue.push(item.template_name.clone());
-            }
-        }
-
-        build_queue
-    }
-
     fn snapshot_player_statistics(&self, player: &Player) -> PlayerStatisticsSnapshot {
         PlayerStatisticsSnapshot {
             units_built: player.statistics.units_built(),
             units_lost: player.statistics.units_lost(),
             buildings_built: player.statistics.structures_built(),
             buildings_lost: player.statistics.structures_lost(),
-            damage_dealt: 0.0, // Would need combat tracking
-            damage_received: 0.0,
             resources_gathered: player.statistics.resources_collected,
-            experience_gained: 0.0,
         }
-    }
-
-    #[allow(dead_code)] // Save system: will be wired to full save/load integration
-    fn snapshot_all_teams(&self, game_logic: &GameLogic) -> SaveLoadResult<Vec<TeamSnapshot>> {
-        // Teams are derived from players/objects in the current `Code/Main` model.
-        // Mirror C++ behavior by snapshotting per-team membership (and leaving alliance state empty
-        // until the diplomacy system is implemented).
-        let mut by_team: HashMap<Team, Vec<u32>> = HashMap::new();
-
-        for (&player_id, player) in game_logic.get_players().iter() {
-            by_team.entry(player.team).or_default().push(player_id);
-        }
-
-        let team_order = [Team::USA, Team::China, Team::GLA, Team::Neutral];
-        let mut snapshots = Vec::new();
-        for team in team_order {
-            let Some(mut players) = by_team.remove(&team) else {
-                continue;
-            };
-            players.sort_unstable();
-            let is_defeated = players
-                .iter()
-                .filter_map(|pid| game_logic.get_player(*pid))
-                .all(|p| !p.is_alive);
-
-            snapshots.push(TeamSnapshot {
-                team,
-                players,
-                allied_teams: Vec::new(),
-                is_defeated,
-                shared_vision: false,
-                shared_control: false,
-            });
-        }
-
-        Ok(snapshots)
     }
 
     fn snapshot_terrain(&self, game_logic: &GameLogic) -> SaveLoadResult<TerrainSnapshot> {

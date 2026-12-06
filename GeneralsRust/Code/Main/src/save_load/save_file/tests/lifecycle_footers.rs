@@ -817,13 +817,13 @@ fn versioned_archive_roundtrip_preserves_schema66_typed_lifecycle_footers() {
         ("CPAT", typed.combat_particle_attachments.is_some()),
         ("CPAD", typed.construction_completion.is_some()),
         ("SLSR", typed.side_script_lists.is_some()),
-        ("PTSC", typed.player_team_chunks.is_some()),
     ] {
         assert!(present, "typed {name} continuation must be captured");
     }
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
+    assert_eq!(archive.snapshot.player_team, snapshot.player_team);
     assert_eq!(
         archive.snapshot.lifecycle_footers, typed,
         "typed schema-66 footer state must survive compressed archive encoding"
@@ -876,10 +876,7 @@ fn malformed_typed_footer_rows_are_rejected_before_restore() {
             rows.extend([row.clone(), row]);
         },
         |bad: &mut WorldSnapshot| {
-            bad.lifecycle_footers
-                .player_team_chunks
-                .as_mut()
-                .unwrap()
+            bad.player_team
                 .players
                 .as_mut()
                 .unwrap()

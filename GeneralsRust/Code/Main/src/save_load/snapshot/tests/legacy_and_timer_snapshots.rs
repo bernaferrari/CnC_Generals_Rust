@@ -217,15 +217,12 @@ fn snapshot_round_trips_player_rank_skill_and_science_purchase_points() {
     let snapshot = builder
         .create_world_snapshot(&source)
         .expect("snapshot creation failed");
+    let saved = snapshot.players.iter().find(|player| player.id == 1).unwrap();
     assert_eq!(
-        snapshot.player_ranks,
-        vec![PlayerRankSnapshot {
-            player_id: 1,
-            rank_level: 4,
-            skill_points: 1_800,
-            science_purchase_points: 7,
-        }]
+        (saved.rank_level, saved.skill_points, saved.science_purchase_points),
+        (4, 1_800, 7)
     );
+    let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "Ranked", true));
@@ -249,13 +246,9 @@ fn snapshot_round_trips_power_sabotaged_till_frame() {
     let snapshot = builder
         .create_world_snapshot(&source)
         .expect("snapshot creation failed");
-    assert_eq!(
-        snapshot.player_energy,
-        vec![PlayerEnergySnapshot {
-            player_id: 1,
-            power_sabotaged_till_frame: 900,
-        }]
-    );
+    let saved = snapshot.players.iter().find(|player| player.id == 1).unwrap();
+    assert_eq!(saved.power_sabotaged_till_frame, 900);
+    let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "Sabotaged", true));
@@ -264,33 +257,6 @@ fn snapshot_round_trips_power_sabotaged_till_frame() {
         .expect("snapshot restore failed");
     let loaded = restored.get_player(1).expect("restored sabotaged player");
     assert_eq!(loaded.power_sabotaged_till_frame, 900);
-}
-
-#[test]
-fn typed_world_round_trips_player_rank_tail() {
-
-    let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
-    world.player_ranks.push(PlayerRankSnapshot {
-        player_id: 11,
-        rank_level: 3,
-        skill_points: 420,
-        science_purchase_points: 2,
-    });
-
-    let bytes = world.to_bytes().unwrap();
-    let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
-
-    assert_eq!(
-        restored.player_ranks,
-        vec![PlayerRankSnapshot {
-            player_id: 11,
-            rank_level: 3,
-            skill_points: 420,
-            science_purchase_points: 2,
-        }]
-    );
-
 }
 
 #[test]

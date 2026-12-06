@@ -127,10 +127,7 @@ fn invalid_typed_team_members_leave_receiving_roster_unchanged() {
     for invalid_member in [444, before[1]] {
         let mut invalid = builder.create_world_snapshot(&source).unwrap();
         let roster = invalid
-            .lifecycle_footers
-            .player_team_chunks
-            .as_mut()
-            .unwrap()
+            .player_team
             .teams
             .as_mut()
             .unwrap()

@@ -150,28 +150,18 @@ fn test_player_snapshot_serialization() {
             supplies: 5000,
             power: 100,
         },
-        population: PopulationInfo {
-            current: 50,
-            maximum: 100,
-        },
-        tech_tree: TechTreeSnapshot {
-            unlocked_units: vec!["Tank".to_string()],
-            unlocked_buildings: vec!["Barracks".to_string()],
-            unlocked_upgrades: vec!["Armor1".to_string()],
-            research_progress: std::collections::BTreeMap::new(),
-        },
+        rank_level: 1,
+        skill_points: 0,
+        science_purchase_points: 0,
+        power_sabotaged_till_frame: 0,
         upgrades: vec!["Upgrade1".to_string()],
-        build_queue: Vec::new(),
         research_queue: Vec::new(),
         statistics: PlayerStatisticsSnapshot {
             units_built: 10,
             units_lost: 2,
             buildings_built: 5,
             buildings_lost: 1,
-            damage_dealt: 1000.0,
-            damage_received: 500.0,
             resources_gathered: 10000,
-            experience_gained: 250.0,
         },
     };
 

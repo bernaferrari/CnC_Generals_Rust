@@ -3,11 +3,12 @@
 use super::camera_continuation::CameraContinuationSnapshot;
 use super::lifecycle_footers::LifecycleFooterSnapshots;
 use super::lifecycle_records::LifecycleRecordSnapshots;
-use super::player::{PlayerEnergySnapshot, PlayerRankSnapshot, PlayerTemplateBindingSnapshot};
+use super::player::PlayerTemplateBindingSnapshot;
+use super::player_team_chunks::PlayerTeamChunks;
 use super::{
     AIPlayerSnapshot, ClientDrawableWorldSnapshot, CombatParticleRegistrySnapshot,
     HostUpgradeRegistrySnapshot, ObjectSnapshot, ObjectStatusSnapshot,
-    PlayerSnapshot, SpecialPowerStrikeRegistrySnapshot, TeamSnapshot,
+    PlayerSnapshot, SpecialPowerStrikeRegistrySnapshot,
     TerrainSnapshot, WeatherSnapshot,
 };
 use crate::game_logic::*;
@@ -144,7 +145,7 @@ pub struct WorldSnapshot {
     /// restore iterates this map, so it cannot be a randomized `HashMap`.
     pub objects: BTreeMap<ObjectId, ObjectSnapshot>,
     pub players: Vec<PlayerSnapshot>,
-    pub teams: Vec<TeamSnapshot>,
+    pub player_team: PlayerTeamChunks,
     pub terrain: TerrainSnapshot,
     pub weather: WeatherSnapshot,
 
@@ -196,12 +197,6 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub camera_continuation: Option<CameraContinuationSnapshot>,
 
-    /// C++ `Player::xfer` rank/skill/science-purchase-point residuals.
-    /// Appended after the v9 lifecycle tail so historical nested
-    /// `PlayerSnapshot` records stay aligned.
-    #[serde(default)]
-    pub player_ranks: Vec<PlayerRankSnapshot>,
-
     /// C++ `Object::xfer` instance name (`m_name`) and `AIUpdateInterface::xfer`
     /// guard anchors. World tail so v1-v10 nested object records stay aligned.
     #[serde(default)]
@@ -240,11 +235,6 @@ pub struct WorldSnapshot {
     /// records stay aligned.
     #[serde(default)]
     pub client_drawable_visuals: Vec<ClientDrawableVisualSnapshot>,
-
-    /// C++ `Energy::xfer` v3 `m_powerSabotagedTillFrame`. World tail so
-    /// nested `PlayerSnapshot` records stay aligned with v1-v14 streams.
-    #[serde(default)]
-    pub player_energy: Vec<PlayerEnergySnapshot>,
 
     /// C++ `Object::xfer` (`Object.cpp:4218-4246`) trigger-area slots.
     /// World tail so nested `ObjectSnapshot` / `object_persist` stay aligned.
@@ -563,14 +553,26 @@ pub const fn default_next_weapon_discharge_sequence() -> u64 {
 // Default implementations for snapshot types
 impl Default for WorldSnapshot {
     fn default() -> Self {
-        let mut world = Self {
+        Self {
             version: WORLD_SNAPSHOT_BINCODE_VERSION,
             timestamp: crate::save_load::save_wall_time(),
             frame_number: 0,
             random_seed: 0,
             objects: BTreeMap::new(),
             players: Vec::new(),
-            teams: Vec::new(),
+            // The default carries the empty session's known starting cash.
+            player_team: PlayerTeamChunks {
+                players: Some(super::player_team_persist::PlayersChunkPersist {
+                    host_starting_cash: Some(Player::DEFAULT_STARTING_MONEY),
+                    host_starting_cash_source: Some(
+                        super::player_team_persist::HostStartingCashSource::Definitions(
+                            Player::DEFAULT_STARTING_MONEY,
+                        ),
+                    ),
+                    ..Default::default()
+                }),
+                teams: None,
+            },
             terrain: TerrainSnapshot::default(),
             weather: WeatherSnapshot::default(),
             ai_players: Vec::new(),
@@ -585,7 +587,6 @@ impl Default for WorldSnapshot {
             object_sightings: ObjectSightingsSnapshot::default(),
             railroad_cars: Vec::new(),
             camera_continuation: None,
-            player_ranks: Vec::new(),
             object_instance_guards: Vec::new(),
             overcharge_active: Vec::new(),
             cia_intelligence:
@@ -595,7 +596,6 @@ impl Default for WorldSnapshot {
             sell_list: Vec::new(),
             object_persist: Vec::new(),
             client_drawable_visuals: Vec::new(),
-            player_energy: Vec::new(),
             object_triggers: Vec::new(),
             is_scoring_enabled: true,
             limit_superweapons: false,
@@ -622,27 +622,7 @@ impl Default for WorldSnapshot {
             },
             w3d_ghost_archive: None,
             particle_system_archive: None,
-        };
-        // A current empty snapshot is still a valid session value. Encode its
-        // known default admission input without constructing/publishing a world.
-        // SnapshotBuilder replaces this with the driving instance's cash.
-        super::player_team_chunks::bind_chunks_to_world(
-            &mut world,
-            &super::player_team_chunks::PlayerTeamChunks {
-                players: Some(super::player_team_persist::PlayersChunkPersist {
-                    host_starting_cash: Some(Player::DEFAULT_STARTING_MONEY),
-                    host_starting_cash_source: Some(
-                        super::player_team_persist::HostStartingCashSource::Definitions(
-                            Player::DEFAULT_STARTING_MONEY,
-                        ),
-                    ),
-                    ..Default::default()
-                }),
-                teams: None,
-            },
-        )
-        .expect("bounded empty Players capsule");
-        world
+        }
     }
 }
 

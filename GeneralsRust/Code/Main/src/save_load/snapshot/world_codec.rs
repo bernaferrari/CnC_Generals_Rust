@@ -70,6 +70,7 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveL
         super::native_lifecycle_persist::validate_typed_payload(native_lifecycle)?;
     }
     snapshot.lifecycle_footers.validate()?;
+    super::player_team_chunks::validate_world_capsule(snapshot)?;
     snapshot
         .object_sightings
         .validate(snapshot.shroud.grid.is_some())

@@ -284,7 +284,7 @@ impl SnapshotBuilder {
 
             objects,
             players,
-            teams: self.snapshot_all_teams(game_logic)?,
+            player_team: super::super::player_team_chunks::stamp_from_live(game_logic)?,
             terrain: self.snapshot_terrain(game_logic)?,
             weather: self.snapshot_weather(game_logic)?,
             ai_players: self.snapshot_ai_players(game_logic)?,
@@ -309,7 +309,6 @@ impl SnapshotBuilder {
             object_sightings,
             railroad_cars: super::super::world_lifecycle::capture_railroad_cars(game_logic),
             camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
-            player_ranks: self.snapshot_player_ranks(game_logic)?,
             object_instance_guards: self.snapshot_object_instance_guards(game_logic),
             overcharge_active: self.snapshot_overcharge_active(game_logic),
             cia_intelligence: game_logic.cia_intelligence().clone(),
@@ -318,7 +317,6 @@ impl SnapshotBuilder {
             sell_list: self.snapshot_sell_list(game_logic),
             object_persist: self.snapshot_object_persist(game_logic),
             client_drawable_visuals: self.snapshot_client_drawable_visuals(game_logic),
-            player_energy: self.snapshot_player_energy(game_logic),
             object_triggers: self.snapshot_object_triggers(game_logic),
             is_scoring_enabled: game_logic.is_scoring_enabled(),
             limit_superweapons: game_logic.skirmish_rules().limit_superweapons,
@@ -366,9 +364,8 @@ impl SnapshotBuilder {
             .map_err(SaveLoadError::Corrupted)?;
 
         snapshot.validate_pending_countermeasure_flares()?;
-        let chunks = super::super::player_team_chunks::stamp_from_live(game_logic)?;
-        super::super::player_team_chunks::validate_roster(&snapshot, &chunks)?;
-        super::super::player_team_chunks::bind_chunks_to_world(&mut snapshot, &chunks)?;
+        super::super::player_team_chunks::validate_world_capsule(&snapshot)?;
+        super::super::player_team_chunks::validate_roster(&snapshot, &snapshot.player_team)?;
 
         if let Some(initial) = &game_logic.initial_skirmish_admission {
             super::super::initial_skirmish::append_to_world(&mut snapshot, initial)?;
@@ -448,7 +445,8 @@ impl SnapshotBuilder {
         for object in snapshot.objects.values() {
             object.lifecycle.upgrades.validate(&object.template_name, game_logic)?;
         }
-        let player_team_chunks = super::super::player_team_chunks::chunks_from_world(snapshot)?;
+        super::super::player_team_chunks::validate_world_capsule(snapshot)?;
+        let player_team_chunks = &snapshot.player_team;
         let script_tail = snapshot.world_runtime.script_engine_tail.as_ref();
         let side_scripts =
             super::super::script_lists_persist::prepare_from_snapshot(snapshot, game_logic)?;
@@ -707,15 +705,15 @@ impl SnapshotBuilder {
             )?;
         }
         let player_chunk_has_squads = player_team_chunks.players.is_some();
-        super::super::player_team_chunks::validate_roster(snapshot, &player_team_chunks)?;
+        super::super::player_team_chunks::validate_roster(snapshot, player_team_chunks)?;
         let planned_player_admission = super::super::player_team_chunks::plan_saved_player_admission(
             snapshot,
-            &player_team_chunks,
+            player_team_chunks,
             game_logic,
         )?;
         super::super::player_team_chunks::validate_definitions_with_planned_admission(
             game_logic,
-            &player_team_chunks,
+            player_team_chunks,
             &planned_player_admission,
         )?;
         // Retire outgoing callbacks while their original frame/players/teams
@@ -814,7 +812,7 @@ impl SnapshotBuilder {
             &planned_player_admission,
         )?;
         self.restore_all_players(&snapshot.players, game_logic)?;
-        super::super::player_team_chunks::apply_before_objects(game_logic, &player_team_chunks)?;
+        super::super::player_team_chunks::apply_before_objects(game_logic, player_team_chunks)?;
         if !player_chunk_has_squads {
             if let Some(groups) = hotkey_groups.as_ref() {
                 super::super::hotkey_squad_persist::apply_control_groups_to_logic(
@@ -822,10 +820,7 @@ impl SnapshotBuilder {
                 )?;
             }
         }
-        self.restore_player_ranks(snapshot, game_logic)?;
-        self.restore_player_energy(snapshot, game_logic)?;
         self.restore_player_template_bindings(snapshot, game_logic)?;
-        self.restore_all_teams(&snapshot.teams, game_logic)?;
         self.restore_object_roster(
             &snapshot.objects,
             snapshot.next_object_id,
@@ -1185,7 +1180,7 @@ impl SnapshotBuilder {
 
         let restored_team_energy = super::super::player_team_chunks::apply_members(
             game_logic,
-            &player_team_chunks,
+            player_team_chunks,
             Some(object_order),
         )?;
         if !restored_team_energy {

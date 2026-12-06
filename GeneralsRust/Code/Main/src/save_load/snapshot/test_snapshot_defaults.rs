@@ -60,28 +60,18 @@ pub(super) fn default_player_snapshot() -> PlayerSnapshot {
         is_human: false,
         is_active: false,
         resources: Resources::default(),
-        population: PopulationInfo {
-            current: 0,
-            maximum: 0,
-        },
-        tech_tree: TechTreeSnapshot {
-            unlocked_units: Vec::new(),
-            unlocked_buildings: Vec::new(),
-            unlocked_upgrades: Vec::new(),
-            research_progress: BTreeMap::new(),
-        },
+        rank_level: 1,
+        skill_points: 0,
+        science_purchase_points: 0,
+        power_sabotaged_till_frame: 0,
         upgrades: Vec::new(),
-        build_queue: Vec::new(),
         research_queue: Vec::new(),
         statistics: PlayerStatisticsSnapshot {
             units_built: 0,
             units_lost: 0,
             buildings_built: 0,
             buildings_lost: 0,
-            damage_dealt: 0.0,
-            damage_received: 0.0,
             resources_gathered: 0,
-            experience_gained: 0.0,
         },
     }
 }

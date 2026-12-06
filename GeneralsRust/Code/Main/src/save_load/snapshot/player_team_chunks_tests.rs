@@ -25,10 +25,7 @@ fn replace_and_clear_typed_player_team_capsule() {
     };
     bind_chunks_to_world(&mut world, &chunks).unwrap();
     assert_eq!(chunks_from_world(&world).unwrap(), chunks);
-    assert_eq!(
-        world.lifecycle_footers.player_team_chunks.as_ref(),
-        Some(&chunks)
-    );
+    assert_eq!(world.player_team, chunks);
     bind_chunks_to_world(&mut world, &PlayerTeamChunks::default()).unwrap();
     assert_eq!(
         chunks_from_world(&world).unwrap(),
@@ -47,13 +44,11 @@ fn invalid_typed_player_replacement_leaves_snapshot_unchanged() {
 }
 
 #[test]
-fn snapshot_without_capsule_has_no_implicit_players_or_teams() {
-    let mut world = snapshot();
-    world.lifecycle_footers.player_team_chunks = None;
-    assert_eq!(
-        chunks_from_world(&world).unwrap(),
-        PlayerTeamChunks::default()
-    );
+fn version_zero_requires_the_player_team_record() {
+    let mut encoded = serde_json::to_value(snapshot()).unwrap();
+    assert!(serde_json::from_value::<WorldSnapshot>(encoded.clone()).is_ok());
+    encoded.as_object_mut().unwrap().remove("player_team");
+    assert!(serde_json::from_value::<WorldSnapshot>(encoded).is_err());
 }
 
 #[test]

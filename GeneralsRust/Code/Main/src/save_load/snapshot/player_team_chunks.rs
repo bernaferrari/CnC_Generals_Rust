@@ -99,19 +99,11 @@ pub(crate) fn validate_host_alliances(
 
 pub(crate) fn chunks_from_world(world: &WorldSnapshot) -> SaveLoadResult<PlayerTeamChunks> {
     validate_world_capsule(world)?;
-    Ok(world
-        .lifecycle_footers
-        .player_team_chunks
-        .clone()
-        .unwrap_or_default())
+    Ok(world.player_team.clone())
 }
 
 pub(super) fn validate_world_capsule(world: &WorldSnapshot) -> SaveLoadResult<()> {
-    world
-        .lifecycle_footers
-        .player_team_chunks
-        .as_ref()
-        .map_or(Ok(()), validate_typed_chunks)
+    validate_typed_chunks(&world.player_team)
 }
 
 pub(super) fn validate_typed_chunks(chunks: &PlayerTeamChunks) -> SaveLoadResult<()> {
@@ -161,7 +153,7 @@ pub(crate) fn bind_chunks_to_world(
     chunks: &PlayerTeamChunks,
 ) -> SaveLoadResult<()> {
     validate_typed_chunks(chunks)?;
-    world.lifecycle_footers.player_team_chunks = Some(chunks.clone());
+    world.player_team = chunks.clone();
     Ok(())
 }
 

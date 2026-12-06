@@ -598,10 +598,7 @@ fn typed_snapshot_requires_exact_host_alliance_coverage() {
     for broken in 0..3 {
         let mut candidate = builder.create_world_snapshot(&source).unwrap();
         let rows = &mut candidate
-            .lifecycle_footers
-            .player_team_chunks
-            .as_mut()
-            .unwrap()
+            .player_team
             .players
             .as_mut()
             .unwrap()

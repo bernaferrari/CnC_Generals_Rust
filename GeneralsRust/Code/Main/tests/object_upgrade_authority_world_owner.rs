@@ -137,11 +137,7 @@ fn assert_typed_continuations(snapshot: &WorldSnapshot) {
         "typed GOTS continuation must be captured"
     );
     assert!(
-        snapshot
-            .lifecycle_footers
-            .player_team_chunks
-            .as_ref()
-            .is_some_and(|chunks| chunks.players.is_some() && chunks.teams.is_some()),
+        snapshot.player_team.players.is_some() && snapshot.player_team.teams.is_some(),
         "typed PTSC player/team continuation must be captured"
     );
 }

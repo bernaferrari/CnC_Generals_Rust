@@ -158,7 +158,7 @@ fn owned_control_groups_new_record_preserves_typed_player_team_capsule() {
             );
             let expected = player_team_chunks_from_world(&before).unwrap();
             assert!(expected.players.is_some() && expected.teams.is_some());
-            assert!(before.lifecycle_footers.player_team_chunks.is_some());
+
             let directory = tempfile::tempdir().unwrap();
             let mut saves = SaveFileManager::with_save_directory(directory.path());
             let mut client = game_client::core::game_client::GameClient::new().unwrap();
@@ -181,7 +181,7 @@ fn owned_control_groups_new_record_preserves_typed_player_team_capsule() {
             let crate::save_load::DecodedGameSave {
                 snapshot: loaded, ..
             } = saves.load_game_snapshot("owned_capsule").unwrap();
-            assert!(loaded.lifecycle_footers.player_team_chunks.is_some());
+
             assert_eq!(player_team_chunks_from_world(&loaded).unwrap(), expected);
             assert_eq!(
                 read_typed_control_groups(&loaded.lifecycle_records)

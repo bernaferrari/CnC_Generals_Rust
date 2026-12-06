@@ -7,7 +7,6 @@ use super::ai_player_queue_persist::AiPlayerQueueSnapshot;
 use super::combat_particle_attachment_persist::CombatParticleAttachmentRow;
 use super::construction_completion_persist::ConstructionCompletionRow;
 use super::initial_skirmish::InitialAdmissionRecord;
-use super::player_team_chunks::PlayerTeamChunks;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::common::rts::academy_stats::AcademyStats;
 use generals_sim::scripting::side_scripts::SideScriptContinuation;
@@ -59,9 +58,6 @@ pub struct LifecycleFooterSnapshots {
     /// Side-script state stored directly since schema 117.
     #[serde(default)]
     pub side_script_lists: Option<SideScriptContinuation>,
-    /// Players and TeamFactory state stored directly since schema 117.
-    #[serde(default)]
-    pub player_team_chunks: Option<PlayerTeamChunks>,
     /// Initial session admission stored directly since schema 117.
     #[serde(default)]
     pub(crate) initial_skirmish: Option<Box<InitialAdmissionRecord>>,
@@ -90,9 +86,6 @@ impl LifecycleFooterSnapshots {
         }
         if let Some(completion) = &self.construction_completion {
             super::construction_completion_persist::validate(completion)?;
-        }
-        if let Some(chunks) = &self.player_team_chunks {
-            super::player_team_chunks::validate_typed_chunks(chunks)?;
         }
         if let Some(initial) = &self.initial_skirmish {
             initial.validate()?;

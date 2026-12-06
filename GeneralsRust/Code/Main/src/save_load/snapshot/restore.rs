@@ -1285,23 +1285,12 @@ impl SnapshotBuilder {
                 snap.statistics.resources_gathered,
             );
 
-            let mut unlocked_sciences: std::collections::HashSet<String> =
-                snap.tech_tree.unlocked_upgrades.iter().cloned().collect();
-            unlocked_sciences.extend(snap.upgrades.iter().cloned());
-
-            let mut queued_upgrades: HashSet<String> = snap
+            let queued_upgrades = snap
                 .research_queue
                 .iter()
                 .filter(|name| !name.trim().is_empty())
                 .cloned()
                 .collect();
-            queued_upgrades.extend(
-                snap.tech_tree
-                    .research_progress
-                    .keys()
-                    .filter(|name| !name.trim().is_empty())
-                    .cloned(),
-            );
 
             // C++ Player.cpp:2513-2539 addScience never sets m_cashBountyPercent.
             // Palace CashBountyPower modules re-apply after objects restore.
@@ -1325,7 +1314,7 @@ impl SnapshotBuilder {
                     income_accumulator: 0.0,
                     selected_objects: Vec::new(),
                     hotkey_squads: std::array::from_fn(|_| Vec::new()),
-                    unlocked_sciences,
+                    unlocked_sciences: std::collections::HashSet::new(),
                     queued_upgrades,
                     is_human: snap.is_human,
                     is_alive: snap.is_active,
@@ -1333,7 +1322,7 @@ impl SnapshotBuilder {
                     did_preorder: initialized.as_ref().is_some_and(|p| p.did_preorder),
                     statistics,
                     academy_stats: game_engine::common::rts::academy_stats::AcademyStats::new(),
-                    power_sabotaged_till_frame: 0,
+                    power_sabotaged_till_frame: snap.power_sabotaged_till_frame,
                     color_rgb: initialized
                         .as_ref()
                         .map_or((200, 200, 200), |p| p.color_rgb),
@@ -1350,12 +1339,9 @@ impl SnapshotBuilder {
                     radar_disabled: false,
                     disable_proof_radar_count: 0,
                     logical_retaliation_mode_enabled: false,
-                    // Pre-v10 fallback. C++ Player::xfer (Player.cpp:4268-4275)
-                    // persists these; v10 `player_ranks` overwrites them after
-                    // this constructor when the world tail is present.
-                    rank_level: 1,
-                    skill_points: 0,
-                    science_purchase_points: 0,
+                    rank_level: snap.rank_level,
+                    skill_points: snap.skill_points,
+                    science_purchase_points: snap.science_purchase_points,
                     skill_points_modifier: 1.0,
                     can_build_units: true,
                     can_build_base: true,
@@ -1384,17 +1370,6 @@ impl SnapshotBuilder {
             );
         }
         game_logic.select_local_player(local_player_id);
-        Ok(())
-    }
-
-    pub(super) fn restore_all_teams(
-        &self,
-        teams: &[TeamSnapshot],
-        _game_logic: &mut GameLogic,
-    ) -> SaveLoadResult<()> {
-        // Leftover Team::xfer latches (created/active/see_enemy/destroy_threshold
-        // / generic-script flags). Must not call set_active(created=true).
-        let _ = teams;
         Ok(())
     }
 
