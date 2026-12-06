@@ -302,6 +302,8 @@ mod tests {
             .unwrap();
         let mut state = HostRailroadCar::new_locomotive(train);
         state.track = Some(HostTrainTrack::default());
+        // These contacts occur after the train has entered the track.
+        state.waiting_in_wings = false;
         state.speed = 0.5;
         world.restore_railroad_car(state);
         world.logic_random.set_seed_words(SEED);

@@ -393,7 +393,7 @@ impl HostRailroadCar {
             held: false,
             disembark: false,
             in_tunnel: false,
-            waiting_in_wings: false,
+            waiting_in_wings: true,
             end_of_line: false,
             conductor_state: HostConductorState::Accelerate,
             speed: 0.0,
@@ -544,10 +544,13 @@ impl HostRailroadCar {
             self.puller_distance = Some(distance);
             self.track_distance = distance - self.hitch_radius * 2.0;
         }
-        let (puller_hitch, _, _, _) = find_pos_by_path_distance(
+        let (puller_hitch, _, puller_reached_end, _) = find_pos_by_path_distance(
             self.track.as_ref()?,
             self.puller_distance.unwrap_or(self.track_distance),
         );
+        // FindPosByPathDistance sets the end-of-line flag during either
+        // lookup. Once set, it stays latched until the train is retired.
+        self.end_of_line |= puller_reached_end;
         self.sample_track_position()
             .map(|rear| (rear, puller_hitch))
     }
@@ -569,7 +572,7 @@ impl HostRailroadCar {
             find_pos_by_path_distance(track, track_distance)
         };
         self.waiting_in_wings = waiting;
-        self.end_of_line = end;
+        self.end_of_line |= end;
         if let Some(handle) = handle {
             let edge = handle != self.current_point_handle;
             if edge {
@@ -613,9 +616,27 @@ impl HostRailroadCar {
 
 #[derive(Debug, Default)]
 pub struct RailroadStep {
-    pub poses: Vec<RailroadPose>,
+    pub visuals: Vec<RailroadVisual>,
     pub station_events: Vec<(ObjectId, RailroadStationEvent)>,
     pub retire: Vec<ObjectId>,
+}
+
+#[derive(Debug)]
+pub enum RailroadVisual {
+    Pose(RailroadPose),
+    Drawable {
+        object_id: ObjectId,
+        hidden: Option<bool>,
+    },
+}
+
+impl RailroadVisual {
+    fn drawable(car: &HostRailroadCar, is_looping: bool) -> Self {
+        Self::Drawable {
+            object_id: car.object_id,
+            hidden: (!is_looping).then_some(car.waiting_in_wings || car.end_of_line),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -803,14 +824,16 @@ impl HostRailroadRegistry {
         let Some(car) = self.cars.get_mut(&id) else {
             return;
         };
-        if car.track.is_none() {
+        let Some(track) = &car.track else {
             return;
-        }
+        };
+        let is_looping = track.is_looping;
         if car.unpulled_updates > RAILROAD_UNHITCH_FRAMES {
             car.is_lead_carriage = true;
         }
         if !car.is_lead_carriage {
             car.unpulled_updates += 1;
+            step.visuals.push(RailroadVisual::drawable(car, is_looping));
             return;
         }
         if let Some(event) = car.tick_conductor() {
@@ -819,7 +842,12 @@ impl HostRailroadRegistry {
         let Some((mut rear, puller_hitch)) = car.advance_along_track() else {
             return;
         };
-        step.poses.push(RailroadPose::new(car, rear, puller_hitch));
+        step.visuals.push(RailroadVisual::Pose(RailroadPose::new(
+            car,
+            rear,
+            puller_hitch,
+        )));
+        let drawable = RailroadVisual::drawable(car, is_looping);
         self.moved_count = self.moved_count.saturating_add(1);
 
         let mut previous = id;
@@ -847,14 +875,20 @@ impl HostRailroadRegistry {
                 break;
             }
             if let Some(position) = trailer_car.accept_pull(distance, speed, direction) {
-                step.poses
-                    .push(RailroadPose::new(trailer_car, position, rear));
+                step.visuals.push(RailroadVisual::Pose(RailroadPose::new(
+                    trailer_car,
+                    position,
+                    rear,
+                )));
                 rear = position;
             }
             previous = trailer;
             next = trailer_car.trailer_id;
             distance = trailer_car.track_distance;
         }
+        // Only a car's own update changes its drawable state. The recursive
+        // getPulled call above changes pose but leaves the drawable flags alone.
+        step.visuals.push(drawable);
     }
 
     pub fn load_car_track(

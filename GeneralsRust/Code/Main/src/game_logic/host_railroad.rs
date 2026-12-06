@@ -23,6 +23,7 @@ pub use generals_sim::railroad::{
 };
 use generals_sim::railroad::{
     RailroadDefinition, RailroadSound, RailroadStationEvent, RailroadStep, RailroadTemplateRole,
+    RailroadVisual,
 };
 use glam::Vec3;
 
@@ -322,7 +323,7 @@ impl GameLogic {
             });
         }
         let RailroadStep {
-            poses,
+            visuals,
             station_events,
             retire,
         } = step;
@@ -332,15 +333,40 @@ impl GameLogic {
                 self.apply_railroad_station_event(head, event, effects);
             }
         }
-        for pose in poses {
-            let id = pose.object_id;
-            let Some(object) = self.objects.get(&id) else {
-                continue;
-            };
-            let transform = pose.project(object.get_transform_matrix(), |at| {
-                self.raw_terrain_ground_height_at(at)
-            });
-            self.set_owned_object_transform_with_effects(id, transform, pose_frame, effects);
+        for visual in visuals {
+            match visual {
+                RailroadVisual::Pose(pose) => {
+                    let id = pose.object_id;
+                    let Some(object) = self.objects.get(&id) else {
+                        continue;
+                    };
+                    let transform = pose.project(object.get_transform_matrix(), |at| {
+                        self.raw_terrain_ground_height_at(at)
+                    });
+                    self.set_owned_object_transform_with_effects(
+                        id, transform, pose_frame, effects,
+                    );
+                }
+                RailroadVisual::Drawable { object_id, hidden } => {
+                    let Some(object) = self.objects.get(&object_id) else {
+                        continue;
+                    };
+                    let position = object.get_position();
+                    // C++ uses the OVER_WATER model condition to stop smoke
+                    // when the draw location is more than 3 units underground.
+                    let suppress_smoke =
+                        position.y < self.raw_terrain_ground_height_at(position) - 3.0;
+                    if let Some(object) = self.objects.get_mut(&object_id) {
+                        if let Some(hidden) = hidden {
+                            object.set_drawable_hidden(hidden);
+                        }
+                        if object.over_water != suppress_smoke {
+                            object.over_water = suppress_smoke;
+                            object.refresh_model_condition_bits();
+                        }
+                    }
+                }
+            }
         }
         for (head, event) in station_events {
             if matches!(event, RailroadStationEvent::Arrived { .. }) {
@@ -673,6 +699,104 @@ mod tests {
             let forward = object.get_transform_matrix().x_axis;
             assert!((forward.z.atan2(forward.x) - 1.01649).abs() < 0.00001);
         }
+    }
+
+    #[test]
+    fn railroad_car_drawable_updates_in_object_list_order() {
+        for engine_first in [false, true] {
+            let mut logic = GameLogic::new();
+            // Newly created objects are prepended to the update list.
+            let (engine, trailer) = if engine_first {
+                let trailer = spawn_train(&mut logic, "CivilianTrainCar", Vec3::ZERO);
+                let engine = spawn_train(&mut logic, "CivilianTrainEngine", Vec3::ZERO);
+                (engine, trailer)
+            } else {
+                let engine = spawn_train(&mut logic, "CivilianTrainEngine", Vec3::ZERO);
+                let trailer = spawn_train(&mut logic, "CivilianTrainCar", Vec3::ZERO);
+                (engine, trailer)
+            };
+            let mut track = straight_track(100.0, None);
+            track.is_looping = false;
+            let mut head = HostRailroadCar::new_locomotive(engine);
+            head.track = Some(track.clone());
+            head.track_data_loaded = true;
+            head.carriages_created = true;
+            head.hitch_radius = 10.0;
+            logic.restore_railroad_car(head);
+            let mut car = HostRailroadCar::new_carriage(trailer);
+            car.hitch_radius = 10.0;
+            car.waiting_in_wings = false;
+            logic.restore_railroad_car(car);
+            assert!(logic.link_railroad_carriage(engine, trailer, engine, &track));
+
+            logic.update_railroads();
+            assert!(logic.host_object(engine).unwrap().drawable_hidden);
+            assert_eq!(
+                logic.host_object(trailer).unwrap().drawable_hidden,
+                engine_first,
+            );
+            logic.update_railroads();
+            assert!(logic.host_object(trailer).unwrap().drawable_hidden);
+
+            logic.railroad.get_mut(engine).unwrap().puller_distance = Some(50.0);
+            logic.update_railroads();
+            assert!(!logic.host_object(engine).unwrap().drawable_hidden);
+            assert_eq!(
+                logic.host_object(trailer).unwrap().drawable_hidden,
+                !engine_first,
+            );
+            logic.update_railroads();
+            assert!(!logic.host_object(trailer).unwrap().drawable_hidden);
+
+            logic.railroad.get_mut(engine).unwrap().puller_distance = Some(100.0);
+            logic.update_railroads();
+            assert!(logic.railroad_car(engine).unwrap().end_of_line);
+            assert!(!logic.railroad_car(trailer).unwrap().end_of_line);
+            assert!(logic.host_object(engine).unwrap().drawable_hidden);
+            assert!(!logic.host_object(trailer).unwrap().drawable_hidden);
+        }
+    }
+
+    #[test]
+    fn railroad_smoke_uses_ground_depth_and_leaves_loop_visibility_alone() {
+        let mut logic = GameLogic::new();
+        let engine = spawn_train(
+            &mut logic,
+            "CivilianTrainEngine",
+            Vec3::new(25.0, -4.0, 0.0),
+        );
+        let mut track = straight_track(100.0, None);
+        track.points[0].is_tunnel_or_bridge = true;
+        let mut head = HostRailroadCar::new_locomotive(engine);
+        head.track = Some(track);
+        head.track_data_loaded = true;
+        head.carriages_created = true;
+        head.hitch_radius = 10.0;
+        head.puller_distance = Some(35.0);
+        logic.restore_railroad_car(head);
+        logic
+            .objects
+            .get_mut(&engine)
+            .unwrap()
+            .set_drawable_hidden(true);
+        let over_water_bit = crate::game_logic::host_enum_table_residual::over_water_model_bit();
+
+        logic.update_railroads();
+        let object = logic.host_object(engine).unwrap();
+        assert!(object.drawable_hidden);
+        assert_eq!(object.get_position().y, -4.0);
+        assert!(object.over_water);
+        assert_ne!(object.model_condition_bits & (1u128 << over_water_bit), 0);
+
+        let mut transform = object.get_transform_matrix();
+        transform.w_axis.y = -3.0;
+        assert!(logic.set_registered_object_transform(engine, transform));
+        logic.update_railroads();
+        let object = logic.host_object(engine).unwrap();
+        assert!(object.drawable_hidden);
+        assert_eq!(object.get_position().y, -3.0);
+        assert!(!object.over_water);
+        assert_eq!(object.model_condition_bits & (1u128 << over_water_bit), 0);
     }
 
     fn wall_blocked(logic: &GameLogic, id: ObjectId) -> bool {
