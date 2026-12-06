@@ -269,3 +269,35 @@ pub fn simulate_popup_communicator_prepare_ok(
     }
     simulate_popup_communicator_ok_button_gadget_selected(owner)
 }
+
+#[cfg(test)]
+mod residual_owner_tests {
+    use super::*;
+
+    #[test]
+    fn popup_communicator_residuals_are_independent_per_owner() {
+        crate::test_support::ensure_ambient_host();
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
+        let peer = crate::gui::window_manager::WindowManagerOwner::new();
+
+        assert!(simulate_popup_communicator_prepare_ok(&owner));
+        assert_eq!(
+            residual_popup_communicator_last_action(&owner),
+            ResidualPopupCommunicatorAction::Ok
+        );
+        assert!(!residual_popup_communicator_is_visible(&owner));
+        assert_eq!(
+            residual_popup_communicator_last_action(&peer),
+            ResidualPopupCommunicatorAction::None
+        );
+        assert!(!residual_popup_communicator_is_visible(&peer));
+
+        assert!(simulate_popup_communicator_show(&peer));
+        assert!(residual_popup_communicator_is_visible(&peer));
+        assert!(!residual_popup_communicator_is_visible(&owner));
+        assert_eq!(
+            residual_popup_communicator_last_action(&owner),
+            ResidualPopupCommunicatorAction::Ok
+        );
+    }
+}

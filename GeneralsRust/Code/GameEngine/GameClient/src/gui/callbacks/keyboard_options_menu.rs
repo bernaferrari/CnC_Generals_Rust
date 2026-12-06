@@ -1143,3 +1143,35 @@ mod os_wnd_tests {
         });
     }
 }
+
+#[cfg(test)]
+mod residual_owner_tests {
+    use super::*;
+
+    #[test]
+    fn keyboard_options_residuals_are_independent_per_owner() {
+        crate::test_support::ensure_ambient_host();
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
+        let peer = crate::gui::window_manager::WindowManagerOwner::new();
+
+        assert!(simulate_keyboard_options_prepare_assign(&owner, 1, 2));
+        assert_eq!(residual_keyboard_options_category_index(&owner), 1);
+        assert_eq!(residual_keyboard_options_command_index(&owner), Some(2));
+        assert_eq!(
+            residual_keyboard_options_last_action(&owner),
+            ResidualKeyboardOptionsAction::Assign
+        );
+        assert_eq!(residual_keyboard_options_category_index(&peer), 0);
+        assert_eq!(residual_keyboard_options_command_index(&peer), None);
+        assert_eq!(
+            residual_keyboard_options_last_action(&peer),
+            ResidualKeyboardOptionsAction::None
+        );
+
+        assert!(simulate_keyboard_options_prepare_assign(&peer, 3, 4));
+        assert_eq!(residual_keyboard_options_category_index(&peer), 3);
+        assert_eq!(residual_keyboard_options_command_index(&peer), Some(4));
+        assert_eq!(residual_keyboard_options_category_index(&owner), 1);
+        assert_eq!(residual_keyboard_options_command_index(&owner), Some(2));
+    }
+}

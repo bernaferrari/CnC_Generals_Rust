@@ -90,15 +90,17 @@ mod tests {
     #[test]
     fn motd_create_caches_close_button_key() {
         crate::test_support::ensure_ambient_host();
-        let mut wm = crate::gui::window_manager::WindowManager::new();
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
         let mut window = GameWindow::new();
-        assert_eq!(
-            motd_system(&mut window, WindowMessage::Create, 0, 0, &mut wm, None),
-            WindowMsgHandled::Handled
-        );
+        owner.with_manager(|wm| {
+            assert_eq!(
+                motd_system(&mut window, WindowMessage::Create, 0, 0, wm, Some(&owner)),
+                WindowMsgHandled::Handled
+            );
+        });
 
         assert_eq!(
-            close_button_id(None),
+            close_button_id(Some(&owner)),
             NameKeyGenerator::name_to_key("MOTD.wnd:CloseMOTD")
         );
     }
@@ -136,12 +138,14 @@ mod tests {
     #[test]
     fn motd_ignores_unknown_messages() {
         crate::test_support::ensure_ambient_host();
-        let mut wm = crate::gui::window_manager::WindowManager::new();
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
         let mut window = GameWindow::new();
-        assert_eq!(
-            motd_system(&mut window, WindowMessage::None, 0, 0, &mut wm, None),
-            WindowMsgHandled::Ignored
-        );
+        owner.with_manager(|wm| {
+            assert_eq!(
+                motd_system(&mut window, WindowMessage::None, 0, 0, wm, Some(&owner)),
+                WindowMsgHandled::Ignored
+            );
+        });
     }
 
     #[test]

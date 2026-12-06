@@ -987,3 +987,35 @@ mod os_wnd_tests {
     }
 }
 
+
+#[cfg(test)]
+mod residual_owner_tests {
+    use super::*;
+
+    #[test]
+    fn replay_menu_residuals_are_independent_per_owner() {
+        crate::test_support::ensure_ambient_host();
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
+        let peer = crate::gui::window_manager::WindowManagerOwner::new();
+
+        assert!(owner.with_manager(|manager| simulate_replay_menu_prepare_load(&owner, 0, manager)));
+        assert_eq!(residual_replay_menu_selected_slot(&owner), Some(0));
+        assert_eq!(
+            residual_replay_menu_last_action(&owner),
+            ResidualReplayMenuAction::Load
+        );
+        assert_eq!(residual_replay_menu_selected_slot(&peer), None);
+        assert_eq!(
+            residual_replay_menu_last_action(&peer),
+            ResidualReplayMenuAction::None
+        );
+
+        assert!(peer.with_manager(|manager| simulate_replay_menu_prepare_load(&peer, 2, manager)));
+        assert_eq!(residual_replay_menu_selected_slot(&peer), Some(2));
+        assert_eq!(residual_replay_menu_selected_slot(&owner), Some(0));
+        assert_eq!(
+            residual_replay_menu_last_action(&owner),
+            ResidualReplayMenuAction::Load
+        );
+    }
+}

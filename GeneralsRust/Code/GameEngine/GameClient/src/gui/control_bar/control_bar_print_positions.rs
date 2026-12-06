@@ -184,3 +184,44 @@ pub fn simulate_control_bar_print_positions_prepare_sample(
         && block.contains("END")
         && residual_control_bar_print_positions_line_len(owner) > 0
 }
+
+#[cfg(test)]
+mod residual_owner_tests {
+    use super::*;
+
+    #[test]
+    fn control_bar_print_residuals_are_independent_per_owner() {
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
+        let peer = crate::gui::window_manager::WindowManagerOwner::new();
+
+        assert!(simulate_control_bar_print_positions_prepare_sample(&owner));
+        assert_eq!(
+            residual_control_bar_print_positions_last_action(&owner),
+            ResidualControlBarPrintPositionsAction::Prepare
+        );
+        assert!(residual_control_bar_print_positions_line_len(&owner) > 0);
+        assert_eq!(
+            residual_control_bar_print_positions_last_action(&peer),
+            ResidualControlBarPrintPositionsAction::None
+        );
+        assert_eq!(residual_control_bar_print_positions_line_len(&peer), 0);
+
+        let peer_line = simulate_control_bar_print_positions_format_line(
+            &peer,
+            CONTROL_BAR_PRINT_PARENT_NAME,
+            1,
+            2,
+            3,
+            4,
+        );
+        assert!(peer_line.contains("ControlBarResizer"));
+        assert_eq!(
+            residual_control_bar_print_positions_last_action(&peer),
+            ResidualControlBarPrintPositionsAction::FormatLine
+        );
+        assert_eq!(
+            residual_control_bar_print_positions_last_action(&owner),
+            ResidualControlBarPrintPositionsAction::Prepare
+        );
+    }
+}

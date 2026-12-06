@@ -259,3 +259,37 @@ use crate::gui::game_window::WindowEventEffects;
         ));
     }
 }
+
+#[cfg(test)]
+mod residual_owner_tests {
+    use super::*;
+
+    #[test]
+    fn generals_exp_residuals_are_independent_per_owner() {
+        crate::test_support::ensure_ambient_host();
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
+        let peer = crate::gui::window_manager::WindowManagerOwner::new();
+
+        assert!(simulate_generals_exp_prepare_exit(&owner));
+        assert_eq!(
+            residual_generals_exp_last_action(&owner),
+            ResidualGeneralsExpAction::Exit
+        );
+        assert!(!residual_generals_exp_is_visible(&owner));
+        assert_eq!(
+            residual_generals_exp_last_action(&peer),
+            ResidualGeneralsExpAction::None
+        );
+        assert!(!residual_generals_exp_is_visible(&peer));
+
+        assert!(simulate_generals_exp_science_button_gadget_selected(&peer, 0));
+        assert_eq!(
+            residual_generals_exp_last_action(&peer),
+            ResidualGeneralsExpAction::ScienceClick
+        );
+        assert_eq!(
+            residual_generals_exp_last_action(&owner),
+            ResidualGeneralsExpAction::Exit
+        );
+    }
+}
