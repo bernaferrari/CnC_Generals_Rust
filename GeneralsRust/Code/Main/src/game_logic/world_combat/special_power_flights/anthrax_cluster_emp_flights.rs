@@ -25,6 +25,7 @@ impl GameLogic {
         let has_transports = !tids.is_empty();
         let mut drops: Vec<(
             Team,
+            Option<u32>,
             Vec3,
             ObjectId,
             crate::game_logic::host_anthrax_bomb_flight::AnthraxBombPayloadTier,
@@ -70,8 +71,12 @@ impl GameLogic {
             }
             if should_drop {
                 let team = o.team;
+                // C++ ObjectCreationList.cpp:437 creates the payload with the
+                // same owner as the transport; its exact controller is that
+                // owner residual.
+                let owner_player_id = o.owner_player_id;
                 let producer = o.producer_id.unwrap_or(id);
-                drops.push((team, target, producer, tier, new_pos, vel));
+                drops.push((team, owner_player_id, target, producer, tier, new_pos, vel));
             }
             if at_exit {
                 leave.push(id);
@@ -80,12 +85,16 @@ impl GameLogic {
         for id in leave {
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects)?;
         }
-        for (team, target, producer, tier, plane_pos, plane_vel) in drops {
+        for (team, owner_player_id, target, producer, tier, plane_pos, plane_vel) in drops {
             let bomb = tier.bomb();
             let drop_pos = anthrax_payload_drop_pos(plane_pos);
-            if let Some(bid) = self.create_object_with_script_effects(
+            // C++ ObjectCreationList.cpp:437: `newObject(payloadTmpl, owner)` —
+            // the bomb joins the controlling player's default Team, not a
+            // faction-label lookup.
+            if let Some(bid) = self.create_object_for_owner_or_team_with_effects(
                 bomb,
                 team,
+                owner_player_id,
                 drop_pos,
                 None,
                 presentation_effects,

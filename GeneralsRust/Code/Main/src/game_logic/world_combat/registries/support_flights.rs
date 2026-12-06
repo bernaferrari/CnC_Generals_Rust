@@ -27,11 +27,24 @@ impl GameLogic {
         };
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        let team = self
-            .objects
-            .get(&source_id)
-            .map(|o| o.team)
-            .unwrap_or(Team::Neutral);
+        // C++ ObjectCreationList.cpp:264 (DeliverPayloadNugget::create):
+        // `owner = primaryObj->getControllingPlayer()->getDefaultTeam()` —
+        // the invoker's EXACT controlling player, never a faction-label
+        // lookup (which is ambiguous with two same-faction players). As in
+        // C++ lines 258-262 a missing primary creates nothing, and a dangling
+        // controller fails closed like the paradrop sibling below. An
+        // ownerless source keeps the legacy team-only fallback: retail
+        // invokers always have a controlling player, which C++ dereferences
+        // unconditionally.
+        let (team, source_owner_player_id) = {
+            let source = self.objects.get(&source_id)?;
+            let owner_player_id = if source.owner_player_id.is_some() {
+                Some(self.player_owner_for_host_object(source)?)
+            } else {
+                None
+            };
+            (source.team, owner_player_id)
+        };
         let source_pos = self
             .objects
             .get(&source_id)
@@ -56,9 +69,12 @@ impl GameLogic {
             self.templates
                 .insert(LEAFLET_CONTAINER_OBJECT.to_string(), t);
         }
-        let tid = self.create_object_with_script_effects(
+        // C++ ObjectCreationList.cpp:360: the transport is created on the
+        // invoker's controlling player's default Team (`newObject(ttn, owner)`).
+        let tid = self.create_object_for_owner_or_team_with_effects(
             LEAFLET_TRANSPORT,
             team,
+            source_owner_player_id,
             edge,
             None,
             presentation_effects,
@@ -100,7 +116,7 @@ impl GameLogic {
         let (tids, existing_payloads) =
             self.collect_delivery_flight_objects(|object| object.leaflet_transport_target.is_some(), is_payload);
         let has_transports = !tids.is_empty();
-        let mut drops: Vec<(ObjectId, Team, Vec3, ObjectId)> = Vec::new();
+        let mut drops: Vec<(ObjectId, Team, Option<u32>, Vec3, ObjectId)> = Vec::new();
         let mut leave = Vec::new();
         for id in tids {
             let Some(o) = self.objects.get_mut(&id) else {
@@ -138,6 +154,10 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else { continue };
             if !dest_off_map && dist <= LEAFLET_DELIVERY_DISTANCE * 0.5 {
                 let team = o.team;
+                // C++ ObjectCreationList.cpp:437/453 creates the payload and
+                // its container with the same owner as the transport at spawn;
+                // the transport's exact controller is that owner residual.
+                let owner_player_id = o.owner_player_id;
                 let producer = o.producer_id.unwrap_or(id);
                 let exit = head_off_map_exit_point_residual(
                     new_pos,
@@ -150,7 +170,7 @@ impl GameLogic {
                 );
                 o.leaflet_transport_target = Some(exit);
                 o.kill_delivery_radius_decal();
-                drops.push((id, team, target, producer));
+                drops.push((id, team, owner_player_id, target, producer));
             }
             if dest_off_map
                 && is_off_map_residual(
@@ -167,11 +187,15 @@ impl GameLogic {
         for id in leave {
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
-        for (_tid, team, target, producer) in drops {
+        for (_tid, team, owner_player_id, target, producer) in drops {
             let drop_pos = Vec3::new(target.x, 80.0, target.z);
-            if let Some(cid) = self.create_object_with_script_effects(
+            // C++ ObjectCreationList.cpp:453: `newObject(putInContainerTmpl, owner)`
+            // — the container joins the controlling player's default Team, not a
+            // faction-label lookup.
+            if let Some(cid) = self.create_object_for_owner_or_team_with_effects(
                 LEAFLET_CONTAINER_OBJECT,
                 team,
+                owner_player_id,
                 drop_pos,
                 None,
                 presentation_effects,
@@ -606,11 +630,21 @@ impl GameLogic {
         use crate::game_logic::host_replace_object_upgrade::grant_science_for_upgrade;
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        let team = self
-            .objects
-            .get(&source_id)
-            .map(|o| o.team)
-            .unwrap_or(Team::Neutral);
+        // C++ ObjectCreationList.cpp:264 (DeliverPayloadNugget::create):
+        // SUPERWEAPON_DaisyCutter / SUPERWEAPON_MOAB are DeliverPayload
+        // nuggets, so the owner Team comes from the invoker's EXACT
+        // controlling player (`getControllingPlayer()->getDefaultTeam()`),
+        // never a faction-label lookup. Missing primary / dangling controller
+        // fail closed exactly like the paradrop sibling above.
+        let (team, source_owner_player_id) = {
+            let source = self.objects.get(&source_id)?;
+            let owner_player_id = if source.owner_player_id.is_some() {
+                Some(self.player_owner_for_host_object(source)?)
+            } else {
+                None
+            };
+            (source.team, owner_player_id)
+        };
         let source_pos = self
             .objects
             .get(&source_id)
@@ -668,9 +702,12 @@ impl GameLogic {
             t.set_health(100.0).add_kind_of(KindOf::Projectile);
             self.templates.insert(bomb.to_string(), t);
         }
-        let tid = self.create_object_with_script_effects(
+        // C++ ObjectCreationList.cpp:360: transport on the controlling
+        // player's default Team (`newObject(ttn, owner)`).
+        let tid = self.create_object_for_owner_or_team_with_effects(
             transport,
             team,
+            source_owner_player_id,
             edge,
             None,
             presentation_effects,
@@ -710,7 +747,7 @@ impl GameLogic {
         let (tids, existing_payloads) =
             self.collect_delivery_flight_objects(|object| object.daisy_cutter_transport.is_some(), is_payload);
         let has_transports = !tids.is_empty();
-        let mut drops: Vec<(Team, Vec3, ObjectId, DaisyFlightPayloadTier)> = Vec::new();
+        let mut drops: Vec<(Team, Option<u32>, Vec3, ObjectId, DaisyFlightPayloadTier)> = Vec::new();
         let mut leave = Vec::new();
         let world_min = self.world_min;
         let world_max = self.world_max;
@@ -751,8 +788,12 @@ impl GameLogic {
             }
             if should_drop {
                 let team = o.team;
+                // C++ ObjectCreationList.cpp:437 creates the payload with the
+                // same owner as the transport; its exact controller is that
+                // owner residual.
+                let owner_player_id = o.owner_player_id;
                 let producer = o.producer_id.unwrap_or(id);
-                drops.push((team, target, producer, tier));
+                drops.push((team, owner_player_id, target, producer, tier));
             }
             if at_exit {
                 leave.push(id);
@@ -761,12 +802,15 @@ impl GameLogic {
         for id in leave {
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects)?;
         }
-        for (team, target, producer, tier) in drops {
+        for (team, owner_player_id, target, producer, tier) in drops {
             let bomb = tier.bomb();
             let drop_pos = Vec3::new(target.x, 90.0, target.z);
-            if let Some(bid) = self.create_object_with_script_effects(
+            // C++ ObjectCreationList.cpp:437: `newObject(payloadTmpl, owner)` —
+            // the bomb joins the controlling player's default Team.
+            if let Some(bid) = self.create_object_for_owner_or_team_with_effects(
                 bomb,
                 team,
+                owner_player_id,
                 drop_pos,
                 None,
                 presentation_effects,
@@ -991,26 +1035,19 @@ impl GameLogic {
             self.templates
                 .insert(ANTHRAX_BOMB_GAMMA_OBJECT.to_string(), t);
         }
-        let tid = if bound {
-            // Authored transport keeps the exact owning player of the bound
-            // source rather than faction-name ownership.
-            self.create_object_for_owner_or_team_with_effects(
-                ANTHRAX_TRANSPORT,
-                team,
-                owner_pid,
-                edge,
-                None,
-                presentation_effects,
-            )?
-        } else {
-            self.create_object_with_script_effects(
-                ANTHRAX_TRANSPORT,
-                team,
-                edge,
-                None,
-                presentation_effects,
-            )?
-        };
+        // C++ ObjectCreationList.cpp:264/360 (DeliverPayloadNugget::create):
+        // bound or not, the transport owner is the source's exact controlling
+        // player's default Team — the nugget has no "bound" distinction.
+        // A None controller keeps the legacy team-only fallback inside the
+        // owner-or-team factory.
+        let tid = self.create_object_for_owner_or_team_with_effects(
+            ANTHRAX_TRANSPORT,
+            team,
+            owner_pid,
+            edge,
+            None,
+            presentation_effects,
+        )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             let mut data = HostAnthraxBombFlightData::start(edge, target, tier);

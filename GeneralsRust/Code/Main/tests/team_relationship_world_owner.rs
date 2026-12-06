@@ -1410,7 +1410,7 @@ fn crate_death_uses_the_killers_exact_relationship_to_the_victims_team() {
 }
 
 #[test]
-#[ignore = "latent upstream divergence: the corrected fixture (overrides keyed to the controlling player's default team, per ObjectCreationList.cpp:264 — the LeafletContainer's actual team) still does not EMP-disable the enemy-override sibling. Directed team overrides survive the chunk round-trip structurally, but live resolution in the leaflet victim scan does not observe them as expected. Needs dedicated investigation of object_relationship directed-override resolution after chunk restore. The pre-fixture-fix version of this test tested nothing: overrides were keyed to the invoker's scripted team, which the container never joins."]
+#[ignore = "still divergent after static tracing: victim chunk restore stamps exact team instance IDs, team overrides are keyed by the target instance ID, and the leaflet scan uses victim->container direction. The remaining unproven link is the live LeafletContainer's exact default-team identity at death; admission/name resolution cannot be verified without a runtime probe, and forcing name-based exact-default admission regressed train fixtures. Needs a bounded runtime probe logging victim team id, victim override keys, container team id, and container owner at LeafletDropBehavior::onDie."]
 fn leaflet_impact_uses_victims_exact_directed_team_relationship() {
     use generals_main::command_system::SpecialPowerType;
     use generals_main::save_load::snapshot::{

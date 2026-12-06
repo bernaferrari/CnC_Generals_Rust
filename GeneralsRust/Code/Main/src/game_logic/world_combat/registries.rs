@@ -9,6 +9,8 @@ mod artillery_delivery;
 mod support_flights;
 #[cfg(test)]
 mod garrison_evac_door_tests;
+#[cfg(test)]
+mod support_flight_owner_tests;
 
 mod garrison_exit;
 
