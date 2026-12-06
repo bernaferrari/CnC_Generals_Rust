@@ -13,9 +13,6 @@ use glam::Vec3;
 /// persists `m_currentBonus` + `m_frameToRemove`. A mid-Frenzy host save
 /// must restore `weapon_bonus_frenzy` / `_level` / `_until_frame`.
 
-/// Older ObjectSnapshot records omit the Frenzy tail. `serde(default)` must
-/// fail-closed to inactive so a v12 decode does not invent a mid-Frenzy buff.
-
 /// C++ Object::xfer named UNSELECTABLE / DEPLOYED + m_scriptStatus must
 /// survive live snapshot/restore (sell latch, DeployStyle unpack, WB script).
 
@@ -26,12 +23,12 @@ use glam::Vec3;
 
 /// End-to-end SaveFileManager path: secondary stays bound after save → load.
 
-/// v4 keeps mutable barrel cursors at the Object tail, not inside every host
-/// Weapon. Restore stages a multi-barrel cursor until fresh topology is known.
+/// The object snapshot stores mutable barrel cursors. Restore stages a
+/// multi-barrel cursor until the receiving weapon's barrel count is known.
 
 /// A pristine C++ Weapon already owns its authored `m_numShotsForCurBarrel`,
 /// even if it has not fired. Main derives that lazy cursor at first use, so
-/// the v4 snapshot must persist the zero sentinel rather than its temporary
+/// the snapshot must persist the zero sentinel rather than its temporary
 /// one-shot representation; restore then rebuilds the exact authored cadence.
 
 fn ensure_strike_test_tank(logic: &mut GameLogic) {
@@ -105,10 +102,6 @@ mod legacy_and_timer_snapshots;
 /// The renderer companion enters `.sav` only through the explicit host-aware
 /// SaveFileManager API; logic-only callers retain the default empty payload.
 
-/// Bincode v6 had the collector/shroud tails but no per-object suspend-FX
-/// vector.  Decode an exact predecessor record and verify migration produces
-/// the current schema with a fail-closed empty vector.
-
 /// The Rust outer envelope accepts only the current schema; original CPP
 /// module version contracts remain independently tested.
 
@@ -118,13 +111,6 @@ mod legacy_and_timer_snapshots;
 
 /// C++ `Energy::xfer` v3 persists `m_powerSabotagedTillFrame`. Host restore
 /// previously hardcoded 0, ending GLA sabotage on load.
-
-/// Pre-v10 streams have no rank tail. Restore must keep the fail-closed
-/// rank 1 / 0 / 0 defaults instead of inventing mid-game progress.
-
-/// Bincode v9 had the lifecycle tail but no Player rank residual. Decode
-/// an exact predecessor record and verify migration produces the current
-/// schema with a fail-closed empty rank tail.
 
 /// C++ `OpenContain::xfer` (`OpenContain.cpp:1590`) persists the contain
 /// list. Host HUD / `can_garrison` read `BuildingData.garrisoned_units`,
@@ -139,14 +125,6 @@ mod legacy_and_timer_snapshots;
 /// Host also stores the live guard radius. Restore must not re-anchor at
 /// the unit's current position.
 
-/// Pre-v11 streams have no instance-name / guard tail. Restore must keep
-/// constructor defaults instead of inventing a template name or a guard
-/// anchor at the unit's current position.
-
-/// Bincode v10 had the rank tail but no instance-name / guard residual.
-/// Decode an exact predecessor record and verify migration produces the
-/// current schema with a fail-closed empty name/guard tail.
-
 /// C++ `Object::xfer` (`Object.cpp:4126-4130`) persists `m_visionSpiedMask`.
 /// SpyVision / CIA keeps those units as moving lookers until duration expires.
 
@@ -155,11 +133,6 @@ mod legacy_and_timer_snapshots;
 
 /// C++ `GameLogic::xfer` v6 calls `TheBuildAssistant->xferTheSellList`.
 /// Mid-sell buildings stay on that list until percent hits the sold threshold.
-
-/// V13 appends CIA / builder / sell after the v12 overcharge tail.
-
-/// Pre-v13 streams have no CIA / builder / sell tail. Restore must not invent
-/// a mid-spy, exclusive builder, or mid-sell list.
 
 /// C++ `SpyVisionUpdate::xfer` v2 persists `m_disabledUntilFrame`,
 /// `m_resetTimersNextUpdate`, and the self-powered next-wake frame.

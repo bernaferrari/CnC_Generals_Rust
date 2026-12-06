@@ -6,9 +6,8 @@
 //! topology.  A fresh presentation frame must validate every record against
 //! its selected Draw module before the renderer imports it.
 //!
-//! Wire ownership lives with the snapshot migration layer.  This file is a
-//! serde-only DTO boundary so graphics can convert to/from it without making
-//! the save schema depend on renderer implementation types.
+//! The save archive stores these records alongside the world snapshot.
+//! The renderer converts its state to and from these types.
 
 use serde::{Deserialize, Serialize};
 
