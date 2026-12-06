@@ -12,8 +12,11 @@ pub use generals_game_domain::CombatParticleKind;
 pub use generals_sim::combat_particles::{
     CombatParticleAttachment, CombatParticleAttachmentRow, CombatParticleAttachmentsFooterSnapshot,
     CombatParticleReceiptSink, CombatParticleRegistry, CombatParticleRegistrySnapshot,
-    CombatParticleSystemEntry, MAX_BODY_PARTICLE_BONES, body_auto_particle_specs,
-    host_local_to_cpp, rotate_yaw_host, spawn_attached_system, usable_particle_template_name,
+    CombatParticleSystemEntry,
+};
+use generals_sim::combat_particles::{
+    MAX_BODY_PARTICLE_BONES, body_auto_particle_specs, host_local_to_cpp, rotate_yaw_host,
+    spawn_attached_system, usable_particle_template_name,
 };
 use glam::Vec3;
 use std::collections::HashMap;
@@ -541,28 +544,9 @@ impl CombatParticleRegistryMainExt for CombatParticleHost {
         owner: ObjectId,
         particle_owner: &mut dyn ParticleBindingAccess,
     ) {
-        let ids: Vec<_> = self
-            .active_systems()
-            .filter(|entry| match entry.kind {
-                CombatParticleKind::ParticleSysBone
-                | CombatParticleKind::BodyFire
-                | CombatParticleKind::BodySmoke
-                | CombatParticleKind::DisableFx => entry.source_object == Some(owner),
-                CombatParticleKind::DeathSmoke => entry
-                    .attachment
-                    .as_ref()
-                    .is_some_and(|attachment| attachment.owner == owner),
-                CombatParticleKind::ProjectileExhaust => {
-                    entry.target_object == Some(owner)
-                        || (entry.target_object.is_none() && entry.source_object == Some(owner))
-                }
-                _ => false,
-            })
-            .map(|entry| entry.id)
-            .collect();
-        for id in ids {
-            self.deactivate(id, particle_owner);
-        }
+        with_receipt_sink(self, particle_owner, |registry, receipts| {
+            registry.destroy_attached_to_object_core(owner, receipts)
+        })
     }
 
     fn deactivate<P: ParticleBindingAccess + ?Sized>(&mut self, id: u32, particle_owner: &mut P) {
