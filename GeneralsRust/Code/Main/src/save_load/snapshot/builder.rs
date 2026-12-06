@@ -1296,14 +1296,9 @@ impl SnapshotBuilder {
 
     #[allow(dead_code)] // Save system: will be wired to full save/load integration
     fn snapshot_weather(&self, _game_logic: &GameLogic) -> SaveLoadResult<WeatherSnapshot> {
-        let weather = _game_logic.weather_state();
-        Ok(WeatherSnapshot {
-            current_weather: weather.current_weather.clone(),
-            weather_intensity: weather.intensity,
-            weather_duration: weather.duration_remaining,
-            next_weather_change: weather.next_change_time,
-            visible: weather.visible,
-        })
+        // Capture copies the runtime state verbatim (no re-normalization);
+        // `WeatherSnapshot` is the sim weather type itself.
+        Ok(_game_logic.weather_state().clone())
     }
 
     /// Capture the host skirmish-AI rows that own offline build/attack

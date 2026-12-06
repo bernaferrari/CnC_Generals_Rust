@@ -117,5 +117,6 @@ pub mod victory_conditions;
 mod water_transitions;
 pub mod w3d_ghost;
 pub mod weapon;
+pub mod weather;
 
 pub use error::{GameLogicError, GameLogicResult};

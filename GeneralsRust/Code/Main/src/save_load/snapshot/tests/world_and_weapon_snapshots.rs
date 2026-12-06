@@ -1117,9 +1117,9 @@ fn snapshot_restore_preserves_weather_state() {
         .create_world_snapshot(&source)
         .expect("snapshot creation failed");
     assert_eq!(snapshot.weather.current_weather, "sandstorm");
-    assert!((snapshot.weather.weather_intensity - 0.7).abs() < 0.0001);
-    assert!((snapshot.weather.weather_duration - 90.0).abs() < 0.0001);
-    assert!((snapshot.weather.next_weather_change - 30.0).abs() < 0.0001);
+    assert!((snapshot.weather.intensity - 0.7).abs() < 0.0001);
+    assert!((snapshot.weather.duration_remaining - 90.0).abs() < 0.0001);
+    assert!((snapshot.weather.next_change_time - 30.0).abs() < 0.0001);
     assert!(!snapshot.weather.visible);
 
     let mut restored = GameLogic::new();

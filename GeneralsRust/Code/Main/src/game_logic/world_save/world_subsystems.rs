@@ -2,7 +2,6 @@
 #![allow(unused_imports, non_snake_case)]
 use super::*;
 use game_engine::common::ascii_string::AsciiString;
-use game_engine::common::system::game_type::Weather;
 use generals_sim::terrain::{TerrainGeometry, TerrainHeightMap, TerrainRegions};
 
 #[cfg(test)]
@@ -19,6 +18,8 @@ impl GameLogic {
         &self.weather_state
     }
 
+    /// Scripted/authored weather write. Normalization (trim/empty fallback,
+    /// intensity clamp, timer floors) is owned by `generals_sim::weather`.
     pub fn set_weather_state(
         &mut self,
         current_weather: impl Into<String>,
@@ -26,32 +27,18 @@ impl GameLogic {
         duration_remaining: f32,
         next_change_time: f32,
     ) {
-        let mut weather = current_weather.into();
-        weather = weather.trim().to_string();
-        if weather.is_empty() {
-            weather = "normal".to_string();
-        }
-
-        self.weather_state.current_weather = weather;
-        self.weather_state.intensity = intensity.clamp(0.0, 1.0);
-        self.weather_state.duration_remaining = duration_remaining.max(0.0);
-        self.weather_state.next_change_time = next_change_time.max(0.0);
+        self.weather_state.set_weather(
+            current_weather,
+            intensity,
+            duration_remaining,
+            next_change_time,
+        );
     }
 
     /// C++ `WorldHeightMap::ParseWorldDictDataChunk` writes `m_weather` when
     /// WorldInfo carries `TheKey_weather` (`WEATHER_NORMAL=0` / `WEATHER_SNOWY=1`).
     pub fn apply_world_info_weather(&mut self, weather: Option<i32>) {
-        let Some(weather) = weather else {
-            return;
-        };
-        let name = match Weather::from_value(weather as u32).unwrap_or_default() {
-            Weather::Normal => "normal",
-            Weather::Snowy => "snowy",
-        };
-        let intensity = self.weather_state.intensity;
-        let duration_remaining = self.weather_state.duration_remaining;
-        let next_change_time = self.weather_state.next_change_time;
-        self.set_weather_state(name, intensity, duration_remaining, next_change_time);
+        self.weather_state.apply_world_info_weather(weather);
     }
 
     pub(in super::super) fn apply_spawned_object_weather(
@@ -293,7 +280,7 @@ impl GameLogic {
 
     /// Authored presentation intent; an explicit Client loan delivers physical snow.
     pub fn set_weather_visible(&mut self, visible: bool) {
-        self.weather_state.visible = visible;
+        self.weather_state.set_visible(visible);
     }
 
     pub fn queue_pending_special_ability(

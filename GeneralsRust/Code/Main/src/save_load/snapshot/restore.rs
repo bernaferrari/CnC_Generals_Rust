@@ -1424,9 +1424,9 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<()> {
         game_logic.set_weather_state(
             weather_snapshot.current_weather.clone(),
-            weather_snapshot.weather_intensity,
-            weather_snapshot.weather_duration,
-            weather_snapshot.next_weather_change,
+            weather_snapshot.intensity,
+            weather_snapshot.duration_remaining,
+            weather_snapshot.next_change_time,
         );
         game_logic.set_weather_visible(weather_snapshot.visible);
 

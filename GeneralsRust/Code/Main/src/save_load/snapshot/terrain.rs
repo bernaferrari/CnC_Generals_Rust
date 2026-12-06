@@ -46,29 +46,12 @@ impl TerrainSnapshot {
     }
 }
 
-/// Weather system snapshot
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WeatherSnapshot {
-    pub current_weather: String,
-    pub weather_intensity: f32,
-    pub weather_duration: f32,
-    pub next_weather_change: f32,
-    #[serde(default = "weather_visible_default")]
-    pub visible: bool,
-}
-
-const fn weather_visible_default() -> bool {
-    true
-}
-
-impl Default for WeatherSnapshot {
-    fn default() -> Self {
-        Self {
-            current_weather: "normal".to_string(),
-            weather_intensity: 0.0,
-            weather_duration: 0.0,
-            next_weather_change: 0.0,
-            visible: weather_visible_default(),
-        }
-    }
-}
+/// Weather system snapshot.
+///
+/// Ownership: the canonical type is `generals_sim::weather::RuntimeWeatherState`;
+/// the runtime state and its save shape are one type. The serde wire layout is
+/// unchanged from the legacy Main-owned struct: positional bincode order
+/// `current_weather`, `weather_intensity`, `weather_duration`,
+/// `next_weather_change`, `visible` (the three middle names are serde renames
+/// of the runtime fields), with a missing `visible` key decoding as `true`.
+pub use generals_sim::weather::RuntimeWeatherState as WeatherSnapshot;

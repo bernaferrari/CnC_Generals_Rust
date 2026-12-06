@@ -105,11 +105,7 @@ impl crate::game_logic::GameLogic {
             player,
             weather: (
                 self.lighting_rules().force_models_to_follow_weather
-                    && self.weather_state()
-                        .current_weather
-                        .as_bytes()
-                        .windows(4)
-                        .any(|word| word.eq_ignore_ascii_case(b"snow")),
+                    && self.weather_state().is_snowy(),
                 matches!(
                     self.lighting_rules().time_of_day,
                     game_engine::common::ini::ini_game_data::TimeOfDay::Night

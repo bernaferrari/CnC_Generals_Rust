@@ -1477,22 +1477,17 @@ impl Drop for GameLogic {
 }
 
 #[derive(Debug, Clone)]
-pub struct RuntimeWeatherState {
-    pub current_weather: String,
-    pub intensity: f32,
-    pub duration_remaining: f32,
-    pub next_change_time: f32,
-    pub visible: bool,
+pub(crate) struct PathfindingHeightSamples {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) values: Vec<f32>,
 }
 
-impl RuntimeWeatherState {
-    pub(crate) fn is_snowy(&self) -> bool {
-        self.current_weather
-            .as_bytes()
-            .windows(b"snow".len())
-            .any(|word| word.eq_ignore_ascii_case(b"snow"))
-    }
-}
+/// Ownership: the per-world weather state, its normalization rules, the
+/// WorldInfo application logic, and the save/load serde shape live in
+/// `generals_sim::weather`. This re-export keeps the legacy
+/// `game_logic::game_logic::RuntimeWeatherState` path working unchanged.
+pub use generals_sim::weather::RuntimeWeatherState;
 
 impl GameLogic {
     pub(crate) fn set_script_input_enabled(&mut self, enabled: bool) {
