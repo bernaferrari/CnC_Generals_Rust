@@ -672,18 +672,12 @@ fn capture_world_runtime_impl(
     persist
 }
 
+#[cfg(test)]
 pub fn restore_world_runtime(
     persist: &WorldRuntimeSnapshot,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    apply_world_runtime(
-        persist,
-        persist.script_engine_tail.as_ref(),
-        game_logic,
-    )?;
-    game_logic
-        .recover_legacy_named_reveal_lookers()
-        .map_err(|error| SaveLoadError::Corrupted(error.to_string()))
+    apply_world_runtime(persist, persist.script_engine_tail.as_ref(), game_logic)
 }
 
 pub(super) fn apply_world_runtime(

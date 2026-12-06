@@ -1,6 +1,5 @@
 //! Apply authored waypoint circles to the receiving terrain and shroud.
 use super::HostScriptExecutionDriver;
-use crate::game_logic::GameLogic;
 use generals_sim::scripting::map_reveals::{NamedReveal, NamedRevealOperation, WaypointVisibility};
 use generals_sim::{GameLogicError, GameLogicResult};
 
@@ -79,36 +78,12 @@ impl HostScriptExecutionDriver<'_> {
     }
 }
 
-impl GameLogic {
-    pub(crate) fn recover_legacy_named_reveal_lookers(&mut self) -> GameLogicResult<()> {
-        self.with_script_execution(|execution, world| {
-            let interpreter = execution.interpreter();
-            let current_player = interpreter.current_player();
-            let mut driver = HostScriptExecutionDriver::new(world);
-            for name in interpreter.named_reveal_names() {
-                // Historical rows can repeat a name. Each lookup uses the first definition.
-                if let Some(reveal) = interpreter.named_reveal(&name) {
-                    driver.apply_receiving_named_reveal(
-                        NamedRevealOperation::Reveal,
-                        &reveal,
-                        current_player.as_deref(),
-                    )?;
-                }
-            }
-            Ok(())
-        })
-        .unwrap_or(Ok(()))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::{Player, Team};
+    use crate::game_logic::{GameLogic, Player, Team};
     use crate::save_load::SnapshotBuilder;
-    use crate::save_load::snapshot::world_runtime_persist::{
-        NamedRevealPersist, WorldRuntimeSnapshot, restore_world_runtime,
-    };
+    use crate::save_load::snapshot::world_runtime_persist::restore_world_runtime;
     use game_engine::map_data::{MapData, MapWaypoint};
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
@@ -288,42 +263,28 @@ mod tests {
         assert_eq!(counters(&restored), active);
         execute(&mut restored, undo());
         assert_eq!(counters(&restored).iter().min(), Some(&0));
-
-        // The v18 adapter receives definitions without a grid or scalar history.
-        let mut recovered = world(32.0);
-        restore_world_runtime(&saved.world_runtime, &mut recovered).unwrap();
-        assert_eq!(counters(&recovered), active);
     }
 
     #[test]
-    fn legacy_reveal_recovery_uses_the_first_definition_for_each_duplicate_row() {
-        let mut expected = world(32.0);
-        execute(&mut expected, reveal("Look", AUTHORED_SIDE));
-        execute(&mut expected, reveal("Look", AUTHORED_SIDE));
-        assert_eq!(counters(&expected).iter().min(), Some(&-2));
-
-        let first = NamedRevealPersist {
-            reveal_name: "PermanentLook".into(),
-            waypoint_name: "Look".into(),
-            radius_to_reveal: 1.0,
-            player_name: AUTHORED_SIDE.into(),
-        };
-        let persist = WorldRuntimeSnapshot {
-            script_named_reveals: vec![
-                first.clone(),
-                NamedRevealPersist {
-                    waypoint_name: "Other".into(),
-                    ..first
-                },
-            ],
-            ..Default::default()
-        };
+    fn restoring_script_definitions_does_not_apply_shroud_side_effects() {
+        let mut owner = world(32.0);
+        execute(&mut owner, reveal("Look", AUTHORED_SIDE));
+        let saved = SnapshotBuilder::new()
+            .create_world_snapshot(&owner)
+            .unwrap();
         let mut receiver = world(32.0);
-        let peer = world(208.0);
-        let peer_before = counters(&peer);
-        peer.with_own_services(|| restore_world_runtime(&persist, &mut receiver).unwrap());
+        let before = counters(&receiver);
 
-        assert_eq!(counters(&receiver), counters(&expected));
-        assert_eq!(counters(&peer), peer_before);
+        restore_world_runtime(&saved.world_runtime, &mut receiver).unwrap();
+
+        assert_eq!(counters(&receiver), before);
+        let restored = SnapshotBuilder::new()
+            .create_world_snapshot(&receiver)
+            .unwrap();
+        assert_eq!(restored.world_runtime.script_named_reveals.len(), 1);
+        assert_eq!(
+            restored.world_runtime.script_named_reveals[0].waypoint_name,
+            "Look"
+        );
     }
 }

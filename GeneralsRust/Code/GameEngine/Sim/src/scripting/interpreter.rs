@@ -334,16 +334,6 @@ impl ScriptInterpreter {
         self.named_reveals.borrow_mut().restore(rows);
     }
 
-    /// Ordered names for replaying legacy lookers after archive load.
-    pub fn named_reveal_names(&self) -> Vec<String> {
-        self.named_reveals
-            .borrow()
-            .entries()
-            .iter()
-            .map(|row| row.reveal_name.clone())
-            .collect()
-    }
-
     /// CPP1945 leaves the previous observation visible on every successful
     /// query in the same logic frame.
     pub fn try_observe_transport_empty(&self, object: u32, frame: u32, count: usize) -> Option<bool> {

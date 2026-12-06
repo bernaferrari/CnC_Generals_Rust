@@ -928,10 +928,8 @@ impl SnapshotBuilder {
         // Direct WorldSnapshot restore has no archive companion. Full saves
         // explicitly prepare/admit their paired TerrainVisual in the caller.
 
-        // Map loading initializes a fresh shroud grid and may reveal
-        // staging-map objects. Replace that world's manager only when this save
-        // actually carries the v6 shroud tail, after all object/team restore
-        // callbacks have finished mutating candidate state.
+        // Restore saved partition counters after object and team callbacks.
+        // The counters already include authored reveal actions.
         if snapshot.shroud.grid.is_some()
             || !snapshot.shroud.pending_undo_shroud_reveals.is_empty()
             || !snapshot.shroud.pending_full_reveal_players.is_empty()
@@ -1157,12 +1155,6 @@ impl SnapshotBuilder {
             script_tail,
             game_logic,
         )?;
-        // The saved PartitionCell counters already include authored lookers.
-        if snapshot.shroud.grid.is_none() {
-            game_logic
-                .recover_legacy_named_reveal_lookers()
-                .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
-        }
         if let Some(saved) = side_scripts {
             super::super::script_lists_persist::restore(saved, game_logic)?;
         }
