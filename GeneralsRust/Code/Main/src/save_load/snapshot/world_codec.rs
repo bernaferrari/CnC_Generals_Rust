@@ -34,6 +34,7 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     validate_entity_records(snapshot)?;
     snapshot.lifecycle_records.validate()?;
+    snapshot.combat_projectile.decode(Some(&snapshot.objects))?;
     super::mob_member_persist::validate(snapshot)?;
     if let Some(native_lifecycle) = &snapshot.lifecycle_records.native_lifecycle {
         super::native_lifecycle_persist::validate_typed_payload(native_lifecycle)?;
@@ -1049,35 +1050,6 @@ mod tests {
             records.hacker_income = Some(sample.clone());
         });
         assert_eq!(records.hacker_income, Some(sample));
-    }
-
-    fn schema98_cprj_sample()
-    -> crate::save_load::snapshot::combat_projectile_persist::CombatProjectileRecordSnapshot {
-        crate::save_load::snapshot::combat_projectile_persist::CombatProjectileRecordSnapshot {
-            arena: crate::save_load::snapshot::combat_projectile_persist::LiveProjectileArenaRecordSnapshot {
-                next_projectile_id: crate::game_logic::ObjectId(100123),
-                projectiles: Vec::new(),
-            },
-            bindings: Vec::new(),
-            projectile_team_ids: Vec::new(),
-            geometries: Vec::new(),
-            motions: Vec::new(),
-            actor_templates: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn projectile_record_round_trips() {
-        use crate::save_load::snapshot::combat_projectile_persist::CombatContinuationSnapshot;
-
-        let sample = CombatContinuationSnapshot {
-            flights: schema98_cprj_sample(),
-            effects: None,
-        };
-        let records = round_trip_records(|records| {
-            records.combat_projectile = Some(sample.clone());
-        });
-        assert_eq!(records.combat_projectile, Some(sample));
     }
 
     fn schema99_pcoi_sample()

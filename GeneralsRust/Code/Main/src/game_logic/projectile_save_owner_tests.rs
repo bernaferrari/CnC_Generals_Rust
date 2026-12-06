@@ -122,7 +122,7 @@ fn encoded_wrong_template_missile_is_rejected_without_touching_receiver_or_peer(
     // template that would fail the generic Object factory preflight.
     corrupted.objects.get_mut(&id).unwrap().template_name = "ProfileTarget".into();
     let bytes = bincode_legacy::serialize(&corrupted).unwrap();
-    let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+    assert!(crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).is_err());
 
     let (mut receiving, _, _) = launch(1000);
     let (peer, _, _) = launch(2000);
@@ -134,7 +134,7 @@ fn encoded_wrong_template_missile_is_rejected_without_touching_receiver_or_peer(
     let peer_before = (peer.frame, arena_bytes(&peer),
         peer.host_object(id).unwrap().get_position(),
         peer.host_object(id).unwrap().template_name.clone());
-    assert!(SnapshotBuilder::new().restore_from_snapshot(&decoded, &mut receiving).is_err());
+    assert!(SnapshotBuilder::new().restore_from_snapshot(&corrupted, &mut receiving).is_err());
     assert_eq!((receiving.frame, arena_bytes(&receiving),
         receiving.host_object(id).unwrap().get_position(),
         receiving.host_object(id).unwrap().template_name.clone()), receiver_before);
@@ -148,8 +148,8 @@ fn corrupted_projectile_template_cannot_rebind_a_live_actor() {
     let (mut original, _, _) = launch(0);
     let id = original.combat_system.projectiles_snapshot()[0].id;
     let mut saved = encoded_snapshot(&original);
-    let flights = &mut saved.lifecycle_records.combat_projectile.as_mut().unwrap().flights;
-    let flight = flights.arena.projectiles.iter_mut().find(|shot| shot.id == id).unwrap();
+    let flights = &mut saved.combat_projectile.flights;
+    let flight = flights.projectiles.iter_mut().find(|shot| shot.id == id).unwrap();
     assert_eq!(flight.projectile_object_name, "SameMissile");
     flight.projectile_object_name = "OtherMissil".into();
     let bytes = bincode_legacy::serialize(&saved).unwrap();
@@ -292,7 +292,8 @@ fn encoded_missing_target_keeps_actual_missile_retirement_without_body_damage() 
 fn corrupt_present_projectile_frame_rejects_before_receiver_mutation() {
     let (original, _, _) = launch(0);
     let mut saved = encoded_snapshot(&original);
-    saved.lifecycle_records.combat_projectile.as_mut().unwrap().flights.motions.clear();
+    let shots = &mut saved.combat_projectile.flights.projectiles;
+    shots.push(shots[0].clone());
     let (mut receiver, _, target) = launch(1000);
     let before = arena_bytes(&receiver);
     let frame = receiver.frame;

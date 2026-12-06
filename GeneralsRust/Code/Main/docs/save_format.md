@@ -13,8 +13,8 @@ The archive and world schemas version different records. The envelope uses a mag
 | Layer | Owner | Field | Current |
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
-| Archive schema | `Main::save_file` | `SaveArchive.version` | 27 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 173 |
+| Archive schema | `Main::save_file` | `SaveArchive.version` | 28 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 174 |
 
 Rules:
 
@@ -157,7 +157,7 @@ payload exactly.
 - GameClient restores typed Drawable records from the GeneralsRust archive.
   Hosted post-load processing applies the receiving Object transform and
   restarts eligible ambient audio on the receiving mixer.
-- Archive 27 and world schema 173 are the supported save versions. Schema 117
+- Archive 28 and world schema 174 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -239,7 +239,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 173.
+break. `validate_world_snapshot_version` accepts exactly world schema 174.
 Archive readers reject versions other than 21 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
@@ -522,3 +522,10 @@ with a RepairDock module carries its authored heal duration and the source
 module's historical docker ID and exact cached healing rate. Restore validates
 the receiving definition before admission and imports the cache during the
 existing post-roster restore phase. Archive 26 and World schema 172 are rejected.
+
+Archive 28 and world schema 174 store the projectile arena directly on the
+World. Each flight carries its own stream binding, team, geometry, missile
+motion, and damage status. Restore validates the flight against its receiving
+Object without a separate table of Object identities. DumbProjectile records
+retain the source module's path parameters and rebuild the generated path
+and launcher bonuses. Archive 27 and World schema 173 are rejected.

@@ -1326,13 +1326,12 @@ fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() 
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    assert!(snapshot.lifecycle_records.combat_projectile.is_some());
     assert!(snapshot.lifecycle_records.partition_continuation.is_some());
     assert!(snapshot.lifecycle_records.native_lifecycle.is_some());
-    let cprj = &snapshot.lifecycle_records.combat_projectile.as_ref().unwrap().flights;
-    assert_eq!(cprj.arena.projectiles.len(), 1);
+    let cprj = &snapshot.combat_projectile.flights;
+    assert_eq!(cprj.projectiles.len(), 1);
     assert_eq!(
-        cprj.arena.projectiles[0].position_bits[0],
+        cprj.projectiles[0].position_bits[0],
         (-0.0f32).to_bits()
     );
     let nlfc = snapshot.lifecycle_records.native_lifecycle.as_ref().unwrap();
@@ -1342,8 +1341,8 @@ fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() 
     let archive = encode_snapshot_archive(&snapshot, &save_info);
     let decoded = decode_versioned_archive(&archive);
     assert_eq!(
-        decoded.snapshot.lifecycle_records.combat_projectile,
-        snapshot.lifecycle_records.combat_projectile
+        decoded.snapshot.combat_projectile,
+        snapshot.combat_projectile
     );
     assert_eq!(
         decoded.snapshot.lifecycle_records.partition_continuation,

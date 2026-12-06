@@ -8,11 +8,10 @@ pub(crate) use generals_sim::combat::projectile_arena::{
 impl CombatSystem {
     pub(crate) fn projectile_effect_snapshot(
         &self,
-        flights: &LiveProjectileArenaSnapshot,
         pending: &PendingCombatSnapshot,
     ) -> generals_sim::combat::combat_effect_snapshot::CombatEffectSnapshot {
         generals_sim::combat::combat_effect_snapshot::CombatEffectSnapshot::capture(
-            &self.historic_bonus, &flights.projectiles, pending,
+            &self.historic_bonus, pending,
         )
     }
 
@@ -28,22 +27,7 @@ impl CombatSystem {
         self.projectiles.restore(arena);
     }
 
-    /// Apply the state boundary implied by DumbProjectileBehavior::xfer after
-    /// a world load. Retail xfers the launcher/victim ids, segment count,
-    /// speed, start/end, weapon template, and lifespan frame, but not the
-    /// generated point vector, current step, captured launcher bonus flags, or
-    /// detonated latch (DumbProjectileBehavior.cpp:709-764). The wire arena is
-    /// still decoded unchanged; this is the receiving-module reconstruction.
-    pub(crate) fn apply_dumb_projectile_xfer_load_state(&mut self) {
-        for projectile in self.projectiles_mut() {
-            if projectile.is_dumb_flight() {
-                projectile.flight_runtime.path.clear();
-                projectile.flight_runtime.step = 0;
-                projectile.launcher_bonus_mask = 0;
-                projectile.computed_bonus_mask = None;
-            }
-        }
-    }
+
 }
 
 #[cfg(test)]
@@ -141,7 +125,9 @@ mod tests {
         ));
         let bytes = bincode_legacy::serialize(&saved).unwrap();
         let typed = generals_sim::combat::projectile_snapshot::LiveProjectileArenaRecordSnapshot::from(saved.clone());
-        assert_eq!(bincode_legacy::serialize(&typed).unwrap(), bytes);
+        let typed_bytes = bincode_legacy::serialize(&typed).unwrap();
+        let typed: generals_sim::combat::projectile_snapshot::LiveProjectileArenaRecordSnapshot =
+            bincode_legacy::deserialize(&typed_bytes).unwrap();
         assert_eq!(bincode_legacy::serialize(&LiveProjectileArenaSnapshot::from(typed)).unwrap(), bytes);
         let decoded: LiveProjectileArenaSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
         assert_eq!(bincode_legacy::serialize(&decoded).unwrap(), bytes);

@@ -253,7 +253,6 @@ impl SnapshotBuilder {
             auto_deposits: snapshot::auto_deposit_persist::capture_record(game_logic)?,
             hacker_income: snapshot::hacker_income_persist::capture_record(game_logic)?,
             weapon_leech: snapshot::weapon_leech_persist::capture_record(game_logic),
-            combat_projectile: Some(combat_projectile),
             object_module_xfer: snapshot::object_module_xfer_persist::capture_record(game_logic)?,
             ..Default::default()
         };
@@ -363,6 +362,7 @@ impl SnapshotBuilder {
             // C++ GameStateMap::xfer moves the exact counter early in load.
             next_object_id: game_logic.next_object_id_for_snapshot().0,
             pending_combat,
+            combat_projectile,
             audio_policy: AudioPolicySnapshot {
                 version: 1,
                 policy: game_logic.queued_audio_events.policy().clone(),
@@ -625,12 +625,7 @@ impl SnapshotBuilder {
         }
         let particle_attachments =
             super::super::combat_particle_attachment_persist::decode_and_validate(snapshot)?;
-        let projectile_continuation =
-            super::super::combat_projectile_persist::decode(
-                snapshot.lifecycle_records.combat_projectile.as_ref(),
-                snapshot.version >= 28,
-            )?;
-        projectile_continuation.validate_world_objects(&snapshot.objects)?;
+        let projectile_continuation = snapshot.combat_projectile.decode(Some(&snapshot.objects))?;
         let mut pending = std::borrow::Cow::Borrowed(&snapshot.pending_combat);
         if let Some(statuses) = &projectile_continuation.queued_statuses {
             pending.to_mut().restore_damage_statuses(statuses).map_err(|error| SaveLoadError::Corrupted(error.into()))?;
@@ -1235,13 +1230,6 @@ impl SnapshotBuilder {
         game_logic
             .combat_system
             .restore_live_projectile_arena(projectile_continuation.arena);
-        // Decode retains the positional continuation unchanged, but the retail
-        // DumbProjectileBehavior module reconstructs only its xfered scalar
-        // flight state. Its generated Bezier vector/step and launcher bonus
-        // capture do not cross the object-module save boundary.
-        game_logic
-            .combat_system
-            .apply_dumb_projectile_xfer_load_state();
         // Runtime birth tokens belong to this receiving world, not the saved world.
         game_logic.rebind_projectile_actor_births();
 

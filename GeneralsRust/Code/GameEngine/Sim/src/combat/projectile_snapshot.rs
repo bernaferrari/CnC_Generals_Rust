@@ -1,6 +1,7 @@
 //! Bit-exact save representation of a simulation flight. The arena, flight rules
 //! and path state are converted by field, independently of their Rust layout.
-use super::projectile::Projectile;
+use super::missile_motion::{MissileMotion, MissileMotionSnapshot};
+use super::projectile::{Projectile, ProjectileStreamBinding};
 use super::projectile_arena::LiveProjectileArenaSnapshot;
 use super::projectile_flight::{
     DumbProjectileFlight, MissileFlight, MissilePhase, ProjectileFlight, ProjectileFlightState,
@@ -8,7 +9,7 @@ use super::projectile_flight::{
 use super::projectile_lifecycle::ProjectileLifecycle;
 use crate::damage::{CombatDamage, DeathOutcome};
 use crate::kind_of::KindOf;
-use crate::object::VeterancyLevel;
+use crate::object::{GeometryShape, GeometryType, ObjectStatusTypes, VeterancyLevel};
 use generals_game_domain::{ObjectId, Team};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -69,6 +70,11 @@ pub struct ProjectileSnapshot {
     pub projectile_bonus_mask: u64,
     pub projectile_upgrades_initialized: bool,
     pub computed_bonus_mask: Option<u64>,
+    pub collision_geometry: Option<ProjectileGeometrySnapshot>,
+    pub source_projectile_team_id: Option<u32>,
+    pub damage_status: Option<u32>,
+    pub stream_binding: Option<ProjectileStreamBinding>,
+    pub missile_motion: Option<MissileMotionSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +121,54 @@ pub struct ProjectileFlightStateSnapshot {
     pub missile_armed: bool,
     pub missile_phase: MissilePhase,
     pub original_target_pos_bits: [u32; 3],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectileGeometrySnapshot {
+    pub geom_type: GeometryType,
+    pub is_small: bool,
+    pub height_bits: u32,
+    pub major_radius_bits: u32,
+    pub minor_radius_bits: u32,
+    pub authored: bool,
+}
+
+impl LiveProjectileArenaRecordSnapshot {
+    /// DumbProjectileBehavior::xfer keeps the path parameters. The receiving
+    /// module regenerates the points and starts with fresh launcher bonuses.
+    pub fn capture_world(mut arena: LiveProjectileArenaSnapshot) -> Self {
+        for shot in arena
+            .projectiles
+            .iter_mut()
+            .filter(|shot| shot.is_dumb_flight())
+        {
+            shot.flight_runtime.path.clear();
+            shot.flight_runtime.step = 0;
+            shot.launcher_bonus_mask = 0;
+            shot.computed_bonus_mask = None;
+        }
+        arena.into()
+    }
+
+    pub fn validate_world(&self) -> Result<(), &'static str> {
+        for shot in &self.projectiles {
+            if shot
+                .damage_status
+                .is_some_and(|status| ObjectStatusTypes::from_u32(status) as u32 != status)
+            {
+                return Err("invalid flight damage status");
+            }
+            if matches!(shot.flight, Some(ProjectileFlightSnapshot::Dumb(_)))
+                && (!shot.flight_runtime.path_bits.is_empty()
+                    || shot.flight_runtime.step != 0
+                    || shot.launcher_bonus_mask != 0
+                    || shot.computed_bonus_mask.is_some())
+            {
+                return Err("DumbProjectile records must rebuild generated flight state");
+            }
+        }
+        Ok(())
+    }
 }
 
 impl From<LiveProjectileArenaSnapshot> for LiveProjectileArenaRecordSnapshot {
@@ -186,6 +240,23 @@ impl From<Projectile> for ProjectileSnapshot {
             projectile_bonus_mask: value.projectile_bonus_mask,
             projectile_upgrades_initialized: value.projectile_upgrades_initialized,
             computed_bonus_mask: value.computed_bonus_mask,
+            collision_geometry: value.collision_geometry.map(|geometry| {
+                ProjectileGeometrySnapshot {
+                    geom_type: geometry.geom_type,
+                    is_small: geometry.is_small,
+                    height_bits: geometry.height.to_bits(),
+                    major_radius_bits: geometry.major_radius.to_bits(),
+                    minor_radius_bits: geometry.minor_radius.to_bits(),
+                    authored: geometry.authored,
+                }
+            }),
+            source_projectile_team_id: value.source_projectile_team_id,
+            damage_status: value.damage_status_type.map(|status| status as u32),
+            stream_binding: value.stream_binding,
+            missile_motion: value
+                .missile_motion
+                .as_ref()
+                .map(MissileMotionSnapshot::from),
         }
     }
 }
@@ -241,11 +312,18 @@ impl From<ProjectileSnapshot> for Projectile {
             projectile_bonus_mask: value.projectile_bonus_mask,
             projectile_upgrades_initialized: value.projectile_upgrades_initialized,
             computed_bonus_mask: value.computed_bonus_mask,
-            collision_geometry: None,
-            source_projectile_team_id: None,
-            damage_status_type: None,
-            stream_binding: None,
-            missile_motion: None,
+            collision_geometry: value.collision_geometry.map(|geometry| GeometryShape {
+                geom_type: geometry.geom_type,
+                is_small: geometry.is_small,
+                height: f32::from_bits(geometry.height_bits),
+                major_radius: f32::from_bits(geometry.major_radius_bits),
+                minor_radius: f32::from_bits(geometry.minor_radius_bits),
+                authored: geometry.authored,
+            }),
+            source_projectile_team_id: value.source_projectile_team_id,
+            damage_status_type: value.damage_status.map(ObjectStatusTypes::from_u32),
+            stream_binding: value.stream_binding,
+            missile_motion: value.missile_motion.map(MissileMotion::from),
             projectile_actor_birth: None,
         }
     }

@@ -54,23 +54,6 @@ pub struct ValidatedLiveProjectileArena {
     projectiles: HashMap<ObjectId, Projectile>,
 }
 
-impl ValidatedLiveProjectileArena {
-    /// Apply a separately framed status exactly once to an admitted flight.
-    pub(super) fn bind_damage_status(
-        &mut self,
-        id: ObjectId,
-        status: crate::object::ObjectStatusTypes,
-    ) -> bool {
-        if let Some(shot) = self.projectiles.get_mut(&id)
-            && shot.damage_status_type.is_none()
-        {
-            shot.damage_status_type = Some(status);
-            return true;
-        }
-        false
-    }
-}
-
 impl LiveProjectileArenaSnapshot {
     /// Detached validation. Missing launchers/victims are legitimate flight state.
     pub fn validate(self) -> Result<ValidatedLiveProjectileArena, ProjectileArenaError> {
@@ -97,6 +80,16 @@ impl LiveProjectileArenaSnapshot {
 }
 
 fn validate_projectile(p: &Projectile) -> Result<(), ProjectileArenaError> {
+    if p.stream_binding.as_ref().is_some_and(|binding| binding.slot > 2)
+        || p.missile_motion.as_ref().is_some_and(|motion| !motion.validate())
+    {
+        return Err(ProjectileArenaError::FlightContinuation);
+    }
+    if p.collision_geometry.is_some_and(|shape| {
+        [shape.height, shape.major_radius, shape.minor_radius].into_iter().any(|v| !v.is_finite())
+    }) {
+        return Err(ProjectileArenaError::NonfiniteContinuation);
+    }
     let runtime = &p.flight_runtime;
     let vectors = [
         p.position,

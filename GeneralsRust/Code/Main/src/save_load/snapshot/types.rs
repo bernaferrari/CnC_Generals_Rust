@@ -159,7 +159,8 @@ use std::time::SystemTime;
 /// Version 171 stores shape and Body class on their Object and removes GMSH and BDKD.
 /// Version 172 stores the current layer and exit-busy frame on the Object.
 /// Version 173 stores the repair-dock cache on the Object.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 173;
+/// Version 174 stores projectile continuation on its owning flight.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 174;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -459,6 +460,7 @@ pub struct WorldSnapshot {
     /// Exact accepted shots and absolute delayed-damage deadlines of this world.
     /// Required by schema 23; a missing payload must never default to an empty queue.
     pub pending_combat: crate::game_logic::combat::PendingCombatSnapshot,
+    pub combat_projectile: super::combat_projectile_persist::CombatContinuationSnapshot,
     /// Required versioned match audio policy; physical device preferences are not a save field.
     pub audio_policy: AudioPolicySnapshot,
 
@@ -765,12 +767,10 @@ impl Default for WorldSnapshot {
             logic_rng_seed_words: [0; 6],
             next_object_id: 0,
             pending_combat: Default::default(),
+            combat_projectile: super::combat_projectile_persist::empty_record(),
             audio_policy: Default::default(),
             dynamic_debris_generations: 0,
-            lifecycle_records: LifecycleRecordSnapshots {
-                combat_projectile: Some(super::combat_projectile_persist::empty_record()),
-                ..Default::default()
-            },
+            lifecycle_records: LifecycleRecordSnapshots::default(),
             lifecycle_footers: LifecycleFooterSnapshots {
                 body_rules: Some(super::BodyRulesSnapshot::StandaloneRetail),
                 garrison_team_identity: Some(Vec::new()),

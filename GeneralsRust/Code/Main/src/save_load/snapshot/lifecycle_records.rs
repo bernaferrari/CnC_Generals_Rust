@@ -7,7 +7,6 @@ use super::battle_plan_persist::BattlePlanRecordSnapshot;
 use super::booby_trap_persist::BoobyTrapRecordSnapshot;
 use super::carpet_bomb_persist::CarpetBombRecordSnapshot;
 use super::chinook_ai_persist::ChinookAiRecordSnapshot;
-use super::combat_projectile_persist::CombatContinuationSnapshot;
 use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 use super::deliver_payload_persist::DeliverPayloadRecordSnapshot;
 use super::dock_queue_persist::DockQueueRecordSnapshot;
@@ -50,9 +49,6 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LifecycleRecordSnapshots {
-    /// Live projectile flights and pending combat effects.
-    #[serde(default)]
-    pub combat_projectile: Option<CombatContinuationSnapshot>,
     #[serde(default)]
     pub partition_continuation: Option<PartitionContinuationRecordSnapshot>,
     /// Native lifecycle continuation and transport payload latches.
@@ -279,9 +275,6 @@ impl LifecycleRecordSnapshots {
         if let Some(row) = &self.bridge_behavior {
             super::bridge_behavior_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &self.combat_projectile {
-            super::combat_projectile_persist::validate_typed_payload(row)?;
-        }
         Ok(())
     }
 }
@@ -293,7 +286,6 @@ mod tests {
     #[test]
     fn typed_records_round_trip() {
         let snapshot = crate::save_load::snapshot::WorldSnapshot::default();
-        assert!(snapshot.lifecycle_records.combat_projectile.is_some());
         assert_eq!(snapshot.lifecycle_records.object_module_xfer, ObjectModuleXferRecordSnapshot::default());
         let encoded = bincode_legacy::serialize(&snapshot.lifecycle_records).unwrap();
         let decoded: LifecycleRecordSnapshots = bincode_legacy::deserialize(&encoded).unwrap();
