@@ -843,7 +843,7 @@ impl CnCGameEngine {
             match DeviceSinkBuilder::open_default_sink() {
                 Ok(mut output) => {
                     output.log_on_drop(false);
-                    Some(output)
+                    Some(Arc::new(output))
                 }
                 Err(e) => {
                     warn!(

@@ -904,7 +904,7 @@ pub struct CnCGameEngine {
 
     // Audio system
     #[allow(dead_code)] // C++ parity: audio stream handle kept alive to prevent drop
-    pub(crate) audio_output: Option<MixerDeviceSink>,
+    pub(crate) audio_output: Option<Arc<MixerDeviceSink>>,
     pub(crate) background_music: Option<Player>,
     pub(crate) sound_effects: Vec<Player>,
     pub(crate) ui_sound_cache: HashMap<String, Arc<[u8]>>,

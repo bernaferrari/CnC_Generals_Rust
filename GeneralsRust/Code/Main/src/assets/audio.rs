@@ -11,10 +11,10 @@ use crate::assets::archive::ArchiveFileSystem;
 use anyhow::{Result, anyhow};
 use log::{debug, error, info, warn};
 use rodio::mixer::Mixer;
-use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
+use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 
 /// Audio affect types (matches C++ AudioAffect enum)
@@ -73,8 +73,8 @@ impl AudioFormat {
     }
 }
 
-/// Keeps the device stream on the thread that opened it. AudioManager only
-/// shares the mixer, which can queue players from other threads.
+/// Keeps the device stream on the thread that opened it while the shared
+/// device owner preserves the shim handle's strong lifetime.
 struct OutputStreamKeepalive {
     shutdown: Option<mpsc::Sender<()>>,
     thread: Option<JoinHandle<()>>,
@@ -91,7 +91,7 @@ impl Drop for OutputStreamKeepalive {
     }
 }
 
-fn spawn_output_stream_owner() -> Result<(OutputStreamKeepalive, Mixer)> {
+fn spawn_output_stream_owner() -> Result<(OutputStreamKeepalive, Arc<MixerDeviceSink>)> {
     let (ready_tx, ready_rx) = mpsc::channel();
     let (shutdown_tx, shutdown_rx) = mpsc::channel();
 
@@ -100,7 +100,8 @@ fn spawn_output_stream_owner() -> Result<(OutputStreamKeepalive, Mixer)> {
         .spawn(move || match DeviceSinkBuilder::open_default_sink() {
             Ok(mut output) => {
                 output.log_on_drop(false);
-                if ready_tx.send(Ok(output.mixer().clone())).is_err() {
+                let output = Arc::new(output);
+                if ready_tx.send(Ok(Arc::clone(&output))).is_err() {
                     return;
                 }
                 let _output = output;
@@ -112,8 +113,8 @@ fn spawn_output_stream_owner() -> Result<(OutputStreamKeepalive, Mixer)> {
         })
         .map_err(|e| anyhow!("Failed to spawn audio stream thread: {}", e))?;
 
-    let mixer = match ready_rx.recv() {
-        Ok(Ok(mixer)) => mixer,
+    let device = match ready_rx.recv() {
+        Ok(Ok(device)) => device,
         Ok(Err(err)) => {
             let _ = thread.join();
             return Err(anyhow!("Failed to initialize audio output: {}", err));
@@ -131,7 +132,7 @@ fn spawn_output_stream_owner() -> Result<(OutputStreamKeepalive, Mixer)> {
             shutdown: Some(shutdown_tx),
             thread: Some(thread),
         },
-        mixer,
+        device,
     ))
 }
 
@@ -302,7 +303,9 @@ pub struct AudioManager {
     /// Keeps the cpal/rodio output stream alive on its owner thread.
     #[allow(dead_code)]
     output: Option<OutputStreamKeepalive>,
-    mixer: Option<Mixer>,
+    device: Option<Arc<MixerDeviceSink>>,
+    #[cfg(test)]
+    offline_mixer: Option<Mixer>,
 
     // Multi-channel audio system matching C++ implementation
     audio_channels: HashMap<AudioAffect, Vec<AudioChannel>>,
@@ -367,7 +370,9 @@ impl AudioManager {
             // shell on immediate device activation, and opening the host audio device here can
             // stall first-frame startup badly on some platforms.
             output: None,
-            mixer: None,
+            device: None,
+            #[cfg(test)]
+            offline_mixer: None,
             audio_channels,
             channel_volumes,
             channel_enabled,
@@ -388,14 +393,24 @@ impl AudioManager {
         })
     }
 
+    fn playback_mixer(&self) -> Option<Mixer> {
+        #[cfg(test)]
+        if let Some(mixer) = &self.offline_mixer {
+            return Some(mixer.clone());
+        }
+        self.device
+            .as_ref()
+            .map(|device| device.mixer().clone())
+    }
+
     fn ensure_output_device(&mut self) -> Result<()> {
-        if self.mixer.is_some() {
+        if self.playback_mixer().is_some() {
             return Ok(());
         }
 
-        let (output, mixer) = spawn_output_stream_owner()?;
+        let (output, device) = spawn_output_stream_owner()?;
         self.output = Some(output);
-        self.mixer = Some(mixer);
+        self.device = Some(device);
         info!("Audio output device activated");
         Ok(())
     }
@@ -497,8 +512,8 @@ impl AudioManager {
         };
 
         // Create sink and play
-        if let Some(mixer) = &self.mixer {
-            let sink = Player::connect_new(mixer);
+        if let Some(mixer) = self.playback_mixer() {
+            let sink = Player::connect_new(&mixer);
             sink.set_volume(self.music_volume * self.master_volume);
             sink.append(source);
             self.background_music = Some(sink);
@@ -577,8 +592,8 @@ impl AudioManager {
             .map_err(|e| anyhow!("Failed to decode sound effect {}: {}", sound_name, e))?;
 
         // Create sink and play
-        if let Some(mixer) = &self.mixer {
-            let sink = Player::connect_new(mixer);
+        if let Some(mixer) = self.playback_mixer() {
+            let sink = Player::connect_new(&mixer);
             sink.set_volume((self.sfx_volume * self.master_volume * volume_scale).clamp(0.0, 1.0));
             sink.append(source);
             self.sound_effects.push(sink);
@@ -928,8 +943,8 @@ impl AudioManager {
             .map_err(|e| anyhow!("Failed to decode audio file {}: {}", sound_name, e))?;
 
         // Create sink
-        if let Some(mixer) = &self.mixer {
-            let sink = Player::connect_new(mixer);
+        if let Some(mixer) = self.playback_mixer() {
+            let sink = Player::connect_new(&mixer);
             let base_volume = self.channel_volumes.get(&affect).unwrap_or(&0.7);
             let final_volume = base_volume * self.master_volume;
 
@@ -1213,13 +1228,13 @@ mod tests {
 
         assert_send::<Player>();
         assert_sync::<Player>();
-        assert_send::<Mixer>();
-        assert_sync::<Mixer>();
+        assert_send::<Arc<MixerDeviceSink>>();
+        assert_sync::<Arc<MixerDeviceSink>>();
         assert_send::<AudioManager>();
         assert_send::<OutputStreamKeepalive>();
 
         let manager = AudioManager::new().expect("AudioManager constructs without a device");
-        assert!(manager.mixer.is_none());
+        assert!(manager.device.is_none());
         assert!(!manager.is_music_playing());
         assert_eq!(manager.get_master_volume(), 1.0);
     }
@@ -1238,8 +1253,8 @@ mod tests {
         let (peer_mixer, mut peer_output) = rodio::mixer::mixer(rodio::ChannelCount::MIN, rate);
         let mut owner = AudioManager::new().unwrap();
         let mut peer = AudioManager::new().unwrap();
-        owner.mixer = Some(mixer);
-        peer.mixer = Some(peer_mixer);
+        owner.offline_mixer = Some(mixer);
+        peer.offline_mixer = Some(peer_mixer);
 
         owner
             .play_sound_effect_scaled_sync(&mut archive, cue.to_str().unwrap(), 0.5)
