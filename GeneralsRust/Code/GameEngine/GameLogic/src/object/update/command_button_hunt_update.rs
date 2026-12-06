@@ -12,9 +12,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::action_manager::TheActionManager;
 use crate::ai::the_ai;
-use crate::command_button::{CommandButtonId, MAX_COMMANDS_PER_SET};
+use crate::command_button::MAX_COMMANDS_PER_SET;
 use crate::commands::command::CommandType;
-use crate::common::types::ControlBarInterface;
 use crate::common::{
     AsciiString, Bool, CommandSourceType, KindOf, LOGICFRAMES_PER_SECOND, ObjectID, Real,
     Relationship, UnsignedInt,
@@ -139,7 +138,7 @@ pub struct CommandButtonHuntUpdate {
     module_data: ModuleDataHandle,
     next_call_frame_and_phase: UnsignedInt,
     command_button_name: String,
-    command_button: Option<CommandButtonId>,
+    command_button: Option<String>,
 }
 
 impl CommandButtonHuntUpdate {
@@ -188,15 +187,21 @@ impl CommandButtonHuntUpdate {
             return;
         };
 
-        // Find the command button in the command set
+        // Find the command button in the command set. Resolve in the owning
+        // world's catalog first so the exact-then-uppercase compatibility
+        // spelling canonicalizes before the C++ command-set membership scan.
         if let Some(control_bar) = crate::control_bar::control_bar_bridge_for(&object) {
+            let canonical_name = control_bar
+                .find_command_button_by_name(&button_name)
+                .map(|button| button.get_name().to_owned())
+                .unwrap_or_else(|| button_name.clone());
             if let Some(command_set) =
                 control_bar.find_command_set_by_name(object.get_command_set_string())
             {
                 for i in 0..MAX_COMMANDS_PER_SET {
                     if let Some(button) = command_set.get_command_button(i) {
-                        if !button.get_name().is_empty() && button.get_name() == button_name {
-                            self.command_button = Some(button.get_id());
+                        if !button.get_name().is_empty() && button.get_name() == canonical_name.as_str() {
+                            self.command_button = Some(button.get_name().to_owned());
                             break;
                         }
                     }
@@ -227,7 +232,7 @@ impl CommandButtonHuntUpdate {
             return UpdateSleepTime::Forever;
         };
 
-        let Some(button_id) = self.command_button else {
+        let Some(button_name) = self.command_button.clone() else {
             return UpdateSleepTime::Forever;
         };
 
@@ -242,7 +247,7 @@ impl CommandButtonHuntUpdate {
             return UpdateSleepTime::Forever;
         };
 
-        let Some(button) = control_bar.get_command_button(button_id) else {
+        let Some(button) = control_bar.find_command_button_by_name(&button_name) else {
             return UpdateSleepTime::Forever;
         };
 
@@ -270,9 +275,9 @@ impl CommandButtonHuntUpdate {
             ai.ai_hunt(CommandSourceType::FromAi);
         }
 
-        if let Some(button_id) = self.command_button {
+        if let Some(button_name) = self.command_button.as_deref() {
             if let Some(control_bar) = crate::control_bar::control_bar_bridge_for(&object) {
-                if let Some(button) = control_bar.get_command_button(button_id) {
+                if let Some(button) = control_bar.find_command_button_by_name(button_name) {
                     let weapon_slot = button.get_weapon_slot();
                     object.set_weapon_lock(
                         weapon_slot,
@@ -303,7 +308,7 @@ impl CommandButtonHuntUpdate {
                 return UpdateSleepTime::Frames(self.data().scan_frames);
             }
 
-            let Some(button_id) = self.command_button else {
+            let Some(button_name) = self.command_button.as_deref() else {
                 return UpdateSleepTime::Forever;
             };
 
@@ -311,7 +316,7 @@ impl CommandButtonHuntUpdate {
                 return UpdateSleepTime::Forever;
             };
 
-            let Some(button) = control_bar.get_command_button(button_id) else {
+            let Some(button) = control_bar.find_command_button_by_name(button_name) else {
                 return UpdateSleepTime::Forever;
             };
 
@@ -333,11 +338,11 @@ impl CommandButtonHuntUpdate {
 
         // Periodic scanning (expensive)
         if let Some(victim_id) = self.scan_closest_target() {
-            if let Some(button_id) = self.command_button {
+            if let Some(button_name) = self.command_button.as_deref() {
                 let _ = crate::object::registry::OBJECT_REGISTRY.with_object(victim_id, |victim_guard| {
                     if let Ok(mut object) = object_arc.write() {
                         if let Err(err) = object.do_command_button_at_object(
-                            button_id,
+                            button_name,
                             &victim_guard,
                             CommandSourceType::FromAi,
                         ) {
@@ -373,11 +378,11 @@ impl CommandButtonHuntUpdate {
 
         // Periodic scanning (expensive)
         if let Some(victim_id) = self.scan_closest_target() {
-            if let Some(button_id) = self.command_button {
+            if let Some(button_name) = self.command_button.as_deref() {
                 let _ = crate::object::registry::OBJECT_REGISTRY.with_object(victim_id, |victim_guard| {
                     if let Ok(mut object) = object_arc.write() {
                         if let Err(err) = object.do_command_button_at_object(
-                            button_id,
+                            button_name,
                             &victim_guard,
                             CommandSourceType::FromAi,
                         ) {
@@ -407,7 +412,7 @@ impl CommandButtonHuntUpdate {
             return None;
         };
 
-        let Some(button_id) = self.command_button else {
+        let Some(button_name) = self.command_button.as_deref() else {
             return None;
         };
 
@@ -415,7 +420,7 @@ impl CommandButtonHuntUpdate {
             return None;
         };
 
-        let Some(button) = control_bar.get_command_button(button_id) else {
+        let Some(button) = control_bar.find_command_button_by_name(button_name) else {
             return None;
         };
 
@@ -718,15 +723,19 @@ impl Snapshotable for CommandButtonHuntUpdate {
                 let Some(control_bar) = crate::control_bar::control_bar_bridge_for(&object) else {
                     return Ok(());
                 };
+                let canonical_name = control_bar
+                    .find_command_button_by_name(&self.command_button_name)
+                    .map(|button| button.get_name().to_owned())
+                    .unwrap_or_else(|| self.command_button_name.clone());
                 if let Some(command_set) =
                     control_bar.find_command_set_by_name(object.get_command_set_string())
                 {
                     for i in 0..MAX_COMMANDS_PER_SET {
                         if let Some(button) = command_set.get_command_button(i) {
                             if !button.get_name().is_empty()
-                                && button.get_name() == self.command_button_name
+                                && button.get_name() == canonical_name.as_str()
                             {
-                                self.command_button = Some(button.get_id());
+                                self.command_button = Some(button.get_name().to_owned());
                                 break;
                             }
                         }

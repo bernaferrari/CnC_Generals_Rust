@@ -1868,7 +1868,7 @@ impl ClientControlBarRosterPort {
     pub fn control_bar_do_command_button_on_objects(
         &self,
         object_ids: &[ObjectID],
-        button_id: crate::command_button::CommandButtonId,
+        button_name: &str,
         source: crate::common::CommandSourceType,
     ) -> usize {
         let mut applied = 0usize;
@@ -1877,7 +1877,7 @@ impl ClientControlBarRosterPort {
                 .stores
                 .object_registry()
                 .with_object_mut(id, |object| {
-                    let _ = object.do_command_button(button_id, source);
+                    let _ = object.do_command_button(button_name, source);
                 })
                 .is_some();
             if received {

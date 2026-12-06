@@ -178,7 +178,7 @@ pub struct AiCommandParams {
     pub polygon: Option<PolygonTriggerId>,
     pub int_value: i32,
     pub damage: DamageInfo,
-    pub command_button: Option<CommandButtonId>,
+    pub command_button: Option<String>,
     pub path: Option<PathId>,
 }
 
@@ -846,18 +846,44 @@ impl AiGroup {
             .find_map(|obj_id| OBJECT_REGISTRY.get_object(*obj_id))
     }
 
+    /// Find a member having any command button of this GUI command type.
+    /// C++ AIGroup.cpp:3189-3216 compares `commandButton->getCommandType()
+    /// == type` across the member command set; button identity is not part
+    /// of source-member selection.
     pub fn get_command_button_source_object(
         &self,
-        _command_button_id: u32,
+        command_type: crate::commands::command::CommandType,
     ) -> Option<Arc<RwLock<Object>>> {
         // Wave 263: empty dual-world → None.
         if dual_world_registry_unavailable() {
             return None;
         }
 
-        self.member_list
-            .iter()
-            .find_map(|obj_id| OBJECT_REGISTRY.get_object(*obj_id))
+        for &member_id in &self.member_list {
+            let has_command_button = OBJECT_REGISTRY
+                .with_object(member_id, |obj_ref| {
+                    let Some(control_bar) = crate::control_bar::control_bar_bridge_for(obj_ref)
+                    else {
+                        return false;
+                    };
+                    let command_set_name = obj_ref.get_command_set_string();
+                    let Some(command_set) = control_bar.find_command_set_by_name(command_set_name)
+                    else {
+                        return false;
+                    };
+                    command_set
+                        .buttons
+                        .iter()
+                        .flatten()
+                        .any(|button| button.get_command_type() == command_type)
+                })
+                .unwrap_or(false);
+            if has_command_button {
+                return OBJECT_REGISTRY.get_object(member_id);
+            }
+        }
+
+        None
     }
 
     fn recompute(&mut self) {

@@ -997,19 +997,19 @@ impl ScriptActionDispatcher<'_> {
             return Ok(ScriptActionResult::Success);
         };
 
-        let button_ids = if let Ok(source_guard) = source_obj.read() {
-            self.matching_command_button_ids_for_object(&source_guard, &command_button)
+        let button_names = if let Ok(source_guard) = source_obj.read() {
+            self.matching_command_button_names_for_object(&source_guard, &command_button)
         } else {
             Vec::new()
         };
-        if button_ids.is_empty() {
+        if button_names.is_empty() {
             return Ok(ScriptActionResult::Success);
         }
 
         if let (Ok(mut source_guard), Ok(target_guard)) = (source_obj.write(), target_obj.read()) {
-            for button_id in button_ids {
+            for button_name in button_names {
                 let _ = source_guard.do_command_button_at_object(
-                    button_id,
+                    &button_name,
                     &target_guard,
                     CommandSourceType::FromScript,
                 );
@@ -1055,19 +1055,19 @@ impl ScriptActionDispatcher<'_> {
             return Ok(ScriptActionResult::Success);
         };
 
-        let button_ids = if let Ok(source_guard) = source_obj.read() {
-            self.matching_command_button_ids_for_object(&source_guard, &command_button)
+        let button_names = if let Ok(source_guard) = source_obj.read() {
+            self.matching_command_button_names_for_object(&source_guard, &command_button)
         } else {
             Vec::new()
         };
-        if button_ids.is_empty() {
+        if button_names.is_empty() {
             return Ok(ScriptActionResult::Success);
         }
 
         if let Ok(mut source_guard) = source_obj.write() {
-            for button_id in button_ids {
+            for button_name in button_names {
                 let _ = source_guard.do_command_button_at_position(
-                    button_id,
+                    &button_name,
                     &waypoint_pos,
                     CommandSourceType::FromScript,
                 );
@@ -1096,18 +1096,18 @@ impl ScriptActionDispatcher<'_> {
             return Ok(ScriptActionResult::Success);
         };
 
-        let button_ids = if let Ok(source_guard) = source_obj.read() {
-            self.matching_command_button_ids_for_object(&source_guard, &command_button)
+        let button_names = if let Ok(source_guard) = source_obj.read() {
+            self.matching_command_button_names_for_object(&source_guard, &command_button)
         } else {
             Vec::new()
         };
-        if button_ids.is_empty() {
+        if button_names.is_empty() {
             return Ok(ScriptActionResult::Success);
         }
 
         if let Ok(mut source_guard) = source_obj.write() {
-            for button_id in button_ids {
-                let _ = source_guard.do_command_button(button_id, CommandSourceType::FromScript);
+            for button_name in button_names {
+                let _ = source_guard.do_command_button(&button_name, CommandSourceType::FromScript);
             }
         }
 
@@ -1154,19 +1154,19 @@ impl ScriptActionDispatcher<'_> {
             return Ok(ScriptActionResult::Success);
         };
 
-        let button_ids = if let Ok(source_guard) = source_obj.read() {
-            self.matching_command_button_ids_for_object(&source_guard, &command_button)
+        let button_names = if let Ok(source_guard) = source_obj.read() {
+            self.matching_command_button_names_for_object(&source_guard, &command_button)
         } else {
             Vec::new()
         };
-        if button_ids.is_empty() {
+        if button_names.is_empty() {
             return Ok(ScriptActionResult::Success);
         }
 
         if let Ok(source_guard) = source_obj.read() {
-            for button_id in button_ids {
+            for button_name in button_names {
                 let _ = source_guard.do_command_button_using_waypoints(
-                    button_id,
+                    &button_name,
                     &waypoint,
                     CommandSourceType::FromScript,
                 );
@@ -1176,11 +1176,11 @@ impl ScriptActionDispatcher<'_> {
         Ok(ScriptActionResult::Success)
     }
 
-    pub(crate) fn matching_command_button_ids_for_object(
+    pub(crate) fn matching_command_button_names_for_object(
         &self,
         obj: &crate::object::Object,
         ability: &str,
-    ) -> Vec<u32> {
+    ) -> Vec<String> {
         let Some(control_bar) = self.owning_control_bar_bridge() else {
             return Vec::new();
         };
@@ -1189,16 +1189,15 @@ impl ScriptActionDispatcher<'_> {
             return Vec::new();
         };
 
-        let matches: Vec<_> = command_set
+        command_set
             .buttons
             .iter()
             .flatten()
             .filter(|command_button| {
                 !command_button.get_name().is_empty() && command_button.get_name() == ability
             })
-            .map(|command_button| command_button.get_id())
-            .collect();
-        matches
+            .map(|command_button| command_button.get_name().to_owned())
+            .collect()
     }
 
     pub(crate) fn do_named_receive_upgrade(

@@ -2,7 +2,7 @@ use crate::ai::ai_group::{
     STD_AIRCRAFT_EXTRA_MARGIN, STD_WAYPOINT_CLAMP_MARGIN, clamp_waypoint_position,
     get_helicopter_offset,
 };
-use crate::ai::{AiCommandParams, AiCommandType, GUICommandType};
+use crate::ai::{AiCommandParams, AiCommandType};
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::upgrade::UpgradeCenterPlayerExt;
 
@@ -1436,7 +1436,7 @@ impl AIGroup {
     }
 
     /// Issue a command button (matches C++ AIGroup::groupDoCommandButton).
-    pub fn group_do_command_button(&self, button_id: u32, cmd_source: CommandSourceType) {
+    pub fn group_do_command_button(&self, button_name: &str, cmd_source: CommandSourceType) {
         // Wave 253: empty dual-world / empty group short-circuit.
         if self.is_empty() || Self::dual_world_registry_unavailable() {
             return;
@@ -1444,7 +1444,7 @@ impl AIGroup {
 
         for &member_id in &self.member_list {
             let _ = OBJECT_REGISTRY.with_object_mut(member_id, |obj_ref| {
-                let _ = obj_ref.do_command_button(button_id, cmd_source);
+                let _ = obj_ref.do_command_button(button_name, cmd_source);
             });
         }
     }
@@ -1452,7 +1452,7 @@ impl AIGroup {
     /// Issue a command button at a position (matches C++ AIGroup::groupDoCommandButtonAtPosition).
     pub fn group_do_command_button_at_position(
         &self,
-        button_id: u32,
+        button_name: &str,
         pos: &Coord3D,
         cmd_source: CommandSourceType,
     ) {
@@ -1463,7 +1463,7 @@ impl AIGroup {
 
         for &member_id in &self.member_list {
             let _ = OBJECT_REGISTRY.with_object_mut(member_id, |obj_ref| {
-                let _ = obj_ref.do_command_button_at_position(button_id, pos, cmd_source);
+                let _ = obj_ref.do_command_button_at_position(button_name, pos, cmd_source);
             });
         }
     }
@@ -1471,7 +1471,7 @@ impl AIGroup {
     /// Issue a command button using waypoints (matches C++ AIGroup::groupDoCommandButtonUsingWaypoints).
     pub fn group_do_command_button_using_waypoints(
         &self,
-        button_id: u32,
+        button_name: &str,
         way: &Waypoint,
         cmd_source: CommandSourceType,
     ) {
@@ -1482,7 +1482,7 @@ impl AIGroup {
 
         for &member_id in &self.member_list {
             let _ = OBJECT_REGISTRY.with_object(member_id, |obj_ref| {
-                let _ = obj_ref.do_command_button_using_waypoints(button_id, way, cmd_source);
+                let _ = obj_ref.do_command_button_using_waypoints(button_name, way, cmd_source);
             });
         }
     }
@@ -1490,7 +1490,7 @@ impl AIGroup {
     /// Issue a command button at a target object (matches C++ AIGroup::groupDoCommandButtonAtObject).
     pub fn group_do_command_button_at_object(
         &self,
-        button_id: u32,
+        button_name: &str,
         target_id: ObjectID,
         cmd_source: CommandSourceType,
     ) {
@@ -1502,7 +1502,7 @@ impl AIGroup {
         for &member_id in &self.member_list {
             let _ = OBJECT_REGISTRY.with_object(target_id, |target_ref| {
                 let _ = OBJECT_REGISTRY.with_object_mut(member_id, |obj_ref| {
-                    let _ = obj_ref.do_command_button_at_object(button_id, target_ref, cmd_source);
+                    let _ = obj_ref.do_command_button_at_object(button_name, target_ref, cmd_source);
                 });
             });
         }
@@ -1915,10 +1915,13 @@ impl AIGroup {
         None
     }
 
-    /// Find an object in the group that has a command button (matches C++ AIGroup::getCommandButtonSourceObject)
+    /// Find an object in the group that has any command button of this GUI
+    /// command type. C++ AIGroup.cpp:3189-3216 compares
+    /// `commandButton->getCommandType() == type`; button identity is not part
+    /// of the source-member selection.
     pub fn get_command_button_source_object(
         &self,
-        command_type: GUICommandType,
+        command_type: crate::commands::command::CommandType,
     ) -> Option<Arc<RwLock<Object>>> {
         for &member_id in &self.member_list {
             let has_command_button = OBJECT_REGISTRY
@@ -1937,7 +1940,7 @@ impl AIGroup {
                         .buttons
                         .iter()
                         .flatten()
-                        .any(|button| button.id == command_type)
+                        .any(|button| button.get_command_type() == command_type)
                 })
                 .unwrap_or(false);
             if has_command_button {
@@ -2738,13 +2741,16 @@ mod tests {
         use crate::common::{DefaultThingTemplate, ObjectStatusMaskType};
         use crate::control_bar::ControlBarBridge;
         use crate::system::engine_stores::{with_world_services, EngineStores};
-        const BUTTON_ID: u32 = 7;
+        use crate::commands::command::CommandType;
         let a = Arc::new(EngineStores::new_for_world());
         let b = Arc::new(EngineStores::new_for_world());
         let mut with_button = CommandSet::new("GroupSet".to_string());
         assert!(with_button.set_command_button(
             0,
-            Some(CommandButton::new(BUTTON_ID, "Command_Group".to_string(), String::new(), 0)),
+            Some(
+                CommandButton::new(0, "Command_Group".to_string(), String::new(), 0)
+                    .with_command_type(CommandType::DoStop),
+            ),
         ));
         *b.services().control_bar_bridge().write().unwrap() =
             Some(Arc::new(ControlBarBridge::from_command_sets(vec![with_button])));
@@ -2770,15 +2776,79 @@ mod tests {
             let mut only_unadmitted = AIGroup::new(1);
             only_unadmitted.member_list.push(4102);
             only_unadmitted.member_list_size = 1;
-            assert!(only_unadmitted.get_command_button_source_object(BUTTON_ID).is_none());
+            assert!(only_unadmitted.get_command_button_source_object(CommandType::DoStop).is_none());
 
             let mut group = AIGroup::new(2);
             group.member_list.extend([4102, 4101]);
             group.member_list_size = 2;
-            let source = group.get_command_button_source_object(BUTTON_ID).expect("B's member");
+            let source = group.get_command_button_source_object(CommandType::DoStop).expect("B's member");
             assert!(Arc::ptr_eq(&source, &in_b));
             OBJECT_REGISTRY.unregister_object(4101);
             OBJECT_REGISTRY.unregister_object(4102);
+        });
+    }
+
+    #[test]
+    fn command_button_source_matches_command_type_across_distinct_buttons() {
+        // Regression for C++ AIGroup.cpp:3189-3216: source selection asks
+        // whether a member has ANY button of the requested GUI command type.
+        // Two distinct STOP buttons are equivalent for this query; neither
+        // numeric identity nor exact button identity may participate.
+        use crate::command_button::{CommandButton, CommandSet};
+        use crate::commands::command::CommandType;
+        use crate::common::{DefaultThingTemplate, ObjectStatusMaskType};
+        use crate::control_bar::ControlBarBridge;
+        use crate::system::engine_stores::{with_world_services, EngineStores};
+
+        let world = Arc::new(EngineStores::new_for_world());
+        let mut first_set = CommandSet::new("FirstStopSet".to_string());
+        let mut second_set = CommandSet::new("SecondStopSet".to_string());
+        assert!(first_set.set_command_button(
+            0,
+            Some(
+                CommandButton::new(0, "Command_OtherStop".to_string(), String::new(), 0)
+                    .with_command_type(CommandType::DoStop),
+            ),
+        ));
+        assert!(second_set.set_command_button(
+            0,
+            Some(
+                CommandButton::new(0, "Command_RequestedStop".to_string(), String::new(), 0)
+                    .with_command_type(CommandType::DoStop),
+            ),
+        ));
+        *world.services().control_bar_bridge().write().unwrap() = Some(Arc::new(
+            ControlBarBridge::from_command_sets(vec![first_set, second_set]),
+        ));
+
+        let template = Arc::new(DefaultThingTemplate::new("TypedGroupMember".to_string()));
+        let first = Object::new_with_id(template.clone(), 4111, ObjectStatusMaskType::none(), None)
+            .expect("first object");
+        let second = Object::new_with_id(template, 4112, ObjectStatusMaskType::none(), None)
+            .expect("second object");
+        first
+            .write()
+            .unwrap()
+            .set_command_set_string_override(&game_engine::common::ascii_string::AsciiString::from("FirstStopSet"));
+        second
+            .write()
+            .unwrap()
+            .set_command_set_string_override(&game_engine::common::ascii_string::AsciiString::from("SecondStopSet"));
+        first.write().unwrap().bind_pathfinding_owner(&world).unwrap();
+        second.write().unwrap().bind_pathfinding_owner(&world).unwrap();
+
+        with_world_services(world.services(), || {
+            OBJECT_REGISTRY.register_object(4111, &first);
+            OBJECT_REGISTRY.register_object(4112, &second);
+            let mut group = AIGroup::new(3);
+            group.member_list.extend([4111, 4112]);
+            group.member_list_size = 2;
+            let source = group
+                .get_command_button_source_object(CommandType::DoStop)
+                .expect("first member has a same-type button");
+            assert!(Arc::ptr_eq(&source, &first));
+            OBJECT_REGISTRY.unregister_object(4111);
+            OBJECT_REGISTRY.unregister_object(4112);
         });
     }
 

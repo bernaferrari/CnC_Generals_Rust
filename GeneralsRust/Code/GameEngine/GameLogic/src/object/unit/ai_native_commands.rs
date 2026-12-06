@@ -90,9 +90,9 @@ impl UnitAiStateRuntime<'_, '_> {
     fn command_button_type_for_owner(
         &self,
         owner: &CommandOwner<'_>,
-        button_id: Option<crate::command_button::CommandButtonId>,
+        button_name: Option<&str>,
     ) -> Option<crate::commands::command::CommandType> {
-        let button_id = button_id?;
+        let button_name = button_name?;
         let owner_arc = owner.base_arc();
         let owner_guard = owner_arc.read().ok()?;
         if owner_guard.is_any_kind_of(&[KindOf::Projectile]) {
@@ -100,11 +100,16 @@ impl UnitAiStateRuntime<'_, '_> {
         }
         let command_set_name = owner_guard.get_command_set_string();
         let control_bar = crate::control_bar::control_bar_bridge_for(&owner_guard)?;
+        // C++ compares the resolved CommandButton pointer with the owner's
+        // CommandSet entries. Names are the unique catalog identity, so first
+        // canonicalize the requested name in this world's catalog and then
+        // require that same name in the owner's set.
+        let canonical_name = control_bar.find_command_button_by_name(button_name)?.get_name();
         let command_set = control_bar.find_command_set_by_name(command_set_name)?;
         (0..crate::command_button::MAX_COMMANDS_PER_SET).find_map(|slot| {
             command_set
                 .get_command_button(slot)
-                .filter(|button| button.get_id() == button_id)
+                .filter(|button| button.get_name() == canonical_name)
                 .map(|button| button.get_command_type())
         })
     }
@@ -270,7 +275,7 @@ impl UnitAiStateRuntime<'_, '_> {
             guard.forward_command_to_flight_deck(command)?;
             match command.cmd {
                 crate::ai::AiCommandType::CommandButton => {
-                    if self.command_button_type_for_owner(&guard, command.command_button)
+                    if self.command_button_type_for_owner(&guard, command.command_button.as_deref())
                         == Some(crate::commands::command::CommandType::DoStop)
                     {
                         let params = crate::ai::AiCommandParams::new(
@@ -281,7 +286,7 @@ impl UnitAiStateRuntime<'_, '_> {
                     }
                 }
                 crate::ai::AiCommandType::CommandButtonObj => {
-                    if self.command_button_type_for_owner(&guard, command.command_button)
+                    if self.command_button_type_for_owner(&guard, command.command_button.as_deref())
                         == Some(crate::commands::command::CommandType::CombatDropAtLocation)
                     {
                         if let Some(target_id) = command.obj {
@@ -304,7 +309,7 @@ impl UnitAiStateRuntime<'_, '_> {
                     // C++ privateCommandButtonPosition currently has no implemented
                     // location command; a matching button reaches its assert-only
                     // default and otherwise produces no command-side effects.
-                    let _ = self.command_button_type_for_owner(&guard, command.command_button);
+                    let _ = self.command_button_type_for_owner(&guard, command.command_button.as_deref());
                 }
                 _ => unreachable!(),
             }

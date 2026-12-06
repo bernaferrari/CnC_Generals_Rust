@@ -69,12 +69,10 @@ impl ScriptActionDispatcher<'_> {
             let has_matching_command = control_bar
                 .find_command_set_by_name(obj_guard.get_command_set_string())
                 .map(|set| {
-                    set.buttons.iter().flatten().any(|button| {
-                        button.get_id() == command_button.get_id()
-                            || button
-                                .get_name()
-                                .eq_ignore_ascii_case(command_button.get_name())
-                    })
+                    set.buttons
+                        .iter()
+                        .flatten()
+                        .any(|button| button.get_name() == command_button.get_name())
                 })
                 .unwrap_or(false);
             if !has_matching_command {
@@ -207,7 +205,7 @@ impl ScriptActionDispatcher<'_> {
         if can_use {
             self.issue_group_command_button_at_object(
                 &group_arc,
-                command_button.get_id(),
+                command_button.get_name(),
                 &target_obj,
             );
         }
@@ -250,7 +248,7 @@ impl ScriptActionDispatcher<'_> {
             return Ok(ScriptActionResult::Success);
         };
 
-        self.issue_group_command_button_at_position(&group_arc, command_button.get_id(), &pos);
+        self.issue_group_command_button_at_position(&group_arc, command_button.get_name(), &pos);
 
         Ok(ScriptActionResult::Success)
     }
@@ -271,7 +269,7 @@ impl ScriptActionDispatcher<'_> {
         else {
             return Ok(ScriptActionResult::Success);
         };
-        self.issue_group_command_button(&group_arc, command_button.get_id());
+        self.issue_group_command_button(&group_arc, command_button.get_name());
 
         Ok(ScriptActionResult::Success)
     }
@@ -325,7 +323,7 @@ impl ScriptActionDispatcher<'_> {
             if let Some(target_obj) = TheGameLogic::find_object_by_id(target_id) {
                 self.issue_group_command_button_at_object(
                     &group_arc,
-                    command_button.get_id(),
+                    command_button.get_name(),
                     &target_obj,
                 );
             }
@@ -374,7 +372,7 @@ impl ScriptActionDispatcher<'_> {
             if let Some(target_obj) = TheGameLogic::find_object_by_id(target_id) {
                 self.issue_group_command_button_at_object(
                     &group_arc,
-                    command_button.get_id(),
+                    command_button.get_name(),
                     &target_obj,
                 );
             }
@@ -424,7 +422,7 @@ impl ScriptActionDispatcher<'_> {
             if let Some(target_obj) = TheGameLogic::find_object_by_id(target_id) {
                 self.issue_group_command_button_at_object(
                     &group_arc,
-                    command_button.get_id(),
+                    command_button.get_name(),
                     &target_obj,
                 );
             }
@@ -468,7 +466,7 @@ impl ScriptActionDispatcher<'_> {
             if let Some(target_obj) = TheGameLogic::find_object_by_id(target_id) {
                 self.issue_group_command_button_at_object(
                     &group_arc,
-                    command_button.get_id(),
+                    command_button.get_name(),
                     &target_obj,
                 );
             }
@@ -519,7 +517,7 @@ impl ScriptActionDispatcher<'_> {
             if let Some(target_obj) = TheGameLogic::find_object_by_id(target_id) {
                 self.issue_group_command_button_at_object(
                     &group_arc,
-                    command_button.get_id(),
+                    command_button.get_name(),
                     &target_obj,
                 );
             }
@@ -575,7 +573,7 @@ impl ScriptActionDispatcher<'_> {
             if let Some(target_obj) = TheGameLogic::find_object_by_id(target_id) {
                 self.issue_group_command_button_at_object(
                     &group_arc,
-                    command_button.get_id(),
+                    command_button.get_name(),
                     &target_obj,
                 );
             }
@@ -662,7 +660,7 @@ impl ScriptActionDispatcher<'_> {
                 continue;
             };
             let _ =
-                obj_guard.do_command_button(command_button.get_id(), CommandSourceType::FromScript);
+                obj_guard.do_command_button(command_button.get_name(), CommandSourceType::FromScript);
             count += 1;
         }
 
@@ -776,7 +774,7 @@ impl ScriptActionDispatcher<'_> {
             group_arc
                 .read()
                 .ok()
-                .and_then(|group| group.get_command_button_source_object(command_button.get_id()))
+                .and_then(|group| group.get_command_button_source_object(command_button.get_command_type()))
         };
         let Some(source_obj) = source_obj else {
             return Ok(None);
@@ -796,7 +794,7 @@ impl ScriptActionDispatcher<'_> {
     pub(crate) fn issue_group_command_button(
         &self,
         group_arc: &Arc<RwLock<AiGroup>>,
-        button_id: u32,
+        button_name: &str,
     ) {
         for member_id in self.group_member_ids(group_arc) {
             let Some(obj_arc) = TheGameLogic::find_object_by_id(member_id) else {
@@ -805,14 +803,14 @@ impl ScriptActionDispatcher<'_> {
             let Ok(mut obj_guard) = obj_arc.write() else {
                 continue;
             };
-            let _ = obj_guard.do_command_button(button_id, CommandSourceType::FromScript);
+            let _ = obj_guard.do_command_button(button_name, CommandSourceType::FromScript);
         }
     }
 
     pub(crate) fn issue_group_command_button_at_position(
         &self,
         group_arc: &Arc<RwLock<AiGroup>>,
-        button_id: u32,
+        button_name: &str,
         pos: &Coord3D,
     ) {
         for member_id in self.group_member_ids(group_arc) {
@@ -823,7 +821,7 @@ impl ScriptActionDispatcher<'_> {
                 continue;
             };
             let _ = obj_guard.do_command_button_at_position(
-                button_id,
+                button_name,
                 pos,
                 CommandSourceType::FromScript,
             );
@@ -833,7 +831,7 @@ impl ScriptActionDispatcher<'_> {
     pub(crate) fn issue_group_command_button_at_object(
         &self,
         group_arc: &Arc<RwLock<AiGroup>>,
-        button_id: u32,
+        button_name: &str,
         target: &Arc<RwLock<crate::object::Object>>,
     ) {
         let Ok(target_guard) = target.read() else {
@@ -847,7 +845,7 @@ impl ScriptActionDispatcher<'_> {
                 continue;
             };
             let _ = obj_guard.do_command_button_at_object(
-                button_id,
+                button_name,
                 &target_guard,
                 CommandSourceType::FromScript,
             );

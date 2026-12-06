@@ -306,26 +306,24 @@ impl ControlBar {
     ) -> Result<(), Box<dyn std::error::Error>> {
         // Dual-world residual: live modules via OBJECT_REGISTRY when bound.
         let mut applied = 0usize;
-        if let Ok(button_id) = self.resolve_command_button_id(button) {
-            let cmd_source = Self::map_command_source(source);
-            if let Some(port) = self.control_bar_roster_port() {
-                applied = port.control_bar_do_command_button_on_objects(
-                    &context.selected_objects,
-                    button_id,
-                    cmd_source,
-                );
-            } else {
-                // Legacy ownerless harness fallback.
-                for object_id in &context.selected_objects {
-                    let Some(obj_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
-                        continue;
-                    };
-                    let Ok(mut obj_guard) = obj_arc.write() else {
-                        continue;
-                    };
-                    let _ = obj_guard.do_command_button(button_id, cmd_source);
-                    applied += 1;
-                }
+        let cmd_source = Self::map_command_source(source);
+        if let Some(port) = self.control_bar_roster_port() {
+            applied = port.control_bar_do_command_button_on_objects(
+                &context.selected_objects,
+                &button.command_name,
+                cmd_source,
+            );
+        } else {
+            // Legacy ownerless harness fallback.
+            for object_id in &context.selected_objects {
+                let Some(obj_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
+                    continue;
+                };
+                let Ok(mut obj_guard) = obj_arc.write() else {
+                    continue;
+                };
+                let _ = obj_guard.do_command_button(&button.command_name, cmd_source);
+                applied += 1;
             }
         }
         if applied > 0 {
@@ -352,26 +350,24 @@ impl ControlBar {
         emitted_messages: &mut Vec<crate::message_stream::game_message::GameMessage>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let mut applied = 0usize;
-        if let Ok(button_id) = self.resolve_command_button_id(button) {
-            let cmd_source = Self::map_command_source(source);
-            if let Some(port) = self.control_bar_roster_port() {
-                applied = port.control_bar_do_command_button_on_objects(
-                    &context.selected_objects,
-                    button_id,
-                    cmd_source,
-                );
-            } else {
-                // Legacy ownerless harness fallback.
-                for object_id in &context.selected_objects {
-                    let Some(obj_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
-                        continue;
-                    };
-                    let Ok(mut obj_guard) = obj_arc.write() else {
-                        continue;
-                    };
-                    let _ = obj_guard.do_command_button(button_id, cmd_source);
-                    applied += 1;
-                }
+        let cmd_source = Self::map_command_source(source);
+        if let Some(port) = self.control_bar_roster_port() {
+            applied = port.control_bar_do_command_button_on_objects(
+                &context.selected_objects,
+                &button.command_name,
+                cmd_source,
+            );
+        } else {
+            // Legacy ownerless harness fallback.
+            for object_id in &context.selected_objects {
+                let Some(obj_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
+                    continue;
+                };
+                let Ok(mut obj_guard) = obj_arc.write() else {
+                    continue;
+                };
+                let _ = obj_guard.do_command_button(&button.command_name, cmd_source);
+                applied += 1;
             }
         }
         if applied > 0 {
@@ -420,26 +416,24 @@ impl ControlBar {
 
         // Dual-world residual only when registry objects actually accept the button.
         let mut applied = 0usize;
-        if let Ok(button_id) = self.resolve_command_button_id(button) {
-            let cmd_source = Self::map_command_source(source);
-            if let Some(port) = self.control_bar_roster_port() {
-                applied = port.control_bar_do_command_button_on_objects(
-                    &context.selected_objects,
-                    button_id,
-                    cmd_source,
-                );
-            } else {
-                // Legacy ownerless harness fallback.
-                for object_id in &context.selected_objects {
-                    let Some(obj_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
-                        continue;
-                    };
-                    let Ok(mut obj_guard) = obj_arc.write() else {
-                        continue;
-                    };
-                    let _ = obj_guard.do_command_button(button_id, cmd_source);
-                    applied += 1;
-                }
+        let cmd_source = Self::map_command_source(source);
+        if let Some(port) = self.control_bar_roster_port() {
+            applied = port.control_bar_do_command_button_on_objects(
+                &context.selected_objects,
+                &button.command_name,
+                cmd_source,
+            );
+        } else {
+            // Legacy ownerless harness fallback.
+            for object_id in &context.selected_objects {
+                let Some(obj_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
+                    continue;
+                };
+                let Ok(mut obj_guard) = obj_arc.write() else {
+                    continue;
+                };
+                let _ = obj_guard.do_command_button(&button.command_name, cmd_source);
+                applied += 1;
             }
         }
         if applied > 0 {

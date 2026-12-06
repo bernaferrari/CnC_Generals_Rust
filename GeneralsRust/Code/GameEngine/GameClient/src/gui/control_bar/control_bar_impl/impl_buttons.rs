@@ -833,24 +833,6 @@ impl ControlBar {
         context.available_commands.push(button);
     }
 
-    fn resolve_command_button_id(
-        &self,
-        button: &CommandButton,
-    ) -> Result<generals_game_domain::primitives::CommandButtonId, Box<dyn std::error::Error>> {
-        let Some(control_bar) = self.control_bar_bridge() else {
-            return Err("Control bar bridge not initialized".into());
-        };
-        let Some(logic_button) = control_bar.find_command_button_by_name(&button.command_name)
-        else {
-            return Err(format!(
-                "Command button '{}' not found in GameLogic bridge",
-                button.command_name
-            )
-            .into());
-        };
-        Ok(logic_button.get_id())
-    }
-
     fn map_command_source(source: CommandSourceType) -> game_engine::common::game_common::CommandSourceType {
         match source {
             CommandSourceType::FromUser => game_engine::common::game_common::CommandSourceType::FromPlayer,

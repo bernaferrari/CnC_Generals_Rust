@@ -6,22 +6,27 @@ use crate::command_button::{CommandButton, CommandButtonId};
 use crate::commands::command::CommandType;
 use game_engine::common::ini::ini_command_button::CommandButton as ParsedCommandButton;
 
-const STOP_BUTTON: CommandButtonId = 96_101;
-const GUARD_BUTTON: CommandButtonId = 96_102;
-const PROJECTILE_STOP_BUTTON: CommandButtonId = 96_103;
+const STOP_BUTTON_NAME: &str = "NativeStopButton";
+const GUARD_BUTTON_NAME: &str = "NativeGuardButton";
+const PROJECTILE_STOP_BUTTON_NAME: &str = "NativeProjectileStopButton";
 const STOP_SET_NAME: &str = "NativeStopCommandButtonSet";
 const GUARD_SET_NAME: &str = "NativeGuardCommandButtonSet";
 const PROJECTILE_SET_NAME: &str = "NativeProjectileCommandButtonSet";
 
-fn install_parsed_button(
-    id: CommandButtonId,
-    name: &str,
-    command: &str,
-    set_name: &str,
-) -> CommandButton {
+/// The stage-3d catalog still requires a numeric slot in its storage mint.
+/// Keep that compatibility key derived from the name rather than making any
+/// test behavior depend on a hand-authored numeric identity.
+fn compatibility_mint(name: &str) -> CommandButtonId {
+    let key = name.bytes().fold(0x811c9dc5u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
+    });
+    key.max(1)
+}
+
+fn install_parsed_button(name: &str, command: &str, set_name: &str) -> CommandButton {
     let mut parsed = ParsedCommandButton::new(name.to_string());
     parsed.command = command.to_string();
-    let button = CommandButton::from_common(id, &parsed);
+    let button = CommandButton::from_common(compatibility_mint(name), &parsed);
     crate::control_bar::install_test_command_button(button.clone(), set_name, 0).unwrap();
     button
 }
@@ -56,10 +61,10 @@ fn enter_busy(ai: &mut dyn AIUpdateInterface) {
     assert_eq!(ai.get_last_command_source(), CommandSourceType::FromAI);
 }
 
-fn issue_button(ai: &mut dyn AIUpdateInterface, button: Option<CommandButtonId>) {
+fn issue_button(ai: &mut dyn AIUpdateInterface, button: Option<&str>) {
     let mut command =
         AiCommandParams::new(AiCommandType::CommandButton, CommandSourceType::FromPlayer);
-    command.command_button = button;
+    command.command_button = button.map(str::to_owned);
     ai.execute_command(&command).unwrap();
 }
 
@@ -73,9 +78,9 @@ fn factory_parsed_stop_button_dispatches_idle_in_the_same_call() {
     }
     let _serial = crate::test_sync::lock();
     let _frame = super::RestoreAmbientFrame::set(17);
-    let _button = install_parsed_button(STOP_BUTTON, "NativeStopButton", "STOP", STOP_SET_NAME);
+    let _button = install_parsed_button(STOP_BUTTON_NAME, "STOP", STOP_SET_NAME);
     assert_eq!(
-        CommandButton::from_common(STOP_BUTTON, &{
+        CommandButton::from_common(compatibility_mint(STOP_BUTTON_NAME), &{
             let mut parsed = ParsedCommandButton::new("NativeStopButton".to_string());
             parsed.command = "STOP".to_string();
             parsed
@@ -87,7 +92,7 @@ fn factory_parsed_stop_button_dispatches_idle_in_the_same_call() {
     let mut ai = ai.lock().unwrap();
     enter_busy(&mut *ai);
 
-    issue_button(&mut *ai, Some(STOP_BUTTON));
+    issue_button(&mut *ai, Some(STOP_BUTTON_NAME));
 
     assert_eq!(ai.get_current_state_id(), Some(AIStateType::Idle as u32));
     assert_eq!(ai.get_current_command(), Some(AiCommandType::Idle));
@@ -108,7 +113,7 @@ fn factory_absent_null_and_non_stop_buttons_leave_native_ai_unchanged() {
     }
     let _serial = crate::test_sync::lock();
     let _frame = super::RestoreAmbientFrame::set(17);
-    let guard = install_parsed_button(GUARD_BUTTON, "NativeGuardButton", "GUARD", GUARD_SET_NAME);
+    let guard = install_parsed_button(GUARD_BUTTON_NAME, "GUARD", GUARD_SET_NAME);
     assert_eq!(guard.get_command_type(), CommandType::DoGuardPosition);
     let (_factory, owner, ai) = create_owner(GUARD_SET_NAME);
     let mut ai = ai.lock().unwrap();
@@ -122,8 +127,8 @@ fn factory_absent_null_and_non_stop_buttons_leave_native_ai_unchanged() {
         *owner.read().unwrap().get_position(),
     );
     issue_button(&mut *ai, None);
-    issue_button(&mut *ai, Some(STOP_BUTTON)); // no STOP button was installed in this set
-    issue_button(&mut *ai, Some(GUARD_BUTTON));
+    issue_button(&mut *ai, Some(STOP_BUTTON_NAME)); // no STOP button was installed in this set
+    issue_button(&mut *ai, Some(GUARD_BUTTON_NAME));
     let after = (
         ai.get_current_state_id(),
         ai.get_current_command(),
@@ -147,8 +152,7 @@ fn factory_projectile_marked_native_owner_ignores_matching_stop_button() {
     let _serial = crate::test_sync::lock();
     let _frame = super::RestoreAmbientFrame::set(17);
     install_parsed_button(
-        PROJECTILE_STOP_BUTTON,
-        "NativeProjectileStopButton",
+        PROJECTILE_STOP_BUTTON_NAME,
         "STOP",
         PROJECTILE_SET_NAME,
     );
@@ -205,7 +209,7 @@ fn factory_projectile_marked_native_owner_ignores_matching_stop_button() {
     .unwrap();
     assert_eq!(ai.get_current_state_id(), Some(AIStateType::Busy as u32));
 
-    issue_button(&mut *ai, Some(PROJECTILE_STOP_BUTTON));
+    issue_button(&mut *ai, Some(PROJECTILE_STOP_BUTTON_NAME));
 
     assert_eq!(ai.get_current_state_id(), Some(AIStateType::Busy as u32));
     assert_eq!(ai.get_current_command(), Some(AiCommandType::Busy));

@@ -150,10 +150,20 @@ impl ControlBarBridge {
         })
     }
 
+    /// Resolve a CommandButton by its unique name using the catalog's legacy
+    /// compatibility rule: try the exact spelling first, then retry the
+    /// uppercase spelling. This is intentionally narrower than a full ASCII
+    /// case fold; mixed-case spellings are not aliased.
     pub fn find_command_button_by_name(&self, name: &str) -> Option<&CommandButton> {
         self.buttons_by_id
             .values()
-            .find(|button| button.name.eq_ignore_ascii_case(name))
+            .find(|button| button.name.as_str() == name)
+            .or_else(|| {
+                let uppercase = name.to_ascii_uppercase();
+                self.buttons_by_id
+                    .values()
+                    .find(|button| button.name.as_str() == uppercase.as_str())
+            })
     }
 
     /// Whether this ControlBar parsed any CommandButton.
@@ -567,6 +577,36 @@ impl ControlBarInterface for ControlBarBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_button_lookup_is_exact_then_uppercase_only() {
+        let mixed = CommandButton::new(1, "Command_MixedCase".to_string(), String::new(), 0);
+        let upper = CommandButton::new(2, "COMMAND_UPPERCASE".to_string(), String::new(), 0);
+        let mixed_upper = CommandButton::new(3, "COMMAND_MIXEDCASE".to_string(), String::new(), 0);
+        let bridge = ControlBarBridge {
+            buttons_by_id: HashMap::from([
+                (mixed.get_id(), mixed),
+                (upper.get_id(), upper),
+                (mixed_upper.get_id(), mixed_upper),
+            ]),
+            command_sets: HashMap::new(),
+            overrides: None,
+        };
+
+        assert_eq!(
+            bridge.find_command_button_by_name("Command_MixedCase").map(CommandButton::get_name),
+            Some("Command_MixedCase")
+        );
+        assert_eq!(
+            bridge.find_command_button_by_name("command_mixedcase").map(CommandButton::get_name),
+            Some("COMMAND_MIXEDCASE")
+        );
+        assert_eq!(
+            bridge.find_command_button_by_name("command_uppercase").map(CommandButton::get_name),
+            Some("COMMAND_UPPERCASE")
+        );
+        assert!(bridge.find_command_button_by_name("command_not_present").is_none());
+    }
 
     #[test]
     fn retail_unit_build_identity_is_typed_and_exact() {

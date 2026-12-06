@@ -203,7 +203,7 @@ impl Object {
     /// Execute a command button ability with no target.
     pub fn do_command_button(
         &mut self,
-        button_id: u32,
+        button_name: &str,
         source: CommandSource,
     ) -> Result<(), String> {
         use crate::ai::{AiCommandParams, AiCommandType};
@@ -220,7 +220,7 @@ impl Object {
             return Ok(());
         };
 
-        let Some(command_button) = control_bar.get_command_button(button_id) else {
+        let Some(command_button) = control_bar.find_command_button_by_name(button_name) else {
             return Ok(());
         };
 
@@ -332,7 +332,7 @@ impl Object {
 
     pub fn do_command_button_at_object(
         &mut self,
-        button_id: u32,
+        button_name: &str,
         target: &Object,
         source: CommandSource,
     ) -> Result<(), String> {
@@ -356,7 +356,7 @@ impl Object {
             return Ok(());
         };
 
-        let Some(command_button) = control_bar.get_command_button(button_id) else {
+        let Some(command_button) = control_bar.find_command_button_by_name(button_name) else {
             return Ok(());
         };
 
@@ -467,7 +467,7 @@ impl Object {
     /// Execute a command button ability directed at a location.
     pub fn do_command_button_at_position(
         &mut self,
-        button_id: u32,
+        button_name: &str,
         pos: &Coord3D,
         source: CommandSource,
     ) -> Result<(), String> {
@@ -485,7 +485,7 @@ impl Object {
             return Ok(());
         };
 
-        let Some(command_button) = control_bar.get_command_button(button_id) else {
+        let Some(command_button) = control_bar.find_command_button_by_name(button_name) else {
             return Ok(());
         };
 
@@ -559,7 +559,7 @@ impl Object {
     /// Execute a command button ability using a waypoint path.
     pub fn do_command_button_using_waypoints(
         &self,
-        button_id: u32,
+        button_name: &str,
         waypoint: &crate::object::special_power_module::Waypoint,
         source: CommandSource,
     ) -> Result<(), String> {
@@ -575,7 +575,7 @@ impl Object {
             return Ok(());
         };
 
-        let Some(command_button) = control_bar.get_command_button(button_id) else {
+        let Some(command_button) = control_bar.find_command_button_by_name(button_name) else {
             return Ok(());
         };
 

@@ -504,7 +504,7 @@ impl ScriptActionDispatcher<'_> {
             group_arc
                 .read()
                 .ok()
-                .and_then(|group| group.get_command_button_source_object(command_button.get_id()))
+                .and_then(|group| group.get_command_button_source_object(command_button.get_command_type()))
         };
 
         let Some(source_obj) = source_obj else {
@@ -596,7 +596,7 @@ impl ScriptActionDispatcher<'_> {
         if let Some(target_arc) = best_target {
             if let Ok(target_guard) = target_arc.read() {
                 let _ = source_guard.do_command_button_at_object(
-                    command_button.get_id(),
+                    command_button.get_name(),
                     &target_guard,
                     CommandSourceType::FromScript,
                 );
