@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::common::audio::audio_cache::AudioFileCache;
 #[cfg(any(not(target_arch = "wasm32"), feature = "browser-audio"))]
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -31,6 +33,16 @@ pub(super) fn get_rodio_stream_handle() -> Option<Arc<MixerDeviceSink>> {
     }
     payload.as_ref().cloned()
 }
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn live_audio_file_cache() -> Arc<AudioFileCache> {
+    crate::common::common_services::common_services()
+        .system
+        .live_audio_file_cache
+        .clone()
+        .downcast::<AudioFileCache>()
+        .expect("live_audio_file_cache type")
+}
+
 
 /// C++ `AudioFileCache::openFile` stereo-positional reject (MilesAudioManager.cpp:3147-3152).
 pub(super) fn wav_channel_count(data: &[u8]) -> Option<u16> {
@@ -147,8 +159,6 @@ pub(super) struct RodioPlaybackHook {
     sinks: Mutex<HashMap<AudioHandle, RodioSinkState>>,
     listener_position: Mutex<Coord3D>,
     listener_orientation: Mutex<Coord3D>,
-    #[cfg(not(target_arch = "wasm32"))]
-    audio_file_cache: Arc<AudioFileCache>,
     #[cfg(all(test, not(target_arch = "wasm32")))]
     offline_mixer: Option<rodio::mixer::Mixer>,
     #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
@@ -190,10 +200,9 @@ impl RodioSinkState {
 #[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
 impl RodioPlaybackHook {
     #[cfg(not(target_arch = "wasm32"))]
-    fn new(audio_file_cache: Arc<AudioFileCache>) -> Self {
+    fn new() -> Self {
         Self {
             sinks: Mutex::new(HashMap::new()),
-            audio_file_cache,
             listener_position: Mutex::new(Coord3D::ZERO),
             listener_orientation: Mutex::new(Coord3D {
                 x: 0.0,
@@ -289,7 +298,7 @@ impl RodioPlaybackHook {
         if fallback != names[0] {
             names.push(fallback.to_string());
         }
-        let cache = &self.audio_file_cache;
+        let cache = live_audio_file_cache();
         for name in names {
             let resolved = crate::common::audio::audio_event_rts::resolve_extracted_audiozh_path(&name);
             for candidate in Self::build_path_candidates(resolved.as_deref().unwrap_or(&name)) {
@@ -643,8 +652,8 @@ impl SoundPlaybackHook for RodioPlaybackHook {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn register_rodio_playback_hook(audio_file_cache: Arc<AudioFileCache>) -> bool {
-    let hook = Arc::new(RodioPlaybackHook::new(audio_file_cache));
+pub fn register_rodio_playback_hook() -> bool {
+    let hook = Arc::new(RodioPlaybackHook::new());
     register_sound_playback_hook(hook)
 }
 

@@ -52,7 +52,6 @@ use rodio_hook::{register_wasm_playback_hook, WasmPlaybackHook};
 
 use super::audio_paths::AudioPathSettings;
 use crate::common::audio::{
-    audio_cache::AudioFileCache,
     audio_event_rts::{
         miles_event_world_position, miles_get_effective_volume, miles_positional_gain,
         miles_positional_ranges, AudioEventInfo, AudioEventRts, AudioHandle, AudioInstance, AudioPriority,
@@ -711,8 +710,6 @@ pub struct AudioManager {
 
     // Audio event registry
     all_audio_event_info: HashMap<AsciiString, Arc<AudioEventInfo>>,
-    /// C++ `MilesAudioManager`-owned audio file cache.
-    audio_file_cache: Arc<AudioFileCache>,
     /// Per-manager audio file duration cache (was process FILE_LENGTH_CACHE).
     file_length_cache: Mutex<HashMap<AsciiString, Real>>,
     audio_handle_pool: AudioHandle,
@@ -806,7 +803,6 @@ impl AudioManager {
             music_tracks: Vec::new(),
             current_music_track: String::new(),
             all_audio_event_info: HashMap::new(),
-            audio_file_cache: Arc::new(AudioFileCache::new(16 * 1024 * 1024)),
             file_length_cache: Mutex::new(HashMap::new()),
             audio_handle_pool: 1000, // Start at some reasonable value
             adjusted_volumes: Vec::new(),

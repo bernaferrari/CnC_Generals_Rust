@@ -73,7 +73,6 @@ fn empty_hook() -> RodioPlaybackHook {
             y: 1.0,
             z: 0.0,
         }),
-        audio_file_cache: Arc::new(AudioFileCache::new(16 * 1024 * 1024)),
         offline_mixer: None,
     }
 }

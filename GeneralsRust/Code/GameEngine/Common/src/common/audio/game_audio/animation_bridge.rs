@@ -155,7 +155,6 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
         created.movie_pcm_output =
             get_rodio_stream_handle().map(movie_pcm::MoviePcmOutput::from_device);
     }
-    let audio_file_cache = created.audio_file_cache.clone();
     let manager = Arc::new(Mutex::new(created));
     {
         let mut slot = services
@@ -172,7 +171,7 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
         *slot = Some(manager.clone());
     }
     #[cfg(not(target_arch = "wasm32"))]
-    register_rodio_playback_hook(audio_file_cache);
+    register_rodio_playback_hook();
     #[cfg(target_arch = "wasm32")]
     register_wasm_playback_hook();
     register_animation_sound_library(manager.clone());

@@ -25,6 +25,8 @@ use crate::common::game_engine::{GameClientInterface, GameEngine};
 use crate::common::global_data::GlobalData as RuntimeGlobalData;
 use crate::common::recorder::Recorder;
 use crate::common::version::Version;
+use crate::common::audio::audio_cache::AudioFileCache;
+use crate::common::audio::game_speech::Speech;
 use crate::common::audio::game_audio::{
     AudioLocalityResolver, AudioViewResolver, SoundPlaybackHook,
 };
@@ -115,6 +117,8 @@ pub struct SystemStores {
     pub version: Mutex<Option<Arc<ParkingRwLock<Version>>>>,
     /// C++ TheAudio — owned per CommonServices instance.
     pub the_audio: Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
+    /// C++ `MilesAudioManager` audio file cache, owned by this service bag.
+    pub live_audio_file_cache: Arc<dyn std::any::Any + Send + Sync>,
     /// WW3D animated-sound definition bag (per CommonServices).
     pub animated_sound_mgr: Arc<AnimatedSoundMgr>,
     pub sound_playback_hook: Mutex<Option<Arc<dyn SoundPlaybackHook>>>,
@@ -129,7 +133,7 @@ pub struct SystemStores {
     pub gameplay_audio_dispatch: Mutex<Option<Arc<dyn GameplayAudioDispatch>>>,
     pub audio_event_owner_resolver: Mutex<Option<Arc<dyn AudioEventOwnerResolver>>>,
     pub audio_shroud_resolver: Mutex<Option<Arc<dyn AudioShroudResolver>>>,
-    pub speech_registry: Arc<ParkingRwLock<std::collections::HashMap<String, crate::common::audio::game_speech::Speech>>>,
+    pub speech_registry: Arc<dyn std::any::Any + Send + Sync>,
     pub effects_next_handle: std::sync::atomic::AtomicU32,
     /// Type-erased published terrain visual of the live GameClient (C++
     /// `TheTerrainVisual`); GameClient downcasts.
@@ -193,6 +197,7 @@ impl SystemStores {
             recorder: Mutex::new(None),
             version: Mutex::new(None),
             the_audio: Mutex::new(None),
+            live_audio_file_cache: Arc::new(AudioFileCache::new(16 * 1024 * 1024)),
             animated_sound_mgr: Arc::new(AnimatedSoundMgr::new()),
             sound_playback_hook: Mutex::new(None),
             game_logic_audio_resolvers_installed: std::sync::OnceLock::new(),
@@ -203,7 +208,7 @@ impl SystemStores {
             gameplay_audio_dispatch: Mutex::new(None),
             audio_event_owner_resolver: Mutex::new(None),
             audio_shroud_resolver: Mutex::new(None),
-            speech_registry: Arc::new(ParkingRwLock::new(std::collections::HashMap::new())),
+            speech_registry: Arc::new(ParkingRwLock::new(std::collections::HashMap::<String, Speech>::new())),
             effects_next_handle: std::sync::atomic::AtomicU32::new(10000),
             terrain_visual_any: Mutex::new(None),
             academy_local_player_mines: AtomicU32::new(0),

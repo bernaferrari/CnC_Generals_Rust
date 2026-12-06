@@ -15,7 +15,7 @@
 use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
 use crate::common::audio::audio_event_rts::{AudioEventRts, TimeOfDay};
 use std::collections::{HashMap, VecDeque};
-use std::sync::RwLock;
+use std::sync::Arc;
 
 // Type aliases
 pub type AsciiString = String;
@@ -31,14 +31,21 @@ const BASE_DLG_DIR: &str = "data\\audio\\sounds";
 const BASE_DLG_EXT: &str = "wav";
 const NUM_DLG_PRIORITIES: usize = 5;
 
+fn speech_registry() -> Arc<parking_lot::RwLock<HashMap<String, Speech>>> {
+    crate::common::common_services::common_services()
+        .system
+        .speech_registry
+        .clone()
+        .downcast::<parking_lot::RwLock<HashMap<String, Speech>>>()
+        .expect("speech_registry type")
+}
+
 fn speech_registry_read() -> OwnedReadGuard<HashMap<String, Speech>> {
-    let services = crate::common::common_services::common_services();
-    services.system.speech_registry.read_arc()
+    speech_registry().read_arc()
 }
 
 fn speech_registry_write() -> OwnedWriteGuard<HashMap<String, Speech>> {
-    let services = crate::common::common_services::common_services();
-    services.system.speech_registry.write_arc()
+    speech_registry().write_arc()
 }
 
 /// Information about a line of speech/dialog
