@@ -13,7 +13,7 @@ fn thrust_actor(id: ObjectId) -> Object {
     source.appearance = A::Thrust;
     source.behavior_z = Z::NoZMotiveForce;
     source.allow_motive_force_while_airborne = true;
-    source.physics_motion.stick_to_ground = false;
+    source.stick_to_ground = false;
     source.max_speed = 1.;
     source.max_speed_damaged = 1.;
     source.acceleration = 1.;
