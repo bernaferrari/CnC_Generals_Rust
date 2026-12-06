@@ -728,7 +728,7 @@ fn stunned_gather_click_holds_the_approach() {
     logic
         .host_object_mut(truck)
         .expect("truck")
-        .shock_stun_frames = 100;
+        .shock.stun_frames = 100;
     assert!(logic.unit_command_dock_at_supply_warehouse(truck, warehouse));
     let unit = logic.host_object(truck).expect("truck");
     let held = unit.pending_move.expect("held approach");
@@ -822,7 +822,7 @@ fn stunned_return_click_holds_the_approach() {
     logic
         .host_object_mut(truck)
         .expect("truck")
-        .shock_stun_frames = 100;
+        .shock.stun_frames = 100;
     assert!(logic.unit_command_return_supplies(truck, center));
     let unit = logic.host_object(truck).expect("truck");
     let held = unit.pending_move.expect("held approach");

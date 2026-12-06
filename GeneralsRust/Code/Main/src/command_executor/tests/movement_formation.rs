@@ -588,7 +588,7 @@ fn group_guard_includes_stunned_member_that_cannot_move() {
         .unwrap();
     {
         let u = logic.host_object_mut(id).unwrap();
-        u.shock_stun_frames = 40;
+        u.shock.stun_frames = 40;
         u.vision_range = 100.0;
         assert!(
             !u.can_move(),
@@ -669,7 +669,7 @@ fn script_team_guard_includes_turret_and_stunned() {
     }
     {
         let u = logic.host_object_mut(stun).unwrap();
-        u.shock_stun_frames = 40;
+        u.shock.stun_frames = 40;
         assert!(!u.can_move());
     }
     {

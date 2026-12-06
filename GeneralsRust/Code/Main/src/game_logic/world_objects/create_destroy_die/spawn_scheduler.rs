@@ -164,7 +164,7 @@ impl GameLogic {
                     if let Some(child) = self.host_object_mut(child_id) {
                         let mass = child.physics_get_mass();
                         child.apply_motive_force(velocity * mass, frame);
-                        child.shock_pitch_rate = child.center_of_mass_offset * 0.04;
+                        child.shock.pitch_rate = child.center_of_mass_offset * 0.04;
                     }
                 }
                 if exit.is_queue() { self.update_owned_pathfinder_position(child_id); }

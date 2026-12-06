@@ -1632,7 +1632,7 @@ impl GameLogic {
         {
             return false;
         }
-        if unit.shock_stun_frames > 15 {
+        if unit.shock.stun_frames > 15 {
             return false;
         }
         if !unit.is_parked_at_airfield()

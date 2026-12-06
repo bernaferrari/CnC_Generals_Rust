@@ -374,9 +374,9 @@ impl GameLogic {
                         );
                         let [yaw, roll, pitch] =
                             force.draw_spin(|lo, hi| self.logic_random.next_real(lo, hi));
-                        object.shock_yaw_rate = yaw;
-                        object.shock_roll_rate = roll;
-                        object.shock_pitch_rate = pitch;
+                        object.shock.yaw_rate = yaw;
+                        object.shock.roll_rate = roll;
+                        object.shock.pitch_rate = pitch;
                     }
                     continue;
                 }
@@ -737,9 +737,9 @@ impl GameLogic {
                     orientation,
                     &mut self.partition_manager,
                 );
-                object.shock_yaw_rate = yaw;
-                object.shock_roll_rate = roll;
-                object.shock_pitch_rate = pitch;
+                object.shock.yaw_rate = yaw;
+                object.shock.roll_rate = roll;
+                object.shock.pitch_rate = pitch;
             }
         }
         OclExecutionOutcome::success(created)

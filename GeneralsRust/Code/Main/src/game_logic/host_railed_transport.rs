@@ -952,7 +952,7 @@ impl GameLogic {
             if orient_on_exit { object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager); }
             if let Some(velocity) = velocity {
                 object.apply_motive_force(velocity * object.physics_get_mass(), self.frame);
-                object.shock_pitch_rate = object.center_of_mass_offset * pitch_rate;
+                object.shock.pitch_rate = object.center_of_mass_offset * pitch_rate;
             }
         }
         if let Some(container) = self.objects.get_mut(&ferry) {

@@ -279,14 +279,14 @@ fn frame_publishes_receiving_shock_stun_and_terrain_marks() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.shock_stun_frames = 30;
-        o.shock_yaw_rate = 0.5;
-        o.shock_pitch_rate = -0.25;
-        o.shock_roll_rate = 0.1;
-        o.shock_up_z = 0.9;
-        o.shock_allow_bounce = true;
-        o.shock_grounded_once = true;
-        o.shock_was_airborne = true;
+        o.shock.stun_frames = 30;
+        o.shock.yaw_rate = 0.5;
+        o.shock.pitch_rate = -0.25;
+        o.shock.roll_rate = 0.1;
+        o.shock.up_z = 0.9;
+        o.shock.allow_bounce = true;
+        o.shock.grounded_once = true;
+        o.shock.was_airborne = true;
         o.cell_is_cliff = true;
         o.cell_is_underwater = false;
     }
@@ -301,12 +301,12 @@ fn frame_publishes_receiving_shock_stun_and_terrain_marks() {
     let owner = logic.host_object(oid).unwrap();
     assert_eq!(
         (
-            owner.shock_yaw_rate,
-            owner.shock_pitch_rate,
-            owner.shock_roll_rate
+            owner.shock.yaw_rate,
+            owner.shock.pitch_rate,
+            owner.shock.roll_rate
         ),
         (0.5, -0.25, 0.1)
     );
-    assert_eq!(owner.shock_up_z, 0.9);
-    assert_eq!(owner.shock_stun_frames, 30);
+    assert_eq!(owner.shock.up_z, 0.9);
+    assert_eq!(owner.shock.stun_frames, 30);
 }

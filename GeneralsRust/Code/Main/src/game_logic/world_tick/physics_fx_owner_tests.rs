@@ -375,9 +375,9 @@ fn shipping_motion_and_shock_destruction_route_actual_receiving_view_effects() {
                 Vec3::new(0., 1., 0.),
             ));
             object.movement.velocity = Vec3::new(0., -4., 0.);
-            object.shock_stun_frames = 20;
-            object.shock_allow_bounce = true;
-            object.shock_grounded_once = false;
+            object.shock.stun_frames = 20;
+            object.shock.allow_bounce = true;
+            object.shock.grounded_once = false;
             object.immune_to_falling_damage = true;
             stunned.tick_shock_stun_all();
             assert!(stunned.objects[&VICTIM].status.destroyed);

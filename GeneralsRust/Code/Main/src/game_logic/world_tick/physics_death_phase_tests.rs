@@ -266,9 +266,9 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
             }
             {
                 let target = owner.objects.get_mut(&victim).unwrap();
-                target.shock_stun_frames = 24;
-                target.shock_yaw_rate = 0.02;
-                target.shock_allow_bounce = true;
+                target.shock.stun_frames = 24;
+                target.shock.yaw_rate = 0.02;
+                target.shock.allow_bounce = true;
                 target.extra_bounciness = 0.4;
                 target.immune_to_falling_damage = true;
             }
@@ -300,8 +300,8 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
                 assert_eq!(a.last_collidee, b.last_collidee);
                 assert_eq!(a.physics_current_overlap, b.physics_current_overlap);
                 assert_eq!(a.physics_previous_overlap, b.physics_previous_overlap);
-                assert_eq!(a.shock_stun_frames, b.shock_stun_frames);
-                assert_eq!(a.shock_allow_bounce, b.shock_allow_bounce);
+                assert_eq!(a.shock.stun_frames, b.shock.stun_frames);
+                assert_eq!(a.shock.allow_bounce, b.shock.allow_bounce);
                 assert_eq!(a.was_airborne_last_frame, b.was_airborne_last_frame);
                 assert_eq!(a.status.on_die_started, b.status.on_die_started);
                 assert_eq!(a.health.current, b.health.current);
@@ -411,7 +411,7 @@ fn overlap_advances_for_mobile_wreck_and_hidden_stunned_objects() {
         object.drawable_hidden = hidden;
         object.status.destroyed = destroyed;
         object.allow_to_fall = destroyed;
-        object.shock_stun_frames = stun;
+        object.shock.stun_frames = stun;
         object.physics_current_overlap = Some(overlap);
         object.landing_splat_done = true;
         cases.push((id, advances));

@@ -57,7 +57,7 @@ fn active_guards(object: &Object) {
     );
     assert!(!object.is_disabled() && !object.is_shock_stunned());
     assert!(!object.is_physics_held() && !object.is_freefall_disabled() && !object.is_rappelling());
-    assert!(!object.allow_to_fall && !object.is_in_freefall && !object.shock_allow_bounce);
+    assert!(!object.allow_to_fall && !object.is_in_freefall && !object.shock.allow_bounce);
     assert!(object.contained_units().is_empty());
     assert_eq!(object.contained_items_mass, 0.0);
     assert_eq!(object.physics_get_mass(), 1.0);

@@ -286,14 +286,14 @@ impl PhysicsBehaviorResidual {
             immune_to_falling_damage: object.immune_to_falling_damage,
             pending_ground_collide: object.pending_ground_collide,
             landing_splat_done: object.landing_splat_done,
-            shock_stun_frames: object.shock_stun_frames,
-            shock_yaw_rate: object.shock_yaw_rate,
-            shock_pitch_rate: object.shock_pitch_rate,
-            shock_roll_rate: object.shock_roll_rate,
-            shock_allow_bounce: object.shock_allow_bounce,
-            shock_was_airborne: object.shock_was_airborne,
-            shock_grounded_once: object.shock_grounded_once,
-            shock_up_z: object.shock_up_z,
+            shock_stun_frames: object.shock.stun_frames,
+            shock_yaw_rate: object.shock.yaw_rate,
+            shock_pitch_rate: object.shock.pitch_rate,
+            shock_roll_rate: object.shock.roll_rate,
+            shock_allow_bounce: object.shock.allow_bounce,
+            shock_was_airborne: object.shock.was_airborne,
+            shock_grounded_once: object.shock.grounded_once,
+            shock_up_z: object.shock.up_z,
             current_overlap: object.physics_current_overlap,
             previous_overlap: object.physics_previous_overlap,
             ignore_collisions_with: object.ignore_collisions_with,
@@ -318,14 +318,14 @@ impl PhysicsBehaviorResidual {
         object.immune_to_falling_damage = self.immune_to_falling_damage;
         object.pending_ground_collide = self.pending_ground_collide;
         object.landing_splat_done = self.landing_splat_done;
-        object.shock_stun_frames = self.shock_stun_frames;
-        object.shock_yaw_rate = self.shock_yaw_rate;
-        object.shock_pitch_rate = self.shock_pitch_rate;
-        object.shock_roll_rate = self.shock_roll_rate;
-        object.shock_allow_bounce = self.shock_allow_bounce;
-        object.shock_was_airborne = self.shock_was_airborne;
-        object.shock_grounded_once = self.shock_grounded_once;
-        object.shock_up_z = self.shock_up_z;
+        object.shock.stun_frames = self.shock_stun_frames;
+        object.shock.yaw_rate = self.shock_yaw_rate;
+        object.shock.pitch_rate = self.shock_pitch_rate;
+        object.shock.roll_rate = self.shock_roll_rate;
+        object.shock.allow_bounce = self.shock_allow_bounce;
+        object.shock.was_airborne = self.shock_was_airborne;
+        object.shock.grounded_once = self.shock_grounded_once;
+        object.shock.up_z = self.shock_up_z;
         object.physics_current_overlap = self.current_overlap;
         object.physics_previous_overlap = self.previous_overlap;
         object.ignore_collisions_with = self.ignore_collisions_with;
@@ -380,9 +380,9 @@ mod tests {
     #[test]
     fn physics_stun_and_overlap_round_trip() {
         let mut src = test_object();
-        src.shock_stun_frames = 40;
-        src.shock_yaw_rate = 0.3;
-        src.shock_pitch_rate = -0.1;
+        src.shock.stun_frames = 40;
+        src.shock.yaw_rate = 0.3;
+        src.shock.pitch_rate = -0.1;
         src.physics_current_overlap = Some(ObjectId(7));
         src.physics_previous_overlap = Some(ObjectId(8));
         src.ignore_collisions_with = Some(ObjectId(3));
@@ -397,8 +397,8 @@ mod tests {
         let mut dst = test_object();
         dst.apply_object_lifecycle(&envelope)
             .expect("apply");
-        assert_eq!(dst.shock_stun_frames, 40);
-        assert!((dst.shock_yaw_rate - 0.3).abs() < 1e-6);
+        assert_eq!(dst.shock.stun_frames, 40);
+        assert!((dst.shock.yaw_rate - 0.3).abs() < 1e-6);
         assert_eq!(dst.physics_current_overlap, Some(ObjectId(7)));
         assert_eq!(dst.physics_previous_overlap, Some(ObjectId(8)));
         assert_eq!(dst.ignore_collisions_with, Some(ObjectId(3)));

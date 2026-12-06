@@ -520,7 +520,8 @@ impl Object {
     }
 
     pub(super) fn sync_shock_up_from_transform(&mut self) {
-        self.shock_up_z = self.physics_transform_up_y().clamp(-1.0, 1.0);
+        self.shock
+            .sync_up_z_from_host_up(self.physics_transform_up_y());
     }
 
     /// Keep translation; preserve accumulated pitch/roll (C++ setPosition).
@@ -620,14 +621,12 @@ impl Object {
     /// When settled on ground with near-zero velocity, kill non-drone (or
     /// unmanned/dead drones). Airborne is C++ isAboveTerrain (height > 0).
     pub fn apply_ypr_damping(&mut self, factor: f32) {
-        self.shock_yaw_rate *= factor;
-        self.shock_pitch_rate *= factor;
-        self.shock_roll_rate *= factor;
+        self.shock.apply_ypr_damping(factor);
     }
 
     /// C++ setAllowBouncing residual.
     pub fn set_allow_bouncing(&mut self, allow: bool) {
-        self.shock_allow_bounce = allow;
+        self.shock.allow_bounce = allow;
     }
 
     /// C++ handleBounce force residual (does not mutate velocity; returns force).
@@ -656,7 +655,7 @@ impl Object {
         operation_frame: u32,
         operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<glam::Vec3> {
-        if !self.shock_allow_bounce || new_y > ground_y {
+        if !self.shock.allow_bounce || new_y > ground_y {
             return None;
         }
         let vy = self.movement.velocity.y;
@@ -677,7 +676,7 @@ impl Object {
             Some(glam::Vec3::new(0.0, force_y, 0.0))
         } else {
             // Restore original allow bounce residual.
-            self.shock_allow_bounce = self.original_allow_bounce;
+            self.shock.allow_bounce = self.original_allow_bounce;
             None
         }
     }
@@ -846,36 +845,21 @@ impl Object {
         already_on_ground: bool,
         was_significantly_airborne: bool,
     ) {
-        if self.shock_stun_frames == 0 {
-            return;
-        }
-        let v = self.movement.velocity;
-        const EPS: f32 = 0.5; // C++ STUN_RELIEF_EPSILON
-        let vel_settled = v.x.abs() < EPS && v.y.abs() < EPS && v.z.abs() < EPS;
-        // C++ PhysicsUpdate.cpp:671-682 — the landing frame and the grounded
-        // sliding tumble keep IS_STUNNED (FLAILING → STUNNED flip observable,
-        // C++ ≈1+ frame grounded stun) until |vel| drops under
-        // STUN_RELIEF_EPSILON; relief then applies on the settled tick.
-        if self.shock_grounded_once
-            && !vel_settled
-            && (already_on_ground || was_significantly_airborne)
-        {
-            return;
-        }
-        // C++: |vel|<0.5 OR !isSignificantlyAboveTerrain (3-frame fall height,
-        // Thing.cpp:308-311). A fast tumbling body steps over the 0.64wu band
-        // between frames, so the terrain clause also requires a settled
-        // vertical speed — otherwise a mid-fall frame inside the band would
-        // clear IS_STUNNED before first ground contact (PhysicsUpdate.cpp:671-682).
-        if vel_settled || (!self.is_significantly_above_terrain() && v.y.abs() < EPS) {
-            self.shock_stun_frames = 0;
+        // C++ PhysicsUpdate.cpp:671-682 relief logic lives in the shock state;
+        // the host still owns the FREEFALL disabled side effect.
+        if self.shock.clear_stun_for_relief(
+            self.movement.velocity,
+            already_on_ground,
+            was_significantly_airborne,
+            self.is_significantly_above_terrain(),
+        ) {
             self.set_status_disabled_freefall(false);
         }
     }
 
     /// C++ PhysicsBehavior::getIsStunned residual.
     pub fn is_shock_stunned(&self) -> bool {
-        self.shock_stun_frames > 0
+        self.shock.stun_frames > 0
     }
 
     /// C++ `getIsDownhillOnly` legs/other refuse (Locomotor.cpp:1596-1598).

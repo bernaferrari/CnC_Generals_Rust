@@ -100,9 +100,9 @@ fn authored_object_death_consumes_force_draws_on_the_receiving_world() {
     assert!((object.physics_accel.y - 50.0 / object.physics_get_mass()).abs() < 1e-5);
     assert_eq!(object.get_transform_matrix(), original_pose);
     assert_eq!(object.movement.velocity, original_velocity);
-    assert!((object.shock_yaw_rate - rates[0]).abs() < 1e-7);
-    assert!((object.shock_roll_rate - rates[1]).abs() < 1e-7);
-    assert!((object.shock_pitch_rate - rates[2]).abs() < 1e-7);
+    assert!((object.shock.yaw_rate - rates[0]).abs() < 1e-7);
+    assert!((object.shock.roll_rate - rates[1]).abs() < 1e-7);
+    assert!((object.shock.pitch_rate - rates[2]).abs() < 1e-7);
     assert_eq!(first.logic_random.seed_words(), expected.seed_words());
     assert_eq!(peer.logic_random.seed_words(), original_peer_seed);
     assert_eq!(peer.objects[&id].physics_accel, Vec3::ZERO);
@@ -307,7 +307,7 @@ End";
     assert_eq!(wreck.get_position().y, 1.0);
     assert!((wreck.get_orientation() - force.z.atan2(force.x)).abs() < 1e-6);
     assert_eq!(wreck.extra_bounciness, -1.0);
-    assert!(wreck.allow_to_fall && wreck.shock_allow_bounce);
+    assert!(wreck.allow_to_fall && wreck.shock.allow_bounce);
     assert_ne!(
         wreck.model_condition_bits & (1u128 << exploded_flailing_model_bit()),
         0
@@ -993,7 +993,7 @@ End";
         tick(world, 43);
         let initial = read(world);
         assert_eq!(initial.len(), 2);
-        assert_eq!(world.objects[&id].shock_roll_rate, 0.0625);
+        assert_eq!(world.objects[&id].shock.roll_rate, 0.0625);
         assert!(world.set_owned_object_position_with_effects(
             id,
             Vec3::ZERO,
@@ -1005,7 +1005,7 @@ End";
         let jet = object.jet_slow_death.as_ref().unwrap();
         assert_eq!(jet.hit_ground_frame, 44);
         assert_eq!(jet.death_frame, 0);
-        assert_eq!(object.shock_pitch_rate, 0.375);
+        assert_eq!(object.shock.pitch_rate, 0.375);
         assert!(
             !world
                 .pending_object_removal_snapshot()
@@ -1099,9 +1099,9 @@ fn same_frame_slow_death_runs_midpoint_then_final_before_retirement() {
     assert!((wreck.physics_accel.y - expected_force / wreck.physics_get_mass()).abs() < 1e-5);
     assert_eq!(
         [
-            wreck.shock_yaw_rate,
-            wreck.shock_roll_rate,
-            wreck.shock_pitch_rate
+            wreck.shock.yaw_rate,
+            wreck.shock.roll_rate,
+            wreck.shock.pitch_rate
         ],
         expected_spin
     );

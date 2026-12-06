@@ -357,7 +357,7 @@ impl GameLogic {
                     }
                     if let Some(velocity) = velocity {
                         chute.apply_motive_force(velocity * chute.physics_get_mass(), self.frame);
-                        chute.shock_pitch_rate = chute.center_of_mass_offset * pitch_rate;
+                        chute.shock.pitch_rate = chute.center_of_mass_offset * pitch_rate;
                     }
                 }
             }

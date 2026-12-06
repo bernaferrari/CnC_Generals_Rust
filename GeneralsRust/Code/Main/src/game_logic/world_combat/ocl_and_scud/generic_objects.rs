@@ -456,9 +456,9 @@ impl GameLogic {
                     let (force, [yaw, roll, pitch]) =
                         generic.draw_flight(|lo, hi| self.logic_random.next_real(lo, hi));
                     object.apply_physics_force(Vec3::new(force.x, force.z, force.y), self.frame);
-                    object.shock_yaw_rate = yaw;
-                    object.shock_roll_rate = roll;
-                    object.shock_pitch_rate = pitch;
+                    object.shock.yaw_rate = yaw;
+                    object.shock.roll_rate = roll;
+                    object.shock.pitch_rate = pitch;
                     let orientation = if generic.orient_in_force_direction {
                         force.y.atan2(force.x)
                     } else {

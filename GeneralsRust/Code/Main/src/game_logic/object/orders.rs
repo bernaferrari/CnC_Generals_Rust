@@ -46,7 +46,7 @@ impl Object {
         // Shock flailing residual: block commanded move while STUNNED_FLAILING
         // (stun_frames > 15). Settled STUNNED phase may still stagger via velocity.
         let parked_aircraft = self.is_parked_at_airfield();
-        let flailing = self.shock_stun_frames > 15;
+        let flailing = self.shock.stun_frames > 15;
         self.is_mobile()
             && self.is_alive()
             && !self.status.deployed

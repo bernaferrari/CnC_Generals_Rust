@@ -29,8 +29,8 @@ fn rules_world(gravity: f32, ground: f32, structure: f32) -> (GameLogic, ObjectI
         &world.physics_definitions.effective
     );
     let object = world.objects.get_mut(&id).unwrap();
-    object.shock_stun_frames = 20;
-    object.shock_allow_bounce = true;
+    object.shock.stun_frames = 20;
+    object.shock.allow_bounce = true;
     object.movement.velocity = Vec3::new(0.0, -1.0, 0.0);
     object.was_airborne_last_frame = true;
     (world, id)
@@ -80,7 +80,7 @@ fn receiving_rules_preserve_bounce_and_normal_saved_continuation() {
             fixture_partition_object,
         );
         object.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
-        object.shock_stun_frames = 20;
+        object.shock.stun_frames = 20;
     }
     source.frame = 31;
     peer.frame = 31;
@@ -121,8 +121,8 @@ fn receiving_rules_preserve_bounce_and_normal_saved_continuation() {
             restored.objects[&id].health.current
         );
         assert_eq!(
-            source.objects[&id].shock_stun_frames,
-            restored.objects[&id].shock_stun_frames
+            source.objects[&id].shock.stun_frames,
+            restored.objects[&id].shock.stun_frames
         );
     }
 }

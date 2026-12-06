@@ -53,7 +53,7 @@ fn active_guards(object: &Object, appearance: LocomotorAppearance) {
     assert!(object.is_mobile() && object.can_move() && object.is_alive());
     assert!(!object.is_disabled() && !object.is_shock_stunned());
     assert!(
-        !object.shock_allow_bounce,
+        !object.shock.allow_bounce,
         "no later bounce may replace friction acceleration"
     );
     assert!(!object.worker_ai_update);

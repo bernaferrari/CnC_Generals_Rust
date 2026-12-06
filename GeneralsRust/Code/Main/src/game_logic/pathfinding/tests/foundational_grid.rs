@@ -401,7 +401,7 @@ fn stop_drops_a_move_held_through_stun() {
         .create_object("Ranger", Team::USA, Vec3::new(10.0, 0.0, 10.0))
         .expect("ranger");
     if let Some(unit) = logic.host_object_mut(id) {
-        unit.shock_stun_frames = 20;
+        unit.shock.stun_frames = 20;
     }
     assert!(logic.unit_command_move_to_moving(id, Vec3::new(80.0, 0.0, 10.0)));
     assert!(logic.host_object(id).unwrap().pending_move.is_some());
@@ -1690,7 +1690,7 @@ fn blocked_route_does_not_walk_the_click() {
     }
     logic.force_map_loaded_for_path_test(true);
     if let Some(unit) = logic.host_object_mut(stun) {
-        unit.shock_stun_frames = 20;
+        unit.shock.stun_frames = 20;
     }
     assert!(logic.unit_command_move_to_moving(stun, to));
     {
@@ -1728,7 +1728,7 @@ fn blocked_route_does_not_walk_the_click() {
         assert!(unit.movement.target_position.is_some());
     }
     if let Some(unit) = logic.host_object_mut(stun) {
-        unit.shock_stun_frames = 0;
+        unit.shock.stun_frames = 0;
     }
     logic.reissue_pending_moves();
     {

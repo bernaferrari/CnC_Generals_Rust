@@ -124,21 +124,6 @@ fn default_pitch_roll_yaw_factor() -> f32 {
     2.0
 }
 
-/// C++ DEFAULT_SHOCK_YAW (PhysicsUpdate.cpp:27).
-fn default_shock_max_yaw() -> f32 {
-    0.05
-}
-
-/// C++ DEFAULT_SHOCK_PITCH (PhysicsUpdate.cpp:28).
-fn default_shock_max_pitch() -> f32 {
-    0.025
-}
-
-/// C++ DEFAULT_SHOCK_ROLL (PhysicsUpdate.cpp:29).
-fn default_shock_max_roll() -> f32 {
-    0.025
-}
-
 /// C++ DEFAULT_TURN_RATE residual (radians/frame).
 pub(crate) fn default_turret_turn_rate() -> f32 {
     0.01
@@ -445,30 +430,10 @@ pub struct Object {
     pub sole_healing_benefactor_expiration_frame: u32,
     /// C++ DozerPrimaryIdleState m_idleTooLongTimestamp residual.
     pub idle_since_frame: u32,
-    /// C++ PhysicsBehavior IS_STUNNED residual frames remaining (0 = clear).
+    /// C++ PhysicsBehavior shock rotation, stun, contact, and authored shock
+    /// tuning continuation.
     #[serde(default)]
-    pub shock_stun_frames: u32,
-    /// C++ PhysicsBehavior m_yawRate residual from shock random rotation.
-    #[serde(default)]
-    pub shock_yaw_rate: f32,
-    /// C++ PhysicsBehavior m_pitchRate residual from shock random rotation.
-    #[serde(default)]
-    pub shock_pitch_rate: f32,
-    /// C++ PhysicsBehavior m_rollRate residual from shock random rotation.
-    #[serde(default)]
-    pub shock_roll_rate: f32,
-    /// C++ PhysicsBehavior ALLOW_BOUNCE residual (enabled by applyRandomRotation).
-    #[serde(default)]
-    pub shock_allow_bounce: bool,
-    /// C++ WAS_AIRBORNE_LAST_FRAME residual during shock freefall.
-    #[serde(default)]
-    pub shock_was_airborne: bool,
-    /// First ground contact while stunned: STUNNED_FLAILING → STUNNED residual.
-    #[serde(default)]
-    pub shock_grounded_once: bool,
-    /// C++ transform Z-up residual (1 upright, <0 inverted / splat candidate).
-    #[serde(default = "default_shock_up_z")]
-    pub shock_up_z: f32,
+    pub shock: generals_sim::shock::ShockPhysicsState,
     /// C++ LocomotorSurfaceTypeMask residual (default by KindOf).
     #[serde(default)]
     pub locomotor_surfaces: u32,
@@ -583,18 +548,6 @@ pub struct Object {
     /// C++ OpenContain::getContainedItemsMass cache (sum of rider getMass).
     #[serde(default)]
     pub contained_items_mass: f32,
-    /// C++ PhysicsBehaviorModuleData::m_shockResistance residual.
-    #[serde(default)]
-    pub shock_resistance: f32,
-    /// C++ PhysicsBehaviorModuleData::m_shockMaxYaw — authored applyRandomRotation scale.
-    #[serde(default = "default_shock_max_yaw")]
-    pub shock_max_yaw: f32,
-    /// C++ PhysicsBehaviorModuleData::m_shockMaxPitch residual.
-    #[serde(default = "default_shock_max_pitch")]
-    pub shock_max_pitch: f32,
-    /// C++ PhysicsBehaviorModuleData::m_shockMaxRoll residual.
-    #[serde(default = "default_shock_max_roll")]
-    pub shock_max_roll: f32,
     /// C++ PhysicsBehavior m_accel residual (integrated each frame).
     #[serde(default)]
     pub physics_accel: glam::Vec3,
@@ -2287,10 +2240,6 @@ impl HackerDisableChannelState {
             remaining_seconds: duration_ms as f32 / 1_000.0,
         }
     }
-}
-
-fn default_shock_up_z() -> f32 {
-    1.0
 }
 
 pub use generals_sim::pathfinding::{

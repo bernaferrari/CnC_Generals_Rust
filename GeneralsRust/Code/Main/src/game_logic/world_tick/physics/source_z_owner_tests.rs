@@ -36,7 +36,7 @@ fn receiving_actor(id: ObjectId, mode: LocomotorBehaviorZ) -> Object {
     object.selection_radius = 4.;
     object.owner_player_id = Some(1);
     object.stick_to_ground = false;
-    object.shock_allow_bounce = false;
+    object.shock.allow_bounce = false;
     object.apply_friction_2d_when_airborne = false;
     object.aerodynamic_friction = 0.;
     object.extra_friction = 0.;
@@ -255,7 +255,7 @@ fn source_post_transform_reset_keeps_bounce_for_the_next_actual_physics_phase() 
     object.set_position(Vec3::ZERO);
     object.movement.velocity = Vec3::ZERO;
     object.physics_accel = Vec3::Y * 0.7;
-    object.shock_allow_bounce = true;
+    object.shock.allow_bounce = true;
     let force = Vec3::Y * (object.physics_get_mass() * 2.);
     let mut events = crate::game_logic::SessionAudio::default();
     let _ = object.step_motion_contact_with_effects(

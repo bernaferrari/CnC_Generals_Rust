@@ -145,7 +145,7 @@ End
         let victim = world.objects.get_mut(&id).unwrap();
         victim.selection_radius = 0.0;
         victim.physics_mass = 1.0;
-        victim.shock_resistance = 0.0;
+        victim.shock.resistance = 0.0;
         assert_eq!(victim.health.current, 200.0);
         assert_eq!(victim.movement.velocity, Vec3::ZERO);
     }

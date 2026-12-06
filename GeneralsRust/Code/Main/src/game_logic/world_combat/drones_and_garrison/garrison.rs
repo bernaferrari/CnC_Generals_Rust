@@ -255,7 +255,7 @@ impl GameLogic {
         }
         if let Some(velocity) = velocity {
             object.apply_motive_force(velocity * object.physics_get_mass(), self.frame);
-            object.shock_pitch_rate = object.center_of_mass_offset * pitch;
+            object.shock.pitch_rate = object.center_of_mass_offset * pitch;
         }
         if self.objects[&container_id].contained_unit_ids().is_empty() {
             self.objects.get_mut(&container_id).unwrap().model_condition_bits &=

@@ -104,9 +104,9 @@ impl Object {
     /// aircraft are *not* immune.
 
     /// C++ PhysicsBehavior defaults for shock random rotation residual.
-    pub const SHOCK_MAX_YAW: f32 = 0.05;
-    pub const SHOCK_MAX_PITCH: f32 = 0.025;
-    pub const SHOCK_MAX_ROLL: f32 = 0.025;
+    pub const SHOCK_MAX_YAW: f32 = generals_sim::shock::DEFAULT_SHOCK_MAX_YAW;
+    pub const SHOCK_MAX_PITCH: f32 = generals_sim::shock::DEFAULT_SHOCK_MAX_PITCH;
+    pub const SHOCK_MAX_ROLL: f32 = generals_sim::shock::DEFAULT_SHOCK_MAX_ROLL;
 
     /// C++ PhysicsBehavior::applyRandomRotation residual.
     ///
@@ -134,28 +134,27 @@ impl Object {
         let roll_m = pure_logic_random_real(seed, 12, -1.0, 1.0);
         // C++ PhysicsUpdate.cpp:366-372: rates scale by the authored module
         // data m_shockMaxYaw/Pitch/Roll, not the retail defaults — objects
-        // with INI overrides tumble at their own angular rates.
-        let dyaw = self.shock_max_yaw * yaw_m;
-        let dpitch = self.shock_max_pitch * pitch_m;
-        let droll = self.shock_max_roll * roll_m;
-        self.shock_yaw_rate += dyaw;
-        self.shock_pitch_rate += dpitch;
-        self.shock_roll_rate += droll;
+        // with INI overrides tumble at their own angular rates. The state owner
+        // accumulates the rates and enables bounce; Main keeps the transform kick.
+        let Some(rotation) = self
+            .shock
+            .apply_random_rotation(self.stick_to_ground, yaw_m, pitch_m, roll_m)
+        else {
+            return;
+        };
         // Immediate yaw kick first (set_orientation rebuilds yaw-only).
-        let ori = self.get_orientation() + self.shock_yaw_rate;
+        let ori = self.get_orientation() + self.shock.yaw_rate;
         self.set_orientation_with_effects(ori, operation_effects);
         // Then apply this increment of pitch/roll onto the transform so
         // upside-down kill can see integrated up-Y, not a synthetic scalar.
         let pryf = self.pitch_roll_yaw_factor;
         self.apply_physics_ypr_with_effects(
             0.0,
-            dpitch * pryf,
-            droll * pryf,
+            rotation.pitch * pryf,
+            rotation.roll * pryf,
             operation_frame,
             operation_effects,
         );
-        // C++ applyRandomRotation: setAllowBouncing(true) after stick gate.
-        self.shock_allow_bounce = true;
     }
 
     pub fn apply_shock_wave_impulse(&mut self, force: glam::Vec3) -> bool {
@@ -184,7 +183,7 @@ impl Object {
         // the next Physics Euler step. Do not mutate velocity here: resistance,
         // mass, motive lateral filtering, friction ordering, and integration
         // timing are all observable parts of the original operation.
-        let resisted = force * (1.0 - self.shock_resistance.clamp(0.0, 1.0));
+        let resisted = self.shock.resisted_force(force);
         self.apply_physics_force(resisted, operation_frame);
         // C++ applyRandomRotation residual (deterministic seed from id + force).
         let seed = self
@@ -194,7 +193,7 @@ impl Object {
             .wrapping_add((force.x.to_bits()).wrapping_mul(0x85EB_CA6B))
             .wrapping_add(force.z.to_bits());
         self.apply_shock_random_rotation_with_operation(seed, operation_frame, operation_effects);
-        self.shock_grounded_once = false;
+        self.shock.arm_no_duration_stun();
         self.ensure_locomotor_surfaces();
         // C++ never sets MODELCONDITION_FREEFALL from shock: IS_IN_FREEFALL is
         // raised only through PhysicsBehavior::setIsInFreeFall by non-shock
@@ -202,7 +201,6 @@ impl Object {
         // the bit only while that flag is set airborne.
         // C++ setStunned(true) — no duration. Clear when |vel|<0.5 or
         // !isSignificantlyAboveTerrain (PhysicsUpdate.cpp:671-682).
-        self.shock_stun_frames = u32::MAX;
         self.refresh_model_condition_bits();
         if matches!(
             self.ai_state(),
@@ -220,7 +218,7 @@ impl Object {
     /// Retail GameData.ini Gravity -64 dist/sec² → parseAccelerationReal / 900.
     pub const SHOCK_GRAVITY: f32 = -64.0 / 900.0;
     /// C++ handleBounce YPR damping residual.
-    pub const BOUNCE_YPR_DAMPING: f32 = 0.7;
+    pub const BOUNCE_YPR_DAMPING: f32 = generals_sim::shock::BOUNCE_YPR_DAMPING;
     /// C++ PhysicsBehavior mass default residual.
     pub const SHOCK_MASS: f32 = 1.0;
     /// C++ FallHeightDamageFactor default residual.
@@ -1978,9 +1976,7 @@ impl Object {
         self.physics_previous_accel = glam::Vec3::ZERO;
         self.movement.velocity = glam::Vec3::ZERO;
         self.invalidate_velocity_magnitude();
-        self.shock_yaw_rate = 0.0;
-        self.shock_pitch_rate = 0.0;
-        self.shock_roll_rate = 0.0;
+        self.shock.clear_rotation_rates();
         self.physics_turning = PhysicsTurningType::TurnNone;
     }
 
@@ -2002,7 +1998,7 @@ impl Object {
             self.physics_accel = glam::Vec3::ZERO;
             return;
         }
-        if self.shock_stun_frames == 0 {
+        if self.shock.stun_frames == 0 {
             self.physics_accel.y += self.physics_gravity()
                 * if self.loco_appearance == LocomotorAppearance::Thrust {
                     30.
@@ -2122,10 +2118,8 @@ impl Object {
 
         if use_2d {
             // YPR damping residual: DEFAULT_LATERAL_FRICTION on shock rates.
-            let d = 1.0 - DEFAULT_LATERAL_FRICTION_RESIDUAL;
-            self.shock_yaw_rate *= d;
-            self.shock_pitch_rate *= d;
-            self.shock_roll_rate *= d;
+            self.shock
+                .apply_ypr_damping(1.0 - DEFAULT_LATERAL_FRICTION_RESIDUAL);
 
             let v = self.movement.velocity;
             if v.x != 0.0 || v.z != 0.0 {
@@ -2153,9 +2147,7 @@ impl Object {
             self.physics_accel.y += v.y * aero;
             self.physics_accel.z += v.z * aero;
             let d = 1.0 + aero;
-            self.shock_yaw_rate *= d;
-            self.shock_pitch_rate *= d;
-            self.shock_roll_rate *= d;
+            self.shock.apply_ypr_damping(d);
         }
     }
 

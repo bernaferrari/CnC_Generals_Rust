@@ -169,9 +169,9 @@ fn instant_splash_radius_damage_angle_keeps_front_and_skips_rear() {
             assert_eq!(hits, 1);
             assert!(world.objects[&ahead].health.current < 500.0);
             assert_eq!(world.objects[&behind].health.current, 500.0);
-            assert_eq!(world.objects[&ahead].shock_stun_frames, u32::MAX);
+            assert_eq!(world.objects[&ahead].shock.stun_frames, u32::MAX);
             assert_eq!(
-                world.objects[&behind].shock_stun_frames, 0,
+                world.objects[&behind].shock.stun_frames, 0,
                 "shock honors the same authored cone"
             );
         },
@@ -204,8 +204,8 @@ fn instant_splash_zero_damage_admitted_victim_still_receives_shock() {
             assert_eq!(hits, 1);
             assert_eq!(world.objects[&ahead].health.current, 500.0);
             assert_eq!(world.objects[&behind].health.current, 500.0);
-            assert_eq!(world.objects[&ahead].shock_stun_frames, u32::MAX);
-            assert_eq!(world.objects[&behind].shock_stun_frames, 0);
+            assert_eq!(world.objects[&ahead].shock.stun_frames, u32::MAX);
+            assert_eq!(world.objects[&behind].shock.stun_frames, 0);
         },
     );
 }
@@ -232,9 +232,9 @@ fn scatter_miss_splash_radius_damage_angle_keeps_front_and_skips_rear() {
             assert_eq!(hits, 1);
             assert!(world.objects[&ahead].health.current < 500.0);
             assert_eq!(world.objects[&behind].health.current, 500.0);
-            assert_eq!(world.objects[&ahead].shock_stun_frames, u32::MAX);
+            assert_eq!(world.objects[&ahead].shock.stun_frames, u32::MAX);
             assert_eq!(
-                world.objects[&behind].shock_stun_frames, 0,
+                world.objects[&behind].shock.stun_frames, 0,
                 "shock honors the same authored cone"
             );
         },

@@ -1431,7 +1431,7 @@ impl GameLogic {
                         let mass = unit.physics_get_mass();
                         unit.apply_motive_force(vel * mass, self.frame);
                         const STARTING_PITCH_COEFF: f32 = 0.04;
-                        unit.shock_pitch_rate = unit.center_of_mass_offset * STARTING_PITCH_COEFF;
+                        unit.shock.pitch_rate = unit.center_of_mass_offset * STARTING_PITCH_COEFF;
                     }
                 }
             }

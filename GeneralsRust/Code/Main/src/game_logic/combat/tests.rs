@@ -1655,7 +1655,7 @@ pub(in crate::game_logic) mod tests {
                 0.0,
             );
             victim.physics_mass = 1.0;
-            victim.shock_resistance = 0.0;
+            victim.shock.resistance = 0.0;
             objects.insert(id, victim);
         }
         let mut combat = CombatSystem::new();

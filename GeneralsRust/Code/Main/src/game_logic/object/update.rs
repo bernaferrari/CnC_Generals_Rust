@@ -399,7 +399,7 @@ impl Object {
         self.set_locomotor_physics_options();
 
         // Stunned residual: no loco move while shock-stunned.
-        if self.shock_stun_frames > 0 {
+        if self.shock.stun_frames > 0 {
             return;
         }
         if self.locomotor_goal_type == LocoGoalType::Angle {

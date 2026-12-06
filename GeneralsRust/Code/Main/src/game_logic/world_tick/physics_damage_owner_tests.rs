@@ -233,9 +233,9 @@ fn full_shipping_stun_fall_and_inverted_death_keep_self_then_null_source_order()
             fixture_partition_object,
         );
         object.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
-        object.shock_stun_frames = 20;
-        object.shock_was_airborne = true;
-        object.shock_allow_bounce = false;
+        object.shock.stun_frames = 20;
+        object.shock.was_airborne = true;
+        object.shock.allow_bounce = false;
         object.immune_to_falling_damage = false;
         object.physics_mass = 1.0;
         object.fall_height_damage_factor = 1.0;
@@ -253,9 +253,9 @@ fn full_shipping_stun_fall_and_inverted_death_keep_self_then_null_source_order()
             Vec3::new(0.0, 1.0, 0.0),
         ));
         object.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
-        object.shock_stun_frames = 20;
-        object.shock_allow_bounce = true;
-        object.shock_grounded_once = false;
+        object.shock.stun_frames = 20;
+        object.shock.allow_bounce = true;
+        object.shock.grounded_once = false;
     }
     receiving.tick_shock_stun_all();
     assert!(receiving.host_object(victim).unwrap().status.destroyed);

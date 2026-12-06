@@ -1003,7 +1003,7 @@ fn tick_shock_stun_all_queues_bounce_audio() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let id = ObjectId(9100);
     let mut o = Object::new(tmpl, id, Team::USA);
-    o.shock_stun_frames = 0;
+    o.shock.stun_frames = 0;
     o.set_bounce_sound(BOUNCE_SOUND_DEFAULT);
     o.record_bounce_land(2.0);
     assert!(o.bounce_audio_pending > 0);
@@ -1072,7 +1072,7 @@ fn tick_shock_stun_all_samples_terrain_surface() {
         let id = ObjectId(9001);
         let mut o = Object::new(tmpl, id, Team::USA);
         o.set_position(Vec3::new(10.0, ground, 10.0));
-        o.shock_stun_frames = 10;
+        o.shock.stun_frames = 10;
         o.cell_is_underwater = false;
         logic.objects.insert(id, o);
         logic.refresh_surface_cells_and_water_edge_damage(0.0);

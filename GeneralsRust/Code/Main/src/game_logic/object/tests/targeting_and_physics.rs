@@ -391,7 +391,7 @@ fn shock_wave_impulse_knocks_ground_units() {
         MC_BIT_STUNNED_FLAILING
     ));
     // After flail window: STUNNED bit.
-    o.shock_stun_frames = 10;
+    o.shock.stun_frames = 10;
     o.refresh_model_condition_bits();
     assert!(host_model_condition_has(
         o.model_condition_bits,
@@ -416,7 +416,7 @@ fn shock_force_mass_resistance_and_euler_witness() {
     let mut o = Object::new(tmpl, ObjectId(934110), Team::USA);
     o.physics_mass = 4.0;
     o.contained_items_mass = 1.0;
-    o.shock_resistance = 0.25;
+    o.shock.resistance = 0.25;
     o.status.airborne_target = false;
     o.set_position(Vec3::new(0.0, 10.0, 0.0));
     o.ground_height = 0.0;
@@ -444,7 +444,7 @@ fn shock_force_motive_lateral_filter_witness() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(934111), Team::USA);
     o.physics_mass = 2.0;
-    o.shock_resistance = 0.0;
+    o.shock.resistance = 0.0;
     o.status.airborne_target = false;
     o.motive_force_expires = 10;
 
@@ -511,14 +511,14 @@ fn shock_stun_ticks_clear_model_bits() {
     // carries that as the u32::MAX no-duration sentinel in
     // shock_stun_frames, so tick until relief lands (bounce arcs decay
     // geometrically) instead of counting down a bounded timer.
-    assert!(o.shock_stun_frames > 0);
+    assert!(o.shock.stun_frames > 0);
     for _ in 0..1200 {
-        if o.shock_stun_frames == 0 {
+        if o.shock.stun_frames == 0 {
             break;
         }
         o.tick_shock_stun(0, &mut health_events);
     }
-    assert_eq!(o.shock_stun_frames, 0);
+    assert_eq!(o.shock.stun_frames, 0);
     assert!(!host_model_condition_has(
         o.model_condition_bits,
         MC_BIT_STUNNED_FLAILING
@@ -997,7 +997,7 @@ fn kill_when_resting_and_bounce_land_residual() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(41), Team::USA);
     o.kill_when_resting_on_ground = true;
-    o.shock_stun_frames = 5;
+    o.shock.stun_frames = 5;
     o.set_position(glam::Vec3::ZERO);
     o.movement.velocity = glam::Vec3::ZERO;
     assert!(o.maybe_kill_when_resting_on_ground(0, &mut health_events));
@@ -1009,7 +1009,7 @@ fn kill_when_resting_and_bounce_land_residual() {
     td.add_kind_of(KindOf::Drone);
     let mut d = Object::new(td, ObjectId(42), Team::USA);
     d.kill_when_resting_on_ground = true;
-    d.shock_stun_frames = 5;
+    d.shock.stun_frames = 5;
     d.set_position(glam::Vec3::ZERO);
     d.movement.velocity = glam::Vec3::ZERO;
     assert!(!d.maybe_kill_when_resting_on_ground(0, &mut health_events));
@@ -1040,9 +1040,9 @@ fn kill_when_resting_and_bounce_land_residual() {
     let mut tb = ThingTemplate::new("BounceSnd");
     tb.add_kind_of(KindOf::Vehicle);
     let mut b = Object::new(tb, ObjectId(43), Team::USA);
-    b.shock_stun_frames = 30;
-    b.shock_allow_bounce = false;
-    b.shock_was_airborne = true;
+    b.shock.stun_frames = 30;
+    b.shock.allow_bounce = false;
+    b.shock.was_airborne = true;
     b.set_position(glam::Vec3::new(0.0, 3.0, 0.0));
     b.movement.velocity = glam::Vec3::new(0.0, -5.0, 0.0);
     b.immune_to_falling_damage = true; // isolate bounce event
@@ -1151,13 +1151,13 @@ fn physics_wave10_held_wreck_friction_stun_shock() {
     // C++ relief gate: |vel|<STUN_RELIEF_EPSILON (PhysicsUpdate.cpp:42,674-677)
     // OR !isSignificantlyAboveTerrain (Thing.cpp:308-311, height > 9*|gravity|;
     // retail GameData.ini Gravity=-64/900 per frame² → 0.64wu band).
-    stun.shock_stun_frames = 20;
+    stun.shock.stun_frames = 20;
     stun.set_position(Vec3::new(0.0, 4.0, 0.0));
     stun.ground_height = 0.0;
     stun.movement.velocity = Vec3::new(2.0, -1.0, 0.0);
     stun.tick_shock_stun(0, &mut health_events);
     assert_eq!(
-        stun.shock_stun_frames, 20,
+        stun.shock.stun_frames, 20,
         "height 4 (2.93 after tick) is significantly airborne: stun persists"
     );
     // Just under the 0.64wu 3-frame band (not the old 5cm rule): relief clears.
@@ -1165,7 +1165,7 @@ fn physics_wave10_held_wreck_friction_stun_shock() {
     stun.movement.velocity = Vec3::new(2.0, -1.0, 0.0);
     stun.tick_shock_stun(0, &mut health_events);
     assert_eq!(
-        stun.shock_stun_frames, 0,
+        stun.shock.stun_frames, 0,
         "under the 3-frame height band relief clears"
     );
 
@@ -1174,7 +1174,7 @@ fn physics_wave10_held_wreck_friction_stun_shock() {
     tk.add_kind_of(KindOf::Vehicle);
     let mut tossed = Object::new(tk, ObjectId(505), Team::USA);
     tossed.physics_mass = 1.0;
-    tossed.shock_resistance = 0.0;
+    tossed.shock.resistance = 0.0;
     tossed.status.airborne_target = false;
     let applied = tossed.apply_shock_wave_impulse(Vec3::new(200.0, 20.0, 0.0));
     assert!(applied);
@@ -1301,7 +1301,7 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
     let mut tmpl = ThingTemplate::new("GroundTank");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(31), Team::USA);
-    o.shock_stun_frames = 30;
+    o.shock.stun_frames = 30;
     o.ensure_locomotor_surfaces();
     assert!(o.has_locomotor_for_surface(LOCO_SURFACE_GROUND));
     assert!(!o.has_locomotor_for_surface(LOCO_SURFACE_CLIFF));
@@ -1323,7 +1323,7 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
     let mut t2 = ThingTemplate::new("CliffVictim");
     t2.add_kind_of(KindOf::Infantry);
     let mut c = Object::new(t2, ObjectId(32), Team::USA);
-    c.shock_stun_frames = 20;
+    c.shock.stun_frames = 20;
     c.cell_is_cliff = true;
     c.set_position(glam::Vec3::ZERO);
     assert!(c.test_stunned_unit_for_destruction(
@@ -1336,7 +1336,7 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
     let mut t3 = ThingTemplate::new("WaterVictim");
     t3.add_kind_of(KindOf::Vehicle);
     let mut w = Object::new(t3, ObjectId(33), Team::USA);
-    w.shock_stun_frames = 20;
+    w.shock.stun_frames = 20;
     w.cell_is_underwater = true;
     w.set_position(glam::Vec3::ZERO);
     assert!(w.test_stunned_unit_for_destruction(
@@ -1349,7 +1349,7 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
     let mut th = ThingTemplate::new("AmphibHover");
     th.add_kind_of(KindOf::Vehicle);
     let mut h = Object::new(th, ObjectId(34), Team::USA);
-    h.shock_stun_frames = 20;
+    h.shock.stun_frames = 20;
     h.locomotor_surfaces = LOCO_SURFACE_GROUND | LOCO_SURFACE_WATER;
     h.cell_is_underwater = true;
     h.set_position(glam::Vec3::ZERO);
@@ -1377,7 +1377,7 @@ fn stunned_ai_less_debris_keeps_tumbling_on_cliff_water() {
 
     let mut debris_t = ThingTemplate::new("GenericDebris");
     let mut debris = Object::new(debris_t, ObjectId(351), Team::Neutral);
-    debris.shock_stun_frames = 20;
+    debris.shock.stun_frames = 20;
     debris.cell_is_cliff = true;
     debris.set_position(glam::Vec3::ZERO);
     assert!(!debris.has_ai_update_interface());
@@ -1400,7 +1400,7 @@ fn stunned_ai_less_debris_keeps_tumbling_on_cliff_water() {
     let mut crate_t = ThingTemplate::new("SalvageCrate");
     crate_t.add_kind_of(KindOf::Crate);
     let mut crate_obj = Object::new(crate_t, ObjectId(352), Team::Neutral);
-    crate_obj.shock_stun_frames = 20;
+    crate_obj.shock.stun_frames = 20;
     crate_obj.cell_is_cliff = true;
     crate_obj.cell_is_underwater = true;
     crate_obj.set_position(glam::Vec3::ZERO);
@@ -1427,7 +1427,7 @@ fn stunned_ai_less_debris_keeps_tumbling_on_cliff_water() {
         ObjectId(353),
         Team::Neutral,
     );
-    off.shock_stun_frames = 20;
+    off.shock.stun_frames = 20;
     off.set_position(glam::Vec3::new(RESIDUAL_MAP_EXTENT_MAX_X + 50.0, 0.0, 0.0));
     assert!(off.test_stunned_unit_for_destruction(
         0,
@@ -1446,19 +1446,19 @@ fn stunned_center_of_mass_offset_scales_pitch() {
     let mut o = Object::new(tmpl, ObjectId(35), Team::USA);
     o.center_of_mass_offset = 2.0;
     o.pitch_roll_yaw_factor = 1.0;
-    o.shock_stun_frames = 20;
-    o.shock_pitch_rate = 0.2;
-    o.shock_yaw_rate = 0.0;
-    o.shock_roll_rate = 0.0;
+    o.shock.stun_frames = 20;
+    o.shock.pitch_rate = 0.2;
+    o.shock.yaw_rate = 0.0;
+    o.shock.roll_rate = 0.0;
     o.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     o.ground_height = 0.0;
     let mut raw = Object::new(ThingTemplate::new("ComRaw"), ObjectId(36), Team::USA);
     raw.center_of_mass_offset = 0.0;
     raw.pitch_roll_yaw_factor = 1.0;
-    raw.shock_stun_frames = 20;
-    raw.shock_pitch_rate = 0.2;
-    raw.shock_yaw_rate = 0.0;
-    raw.shock_roll_rate = 0.0;
+    raw.shock.stun_frames = 20;
+    raw.shock.pitch_rate = 0.2;
+    raw.shock.yaw_rate = 0.0;
+    raw.shock.roll_rate = 0.0;
     raw.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     raw.ground_height = 0.0;
     // Nose-up so remaining = π/2 - π/4 = π/4, sin < 1.
@@ -1492,7 +1492,7 @@ fn motion_step_bounce_rights_tilted_not_just_flipped() {
         up_before > 0.0 && up_before < 0.99,
         "tilted but not flipped: {up_before}"
     );
-    o.shock_allow_bounce = true;
+    o.shock.allow_bounce = true;
     o.original_allow_bounce = false;
     o.movement.velocity = glam::Vec3::new(0.0, -4.0, 0.0);
     o.immune_to_falling_damage = true;
@@ -1511,7 +1511,7 @@ fn motion_step_bounce_rights_tilted_not_just_flipped() {
     f.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     f.apply_physics_ypr(0.0, 0.0, std::f32::consts::PI);
     assert!(f.physics_transform_up_y() < 0.0);
-    f.shock_allow_bounce = true;
+    f.shock.allow_bounce = true;
     f.movement.velocity = glam::Vec3::new(0.0, -4.0, 0.0);
     assert!(f.compute_ground_bounce_force(2.0, -0.1, 0.0).is_some());
     assert!(
@@ -1534,8 +1534,8 @@ fn motion_step_bounce_keeps_inverted_roll_for_stun_kill() {
     stunned.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     stunned.apply_physics_ypr(0.0, 0.0, std::f32::consts::PI);
     assert!(stunned.physics_transform_up_y() < 0.0);
-    stunned.shock_allow_bounce = true;
-    stunned.shock_stun_frames = 40;
+    stunned.shock.allow_bounce = true;
+    stunned.shock.stun_frames = 40;
     stunned.movement.velocity = glam::Vec3::new(0.0, -4.0, 0.0);
     stunned.immune_to_falling_damage = true;
     let _ = stunned.tick_physics_motion_step(0, 0.0, &mut health_events);
@@ -1549,7 +1549,7 @@ fn motion_step_bounce_keeps_inverted_roll_for_stun_kill() {
     let mut wreck = Object::new(wt, ObjectId(27), Team::USA);
     wreck.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     wreck.apply_physics_ypr(0.0, 0.0, std::f32::consts::PI);
-    wreck.shock_allow_bounce = true;
+    wreck.shock.allow_bounce = true;
     wreck.movement.velocity = glam::Vec3::new(0.0, -4.0, 0.0);
     wreck.immune_to_falling_damage = true;
     wreck.kill_when_resting_on_ground = false;
@@ -1577,8 +1577,8 @@ fn shock_bounce_keep_flip_before_stun_test() {
     o.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     o.apply_physics_ypr(0.0, 0.0, std::f32::consts::PI);
     assert!(o.physics_transform_up_y() < 0.0);
-    o.shock_allow_bounce = true;
-    o.shock_stun_frames = 40;
+    o.shock.allow_bounce = true;
+    o.shock.stun_frames = 40;
     o.movement.velocity = glam::Vec3::new(0.0, -4.0, 0.0);
     let bounced = o.handle_shock_ground_bounce(
         0,
@@ -1599,7 +1599,7 @@ fn shock_bounce_keep_flip_before_stun_test() {
     let mut w = Object::new(wtmpl, ObjectId(29), Team::USA);
     w.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     w.apply_physics_ypr(0.0, 0.0, std::f32::consts::PI);
-    w.shock_allow_bounce = true;
+    w.shock.allow_bounce = true;
     w.movement.velocity = glam::Vec3::new(0.0, -4.0, 0.0);
     assert!(
         w.handle_shock_ground_bounce(
@@ -1628,8 +1628,8 @@ fn stunned_upside_down_bounce_kills_and_freefall_disables() {
     let mut o = Object::new(tmpl, ObjectId(21), Team::USA);
     o.health.current = 100.0;
     assert!(o.apply_shock_wave_impulse(glam::Vec3::new(5.0, 30.0, 0.0)));
-    o.shock_allow_bounce = true;
-    o.shock_stun_frames = 40;
+    o.shock.allow_bounce = true;
+    o.shock.stun_frames = 40;
     // Simulate bounce path with downward impact from above ground.
     o.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     // Invert integrated pose (C++ Get_Z_Vector().Z < 0) after set_position.
@@ -1666,7 +1666,7 @@ fn stunned_upside_down_bounce_kills_and_freefall_disables() {
     // Land fully.
     for _ in 0..80 {
         a.tick_shock_stun(0, &mut health_events);
-        if a.shock_stun_frames == 0 && a.get_position().y <= 0.01 {
+        if a.shock.stun_frames == 0 && a.get_position().y <= 0.01 {
             break;
         }
     }
@@ -1697,9 +1697,9 @@ fn shock_fall_damage_splats_on_hard_landing() {
     o.health.current = 50.0;
     o.health.maximum = 50.0;
     o.set_position(glam::Vec3::new(0.0, 5.0, 0.0));
-    o.shock_was_airborne = true;
-    o.shock_allow_bounce = false;
-    o.shock_stun_frames = 20;
+    o.shock.was_airborne = true;
+    o.shock.allow_bounce = false;
+    o.shock.stun_frames = 20;
     // Hard downward impact residual (steep fall, no lateral).
     o.movement.velocity = glam::Vec3::new(0.0, -20.0, 0.0);
     let dmg = o.apply_shock_fall_damage(0, -20.0, &mut health_events);
@@ -1757,7 +1757,7 @@ fn shock_bounce_settles_freefall_and_switches_to_stunned() {
     // the grounded STUNNED flip can be observed. Keep the arc low and lateral
     // drift tiny so the first ground hit lands a living, stunned unit.
     assert!(o.apply_shock_wave_impulse(glam::Vec3::new(0.5, 6.0, 0.0)));
-    assert!(o.shock_allow_bounce);
+    assert!(o.shock.allow_bounce);
     // Climb while velocity positive.
     let mut saw_air = false;
     let mut saw_bounce = false;
@@ -1776,7 +1776,7 @@ fn shock_bounce_settles_freefall_and_switches_to_stunned() {
         // the C++ PhysicsBehavior::update layout where the relief test follows
         // integration inside the same update.
         let _ = o.tick_physics_motion_step(0, 0.0, &mut health_events);
-        if o.shock_stun_frames > 0 || o.bounce_audio_pending > 0 {
+        if o.shock.stun_frames > 0 || o.bounce_audio_pending > 0 {
             o.tick_shock_stun(0, &mut health_events);
         }
         let y = o.get_position().y;
@@ -1784,14 +1784,14 @@ fn shock_bounce_settles_freefall_and_switches_to_stunned() {
         if y > 0.5 {
             saw_air = true;
         }
-        if o.shock_grounded_once {
+        if o.shock.grounded_once {
             saw_bounce = true;
             // While still stunned after first ground hit: STUNNED, not FLAILING.
-            if o.shock_stun_frames > 0 {
+            if o.shock.stun_frames > 0 {
                 assert!(
                     host_model_condition_has(o.model_condition_bits, MC_BIT_STUNNED),
                     "frames={} bits={:#x}",
-                    o.shock_stun_frames,
+                    o.shock.stun_frames,
                     o.model_condition_bits
                 );
                 assert!(!host_model_condition_has(
@@ -1801,12 +1801,12 @@ fn shock_bounce_settles_freefall_and_switches_to_stunned() {
                 saw_stunned_after_ground = true;
             }
         }
-        if o.shock_stun_frames == 0 && o.get_position().y <= 0.01 {
+        if o.shock.stun_frames == 0 && o.get_position().y <= 0.01 {
             break;
         }
     }
     assert!(saw_air || max_y > 0.0, "shock lift should leave ground");
-    assert!(saw_bounce || o.shock_grounded_once, "must hit ground");
+    assert!(saw_bounce || o.shock.grounded_once, "must hit ground");
     assert!(
         saw_stunned_after_ground,
         "must observe STUNNED bit after ground while stun active"
@@ -1828,13 +1828,13 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(7), Team::USA);
     let ori0 = o.get_orientation();
-    o.shock_yaw_rate = 0.0;
+    o.shock.yaw_rate = 0.0;
     assert!(o.apply_shock_wave_impulse(glam::Vec3::new(30.0, 20.0, 10.0)));
     o.integrate_physics_force_phase(0);
     // Random rotation residual should change rates and/or orientation.
     let rotated = (o.get_orientation() - ori0).abs() > 1e-6
-        || o.shock_yaw_rate.abs() > 1e-6
-        || o.shock_pitch_rate.abs() > 1e-6;
+        || o.shock.yaw_rate.abs() > 1e-6
+        || o.shock.pitch_rate.abs() > 1e-6;
     assert!(rotated, "shock applies rotation residual");
     // C++ never sets MODELCONDITION_FREEFALL from shock: IS_IN_FREEFALL is only
     // raised through PhysicsBehavior::setIsInFreeFall by non-shock systems
@@ -1850,8 +1850,8 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
     let s0 = s.get_orientation();
     s.apply_shock_random_rotation(123);
     let struct_tumbled = (s.get_orientation() - s0).abs() > 1e-6
-        || s.shock_yaw_rate.abs() > 1e-6
-        || s.shock_pitch_rate.abs() > 1e-6;
+        || s.shock.yaw_rate.abs() > 1e-6
+        || s.shock.pitch_rate.abs() > 1e-6;
     assert!(struct_tumbled, "structure without stick must tumble");
     assert!(
         s.apply_shock_wave_impulse(glam::Vec3::new(4.0, 8.0, 0.0)),
@@ -1865,8 +1865,8 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
     let i0 = inf.get_orientation();
     inf.apply_shock_random_rotation(123);
     let inf_tumbled = (inf.get_orientation() - i0).abs() > 1e-6
-        || inf.shock_yaw_rate.abs() > 1e-6
-        || inf.shock_pitch_rate.abs() > 1e-6;
+        || inf.shock.yaw_rate.abs() > 1e-6
+        || inf.shock.pitch_rate.abs() > 1e-6;
     assert!(inf_tumbled, "infantry without stick must tumble");
 
     let mut stuck_t = ThingTemplate::new("RotStuck");
@@ -1876,7 +1876,7 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
     let st0 = stuck.get_orientation();
     stuck.apply_shock_random_rotation(123);
     assert!((stuck.get_orientation() - st0).abs() < 1e-6);
-    assert_eq!(stuck.shock_yaw_rate, 0.0);
+    assert_eq!(stuck.shock.yaw_rate, 0.0);
 }
 
 #[test]
@@ -1886,7 +1886,7 @@ fn handle_shock_ground_bounce_restores_original_allow_bounce() {
     let mut tmpl = ThingTemplate::new("StunBounceAllow");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(91), Team::USA);
-    o.shock_allow_bounce = true;
+    o.shock.allow_bounce = true;
     o.original_allow_bounce = true;
     o.movement.velocity = glam::Vec3::ZERO;
     let bounced = o.handle_shock_ground_bounce(
@@ -1899,7 +1899,7 @@ fn handle_shock_ground_bounce_restores_original_allow_bounce() {
     );
     assert_eq!(bounced, 0.0);
     assert!(
-        o.shock_allow_bounce,
+        o.shock.allow_bounce,
         "zero-force stun bounce must restore authored AllowBouncing"
     );
 
@@ -1912,7 +1912,7 @@ fn handle_shock_ground_bounce_restores_original_allow_bounce() {
         ObjectId(92),
         Team::USA,
     );
-    authored_off.shock_allow_bounce = true;
+    authored_off.shock.allow_bounce = true;
     authored_off.original_allow_bounce = false;
     authored_off.movement.velocity = glam::Vec3::ZERO;
     let bounced_off = authored_off.handle_shock_ground_bounce(
@@ -1925,7 +1925,7 @@ fn handle_shock_ground_bounce_restores_original_allow_bounce() {
     );
     assert_eq!(bounced_off, 0.0);
     assert!(
-        !authored_off.shock_allow_bounce,
+        !authored_off.shock.allow_bounce,
         "zero-force stun bounce must restore authored AllowBouncing=No"
     );
 }
@@ -1938,16 +1938,16 @@ fn bounce_damps_pitch_roll_rates_not_zero() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(93), Team::USA);
     o.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
-    o.shock_allow_bounce = true;
-    o.shock_yaw_rate = 1.0;
-    o.shock_pitch_rate = 1.0;
-    o.shock_roll_rate = 1.0;
+    o.shock.allow_bounce = true;
+    o.shock.yaw_rate = 1.0;
+    o.shock.pitch_rate = 1.0;
+    o.shock.roll_rate = 1.0;
     o.movement.velocity = glam::Vec3::new(0.0, -4.0, 0.0);
     o.immune_to_falling_damage = true;
     assert!(o.compute_ground_bounce_force(2.0, -0.1, 0.0).is_some());
-    assert!((o.shock_yaw_rate - 0.7).abs() < 1e-5);
-    assert!((o.shock_pitch_rate - 0.7).abs() < 1e-5);
-    assert!((o.shock_roll_rate - 0.7).abs() < 1e-5);
+    assert!((o.shock.yaw_rate - 0.7).abs() < 1e-5);
+    assert!((o.shock.pitch_rate - 0.7).abs() < 1e-5);
+    assert!((o.shock.roll_rate - 0.7).abs() < 1e-5);
 
     let mut s = Object::new(
         {
@@ -1959,10 +1959,10 @@ fn bounce_damps_pitch_roll_rates_not_zero() {
         Team::USA,
     );
     s.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
-    s.shock_allow_bounce = true;
-    s.shock_yaw_rate = 1.0;
-    s.shock_pitch_rate = 1.0;
-    s.shock_roll_rate = 1.0;
+    s.shock.allow_bounce = true;
+    s.shock.yaw_rate = 1.0;
+    s.shock.pitch_rate = 1.0;
+    s.shock.roll_rate = 1.0;
     s.movement.velocity = glam::Vec3::new(0.0, -4.0, 0.0);
     s.immune_to_falling_damage = true;
     assert!(
@@ -1975,9 +1975,9 @@ fn bounce_damps_pitch_roll_rates_not_zero() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
         ) > 0.0
     );
-    assert!((s.shock_yaw_rate - 0.7).abs() < 1e-5);
-    assert!((s.shock_pitch_rate - 0.7).abs() < 1e-5);
-    assert!((s.shock_roll_rate - 0.7).abs() < 1e-5);
+    assert!((s.shock.yaw_rate - 0.7).abs() < 1e-5);
+    assert!((s.shock.pitch_rate - 0.7).abs() < 1e-5);
+    assert!((s.shock.roll_rate - 0.7).abs() < 1e-5);
 }
 
 #[test]
@@ -2007,16 +2007,16 @@ fn shock_stun_blocks_attack_fire_and_flail_move() {
     assert!(!o.can_attack(), "stunned cannot attack");
     assert!(!o.can_fire(0.0), "stunned cannot fire");
     // Flailing phase blocks commanded move.
-    assert!(o.shock_stun_frames > 15);
+    assert!(o.shock.stun_frames > 15);
     assert!(!o.can_move(), "flailing cannot take move orders");
     // Settled stunned phase: move orders allowed (stagger), still no fire.
-    o.shock_stun_frames = 10;
+    o.shock.stun_frames = 10;
     o.refresh_model_condition_bits();
     assert!(!o.can_attack());
     assert!(!o.can_fire(1.0));
     assert!(o.can_move(), "settled stun may stagger-move");
     // attack_target ignored while stunned.
-    o.shock_stun_frames = 20;
+    o.shock.stun_frames = 20;
     o.attack_target(
         ObjectId(99),
         0,
@@ -2025,7 +2025,7 @@ fn shock_stun_blocks_attack_fire_and_flail_move() {
     );
     assert!(o.target.is_none() || o.ai_state() != AIState::Attacking || !o.can_attack());
     // After stun clears, combat again.
-    o.shock_stun_frames = 0;
+    o.shock.stun_frames = 0;
     o.refresh_model_condition_bits();
     assert!(o.can_attack());
     assert!(o.can_fire(2.0));

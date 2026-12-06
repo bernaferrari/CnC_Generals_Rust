@@ -107,7 +107,7 @@ impl GameLogic {
                 let wreck = o.status.destroyed || !o.is_alive();
                 let wreck_airborne = wreck && o.get_position().y > o.ground_height + 0.05;
                 let physics_active = o.can_move()
-                    || o.shock_stun_frames > 0
+                    || o.shock.stun_frames > 0
                     || o.bounce_audio_pending > 0
                     || o.pending_ground_collide
                     || o.movement.velocity.length_squared() > 1e-6
@@ -326,10 +326,10 @@ impl GameLogic {
                 && (object.movement.velocity.length_squared() > 1e-6
                     || object.get_position().y > object.ground_height
                     || object.allow_to_fall
-                    || object.shock_stun_frames > 0);
+                    || object.shock.stun_frames > 0);
             let non_mobile_stun = !wreck
                 && !mobile
-                && (object.shock_stun_frames > 0 || object.bounce_audio_pending > 0);
+                && (object.shock.stun_frames > 0 || object.bounce_audio_pending > 0);
             if (!hidden && (mobile || wreck_physics)) || non_mobile_stun {
                 object.advance_physics_overlap_frame();
             }
@@ -351,7 +351,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.shock_stun_frames > 0 || o.bounce_audio_pending > 0)
+            .filter(|(_, o)| o.shock.stun_frames > 0 || o.bounce_audio_pending > 0)
             .map(|(id, _)| *id)
             .collect();
         let mut bounce_audio: Vec<(ObjectId, String, glam::Vec3, f32)> = Vec::new();
@@ -378,7 +378,7 @@ impl GameLogic {
             if self
                 .objects
                 .lookup(&id)
-                .is_some_and(|o| o.shock_stun_frames > 0)
+                .is_some_and(|o| o.shock.stun_frames > 0)
             {
                 self.drive_owned_contact_with_effects(
                     id,

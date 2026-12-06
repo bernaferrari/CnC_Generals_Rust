@@ -38,7 +38,7 @@ fn saved_stun_landing_position_delivers_tree_fx_before_resuming_ground_tail() {
     object.owner_player_id = Some(1);
     object.selection_radius = 4.0;
     object.crusher_level = 2;
-    object.shock_stun_frames = 1;
+    object.shock.stun_frames = 1;
     world.objects.insert(id, object);
     let mut definition = FXList::new("StunLandingTreeFX".into());
     definition.add_nugget(FXNugget::Sound {
@@ -113,5 +113,5 @@ fn saved_stun_landing_position_delivers_tree_fx_before_resuming_ground_tail() {
         glam::Vec3::new(2.0, 0.0, 2.0),
         "original copied translation survives callback phase"
     );
-    assert!(object.shock_grounded_once);
+    assert!(object.shock.grounded_once);
 }

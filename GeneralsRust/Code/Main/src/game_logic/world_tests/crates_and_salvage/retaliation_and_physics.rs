@@ -3443,7 +3443,7 @@ fn reset_dynamic_physics_clears_motion_without_clearing_motive_deadline() {
     let mut o = Object::new(t, ObjectId(942), Team::USA);
     o.movement.velocity = Vec3::new(1.0, 2.0, 3.0);
     o.physics_accel = Vec3::ONE;
-    o.shock_yaw_rate = 0.5;
+    o.shock.yaw_rate = 0.5;
     o.physics_turning = PhysicsTurningType::TurnPositive;
     o.set_orientation(0.0);
     // PhysicsUpdate.cpp:389-399, 403-418: reset clears motion and
@@ -3452,7 +3452,7 @@ fn reset_dynamic_physics_clears_motion_without_clearing_motive_deadline() {
     o.reset_dynamic_physics();
     assert_eq!(o.movement.velocity, Vec3::ZERO);
     assert_eq!(o.physics_accel, Vec3::ZERO);
-    assert_eq!(o.shock_yaw_rate, 0.0);
+    assert_eq!(o.shock.yaw_rate, 0.0);
     assert_eq!(o.physics_turning, PhysicsTurningType::TurnNone);
     o.apply_physics_force(Vec3::new(5.0, 0.0, 0.0), 101);
     assert_eq!(o.physics_accel, Vec3::ZERO, "active motive rejects forward force");
@@ -3491,7 +3491,7 @@ fn tick_physics_motion_step_clamps_ground() {
     let mut o = Object::new(t, ObjectId(931), Team::USA);
     o.set_position(Vec3::new(0.0, 1.0, 0.0));
     o.movement.velocity = Vec3::new(0.0, -3.0, 0.0); // crosses ground in one frame
-    o.shock_allow_bounce = true;
+    o.shock.allow_bounce = true;
     o.original_allow_bounce = false;
     o.was_airborne_last_frame = true;
     o.immune_to_falling_damage = true; // isolate clamp
@@ -3527,7 +3527,7 @@ fn compute_ground_bounce_force_rights_tilted_unflipped_body() {
     let mut o = Object::new(t, ObjectId(944), Team::USA);
     o.set_position(Vec3::new(0.0, 2.0, 0.0));
     o.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
-    o.shock_allow_bounce = true;
+    o.shock.allow_bounce = true;
     o.original_allow_bounce = true;
     let pos = o.get_position();
     let yaw = o.get_orientation();
@@ -3580,7 +3580,7 @@ fn tick_physics_motion_step_flying_aircraft_without_lift_falls() {
     o.movement.velocity = Vec3::ZERO;
     o.status.airborne_target = true;
     o.allow_to_fall = false;
-    o.shock_was_airborne = false;
+    o.shock.was_airborne = false;
     o.max_lift = 0.0;
     o.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
     o.health.current = 0.0;

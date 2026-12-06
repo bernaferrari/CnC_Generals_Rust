@@ -643,7 +643,7 @@ fn ground_slam_lifts_a_vehicle_onto_the_cell_just_entered() {
         "ground slam must lift onto the cell just entered, y={}",
         obj.get_position().y
     );
-    assert!(!obj.shock_grounded_once);
+    assert!(!obj.shock.grounded_once);
 }
 
 #[test]
@@ -658,13 +658,13 @@ fn ground_slam_marks_a_stunned_unit_already_on_its_cell() {
     unit.allow_to_fall = true;
     unit.is_in_freefall = true;
     unit.set_status_disabled_freefall(true);
-    unit.shock_stun_frames = 40;
+    unit.shock.stun_frames = 40;
     unit.set_position(Vec3::new(0.0, 0.0, 0.0));
     unit.movement.velocity = Vec3::ZERO;
     logic.objects.insert(ObjectId(9512), unit);
     logic.update_movement_for_test(&[ObjectId(9512)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9512)).expect("stunned");
-    assert!(obj.shock_grounded_once);
+    assert!(obj.shock.grounded_once);
     assert!(!obj.allow_to_fall);
     assert!(!obj.status.disabled_freefall);
     assert!(!obj.is_in_freefall);

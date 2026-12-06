@@ -237,9 +237,9 @@ fn actual_shock_stun_fall_completes_installed_die_before_self_source_armor() {
                 &mut Default::default(),
                 fixture_partition_object,
             );
-            object.shock_stun_frames = 20;
-            object.shock_allow_bounce = false;
-            object.shock_was_airborne = true;
+            object.shock.stun_frames = 20;
+            object.shock.allow_bounce = false;
+            object.shock.was_airborne = true;
             object.was_airborne_last_frame = true;
             object.movement.velocity = Vec3::new(0., -10., 0.);
             object.physics_mass = 1.;

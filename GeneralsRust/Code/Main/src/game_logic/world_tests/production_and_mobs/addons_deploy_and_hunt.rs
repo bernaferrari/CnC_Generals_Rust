@@ -590,7 +590,7 @@ fn reissued_build_stays_constructing() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         obj.pending_move = Some(to);
-        obj.shock_stun_frames = 0;
+        obj.shock.stun_frames = 0;
     }
     logic.force_map_loaded_for_path_test(true);
     logic.reissue_pending_moves();

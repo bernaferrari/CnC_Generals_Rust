@@ -372,9 +372,9 @@ mod tests {
             object.physics_mass = 4.0;
             object.extra_bounciness = 0.6;
             object.extra_friction = 0.1;
-            object.shock_stun_frames = 24;
-            object.shock_yaw_rate = 0.3;
-            object.shock_allow_bounce = true;
+            object.shock.stun_frames = 24;
+            object.shock.yaw_rate = 0.3;
+            object.shock.allow_bounce = true;
             object.allow_to_fall = true;
             object.was_airborne_last_frame = true;
             object.immune_to_falling_damage = true;
@@ -400,7 +400,7 @@ mod tests {
                 object.movement.velocity,
                 object.physics_accel,
                 object.physics_previous_accel,
-                object.shock_allow_bounce,
+                object.shock.allow_bounce,
                 object.was_airborne_last_frame,
                 object.physics_current_overlap,
                 object.physics_previous_overlap,
@@ -457,13 +457,13 @@ mod tests {
 
         {
             let object = source.host_object_mut(stunned).expect("stunned");
-            object.shock_stun_frames = 24;
-            object.shock_yaw_rate = 0.4;
-            object.shock_pitch_rate = 0.2;
-            object.shock_roll_rate = 0.1;
-            object.shock_allow_bounce = true;
-            object.shock_was_airborne = true;
-            object.shock_grounded_once = false;
+            object.shock.stun_frames = 24;
+            object.shock.yaw_rate = 0.4;
+            object.shock.pitch_rate = 0.2;
+            object.shock.roll_rate = 0.1;
+            object.shock.allow_bounce = true;
+            object.shock.was_airborne = true;
+            object.shock.grounded_once = false;
             object.refresh_model_condition_bits();
         }
         {
@@ -512,12 +512,12 @@ mod tests {
             .expect("restore");
 
         let loaded_stun = loaded.host_object(stunned).expect("stunned");
-        assert_eq!(loaded_stun.shock_stun_frames, 24);
-        assert!((loaded_stun.shock_yaw_rate - 0.4).abs() < 1e-5);
-        assert!((loaded_stun.shock_pitch_rate - 0.2).abs() < 1e-5);
-        assert!((loaded_stun.shock_roll_rate - 0.1).abs() < 1e-5);
-        assert!(loaded_stun.shock_allow_bounce);
-        assert!(loaded_stun.shock_was_airborne);
+        assert_eq!(loaded_stun.shock.stun_frames, 24);
+        assert!((loaded_stun.shock.yaw_rate - 0.4).abs() < 1e-5);
+        assert!((loaded_stun.shock.pitch_rate - 0.2).abs() < 1e-5);
+        assert!((loaded_stun.shock.roll_rate - 0.1).abs() < 1e-5);
+        assert!(loaded_stun.shock.allow_bounce);
+        assert!(loaded_stun.shock.was_airborne);
         assert_ne!(
             loaded_stun.model_condition_bits & (1u128 << stunned_flailing_model_bit()),
             0

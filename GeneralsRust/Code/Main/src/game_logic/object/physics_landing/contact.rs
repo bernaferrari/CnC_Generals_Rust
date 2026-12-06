@@ -245,7 +245,7 @@ impl Object {
         if killed {
             self.set_ai_state(AIState::Idle, frame, audio);
             self.target = None;
-            self.shock_stun_frames = 0;
+            self.shock.clear_stun();
             self.set_status_disabled_freefall(false);
             self.refresh_model_condition_bits();
         }
@@ -383,8 +383,8 @@ impl Object {
             StampContact::Grounded => {
                 self.was_airborne_last_frame = false;
                 self.clear_ground_freefall();
-                if self.shock_stun_frames > 0 {
-                    self.shock_grounded_once = true;
+                if self.shock.stun_frames > 0 {
+                    self.shock.grounded_once = true;
                     self.model_condition_bits &= !(1u128
                         << crate::game_logic::host_enum_table_residual::MC_BIT_STUNNED_FLAILING);
                     self.model_condition_bits |=
@@ -504,12 +504,12 @@ impl Object {
                 };
 
                 // YPR: stun tick already integrates while stunned (avoid double apply).
-                if self.shock_stun_frames == 0 {
+                if self.shock.stun_frames == 0 {
                     let pryf = self.pitch_roll_yaw_factor;
-                    let yaw_rate = self.shock_yaw_rate * pryf;
+                    let yaw_rate = self.shock.yaw_rate * pryf;
                     let pitch_rate =
-                        self.shock_pitch_rate * pryf * self.center_of_mass_pitch_scale();
-                    let roll_rate = self.shock_roll_rate * pryf;
+                        self.shock.pitch_rate * pryf * self.center_of_mass_pitch_scale();
+                    let roll_rate = self.shock.roll_rate * pryf;
                     self.apply_physics_ypr_with_effects(
                         yaw_rate, pitch_rate, roll_rate, frame, effects,
                     );
@@ -533,8 +533,8 @@ impl Object {
                     new_pos.y = ground_y;
                     self.allow_to_fall = false;
                     // Stunned flailing → stunned residual on first ground hit.
-                    if self.shock_stun_frames > 0 && !self.shock_grounded_once {
-                        self.shock_grounded_once = true;
+                    if self.shock.stun_frames > 0 && !self.shock.grounded_once {
+                        self.shock.grounded_once = true;
                     }
                 } else if new_pos.y > ground_y {
                     if self.stick_to_ground && !self.allow_to_fall {
@@ -600,10 +600,10 @@ impl Object {
                     airborne: new_pos.y > ground_y + 0.05,
                     old_y,
                     impact_vy,
-                    bounced: bounce_force.is_some() && self.shock_allow_bounce,
+                    bounced: bounce_force.is_some() && self.shock.allow_bounce,
                 };
                 if let Some(force) = bounce_force {
-                    if self.shock_allow_bounce {
+                    if self.shock.allow_bounce {
                         // PhysicsUpdate.cpp813: bounce force is admitted after
                         // this frame's Euler and remains pending for next update.
                         self.apply_physics_force(force, frame);
@@ -693,17 +693,12 @@ impl Object {
     ) -> ContactStep<StunContact, ()> {
         match state {
             StunContact::Start => {
-                if self.shock_stun_frames == 0 {
-                    self.shock_yaw_rate *= 0.85;
-                    self.shock_pitch_rate *= 0.85;
-                    self.shock_roll_rate *= 0.85;
-                    if self.shock_yaw_rate.abs() < 1e-4 {
-                        self.shock_yaw_rate = 0.0;
-                    }
+                if self.shock.stun_frames == 0 {
+                    self.shock.damp_unstunned_rotation();
                     if self.movement.velocity.y.abs() < 0.25 {
                         self.movement.velocity.y = 0.0;
-                        self.shock_was_airborne = false;
-                        self.shock_allow_bounce = false;
+                        self.shock.was_airborne = false;
+                        self.shock.allow_bounce = false;
                         self.set_status_disabled_freefall(false);
                         if let Some(request) = self.prepare_resting_kill() {
                             return ContactStep::Damage {
@@ -719,7 +714,7 @@ impl Object {
                 // one frame (C++ ≈1 frame grounded stun; FLAILING → STUNNED visible).
                 // Also record pre-tick height band so relief defers on the landing frame.
                 let already_on_ground =
-                    self.shock_grounded_once || self.get_position().y <= self.ground_height + 0.05;
+                    self.shock.grounded_once || self.get_position().y <= self.ground_height + 0.05;
                 let was_significantly_airborne = self.is_significantly_above_terrain();
                 // C++ has no stun timer. Keep IS_STUNNED until settle relief.
                 // Integrate YPR while stunned (tumble settle). Motion step skips YPR
@@ -728,15 +723,13 @@ impl Object {
                 // including stunned (shocked units keep pitch/roll rates).
                 let pryf = self.pitch_roll_yaw_factor;
                 self.apply_physics_ypr_with_effects(
-                    self.shock_yaw_rate * pryf,
-                    self.shock_pitch_rate * pryf * self.center_of_mass_pitch_scale(),
-                    self.shock_roll_rate * pryf,
+                    self.shock.yaw_rate * pryf,
+                    self.shock.pitch_rate * pryf * self.center_of_mass_pitch_scale(),
+                    self.shock.roll_rate * pryf,
                     frame,
                     effects,
                 );
-                self.shock_yaw_rate *= 0.92;
-                self.shock_pitch_rate *= 0.92;
-                self.shock_roll_rate *= 0.92;
+                self.shock.apply_ypr_damping(0.92);
 
                 // Vertical freefall / bounce residual (host Y-up == C++ Z).
                 let ground_y = self.ground_height;
@@ -749,7 +742,7 @@ impl Object {
                     if new_y <= ground_y {
                         // Capture impact velocity before bounce/slam (C++ activeVelZ residual).
                         let impact_vy = self.movement.velocity.y;
-                        let was_air = self.shock_was_airborne || old_y > ground_y + 0.01;
+                        let was_air = self.shock.was_airborne || old_y > ground_y + 0.01;
 
                         let (bounce, request) = self.begin_contact_bounce_with_operation(
                             old_y, new_y, ground_y, frame, effects,
@@ -791,7 +784,7 @@ impl Object {
                             };
                         }
                         self.set_position_keep_rotation_with_effects(pos, frame, effects);
-                        self.shock_was_airborne = true;
+                        self.shock.was_airborne = true;
                         self.set_status_disabled_freefall(true);
                     }
                 } else {
@@ -799,7 +792,7 @@ impl Object {
                         self.movement.velocity.y = 0.0;
                     }
                     self.set_status_disabled_freefall(false);
-                    self.shock_was_airborne = false;
+                    self.shock.was_airborne = false;
                 }
                 self.finish_stun_ground(StunTail {
                     already_ground: already_on_ground,
@@ -807,7 +800,7 @@ impl Object {
                 })
             }
             StunContact::AfterAirPosition(tail) => {
-                self.shock_was_airborne = true;
+                self.shock.was_airborne = true;
                 self.set_status_disabled_freefall(true);
                 self.finish_stun_ground(tail)
             }
@@ -860,7 +853,7 @@ impl Object {
         operation_frame: u32,
         operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> (f32, Option<ContactDamage>) {
-        if !self.shock_allow_bounce || new_y > ground_y {
+        if !self.shock.allow_bounce || new_y > ground_y {
             return (0.0, None);
         }
         let vy = self.movement.velocity.y;
@@ -869,9 +862,7 @@ impl Object {
         } else {
             0.0
         };
-        self.shock_yaw_rate *= Self::BOUNCE_YPR_DAMPING;
-        self.shock_pitch_rate *= Self::BOUNCE_YPR_DAMPING;
-        self.shock_roll_rate *= Self::BOUNCE_YPR_DAMPING;
+        self.shock.apply_bounce_ypr_damping();
         if vy < 0.0 {
             self.right_physics_pitch_keep_flip_with_operation(operation_frame, operation_effects);
         }
@@ -879,7 +870,7 @@ impl Object {
             self.movement.velocity.y = bounce;
             (bounce, self.prepare_stun_kill())
         } else {
-            self.shock_allow_bounce = self.original_allow_bounce;
+            self.shock.allow_bounce = self.original_allow_bounce;
             (0.0, None)
         }
     }
@@ -908,8 +899,8 @@ impl Object {
         }
     }
     fn finish_stun_landing_position(&mut self, data: StunLanding) -> ContactStep<StunContact, ()> {
-        if !self.shock_grounded_once {
-            self.shock_grounded_once = true;
+        if !self.shock.grounded_once {
+            self.shock.grounded_once = true;
         }
         if data.was_air && !self.landing_splat_done {
             self.record_bounce_land(data.old_y);
@@ -924,10 +915,10 @@ impl Object {
             if self.movement.velocity.y < 0.0 {
                 self.movement.velocity.y = 0.0;
             }
-            self.shock_was_airborne = false;
+            self.shock.was_airborne = false;
             self.set_status_disabled_freefall(false);
         } else {
-            self.shock_was_airborne = true;
+            self.shock.was_airborne = true;
             self.set_status_disabled_freefall(true);
         }
         self.finish_stun_ground(data.tail)

@@ -635,8 +635,8 @@ fn stunned_landing_does_not_splat_twice() {
     tmpl.set_health(200.0);
     let mut unit = Object::new(tmpl, ObjectId(9519), Team::USA);
     unit.was_airborne_last_frame = true;
-    unit.shock_was_airborne = true;
-    unit.shock_stun_frames = 40;
+    unit.shock.was_airborne = true;
+    unit.shock.stun_frames = 40;
     unit.physics_mass = 1.0;
     unit.fall_height_damage_factor = 1.0;
     unit.ground_height = 0.0;

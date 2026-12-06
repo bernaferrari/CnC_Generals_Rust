@@ -1707,7 +1707,7 @@ fn tighten_scatter_include_stunned_members() {
         .unwrap();
     {
         let u = logic.host_object_mut(b).unwrap();
-        u.shock_stun_frames = 40;
+        u.shock.stun_frames = 40;
         assert!(!u.can_move(), "stun must block can_move");
     }
     {
@@ -1726,7 +1726,7 @@ fn tighten_scatter_include_stunned_members() {
     let frame = logic.frame;
     {
         let u = logic.host_object_mut(b).unwrap();
-        u.shock_stun_frames = 40;
+        u.shock.stun_frames = 40;
         u.set_ai_state(
             AIState::Idle,
             frame,

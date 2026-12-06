@@ -1186,20 +1186,20 @@ impl Object {
         };
         bits &= !(1u128 << MC_BIT_STUNNED_FLAILING);
         bits &= !(1u128 << MC_BIT_STUNNED);
-        if self.shock_stun_frames > 15 {
+        if self.shock.stun_frames > 15 {
             bits |= 1u128 << MC_BIT_STUNNED_FLAILING;
-        } else if self.shock_stun_frames > 0 {
+        } else if self.shock.stun_frames > 0 {
             bits |= 1u128 << MC_BIT_STUNNED;
         }
         // FREEFALL residual: airborne while stunned (C++ IS_IN_FREEFALL path).
         use crate::game_logic::host_enum_table_residual::MC_BIT_FREEFALL;
         bits &= !(1u128 << MC_BIT_FREEFALL);
         let airborne = self.get_position().y > 0.05 || self.movement.velocity.y > 1.0;
-        if airborne && self.shock_stun_frames > 0 && self.shock_was_airborne {
+        if airborne && self.shock.stun_frames > 0 && self.shock.was_airborne {
             bits |= 1u128 << MC_BIT_FREEFALL;
         }
         // After first ground contact, prefer STUNNED over FLAILING even if frames high.
-        if self.shock_grounded_once && self.shock_stun_frames > 0 {
+        if self.shock.grounded_once && self.shock.stun_frames > 0 {
             use crate::game_logic::host_enum_table_residual::{
                 MC_BIT_STUNNED, MC_BIT_STUNNED_FLAILING,
             };

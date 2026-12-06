@@ -122,7 +122,7 @@ impl GameLogic {
         }
         let object = self.objects.get_mut(&id).unwrap();
         let state = object.jet_slow_death.as_mut().unwrap();
-        object.shock_roll_rate = state.roll_rate;
+        object.shock.roll_rate = state.roll_rate;
         state.roll_rate *= definition.roll_rate_delta;
 
         let fx = &definition.effects;
@@ -199,7 +199,7 @@ impl GameLogic {
             let state = object.jet_slow_death.as_mut().unwrap();
             state.hit_ground = true;
             state.hit_ground_frame = self.frame;
-            object.shock_pitch_rate = definition.pitch_rate;
+            object.shock.pitch_rate = definition.pitch_rate;
         }
         // C++ evaluates this even on the first ground contact frame.
         if secondary_due

@@ -861,7 +861,7 @@ fn ocl_create_debris_disposition_spawn() {
         "debris should receive disposition force"
     );
     assert!(
-        o.shock_allow_bounce,
+        o.shock.allow_bounce,
         "C++ setAllowBouncing(true) on flying CreateDebris"
     );
 }
