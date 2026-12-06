@@ -28,6 +28,7 @@ fn write_menu_artwork(
     source: &game_client::display::image::Image,
     assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     destination: &Path,
+    resolve_image: impl FnOnce(&str) -> Option<image::DynamicImage>,
 ) -> bool {
     use game_client::display::image::ImageStatus;
     use image::{GenericImageView, ImageFormat};
@@ -36,20 +37,18 @@ fn write_menu_artwork(
     let page = if let Some(image) = source.get_image_data() {
         image
     } else {
-        let filename = source.get_filename().replace('\\', "/");
-        let Some(stem) = Path::new(&filename).file_stem().and_then(|stem| stem.to_str()) else {
-            return false;
-        };
-        let Ok(mut assets) = assets.lock() else {
-            return false;
-        };
-        decoded = [("dds", ImageFormat::Dds), ("tga", ImageFormat::Tga)]
-            .into_iter()
-            .find_map(|(extension, format)| {
-                let path = format!("Art/Textures/{stem}.{extension}");
-                let bytes = assets.archive_file_system_mut().open_file_sync(&path).ok()?;
-                image::load_from_memory_with_format(&bytes, format).ok()
-            });
+        decoded = resolve_image(source.get_filename()).or_else(|| {
+            let filename = source.get_filename().replace('\\', "/");
+            let stem = Path::new(&filename).file_stem()?.to_str()?;
+            let mut assets = assets.lock().ok()?;
+            [("dds", ImageFormat::Dds), ("tga", ImageFormat::Tga)]
+                .into_iter()
+                .find_map(|(extension, format)| {
+                    let path = format!("Art/Textures/{stem}.{extension}");
+                    let bytes = assets.archive_file_system_mut().open_file_sync(&path).ok()?;
+                    image::load_from_memory_with_format(&bytes, format).ok()
+                })
+        });
         let Some(image) = decoded.as_ref() else { return false };
         image
     };
@@ -149,7 +148,7 @@ impl GpuiMenuHost {
         {
             let logo = artwork.and_then(|image| {
                 let path = directory.path().join("logo.png");
-                write_menu_artwork(image, assets, &path).then_some(path)
+                write_menu_artwork(image, assets, &path, |_| None).then_some(path)
             });
             self.shell_backdrop = Some(ShellBackdrop {
                 directory,
@@ -164,7 +163,7 @@ impl GpuiMenuHost {
     fn add_menu_artwork(
         &mut self,
         screen: &mut MenuScreen,
-        client: &mut game_client::core::GameClient,
+        client: &game_client::core::GameClient,
         world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
         assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     ) {
@@ -191,14 +190,16 @@ impl GpuiMenuHost {
                 .entry((name.to_owned(), use_legacy_images))
                 .or_insert_with(|| {
                     let path = directory.path().join(format!("{index}.png"));
-                    let write = |image: &mut game_client::display::image::Image| {
-                        let _ = gamelogic::system::engine_stores::with_world_services(world, || {
-                            image.ensure_image_data_loaded()
-                        });
-                        write_menu_artwork(image, assets, &path)
+                    let write = |image: &game_client::display::image::Image| {
+                        write_menu_artwork(image, assets, &path, |filename| {
+                            gamelogic::system::engine_stores::with_world_services(world, || {
+                                game_client::display::image::load_image_from_engine_filesystem(filename)
+                                    .ok()
+                            })
+                        })
                     };
                     if !use_legacy_images
-                        && let Some(image) = client.receiving_ui_image_mut(name)
+                        && let Some(image) = client.receiving_ui_image(name)
                         && write(image)
                     {
                         return Some(path);
@@ -209,13 +210,13 @@ impl GpuiMenuHost {
                         collection.downcast_ref::<parking_lot::RwLock<
                             game_client::display::image::ImageCollection,
                         >>()
-                    }) && let Some(image) = collection.write().find_image_by_name_mut(name)
+                    }) && let Some(image) = collection.read().find_image_by_name(name)
                         && write(image)
                     {
                         return Some(path);
                     }
                     if use_legacy_images
-                        && let Some(image) = client.receiving_ui_image_mut(name)
+                        && let Some(image) = client.receiving_ui_image(name)
                         && write(image)
                     {
                         return Some(path);

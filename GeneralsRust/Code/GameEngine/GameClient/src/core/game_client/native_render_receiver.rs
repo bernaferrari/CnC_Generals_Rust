@@ -635,10 +635,6 @@ impl GameClient {
         self.receiving_ui_images.as_ref()?.find_image_by_name(name)
     }
 
-    pub fn receiving_ui_image_mut(&mut self, name: &str) -> Option<&mut crate::display::image::Image> {
-        self.receiving_ui_images.as_mut()?.find_image_by_name_mut(name)
-    }
-
     /// Admit UI image definitions without sharing mutable GPU caches with peers.
     pub fn admit_receiving_ui_images(
         &mut self,
