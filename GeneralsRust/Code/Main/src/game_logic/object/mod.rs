@@ -2292,7 +2292,7 @@ pub use stealth::{
 };
 pub(crate) use stealth_update::StealthWorldFacts;
 pub(crate) use stealth_update::stealth_update_from_module;
-pub use generals_sim::stealth::{StealthForbiddenConditions, StealthUpdateData};
+pub use generals_game_domain::stealth::{StealthForbiddenConditions, StealthUpdateData};
 pub use visual::ObjectVisualInfo;
 
 #[cfg(test)]

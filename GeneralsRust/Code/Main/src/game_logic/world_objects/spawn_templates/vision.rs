@@ -389,10 +389,8 @@ impl GameLogic {
             return None;
         }
 
-        // Apply the receiving Main world's canonical Object status. The Core
-        // ShroudManager compatibility query consults process-global Core
-        // StealthManager/DetectionManager/ObjectManager singletons, whose IDs
-        // can alias this session's native ObjectIds.
+        // The shroud cache is geometric. Resolve each candidate in this
+        // world's object roster before applying viewer-relative visibility.
         let mut visible_objects = HashSet::with_capacity(raw_visible_objects.len());
         for object_id in raw_visible_objects {
             let id = ObjectId(object_id);

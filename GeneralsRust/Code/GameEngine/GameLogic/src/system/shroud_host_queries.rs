@@ -1,7 +1,7 @@
 //! GameLogic-side world access for the sim-owned `ShroudManager` passes.
 //!
 //! The shroud domain lives in `generals_sim::shroud` and takes the world reads
-//! it needs through [`ShroudWorldQueries`]/[`ShroudStealthQueries`]. This
+//! it needs through [`ShroudWorldQueries`]. This
 //! adapter supplies the same answers the original GameLogic copy produced —
 //! same locks, taken in the same order — so the move changes where the code
 //! lives, not when or how it observes the world.
@@ -14,24 +14,17 @@
 //!   like the original `&ObjectManager` borrow.
 //! - `check_line_of_sight` treats a terrain-lock failure like the original:
 //!   the terrain check is skipped and the sight ray stays clear.
-//! - `can_see_object_with_stealth` keeps the original fail directions: a
-//!   stealth-manager error reads as "not invisible"/zero strength (fails open
-//!   to visible), while an unavailable detection manager reads as `None`
-//!   (fails closed to not-detected). The detection lock is held while the
-//!   player's unit roster is read, exactly as before.
 
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 
 use game_engine::common::system::radar::get_radar_system;
 use generals_sim::shroud::{
-    ObjectID, ShroudLosObstacle, ShroudManager, ShroudObjectSight, ShroudStealthQueries,
+    ObjectID, ShroudLosObstacle, ShroudManager, ShroudObjectSight,
     ShroudWorldQueries,
 };
 
 use crate::common::{Coord3D, KindOf};
 use crate::object_manager::{ObjectManager, get_object_manager};
-use crate::system::detection_manager::{DetectionModifier, get_detection_manager};
-use crate::system::stealth_manager::get_stealth_manager;
 use crate::terrain::get_terrain_logic;
 
 /// Live `ShroudWorldQueries` bound to the driving instance's `ObjectManager`
@@ -225,68 +218,13 @@ fn terrain_los_clear(from: &Coord3D, to: &Coord3D) -> bool {
         .unwrap_or(true)
 }
 
-/// Stealth/detection answers from the live GameLogic managers.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct ShroudHostStealthQueries;
-
-impl ShroudStealthQueries for ShroudHostStealthQueries {
-    /// Stealth lock errors and unregistered objects count as "not invisible" —
-    /// the original fails open to visible.
-    fn is_invisible_to_player(&self, object_id: ObjectID, player_id: u32) -> bool {
-        let hold = get_stealth_manager();
-        match hold.lock() {
-            Ok(mgr) => mgr
-                .is_invisible_to_player(object_id, player_id as usize)
-                .unwrap_or(false),
-            Err(_) => false,
-        }
-    }
-
-    fn stealth_strength(&self, object_id: ObjectID) -> f32 {
-        let hold = get_stealth_manager();
-        match hold.lock() {
-            Ok(mgr) => mgr
-                .get_stealth_strength(object_id)
-                .map(|strength| strength.value())
-                .unwrap_or(0.0),
-            Err(_) => 0.0,
-        }
-    }
-
-    /// The detection lock is acquired first and held while the player's unit
-    /// roster is read — the original's acquisition order.
-    fn any_unit_detects_stealth(&self, player_id: u32, stealth_strength: f32) -> Option<bool> {
-        let hold = get_detection_manager();
-        let detection_mgr = match hold.lock() {
-            Ok(mgr) => mgr,
-            Err(_) => return None,
-        };
-
-        let player_units = match get_object_manager().read() {
-            Ok(obj_mgr) => obj_mgr.get_objects_owned_by_player(player_id),
-            Err(_) => Vec::new(),
-        };
-
-        for detector_id in player_units {
-            let modifier = DetectionModifier::default();
-            if let Ok(true) =
-                detection_mgr.can_detect_stealth(detector_id, stealth_strength, modifier)
-            {
-                return Some(true);
-            }
-        }
-        Some(false)
-    }
-}
-
 /// GameLogic refresh conveniences removed from the sim-owned `ShroudManager`.
 ///
 /// These wrappers resolve the driving instance's local player, frame clock,
 /// and radar — ambient handles the sim type no longer touches. The
 /// parameterized originals (`refresh_shroud_for_local_player_into`,
-/// `refresh_radar_shroud_for_player_into`) stay inherent; `update`,
-/// `replace_state`, and `can_see_object_with_stealth` take explicit world
-/// arguments at their call sites instead.
+/// `refresh_radar_shroud_for_player_into`) stay inherent. Both `update` and
+/// `replace_state` take explicit world arguments at their call sites.
 pub trait ShroudManagerHostExt {
     /// Refresh the driving instance's local-player shroud at its own clock.
     fn refresh_shroud_for_local_player(&mut self);

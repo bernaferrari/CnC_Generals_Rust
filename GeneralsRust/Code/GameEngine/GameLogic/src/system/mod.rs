@@ -7,14 +7,9 @@ pub mod build_assistant_bridge;
 pub mod cave_system;
 pub mod crate_system;
 pub mod damage;
-pub mod detection_events;
-pub mod detection_manager;
-pub mod detection_modifiers;
-pub mod detection_performance;
 pub mod engine_stores;
 pub mod world_ctx;
 pub mod world_logic_managers;
-pub mod explored_territory;
 #[path = "game_logic_impl/mod.rs"]
 pub mod game_logic;
 pub mod game_logic_dispatch;
@@ -27,12 +22,6 @@ pub mod object_data_provider;
 pub mod radar_notifier;
 pub mod rank_info;
 pub mod shroud_manager;
-pub mod stealth_conditions;
-pub mod stealth_errors;
-pub mod stealth_manager;
-pub mod stealth_special_power;
-pub mod stealth_upgrade;
-pub mod stealth_validation;
 pub mod thing_factory_bridge;
 
 // Game initialization system modules
@@ -74,12 +63,3 @@ pub use game_initialization::{
     load_map_ini_ui_overrides_with_armor_definition_targets,
     load_map_ini_ui_overrides_with_definition_targets,
 };
-
-#[cfg(test)]
-pub mod stealth_detection_integration_tests;
-
-#[cfg(test)]
-pub mod stealth_detection_comprehensive_tests;
-
-#[cfg(test)]
-pub mod stealth_stress_tests;

@@ -2,32 +2,16 @@
 //!
 //! Formerly process `OnceLock` / `Lazy` singletons under `system/` and
 //! `commands/command_queue`. Each `WorldServices` owns a fresh bundle so
-//! parallel instances never share stealth, detection, beacon, or
-//! command-queue state. Cave networks belong to each driving GameLogic.
+//! parallel instances never share beacon or command-queue state. Cave networks
+//! belong to each driving GameLogic.
 
 use crate::commands::command_queue::CommandQueueManager;
 use crate::common::{Int, MAX_PLAYER_COUNT};
 use crate::system::beacon_manager::BeaconManager;
-use crate::system::detection_events::DetectionEventManager;
-use crate::system::detection_manager::DetectionManager;
-use crate::system::detection_modifiers::DetectionModifierCalculator;
-use crate::system::explored_territory::ExploredTerritoryManager;
-use crate::system::stealth_conditions::StealthConditionsManager;
-use crate::system::stealth_manager::StealthManager;
-use crate::system::stealth_special_power::StealthSpecialPowerManager;
-use crate::system::stealth_upgrade::StealthUpgradeManager;
 use std::sync::{Arc, Mutex, RwLock};
 
 /// Bundle of GameLogic subsystem managers owned by one world/session.
 pub struct WorldLogicManagers {
-    pub stealth: Arc<Mutex<StealthManager>>,
-    pub detection: Arc<Mutex<DetectionManager>>,
-    pub stealth_conditions: Arc<Mutex<StealthConditionsManager>>,
-    pub stealth_upgrade: Arc<Mutex<StealthUpgradeManager>>,
-    pub stealth_special_power: Arc<Mutex<StealthSpecialPowerManager>>,
-    pub detection_events: Arc<Mutex<DetectionEventManager>>,
-    pub detection_modifiers: Arc<Mutex<DetectionModifierCalculator>>,
-    pub explored_territory: Arc<Mutex<ExploredTerritoryManager>>,
     pub beacon: Arc<Mutex<BeaconManager>>,
     pub command_queue: Arc<Mutex<CommandQueueManager>>,
     /// C++ `TheThingFactory` object-creation side (`ObjectFactory`).
@@ -64,14 +48,6 @@ impl WorldLogicManagers {
             crate::object::collide::partition_manager::PartitionManager::new(),
         ));
         Self {
-            stealth: Arc::new(Mutex::new(StealthManager::new())),
-            detection: Arc::new(Mutex::new(DetectionManager::new())),
-            stealth_conditions: Arc::new(Mutex::new(StealthConditionsManager::new())),
-            stealth_upgrade: Arc::new(Mutex::new(StealthUpgradeManager::new())),
-            stealth_special_power: Arc::new(Mutex::new(StealthSpecialPowerManager::new())),
-            detection_events: Arc::new(Mutex::new(DetectionEventManager::new())),
-            detection_modifiers: Arc::new(Mutex::new(DetectionModifierCalculator::new())),
-            explored_territory: Arc::new(Mutex::new(ExploredTerritoryManager::new())),
             beacon: Arc::new(Mutex::new(BeaconManager::new())),
             command_queue: Arc::new(Mutex::new(CommandQueueManager::new(
                 MAX_PLAYER_COUNT as Int,
@@ -105,41 +81,6 @@ impl Default for WorldLogicManagers {
 mod tests {
     use super::*;
     use crate::system::engine_stores::new_world_services;
-    use std::sync::{Arc, Barrier, Mutex};
-    use std::thread;
-
-    #[test]
-    fn parallel_worlds_keep_independent_logic_managers() {
-        // Owned path: no TLS binder — touch logic_managers().stealth on each Arc.
-        let barrier = Arc::new(Barrier::new(2));
-        let results = Arc::new(Mutex::new(Vec::new()));
-        let mut handles = Vec::new();
-        for seed in [11u32, 22u32] {
-            let barrier = Arc::clone(&barrier);
-            let results = Arc::clone(&results);
-            handles.push(thread::spawn(move || {
-                let services = new_world_services();
-                let stealth = Arc::clone(&services.logic_managers().stealth);
-                barrier.wait();
-                stealth.lock().unwrap().register_object(seed).unwrap();
-                barrier.wait();
-                let ok = stealth.lock().unwrap().get_stealth_status(seed, 0).is_ok();
-                let other = stealth
-                    .lock()
-                    .unwrap()
-                    .get_stealth_status(if seed == 11 { 22 } else { 11 }, 0)
-                    .is_err();
-                results.lock().unwrap().push((seed, ok, other));
-            }));
-        }
-        for h in handles {
-            h.join().unwrap();
-        }
-        let mut got = results.lock().unwrap();
-        got.sort_by_key(|(s, _, _)| *s);
-        assert!(got[0].1 && got[0].2);
-        assert!(got[1].1 && got[1].2);
-    }
 
     /// Factory, construction, crate and AI-integration state belongs to the
     /// published world rather than a process singleton.

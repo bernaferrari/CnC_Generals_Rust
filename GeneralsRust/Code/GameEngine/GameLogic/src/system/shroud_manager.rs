@@ -3,7 +3,7 @@
 //! The domain implementation moved to `generals_sim::shroud`; this module is
 //! the GameLogic facade. It re-exports every sim type under the original
 //! `system::shroud_manager` path and keeps the pieces that are inherently
-//! GameLogic-owned: the active-bundle accessor below, the live world/stealth
+//! GameLogic-owned: the active-bundle accessor below, the live world
 //! adapters in [`shroud_host_queries`], and the original call signatures as
 //! the [`ShroudManagerHostExt`] extension trait.
 //!
@@ -14,9 +14,7 @@
 mod shroud_host_queries;
 
 pub use generals_sim::shroud::*;
-pub use shroud_host_queries::{
-    ShroudHostQueries, ShroudHostStealthQueries, ShroudManagerHostExt,
-};
+pub use shroud_host_queries::{ShroudHostQueries, ShroudManagerHostExt};
 
 use std::sync::{Arc, Mutex};
 

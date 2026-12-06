@@ -434,7 +434,6 @@
 ../GeneralsRust/Code/GameEngine/GameLogic/src/ai/ai_player.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/ai/ai_skirmish_player_full.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/ai/ai_state_machine_full.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/ai/ai_targeting.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/ai/ai_update.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/ai/async_player.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/ai/dock.rs
@@ -886,11 +885,6 @@
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/beacon_manager.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/cave_system.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/crate_system.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/detection_events.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/detection_manager.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/detection_modifiers.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/detection_performance.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/explored_territory.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/game_initialization.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/game_logic_dispatch.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/game_logic.rs
@@ -903,16 +897,7 @@
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/radar_notifier.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/rank_info.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/shroud_manager.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_conditions.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_detection_comprehensive_tests.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_detection_integration_tests.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_errors.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_features_missing.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_manager.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_special_power.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_stress_tests.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_upgrade.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_validation.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/victory_conditions.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/systems.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/team.rs

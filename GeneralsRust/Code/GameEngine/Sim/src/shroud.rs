@@ -9,10 +9,9 @@
 //! structure sampler are not evidence of original C++ visibility-policy parity.
 //!
 //! The driving world owns one `ShroudManager` per game instance. World reads the
-//! visibility pass needs (object roster, terrain LOS, stealth/detection, local
-//! player identity, radar paint) arrive through [`ShroudWorldQueries`],
-//! [`ShroudStealthQueries`], and explicit parameters — this module holds no
-//! process statics and resolves no ambient engine state on its own.
+//! visibility pass needs (object roster, terrain LOS, local player identity,
+//! radar paint) arrive through [`ShroudWorldQueries`] and explicit parameters.
+//! This module holds no process statics or ambient engine handles.
 
 pub mod radar_scan;
 pub mod spy_drone;
@@ -137,21 +136,6 @@ pub trait ShroudWorldQueries {
     fn los_obstacle(&self, object_id: ObjectID) -> Option<ShroudLosObstacle>;
 }
 
-/// Stealth/detection access for `can_see_object_with_stealth`.
-///
-/// The original fail-open/fail-closed lock behavior is part of the contract:
-/// stealth-side errors count as "not invisible" and zero strength, while an
-/// unavailable detection manager (`None` answer) counts as not detected.
-pub trait ShroudStealthQueries {
-    /// `true` when `object_id` is registered and still invisible to `player_id`.
-    fn is_invisible_to_player(&self, object_id: ObjectID, player_id: u32) -> bool;
-    /// Stealth strength scalar; `0.0` on any error.
-    fn stealth_strength(&self, object_id: ObjectID) -> f32;
-    /// `Some(true)` when at least one of `player_id`'s units detects
-    /// `stealth_strength`; `None` when detection is unavailable (fail-closed).
-    fn any_unit_detects_stealth(&self, player_id: u32, stealth_strength: f32) -> Option<bool>;
-}
-
 /// Object- and terrain-free world answers for `ShroudManager` passes that run
 /// without a live object roster (unit tests, headless fixtures, empty worlds).
 /// Every roster answer is empty and terrain never blocks, matching the
@@ -183,18 +167,6 @@ impl ShroudWorldQueries for EmptyShroudWorld {
     }
     fn los_obstacle(&self, _object_id: ObjectID) -> Option<ShroudLosObstacle> {
         None
-    }
-}
-
-impl ShroudStealthQueries for EmptyShroudWorld {
-    fn is_invisible_to_player(&self, _object_id: ObjectID, _player_id: u32) -> bool {
-        false
-    }
-    fn stealth_strength(&self, _object_id: ObjectID) -> f32 {
-        0.0
-    }
-    fn any_unit_detects_stealth(&self, _player_id: u32, _stealth_strength: f32) -> Option<bool> {
-        Some(false)
     }
 }
 
@@ -2154,65 +2126,6 @@ impl ShroudManager {
         }
 
         self.player_visible_objects[player_id as usize].contains(&object_id)
-    }
-
-    /// Check if a player can actually see an object considering stealth
-    ///
-    /// This method extends the basic FOW visibility check by also considering
-    /// whether the object is stealthed and whether the player has detection
-    /// capability to see through that stealth.
-    ///
-    /// # Integration with Stealth System
-    ///
-    /// Visibility logic:
-    /// 1. If object is not in FOW (can_see_object returns false): NOT visible
-    /// 2. If object is in FOW but stealthed (is_invisible_to_player): Check detection
-    /// 3. If detection can detect stealth: visible, otherwise NOT visible
-    /// 4. If object not stealthed or stealth is revealed: visible
-    ///
-    /// # Arguments
-    ///
-    /// * `player_id` - Which player (0-7)
-    /// * `object_id` - Which object to check
-    ///
-    /// # Returns
-    ///
-    /// `true` if the object is visible to this player (considering stealth/detection)
-    ///
-    /// `stealth` resolves the driving world's stealth/detection state. The
-    /// original fail-open stealth errors and fail-closed detection errors are
-    /// preserved through `ShroudStealthQueries`' contract.
-    pub fn can_see_object_with_stealth(
-        &self,
-        player_id: u32,
-        object_id: ObjectID,
-        stealth: &dyn ShroudStealthQueries,
-    ) -> Result<bool, String> {
-        if player_id >= MAX_PLAYER_COUNT as u32 {
-            return Ok(false);
-        }
-
-        // First check: Is the object in line-of-sight (FOW check)?
-        if !self.can_see_object(player_id, object_id) {
-            return Ok(false); // Not visible due to fog-of-war
-        }
-
-        // Second check: Is the object stealthed? Lock error or an unregistered
-        // object counts as "not invisible" — the original fails open to visible.
-        if !stealth.is_invisible_to_player(object_id, player_id) {
-            return Ok(true);
-        }
-
-        // Object is stealthed - check if we have detection capability.
-        // The stealth lock is released before the detection pass runs.
-        let stealth_strength = stealth.stealth_strength(object_id);
-
-        // Find a detector unit owned by the player that can detect this object.
-        // `None` is the original detection-lock error path, fail-closed.
-        Ok(matches!(
-            stealth.any_unit_detects_stealth(player_id, stealth_strength),
-            Some(true)
-        ))
     }
 
     /// Get all visible objects for a player

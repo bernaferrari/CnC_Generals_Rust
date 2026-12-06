@@ -5,8 +5,6 @@ use generals_sim::scripting::program::{
     ScriptActionType, ScriptList,
 };
 use gamelogic::scripting::engine::ScriptEngine;
-use gamelogic::system::detection_manager::get_detection_manager;
-use gamelogic::system::stealth_manager::{StealthStatus, get_stealth_manager};
 use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
 
 fn minimal_map(root: &std::path::Path) -> std::path::PathBuf {
@@ -66,23 +64,8 @@ fn reveal_all(world: &mut GameLogic, side: &str) {
         .unwrap();
 }
 
-struct GlobalStealthCleanup(u32);
-
-impl Drop for GlobalStealthCleanup {
-    fn drop(&mut self) {
-        let _ = get_stealth_manager()
-            .lock()
-            .unwrap()
-            .unregister_object(self.0);
-        let _ = get_detection_manager()
-            .lock()
-            .unwrap()
-            .unregister_object(self.0);
-    }
-}
-
 #[test]
-fn live_visibility_uses_receiving_object_status_not_core_singletons() {
+fn live_visibility_keeps_same_id_cloak_and_detection_separate_between_worlds() {
     let owner_root = tempfile::tempdir().unwrap();
     let peer_root = tempfile::tempdir().unwrap();
     let owner_map = minimal_map(owner_root.path());
@@ -102,7 +85,6 @@ fn live_visibility_uses_receiving_object_status_not_core_singletons() {
         owner_target, peer_target,
         "sessions reuse the target ObjectId"
     );
-    let id = owner_target.0;
 
     // Keep the local player active in the owner match without granting it a
     // detector. Victory processing otherwise eliminates its empty force.
@@ -141,30 +123,6 @@ fn live_visibility_uses_receiving_object_status_not_core_singletons() {
     // Publish the shroud observation through the regular world update.
     peer.update_with_dt(1.0 / 30.0);
     assert!(peer.host_object(peer_target).unwrap().status.detected);
-
-    // Seed the legacy Core singleton with a conflicting same-ID invisible
-    // entry. Before the migration, its process-global answer hid both worlds.
-    {
-        let detection_manager = get_detection_manager();
-        let mut detection = detection_manager.lock().unwrap();
-        let _ = detection.unregister_object(id);
-    }
-    {
-        let stealth_manager = get_stealth_manager();
-        let mut stealth = stealth_manager.lock().unwrap();
-        let _ = stealth.unregister_object(id);
-        stealth.register_object(id).unwrap();
-        stealth
-            .set_stealth_status(id, 1, StealthStatus::Invisible)
-            .unwrap();
-        stealth
-            .set_stealth_strength(
-                id,
-                gamelogic::system::stealth_manager::StealthStrength::strong_stealth(),
-            )
-            .unwrap();
-    }
-    let _cleanup = GlobalStealthCleanup(id);
 
     assert!(
         owner.get_player(1).unwrap().is_alive,
