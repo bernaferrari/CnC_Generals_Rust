@@ -312,14 +312,14 @@ impl RenderPipeline {
         let mut direct_scene_candidate_bindings = HashSet::new();
 
         enum Candidate {
-            Actor(usize),
+            Mesh(usize),
             #[cfg(feature = "game_client")]
             NativeActor(usize, game_client::core::PresentationDirectDrawableBindingKey),
             #[cfg(feature = "game_client")]
             Aux(game_client::core::game_client::NativeAuxiliaryReceipt),
         }
         #[cfg(feature = "game_client")]
-        let candidates = if let Some(roster) = native_roster {
+        let mut candidates = if let Some(roster) = native_roster {
             let mut actors = game_engine::common::fast_hash::FxHashMap::with_capacity_and_hasher(
                 unit_inputs.len(),
                 Default::default(),
@@ -362,20 +362,28 @@ impl RenderPipeline {
             ordered
         } else {
             ordered_input_indices()
-                .map(Candidate::Actor)
+                .map(Candidate::Mesh)
                 .collect::<Vec<_>>()
         };
         #[cfg(not(feature = "game_client"))]
-        let candidates = ordered_input_indices()
-            .map(Candidate::Actor)
+        let mut candidates = ordered_input_indices()
+            .map(Candidate::Mesh)
             .collect::<Vec<_>>();
+        if let Some(presentation) = presentation.as_deref() {
+            // Rally flags are client overlays with their own render inputs.
+            // Only the simulation actor inputs above require roster entries.
+            for marker in presentation.rally_point_marker_inputs() {
+                candidates.push(Candidate::Mesh(unit_inputs.len()));
+                unit_inputs.push(marker);
+            }
+        }
         let object_ids_elapsed = object_ids_started.elapsed();
 
         // C++ constructor-prepended Drawable visitation; render depth sorting
         // remains a later stage and never chooses callback execution priority.
         for candidate in candidates {
             let index = match candidate {
-                Candidate::Actor(index) => index,
+                Candidate::Mesh(index) => index,
                 #[cfg(feature = "game_client")]
                 Candidate::NativeActor(index, key) => {
                     if !native_receiver

@@ -474,12 +474,12 @@ impl PresentationFrame {
             owned_mesh_ids.insert(input.id);
             inputs.push(input);
         }
-        self.append_rally_point_marker_inputs(&mut inputs);
         inputs
     }
 
-    /// C++ ControlBar::showRallyPoint — 3D RallyPointMarker, not a yellow line.
-    fn append_rally_point_marker_inputs(&self, inputs: &mut Vec<UnitRenderInput>) {
+    /// ControlBar::showRallyPoint creates a client-only drawable.
+    pub(crate) fn rally_point_marker_inputs(&self) -> Vec<UnitRenderInput> {
+        let mut inputs = Vec::new();
         let mut leftover_any = false;
         #[cfg(feature = "game_client")]
         {
@@ -512,6 +512,8 @@ impl PresentationFrame {
                 marker.destroyed = false;
                 marker.contained_by = None;
                 marker.draw_playback_identity = None;
+                marker.receiving_draw_models = None;
+                marker.drawable_shroud = Default::default();
                 let mut input = UnitRenderInput::from_renderable_with_environment(
                     self.asset_owner.0.as_deref(),
                     &marker,
@@ -535,7 +537,7 @@ impl PresentationFrame {
             }
         }
         if leftover_any {
-            return;
+            return inputs;
         }
         for object in &self.objects {
             if object.destroyed || !object.selected {
@@ -557,6 +559,8 @@ impl PresentationFrame {
             marker.rally_point = None;
             marker.contained_by = None;
             marker.draw_playback_identity = None;
+            marker.receiving_draw_models = None;
+            marker.drawable_shroud = Default::default();
             let mut input = UnitRenderInput::from_renderable_with_environment(
                 self.asset_owner.0.as_deref(),
                 &marker,
@@ -578,6 +582,7 @@ impl PresentationFrame {
                 .unwrap_or_default();
             inputs.push(input);
         }
+        inputs
     }
 
     /// C++ `OverlordContain::friend_getRider` is the first contained portable

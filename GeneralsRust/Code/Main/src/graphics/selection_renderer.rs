@@ -791,7 +791,7 @@ fn collect_remaining_blob_shadows(
         .collect()
 }
 
-/// Rally flag is the leftover RallyPointMarker mesh (unit_render_inputs), not a line.
+/// ControlBar renders the rally flag as a separate mesh.
 fn pack_rally_point_lines(_frame: &crate::presentation_frame::PresentationFrame) -> Vec<f32> {
     Vec::new()
 }

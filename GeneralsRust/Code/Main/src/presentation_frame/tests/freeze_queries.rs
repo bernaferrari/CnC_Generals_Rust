@@ -1209,6 +1209,14 @@ fn production_queue_freezes_from_building_data() {
     assert_eq!(ro.rally_point, Some(glam::Vec3::new(12.0, 0.0, 3.0)));
     assert_eq!(ro.guard_position, Some(glam::Vec3::new(1.0, 0.0, 1.0)));
     assert_eq!(frame.structures_with_production().len(), 1);
+
+    let mut frame = frame;
+    frame.objects.iter_mut().find(|object| object.id == id).unwrap().selected = true;
+    assert!(frame.unit_render_inputs().iter().all(|input| input.template_name != "RallyPointMarker"));
+    let markers = frame.rally_point_marker_inputs();
+    assert_eq!(markers.len(), 1);
+    assert_eq!(markers[0].position, glam::Vec3::new(12.0, 0.0, 3.0));
+    assert!(!markers[0].drawable_shroud.lifetime.is_direct_host_object());
 }
 
 #[test]
