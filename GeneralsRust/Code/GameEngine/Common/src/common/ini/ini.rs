@@ -1485,6 +1485,31 @@ impl INI {
         self.line_crc.take()
     }
 
+    /// Snapshot the attached accumulator without consuming or detaching it.
+    ///
+    /// Boot-time INI identity diagnostics need the running digest between
+    /// sources while the same accumulator continues through later sources.
+    pub fn line_crc_digest(&self) -> Option<u32> {
+        self.line_crc.as_ref().map(WordCrc::digest)
+    }
+
+    /// Byte length of the currently prepared source, when it is knowable.
+    ///
+    /// This is a diagnostic snapshot only. It performs no source read or
+    /// normalization; byte-input length is exact, while file-input length is
+    /// queried from filesystem metadata. The method returns `None` outside a
+    /// prepared `with_*_source` operation or if file metadata is unavailable.
+    pub fn prepared_source_byte_len(&self) -> Option<usize> {
+        match self.file.as_ref()? {
+            IniInput::File(reader) => reader
+                .get_ref()
+                .metadata()
+                .ok()
+                .and_then(|metadata| usize::try_from(metadata.len()).ok()),
+            IniInput::Bytes(reader) => Some(reader.get_ref().len()),
+        }
+    }
+
     /// Move completed script-label blocks to the driving engine, in source order.
     /// Completed blocks remain available even if a later block fails to parse.
     pub fn take_script_template_definitions(

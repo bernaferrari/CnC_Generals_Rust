@@ -65,3 +65,24 @@ fn taking_the_accumulator_moves_the_same_stream_to_another_parser() {
     b.with_inline_source("Suffix = 2\n", read_all).unwrap();
     assert_eq!(finish(&mut b), 0xc696_45c2u32.to_be());
 }
+
+#[test]
+fn line_crc_and_source_length_snapshots_are_read_only_midstream() {
+    const SOURCE: &str = "Prefix = 1\nSuffix = 2";
+    let mut ini = INI::new();
+    install(&mut ini);
+    ini.with_inline_source(SOURCE, |ini| {
+        ini.read_line()?;
+        let first_digest = ini.line_crc_digest().unwrap();
+        assert_eq!(ini.get_line_num(), 1);
+        assert_eq!(ini.prepared_source_byte_len(), Some(SOURCE.len()));
+        read_all(ini)?;
+        assert_ne!(ini.line_crc_digest(), Some(first_digest));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(ini.prepared_source_byte_len(), None);
+    let snapshot = ini.line_crc_digest().unwrap();
+    assert_eq!(finish(&mut ini), snapshot);
+    assert!(ini.line_crc_digest().is_none());
+}
