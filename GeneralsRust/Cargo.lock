@@ -3499,7 +3499,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-io",
- "async-lock",
  "base64 0.23.1",
  "bincode",
  "bincode_legacy",

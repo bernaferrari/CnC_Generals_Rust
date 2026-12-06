@@ -103,10 +103,11 @@ chrono = { version = "0.4.45", features = ["serde"] }
 
 # Async
 tokio = { version = "1.53.1", features = ["full"] }
-async-trait = "0.1.92"
 futures = "0.3.34"
 futures-util = "0.3.34"
 pollster = "1.0.1"
+async-lock = "3.4"
+async-trait = "0.1.92"
 
 # Concurrency
 rayon = "1.12.0"

@@ -60,7 +60,6 @@ hot-reload = []
 compressed-assets = []
 
 [dependencies]
-async-lock = "3.4"
 tempfile = { workspace = true }
 flate2 = { workspace = true }
 generals_map = { path = "../GameEngine/Map" }

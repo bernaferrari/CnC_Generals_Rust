@@ -17,7 +17,7 @@ autoexamples = false
 workspace = true
 
 [dependencies]
-async-lock = "3.4"
+async-lock.workspace = true
 event-listener = "5.4"
 futures.workspace = true
 generals_particles = { path = "../Particles" }
