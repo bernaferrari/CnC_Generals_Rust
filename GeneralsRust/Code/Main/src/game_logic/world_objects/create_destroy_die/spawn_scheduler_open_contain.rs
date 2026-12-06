@@ -164,7 +164,7 @@ impl GameLogic {
         }
         if let Some(child) = self.objects.get_mut(&child_id) {
             child.ignored_obstacle_id = None;
-            child.ignore_collisions_with = None;
+            child.collision_interaction.ignore_collisions_with = None;
             child.ignore_collisions_until_frame = self.frame.saturating_add(30);
         }
         let _ = self.adjust_to_possible_destination(child_id, &mut end);

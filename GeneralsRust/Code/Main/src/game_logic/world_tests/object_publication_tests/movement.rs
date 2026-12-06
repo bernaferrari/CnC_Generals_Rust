@@ -793,8 +793,8 @@ fn publication_preserves_landing_and_pending_bounce_audio() {
         o.last_bounce_volume = 0.75;
         o.bounce_audio_pending = 2;
         o.allow_collide_force = false;
-        o.last_collidee = Some(other);
-        o.ignore_collisions_with = Some(other);
+        o.collision_interaction.last_collidee = Some(other);
+        o.collision_interaction.ignore_collisions_with = Some(other);
     }
     let _frame = publish(&mut logic);
     let o = logic.host_object(oid).unwrap();
@@ -805,7 +805,7 @@ fn publication_preserves_landing_and_pending_bounce_audio() {
     assert_eq!(o.bounce_sound_name, "Module:Bounce");
     assert_eq!(o.last_bounce_volume, 0.75);
     assert!(!o.allow_collide_force);
-    assert_eq!(o.last_collidee, Some(other));
+    assert_eq!(o.collision_interaction.last_collidee, Some(other));
 }
 
 #[test]

@@ -487,18 +487,14 @@ pub struct Object {
     /// C++ BodyModule back crushed residual.
     #[serde(default)]
     pub back_crushed: bool,
-    /// C++ PhysicsBehavior m_currentOverlap residual.
+    /// C++ PhysicsBehavior collision-interaction residuals
+    /// (`m_currentOverlap`, `m_ignoreCollisionsWith`, `m_lastCollidee`).
     #[serde(default)]
-    pub physics_current_overlap: Option<ObjectId>,
+    pub collision_interaction:
+        generals_sim::collision_interaction::CollisionInteractionState,
     /// C++ PhysicsBehavior m_previousOverlap residual.
     #[serde(default)]
     pub physics_previous_overlap: Option<ObjectId>,
-    /// C++ PhysicsBehavior m_ignoreCollisionsWith residual.
-    #[serde(default)]
-    pub ignore_collisions_with: Option<ObjectId>,
-    /// C++ PhysicsBehavior m_lastCollidee residual.
-    #[serde(default)]
-    pub last_collidee: Option<ObjectId>,
     /// C++ PhysicsBehaviorModuleData m_allowCollideForce residual (default true).
     #[serde(default = "default_true")]
     pub allow_collide_force: bool,

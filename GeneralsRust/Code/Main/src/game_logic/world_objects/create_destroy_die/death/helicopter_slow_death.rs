@@ -263,7 +263,7 @@ impl GameLogic {
         let position = object.get_position();
         let birth = (object.visual_object_generation, self.visual_world_epoch);
         let hit_tree = object
-            .last_collidee
+            .collision_interaction.last_collidee
             .and_then(|other| self.objects.get(&other))
             .is_some_and(|object| object.is_kind_of(KindOf::Shrubbery));
         let view = FlightTerrainView {

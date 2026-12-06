@@ -183,7 +183,7 @@ fn ai_blocked_sets_speed_cap() {
 
     assert!(logic.try_physics_collide(aid, bid, 8.0).unwrap());
     let a = logic.objects.get(&aid).unwrap();
-    assert_eq!(a.last_collidee, Some(bid));
+    assert_eq!(a.collision_interaction.last_collidee, Some(bid));
     assert!(
         a.is_blocked,
         "valid ground movers must reach the blocked branch"
@@ -230,7 +230,7 @@ fn panicking_infantry_stays_on_the_blocked_path() {
 
     assert!(logic.try_physics_collide(aid, bid, 5.0).unwrap());
     let a = logic.objects.get(&aid).unwrap();
-    assert_eq!(a.last_collidee, Some(bid));
+    assert_eq!(a.collision_interaction.last_collidee, Some(bid));
     assert!(
         a.is_blocked,
         "MODELCONDITION_PANICKING is not AI_PANIC and must not skip the block"
@@ -271,7 +271,7 @@ fn collision_without_current_locomotor_does_not_mark_blocked() {
 
     assert!(logic.try_physics_collide(aid, bid, 5.0).unwrap());
     let a = logic.objects.get(&aid).unwrap();
-    assert_eq!(a.last_collidee, Some(bid));
+    assert_eq!(a.collision_interaction.last_collidee, Some(bid));
     assert!(
         !a.is_blocked,
         "a missing current locomotor fails the C++ ground-movement gate"
@@ -375,7 +375,7 @@ fn tick_physics_collisions_all_crushes_nearby() {
     assert_eq!(inf.status.death_type, HostDeathType::Crushed);
     // Overlap advanced: previous set, current cleared.
     let tank = logic.objects.get(&tid).unwrap();
-    assert!(tank.physics_current_overlap.is_none());
+    assert!(tank.collision_interaction.current_overlap.is_none());
 }
 
 #[test]
@@ -881,7 +881,7 @@ fn collide_immobile_is_kindof_immobile_not_can_move() {
     logic.objects.get_mut(&mid).unwrap().allow_collide_force = true;
     assert!(logic.try_physics_collide(mid, dead, 10.0).unwrap());
     let tank = logic.objects.get(&mid).unwrap();
-    assert_eq!(tank.last_collidee, Some(dead));
+    assert_eq!(tank.collision_interaction.last_collidee, Some(dead));
     assert!(
         tank.movement.velocity != Vec3::ZERO,
         "mobile-mobile must not stiffness-zero vel; vel={:?}",
@@ -957,7 +957,7 @@ fn try_physics_collide_skips_container_contained() {
         "container/contained skip must not stiffness-zero vel; vel={:?}",
         occ.movement.velocity
     );
-    assert_eq!(occ.last_collidee, None);
+    assert_eq!(occ.collision_interaction.last_collidee, None);
 }
 
 #[test]

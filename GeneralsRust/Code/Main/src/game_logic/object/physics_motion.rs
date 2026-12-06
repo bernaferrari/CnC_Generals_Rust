@@ -31,7 +31,8 @@ impl Object {
         {
             if self.is_blocked {
                 self.ignore_collisions_until_frame = self.ignore_collisions_until_frame.max(60);
-                self.ignore_collisions_with = Some(threat_id);
+                self.collision_interaction
+                    .set_ignore_collisions_with(Some(threat_id));
             }
             return;
         }
@@ -75,7 +76,8 @@ impl Object {
         {
             if self.is_blocked {
                 self.ignore_collisions_until_frame = self.ignore_collisions_until_frame.max(60);
-                self.ignore_collisions_with = Some(threat_id);
+                self.collision_interaction
+                    .set_ignore_collisions_with(Some(threat_id));
             }
             return false;
         }
@@ -201,17 +203,17 @@ impl Object {
         self.movement_yield.request_self_yield_from = None;
     }
     pub fn set_ignore_collisions_with(&mut self, id: Option<ObjectId>) {
-        self.ignore_collisions_with = id;
+        self.collision_interaction.set_ignore_collisions_with(id);
     }
 
     /// C++ PhysicsBehavior::isIgnoringCollisionsWith residual.
     pub fn is_ignoring_collisions_with(&self, id: ObjectId) -> bool {
-        self.ignore_collisions_with == Some(id)
+        self.collision_interaction.is_ignoring_collisions_with(id)
     }
 
     /// C++ PhysicsBehavior::isCurrentlyOverlapped residual.
     pub fn is_currently_overlapped(&self, id: ObjectId) -> bool {
-        self.physics_current_overlap == Some(id)
+        self.collision_interaction.is_currently_overlapped(id)
     }
 
     /// C++ PhysicsBehavior::wasPreviouslyOverlapped residual.
@@ -221,9 +223,7 @@ impl Object {
 
     /// C++ PhysicsBehavior::addOverlap residual.
     pub fn add_physics_overlap(&mut self, id: ObjectId) {
-        if !self.is_currently_overlapped(id) {
-            self.physics_current_overlap = Some(id);
-        }
+        self.collision_interaction.add_overlap(id);
     }
 
     fn ensure_crush_levels(&mut self) {
@@ -324,8 +324,7 @@ impl Object {
 
     /// End-of-frame overlap residual: previous = current, clear current.
     pub fn advance_physics_overlap_frame(&mut self) {
-        self.physics_previous_overlap = self.physics_current_overlap;
-        self.physics_current_overlap = None;
+        self.physics_previous_overlap = self.collision_interaction.end_frame_overlap();
     }
 
     pub fn scrub_velocity_2d(&mut self, desired_velocity: f32) {

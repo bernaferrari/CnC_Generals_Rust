@@ -378,7 +378,7 @@ mod tests {
             object.allow_to_fall = true;
             object.was_airborne_last_frame = true;
             object.immune_to_falling_damage = true;
-            object.physics_current_overlap = Some(ObjectId(8));
+            object.collision_interaction.current_overlap = Some(ObjectId(8));
             object.physics_previous_overlap = Some(ObjectId(9));
             object.motive_force_expires = 3;
         }
@@ -402,7 +402,7 @@ mod tests {
                 object.physics_previous_accel,
                 object.shock.allow_bounce,
                 object.was_airborne_last_frame,
-                object.physics_current_overlap,
+                object.collision_interaction.current_overlap,
                 object.physics_previous_overlap,
                 object.motive_force_expires,
             )

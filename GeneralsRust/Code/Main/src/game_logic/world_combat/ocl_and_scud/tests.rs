@@ -114,7 +114,7 @@ End"
         assert_eq!(object.producer_id, Some(source));
         assert_eq!(object.owner_player_id, Some(1));
         assert_eq!(object.get_position(), origin + Vec3::new(1.0, 3.0, 2.0));
-        assert_eq!(object.ignore_collisions_with, Some(source));
+        assert_eq!(object.collision_interaction.ignore_collisions_with, Some(source));
     }
     for id in [attached, overflow, chute] {
         if id != chute {

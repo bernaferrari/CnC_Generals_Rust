@@ -352,7 +352,7 @@ fn authored_team_panic_bounces_infantry_collision_before_blocked_state() {
     );
     assert!(logic.try_physics_collide(PANIC_UNIT, BLOCKER, 5.0).unwrap());
     let unit = &logic.objects[&PANIC_UNIT];
-    assert_eq!(unit.last_collidee, Some(BLOCKER));
+    assert_eq!(unit.collision_interaction.last_collidee, Some(BLOCKER));
     assert!(
         !unit.is_blocked,
         "AI_PANIC collision returns bounce before setting m_isBlocked"

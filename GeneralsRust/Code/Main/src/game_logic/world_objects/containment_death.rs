@@ -363,7 +363,7 @@ impl GameLogic {
             );
             rider.status.moving = true;
             rider.ignored_obstacle_id = Some(container_id);
-            rider.ignore_collisions_with = Some(container_id);
+            rider.collision_interaction.ignore_collisions_with = Some(container_id);
             rider.set_status_attacking(false);
         }
         self.path_approach_with_state_ignoring(

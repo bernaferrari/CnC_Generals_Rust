@@ -297,8 +297,8 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
                 assert_eq!(a.movement.velocity, b.movement.velocity);
                 assert_eq!(a.physics_accel, b.physics_accel);
                 assert_eq!(a.previous_acceleration(), b.previous_acceleration());
-                assert_eq!(a.last_collidee, b.last_collidee);
-                assert_eq!(a.physics_current_overlap, b.physics_current_overlap);
+                assert_eq!(a.collision_interaction.last_collidee, b.collision_interaction.last_collidee);
+                assert_eq!(a.collision_interaction.current_overlap, b.collision_interaction.current_overlap);
                 assert_eq!(a.physics_previous_overlap, b.physics_previous_overlap);
                 assert_eq!(a.shock.stun_frames, b.shock.stun_frames);
                 assert_eq!(a.shock.allow_bounce, b.shock.allow_bounce);
@@ -412,7 +412,7 @@ fn overlap_advances_for_mobile_wreck_and_hidden_stunned_objects() {
         object.status.destroyed = destroyed;
         object.allow_to_fall = destroyed;
         object.shock.stun_frames = stun;
-        object.physics_current_overlap = Some(overlap);
+        object.collision_interaction.current_overlap = Some(overlap);
         object.landing_splat_done = true;
         cases.push((id, advances));
     }
@@ -423,7 +423,7 @@ fn overlap_advances_for_mobile_wreck_and_hidden_stunned_objects() {
     for (id, advances) in cases {
         let object = &world.objects[&id];
         assert_eq!(object.physics_previous_overlap, advances.then_some(overlap));
-        assert_eq!(object.physics_current_overlap, (!advances).then_some(overlap));
+        assert_eq!(object.collision_interaction.current_overlap, (!advances).then_some(overlap));
         assert!(!object.landing_splat_done);
     }
 }

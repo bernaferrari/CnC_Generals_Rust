@@ -294,10 +294,10 @@ impl PhysicsBehaviorResidual {
             shock_was_airborne: object.shock.was_airborne,
             shock_grounded_once: object.shock.grounded_once,
             shock_up_z: object.shock.up_z,
-            current_overlap: object.physics_current_overlap,
+            current_overlap: object.collision_interaction.current_overlap,
             previous_overlap: object.physics_previous_overlap,
-            ignore_collisions_with: object.ignore_collisions_with,
-            last_collidee: object.last_collidee,
+            ignore_collisions_with: object.collision_interaction.ignore_collisions_with,
+            last_collidee: object.collision_interaction.last_collidee,
             motive_force_expires: object.motive_force_expires,
             extra_friction: object.extra_friction,
         }
@@ -326,10 +326,10 @@ impl PhysicsBehaviorResidual {
         object.shock.was_airborne = self.shock_was_airborne;
         object.shock.grounded_once = self.shock_grounded_once;
         object.shock.up_z = self.shock_up_z;
-        object.physics_current_overlap = self.current_overlap;
+        object.collision_interaction.current_overlap = self.current_overlap;
         object.physics_previous_overlap = self.previous_overlap;
-        object.ignore_collisions_with = self.ignore_collisions_with;
-        object.last_collidee = self.last_collidee;
+        object.collision_interaction.ignore_collisions_with = self.ignore_collisions_with;
+        object.collision_interaction.last_collidee = self.last_collidee;
         object.motive_force_expires = self.motive_force_expires;
         object.extra_friction = self.extra_friction;
         object.refresh_model_condition_bits();
@@ -383,9 +383,9 @@ mod tests {
         src.shock.stun_frames = 40;
         src.shock.yaw_rate = 0.3;
         src.shock.pitch_rate = -0.1;
-        src.physics_current_overlap = Some(ObjectId(7));
+        src.collision_interaction.current_overlap = Some(ObjectId(7));
         src.physics_previous_overlap = Some(ObjectId(8));
-        src.ignore_collisions_with = Some(ObjectId(3));
+        src.collision_interaction.ignore_collisions_with = Some(ObjectId(3));
         src.motive_force_expires = 5;
         src.extra_friction = -0.02;
         src.refresh_model_condition_bits();
@@ -399,9 +399,9 @@ mod tests {
             .expect("apply");
         assert_eq!(dst.shock.stun_frames, 40);
         assert!((dst.shock.yaw_rate - 0.3).abs() < 1e-6);
-        assert_eq!(dst.physics_current_overlap, Some(ObjectId(7)));
+        assert_eq!(dst.collision_interaction.current_overlap, Some(ObjectId(7)));
         assert_eq!(dst.physics_previous_overlap, Some(ObjectId(8)));
-        assert_eq!(dst.ignore_collisions_with, Some(ObjectId(3)));
+        assert_eq!(dst.collision_interaction.ignore_collisions_with, Some(ObjectId(3)));
         assert_eq!(dst.motive_force_expires, 5);
         assert!((dst.extra_friction + 0.02).abs() < 1e-6);
         assert!(host_model_condition_has(

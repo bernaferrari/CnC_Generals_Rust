@@ -199,7 +199,7 @@ impl GameLogic {
                 )?
             {
                 if let Some(a) = self.objects.get_mut(&a_id) {
-                    a.last_collidee = Some(b_id);
+                    a.collision_interaction.last_collidee = Some(b_id);
                 }
             }
             return Ok(true);
@@ -224,7 +224,7 @@ impl GameLogic {
                 )?
             {
                 if let Some(a) = self.objects.get_mut(&a_id) {
-                    a.last_collidee = Some(b_id);
+                    a.collision_interaction.last_collidee = Some(b_id);
                 }
             }
             return Ok(true);
@@ -237,14 +237,14 @@ impl GameLogic {
             || self.try_topple_on_collide_with_effects(b_id, a_id, presentation_effects)?
         {
             if let Some(a) = self.objects.get_mut(&a_id) {
-                a.last_collidee = Some(b_id);
+                a.collision_interaction.last_collidee = Some(b_id);
             }
             return Ok(true);
         }
         // Overlap crush (may handle the pair).
         if self.apply_overlap_crush_check_with_effects(a_id, b_id, is_ally, presentation_effects)? {
             if let Some(a) = self.objects.get_mut(&a_id) {
-                a.last_collidee = Some(b_id);
+                a.collision_interaction.last_collidee = Some(b_id);
             }
             return Ok(true);
         }
@@ -289,7 +289,7 @@ impl GameLogic {
             )?;
             if handled {
                 if let Some(a) = self.objects.get_mut(&a_id) {
-                    a.last_collidee = Some(b_id);
+                    a.collision_interaction.last_collidee = Some(b_id);
                 }
             }
             return Ok(handled);
@@ -314,7 +314,7 @@ impl GameLogic {
             let Some(a) = self.objects.get_mut(&a_id) else {
                 return Ok(false);
             };
-            a.last_collidee = Some(b_id);
+            a.collision_interaction.last_collidee = Some(b_id);
             if a.is_blocked {
                 a.apply_blocked_speed_cap();
             }
@@ -1563,7 +1563,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         if let Some(object) = self.objects.get_mut(&id) {
             object.pending_ground_collide = false;
-            object.last_collidee = None;
+            object.collision_interaction.last_collidee = None;
             if object.thing().template.contain_module.kind == ContainModuleKind::Parachute {
                 return self.parachute_on_ground_collide_owned(id, presentation_effects);
             }
@@ -1582,7 +1582,7 @@ impl GameLogic {
                 return Ok(());
             };
             o.pending_ground_collide = false;
-            o.last_collidee = None;
+            o.collision_interaction.last_collidee = None;
             let chute =
                 o.is_parachuting() || o.template_name.to_ascii_lowercase().contains("parachute");
             (o.contained_by, chute)

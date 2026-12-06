@@ -282,7 +282,7 @@ impl GameLogic {
             if has_ai {
                 let object = self.objects.get_mut(&rider).unwrap();
                 object.ignored_obstacle_id = Some(container_id);
-                object.ignore_collisions_with = Some(container_id);
+                object.collision_interaction.ignore_collisions_with = Some(container_id);
                 self.path_approach_with_state_ignoring(rider, destination, AIState::Moving, Some(container_id));
             }
         }
@@ -1452,7 +1452,7 @@ impl GameLogic {
         if !is_garrison && !skip_follow {
             if let Some(unit) = self.objects.get_mut(&unit_id) {
                 unit.ignored_obstacle_id = None;
-                unit.ignore_collisions_with = None;
+                unit.collision_interaction.ignore_collisions_with = None;
                 unit.ignore_collisions_until_frame = self.frame.saturating_add(30);
             }
         }
@@ -1556,7 +1556,7 @@ impl GameLogic {
             // call ignoreObstacle or setIgnoreCollisionTime.
             if !is_garrison && skip_follow {
                 unit.ignored_obstacle_id = None;
-                unit.ignore_collisions_with = None;
+                unit.collision_interaction.ignore_collisions_with = None;
                 unit.ignore_collisions_until_frame = self.frame.saturating_add(30);
             }
             if go_aggressive && !is_garrison && !is_helix {

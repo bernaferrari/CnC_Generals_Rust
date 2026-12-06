@@ -388,7 +388,7 @@ pub(super) fn body_for_object(
     let (terrain_normal_x, terrain_normal_y, terrain_normal_z) =
         terrain_normal_zup_from_height_samples(sample_height, pos);
     let overlap = obj
-        .physics_current_overlap
+        .collision_interaction.current_overlap
         .and_then(|id| objects.lookup(&id))
         .map(|other| {
             let other_pos = other.get_position();

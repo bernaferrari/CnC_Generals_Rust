@@ -182,7 +182,7 @@ fn held_airborne_to_ground_dispatches_collision_without_false_fall_damage() {
         object.physics_mass = 1.0;
         object.min_fall_speed_for_damage = 0.0;
         object.fall_height_damage_factor = 1.0;
-        object.last_collidee = Some(ObjectId(999));
+        object.collision_interaction.last_collidee = Some(ObjectId(999));
     }
     // A carrier moves the held object onto the surface between Physics updates.
     receiving.set_fixture_object_position(victim, Vec3::ZERO);
@@ -192,7 +192,7 @@ fn held_airborne_to_ground_dispatches_collision_without_false_fall_damage() {
     assert!(!actual.status.destroyed);
     assert_eq!(actual.movement.velocity.y, -10.0, "HELD skips Euler integration");
     assert_eq!(actual.bounce_land_events, 1, "the landing edge still runs");
-    assert_eq!(actual.last_collidee, None, "ground onCollide(NULL) still dispatches");
+    assert_eq!(actual.collision_interaction.last_collidee, None, "ground onCollide(NULL) still dispatches");
     assert!(!actual.was_airborne_last_frame);
     assert_eq!(peer.host_object(peer_victim).unwrap().health.current, 100.0);
     assert_eq!(peer.host_object(peer_victim).unwrap().bounce_land_events, 0);

@@ -85,8 +85,8 @@ fn active_guards(object: &Object) {
     assert_eq!(object.physics_accel.z, 0.0);
     assert_eq!(object.ground_height, 0.0);
     assert!(!object.height_treats_as_airborne(object.get_position().y));
-    assert!(object.physics_current_overlap.is_none() && object.physics_previous_overlap.is_none());
-    assert!(object.last_collidee.is_none());
+    assert!(object.collision_interaction.current_overlap.is_none() && object.physics_previous_overlap.is_none());
+    assert!(object.collision_interaction.last_collidee.is_none());
 }
 
 fn run_case(name: &str, assert_original_force: bool) {

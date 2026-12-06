@@ -292,7 +292,7 @@ fn treads_overlap_uses_ini_geometry_and_kindof_tokens() {
     );
 
     let mut tank = test_object(1, "SlopeTank");
-    tank.physics_current_overlap = Some(ObjectId(2));
+    tank.collision_interaction.current_overlap = Some(ObjectId(2));
     let bush = test_object(2, "Bush");
     let mut objects = crate::game_logic::HostObjectStore::new();
     objects.admit(bush.id, bush);
@@ -314,7 +314,7 @@ fn treads_overlap_uses_ini_geometry_and_kindof_tokens() {
     assert!(overlap.is_shrubbery);
     assert!(!overlap.is_low_overlappable);
 
-    tank.physics_current_overlap = Some(ObjectId(3));
+    tank.collision_interaction.current_overlap = Some(ObjectId(3));
     let curb = test_object(3, "Curb");
     objects.insert(curb.id, curb);
     let body = body_for_object(
@@ -356,7 +356,7 @@ fn treads_overlap_uses_ini_geometry_and_kindof_tokens() {
 #[test]
 fn same_name_local_definitions_remain_independent_in_shared_body_sampling() {
     let mut object = test_object(1, "SharedVisual");
-    object.physics_current_overlap = Some(ObjectId(2));
+    object.collision_interaction.current_overlap = Some(ObjectId(2));
     let other = test_object(2, "SharedOverlap");
     let objects = registered_physics_objects([(other.id, other)]);
     let a = HashMap::from([

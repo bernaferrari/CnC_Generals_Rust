@@ -148,7 +148,7 @@ impl GameLogic {
         let secondary_due = state.death_frame != 0
             && self.frame.wrapping_sub(state.death_frame) >= fx.delay_secondary_frames;
         let position = object.get_position();
-        let collidee = object.last_collidee;
+        let collidee = object.collision_interaction.last_collidee;
         let ground_height = object.ground_height;
         let (layer, height) = {
             let owner = self.world_services.terrain();

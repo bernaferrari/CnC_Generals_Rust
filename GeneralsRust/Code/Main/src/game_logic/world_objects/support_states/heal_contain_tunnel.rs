@@ -403,7 +403,7 @@ impl GameLogic {
                     unit.is_attack_path = false;
                     unit.set_adjust_destinations(false);
                     unit.refresh_follow_path_extra_distance();
-                    unit.ignore_collisions_with = None;
+                    unit.collision_interaction.ignore_collisions_with = None;
                     unit.ignore_collisions_until_frame = self.frame.saturating_add(30);
                     unit.ignored_obstacle_id = None;
                     // Install the temporary overlay before changing its host

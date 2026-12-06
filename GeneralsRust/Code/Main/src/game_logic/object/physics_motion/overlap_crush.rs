@@ -161,7 +161,7 @@ impl Object {
                 // add overlap
                 let oid = other.id;
                 let first = self.physics_previous_overlap != Some(oid)
-                    && self.physics_current_overlap != Some(oid);
+                    && self.collision_interaction.current_overlap != Some(oid);
                 self.add_physics_overlap(oid);
                 if first {
                     // 0-amount crush damage residual (DamageFX trigger only).

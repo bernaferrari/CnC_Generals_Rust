@@ -307,7 +307,7 @@ impl GameLogic {
         timer.destroy_at_frame = timer.destroy_at_frame.wrapping_add(1);
         receipt.midpoint_frame = receipt.midpoint_frame.wrapping_add(1);
         let position = object.get_position();
-        let collidee = object.last_collidee;
+        let collidee = object.collision_interaction.last_collidee;
         let landed = position.y <= self.raw_terrain_ground_height_at(position);
         if landed {
             self.set_authored_slow_death_flight(

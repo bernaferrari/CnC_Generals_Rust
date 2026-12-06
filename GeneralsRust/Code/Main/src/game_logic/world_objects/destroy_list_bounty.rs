@@ -967,7 +967,7 @@ End
         // resets an idle rider's mood timer.
         assert_eq!(r.ai_state(), crate::game_logic::AIState::Moving);
         assert_eq!(r.ignored_obstacle_id, Some(transport));
-        assert_eq!(r.ignore_collisions_with, Some(transport));
+        assert_eq!(r.collision_interaction.ignore_collisions_with, Some(transport));
         let pos = r.get_position();
         assert!(
             (pos - hull).length() < 0.01,

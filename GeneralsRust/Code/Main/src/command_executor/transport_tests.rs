@@ -1492,7 +1492,7 @@ fn open_contain_exit_ignores_collisions_for_one_second() {
         assert!(exec.execute_exit(&[pax]).unwrap() == CommandResult::Success);
     }
     let rider = logic.host_object(pax).unwrap();
-    assert_eq!(rider.ignore_collisions_with, None);
+    assert_eq!(rider.collision_interaction.ignore_collisions_with, None);
     assert_eq!(rider.ignore_collisions_until_frame, 42);
 }
 

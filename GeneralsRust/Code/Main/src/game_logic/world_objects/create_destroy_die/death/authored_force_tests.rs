@@ -746,7 +746,7 @@ End";
         world.frame,
         &mut Default::default(),
     ));
-    world.objects.get_mut(&id).unwrap().last_collidee = Some(tree);
+    world.objects.get_mut(&id).unwrap().collision_interaction.last_collidee = Some(tree);
     assert!(
         world
             .tick_authored_slow_death_base(id, &mut Default::default())

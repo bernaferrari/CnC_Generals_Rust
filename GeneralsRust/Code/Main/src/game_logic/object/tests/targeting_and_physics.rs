@@ -553,8 +553,8 @@ fn ignore_collisions_and_overlap_helpers() {
     a.advance_physics_overlap_frame();
     assert!(!a.is_currently_overlapped(b_id));
     assert!(a.was_previously_overlapped(b_id));
-    a.last_collidee = Some(b_id);
-    assert_eq!(a.last_collidee, Some(b_id));
+    a.collision_interaction.last_collidee = Some(b_id);
+    assert_eq!(a.collision_interaction.last_collidee, Some(b_id));
 }
 
 #[test]
@@ -650,7 +650,7 @@ fn crush_overlap_collision_kills_infantry() {
     );
     a.crushable_level = 0;
     a.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
-    tank.physics_current_overlap = None;
+    tank.collision_interaction.current_overlap = None;
     tank.physics_previous_overlap = None;
     assert!(!tank.can_crush_only(&a, true));
     assert!(!tank.check_for_overlap_collision(0, &mut a, true, &mut health_events));

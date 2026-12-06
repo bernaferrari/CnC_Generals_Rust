@@ -18,6 +18,7 @@ pub mod bridge_behavior;
 pub mod build_list;
 pub mod cave;
 pub mod chinook;
+pub mod collision_interaction;
 pub mod combat;
 pub mod command;
 pub mod containment_door;
