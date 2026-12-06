@@ -309,42 +309,42 @@ note = "Terrain height/underwater/align providers in LazyLock bag; 0 file global
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/keyboard_options_menu.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/KeyboardOptionsMenu.cpp"
-note = "KeyboardOptionsMenuState + residuals on WindowManagerOwner; removed process TLS/atomics; peels use owner or live-client loan."
+note = "KeyboardOptionsMenuState + residuals persist on WindowManagerOwner; no test TLS; ownerless calls keep the production ephemeral-state fallback."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/popup_communicator.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/PopupCommunicator.cpp"
-note = "PopupCommunicatorState + residuals on WindowManagerOwner; removed process TLS/atomics; peels use owner or live-client loan."
+note = "PopupCommunicatorState + residuals persist on WindowManagerOwner; no test TLS; ownerless calls keep the production ephemeral-state fallback."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/generals_exp_points.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/GeneralsExpPoints.cpp"
-note = "GeneralsExp residual peels on WindowManagerOwner; removed process residual atomics."
+note = "GeneralsExp residuals persist on WindowManagerOwner; no test TLS; ownerless calls keep the production ephemeral-state fallback."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/fx_list.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/FXList.cpp"
-note = "FXListStore catalog on GameClient; removed process OnceLock RwLock; peels use live-client loan / cfg(test) TLS fallback."
+note = "FXListStore ownerless calls receive a fresh empty store; no GameClient catalog, live-client peel, or test TLS."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/replay_menu.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/ReplayMenu.cpp"
-note = "ReplayMenu residual peels on WindowManagerOwner; removed process residual atomics."
+note = "ReplayMenu residual state persists on WindowManagerOwner; no test TLS; residual APIs require a receiving owner."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/control_bar/control_bar_print_positions.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar.cpp"
-note = "ControlBar print-positions residual peels on WindowManagerOwner; removed process residual atomics."
+note = "ControlBar print-positions residuals persist on WindowManagerOwner; no test TLS; residual APIs require a receiving owner."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/skirmish_game_options_menu.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/SkirmishGameOptionsMenu.cpp"
-note = "SkirmishGameOptionsState + map-select layout on WindowManagerOwner; removed process TLS; peels use owner or live-client loan."
+note = "SkirmishGameOptionsState + map-select layout persist on WindowManagerOwner; no test TLS; ownerless state access panics and ownerless layout access stays ephemeral."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/lan_game_options_menu.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/LanGameOptionsMenu.cpp"
-note = "LanGameOptionsState + map-select layout on WindowManagerOwner; removed process TLS; peels use owner or live-client loan."
+note = "LanGameOptionsState + map-select layout persist on WindowManagerOwner; no test TLS; ownerless state access panics and ownerless layout access stays ephemeral."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/lan_lobby_menu.rs"
@@ -364,12 +364,12 @@ note = "MapCache + TechAndSupplyImages on GameClient; removed process OnceLocks;
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/gadgets/button.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/Gadget/GadgetPushButton.cpp"
-note = "ButtonAudioHook on WindowManagerOwner; removed process TLS BUTTON_AUDIO; peels use live-client loan / cfg(test) TLS fallback."
+note = "ButtonAudioHook on WindowManagerOwner; no live-client peel or test TLS fallback."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/control_bar/control_bar_observer.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarObserver.cpp"
-note = "Observer look-at + gen arrow on InGameUISubsystem; removed process Atomic/Mutex; peels use live-client loan / cfg(test) TLS fallback."
+note = "Observer look-at + gen arrow on InGameUISubsystem; removed process Atomic/Mutex; no test TLS; ownerless fallback is the GameLogic scoped-active path."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/display_string.rs"
@@ -384,7 +384,7 @@ note = "RENDERER_STORAGE off TLS onto Arc<Mutex> RendererStorageSlot; RendererBa
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/skirmish_map_select_menu.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/SkirmishMapSelectMenu.cpp"
-note = "SkirmishMapSelectState on WindowManagerOwner; removed process TLS; peels use live-client loan / cfg(test) TLS fallback."
+note = "SkirmishMapSelectState persists on WindowManagerOwner; no test TLS; ownerless access panics."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/skirmish_battle_honor_display.rs"
@@ -409,22 +409,22 @@ note = "PopupPlayerInfoState on WindowManagerOwner (online_ui); removed process 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/lan_map_select_menu.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/LanMapSelectMenu.cpp"
-note = "LanMapSelectState on WindowManagerOwner; removed process TLS; peels prefer effects.owner then live client; cfg(test) TLS fallback only."
+note = "LanMapSelectState persists on WindowManagerOwner; no test TLS; ownerless access keeps the production ephemeral-state fallback."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/motd.rs"
 cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/GUI/GUICallbacks/W3DMOTD.cpp"
-note = "MOTD close-button id on WindowManagerOwner; removed process TLS Cell; peels prefer owner / live client; cfg(test) TLS fallback only."
+note = "MOTD close-button id persists on WindowManagerOwner; no test TLS; ownerless access keeps the production invalid/no-op fallback."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/game_info_window.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/GameInfoWindow.cpp"
-note = "GameInfoWindowState on WindowManagerOwner; removed process TLS; peels prefer effects.owner then live client; cfg(test) TLS fallback only."
+note = "GameInfoWindowState persists on WindowManagerOwner; no test TLS; ownerless access keeps the production ephemeral-state fallback."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/download_menu.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/DownloadMenu.cpp"
-note = "DownloadMenuState on WindowManagerOwner; removed process TLS; peels prefer effects.owner then live client; cfg(test) TLS fallback only."
+note = "DownloadMenuState persists on WindowManagerOwner; no test TLS; ownerless access keeps the production ephemeral-state fallback."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/popup_ladder_select.rs"
@@ -519,12 +519,12 @@ note = "GameSpy GameInfo on WindowManagerOwner (online_ui); removed process TLS;
 [[module]]
 path = "Code/GameEngine/GameClient/src/core/game_client/ids.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GameClient.cpp"
-note = "HOST_CONTAINED_FLASH_QUEUE on GameClient; peels live client; cfg(test) TLS fallback only."
+note = "HOST_CONTAINED_FLASH_QUEUE is a GameClient field; no TLS or peel fallback."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/message_stream/player_state.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/MessageStream"
-note = "LOCAL_PLAYER_ID on GameClient.local_player_id; peels live client; cfg(test) TLS fallback only."
+note = "Local-player ownership documentation only; no code, TLS, or peel fallback in this file."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/system/anim2_d.rs"
@@ -544,7 +544,7 @@ note = "SmudgeManager Arc on GameClient; peels live client; cfg(test) TLS fallba
 [[module]]
 path = "Code/GameEngine/GameClient/src/game_text.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GameText.cpp"
-note = "GameText Arc on GameClient; peels live client; cfg(test) TLS fallback only."
+note = "GameText Arc on GameClient; no TLS or live-client peel; tests publish through instance state."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/global_language.rs"
@@ -569,7 +569,7 @@ note = "TranslatorPresentationResidual Arc on GameClient; peels live client; cfg
 [[module]]
 path = "Code/GameEngine/GameClient/src/input/mouse.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/Input/Mouse.cpp"
-note = "Mouse Arc on GameClient; the_mouse peels live client; cfg(test) TLS fallback only."
+note = "Mouse state is owned by GameClient; no TLS, live-client peel, or the_mouse free function."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/render_bridge.rs"
@@ -604,12 +604,12 @@ note = "Once-log uses OnceLock<()>; removed counted AtomicBool."
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/lan_setup.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks"
-note = "LanSetup on GameClient; get_lan_setup peels live client then cfg(test) TLS; no process LazyLock."
+note = "LanSetup persists on WindowManagerOwner; no test TLS; ownerless access panics."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/skirmish_setup.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks"
-note = "SkirmishSetup on GameClient; get_skirmish_setup peels live client then cfg(test) TLS; no process LazyLock."
+note = "SkirmishSetup persists on WindowManagerOwner; no test TLS; ownerless access panics."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/w3d_web_browser.rs"
