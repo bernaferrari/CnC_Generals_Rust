@@ -298,9 +298,6 @@ impl CnCGameEngine {
     /// Boot residual without freeze uses host `local_player_id` probe.
     #[inline]
 
-    /// Wave 569: defeat residual — prefer presentation freeze `defeated_player_ids`,
-    /// drain live queue when freeze installed; boot residual takes live.
-
     /// Wave 570: script message residual — prefer pipeline/last presentation freeze
     /// `new_script_messages`, drain live queue when freeze installed; boot residual takes live.
     /// Wave 607: via `host_take_presentation_or_boot_new_script_messages`.
@@ -324,50 +321,6 @@ impl CnCGameEngine {
             .or(self.last_presentation_frame.as_deref())
         {
             return pres.new_script_messages.clone();
-        }
-        // Wave 900: fail-closed boot default.
-        Vec::new()
-    }
-
-    /// Wave 607: via `host_take_presentation_or_boot_defeat_events`.
-    pub(in crate::cnc_game_engine) fn take_presentation_or_boot_defeat_events(
-        &mut self,
-    ) -> Vec<u32> {
-        // Wave 607: thin wrapper — presentation/boot drain via host helper.
-        self.host_take_presentation_or_boot_defeat_events()
-    }
-
-    pub(in crate::cnc_game_engine) fn host_take_presentation_or_boot_defeat_events(
-        &mut self,
-    ) -> Vec<u32> {
-        // Wave 607/900: presentation freeze owns defeat residual when installed.
-        // No live take drain dual-read; boot fail-closed empty.
-        if let Some(pres) = self.last_presentation_frame.as_ref() {
-            return pres.defeated_player_ids.clone();
-        }
-        // Wave 900: fail-closed boot default.
-        Vec::new()
-    }
-
-    /// Wave 569: alliance residual — prefer presentation freeze `alliance_events`,
-    /// drain live queue when freeze installed; boot residual takes live.
-    /// Wave 607: via `host_take_presentation_or_boot_alliance_events`.
-    pub(in crate::cnc_game_engine) fn take_presentation_or_boot_alliance_events(
-        &mut self,
-    ) -> Vec<crate::game_logic::AllianceNotification> {
-        // Wave 607: thin wrapper — presentation/boot drain via host helper.
-        self.host_take_presentation_or_boot_alliance_events()
-    }
-
-    /// Wave 569: alliance residual — prefer presentation freeze `alliance_events`,
-    /// drain live queue when freeze installed; boot residual takes live.
-    pub(in crate::cnc_game_engine) fn host_take_presentation_or_boot_alliance_events(
-        &mut self,
-    ) -> Vec<crate::game_logic::AllianceNotification> {
-        // Wave 607/900: presentation freeze owns alliance residual when installed.
-        // No live take drain dual-read; boot fail-closed empty.
-        if let Some(pres) = self.last_presentation_frame.as_ref() {
-            return pres.alliance_events.clone();
         }
         // Wave 900: fail-closed boot default.
         Vec::new()

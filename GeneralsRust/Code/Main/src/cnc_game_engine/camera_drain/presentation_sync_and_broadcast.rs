@@ -231,15 +231,12 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 599: match outcome broadcast residual (defeat/alliance/victory).
-    ///
-    /// Presentation-or-boot defeat and alliance event drains, FOW/script side
-    /// effects, and victory screen when freeze/boot says the match ended.
+    /// Deliver each match outcome event once. The latest presentation frame
+    /// supplies roster labels while the active world owns the pending events.
     pub(in crate::cnc_game_engine) fn host_broadcast_match_outcome_residuals(&mut self) {
-        // Wave 599: match outcome broadcast residual.
-        // Broadcast defeat notifications so UI/systems mirror C++ VictoryConditions flow.
-        // Wave 569: presentation-or-boot defeat residual via helper.
-        let defeated_players: Vec<u32> = self.take_presentation_or_boot_defeat_events();
+        let world = self.host_game_logic_mut();
+        let defeated_players = world.take_defeat_events();
+        let alliance_events = world.take_alliance_events();
         for player_id in defeated_players {
             // Prefer presentation roster when installed (no live get_player dual-read).
             let roster = self
@@ -290,9 +287,6 @@ impl CnCGameEngine {
             }
         }
 
-        // Wave 569: presentation-or-boot alliance residual via helper.
-        let alliance_events: Vec<crate::game_logic::AllianceNotification> =
-            self.take_presentation_or_boot_alliance_events();
         // Wave 553: prefer presentation local_player residual when installed.
         let local_player_id = self.presentation_or_boot_local_player_id();
         let mut observer_notified = false;

@@ -713,6 +713,29 @@ pub(crate) fn select_quit_options_with_camera_input(
         effects,
     )
 }
+fn queue_quit_confirmation(
+    title: &'static str,
+    body: &'static str,
+    on_confirm: fn(&mut WindowEventEffects<'_>),
+    use_quit_layout: bool,
+    effects: &mut WindowEventEffects<'_>,
+) {
+    // Creating a modal rewires root siblings. Wait until input finishes
+    // borrowing the QuitMenu root.
+    effects.queue_window_operation(move |manager, effects| {
+        let title = GameText::fetch(title);
+        let body = GameText::fetch(body);
+        let yes: MessageBoxFunc = Box::new(on_confirm);
+        let no: MessageBoxFunc = Box::new(no_exit_quit_menu);
+        let confirmation = if use_quit_layout {
+            quit_message_box_yes_no(&title, &body, Some(yes), Some(no), manager, effects)
+        } else {
+            message_box_yes_no(&title, &body, Some(yes), Some(no), manager, effects)
+        };
+        effects.with_quit_menu(|state| state.quit_confirmation_window = confirmation);
+    });
+}
+
 fn quit_menu_system_with_camera_input(
     msg: WindowMessage,
     data1: WindowMsgData,
@@ -768,19 +791,13 @@ fn quit_menu_system_with_camera_input(
                 });
                 return WindowMsgHandled::Handled;
             } else if control_id == button_exit {
-                let yes: MessageBoxFunc = Box::new(exit_quit_menu);
-                let no: MessageBoxFunc = Box::new(no_exit_quit_menu);
-                let confirmation = effects.with_manager(|manager, _effects| {
-                    quit_message_box_yes_no(
-                        &GameText::fetch("GUI:QuitPopupTitle"),
-                        &GameText::fetch("GUI:QuitPopupMessage"),
-                        Some(yes),
-                        Some(no),
-                        manager,
-                        _effects,
-                    )
-                });
-                effects.with_quit_menu(|state| state.quit_confirmation_window = confirmation);
+                queue_quit_confirmation(
+                    "GUI:QuitPopupTitle",
+                    "GUI:QuitPopupMessage",
+                    exit_quit_menu,
+                    true,
+                    effects,
+                );
             } else if control_id == button_return {
                 let game_ending = effects
                     .control_bar_callback_observation()
@@ -805,33 +822,21 @@ fn quit_menu_system_with_camera_input(
                 );
             } else if control_id == button_restart {
                 if TheGameLogic::is_in_multiplayer_game() {
-                    let yes: MessageBoxFunc = Box::new(surrender_quit_menu);
-                    let no: MessageBoxFunc = Box::new(no_exit_quit_menu);
-                    let confirmation = effects.with_manager(|manager, _effects| {
-                        message_box_yes_no(
-                            &GameText::fetch("GUI:SurrenderConfirmationTitle"),
-                            &GameText::fetch("GUI:SurrenderConfirmation"),
-                            Some(yes),
-                            Some(no),
-                            manager,
-                            _effects,
-                        )
-                    });
-                    effects.with_quit_menu(|state| state.quit_confirmation_window = confirmation);
+                    queue_quit_confirmation(
+                        "GUI:SurrenderConfirmationTitle",
+                        "GUI:SurrenderConfirmation",
+                        surrender_quit_menu,
+                        false,
+                        effects,
+                    );
                 } else {
-                    let yes: MessageBoxFunc = Box::new(restart_mission_menu);
-                    let no: MessageBoxFunc = Box::new(no_exit_quit_menu);
-                    let confirmation = effects.with_manager(|manager, _effects| {
-                        message_box_yes_no(
-                            &GameText::fetch("GUI:RestartConfirmationTitle"),
-                            &GameText::fetch("GUI:RestartConfirmation"),
-                            Some(yes),
-                            Some(no),
-                            manager,
-                            _effects,
-                        )
-                    });
-                    effects.with_quit_menu(|state| state.quit_confirmation_window = confirmation);
+                    queue_quit_confirmation(
+                        "GUI:RestartConfirmationTitle",
+                        "GUI:RestartConfirmation",
+                        restart_mission_menu,
+                        false,
+                        effects,
+                    );
                 }
             }
 
@@ -1392,6 +1397,40 @@ mod os_wnd_tests {
                 crate::gui::callbacks::popup_save_load::ensure_live_popup_save_load_layout(manager, effects)
             }));
             effects.with_manager(|manager, effects| manager.reset(effects));
+        });
+    }
+
+    #[test]
+    fn retail_exit_click_opens_a_modal_and_obeys_no_and_yes() {
+        crate::test_support::ensure_ambient_host();
+        with_fixture(|effects| {
+            assert!(effects.with_manager(ensure_live_quit_menu_layout));
+
+            let click_exit = |effects: &mut WindowEventEffects<'_>| {
+                assert!(crate::gui::dispatch_os_click_named_window(
+                    "QuitMenu.wnd:ButtonExit",
+                    effects,
+                ));
+                assert!(effects.with_manager(|manager, _| manager.modal_window().is_some()));
+                assert!(effects.with_quit_menu(|state| state.quit_confirmation_window.is_some()));
+            };
+
+            click_exit(effects);
+            assert!(crate::gui::dispatch_os_click_named_window(
+                "QuitMessageBox.wnd:ButtonNo",
+                effects,
+            ));
+            assert!(effects.with_quit_menu(|state| state.quit_confirmation_window.is_none()));
+            assert!(effects.emitted_messages.is_empty());
+
+            click_exit(effects);
+            assert!(crate::gui::dispatch_os_click_named_window(
+                "QuitMessageBox.wnd:ButtonYes",
+                effects,
+            ));
+            assert!(effects.emitted_messages.iter().any(|message| {
+                matches!(message.get_type(), GameMessageType::ClearGameData)
+            }));
         });
     }
 
