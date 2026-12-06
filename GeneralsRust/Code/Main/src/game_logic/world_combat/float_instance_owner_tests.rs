@@ -75,6 +75,9 @@ fn fixture() -> (GameLogic, ObjectId) {
             "float-instance.ini".to_string(),
             "Object OwnedFloat
  KindOf = VEHICLE
+ Behavior = FloatUpdate ModuleTag_Float
+  Enabled = No
+ End
  Draw = W3DModelDraw ModuleTag_Draw
   DefaultConditionState
    Model = FloatModel
@@ -88,8 +91,8 @@ End
     let id = world
         .create_object("OwnedFloat", Team::USA, Vec3::new(3., 4., 5.))
         .unwrap();
-    world.objects.get_mut(&id).unwrap().float_update =
-        Some(crate::game_logic::host_float_update::HostFloatUpdateData::new(false));
+    let state = world.host_object(id).unwrap().float_update.as_ref().expect("authored FloatUpdate");
+    assert!(!state.enabled);
     world.frame = 100;
     (world, id)
 }
@@ -184,7 +187,8 @@ fn water_fixture(path: &std::path::Path) -> (GameLogic, ObjectId) {
     world
         .admit_object_ini_sources([(
             "float-ferry.ini".to_string(),
-            "Object CivilianVehicleFerry\n KindOf = VEHICLE\nEnd\n".to_string(),
+            "Object OwnedFloat\n KindOf = VEHICLE\n Behavior = FloatUpdate ModuleTag_Float\n Enabled = Yes\n End\nEnd\n\
+             Object CivilianVehicleFerry\n KindOf = VEHICLE\nEnd\n".to_string(),
         )])
         .unwrap();
     world.start_new_game(crate::game_logic::GameMode::SinglePlayer).unwrap();
@@ -195,13 +199,19 @@ fn water_fixture(path: &std::path::Path) -> (GameLogic, ObjectId) {
     );
     let id = world
         .create_object(
-            "CivilianVehicleFerry",
+            "OwnedFloat",
             crate::game_logic::Team::USA,
             glam::Vec3::new(100.0, 0.0, 100.0),
         )
         .unwrap();
-    world.objects.get_mut(&id).unwrap().float_update =
-        Some(crate::game_logic::host_float_update::HostFloatUpdateData::new(true));
+    let state = world.host_object(id).unwrap().float_update.as_ref().expect("authored FloatUpdate");
+    assert!(state.enabled);
+    let ferry = world.create_object(
+        "CivilianVehicleFerry",
+        Team::USA,
+        Vec3::new(120.0, 0.0, 120.0),
+    ).unwrap();
+    assert!(world.host_object(ferry).unwrap().float_update.is_none());
     (world, id)
 }
 

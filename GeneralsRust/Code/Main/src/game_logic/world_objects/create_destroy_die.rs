@@ -2240,7 +2240,7 @@ impl GameLogic {
             if object.animation_steering.is_some() {
                 self.animation_steering_reg.record_install();
             }
-            object.install_float_update_if_needed();
+            object.install_authored_float_update();
             if object.float_update.is_some() {
                 self.float_update_reg.record_install();
             }

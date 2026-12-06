@@ -300,9 +300,7 @@ impl GameLogic {
                             .terrain()
                             .read()
                             .unwrap_or_else(|error| error.into_inner());
-                        crate::game_logic::host_float_update::receiving_water_surface_y(
-                            &terrain, position.x, position.z,
-                        )
+                        terrain.water_height_at_location(position.x, position.z)
                     });
                 if let Some(water_y) = water_y {
                     let mut target = position;

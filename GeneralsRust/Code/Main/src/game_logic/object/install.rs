@@ -602,15 +602,15 @@ impl Object {
         }
     }
 
-    pub fn install_float_update_if_needed(&mut self) {
-        if self.float_update.is_some() {
-            return;
-        }
-        if let Some(data) = crate::game_logic::host_float_update::HostFloatUpdateData::for_template(
-            &self.template_name,
-        ) {
-            self.float_update = Some(data);
-        }
+    pub(in crate::game_logic) fn install_authored_float_update(&mut self) {
+        use gamelogic::object::behavior::FloatUpdateModuleData;
+        use generals_sim::object::float_update::FloatUpdateState;
+
+        let state = self
+            .get_template()
+            .authored_module_data::<FloatUpdateModuleData>("FloatUpdate")
+            .map(|data| FloatUpdateState::new(data.enabled));
+        self.float_update = state;
     }
 
     pub fn install_prone_update_if_needed(&mut self) {

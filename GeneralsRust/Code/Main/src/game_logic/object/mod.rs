@@ -1609,7 +1609,7 @@ pub struct Object {
         Option<generals_sim::object::animation_steering::AnimationSteering>,
     /// C++ FloatUpdate residual (boat sway / water snap).
     #[serde(default)]
-    pub float_update: Option<crate::game_logic::host_float_update::HostFloatUpdateData>,
+    pub float_update: Option<generals_sim::object::float_update::FloatUpdateState>,
     /// C++ ProneUpdate residual (infantry cower).
     #[serde(default)]
     pub prone_update: Option<crate::game_logic::host_prone_update::HostProneUpdateData>,

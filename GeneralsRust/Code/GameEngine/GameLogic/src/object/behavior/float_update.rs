@@ -6,7 +6,7 @@
 
 use crate::common::xfer::XferExt;
 use crate::common::{AsciiString, Bool, ModuleData, ObjectID, Real, UnsignedInt, XferVersion};
-use crate::helpers::{TheGameLogic, TheTerrainLogic};
+use crate::helpers::TheGameLogic;
 use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
@@ -17,7 +17,7 @@ use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
-use glam::Mat4;
+use generals_sim::object::float_update::{rocked_instance_z_up, sway_angles};
 use std::sync::{Arc, RwLock, Weak};
 
 #[derive(Clone, Debug)]
@@ -125,11 +125,11 @@ impl UpdateModuleInterface for FloatUpdate {
 
             // C++ snaps Z to waterZ whenever a water handle exists, even if the
             // ground is above the water. No handle leaves waterZ unwritten.
-            let mut water_z = f32::NAN;
-            if let Ok(terrain) = crate::terrain::get_terrain_logic().try_read() {
-                let _ = terrain.is_underwater(pos.x, pos.y, Some(&mut water_z), None);
-            }
-            if water_z.is_finite() {
+            let water_z = crate::terrain::get_terrain_logic()
+                .try_read()
+                .ok()
+                .and_then(|terrain| terrain.water_height_at_location(pos.x, pos.y));
+            if let Some(water_z) = water_z.filter(|height| height.is_finite()) {
                 pos.z = water_z;
                 let _ = me.set_position(&pos);
             }
@@ -141,19 +141,8 @@ impl UpdateModuleInterface for FloatUpdate {
             Err(_) => return UPDATE_SLEEP_NONE,
         };
         if let Some(draw) = me.get_drawable() {
-            let frame = TheGameLogic::get_frame() as f32;
-            let yaw_rocking = (frame * 0.0291).sin() * 0.05;
-            let pitch_rocking = (frame * 0.0515).sin() * 0.05;
-
-            let instance = draw.get_instance_matrix();
-            let z_rot = instance.x_axis.y.atan2(instance.x_axis.x);
-
-            // C++ Matrix3D::Get_Z_Rotation is atan2(Row[1][0], Row[0][0]).
-            // Rebuild identity, then Rotate_Z, Rotate_Y, Rotate_X.
-            let mut mx = Mat4::from_rotation_z(z_rot);
-            mx *= Mat4::from_rotation_y(yaw_rocking);
-            mx *= Mat4::from_rotation_x(pitch_rocking);
-
+            let (yaw, pitch) = sway_angles(TheGameLogic::get_frame());
+            let mx = rocked_instance_z_up(draw.get_instance_matrix(), yaw, pitch);
             draw.set_instance_matrix(Some(&mx));
         }
 

@@ -823,11 +823,10 @@ fn radius_decal_scud_storm_create_and_kill_on_idle() {
 #[test]
 fn float_update_ferry_sways() {
     let mut logic = GameLogic::new();
-    let mut tpl = crate::game_logic::ThingTemplate::new("CivilianVehicleFerry");
-    tpl.set_health(100.0);
-    logic
-        .templates
-        .insert("CivilianVehicleFerry".to_string(), tpl);
+    logic.admit_object_ini_sources([(
+        "float-ferry.ini".into(),
+        "Object CivilianVehicleFerry\n KindOf = VEHICLE\n Behavior = FloatUpdate ModuleTag_Float\n End\nEnd\n".into(),
+    )]).unwrap();
     let id = logic
         .create_object("CivilianVehicleFerry", Team::Neutral, Vec3::ZERO)
         .expect("ferry");
@@ -838,7 +837,8 @@ fn float_update_ferry_sways() {
         .host_object(id)
         .and_then(|o| o.float_update.as_ref().map(|f| f.yaw))
         .unwrap_or(0.0);
-    assert!(yaw.abs() > 0.0 || logic.float_update_reg.sway_ticks > 0);
+    assert!(yaw.abs() > 0.0);
+    assert_eq!(logic.host_object(id).unwrap().get_position(), Vec3::ZERO);
 }
 
 #[test]

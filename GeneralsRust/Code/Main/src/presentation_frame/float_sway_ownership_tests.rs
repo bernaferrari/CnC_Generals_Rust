@@ -1,12 +1,12 @@
 //! Production frame/input regression for FloatUpdate instance ownership.
 use super::*;
-use crate::game_logic::host_float_update::HostFloatUpdateData;
+use generals_sim::object::float_update::FloatUpdateState;
 use crate::game_logic::{GameLogic, Object, ObjectId, Team, ThingTemplate};
 
 fn boat_world(yaw: f32, pitch: f32) -> GameLogic {
     let mut world = GameLogic::new();
     let mut object = Object::new(ThingTemplate::new("FrozenBoat"), ObjectId(77), Team::USA);
-    object.float_update = Some(HostFloatUpdateData {
+    object.float_update = Some(FloatUpdateState {
         yaw,
         pitch,
         ..Default::default()
@@ -97,7 +97,7 @@ fn zero_sway_and_serialized_frozen_pose_keep_defaults() {
     let expected = glam::Mat4::from_translation(input.position)
         * glam::Mat4::from_rotation_y(input.orientation);
     assert_eq!(input.world_matrix(), expected);
-    let default_data = HostFloatUpdateData::default();
+    let default_data = FloatUpdateState::default();
     assert!(
         !default_data.enabled,
         "C++ FloatUpdateModuleData ctor defaults disabled"
