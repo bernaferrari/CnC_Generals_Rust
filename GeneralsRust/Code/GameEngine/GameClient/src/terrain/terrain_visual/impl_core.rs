@@ -1054,53 +1054,57 @@ impl TerrainVisualImpl {
     ) -> TerrainResult<usize> {
         self.admit_source_tile_classes(classes);
 
-        // Mounted-archive reads stay on the owning reader thread (the reader
-        // may borrow a non-Send archive owner), but the expensive image decode
-        // is pure CPU. Submit each successful first-candidate read to rayon
-        // immediately, so the next serial archive/disk read overlaps decode
-        // and RGBA conversion of the bytes already in flight. Results carry
-        // their original class indices; admission below remains serial and in
-        // exact class order.
-        type DecodedTerrainImage =
-            (std::sync::Arc<image::DynamicImage>, image::RgbaImage);
-        type DecodeResultMessage =
-            (usize, String, Option<DecodedTerrainImage>, Vec<String>);
-        // std::thread::scope (not rayon::scope): the scope closure itself runs on
-        // the driving thread and need not be Send, so the intentionally non-Send
-        // archive reader can stay here; only the spawned decode jobs require Send.
-        let decoded: Vec<DecodeResultMessage> = std::thread::scope(|scope| {
-            let (result_tx, result_rx) = std::sync::mpsc::channel::<DecodeResultMessage>();
-            let mut decode_jobs = 0usize;
-            for (class_index, class) in classes.iter().enumerate() {
-                let mut candidates =
-                    self.source_tile_texture_candidates(&class.name).into_iter();
-                while let Some(candidate) = candidates.next() {
-                    if let Some(bytes) = read_virtual_file(&candidate) {
-                        let remaining = candidates.collect::<Vec<_>>();
-                        let result_tx = result_tx.clone();
-                        scope.spawn(move || {
-                            let image = TerrainTextures::decode_image_from_bytes(
-                                &candidate,
-                                &bytes,
-                            )
-                            .map(|image| {
-                                // RGBA conversion is a large byte-copy/conversion
-                                // for terrain sheets; keep it in the parallel CPU lane.
-                                let rgba = image.to_rgba8();
-                                (std::sync::Arc::new(image), rgba)
-                            });
-                            let _ = result_tx.send((class_index, candidate, image, remaining));
-                        });
-                        decode_jobs += 1;
+        type DecodedTerrainImage = (std::sync::Arc<image::DynamicImage>, image::RgbaImage);
+        type TileRead = (usize, String, Vec<u8>, Vec<String>);
+        type DecodeResult = (usize, String, Option<DecodedTerrainImage>, Vec<String>);
+
+        let decode_image = |path: &str, bytes: &[u8]| {
+            TerrainTextures::decode_image_from_bytes(path, bytes).map(|image| {
+                let rgba = image.to_rgba8();
+                (std::sync::Arc::new(image), rgba)
+            })
+        };
+        let decode = |(index, path, bytes, remaining): TileRead| -> DecodeResult {
+            let image = decode_image(&path, &bytes);
+            (index, path, image, remaining)
+        };
+        // Read the first available candidate for each class on the reader's
+        // owner thread. A failed decode falls back in candidate order below.
+        let mut read_first_candidates = |submit: &mut dyn FnMut(TileRead)| {
+            for (index, class) in classes.iter().enumerate() {
+                let mut candidates = self.source_tile_texture_candidates(&class.name).into_iter();
+                while let Some(path) = candidates.next() {
+                    if let Some(bytes) = read_virtual_file(&path) {
+                        submit((index, path, bytes, candidates.collect()));
                         break;
                     }
                 }
             }
-            drop(result_tx);
-            result_rx.iter().take(decode_jobs).collect()
+        };
+
+        #[cfg(not(target_arch = "wasm32"))]
+        let decoded: Vec<DecodeResult> = std::thread::scope(|scope| {
+            // The reader can borrow a non-Send archive owner. Decode only
+            // the owned bytes on workers, overlapping the next archive read.
+            let (tx, rx) = std::sync::mpsc::channel();
+            read_first_candidates(&mut |job| {
+                let tx = tx.clone();
+                scope.spawn(move || {
+                    let _ = tx.send(decode(job));
+                });
+            });
+            drop(tx);
+            let mut decoded: Vec<DecodeResult> = rx.into_iter().collect();
+            decoded.sort_unstable_by_key(|(index, _, _, _)| *index);
+            decoded
         });
-        let mut decoded = decoded;
-        decoded.sort_unstable_by_key(|(class_index, _, _, _)| *class_index);
+
+        #[cfg(target_arch = "wasm32")]
+        let decoded = {
+            let mut decoded = Vec::new();
+            read_first_candidates(&mut |job| decoded.push(decode(job)));
+            decoded
+        };
 
         let mut resolved: Vec<Option<(String, std::sync::Arc<image::DynamicImage>, image::RgbaImage)>> =
             Vec::new();
@@ -1116,9 +1120,8 @@ impl TerrainVisualImpl {
                 let Some(bytes) = read_virtual_file(&candidate) else {
                     continue;
                 };
-                if let Some(image) = TerrainTextures::decode_image_from_bytes(&candidate, &bytes) {
-                    let rgba = image.to_rgba8();
-                    resolved[class_index] = Some((candidate, std::sync::Arc::new(image), rgba));
+                if let Some((image, rgba)) = decode_image(&candidate, &bytes) {
+                    resolved[class_index] = Some((candidate, image, rgba));
                     break;
                 }
             }
