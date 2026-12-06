@@ -533,14 +533,12 @@ fn pending_combat_snapshot_current_wire_has_exact_schema_and_end_boundary() {
     trailing.extend_from_slice(b"unframed data");
     assert!(crate::save_load::snapshot::decode_bincode_world_snapshot(&trailing).is_err());
     for version in [
-        0u32,
-        1,
+        1u32,
         22,
         23,
         28,
         29,
-        WORLD_SNAPSHOT_BINCODE_VERSION - 1,
-        WORLD_SNAPSHOT_BINCODE_VERSION + 1,
+        181,
         u32::MAX,
     ] {
         let mut incompatible = wire.clone();

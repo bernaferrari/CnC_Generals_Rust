@@ -221,7 +221,10 @@ impl SnapshotBuilder {
             dock_queues: snapshot::dock_queue_persist::capture_record(game_logic)?,
             deliver_payloads: snapshot::deliver_payload_persist::capture_record(game_logic)?,
             helix_napalm: snapshot::helix_napalm_persist::capture_record(game_logic)?,
-            money_crates: snapshot::money_crate_persist::capture_record(game_logic)?,
+            money_crate_pickup_history: snapshot::money_crate_persist::capture_pickup_history(
+                game_logic,
+                &objects,
+            )?,
             gps_scrambler: snapshot::gps_scrambler_persist::capture_record(game_logic)?,
             dynamic_shroud: snapshot::dynamic_shroud_persist::capture_record(game_logic)?,
             angry_mob: snapshot::angry_mob_persist::capture_record(game_logic)?,
@@ -381,8 +384,6 @@ impl SnapshotBuilder {
 
         if let Some(initial) = &game_logic.initial_skirmish_admission {
             super::super::initial_skirmish::append_to_world(&mut snapshot, initial)?;
-            // SINI requires at least29, never downgrade a newer capability.
-            snapshot.version = snapshot.version.max(29);
         }
 
         log::info!(
@@ -757,12 +758,7 @@ impl SnapshotBuilder {
                 teams,
             )?;
         }
-        let player_chunk_has_squads = player_team_chunks.players.as_ref().is_some_and(|players| {
-            players
-                .players
-                .iter()
-                .all(|player| player.source_version >= 9)
-        });
+        let player_chunk_has_squads = player_team_chunks.players.is_some();
         super::super::player_team_chunks::validate_roster(snapshot, &player_team_chunks)?;
         let planned_player_admission = super::super::player_team_chunks::plan_saved_player_admission(
             snapshot,
@@ -1108,10 +1104,7 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.helix_napalm.as_ref(),
             game_logic,
         )?;
-        super::super::money_crate_persist::apply(
-            snapshot.lifecycle_records.money_crates.as_ref(),
-            game_logic,
-        )?;
+        super::super::money_crate_persist::apply(snapshot, game_logic);
         super::super::gps_scrambler_persist::apply(
             snapshot.lifecycle_records.gps_scrambler.as_ref(),
             game_logic,

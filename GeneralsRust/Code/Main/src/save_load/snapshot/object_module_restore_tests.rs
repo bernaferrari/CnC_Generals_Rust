@@ -328,7 +328,7 @@ mod tests {
         }
 
         let mut old = super::super::decode_bincode_world_snapshot(&wire).unwrap();
-        old.version -= 1;
+        old.version = 1;
         assert!(builder.restore_from_snapshot(&old, &mut receiver).is_err());
         assert!(std::sync::Arc::ptr_eq(
             &identity,

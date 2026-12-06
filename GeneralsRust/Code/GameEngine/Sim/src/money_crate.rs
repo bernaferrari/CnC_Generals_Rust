@@ -148,9 +148,8 @@ pub fn building_pickup_for_crate_object(name: &str) -> bool {
 }
 
 /// One residual money crate registered after DeliverPayload spawn / test seed.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostMoneyCrateEntry {
-    pub object_id: ObjectId,
     pub money_provided: u32,
     /// BuildingPickup residual (SupplyDropZoneCrate = Yes).
     pub building_pickup: bool,
@@ -305,7 +304,6 @@ impl HostMoneyCrateRegistry {
         self.crates.insert(
             object_id,
             HostMoneyCrateEntry {
-                object_id,
                 money_provided: 0,
                 building_pickup: false,
                 supply_lines_boost: 0,
@@ -331,7 +329,6 @@ impl HostMoneyCrateRegistry {
         self.crates.insert(
             object_id,
             HostMoneyCrateEntry {
-                object_id,
                 money_provided: 0,
                 building_pickup: false,
                 supply_lines_boost: 0,
@@ -358,7 +355,6 @@ impl HostMoneyCrateRegistry {
         self.crates.insert(
             object_id,
             HostMoneyCrateEntry {
-                object_id,
                 money_provided: 0,
                 building_pickup: false,
                 supply_lines_boost: 0,
@@ -386,7 +382,6 @@ impl HostMoneyCrateRegistry {
         self.crates.insert(
             object_id,
             HostMoneyCrateEntry {
-                object_id,
                 money_provided: 0,
                 building_pickup: false,
                 supply_lines_boost: 0,
@@ -413,7 +408,6 @@ impl HostMoneyCrateRegistry {
         self.crates.insert(
             object_id,
             HostMoneyCrateEntry {
-                object_id,
                 money_provided,
                 building_pickup: false,
                 supply_lines_boost: 0,
@@ -445,7 +439,6 @@ impl HostMoneyCrateRegistry {
         self.crates.insert(
             object_id,
             HostMoneyCrateEntry {
-                object_id,
                 money_provided,
                 building_pickup,
                 supply_lines_boost,
@@ -740,11 +733,13 @@ impl HostMoneyCrateRegistry {
 }
 
 impl HostMoneyCrateRegistry {
-    pub fn snapshot(&self) -> MoneyCrateRegistrySnapshot {
-        let mut crates: Vec<_> = self.crates.values().map(capture_entry).collect();
-        crates.sort_unstable_by_key(|entry| entry.object_id);
-        MoneyCrateRegistrySnapshot {
-            crates,
+    /// Restore the registered crate component owned by this ObjectId.
+    pub fn restore_crate(&mut self, id: ObjectId, crate_state: HostMoneyCrateEntry) {
+        self.crates.insert(id, crate_state);
+    }
+
+    pub fn snapshot_pickup_history(&self) -> MoneyCratePickupHistorySnapshot {
+        MoneyCratePickupHistorySnapshot {
             pickups: self.pickups,
             cash_total: self.cash_total,
             unit_pickups: self.unit_pickups,
@@ -763,13 +758,9 @@ impl HostMoneyCrateRegistry {
         }
     }
 
-    pub fn from_snapshot(snapshot: &MoneyCrateRegistrySnapshot) -> Self {
+    pub fn from_pickup_history(snapshot: &MoneyCratePickupHistorySnapshot) -> Self {
         Self {
-            crates: snapshot
-                .crates
-                .iter()
-                .map(|entry| (entry.object_id, restore_entry(entry)))
-                .collect(),
+            crates: HashMap::new(),
             pickups: snapshot.pickups,
             cash_total: snapshot.cash_total,
             unit_pickups: snapshot.unit_pickups,
@@ -793,10 +784,9 @@ impl HostMoneyCrateRegistry {
     }
 }
 
-/// Schema-87 typed money/salvage crate registry state.
+/// World-scoped pickup counters and diagnostics, including retired crate IDs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct MoneyCrateRegistrySnapshot {
-    pub crates: Vec<MoneyCrateEntrySnapshot>,
+pub struct MoneyCratePickupHistorySnapshot {
     pub pickups: u32,
     pub cash_total: u32,
     pub unit_pickups: u32,
@@ -808,28 +798,6 @@ pub struct MoneyCrateRegistrySnapshot {
     pub money_floating_texts_total: u32,
     pub above_terrain_unit_rejects: u32,
     pub forbidden_kindof_rejects: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MoneyCrateEntrySnapshot {
-    pub object_id: ObjectId,
-    pub money_provided: u32,
-    pub building_pickup: bool,
-    pub supply_lines_boost: u32,
-    pub building_pickup_residual_paid: bool,
-    pub is_salvage: bool,
-    pub is_veterancy: bool,
-    pub veterancy_effect_range_bits: u32,
-    pub veterancy_levels: u8,
-    pub is_unit_crate: bool,
-    pub unit_crate_type: String,
-    pub unit_crate_count: u32,
-    pub is_heal_crate: bool,
-    pub is_shroud_crate: bool,
-    pub human_only: bool,
-    pub forbid_owner_player: bool,
-    pub required_kind_of: u128,
-    pub forbidden_kind_of: u128,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -854,52 +822,6 @@ pub struct MoneyFloatingTextSnapshot {
     pub spawn_frame: u32,
     pub crate_id: ObjectId,
     pub picker_id: ObjectId,
-}
-
-fn capture_entry(entry: &HostMoneyCrateEntry) -> MoneyCrateEntrySnapshot {
-    MoneyCrateEntrySnapshot {
-        object_id: entry.object_id,
-        money_provided: entry.money_provided,
-        building_pickup: entry.building_pickup,
-        supply_lines_boost: entry.supply_lines_boost,
-        building_pickup_residual_paid: entry.building_pickup_residual_paid,
-        is_salvage: entry.is_salvage,
-        is_veterancy: entry.is_veterancy,
-        veterancy_effect_range_bits: entry.veterancy_effect_range.to_bits(),
-        veterancy_levels: entry.veterancy_levels,
-        is_unit_crate: entry.is_unit_crate,
-        unit_crate_type: entry.unit_crate_type.clone(),
-        unit_crate_count: entry.unit_crate_count,
-        is_heal_crate: entry.is_heal_crate,
-        is_shroud_crate: entry.is_shroud_crate,
-        human_only: entry.human_only,
-        forbid_owner_player: entry.forbid_owner_player,
-        required_kind_of: entry.required_kind_of,
-        forbidden_kind_of: entry.forbidden_kind_of,
-    }
-}
-
-fn restore_entry(entry: &MoneyCrateEntrySnapshot) -> HostMoneyCrateEntry {
-    HostMoneyCrateEntry {
-        object_id: entry.object_id,
-        money_provided: entry.money_provided,
-        building_pickup: entry.building_pickup,
-        supply_lines_boost: entry.supply_lines_boost,
-        building_pickup_residual_paid: entry.building_pickup_residual_paid,
-        is_salvage: entry.is_salvage,
-        is_veterancy: entry.is_veterancy,
-        veterancy_effect_range: f32::from_bits(entry.veterancy_effect_range_bits),
-        veterancy_levels: entry.veterancy_levels,
-        is_unit_crate: entry.is_unit_crate,
-        unit_crate_type: entry.unit_crate_type.clone(),
-        unit_crate_count: entry.unit_crate_count,
-        is_heal_crate: entry.is_heal_crate,
-        is_shroud_crate: entry.is_shroud_crate,
-        human_only: entry.human_only,
-        forbid_owner_player: entry.forbid_owner_player,
-        required_kind_of: entry.required_kind_of,
-        forbidden_kind_of: entry.forbidden_kind_of,
-    }
 }
 
 fn capture_anim(anim: &HostMoneyPickUpAnim) -> MoneyPickUpAnimSnapshot {

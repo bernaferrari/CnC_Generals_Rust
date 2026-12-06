@@ -19,7 +19,7 @@ use super::helix_napalm_persist::HelixNapalmRecordSnapshot;
 use super::hotkey_squad_persist::HotkeySquadRecordSnapshot;
 use super::inferno_fire_persist::InfernoFireRecordSnapshot;
 use super::jet_ai_persist::JetAiRecordSnapshot;
-use generals_sim::money_crate::MoneyCrateRegistrySnapshot;
+use generals_sim::money_crate::MoneyCratePickupHistorySnapshot;
 use super::score_keeper_persist::ScoreKeeperRecordSnapshot;
 use super::ai_team_persist::AiTeamRecordSnapshot;
 use super::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
@@ -99,7 +99,7 @@ pub struct LifecycleRecordSnapshots {
     #[serde(default)]
     pub helix_napalm: Option<HelixNapalmRecordSnapshot>,
     #[serde(default)]
-    pub money_crates: Option<MoneyCrateRegistrySnapshot>,
+    pub money_crate_pickup_history: Option<MoneyCratePickupHistorySnapshot>,
     #[serde(default)]
     pub gps_scrambler: Option<GpsScramblerRecordSnapshot>,
     #[serde(default)]
@@ -173,8 +173,8 @@ impl LifecycleRecordSnapshots {
         if let Some(row) = &self.garrison_firepoint {
             super::garrison_firepoint_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &self.money_crates {
-            super::money_crate_persist::validate_typed_payload(row)?;
+        if let Some(row) = &self.money_crate_pickup_history {
+            super::money_crate_persist::validate_pickup_history(row)?;
         }
         if let Some(row) = &self.angry_mob {
             super::angry_mob_persist::validate_typed_payload(row)?;

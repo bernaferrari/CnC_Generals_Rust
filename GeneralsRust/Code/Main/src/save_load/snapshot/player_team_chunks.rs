@@ -25,26 +25,21 @@ pub(crate) fn validate_host_alliances(
     world: &WorldSnapshot,
     chunks: &PlayerTeamChunks,
 ) -> SaveLoadResult<()> {
-    if world.version < 24 {
-        return Ok(());
-    }
-    if world.version >= 26
-        && chunks
-            .players
-            .as_ref()
-            .and_then(|p| p.host_starting_cash)
-            .is_none()
+    if chunks
+        .players
+        .as_ref()
+        .and_then(|p| p.host_starting_cash)
+        .is_none()
     {
         return Err(SaveLoadError::Corrupted(
             "Missing session admission cash".into(),
         ));
     }
-    if world.version >= 27
-        && chunks
-            .players
-            .as_ref()
-            .and_then(|p| p.host_starting_cash_source)
-            .is_none()
+    if chunks
+        .players
+        .as_ref()
+        .and_then(|p| p.host_starting_cash_source)
+        .is_none()
     {
         return Err(SaveLoadError::Corrupted(
             "Missing session cash source".into(),
@@ -67,38 +62,36 @@ pub(crate) fn validate_host_alliances(
                 world.version, host.id
             )));
         }
-        if world.version >= 25 {
-            let Some(identity) = &saved.host_side_identity else {
-                return Err(SaveLoadError::Corrupted(
-                    "Missing player side identity".into(),
-                ));
-            };
-            let valid = match identity.role {
-                PlayerSideRole::Neutral => {
-                    identity.authored_name.is_empty()
-                        && host.team == crate::game_logic::Team::Neutral
-                        && !host.is_human
-                        && special_roles.insert(1)
-                }
-                PlayerSideRole::ReplayObserver => {
-                    identity.authored_name == "ReplayObserver"
-                        && host.team == crate::game_logic::Team::Neutral
-                        && host.is_human
-                        && special_roles.insert(2)
-                }
-                PlayerSideRole::Authored => {
-                    !identity.authored_name.is_empty() && identity.authored_name != "ReplayObserver"
-                }
-                PlayerSideRole::Participant => identity.authored_name != "ReplayObserver",
-            };
-            if !valid
-                || (!identity.authored_name.is_empty()
-                    && !authored_names.insert(identity.authored_name.as_str()))
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "Invalid or duplicate player side identity".into(),
-                ));
+        let Some(identity) = &saved.host_side_identity else {
+            return Err(SaveLoadError::Corrupted(
+                "Missing player side identity".into(),
+            ));
+        };
+        let valid = match identity.role {
+            PlayerSideRole::Neutral => {
+                identity.authored_name.is_empty()
+                    && host.team == crate::game_logic::Team::Neutral
+                    && !host.is_human
+                    && special_roles.insert(1)
             }
+            PlayerSideRole::ReplayObserver => {
+                identity.authored_name == "ReplayObserver"
+                    && host.team == crate::game_logic::Team::Neutral
+                    && host.is_human
+                    && special_roles.insert(2)
+            }
+            PlayerSideRole::Authored => {
+                !identity.authored_name.is_empty() && identity.authored_name != "ReplayObserver"
+            }
+            PlayerSideRole::Participant => identity.authored_name != "ReplayObserver",
+        };
+        if !valid
+            || (!identity.authored_name.is_empty()
+                && !authored_names.insert(identity.authored_name.as_str()))
+        {
+            return Err(SaveLoadError::Corrupted(
+                "Invalid or duplicate player side identity".into(),
+            ));
         }
     }
     Ok(())
@@ -146,21 +139,6 @@ pub(crate) fn bind_chunks_to_world(
     world: &mut WorldSnapshot,
     chunks: &PlayerTeamChunks,
 ) -> SaveLoadResult<()> {
-    // Historical typed records without source provenance pin the saved cash.
-    // Current worlds must supply source metadata.
-    let historical = (world.version <= 26
-        && chunks
-            .players
-            .as_ref()
-            .is_some_and(|players| players.host_starting_cash_source.is_none()))
-    .then(|| {
-        let mut migrated = chunks.clone();
-        if let Some(players) = &mut migrated.players {
-            players.host_starting_cash_source = Some(HostStartingCashSource::GameInfo);
-        }
-        migrated
-    });
-    let chunks = historical.as_ref().unwrap_or(chunks);
     validate_typed_chunks(chunks)?;
     world.lifecycle_footers.player_team_chunks = Some(chunks.clone());
     Ok(())
@@ -389,9 +367,6 @@ pub(super) fn validate_definitions_with_planned_admission(
     chunks: &PlayerTeamChunks,
     planned_admission: &[PlannedPlayerAdmission],
 ) -> SaveLoadResult<()> {
-    for player in chunks.players.iter().flat_map(|p| &p.players) {
-        legacy_identity_from_receiving_catalog(world, chunks, player)?;
-    }
     let Some(saved) = &chunks.teams else {
         return Ok(());
     };
@@ -552,8 +527,6 @@ pub(super) fn apply_before_objects(
     chunks: &PlayerTeamChunks,
 ) -> SaveLoadResult<()> {
     let player_team_relations = resolve_player_team_relations(world, chunks)?;
-    // Historical saves cannot recover this input from spent wallets. Choose
-    // their documented fallback, never the receiving world's prior config.
     world.restore_session_starting_cash(
         chunks
             .players
@@ -570,11 +543,7 @@ pub(super) fn apply_before_objects(
     );
     if let Some(players) = &chunks.players {
         for player in &players.players {
-            let mut admitted = player.clone();
-            if let Some(identity) = legacy_identity_from_receiving_catalog(world, chunks, player)? {
-                admitted.host_side_identity = Some(identity);
-            }
-            apply_player_to_live(world, &admitted);
+            apply_player_to_live(world, player);
         }
     }
     if let Some(teams) = &chunks.teams {
@@ -584,67 +553,6 @@ pub(super) fn apply_before_objects(
         if let Some(player) = world.get_player_mut(player_id) {
             player.team_relations = relations;
         }
-    }
-    // Pre-v8 host capsules lack the explicit ID. Recover only a unique
-    // canonical, correctly owned default instance; ambiguity fails closed.
-    let legacy_player_ids = chunks
-        .players
-        .as_ref()
-        .into_iter()
-        .flat_map(|players| &players.players)
-        .filter(|saved| saved.source_version < 8 && saved.host_default_team_id.is_none())
-        .map(|saved| saved.player_id)
-        .collect::<Vec<_>>();
-    for player_id in legacy_player_ids {
-        let Some(player) = world.get_player(player_id) else {
-            continue;
-        };
-        let name = world.default_host_team_instance_name(Some(player_id), player.team);
-        let owner = player
-            .script_identity()
-            .ok_or_else(|| SaveLoadError::Corrupted("Missing Player Team owner identity".into()))?;
-        let factory = world
-            .team_factory
-            .lock()
-            .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
-        let prototype = factory.find_team_prototype(&name);
-        let candidates = factory
-            .instances()
-            .snapshot_for_prototype(&name)
-            .into_iter()
-            .filter(|team| {
-                team.read().is_ok_and(|team| {
-                    team.get_name().as_str() == name
-                        && team.get_controlling_player_id() == Some(player_id)
-                })
-            })
-            .collect::<Vec<_>>();
-        let Some(prototype) = prototype.filter(|prototype| {
-            prototype.get_owner_name().as_str() == owner
-                && factory
-                    .owned_team_prototypes_for_controller(player_id)
-                    .iter()
-                    .any(|owned| std::sync::Arc::ptr_eq(owned, prototype))
-        }) else {
-            return Err(SaveLoadError::Corrupted(format!(
-                "Legacy Player {player_id} has no owned default Team prototype"
-            )));
-        };
-        let _ = prototype;
-        if candidates.len() != 1 {
-            return Err(SaveLoadError::Corrupted(format!(
-                "Legacy Player {player_id} has ambiguous default Team identity"
-            )));
-        }
-        let identity = candidates[0]
-            .read()
-            .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?
-            .get_id();
-        drop(factory);
-        world
-            .get_player_mut(player_id)
-            .expect("player was validated above")
-            .default_team_id = Some(identity);
     }
     // The saved instance ID is the binding. Validate it against its receiving
     // Player after the TeamFactory has restored exact Team identities.
@@ -790,68 +698,3 @@ pub fn apply_pending(world: &mut GameLogic, chunks: &PlayerTeamChunks) -> SaveLo
 #[cfg(test)]
 #[path = "player_team_chunks_tests.rs"]
 mod tests;
-
-/// Historical host capsules omitted playerName. Recover only from the exact
-/// receiving default-Team definition and saved instance controller, never a
-/// display label. Ambiguous/absent provenance is explicitly unsupported.
-fn legacy_identity_from_receiving_catalog(
-    world: &GameLogic,
-    chunks: &PlayerTeamChunks,
-    player: &PlayerRuntimePersist,
-) -> SaveLoadResult<Option<HostSideIdentityPersist>> {
-    if player.host_side_identity.as_ref().is_some_and(|identity| {
-        identity.role != PlayerSideRole::Participant || !identity.authored_name.is_empty()
-    }) {
-        return Ok(None);
-    }
-    let factory = world
-        .team_factory
-        .lock()
-        .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?;
-    let owned = factory.owned_team_prototypes_for_controller(player.player_id);
-    let mut candidates = Vec::new();
-    for saved in chunks
-        .teams
-        .iter()
-        .flat_map(|teams| &teams.teams)
-        .filter(|team| team.controller == Some(player.player_id))
-    {
-        let Some(prototype) = factory.find_team_prototype(&saved.team_name) else {
-            continue;
-        };
-        let owner = prototype.get_owner_name().as_str();
-        if prototype.is_singleton()
-            && saved.team_name == format!("team{owner}")
-            && owned
-                .iter()
-                .any(|candidate| std::sync::Arc::ptr_eq(candidate, &prototype))
-        {
-            if !candidates
-                .iter()
-                .any(|candidate: &String| candidate == owner)
-            {
-                candidates.push(owner.to_owned());
-            }
-        }
-    }
-    if candidates.len() != 1 {
-        return Err(SaveLoadError::Corrupted(format!(
-            "Legacy Player {} has no exact saved default Team identity/controller in receiving definitions; migration is unsupported",
-            player.player_id
-        )));
-    }
-    let name = candidates.pop().unwrap();
-    let role = match name.as_str() {
-        "" => PlayerSideRole::Neutral,
-        "ReplayObserver" => PlayerSideRole::ReplayObserver,
-        _ => PlayerSideRole::Participant,
-    };
-    Ok(Some(HostSideIdentityPersist {
-        role,
-        authored_name: name,
-        start_position: player
-            .host_side_identity
-            .as_ref()
-            .map_or(-1, |identity| identity.start_position),
-    }))
-}

@@ -304,14 +304,15 @@ fn archive_cannot_extract_its_map_over_another_save() {
 }
 
 #[test]
-fn previous_archive_version_is_rejected_before_decoding_its_body() {
-    let previous = VERSIONED_SAVE_ARCHIVE_VERSION - 1;
-    let encoded = generals_save::encode(&previous).unwrap();
-    assert!(matches!(
-        decode_versioned_save_archive(&encoded),
-        Err(SaveLoadError::VersionMismatch { expected, actual })
-            if expected == VERSIONED_SAVE_ARCHIVE_VERSION && actual == previous
-    ));
+fn only_version_zero_archives_are_readable() {
+    assert_eq!(VERSIONED_SAVE_ARCHIVE_VERSION, 0);
+    for unsupported in [1_u32, 35, u32::MAX] {
+        let encoded = generals_save::encode(&unsupported).unwrap();
+        assert!(matches!(
+            decode_versioned_save_archive(&encoded),
+            Err(SaveLoadError::VersionMismatch { expected: 0, actual }) if actual == unsupported
+        ));
+    }
 }
 
 #[test]
@@ -733,14 +734,20 @@ fn point_defense_archive_round_trip_uses_typed_pdls_without_legacy_frame() {
 }
 
 #[test]
-fn money_crate_archive_round_trip_uses_typed_mcrt_without_legacy_frame() {
+fn money_crate_archive_round_trips_object_components_and_pickup_history() {
     let mut source = GameLogic::new();
+    use crate::game_logic::{KindOf, Player, ThingTemplate};
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let mut picker = ThingTemplate::new("ArchiveCratePicker");
+    picker.add_kind_of(KindOf::Infantry);
+    source.templates.insert(picker.name.clone(), picker);
     source
-        .host_money_crates
-        .register_supply_drop_crate(ObjectId(42));
-    source
-        .host_money_crates
-        .register_salvage_crate(ObjectId(43), 50);
+        .create_object_for_player("ArchiveCratePicker", 0, Vec3::ZERO)
+        .unwrap();
+    let money = spawn_saved_crate(&mut source, "ArchiveMoneyCrate");
+    let salvage = spawn_saved_crate(&mut source, "ArchiveSalvageCrate");
+    source.host_money_crates.register_supply_drop_crate(money);
+    source.host_money_crates.register_salvage_crate(salvage, 50);
     source.host_money_crates.pickups = 2;
     source.host_money_crates.cash_total = 300;
     source.host_money_crates.unit_pickups = 1;
@@ -754,7 +761,7 @@ fn money_crate_archive_round_trip_uses_typed_mcrt_without_legacy_frame() {
             z_rise_per_second: 15.0,
             fades: true,
             spawn_frame: 9,
-            crate_id: ObjectId(42),
+            crate_id: money,
             picker_id: ObjectId(7),
         },
     );
@@ -766,7 +773,7 @@ fn money_crate_archive_round_trip_uses_typed_mcrt_without_legacy_frame() {
             color_rgba: (0, 255, 0, 255),
             amount: 250,
             spawn_frame: 9,
-            crate_id: ObjectId(42),
+            crate_id: money,
             picker_id: ObjectId(7),
         },
     );
@@ -774,31 +781,50 @@ fn money_crate_archive_round_trip_uses_typed_mcrt_without_legacy_frame() {
     source.host_money_crates.record_forbidden_kindof_reject();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    assert!(snapshot.lifecycle_records.money_crates.is_some());
+    assert!(snapshot.lifecycle_records.money_crate_pickup_history.is_some());
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
     let decoded = decode_versioned_archive(&archive);
     assert_eq!(
-        decoded.snapshot.lifecycle_records.money_crates,
-        snapshot.lifecycle_records.money_crates
+        decoded.snapshot.lifecycle_records.money_crate_pickup_history,
+        snapshot.lifecycle_records.money_crate_pickup_history
     );
     assert_eq!(
         encode_snapshot_archive(&decoded.snapshot, &save_info),
         archive
     );
 
+    for id in [money, salvage] {
+        assert_eq!(
+            decoded.snapshot.objects[&id].money_crate.as_ref(),
+            source.host_money_crates.get(id)
+        );
+    }
+
     let mut receiving = GameLogic::new();
+    receiving.add_player(Player::new(0, Team::USA, "USA", true));
+    receiving.templates = source.templates.clone();
+    receiving
+        .create_object_for_player("ArchiveCratePicker", 0, Vec3::ZERO)
+        .unwrap();
+    let replaced = spawn_saved_crate(&mut receiving, "ArchiveMoneyCrate");
+    assert_eq!(replaced, money);
+    receiving.host_money_crates.register_salvage_crate(replaced, 999);
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
     assert_eq!(receiving.host_money_crates.crate_count(), 2);
     assert_eq!(receiving.host_money_crates.pickups, 2);
+    assert_eq!(
+        receiving.host_money_crates.get(money),
+        source.host_money_crates.get(money)
+    );
     assert_eq!(receiving.host_money_crates.cash_total, 300);
     assert_eq!(
         receiving
             .host_money_crates
-            .get(ObjectId(43))
+            .get(salvage)
             .unwrap()
             .money_provided,
         50
@@ -830,6 +856,52 @@ fn money_crate_archive_round_trip_uses_typed_mcrt_without_legacy_frame() {
     );
     assert_eq!(receiving.host_money_crates.above_terrain_unit_rejects, 1);
     assert_eq!(receiving.host_money_crates.forbidden_kindof_rejects, 1);
+
+    let payout = receiving.host_money_crates.get(money).unwrap().money_provided;
+    let starting_funds = receiving.get_player(0).unwrap().resources.supplies;
+    receiving.update_money_crate_collides();
+    assert_eq!(receiving.host_money_crates.pickups, 3);
+    assert_eq!(receiving.host_money_crates.cash_total, 300 + payout);
+    assert!(!receiving.host_money_crates.contains(money));
+    assert!(receiving.host_money_crates.contains(salvage));
+    receiving.update_money_crate_collides();
+    assert_eq!(receiving.host_money_crates.cash_total, 300 + payout);
+    assert_eq!(
+        receiving.get_player(0).unwrap().resources.supplies,
+        starting_funds + payout
+    );
+    assert!(source.host_money_crates.contains(money));
+    assert_eq!(source.get_player(0).unwrap().resources.supplies, starting_funds);
+    assert_eq!(source.host_money_crates.cash_total, 300);
+}
+
+fn spawn_saved_crate(world: &mut GameLogic, name: &str) -> ObjectId {
+    use crate::game_logic::{KindOf, ThingTemplate};
+    let mut template = ThingTemplate::new(name);
+    template.add_kind_of(KindOf::Crate);
+    world.templates.insert(name.into(), template);
+    world.create_object(name, Team::Neutral, Vec3::ZERO).unwrap()
+}
+
+#[test]
+fn money_crate_archive_rejects_invalid_component_before_restore() {
+    let mut source = GameLogic::new();
+    let id = spawn_saved_crate(&mut source, "ArchiveVeterancyCrate");
+    source.host_money_crates.register_level_up_crate(id, 12.5, 1);
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+    let state = snapshot.objects.get_mut(&id).unwrap().money_crate.as_mut().unwrap();
+    state.veterancy_effect_range = f32::NAN;
+    assert!(crate::save_load::snapshot::validate_decoded_world_snapshot(&snapshot).is_err());
+
+    let mut receiving = GameLogic::new();
+    let same_id = spawn_saved_crate(&mut receiving, "ArchiveVeterancyCrate");
+    assert_eq!(same_id, id);
+    receiving.host_money_crates.register_level_up_crate(same_id, 5.0, 2);
+    assert!(builder.restore_from_snapshot(&snapshot, &mut receiving).is_err());
+    let state = receiving.host_money_crates.get(same_id).unwrap();
+    assert_eq!(state.veterancy_effect_range, 5.0);
+    assert_eq!(state.veterancy_levels, 2);
 }
 
 #[test]

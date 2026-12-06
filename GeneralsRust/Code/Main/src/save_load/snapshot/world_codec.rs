@@ -25,6 +25,7 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
             return Err(SaveLoadError::Corrupted("saved Object roster key must equal its nonzero identity".into()));
         }
         object.lifecycle.runtime.validate()?;
+        super::money_crate_persist::validate_crate(object)?;
         object.lifecycle.runtime.validate_mine_owners(id, &mut generated_mines)?;
         object.validate_geometry_and_layer()?;
         object
@@ -134,11 +135,8 @@ mod tests {
 
     #[test]
     fn typed_world_rejects_schema_before_decoding_the_body() {
-        for version in [
-            1,
-            WORLD_SNAPSHOT_BINCODE_VERSION - 1,
-            WORLD_SNAPSHOT_BINCODE_VERSION + 1,
-        ] {
+        assert_eq!(WORLD_SNAPSHOT_BINCODE_VERSION, 0);
+        for version in [1_u32, 181, u32::MAX] {
             let snapshot = WorldSnapshot {
                 version,
                 ..WorldSnapshot::default()
@@ -838,27 +836,6 @@ mod tests {
         let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.point_defense.as_ref().unwrap(),
-            &typed_before
-        );
-    }
-
-    #[test]
-    fn schema87_typed_mcrt_round_trips() {
-        let mut source = crate::game_logic::GameLogic::new();
-        source
-            .host_money_crates
-            .register_supply_drop_crate(crate::game_logic::ObjectId(42));
-        source
-            .host_money_crates
-            .register_salvage_crate(crate::game_logic::ObjectId(43), 50);
-        source.host_money_crates.pickups = 2;
-        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&source)
-            .unwrap();
-        let typed_before = snapshot.lifecycle_records.money_crates.clone().unwrap();
-        let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.money_crates.as_ref().unwrap(),
             &typed_before
         );
     }

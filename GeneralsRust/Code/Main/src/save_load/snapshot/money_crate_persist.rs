@@ -1,38 +1,61 @@
-//! Persist the money/salvage crate pickup registry. Object lifecycle Xfer
-//! carries authored DeletionUpdate state independently (DeletionUpdate.cpp:101–114).
-//!
-//! Schema 87 stores the registry as typed state. Positional HashMap iteration
-//! order was never semantic; the migration boundary canonicalizes crate rows by
-//! ObjectId while all finite f32 values retain exact IEEE bits.
+//! Crate pickup components are saved with their Objects. The world keeps
+//! pickup diagnostics, which can reference crates that have already retired.
 
-use crate::game_logic::GameLogic;
-use crate::game_logic::host_money_crate::HostMoneyCrateRegistry;
+use super::{ObjectSnapshot, WorldSnapshot};
+use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use generals_sim::money_crate::MoneyCrateRegistrySnapshot;
+use generals_sim::money_crate::{HostMoneyCrateRegistry, MoneyCratePickupHistorySnapshot};
 use glam::Vec3;
-use std::collections::HashSet;
+use std::collections::BTreeMap;
 
-pub(super) fn capture_record(
+pub(super) fn capture_pickup_history(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<MoneyCrateRegistrySnapshot>> {
-    let payload = game_logic.host_money_crates.snapshot();
-    if payload.crates.is_empty() && payload.pickups == 0 {
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
+) -> SaveLoadResult<Option<MoneyCratePickupHistorySnapshot>> {
+    let registry = &game_logic.host_money_crates;
+    if registry.crate_count()
+        != objects
+            .values()
+            .filter(|object| object.money_crate.is_some())
+            .count()
+    {
+        return Err(corrupted(
+            "a registered crate is missing from the object roster",
+        ));
+    }
+    if registry.crate_count() == 0 && registry.pickups == 0 {
         return Ok(None);
     }
-    validate_typed_payload(&payload)?;
-    Ok(Some(payload))
+    let history = registry.snapshot_pickup_history();
+    validate_pickup_history(&history)?;
+    Ok(Some(history))
 }
 
-pub(super) fn apply(
-    saved: Option<&MoneyCrateRegistrySnapshot>,
-    game_logic: &mut GameLogic,
-) -> SaveLoadResult<()> {
-    let Some(payload) = saved else {
-        game_logic.host_money_crates.clear();
-        return Ok(());
-    };
-    validate_typed_payload(payload)?;
-    game_logic.host_money_crates = HostMoneyCrateRegistry::from_snapshot(payload);
+pub(super) fn apply(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) {
+    let mut registry = snapshot
+        .lifecycle_records
+        .money_crate_pickup_history
+        .as_ref()
+        .map(HostMoneyCrateRegistry::from_pickup_history)
+        .unwrap_or_default();
+    for object in snapshot.objects.values() {
+        if let Some(state) = &object.money_crate {
+            registry.restore_crate(object.id, state.clone());
+        }
+    }
+    game_logic.host_money_crates = registry;
+}
+
+pub(super) fn validate_crate(object: &ObjectSnapshot) -> SaveLoadResult<()> {
+    if let Some(state) = &object.money_crate {
+        let range = state.veterancy_effect_range;
+        if !range.is_finite() || range < 0.0 {
+            return Err(corrupted(format_args!(
+                "invalid pickup range for object {}",
+                object.id.0
+            )));
+        }
+    }
     Ok(())
 }
 
@@ -44,18 +67,9 @@ fn vec3_from_bits(bits: [u32; 3]) -> Vec3 {
     )
 }
 
-pub(super) fn validate_typed_payload(payload: &MoneyCrateRegistrySnapshot) -> SaveLoadResult<()> {
-    let mut seen = HashSet::with_capacity(payload.crates.len());
-    for entry in &payload.crates {
-        let range = f32::from_bits(entry.veterancy_effect_range_bits);
-        if entry.object_id.0 == 0
-            || !seen.insert(entry.object_id)
-            || !range.is_finite()
-            || range < 0.0
-        {
-            return Err(corrupted("invalid or duplicate money-crate row"));
-        }
-    }
+pub(super) fn validate_pickup_history(
+    payload: &MoneyCratePickupHistorySnapshot,
+) -> SaveLoadResult<()> {
     if payload.money_pickup_animation_history.len() > 32 || payload.money_floating_texts.len() > 32
     {
         return Err(corrupted(
@@ -85,152 +99,4 @@ pub(super) fn validate_typed_payload(payload: &MoneyCrateRegistrySnapshot) -> Sa
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("money-crate continuation: {error}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::game_logic::ObjectId;
-    use generals_sim::money_crate::{
-        MoneyCrateEntrySnapshot, MoneyFloatingTextSnapshot, MoneyPickUpAnimSnapshot,
-    };
-
-    fn sample_payload() -> MoneyCrateRegistrySnapshot {
-        MoneyCrateRegistrySnapshot {
-            crates: vec![MoneyCrateEntrySnapshot {
-                object_id: ObjectId(42),
-                money_provided: 250,
-                building_pickup: true,
-                supply_lines_boost: 25,
-                building_pickup_residual_paid: false,
-                is_salvage: false,
-                is_veterancy: true,
-                veterancy_effect_range_bits: 12.5f32.to_bits(),
-                veterancy_levels: 1,
-                is_unit_crate: false,
-                unit_crate_type: String::new(),
-                unit_crate_count: 0,
-                is_heal_crate: false,
-                is_shroud_crate: false,
-                human_only: true,
-                forbid_owner_player: false,
-                required_kind_of: 3,
-                forbidden_kind_of: 4,
-            }],
-            pickups: 2,
-            cash_total: 500,
-            unit_pickups: 1,
-            building_pickups: 1,
-            supply_lines_boost_cash_total: 25,
-            money_pickup_animation_history: vec![MoneyPickUpAnimSnapshot {
-                template: "MoneyPickUp".into(),
-                position_bits: [1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()],
-                display_time_seconds_bits: 4.0f32.to_bits(),
-                z_rise_per_second_bits: 15.0f32.to_bits(),
-                fades: true,
-                spawn_frame: 9,
-                crate_id: ObjectId(42),
-                picker_id: ObjectId(7),
-            }],
-            money_pickup_animation_history_total: 1,
-            money_floating_texts: vec![MoneyFloatingTextSnapshot {
-                text: "+$250".into(),
-                text_key: "GUI:AddCash".into(),
-                position_bits: [4.0f32.to_bits(), 5.0f32.to_bits(), 6.0f32.to_bits()],
-                color_rgba: (0, 255, 0, 255),
-                amount: 250,
-                spawn_frame: 9,
-                crate_id: ObjectId(42),
-                picker_id: ObjectId(7),
-            }],
-            money_floating_texts_total: 1,
-            above_terrain_unit_rejects: 1,
-            forbidden_kindof_rejects: 1,
-        }
-    }
-
-    #[test]
-    fn receiving_registry_preserves_typed_pickup_history() {
-        let payload = sample_payload();
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.money_crates = Some(
-            payload.clone(),
-        );
-        let mut game = GameLogic::new();
-        apply(snapshot.lifecycle_records.money_crates.as_ref(), &mut game).unwrap();
-        assert_eq!(game.host_money_crates.snapshot(), payload);
-    }
-
-    #[test]
-    fn duplicate_zero_or_nonfinite_rows_are_rejected() {
-        let mut payload = sample_payload();
-        payload.crates.push(payload.crates[0].clone());
-        assert!(validate_typed_payload(&payload).is_err());
-        payload.crates[1].object_id = ObjectId(0);
-        assert!(validate_typed_payload(&payload).is_err());
-        let mut bad = sample_payload();
-        bad.crates[0].veterancy_effect_range_bits = f32::NAN.to_bits();
-        assert!(validate_typed_payload(&bad).is_err());
-    }
-
-    #[test]
-    fn snapshot_round_trips_money_crate_pickup() {
-        let mut source = GameLogic::new();
-        let money_id = ObjectId(42);
-        let salvage_id = ObjectId(43);
-        source
-            .host_money_crates
-            .register_supply_drop_crate(money_id);
-        source
-            .host_money_crates
-            .register_salvage_crate(salvage_id, 50);
-        source.host_money_crates.pickups = 2;
-
-        let builder = super::super::SnapshotBuilder::new();
-        let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-        assert!(
-            snapshot.lifecycle_records.money_crates.is_some(),
-            "money_crates continuation must be captured"
-        );
-
-        let mut restored = GameLogic::new();
-        restored
-            .host_money_crates
-            .register_supply_drop_crate(ObjectId(99));
-        builder
-            .restore_from_snapshot(&snapshot, &mut restored)
-            .expect("restore");
-
-        let reg = restored.host_money_crates();
-        assert_eq!(reg.crate_count(), 2);
-        assert_eq!(reg.pickups, 2);
-        let mut ids = reg.ids();
-        ids.sort_by_key(|id| id.0);
-        assert_eq!(ids, vec![money_id, salvage_id]);
-        assert!(reg.get(money_id).expect("money crate").building_pickup);
-        assert_eq!(
-            reg.get(salvage_id).expect("salvage crate").money_provided,
-            50
-        );
-    }
-
-    #[test]
-    fn absent_suffix_clears_stale_crates() {
-        let mut logic = GameLogic::new();
-        logic
-            .host_money_crates
-            .register_supply_drop_crate(ObjectId(7));
-        apply(None, &mut logic).expect("apply");
-        assert_eq!(logic.host_money_crates.crate_count(), 0);
-    }
-
-    #[test]
-    fn malformed_typed_mcrt_rejects_before_receiver_mutation() {
-        let mut payload = sample_payload();
-        payload.crates.push(payload.crates[0].clone());
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.money_crates =
-            Some(payload);
-        assert!(snapshot.lifecycle_records.validate().is_err());
-    }
 }

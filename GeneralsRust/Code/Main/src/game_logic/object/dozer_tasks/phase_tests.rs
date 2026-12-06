@@ -206,7 +206,7 @@ fn native32_same_target_pending_requests_restore_without_legacy_repair_activatio
     source.dozer_new_task_repair(id, target).unwrap();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("save");
-    assert!(snapshot.version >= 32);
+    assert_eq!(snapshot.version, 0);
     let (mut restored, _, _) = world();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)

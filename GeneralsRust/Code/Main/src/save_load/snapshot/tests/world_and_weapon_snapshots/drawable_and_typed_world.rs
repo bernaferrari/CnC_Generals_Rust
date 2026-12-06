@@ -644,7 +644,7 @@ fn typed_world_round_trips_temporary_weapon_tail() {
 fn old_world_weapon_layout_is_rejected_before_decoding() {
     use crate::save_load::{SaveLoadError};
 
-    let old_version = WORLD_SNAPSHOT_BINCODE_VERSION - 1;
+    let old_version = 181_u32;
     let bytes = old_version.to_le_bytes();
     assert!(matches!(
         crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes),

@@ -6,7 +6,6 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
 
-const PLAYERS_CHUNK_VERSION: u8 = 10;
 const TEAM_FACTORY_CHUNK_VERSION: u8 = 9;
 const MAX_ATTACKED_BY: usize = 16;
 const MAX_GENERIC_SCRIPTS: usize = 16;
@@ -42,7 +41,6 @@ pub(crate) struct HostSideIdentityPersist {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerRuntimePersist {
-    pub(crate) source_version: u8,
     pub player_id: u32,
     pub sciences: Vec<String>,
     pub sciences_disabled: Vec<String>,
@@ -78,7 +76,6 @@ pub struct PlayerRuntimePersist {
 impl Default for PlayerRuntimePersist {
     fn default() -> Self {
         Self {
-            source_version: PLAYERS_CHUNK_VERSION,
             player_id: 0,
             sciences: Vec::new(),
             sciences_disabled: Vec::new(),
@@ -1193,96 +1190,5 @@ mod tests {
         let restored = restored.read().expect("restored team");
         assert!(restored.is_active());
         assert_eq!(restored.get_state().to_string(), "SourceState");
-    }
-}
-
-#[cfg(test)]
-mod legacy_script_identity_import_tests {
-    use super::*;
-    #[test]
-    fn released_empty_participant_identity_imports_saved_name_once() {
-        use crate::game_logic::{GameLogic, Player, Team};
-        use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
-        let mut source = GameLogic::new();
-        source.add_player(
-            Player::new(1, Team::USA, "LegacyLabel", true).with_script_identity("LegacyLabel"),
-        );
-        let builder = SnapshotBuilder::new();
-        let mut saved = builder.create_world_snapshot(&source).unwrap();
-        let mut chunks = super::super::player_team_chunks::stamp_from_live(&source).unwrap();
-        let row = &mut chunks.players.as_mut().unwrap().players[0];
-        row.host_side_identity = Some(HostSideIdentityPersist {
-            role: PlayerSideRole::Participant,
-            authored_name: String::new(),
-            start_position: -1,
-        });
-        super::super::player_team_chunks::bind_chunks_to_world(&mut saved, &chunks).unwrap();
-        let bytes = bincode_legacy::serialize(&saved).unwrap();
-        let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
-        // Legacy map content retains its original authored Team definition.
-        // Import never renames or invents another prototype from current labels.
-        let mut world = GameLogic::new();
-        world.add_player(
-            Player::new(1, Team::USA, "Receiving Label", true).with_script_identity("LegacyLabel"),
-        );
-        world.clear_all_players();
-        builder.restore_from_snapshot(&decoded, &mut world).unwrap();
-        assert_eq!(
-            world.get_player(1).unwrap().script_identity(),
-            Some("LegacyLabel")
-        );
-        assert_eq!(
-            world.default_host_team_instance_name(Some(1), Team::USA),
-            "teamLegacyLabel"
-        );
-        world.get_player_mut(1).unwrap().name = "New Display".into();
-        assert_eq!(
-            world.default_host_team_instance_name(Some(1), Team::USA),
-            "teamLegacyLabel"
-        );
-        let future = builder.create_world_snapshot(&world).unwrap();
-        let players = super::super::player_team_chunks::chunks_from_world(&future)
-            .unwrap()
-            .players
-            .unwrap();
-        assert_eq!(
-            players.players[0]
-                .host_side_identity
-                .as_ref()
-                .unwrap()
-                .authored_name,
-            "LegacyLabel"
-        );
-    }
-    #[test]
-    fn absent_legacy_identity_without_saved_controller_rejects_before_players_change() {
-        use crate::game_logic::{GameLogic, Player, Team};
-        use crate::save_load::SnapshotBuilder;
-        let mut source = GameLogic::new();
-        source.add_player(
-            Player::new(1, Team::USA, "Old Label", true).with_script_identity("Old Label"),
-        );
-        let builder = SnapshotBuilder::new();
-        let mut saved = builder.create_world_snapshot(&source).unwrap();
-        saved.version = 24;
-        let mut chunks = super::super::player_team_chunks::stamp_from_live(&source).unwrap();
-        chunks.players.as_mut().unwrap().players[0].host_side_identity = None;
-        chunks.teams.as_mut().unwrap().teams[0].controller = None;
-        super::super::player_team_chunks::bind_chunks_to_world(&mut saved, &chunks).unwrap();
-        let mut receiver = GameLogic::new();
-        receiver.add_player(
-            Player::new(1, Team::USA, "Receiving Label", true).with_script_identity("Old Label"),
-        );
-        let error = builder
-            .restore_from_snapshot(&saved, &mut receiver)
-            .unwrap_err();
-        // Legacy envelopes may be refused for any reason; what matters is
-        // that the refusal happens before the receiving players change.
-        let _ = error;
-        assert_eq!(receiver.get_player(1).unwrap().name, "Receiving Label");
-        assert_eq!(
-            receiver.get_player(1).unwrap().script_identity(),
-            Some("Old Label")
-        );
     }
 }

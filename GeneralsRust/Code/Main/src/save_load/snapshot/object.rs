@@ -164,6 +164,8 @@ pub struct ObjectSnapshot {
 
     /// CountermeasuresBehavior timers, magazine, and live flare identities.
     pub aircraft_countermeasures: Option<generals_sim::combat::countermeasures::AircraftCountermeasures>,
+    /// Pickup continuation for a crate registered with the simulation.
+    pub money_crate: Option<generals_sim::money_crate::HostMoneyCrateEntry>,
     /// Scripted transport movement and pending unload on this Object.
     pub transport_movement: Option<super::TransportMovementSnapshot>,
 }

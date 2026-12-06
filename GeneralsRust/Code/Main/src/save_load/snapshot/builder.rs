@@ -34,6 +34,7 @@ impl SnapshotBuilder {
             // validation error rather than silently deleting an object on load.
             let saved = self.snapshot_object(game_logic, object)?;
             saved.lifecycle.runtime.validate_mine_owners(*id, &mut generated_mines)?;
+            super::money_crate_persist::validate_crate(&saved)?;
             objects.insert(*id, saved);
         }
 
@@ -156,6 +157,7 @@ impl SnapshotBuilder {
             weapon_suspend_fx_frames,
             temporary_weapon_runtime,
             aircraft_countermeasures: game_logic.countermeasures.get(object.id).cloned(),
+            money_crate: game_logic.host_money_crates.get(object.id).cloned(),
             transport_movement: object.unit_ai_runtime.saved_transport_movement(),
             weapon_bonus_frenzy: object.weapon_bonus_frenzy,
             weapon_bonus_frenzy_level: object.weapon_bonus_frenzy_level,

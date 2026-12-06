@@ -95,34 +95,6 @@ fn exact_default_team_identity_survives_encoded_restore_and_bad_ids_fail_closed(
     ));
     assert!(apply_pending(&mut receiving, &invalid).is_err());
 
-    let mut legacy = decoded.clone();
-    let legacy_row = &mut legacy.players.as_mut().unwrap().players[0];
-    legacy_row.source_version = 7;
-    legacy_row.host_default_team_id = None;
-    let mut receiving = GameLogic::new();
-    receiving.add_player(crate::game_logic::Player::new(
-        1,
-        crate::game_logic::Team::USA,
-        "Local",
-        true,
-    ));
-    apply_pending(&mut receiving, &legacy).expect("unique legacy candidate binds");
-    assert_eq!(receiving.host_default_team_id(1), Some(exact));
-
-    let mut ambiguous = legacy;
-    let duplicate = ambiguous.teams.as_mut().unwrap().teams[0].clone();
-    let mut duplicate = duplicate;
-    duplicate.team_id = u32::MAX - 1;
-    ambiguous.teams.as_mut().unwrap().teams.push(duplicate);
-    let mut receiving = GameLogic::new();
-    receiving.add_player(crate::game_logic::Player::new(
-        1,
-        crate::game_logic::Team::USA,
-        "Local",
-        true,
-    ));
-    assert!(apply_pending(&mut receiving, &ambiguous).is_err());
-
     {
         fn neutral(id: u32) -> crate::game_logic::Player {
             let mut player = crate::game_logic::Player::new(
@@ -378,7 +350,7 @@ fn admission_capability_rejects_missing_malformed_and_duplicate_identities() {
 }
 
 #[test]
-fn current_envelope_rejects_historical_players_without_cash_source() {
+fn current_envelope_requires_admission_cash_source() {
     let chunks = PlayerTeamChunks {
         players: Some(PlayersChunkPersist {
             host_starting_cash: Some(17_321),
@@ -386,8 +358,6 @@ fn current_envelope_rejects_historical_players_without_cash_source() {
         }),
         teams: None,
     };
-    let mut saved = WorldSnapshot::default();
+    let saved = WorldSnapshot::default();
     assert!(validate_host_alliances(&saved, &chunks).is_err());
-    saved.version = 26;
-    validate_host_alliances(&saved, &chunks).unwrap();
 }
