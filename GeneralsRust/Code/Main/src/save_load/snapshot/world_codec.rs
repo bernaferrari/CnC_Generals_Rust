@@ -26,7 +26,7 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
         }
         object.lifecycle.runtime.validate()?;
         super::money_crate_persist::validate_crate(object)?;
-        object.validate_point_defense()?;
+        object.validate_module_continuations()?;
         object.lifecycle.runtime.validate_mine_owners(id, &mut generated_mines)?;
         object.validate_geometry_and_layer()?;
         object
@@ -358,82 +358,6 @@ mod tests {
         let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.rebuild_holes.as_ref(),
-            Some(&typed),
-            "typed save must preserve rows"
-        );
-    }
-
-    fn typed_production_door_snapshot() -> WorldSnapshot {
-        let mut source = crate::game_logic::GameLogic::new();
-        source.templates.insert(
-            "ProductionDoorArchive".to_string(),
-            crate::game_logic::ThingTemplate::new("ProductionDoorArchive"),
-        );
-        let factory = source
-            .create_object(
-                "ProductionDoorArchive",
-                crate::game_logic::Team::USA,
-                glam::Vec3::ZERO,
-            )
-            .unwrap();
-        let object = source.host_object_mut(factory).unwrap();
-        object.production_doors.phases = [1, 0, 0, 0];
-        object.production_doors.phase_end_frames = [140, 0, 0, 0];
-        object.production_doors.hold_opens[0] = true;
-        object.construction_complete_clear_frame = 90;
-        crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&source)
-            .unwrap()
-    }
-
-    #[test]
-    fn typed_production_door_record_round_trips() {
-        let snapshot = typed_production_door_snapshot();
-        let typed = snapshot
-            .lifecycle_records
-            .production_doors
-            .clone()
-            .expect("typed PDRP record");
-        let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.production_doors.as_ref(),
-            Some(&typed),
-            "typed save must preserve rows"
-        );
-    }
-
-    fn typed_stealth_detector_snapshot() -> WorldSnapshot {
-        let mut source = crate::game_logic::GameLogic::new();
-        source.templates.insert(
-            "DetectorArchive".to_string(),
-            crate::game_logic::ThingTemplate::new("DetectorArchive"),
-        );
-        let detector = source
-            .create_object(
-                "DetectorArchive",
-                crate::game_logic::Team::USA,
-                glam::Vec3::ZERO,
-            )
-            .unwrap();
-        let object = source.host_object_mut(detector).unwrap();
-        object.set_detector_state(true, 500.0, 15);
-        object.detector.next_scan_frame = 42;
-        crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&source)
-            .unwrap()
-    }
-
-    #[test]
-    fn typed_stealth_detector_record_round_trips() {
-        let snapshot = typed_stealth_detector_snapshot();
-        let typed = snapshot
-            .lifecycle_records
-            .stealth_detector
-            .clone()
-            .expect("typed SDEN record");
-        let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.stealth_detector.as_ref(),
             Some(&typed),
             "typed save must preserve rows"
         );

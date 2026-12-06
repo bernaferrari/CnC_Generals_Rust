@@ -180,9 +180,7 @@ pub struct ProductionItem {
     pub progress: f32,
     pub total_time: f32,
     /// C++ `ProductionEntry::m_framesUnderConstruction` (incremented once per
-    /// logic update).  `serde(default)` migrates old float-only save snapshots
-    /// through [`Self::migrate_legacy_construction_frames`] on their next tick.
-    #[serde(default)]
+    /// logic update).
     pub construction_frames: u32,
     pub cost: Resources,
     /// C++ ProductionEntry::m_productionQuantityTotal residual.
@@ -213,19 +211,7 @@ impl ProductionItem {
         )
     }
 
-    fn migrate_legacy_construction_frames(&mut self, power_factor: f32) {
-        if self.construction_frames == 0 && self.progress > 0.0 {
-            self.construction_frames =
-                generals_sim::production::production_frames_from_legacy_progress(
-                    self.progress,
-                    self.total_time,
-                    self.total_construction_frames(power_factor),
-                );
-        }
-    }
-
     fn advance_one_construction_frame(&mut self, power_factor: f32) {
-        self.migrate_legacy_construction_frames(power_factor);
         let total_frames = self.total_construction_frames(power_factor);
         if total_frames == 0 {
             self.progress = self.total_time.max(0.0);
@@ -239,8 +225,7 @@ impl ProductionItem {
         );
     }
 
-    fn is_complete_at_power(&mut self, power_factor: f32) -> bool {
-        self.migrate_legacy_construction_frames(power_factor);
+    fn is_complete_at_power(&self, power_factor: f32) -> bool {
         let total_frames = self.total_construction_frames(power_factor);
         total_frames == 0 || self.construction_frames >= total_frames
     }
@@ -553,7 +538,7 @@ impl BuildingData {
             return None;
         }
         let (is_complete, is_upgrade, remaining) = {
-            let item = self.production_queue.first_mut()?;
+            let item = self.production_queue.first()?;
             (
                 item.is_complete_at_power(power_factor),
                 item.is_upgrade(),
@@ -1301,6 +1286,28 @@ mod tests {
         building.production_queue[0].progress = -1.0;
 
         assert_eq!(building.get_production_progress(), Some(0.0));
+    }
+
+    #[test]
+    fn production_completion_uses_saved_logic_frames() {
+        let mut building = BuildingData::new(BuildingType::Barracks);
+        building.production_queue.push(ProductionItem {
+            runtime_entry_identity: 0,
+            template_name: "TestInfantry".into(),
+            progress: 1.0,
+            total_time: 1.0,
+            construction_frames: 0,
+            cost: Resources::default(),
+            quantity_total: 1,
+            quantity_produced: 0,
+            kind: ProductionKind::Unit,
+        });
+
+        assert!(building.try_complete_production().is_none());
+        for _ in 0..29 {
+            assert!(building.update_production(1.0 / 30.0, 1.0).is_none());
+        }
+        assert!(building.update_production(1.0 / 30.0, 1.0).is_some());
     }
 
     #[test]

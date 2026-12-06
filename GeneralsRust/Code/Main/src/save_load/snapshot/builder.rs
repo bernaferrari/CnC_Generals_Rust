@@ -35,7 +35,7 @@ impl SnapshotBuilder {
             let saved = self.snapshot_object(game_logic, object)?;
             saved.lifecycle.runtime.validate_mine_owners(*id, &mut generated_mines)?;
             super::money_crate_persist::validate_crate(&saved)?;
-            saved.validate_point_defense()?;
+            saved.validate_module_continuations()?;
             objects.insert(*id, saved);
         }
 
@@ -73,6 +73,26 @@ impl SnapshotBuilder {
             .temporary_weapon_runtime
             .has_behavior_modules()
             .then(|| object.temporary_weapon_runtime.clone());
+
+        let doors = object.production_doors;
+        let production_door = (doors.phases.iter().any(|&phase| phase != 0)
+            || doors.hold_opens.iter().any(|&held| held)
+            || doors.active_index != 0
+            || object.construction_complete_clear_frame != 0)
+            .then_some(ProductionDoorContinuation {
+                doors,
+                construction_complete_clear_frame: object.construction_complete_clear_frame,
+            });
+        let detector = object.detector;
+        let stealth_detector = (detector.enabled
+            || detector.rate_frames != 0
+            || detector.next_scan_frame != 0)
+            .then_some(StealthDetectorContinuation {
+                enabled: detector.enabled,
+                range: detector.range,
+                rate_frames: detector.rate_frames,
+                next_scan_frame: detector.next_scan_frame,
+            });
 
         Ok(ObjectSnapshot {
             id: object.id,
@@ -160,6 +180,8 @@ impl SnapshotBuilder {
             aircraft_countermeasures: game_logic.countermeasures.get(object.id).cloned(),
             money_crate: game_logic.host_money_crates.get(object.id).cloned(),
             point_defense: game_logic.objects.point_defense_states(object.id).to_vec(),
+            production_door,
+            stealth_detector,
             transport_movement: object.unit_ai_runtime.saved_transport_movement(),
             weapon_bonus_frenzy: object.weapon_bonus_frenzy,
             weapon_bonus_frenzy_level: object.weapon_bonus_frenzy_level,

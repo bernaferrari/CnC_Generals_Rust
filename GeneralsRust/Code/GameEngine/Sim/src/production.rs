@@ -199,23 +199,6 @@ pub fn production_total_logic_frames(total_time: f32, is_upgrade: bool, power_fa
         .clamp(1.0, u32::MAX as f32)) as u32
 }
 
-/// Recover an integer counter from old float-only snapshots exactly once.
-/// New queue entries have both zero progress and zero construction frames, so
-/// this cannot turn a newly queued item into a partially complete one.
-pub fn production_frames_from_legacy_progress(
-    progress: f32,
-    total_time: f32,
-    total_frames: u32,
-) -> u32 {
-    if total_frames == 0 || !progress.is_finite() || !total_time.is_finite() || total_time <= 0.0 {
-        return 0;
-    }
-    if progress >= total_time {
-        return total_frames;
-    }
-    ((progress.max(0.0) / total_time).clamp(0.0, 1.0) * total_frames as f32).floor() as u32
-}
-
 /// Presentation/UI seconds retained for compatibility with existing queue
 /// consumers.  Authority always uses the integer counter and threshold above.
 pub fn production_progress_from_logic_frames(

@@ -166,19 +166,52 @@ pub struct ObjectSnapshot {
     pub aircraft_countermeasures: Option<generals_sim::combat::countermeasures::AircraftCountermeasures>,
     /// Pickup continuation for a crate registered with the simulation.
     pub money_crate: Option<generals_sim::money_crate::HostMoneyCrateEntry>,
+    pub production_door: Option<ProductionDoorContinuation>,
+    pub stealth_detector: Option<StealthDetectorContinuation>,
     /// PointDefenseLaserUpdate continuations in authored module order.
     pub point_defense: Vec<generals_sim::combat::point_defense::PointDefenseState>,
     /// Scripted transport movement and pending unload on this Object.
     pub transport_movement: Option<super::TransportMovementSnapshot>,
 }
 
+/// Mutable ProductionUpdate door phases and construction model condition deadline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProductionDoorContinuation {
+    pub doors: generals_sim::production::ProductionDoorState,
+    pub construction_complete_clear_frame: u32,
+}
+
+/// Mutable StealthDetectorUpdate settings and its next scan deadline.
+/// The receiving detector keeps its authored KindOf filters.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StealthDetectorContinuation {
+    pub enabled: bool,
+    pub range: f32,
+    pub rate_frames: u32,
+    pub next_scan_frame: u32,
+}
+
 impl ObjectSnapshot {
-    pub(super) fn validate_point_defense(&self) -> crate::save_load::SaveLoadResult<()> {
+    pub(super) fn validate_module_continuations(&self) -> crate::save_load::SaveLoadResult<()> {
+        use crate::save_load::SaveLoadError;
         if self.point_defense.iter().any(|module| module.target == Some(ObjectId(0))) {
-            return Err(crate::save_load::SaveLoadError::Corrupted(format!(
+            return Err(SaveLoadError::Corrupted(format!(
                 "invalid point-defense target for object {}",
                 self.id.0
             )));
+        }
+        if let Some(saved) = self.production_door {
+            if usize::from(saved.doors.active_index) >= saved.doors.phases.len() {
+                return Err(SaveLoadError::Corrupted("invalid production-door active index".into()));
+            }
+            if saved.doors.phases.iter().any(|phase| !matches!(phase, 0 | 1 | 2 | 4)) {
+                return Err(SaveLoadError::Corrupted("invalid production-door phase".into()));
+            }
+        }
+        if let Some(saved) = self.stealth_detector {
+            if !saved.range.is_finite() || saved.range < 0.0 {
+                return Err(SaveLoadError::Corrupted("invalid stealth-detector range".into()));
+            }
         }
         Ok(())
     }
@@ -432,13 +465,7 @@ pub struct ProductionQueueEntry {
     pub template_name: String,
     pub progress: f32,
     pub cost: u32,
-    /// C++ `ProductionEntry::m_framesUnderConstruction`.  Old float-only
-    /// snapshots deserialize as zero and are reconstructed once from progress
-    /// by `ProductionItem` on their first production update.
-    ///
-    /// Keep this trailing in the serde record so legacy serialized entries
-    /// retain their original template/progress/cost prefix.
-    #[serde(default)]
+    /// C++ `ProductionEntry::m_framesUnderConstruction`.
     pub construction_frames: u32,
     /// C++ ProductionEntry quantity state.  It must survive with Queue exit
     /// delay so a save after the first member of a modifier batch does not

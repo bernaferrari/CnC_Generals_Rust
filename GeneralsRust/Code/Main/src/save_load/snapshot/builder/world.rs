@@ -209,11 +209,9 @@ impl SnapshotBuilder {
             )?),
             object_order: Some(snapshot::object_order_persist::capture_record(game_logic)),
             subdual: snapshot::subdual_persist::capture_record(game_logic)?,
-            production_doors: snapshot::production_door_persist::capture_record(game_logic)?,
             supply_drops: snapshot::supply_drop_persist::capture_record(game_logic)?,
             warehouse_crippling: snapshot::warehouse_crippling_persist::capture_record(game_logic)?,
             stealth_grant: snapshot::stealth_grant_persist::capture_record(game_logic)?,
-            stealth_detector: snapshot::stealth_detector_persist::capture_record(game_logic)?,
             battle_plans: snapshot::battle_plan_persist::capture_record(game_logic)?,
             booby_traps: snapshot::booby_trap_persist::capture_record(game_logic)?,
             weapon_sets: snapshot::weapon_set_persist::capture_record(game_logic)?,
@@ -1033,10 +1031,20 @@ impl SnapshotBuilder {
             game_logic,
         )?;
         super::super::carpet_bomb_persist::apply(carpet_delivery, game_logic)?;
-        super::super::production_door_persist::apply(
-            snapshot.lifecycle_records.production_doors.as_deref(),
-            game_logic,
-        )?;
+        for (&id, saved) in &snapshot.objects {
+            if let Some(door) = saved.production_door
+                && let Some(object) = game_logic.host_object_mut(id)
+            {
+                object.production_doors = door.doors;
+                object.construction_complete_clear_frame = door.construction_complete_clear_frame;
+                let phase = door.doors.phases[usize::from(door.doors.active_index)];
+                object.apply_production_door_phase_residual(phase);
+                if door.construction_complete_clear_frame > 0 {
+                    let bit = crate::game_logic::host_enum_table_residual::construction_complete_model_bit();
+                    object.model_condition_bits |= 1u128 << bit;
+                }
+            }
+        }
         super::super::rebuild_hole_persist::apply(
             snapshot.lifecycle_records.rebuild_holes.as_deref(),
             game_logic,
@@ -1205,10 +1213,14 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.garrison_firepoint.as_deref(),
             game_logic,
         )?;
-        super::super::stealth_detector_persist::apply(
-            snapshot.lifecycle_records.stealth_detector.as_deref(),
-            game_logic,
-        )?;
+        for (&id, saved) in &snapshot.objects {
+            if let Some(detector) = saved.stealth_detector
+                && let Some(object) = game_logic.host_object_mut(id)
+            {
+                object.set_detector_state(detector.enabled, detector.range, detector.rate_frames);
+                object.detector.next_scan_frame = detector.next_scan_frame;
+            }
+        }
 
         game_logic
             .combat_system

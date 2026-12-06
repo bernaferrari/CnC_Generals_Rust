@@ -290,7 +290,7 @@ impl SnapshotBuilder {
         for (id, object) in objects {
             validate_object_transform(object)?;
             super::money_crate_persist::validate_crate(object)?;
-            object.validate_point_defense()?;
+            object.validate_module_continuations()?;
             super::dozer_task_module::validate(object, game_logic)?;
             if object.modules.iter().any(|(key, value)| {
                 matches!(value, ModuleSnapshot::OpenContainEntered(_))

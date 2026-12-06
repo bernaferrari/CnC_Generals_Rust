@@ -335,27 +335,21 @@ fn versioned_archive_roundtrip_preserves_typed_production_door_record() {
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
-        .lifecycle_records
-        .production_doors
-        .clone()
-        .expect("typed PDRP continuation must be captured");
-    let rows = &typed;
-    assert_eq!(rows[0].object_id, factory);
-    assert_eq!(rows[0].doors.phases, [1, 0, 0, 0]);
-    assert_eq!(rows[0].doors.phase_end_frames, [140, 0, 0, 0]);
+    let typed = snapshot.objects[&factory].production_door.unwrap();
+    assert_eq!(typed.doors.phases, [1, 0, 0, 0]);
+    assert_eq!(typed.doors.phase_end_frames, [140, 0, 0, 0]);
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(
-        archive.snapshot.lifecycle_records.production_doors.as_ref(),
-        Some(&typed),
-        "typed PDRP state must survive compressed archive encoding"
+        archive.snapshot.objects[&factory].production_door,
+        Some(typed),
+        "production-door state must survive compressed archive encoding"
     );
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
-        "compressed archive must re-encode to exact bits after typed PDRP decode"
+        "compressed archive must re-encode to exact bits after production-door decode"
     );
 
     let mut restored = GameLogic::new();
@@ -389,25 +383,20 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_detector_record() {
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let rows = snapshot
-        .lifecycle_records
-        .stealth_detector
-        .as_ref()
-        .expect("typed SDEN continuation must be captured");
-    assert_eq!(rows[0].object_id, detector);
-    assert_eq!(rows[0].detection_range_bits, 500.0f32.to_bits());
+    let typed = snapshot.objects[&detector].stealth_detector.unwrap();
+    assert_eq!(typed.range.to_bits(), 500.0f32.to_bits());
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(
-        archive.snapshot.lifecycle_records.stealth_detector.as_ref(),
-        Some(rows),
-        "typed SDEN state must survive compressed archive encoding"
+        archive.snapshot.objects[&detector].stealth_detector,
+        Some(typed),
+        "stealth-detector state must survive compressed archive encoding"
     );
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
-        "compressed archive must re-encode to exact bits after typed SDEN decode"
+        "compressed archive must re-encode to exact bits after stealth-detector decode"
     );
 
     let mut restored = GameLogic::new();

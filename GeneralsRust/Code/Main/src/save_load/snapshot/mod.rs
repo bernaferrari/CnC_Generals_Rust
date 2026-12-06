@@ -90,7 +90,6 @@ mod object;
 pub(crate) mod world_runtime_persist;
 mod player;
 mod player_upgrade_persist;
-mod production_door_persist;
 mod rebuild_hole_persist;
 mod receiving_template;
 mod restore;
@@ -139,7 +138,6 @@ mod power_plant_rods_persist;
 pub(crate) mod projectile_stream_persist;
 mod score_keeper_persist;
 mod script_lists_persist;
-mod stealth_detector_persist;
 mod stealth_grant_persist;
 mod supply_drop_persist;
 mod warehouse_crippling_persist;
@@ -267,3 +265,8 @@ pub(crate) mod base_ai_machine_persist;
 
 mod dozer_task_module;
 use dozer_task_module::DozerTaskObjectSnapshot;
+
+#[cfg(test)]
+mod production_door_restore_tests;
+#[cfg(test)]
+mod stealth_detector_restore_tests;

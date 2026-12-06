@@ -29,10 +29,8 @@ use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
 use super::original_disabled_persist::OriginalDisabledSnapshot;
 use super::partition_continuation_persist::PartitionContinuationRecordSnapshot;
 use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
-use super::production_door_persist::ProductionDoorRecordSnapshot;
 use super::projectile_stream_persist::ProjectileStreamRecordSnapshot;
 use super::rebuild_hole_persist::RebuildHoleRecordSnapshot;
-use super::stealth_detector_persist::StealthDetectorRecordSnapshot;
 use super::stealth_grant_persist::StealthGrantRecordSnapshot;
 use super::subdual_persist::SubdualRecordSnapshot;
 use super::supply_drop_persist::SupplyDropZoneRegistrySnapshot;
@@ -68,8 +66,6 @@ pub struct LifecycleRecordSnapshots {
     pub booby_traps: Option<BoobyTrapRecordSnapshot>,
     #[serde(default)]
     pub carpet_bomb: Option<CarpetBombRecordSnapshot>,
-    #[serde(default)]
-    pub production_doors: Option<Vec<ProductionDoorRecordSnapshot>>,
     #[serde(default)]
     pub rebuild_holes: Option<Vec<RebuildHoleRecordSnapshot>>,
     #[serde(default)]
@@ -129,8 +125,6 @@ pub struct LifecycleRecordSnapshots {
     pub score_keeper: Option<ScoreKeeperRecordSnapshot>,
     #[serde(default)]
     pub garrison_firepoint: Option<Vec<GarrisonFirepointRecordSnapshot>>,
-    #[serde(default)]
-    pub stealth_detector: Option<Vec<StealthDetectorRecordSnapshot>>,
 }
 
 impl LifecycleRecordSnapshots {
@@ -160,9 +154,6 @@ impl LifecycleRecordSnapshots {
         }
         if let Some(row) = &self.auto_deposits {
             super::auto_deposit_persist::validate_typed_payload(row)?;
-        }
-        if let Some(row) = &self.stealth_detector {
-            super::stealth_detector_persist::validate_typed_payload(row)?;
         }
         if let Some(row) = &self.helix_napalm {
             super::helix_napalm_persist::validate_typed_payload(row)?;
@@ -199,9 +190,6 @@ impl LifecycleRecordSnapshots {
         }
         if let Some(row) = &self.battle_plans {
             super::battle_plan_persist::validate_typed_payload(row)?;
-        }
-        if let Some(row) = &self.production_doors {
-            super::production_door_persist::validate_typed_payload(row)?;
         }
         if let Some(row) = &self.dock_queues {
             super::dock_queue_persist::validate_typed_payload(row)?;

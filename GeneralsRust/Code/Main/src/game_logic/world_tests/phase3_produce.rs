@@ -565,6 +565,7 @@ fn door_gated_spawn_waits_for_waiting_open() {
         if let Some(b) = o.building_data.as_mut() {
             if let Some(item) = b.production_queue.first_mut() {
                 item.progress = item.total_time;
+                item.construction_frames = 10_000;
             }
         }
         o.production_doors.phases[0] = 0;
@@ -823,6 +824,7 @@ fn completed_production_preserves_factory_identity_exit_facing_and_rally() {
         building.rally_point = Some(rally);
         let head = building.production_queue.first_mut().expect("queued unit");
         head.progress = head.total_time;
+        head.construction_frames = 10_000;
     }
 
     // This drives the accepted queue through completion, spawn, and the exit
