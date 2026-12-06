@@ -309,7 +309,7 @@ pub(crate) enum NativeDieKind {
     },
     Slow {
         family: NativeSlowFamily,
-        config: super::host_slow_death::HostSlowDeathIni,
+        config: generals_sim::object::slow_death::HostSlowDeathIni,
     },
     Topple,
     Collapse,

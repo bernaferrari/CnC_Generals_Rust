@@ -1302,7 +1302,7 @@ pub struct ThingTemplate {
         Option<Vec<crate::game_logic::host_instant_death::HostInstantDeathIni>>,
     /// Admitted SlowDeath modules; Some(empty) suppresses synthesized peels.
     #[serde(default)]
-    pub authored_slow_death: Option<Vec<crate::game_logic::host_slow_death::HostSlowDeathIni>>,
+    pub authored_slow_death: Option<Vec<generals_sim::object::slow_death::HostSlowDeathIni>>,
     /// Authored `GrantUpgradeCreate` modules (UpgradeToGrant / ExemptStatus).
     #[serde(default)]
     pub grant_upgrade_creates: Vec<GrantUpgradeCreateMetadata>,

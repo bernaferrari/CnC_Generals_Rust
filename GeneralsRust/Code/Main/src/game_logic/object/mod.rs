@@ -1348,9 +1348,9 @@ pub struct Object {
     /// C++ LifetimeUpdate residual.
     #[serde(default)]
     pub lifetime_update: Option<generals_sim::object::lifetime::LifetimeTimer>,
-    /// C++ SlowDeathBehavior residual.
+    /// C++ SlowDeathBehavior residual; the serde state itself is sim-owned.
     #[serde(default)]
-    pub slow_death: Option<crate::game_logic::host_slow_death::HostSlowDeathData>,
+    pub slow_death: Option<generals_sim::object::slow_death::HostSlowDeathData>,
     /// C++ HeightDieUpdate residual.
     #[serde(default)]
     pub height_die: Option<crate::game_logic::host_height_die::HostHeightDieData>,

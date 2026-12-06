@@ -33,6 +33,7 @@ pub use power_plant_rods::PowerPlantRods;
 pub mod radar_extension;
 pub mod proximity_updates;
 mod roster;
+pub mod slow_death;
 pub mod spawn_behavior;
 mod vision_spies;
 pub use vision_spies::VisionSpies;

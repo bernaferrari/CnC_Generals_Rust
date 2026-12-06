@@ -39,7 +39,7 @@ pub(crate) struct ObjectBehaviorRecords {
     pub(crate) fx_list_die: Option<crate::game_logic::host_fx_list_die::HostFxListDieData>,
     pub(crate) create_object_die: Option<crate::game_logic::host_create_object_die::HostCreateObjectDieData>,
     pub(crate) lifetime_update: Option<generals_sim::object::lifetime::LifetimeTimer>,
-    pub(crate) slow_death: Option<crate::game_logic::host_slow_death::HostSlowDeathData>,
+    pub(crate) slow_death: Option<generals_sim::object::slow_death::HostSlowDeathData>,
     pub(crate) height_die: Option<crate::game_logic::host_height_die::HostHeightDieData>,
     pub(crate) fuel_air_gas_slow_death: Option<crate::game_logic::host_fuel_air_gas_slow_death::HostFuelAirGasSlowDeathData>,
     pub(crate) missile_launcher_building: Option<crate::game_logic::host_missile_launcher_building_update::HostMissileLauncherBuildingUpdateData>,
