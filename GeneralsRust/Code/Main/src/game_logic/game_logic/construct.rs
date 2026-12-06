@@ -108,7 +108,7 @@ impl GameLogic {
             terrain_definitions: Default::default(),
             terrain_road_definitions: Default::default(),
             armor_definitions: None,
-            weapon_effect_definitions: Default::default(),
+            object_creation_lists: Default::default(),
             production_energy: Default::default(),
             power_bar_definitions: Default::default(),
             ai_definitions,

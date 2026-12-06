@@ -52,7 +52,7 @@ impl GameLogic {
             phase
                 .ocls
                 .iter()
-                .any(|name| self.weapon_effect_definitions.has_ocl(name))
+                .any(|name| self.has_object_creation_list(name))
                 || self.weapon_definitions.as_ref().is_some_and(|definitions| {
                     phase
                         .weapons
@@ -174,7 +174,7 @@ impl GameLogic {
             phase
                 .ocls
                 .iter()
-                .any(|name| self.weapon_effect_definitions.has_ocl(name))
+                .any(|name| self.has_object_creation_list(name))
                 || self.weapon_definitions.as_ref().is_some_and(|definitions| {
                     phase
                         .weapons

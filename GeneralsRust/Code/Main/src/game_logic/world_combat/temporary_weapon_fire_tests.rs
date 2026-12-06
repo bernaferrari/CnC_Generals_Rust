@@ -615,11 +615,10 @@ fn retail_he_bio_death_fires_one_blast_and_one_poison_field() {
     core.clip_reload_time = 3000;
     logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
         ("bombtruckhighexplosionbombdamage".into(), Arc::new(blast)),
-        ("bombtruckhighexplosivebiobombeffect".into(), Arc::new(weapon.clone())),
+        ("bombtruckhighexplosivebiobombeffect".into(), Arc::new(weapon)),
         ("mediumpoisonfieldweapon".into(), Arc::new(poison)),
         ("hazardfieldcoreweapon".into(), Arc::new(core)),
     ]).unwrap());
-    logic.admit_weapon_fire_definition("BombTruckHighExplosiveBioBombEffect", &weapon).unwrap();
     let ocl = ObjectCreationList::new(vec![ObjectCreationNugget::Generic(
         GenericObjectCreationNugget {
             names: vec!["PoisonFieldMedium".into()],

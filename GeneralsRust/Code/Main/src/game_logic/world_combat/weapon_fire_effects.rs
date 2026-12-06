@@ -193,24 +193,13 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<AcceptedWeaponDischarge>> {
         let Some(object) = self.objects.get(&source) else { return Ok(None) };
-        let name = explicit_rule.as_ref().map(|rule| rule.name.clone())
-            .or_else(|| object.weapon_name_for_slot(slot).map(str::to_owned));
         let native = explicit_rule.or_else(|| object.selected_native_weapon_rule(slot));
-        let rank = object.experience.level;
-        let fx = native.as_ref().map(|rule| rule.get_fire_fx(rank).map(|fx| fx.name().to_owned()).unwrap_or_default()).unwrap_or_else(|| name.as_deref().map(|name| {
-            self.weapon_effect_definitions.fire(name, rank).map(|effects| effects.fire_fx)
-                .unwrap_or_else(|| crate::game_logic::weapon_bootstrap::host_fire_fx_for_weapon_name_at_veterancy(name, rank))
-        }).unwrap_or_default());
-        let play_when_stealthed = native
+        let fx = native
             .as_ref()
-            .map(|rule| rule.play_fx_when_stealthed)
-            .or_else(|| {
-                name.as_deref().and_then(|name| {
-                    self.weapon_effect_definitions
-                        .fire(name, rank)
-                        .map(|effects| effects.play_fx_when_stealthed)
-                })
-            });
+            .and_then(|rule| rule.get_fire_fx(object.experience.level))
+            .map_or("", |fx| fx.name())
+            .to_owned();
+        let play_when_stealthed = native.as_ref().is_some_and(|rule| rule.play_fx_when_stealthed);
         let Some(object) = self.objects.get_mut(&source) else { return Ok(None) };
         if let Some(capture) = prepared_capture {
             object.pending_weapon_visual_capture = Some(capture);
@@ -227,9 +216,7 @@ impl GameLogic {
             capture.selected_fx_is_present =
                 !fx.trim().is_empty() && !fx.eq_ignore_ascii_case("None");
             capture.selected_fx_name = fx;
-            if let Some(play) = play_when_stealthed {
-                capture.weapon_plays_fx_when_stealthed = play;
-            }
+            capture.weapon_plays_fx_when_stealthed = play_when_stealthed;
         }
         let source_epoch = self.visual_world_epoch;
         let Some(accepted) =
@@ -240,24 +227,13 @@ impl GameLogic {
         // Weapon.cpp:943 rereads rank on the same Object after FireFX.
         // A removed or replaced Object cannot receive this Object overload.
         // The accepted shot continues through its separate delivery path.
-        if self.spawn_identity_matches(source, accepted.source_generation, source_epoch) {
-            let rank = self.objects[&source].experience.level;
-            let ocl = if let Some(rule) = &native {
-                rule.get_fire_ocl_name(rank)
-                    .unwrap_or_default()
-                    .to_owned()
-            } else if let Some(name) = name.as_deref() {
-                self.weapon_effect_definitions
-                    .fire(name, rank)
-                    .map(|effects| effects.fire_ocl)
-                    .unwrap_or_else(|| {
-                        crate::game_logic::weapon_bootstrap::host_fire_ocl_for_weapon_name_at_veterancy(name, rank)
-                    })
-            } else {
-                String::new()
-            };
+        if self.spawn_identity_matches(source, accepted.source_generation, source_epoch)
+            && let Some(ocl) = native.as_ref().and_then(|rule| {
+                rule.get_fire_ocl_name(self.objects[&source].experience.level)
+            })
+        {
             let outcome = self.execute_receiving_object_ocl_with_births(
-                &ocl,
+                ocl,
                 source,
                 None,
                 presentation_effects,
@@ -383,7 +359,7 @@ mod ye145_source_generation_tests {
         world.add_player(Player::new(1, Team::GLA, "enemy", false));
         let mut native = generals_sim::weapon::WeaponDefinition::new("Ye145Weapon".into());
         native.fire_ocl_names[0] = Some("Ye145FireOCL".into());
-        world.admit_weapon_fire_definition("Ye145Weapon", &native).unwrap();
+        world.admit_receiving_weapon_snapshot(vec![(native.name.clone(), native)]).unwrap();
         use generals_sim::object_creation_list::{
             GenericObjectCreationNugget, ObjectCreationList, ObjectCreationNugget,
         };
@@ -431,4 +407,44 @@ mod ye145_source_generation_tests {
         assert_eq!(child.get_position(), origin);
         world.finish_accepted_weapon_discharge(accepted);
     }
+    #[test]
+    fn a_named_but_unbound_weapon_cannot_spawn_an_ambient_fire_ocl() {
+        use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+        use generals_sim::object_creation_list::{
+            GenericObjectCreationNugget, ObjectCreationList, ObjectCreationNugget,
+        };
+
+        let mut world = GameLogic::new();
+        let child_name = "UnboundShotChild";
+        world.templates.insert(child_name.into(), ThingTemplate::new(child_name));
+        world.admit_weapon_ocl_definition(
+            "UnboundShotOCL",
+            ObjectCreationList::new(vec![ObjectCreationNugget::Generic(GenericObjectCreationNugget {
+                names: vec![child_name.into()],
+                ..Default::default()
+            })]),
+        ).unwrap();
+        let source = ObjectId(145);
+        let mut object = Object::new(ThingTemplate::new("UnboundShotSource"), source, Team::USA);
+        // Attach a name without binding an authored WeaponSet rule.
+        object.template_mut().set_primary_weapon_name("UnboundShotWeapon");
+        object.weapon = Some(Weapon::default());
+        world.add_object(object);
+
+        let ambient = new_world_services();
+        with_world_services(&ambient, || {
+            gamelogic::initialize_weapon_store().unwrap();
+            let mut weapon = generals_sim::weapon::WeaponDefinition::new("UnboundShotWeapon".into());
+            weapon.fire_ocl_names[0] = Some("UnboundShotOCL".into());
+            gamelogic::with_weapon_store_mut(|store| {
+                store.add_weapon_template(weapon);
+                store.mark_host_bootstrap_complete();
+            }).unwrap();
+            assert!(world.begin_owned_weapon_effects(
+                source, 0, None, None, Vec3::ZERO, None,
+            ).unwrap().is_some());
+        });
+        assert!(!world.host_objects().registered_values().any(|object| object.template_name == child_name));
+    }
+
 }

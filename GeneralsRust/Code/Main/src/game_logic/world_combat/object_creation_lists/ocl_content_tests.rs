@@ -6,7 +6,7 @@ fn text(model: &str) -> String {
     )
 }
 fn model(world: &GameLogic) -> String {
-    let list = world.weapon_effect_definitions.ocl("SameOCL").unwrap();
+    let list = world.object_creation_list_definition("SameOCL").unwrap();
     let generals_sim::object_creation_list::ObjectCreationNugget::Generic(nugget) =
         &list.nuggets()[0]
     else {

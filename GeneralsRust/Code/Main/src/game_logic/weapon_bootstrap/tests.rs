@@ -1,5 +1,5 @@
 use super::*;
-use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
+use crate::game_logic::{KindOf, Team, ThingTemplate, VeterancyLevel, Weapon};
 use generals_sim::combat::projectile_impact::radius_damage_affects_victim;
 use glam::Vec3;
 
@@ -906,28 +906,29 @@ fn fire_sound_for_seeded_weapons_residual() {
     );
 }
 
-#[test]
-fn fire_fx_uses_exact_retail_weapon_reference() {
-    let _ = ensure_host_weapon_store();
-    // These values come from Weapon.ini. They must not be inferred from a
-    // weapon name: a missing or unknown store entry instead produces no FX.
-    assert_eq!(
-        host_fire_fx_for_weapon_name("CrusaderTankGun"),
-        "WeaponFX_GenericTankGunNoTracer"
-    );
-    assert_eq!(
-        host_detonation_fx_for_weapon_name(TANK_HUNTER_PRIMARY_WEAPON),
-        "WeaponFX_RocketBuggyMissileDetonation"
-    );
-    assert!(host_fire_fx_for_weapon_name("UnknownWeaponXYZ").is_empty());
-    assert!(host_detonation_fx_for_weapon_name("UnknownWeaponXYZ").is_empty());
+fn receiving_retail_weapon_catalog() -> generals_sim::weapon::WeaponCatalog {
+    use generals_sim::weapon::{WeaponCatalog, WeaponDefinitionLoadType};
+    let ini = crate::fixture_content::retail_ini_text("Weapon.ini");
+    WeaponCatalog::from_ini_sources([(ini.as_str(), WeaponDefinitionLoadType::Normal)]).unwrap()
 }
 
 #[test]
-fn parsed_veterancy_effects_drive_host_weapon_lookup() {
-    // This exercises the host-facing path used by combat, rather than only
-    // inspecting the parsed template. Each repeated Veterancy property must
-    // remain attached to its own C++ rank slot.
+fn fire_fx_uses_exact_retail_weapon_reference() {
+    let catalog = receiving_retail_weapon_catalog();
+    assert_eq!(
+        catalog.get_by_name("CrusaderTankGun").unwrap().get_fire_fx(VeterancyLevel::Rookie).unwrap().name(),
+        "WeaponFX_GenericTankGunNoTracer"
+    );
+    assert_eq!(
+        catalog.get_by_name(TANK_HUNTER_PRIMARY_WEAPON).unwrap().get_projectile_detonate_fx(VeterancyLevel::Rookie).unwrap().name(),
+        "WeaponFX_RocketBuggyMissileDetonation"
+    );
+    assert!(catalog.get_by_name("UnknownWeaponXYZ").is_none());
+}
+
+#[test]
+fn parsed_veterancy_effects_stay_in_their_authored_slots() {
+    // Each repeated Veterancy property remains on its authored C++ rank.
     let ini = r#"
 Weapon __RustHostVeterancyEffectLookup
   FireFX = FX_BaseFire
@@ -942,37 +943,17 @@ Weapon __RustHostVeterancyEffectLookup
   VeterancyProjectileExhaust = HEROIC Exhaust_Heroic
 End
 "#;
-    assert_eq!(
-        crate::assets::ini_template_loader::register_weapons_from_ini_text(ini),
-        1
-    );
-
+    use generals_sim::weapon::{WeaponCatalog, WeaponDefinitionLoadType};
     use crate::game_logic::VeterancyLevel::{Elite, Heroic, Rookie, Veteran};
-    let name = "__RustHostVeterancyEffectLookup";
-    assert_eq!(
-        host_fire_fx_for_weapon_name_at_veterancy(name, Rookie),
-        "FX_BaseFire"
-    );
-    assert_eq!(
-        host_fire_fx_for_weapon_name_at_veterancy(name, Heroic),
-        "FX_HeroicFire"
-    );
-    assert_eq!(
-        host_detonation_fx_for_weapon_name_at_veterancy(name, Elite),
-        "FX_EliteDetonation"
-    );
-    assert_eq!(
-        host_fire_ocl_for_weapon_name_at_veterancy(name, Veteran),
-        "OCL_VeteranFire"
-    );
-    assert_eq!(
-        host_detonation_ocl_for_weapon_name_at_veterancy(name, Heroic),
-        "OCL_HeroicDetonation"
-    );
-    assert_eq!(
-        host_projectile_exhaust_for_weapon_name_at_veterancy(name, Heroic),
-        "Exhaust_Heroic"
-    );
+
+    let catalog = WeaponCatalog::from_ini_sources([(ini, WeaponDefinitionLoadType::Normal)]).unwrap();
+    let rule = catalog.get_by_name("__RustHostVeterancyEffectLookup").unwrap();
+    assert_eq!(rule.get_fire_fx(Rookie).unwrap().name(), "FX_BaseFire");
+    assert_eq!(rule.get_fire_fx(Heroic).unwrap().name(), "FX_HeroicFire");
+    assert_eq!(rule.get_projectile_detonate_fx(Elite).unwrap().name(), "FX_EliteDetonation");
+    assert_eq!(rule.get_fire_ocl_name(Veteran), Some("OCL_VeteranFire"));
+    assert_eq!(rule.get_projectile_detonation_ocl_name(Heroic), Some("OCL_HeroicDetonation"));
+    assert_eq!(rule.get_projectile_exhaust_name(Heroic), Some("Exhaust_Heroic"));
 }
 
 #[test]
@@ -999,42 +980,18 @@ fn projectile_object_for_seeded_weapons_residual() {
 
 #[test]
 fn weapon_ocl_uses_exact_retail_reference() {
-    let _ = ensure_host_weapon_store();
-    // Retail ToxinShellWeapon has FireOCL only. The old name heuristic
-    // invented a ProjectileDetonationOCL poison field, which differs from
-    // Weapon.ini and causes an extra gameplay spawn.
-    assert_eq!(
-        host_fire_ocl_for_weapon_name("ToxinShellWeapon"),
-        "OCL_PoisonFieldSmall"
-    );
-    assert!(host_detonation_ocl_for_weapon_name("ToxinShellWeapon").is_empty());
-    let (f, d) =
-        host_weapon_ocl_for_unit_slot("AnyHostTemplate", Some("ToxinShellWeapon"), None, 0);
-    assert_eq!(f, "OCL_PoisonFieldSmall");
-    assert!(d.is_empty());
-    // Unknown stays empty (fail-closed).
-    assert!(host_fire_ocl_for_weapon_name("UnknownWeaponXYZ").is_empty());
-    assert!(host_detonation_ocl_for_weapon_name("UnknownWeaponXYZ").is_empty());
+    let catalog = receiving_retail_weapon_catalog();
+    let rule = catalog.get_by_name("ToxinShellWeapon").unwrap();
+    assert_eq!(rule.get_fire_ocl_name(VeterancyLevel::Rookie), Some("OCL_PoisonFieldSmall"));
+    assert_eq!(rule.get_projectile_detonation_ocl_name(VeterancyLevel::Rookie), None);
 }
 
 #[test]
 fn projectile_exhaust_uses_exact_retail_weapon_reference() {
-    let _ = ensure_host_weapon_store();
-    let e = host_projectile_exhaust_for_unit_slot(
-        "ChinaInfantryTankHunter",
-        Some("ChinaInfantryTankHunterMissileLauncher"),
-        None,
-        0,
-    );
-    assert_eq!(e, "MissileExhaust");
-    assert_eq!(
-        host_projectile_exhaust_for_weapon_name_at_veterancy(
-            "ChinaInfantryTankHunterMissileLauncher",
-            crate::game_logic::VeterancyLevel::Heroic,
-        ),
-        "HeroicMissileExhaust"
-    );
-    assert!(host_projectile_exhaust_for_weapon_name("UnknownWeaponXYZ").is_empty());
+    let catalog = receiving_retail_weapon_catalog();
+    let rule = catalog.get_by_name("ChinaInfantryTankHunterMissileLauncher").unwrap();
+    assert_eq!(rule.get_projectile_exhaust_name(VeterancyLevel::Rookie), Some("MissileExhaust"));
+    assert_eq!(rule.get_projectile_exhaust_name(VeterancyLevel::Heroic), Some("HeroicMissileExhaust"));
 }
 
 #[test]

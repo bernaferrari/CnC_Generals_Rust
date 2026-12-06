@@ -953,62 +953,26 @@ impl Object {
                 name.map(crate::game_logic::weapon_bootstrap::host_projectile_name_for_weapon_name)
                     .unwrap_or_default()
             });
-        let fire_fx_name = native_rule
-            .as_ref()
-            .map(|rule| {
-                rule.get_fire_fx(veterancy)
-                    .map(|fx| fx.name().to_owned())
-                    .unwrap_or_default()
-            })
-            .unwrap_or_else(|| {
-                name.map(|weapon_name| {
-                    crate::game_logic::weapon_bootstrap::host_fire_fx_for_weapon_name_at_veterancy(
-                        weapon_name,
-                        veterancy,
-                    )
-                })
-                .unwrap_or_default()
-            });
-        let fire_ocl_name = native_rule
-            .as_ref()
-            .map(|rule| {
-                rule.get_fire_ocl_name(veterancy)
-                    .unwrap_or_default()
-                    .to_owned()
-            })
-            .unwrap_or_else(|| {
-                name.map(|weapon_name| {
-                    crate::game_logic::weapon_bootstrap::host_fire_ocl_for_weapon_name_at_veterancy(
-                        weapon_name,
-                        veterancy,
-                    )
-                })
-                .unwrap_or_default()
-            });
-        let detonation_fx_name = native_rule.as_ref().map(|rule| rule.get_projectile_detonate_fx(veterancy).map(|fx| fx.name().to_owned()).unwrap_or_default()).unwrap_or_else(|| name
-            .map(|weapon_name| {
-                crate::game_logic::weapon_bootstrap::host_detonation_fx_for_weapon_name_at_veterancy(
-                    weapon_name,
-                    veterancy,
-                )
-            })
-            .unwrap_or_default());
-        let detonation_ocl_name = native_rule.as_ref().map(|rule| rule.get_projectile_detonation_ocl_name(veterancy).unwrap_or_default().to_owned()).unwrap_or_else(|| name
-            .map(|weapon_name| {
-                crate::game_logic::weapon_bootstrap::host_detonation_ocl_for_weapon_name_at_veterancy(
-                    weapon_name,
-                    veterancy,
-                )
-            })
-            .unwrap_or_default());
-        let exhaust_name = native_rule.as_ref().map(|rule| rule.get_projectile_exhaust_name(veterancy).unwrap_or_default().to_owned()).unwrap_or_else(|| name
-            .map(|weapon_name| {
-                crate::game_logic::weapon_bootstrap::host_projectile_exhaust_for_weapon_name_at_veterancy(
-                    weapon_name,
-                    veterancy,
-                )
-            })
-            .unwrap_or_default());
+        let fire_fx_name = native_rule.as_ref()
+            .and_then(|rule| rule.get_fire_fx(veterancy))
+            .map_or("", |fx| fx.name())
+            .to_owned();
+        let fire_ocl_name = native_rule.as_ref()
+            .and_then(|rule| rule.get_fire_ocl_name(veterancy))
+            .unwrap_or_default()
+            .to_owned();
+        let detonation_fx_name = native_rule.as_ref()
+            .and_then(|rule| rule.get_projectile_detonate_fx(veterancy))
+            .map_or("", |fx| fx.name())
+            .to_owned();
+        let detonation_ocl_name = native_rule.as_ref()
+            .and_then(|rule| rule.get_projectile_detonation_ocl_name(veterancy))
+            .unwrap_or_default()
+            .to_owned();
+        let exhaust_name = native_rule.as_ref()
+            .and_then(|rule| rule.get_projectile_exhaust_name(veterancy))
+            .unwrap_or_default()
+            .to_owned();
         // C++ getSecondaryDamage(bonus) — WeaponBonus::DAMAGE at fire time.
         let secondary_base = native_rule
             .as_ref()

@@ -27,7 +27,7 @@ mod temporary_weapon_force;
 mod vehicle_shells;
 mod weapon_barrel_topology;
 mod weapon_discharge;
-pub(in crate::game_logic) mod weapon_effect_definitions;
+mod object_creation_lists;
 pub(in crate::game_logic) use weapon_discharge::AcceptedWeaponDischarge;
 mod weapon_fire_effects;
 pub(crate) mod weapon_visual_capture;
