@@ -182,6 +182,9 @@ fn held_airborne_to_ground_dispatches_collision_without_false_fall_damage() {
         object.physics_mass = 1.0;
         object.min_fall_speed_for_damage = 0.0;
         object.fall_height_damage_factor = 1.0;
+        // A prior object-collide identity, as written by the object-object
+        // path (PhysicsUpdate.cpp:1302). No object in this fixture carries
+        // id 999, so only retention can reproduce it after the landing.
         object.collision_interaction.last_collidee = Some(ObjectId(999));
     }
     // A carrier moves the held object onto the surface between Physics updates.
@@ -192,7 +195,19 @@ fn held_airborne_to_ground_dispatches_collision_without_false_fall_damage() {
     assert!(!actual.status.destroyed);
     assert_eq!(actual.movement.velocity.y, -10.0, "HELD skips Euler integration");
     assert_eq!(actual.bounce_land_events, 1, "the landing edge still runs");
-    assert_eq!(actual.collision_interaction.last_collidee, None, "ground onCollide(NULL) still dispatches");
+    // C++ PhysicsUpdate.cpp:1156-1165 — the other == NULL ground path forwards
+    // to the container and returns early, before the only m_lastCollidee write
+    // (PhysicsUpdate.cpp:1302, object-object path). The ground onCollide(NULL)
+    // dispatch therefore never clears or rewrites the prior collidee, which the
+    // slow-death shrubbery checks (SlowDeathBehavior.cpp:408,
+    // JetSlowDeathBehavior.cpp:255, HelicopterSlowDeathUpdate.cpp:405) still
+    // observe after contact. bounce_land_events above proves the landing edge —
+    // and with it the ContactStep::GroundCollide dispatch — ran this frame.
+    assert_eq!(
+        actual.collision_interaction.last_collidee,
+        Some(ObjectId(999)),
+        "ground onCollide(NULL) returns before the m_lastCollidee write in C++"
+    );
     assert!(!actual.physics_motion.was_airborne_last_frame);
     assert_eq!(peer.host_object(peer_victim).unwrap().health.current, 100.0);
     assert_eq!(peer.host_object(peer_victim).unwrap().bounce_land_events, 0);

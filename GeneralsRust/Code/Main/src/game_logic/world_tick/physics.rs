@@ -1548,6 +1548,12 @@ impl GameLogic {
     }
 
     /// C++ PhysicsBehavior::update obj->onCollide(NULL) after landing.
+    ///
+    /// PhysicsUpdate.cpp:1156-1165 — the `other == NULL` ground path forwards
+    /// to the container (parachute) and returns early, before the
+    /// `m_lastCollidee = other->getID()` write at PhysicsUpdate.cpp:1302.
+    /// A prior collidee therefore survives ground contact; nothing here may
+    /// clear `collision_interaction.last_collidee`.
     pub(crate) fn dispatch_physics_ground_collide(&mut self, id: ObjectId) {
         self.dispatch_physics_ground_collide_with_effects(
             id,
@@ -1563,7 +1569,6 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         if let Some(object) = self.objects.get_mut(&id) {
             object.physics_motion.take_pending_ground_collide();
-            object.collision_interaction.last_collidee = None;
             if object.thing().template.contain_module.kind == ContainModuleKind::Parachute {
                 return self.parachute_on_ground_collide_owned(id, presentation_effects);
             }
@@ -1582,7 +1587,6 @@ impl GameLogic {
                 return Ok(());
             };
             o.physics_motion.take_pending_ground_collide();
-            o.collision_interaction.last_collidee = None;
             let chute =
                 o.is_parachuting() || o.template_name.to_ascii_lowercase().contains("parachute");
             (o.contained_by, chute)
