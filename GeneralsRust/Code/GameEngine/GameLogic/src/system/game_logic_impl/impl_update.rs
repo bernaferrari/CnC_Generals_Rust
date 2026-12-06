@@ -1840,11 +1840,9 @@ impl GameLogic {
 
         // Use the same elimination flags as C++ default:
         //   VICTORY_NOBUILDINGS | VICTORY_NOUNITS
-        let flags = crate::system::victory_conditions::MultiplayerEliminationFlags::DEFAULT;
-        let no_units = flags
-            .contains(crate::system::victory_conditions::MultiplayerEliminationFlags::NO_UNITS);
-        let no_buildings = flags
-            .contains(crate::system::victory_conditions::MultiplayerEliminationFlags::NO_BUILDINGS);
+        let flags = crate::system::victory_conditions::VictoryType::default();
+        let no_units = flags.requires_units();
+        let no_buildings = flags.requires_buildings();
 
         let mut newly_defeated_indices: Vec<(
             PlayerIndex,

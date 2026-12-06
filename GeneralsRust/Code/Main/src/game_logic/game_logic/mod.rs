@@ -138,14 +138,15 @@ impl GameLogic {
         // Player life is derived from this session's canonical objects at the
         // original victory phase, regardless of any comparison context.
         self.update_player_alive_state();
-        let outcome = self.victory_conditions.evaluate_with_world_factory(
+        let outcome = super::victory_conditions::evaluate_host_victory_with_factory(
+            &mut self.victory_conditions,
             &self.players,
             self.objects.read(),
             self.frame,
             self.game_mode,
             &self.player_template_bindings,
             self.player_template_definitions.as_ref(),
-            &self.team_factory,
+            Some(&self.team_factory),
         );
         // C++ VictoryConditions.cpp:196 p->killPlayer() on first defeat frame.
         let pending = self.victory_conditions.take_pending_kills();

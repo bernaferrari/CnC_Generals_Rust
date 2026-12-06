@@ -1,711 +1,993 @@
-//! VICTORY CONDITIONS AND SCORE TRACKING
+//! Victory-condition evaluation for skirmish and multiplayer-style matches.
 //!
-//! Complete victory/defeat detection and score system based on:
-//! - /GeneralsMD/Code/GameEngine/Include/GameLogic/VictoryConditions.h
-//! - /GeneralsMD/Code/GameEngine/Source/GameLogic/VictoryConditions.cpp
-//! - /GeneralsMD/Code/GameEngine/Include/Common/ScoreKeeper.h
-//!
-//! This module handles:
-//! - Victory condition checking
-//! - Defeat/elimination detection
-//! - Score tracking per player
-//! - Game end states
+//! Mirrors `GeneralsMD/Code/GameEngine/Source/GameLogic/ScriptEngine/VictoryConditions.cpp`.
+//! The owning host projects its players, objects, template bindings, and team
+//! relationships into the plain input types in this module; this module owns the
+//! defeat/alliance judgment and its latch state. Victory state is deliberately
+//! runtime-only, matching C++: it is not part of save-game Xfer.
 
-use crate::player_init::{Player, PlayerIndex, PlayerList};
-use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use crate::kind_of::{KindOf, KindOfSet};
+use bitflags::bitflags;
+use generals_game_domain::Team;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-/// Victory condition types
-/// Matches C++ VictoryType enum
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VictoryType {
-    /// Destroy all enemy forces
-    Annihilation,
-    /// Hold specific map positions for time
-    CaptureTheFlag,
-    /// Score-based victory
-    ScoreLimit,
-    /// Time-based victory
-    TimeLimit,
-    /// Custom script-defined victory
-    Custom,
+bitflags! {
+    /// Multiplayer victory condition bitflags (see C++ VictoryType enum).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    pub struct VictoryType: u32 {
+        const NO_BUILDINGS = 1 << 0;
+        const NO_UNITS = 1 << 1;
+    }
 }
 
-/// Player game result
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GameResult {
-    Victory,
-    Defeat,
+impl Default for VictoryType {
+    fn default() -> Self {
+        Self::NO_BUILDINGS | Self::NO_UNITS
+    }
+}
+
+impl VictoryType {
+    pub fn from_requirements(require_units: bool, require_buildings: bool) -> Self {
+        let mut flags = VictoryType::empty();
+        if require_units {
+            flags |= VictoryType::NO_UNITS;
+        }
+        if require_buildings {
+            flags |= VictoryType::NO_BUILDINGS;
+        }
+        flags
+    }
+
+    pub fn requires_units(self) -> bool {
+        self.contains(VictoryType::NO_UNITS)
+    }
+
+    pub fn requires_buildings(self) -> bool {
+        self.contains(VictoryType::NO_BUILDINGS)
+    }
+}
+
+/// Game-mode projection needed by VictoryConditions. This mirrors the host
+/// mode order but deliberately contains no other host state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum VictoryGameMode {
+    SinglePlayer,
+    Skirmish,
+    Multiplayer,
+    Replay,
+    Internet,
+    Lan,
+    Shell,
+    None,
+}
+
+/// C++ `TheRecorder->isMultiplayer()`: skirmish / network / replay of those.
+/// Campaign (`GAME_SINGLE_PLAYER`) and shell never run this evaluator.
+pub fn is_multiplayer_or_skirmish_victory(mode: VictoryGameMode) -> bool {
+    matches!(
+        mode,
+        VictoryGameMode::Skirmish
+            | VictoryGameMode::Multiplayer
+            | VictoryGameMode::Lan
+            | VictoryGameMode::Internet
+            | VictoryGameMode::Replay
+    )
+}
+
+/// Result of one completed victory evaluation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum VictoryCondition {
+    Winner(u32),
     Draw,
-    Undecided,
 }
 
-/// Score categories for tracking
-/// Matches C++ score types
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ScoreCategory {
-    UnitsBuilt,
-    UnitsDestroyed,
-    BuildingsBuilt,
-    BuildingsDestroyed,
-    UnitsLost,
-    BuildingsLost,
-    SuppliesCollected,
-    SuppliesSpent,
-    DamageDealt,
-    DamageTaken,
-    KillValue,
-    DeathValue,
-    Total,
+/// Template binding projected from the host. The data mirrors Main's
+/// `PlayerTemplateIdentity`, while template resolution stays at the host
+/// projection boundary so simulation evaluation has no asset-store access.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct VictoryPlayerTemplateIdentity {
+    pub template_name: String,
+    pub template_index: Option<i32>,
 }
 
-/// Score data per player
-#[derive(Debug, Clone)]
-pub struct PlayerScore {
-    pub player_index: PlayerIndex,
-    pub scores: HashMap<ScoreCategory, u64>,
-}
-
-impl PlayerScore {
-    pub fn new(player_index: PlayerIndex) -> Self {
-        let mut scores = HashMap::new();
-
-        // Initialize all categories to 0
-        scores.insert(ScoreCategory::UnitsBuilt, 0);
-        scores.insert(ScoreCategory::UnitsDestroyed, 0);
-        scores.insert(ScoreCategory::BuildingsBuilt, 0);
-        scores.insert(ScoreCategory::BuildingsDestroyed, 0);
-        scores.insert(ScoreCategory::UnitsLost, 0);
-        scores.insert(ScoreCategory::BuildingsLost, 0);
-        scores.insert(ScoreCategory::SuppliesCollected, 0);
-        scores.insert(ScoreCategory::SuppliesSpent, 0);
-        scores.insert(ScoreCategory::DamageDealt, 0);
-        scores.insert(ScoreCategory::DamageTaken, 0);
-        scores.insert(ScoreCategory::KillValue, 0);
-        scores.insert(ScoreCategory::DeathValue, 0);
-        scores.insert(ScoreCategory::Total, 0);
-
+impl VictoryPlayerTemplateIdentity {
+    pub fn new(template_name: impl Into<String>, template_index: Option<i32>) -> Self {
         Self {
-            player_index,
-            scores,
-        }
-    }
-
-    /// Add to score in category
-    pub fn add_score(&mut self, category: ScoreCategory, amount: u64) {
-        *self.scores.entry(category).or_insert(0) += amount;
-
-        // Update total (except when adding to Total directly)
-        if category != ScoreCategory::Total {
-            *self.scores.entry(ScoreCategory::Total).or_insert(0) += amount;
-        }
-    }
-
-    /// Get score for category
-    pub fn get_score(&self, category: ScoreCategory) -> u64 {
-        *self.scores.get(&category).unwrap_or(&0)
-    }
-
-    /// Get total score
-    pub fn get_total_score(&self) -> u64 {
-        self.get_score(ScoreCategory::Total)
-    }
-
-    /// Calculate kill/death ratio
-    pub fn get_kill_death_ratio(&self) -> f64 {
-        let kills = self.get_score(ScoreCategory::KillValue);
-        let deaths = self.get_score(ScoreCategory::DeathValue);
-
-        if deaths == 0 {
-            kills as f64
-        } else {
-            kills as f64 / deaths as f64
+            template_name: template_name.into(),
+            template_index,
         }
     }
 }
 
-/// Score keeper tracking all player scores
-/// Matches C++ ScoreKeeper
-pub struct ScoreKeeper {
-    player_scores: HashMap<PlayerIndex, PlayerScore>,
-    game_start_time: Instant,
+/// Plain player input consumed by victory judgment.
+///
+/// `playable` is the host-resolved PlayerTemplate fact only: false for an
+/// unresolved, observer, or `FactionCivilian` template. Neutral-team and
+/// observer exclusion remains in this module so the C++ `cachePlayerPtrs`
+/// decision is not duplicated by the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct VictoryPlayerView {
+    pub id: u32,
+    pub team: Team,
+    pub is_observer: bool,
+    pub playable: bool,
 }
 
-impl ScoreKeeper {
+impl VictoryPlayerView {
+    pub fn new(id: u32, team: Team, is_observer: bool, playable: bool) -> Self {
+        Self {
+            id,
+            team,
+            is_observer,
+            playable,
+        }
+    }
+}
+
+/// Plain object input used by the host while constructing an army census.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VictoryObjectView {
+    pub owner_player_id: Option<u32>,
+    pub team: Team,
+    pub kind_of: KindOfSet,
+    pub is_alive: bool,
+}
+
+impl VictoryObjectView {
+    pub fn new(
+        owner_player_id: Option<u32>,
+        team: Team,
+        kind_of: KindOfSet,
+        is_alive: bool,
+    ) -> Self {
+        Self {
+            owner_player_id,
+            team,
+            kind_of,
+            is_alive,
+        }
+    }
+}
+
+/// Per-player army facts consumed by `VictoryConditions::is_defeated`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VictoryArmyCensus {
+    pub has_units: bool,
+    pub has_structures: bool,
+    pub has_any_objects: bool,
+}
+
+impl VictoryArmyCensus {
+    /// Fold one object into the census with the same classification order as
+    /// the C++ Team queries. Returns true when all facts are already known.
+    pub fn observe_object(
+        &mut self,
+        obj: &VictoryObjectView,
+        player: &VictoryPlayerView,
+        unique_team_owner: Option<u32>,
+    ) -> bool {
+        if !object_belongs_to_player(obj, player, unique_team_owner) || !obj.is_alive {
+            return self.is_complete();
+        }
+
+        if counts_as_any_object(obj) {
+            self.has_any_objects = true;
+        }
+
+        if counts_as_victory_building(obj) {
+            self.has_structures = true;
+        } else if counts_as_unit(obj) {
+            self.has_units = true;
+        }
+
+        self.is_complete()
+    }
+
+    pub fn is_complete(self) -> bool {
+        self.has_units && self.has_structures && self.has_any_objects
+    }
+}
+
+fn object_kind_contains(obj: &VictoryObjectView, kind: KindOf) -> bool {
+    obj.kind_of.contains(&kind)
+}
+
+/// Ownership attribution used by the census. Explicit `owner_player_id` wins;
+/// otherwise an unowned faction object counts only when exactly one playable
+/// player owns that faction team.
+pub fn object_belongs_to_player(
+    obj: &VictoryObjectView,
+    player: &VictoryPlayerView,
+    unique_team_owner: Option<u32>,
+) -> bool {
+    match obj.owner_player_id {
+        Some(owner) => owner == player.id,
+        None => unique_team_owner == Some(player.id) && obj.team == player.team,
+    }
+}
+
+/// C++ `Team::hasAnyBuildings(KINDOF_MP_COUNT_FOR_VICTORY)` — STRUCTURE is
+/// forced on the mask; walls without the victory bit do not stall a match.
+pub fn counts_as_victory_building(obj: &VictoryObjectView) -> bool {
+    object_kind_contains(obj, KindOf::Structure)
+        && object_kind_contains(obj, KindOf::MpCountForVictory)
+}
+
+/// C++ `Team::hasAnyUnits`: not structure, not projectile, not mine.
+pub fn counts_as_unit(obj: &VictoryObjectView) -> bool {
+    !object_kind_contains(obj, KindOf::Structure)
+        && !object_kind_contains(obj, KindOf::Projectile)
+        && !object_kind_contains(obj, KindOf::Mine)
+}
+
+/// C++ `Team::hasAnyObjects`: skip projectiles, mines, and inert
+/// (radiation fields stay living so ambulances can attack them).
+pub fn counts_as_any_object(obj: &VictoryObjectView) -> bool {
+    !object_kind_contains(obj, KindOf::Projectile)
+        && !object_kind_contains(obj, KindOf::Mine)
+        && !object_kind_contains(obj, KindOf::Inert)
+}
+
+/// C++ `VictoryConditions::cachePlayerPtrs`: Neutral pointer, template-less
+/// after a failed resolve, `FactionCivilian` template identity, and
+/// `isPlayerObserver()`. Slot display names are never consulted.
+pub fn is_playable_victory_player(player: &VictoryPlayerView) -> bool {
+    player.team != Team::Neutral && !player.is_observer && player.playable
+}
+
+/// Find the sole playable owner of a non-neutral faction team. If zero or
+/// multiple playable players share that faction, unowned team objects are not
+/// attributed to anyone.
+pub fn unique_faction_owner(players: &[VictoryPlayerView], team: Team) -> Option<u32> {
+    if team == Team::Neutral {
+        return None;
+    }
+    let mut found = None;
+    for player in players {
+        if player.team != team || !is_playable_victory_player(player) {
+            continue;
+        }
+        if found.is_some() {
+            return None;
+        }
+        found = Some(player.id);
+    }
+    found
+}
+
+/// Precomputed mutual-alliance input. A pair is present only when the host
+/// has already applied the C++ two-directional `areAllies` relationship rule.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VictoryAllianceInput {
+    mutual_allies: BTreeSet<(u32, u32)>,
+}
+
+impl VictoryAllianceInput {
     pub fn new() -> Self {
-        Self {
-            player_scores: HashMap::new(),
-            game_start_time: Instant::now(),
+        Self::default()
+    }
+
+    /// Insert a mutual alliance. The normalized pair keeps lookup independent
+    /// of insertion direction; self-alliance is not a relationship edge.
+    pub fn insert_mutual(&mut self, a: u32, b: u32) {
+        if a == b {
+            return;
         }
+        self.mutual_allies.insert((a.min(b), a.max(b)));
     }
 
-    /// Initialize score tracking for a player
-    pub fn init_player(&mut self, player_index: PlayerIndex) {
-        self.player_scores
-            .insert(player_index, PlayerScore::new(player_index));
+    /// C++ `VictoryConditions::areAllies` after the host has resolved the
+    /// directional relationships: mutual ALLIES and not the same player.
+    pub fn are_allies(&self, a: u32, b: u32) -> bool {
+        a != b && self.mutual_allies.contains(&(a.min(b), a.max(b)))
     }
 
-    /// Add score for a player
-    pub fn add_score(&mut self, player_index: PlayerIndex, category: ScoreCategory, amount: u64) {
-        if let Some(score) = self.player_scores.get_mut(&player_index) {
-            score.add_score(category, amount);
-        }
-    }
-
-    /// Get player score
-    pub fn get_player_score(&self, player_index: PlayerIndex) -> Option<&PlayerScore> {
-        self.player_scores.get(&player_index)
-    }
-
-    /// Get all scores
-    pub fn get_all_scores(&self) -> &HashMap<PlayerIndex, PlayerScore> {
-        &self.player_scores
-    }
-
-    /// Get game duration
-    pub fn get_game_duration(&self) -> Duration {
-        self.game_start_time.elapsed()
-    }
-
-    /// Get highest scoring player
-    pub fn get_highest_scorer(&self) -> Option<PlayerIndex> {
-        self.player_scores
-            .iter()
-            .max_by_key(|(_, score)| score.get_total_score())
-            .map(|(idx, _)| *idx)
-    }
-
-    /// Clear all scores
-    pub fn clear(&mut self) {
-        self.player_scores.clear();
-        self.game_start_time = Instant::now();
+    pub fn is_empty(&self) -> bool {
+        self.mutual_allies.is_empty()
     }
 }
 
-impl Default for ScoreKeeper {
+/// Complete frozen input for one victory evaluation. Player order is the
+/// host's slot order; evaluation preserves that order for defeat events.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VictoryProjection {
+    pub players: Vec<VictoryPlayerView>,
+    pub armies: HashMap<u32, VictoryArmyCensus>,
+    pub allies: VictoryAllianceInput,
+    pub player_templates: HashMap<u32, VictoryPlayerTemplateIdentity>,
+}
+
+impl VictoryProjection {
+    pub fn player(&self, id: u32) -> Option<&VictoryPlayerView> {
+        self.players.iter().find(|player| player.id == id)
+    }
+}
+
+fn player_view(players: &[VictoryPlayerView], id: u32) -> Option<&VictoryPlayerView> {
+    players.iter().find(|player| player.id == id)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AllianceState {
+    Active,
+    AlliedVictory,
+    AlliedDefeat,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AllianceNotification {
+    pub player_id: u32,
+    pub state: AllianceState,
+}
+
+/// Runtime owner of C++ VictoryConditions state. This type is serde-capable
+/// so host diagnostics/tests can snapshot it, but production save/load must
+/// not serialize it: the original subsystem has no Xfer block.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VictoryConditions {
+    config: VictoryType,
+    defeated_players: HashSet<u32>,
+    end_frame: Option<u32>,
+    defeat_events: Vec<u32>,
+    alliance_states: HashMap<u32, AllianceState>,
+    alliance_events: Vec<AllianceNotification>,
+    winning_alliance: Option<i32>,
+    pending_kills: Vec<u32>,
+    player_templates: HashMap<u32, VictoryPlayerTemplateIdentity>,
+}
+
+impl Default for VictoryConditions {
     fn default() -> Self {
         Self::new()
     }
 }
 
-/// Victory condition checker
-/// Matches C++ VictoryConditions
-pub struct VictoryConditions {
-    victory_type: VictoryType,
-    score_limit: u64,
-    time_limit: Option<Duration>,
-    game_results: HashMap<PlayerIndex, GameResult>,
-    game_ended: bool,
-    winner_indices: Vec<PlayerIndex>,
-}
-
 impl VictoryConditions {
-    pub fn new(victory_type: VictoryType) -> Self {
+    pub fn new() -> Self {
         Self {
-            victory_type,
-            score_limit: 10000,
-            time_limit: None,
-            game_results: HashMap::new(),
-            game_ended: false,
-            winner_indices: Vec::new(),
+            config: VictoryType::default(),
+            defeated_players: HashSet::new(),
+            end_frame: None,
+            defeat_events: Vec::new(),
+            alliance_states: HashMap::new(),
+            alliance_events: Vec::new(),
+            winning_alliance: None,
+            pending_kills: Vec::new(),
+            player_templates: HashMap::new(),
         }
     }
 
-    /// Set score limit for score-based victory
-    pub fn set_score_limit(&mut self, limit: u64) {
-        self.score_limit = limit;
-    }
-
-    /// Set time limit for time-based victory
-    pub fn set_time_limit(&mut self, duration: Duration) {
-        self.time_limit = Some(duration);
-    }
-
-    /// Check victory conditions
-    /// Matches C++ VictoryConditions::update()
-    pub fn check_conditions(
-        &mut self,
-        player_list: &PlayerList,
-        score_keeper: &ScoreKeeper,
-    ) -> bool {
-        if self.game_ended {
-            return true;
-        }
-
-        match self.victory_type {
-            VictoryType::Annihilation => self.check_annihilation(player_list),
-            VictoryType::ScoreLimit => self.check_score_limit(player_list, score_keeper),
-            VictoryType::TimeLimit => self.check_time_limit(score_keeper),
-            VictoryType::CaptureTheFlag | VictoryType::Custom => {
-                // Would be handled by scripts
-                false
-            }
-        }
-    }
-
-    /// Check annihilation victory (last player/team standing)
-    fn check_annihilation(&mut self, player_list: &PlayerList) -> bool {
-        let active_players: Vec<&Player> = player_list
-            .get_all_players()
-            .iter()
-            .filter(|p| p.is_active())
-            .collect();
-
-        if active_players.len() <= 1 {
-            // Game over - one or zero players remain
-            for player in player_list.get_all_players() {
-                if player.is_active() {
-                    self.game_results.insert(player.index, GameResult::Victory);
-                    self.winner_indices.push(player.index);
-                } else {
-                    self.game_results.insert(player.index, GameResult::Defeat);
-                }
-            }
-
-            self.game_ended = true;
-            return true;
-        }
-
-        false
-    }
-
-    /// Check score limit victory
-    fn check_score_limit(&mut self, player_list: &PlayerList, score_keeper: &ScoreKeeper) -> bool {
-        // Check if any player has reached score limit
-        for player in player_list.get_all_players() {
-            if let Some(score) = score_keeper.get_player_score(player.index) {
-                if score.get_total_score() >= self.score_limit {
-                    // This player wins
-                    self.game_results.insert(player.index, GameResult::Victory);
-                    self.winner_indices.push(player.index);
-
-                    // All others lose
-                    for other_player in player_list.get_all_players() {
-                        if other_player.index != player.index {
-                            self.game_results
-                                .insert(other_player.index, GameResult::Defeat);
-                        }
-                    }
-
-                    self.game_ended = true;
-                    return true;
-                }
-            }
-        }
-
-        false
-    }
-
-    /// Check time limit victory (highest score wins)
-    fn check_time_limit(&mut self, score_keeper: &ScoreKeeper) -> bool {
-        if let Some(time_limit) = self.time_limit {
-            if score_keeper.get_game_duration() >= time_limit {
-                // Time's up - highest scorer wins
-                if let Some(winner_index) = score_keeper.get_highest_scorer() {
-                    self.game_results.insert(winner_index, GameResult::Victory);
-                    self.winner_indices.push(winner_index);
-
-                    // Set results for all other players
-                    for (player_index, _) in score_keeper.get_all_scores() {
-                        if *player_index != winner_index {
-                            self.game_results.insert(*player_index, GameResult::Defeat);
-                        }
-                    }
-                }
-
-                self.game_ended = true;
-                return true;
-            }
-        }
-
-        false
-    }
-
-    /// Get game result for a player
-    pub fn get_player_result(&self, player_index: PlayerIndex) -> GameResult {
-        *self
-            .game_results
-            .get(&player_index)
-            .unwrap_or(&GameResult::Undecided)
-    }
-
-    /// Check if game has ended
-    pub fn is_game_ended(&self) -> bool {
-        self.game_ended
-    }
-
-    /// Get winners
-    pub fn get_winners(&self) -> &[PlayerIndex] {
-        &self.winner_indices
-    }
-
-    /// Get victory type
-    pub fn get_victory_type(&self) -> VictoryType {
-        self.victory_type
-    }
-
-    /// Reset conditions
     pub fn reset(&mut self) {
-        self.game_results.clear();
-        self.winner_indices.clear();
-        self.game_ended = false;
+        self.defeated_players.clear();
+        self.end_frame = None;
+        self.config = VictoryType::default();
+        self.defeat_events.clear();
+        self.alliance_states.clear();
+        self.alliance_events.clear();
+        self.winning_alliance = None;
+        self.pending_kills.clear();
+        self.player_templates.clear();
     }
-}
 
-/// Elimination detection
-/// Handles checking if a player should be eliminated
-pub struct EliminationDetector;
-
-/// Multiplayer elimination flags from C++ VictoryConditions.h.
-/// `NO_BUILDINGS` and `NO_UNITS` can be combined.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MultiplayerEliminationFlags(u8);
-
-impl MultiplayerEliminationFlags {
-    pub const NONE: Self = Self(0);
-    pub const NO_BUILDINGS: Self = Self(1);
-    pub const NO_UNITS: Self = Self(2);
-    pub const DEFAULT: Self = Self(Self::NO_BUILDINGS.0 | Self::NO_UNITS.0);
-
-    #[inline]
-    pub const fn contains(self, other: Self) -> bool {
-        (self.0 & other.0) == other.0
+    pub fn set_victory_conditions(&mut self, config: VictoryType) {
+        self.config = config;
     }
-}
 
-impl EliminationDetector {
-    /// Check if player should be eliminated
-    /// Returns true if player has no units/buildings based on C++ victory flags.
-    ///
-    /// C++ parity note:
-    /// - `VICTORY_NOUNITS | VICTORY_NOBUILDINGS`: eliminate when both are zero (`hasAnyObjects == false`)
-    /// - `VICTORY_NOUNITS`: eliminate when units are zero
-    /// - `VICTORY_NOBUILDINGS`: eliminate when buildings are zero
-    ///
-    /// `can_build` is currently ignored for parity because C++ VictoryConditions.cpp does not
-    /// include production capability in defeat checks.
-    pub fn should_eliminate_player(
-        player: &Player,
-        unit_count: usize,
-        building_count: usize,
-        can_build: bool,
+    pub fn victory_type(&self) -> VictoryType {
+        self.config
+    }
+
+    pub fn end_frame(&self) -> Option<u32> {
+        self.end_frame
+    }
+
+    /// Template identities cached at the victory phase. Query callers use this
+    /// cache rather than re-resolving live lobby bindings, preserving C++
+    /// `cachePlayerPtrs` phase ownership.
+    pub fn player_templates(&self) -> &HashMap<u32, VictoryPlayerTemplateIdentity> {
+        &self.player_templates
+    }
+
+    /// C++ `VictoryConditions::update` with all host-owned lookups projected
+    /// into `projection` by the driving world.
+    pub fn evaluate(
+        &mut self,
+        projection: &VictoryProjection,
+        frame: u32,
+        game_mode: VictoryGameMode,
+    ) -> Option<VictoryCondition> {
+        self.player_templates.clear();
+        self.player_templates.extend(
+            projection
+                .player_templates
+                .iter()
+                .map(|(&id, ident)| (id, ident.clone())),
+        );
+        // C++ VictoryConditions.cpp:125 — early-return unless isMultiplayer.
+        if !is_multiplayer_or_skirmish_victory(game_mode) {
+            return None;
+        }
+        if projection.players.is_empty() {
+            return None;
+        }
+
+        let mut living_players = Vec::new();
+
+        for player in &projection.players {
+            if !is_playable_victory_player(player) {
+                continue;
+            }
+
+            let player_id = player.id;
+            if self.defeated_players.contains(&player_id) {
+                continue;
+            }
+
+            let state = projection
+                .armies
+                .get(&player_id)
+                .copied()
+                .unwrap_or_default();
+            if self.is_defeated(state) {
+                if self.defeated_players.insert(player_id) {
+                    // C++ VictoryConditions.cpp:168-196 — mark m_isDefeated and
+                    // killPlayer even on frames 0-1. Reveal / GUI message /
+                    // GUIMessageReceived only when TheGameLogic->getFrame() > 1
+                    // so army-less start sides stay silent (leftover
+                    // impl_update.rs:1474).
+                    if frame > 1 {
+                        self.defeat_events.push(player_id);
+                    }
+                    self.pending_kills.push(player_id);
+                }
+                continue;
+            }
+
+            living_players.push(player_id);
+        }
+
+        living_players.sort_unstable();
+
+        if living_players.is_empty() {
+            self.end_frame.get_or_insert(frame);
+            self.winning_alliance = None;
+            self.refresh_alliance_states(&projection.players, &projection.allies);
+
+            return Some(VictoryCondition::Draw);
+        }
+
+        // C++ update: first living player vs every other living player via areAllies.
+        let single_alliance = player_view(&projection.players, living_players[0]).is_some_and(
+            |first| {
+                living_players[1..].iter().all(|id| {
+                    player_view(&projection.players, *id).is_some_and(|other| {
+                        projection.allies.are_allies(first.id, other.id)
+                    })
+                })
+            },
+        );
+
+        self.winning_alliance = if single_alliance {
+            Some(living_players[0] as i32)
+        } else {
+            None
+        };
+        if single_alliance {
+            // C++ sets m_endFrame with m_singleAllianceRemaining before scripts read it.
+            self.end_frame.get_or_insert(frame);
+        }
+        self.refresh_alliance_states(&projection.players, &projection.allies);
+
+        if single_alliance {
+            return Some(VictoryCondition::Winner(living_players[0]));
+        }
+
+        None
+    }
+
+    /// C++ `VictoryConditions::isLocalAlliedVictory`, using the receiving
+    /// session's selected local player.
+    pub fn is_local_allied_victory(
+        &self,
+        players: &[VictoryPlayerView],
+        allies: &VictoryAllianceInput,
+        local_player_id: Option<u32>,
     ) -> bool {
-        Self::should_eliminate_player_with_flags(
-            player,
-            unit_count,
-            building_count,
-            can_build,
-            MultiplayerEliminationFlags::DEFAULT,
-        )
+        let Some(key) = self.winning_alliance else {
+            return false;
+        };
+        local_player_id
+            .and_then(|id| player_view(players, id))
+            .is_some_and(|player| {
+                is_playable_victory_player(player)
+                    && player_shares_winning_alliance(players, allies, player, key)
+            })
     }
 
-    /// Check if player should be eliminated using explicit C++ multiplayer victory flags.
-    pub fn should_eliminate_player_with_flags(
-        player: &Player,
-        unit_count: usize,
-        building_count: usize,
-        _can_build: bool,
-        flags: MultiplayerEliminationFlags,
+    /// C++ `m_singleAllianceRemaining`: 0 or 1 living alliances.
+    fn is_single_alliance_remaining(&self) -> bool {
+        self.winning_alliance.is_some() || self.end_frame.is_some()
+    }
+
+    /// C++ `VictoryConditions::isLocalAlliedDefeat`.
+    pub fn is_local_allied_defeat(
+        &self,
+        players: &[VictoryPlayerView],
+        allies: &VictoryAllianceInput,
+        local_player_id: Option<u32>,
     ) -> bool {
-        if !player.is_active() {
+        if !self.is_single_alliance_remaining() {
             return false;
         }
+        // CPP observers return m_singleAllianceRemaining. The owning census
+        // already excludes observers from is_local_allied_victory, so this
+        // also covers an uncached local slot without another roster lookup.
+        !self.is_local_allied_victory(players, allies, local_player_id)
+    }
 
-        let no_units = flags.contains(MultiplayerEliminationFlags::NO_UNITS);
-        let no_buildings = flags.contains(MultiplayerEliminationFlags::NO_BUILDINGS);
+    /// Receiving VictoryConditions is the sole defeat-status owner.
+    pub fn is_player_defeated(&self, player_id: u32) -> bool {
+        self.defeated_players.contains(&player_id)
+    }
 
-        match (no_units, no_buildings) {
-            (true, true) => unit_count == 0 && building_count == 0,
-            (true, false) => unit_count == 0,
-            (false, true) => building_count == 0,
+    pub fn local_player_defeated(
+        &self,
+        players: &[VictoryPlayerView],
+        local_player_id: Option<u32>,
+    ) -> bool {
+        local_player_id
+            .and_then(|id| player_view(players, id))
+            .is_some_and(|player| !player.is_observer && self.is_player_defeated(player.id))
+    }
+
+    /// C++ `VictoryConditions::hasSinglePlayerBeenDefeated` for a census that
+    /// the host constructed at its object-authority boundary.
+    pub fn has_single_player_been_defeated(&self, state: VictoryArmyCensus) -> bool {
+        self.is_defeated(state)
+    }
+
+    fn is_defeated(&self, state: VictoryArmyCensus) -> bool {
+        match (
+            self.config.contains(VictoryType::NO_UNITS),
+            self.config.contains(VictoryType::NO_BUILDINGS),
+        ) {
+            (true, true) => !state.has_any_objects,
+            (true, false) => !state.has_units,
+            (false, true) => !state.has_structures,
             (false, false) => false,
         }
     }
 
-    /// Auto-eliminate players using caller-provided unit/building census data.
-    pub fn auto_eliminate_players_with<F>(
-        player_list: &mut PlayerList,
-        flags: MultiplayerEliminationFlags,
-        mut census: F,
-    ) -> Vec<PlayerIndex>
-    where
-        F: FnMut(&Player) -> (usize, usize, bool),
-    {
-        let mut eliminated = Vec::new();
+    pub fn peek_defeat_events(&self) -> &[u32] {
+        &self.defeat_events
+    }
 
-        for player in player_list.get_all_players_mut() {
-            if !player.is_active() {
+    pub fn take_defeat_events(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.defeat_events)
+    }
+
+    pub fn take_pending_kills(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.pending_kills)
+    }
+
+    pub fn peek_alliance_events(&self) -> &[AllianceNotification] {
+        &self.alliance_events
+    }
+
+    pub fn take_alliance_events(&mut self) -> Vec<AllianceNotification> {
+        std::mem::take(&mut self.alliance_events)
+    }
+
+    fn refresh_alliance_states(
+        &mut self,
+        players: &[VictoryPlayerView],
+        allies: &VictoryAllianceInput,
+    ) {
+        for player in players {
+            if !is_playable_victory_player(player) {
                 continue;
             }
-
-            let (unit_count, building_count, can_build) = census(player);
-            if Self::should_eliminate_player_with_flags(
-                player,
-                unit_count,
-                building_count,
-                can_build,
-                flags,
-            ) {
-                player.set_defeated(true);
-                eliminated.push(player.index);
+            let player_id = player.id;
+            let new_state = if self.defeated_players.contains(&player_id) {
+                AllianceState::AlliedDefeat
+            } else if self
+                .winning_alliance
+                .is_some_and(|key| player_shares_winning_alliance(players, allies, player, key))
+            {
+                AllianceState::AlliedVictory
+            } else {
+                AllianceState::Active
+            };
+            let previous = self
+                .alliance_states
+                .insert(player_id, new_state)
+                .unwrap_or(AllianceState::Active);
+            if previous != new_state {
+                self.alliance_events.push(AllianceNotification {
+                    player_id,
+                    state: new_state,
+                });
             }
         }
-
-        eliminated
     }
+}
 
-    /// Auto-eliminate players with no units/buildings
-    ///
-    /// Consumes a host-provided runtime player census keyed by player index
-    /// (`(unit_count, building_count, has_any_objects)` per player). Missing
-    /// entries fall back to non-destructive defaults (no elimination) for
-    /// safety, matching the original behavior when the census is unavailable.
-    pub fn auto_eliminate_players(
-        player_list: &mut PlayerList,
-        runtime_census: &HashMap<PlayerIndex, (usize, usize, bool)>,
-    ) -> Vec<PlayerIndex> {
-        Self::auto_eliminate_players_with(
-            player_list,
-            MultiplayerEliminationFlags::DEFAULT,
-            |player| {
-                runtime_census
-                    .get(&player.index)
-                    .copied()
-                    .unwrap_or((usize::MAX, usize::MAX, true))
-            },
-        )
-    }
+fn player_shares_winning_alliance(
+    players: &[VictoryPlayerView],
+    allies: &VictoryAllianceInput,
+    player: &VictoryPlayerView,
+    winning_rep: i32,
+) -> bool {
+    let Some(rep) = player_view(players, winning_rep as u32) else {
+        return false;
+    };
+    player.id == rep.id || allies.are_allies(player.id, rep.id)
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::player_init::make_player_template;
     use super::*;
 
-    #[test]
-    fn test_player_score() {
-        let mut score = PlayerScore::new(0);
+    fn player(id: u32, team: Team) -> VictoryPlayerView {
+        VictoryPlayerView::new(id, team, false, true)
+    }
 
-        score.add_score(ScoreCategory::UnitsBuilt, 10);
-        score.add_score(ScoreCategory::BuildingsBuilt, 5);
-        score.add_score(ScoreCategory::UnitsDestroyed, 20);
+    fn observer(id: u32) -> VictoryPlayerView {
+        VictoryPlayerView::new(id, Team::Neutral, true, false)
+    }
 
-        assert_eq!(score.get_score(ScoreCategory::UnitsBuilt), 10);
-        assert_eq!(score.get_score(ScoreCategory::BuildingsBuilt), 5);
-        assert_eq!(score.get_score(ScoreCategory::UnitsDestroyed), 20);
-        assert_eq!(score.get_total_score(), 35);
+    fn kinds(kinds: &[KindOf]) -> KindOfSet {
+        let mut set = KindOfSet::new();
+        for kind in kinds {
+            set.insert(*kind);
+        }
+        set
+    }
+
+    fn object(
+        owner_player_id: Option<u32>,
+        team: Team,
+        kind_of: &[KindOf],
+    ) -> VictoryObjectView {
+        VictoryObjectView::new(owner_player_id, team, kinds(kind_of), true)
+    }
+
+    fn census_for(
+        players: &[VictoryPlayerView],
+        objects: &[VictoryObjectView],
+        player_id: u32,
+    ) -> VictoryArmyCensus {
+        let player = player_view(players, player_id).expect("player view");
+        let unique_owner = unique_faction_owner(players, player.team);
+        let mut census = VictoryArmyCensus::default();
+        for obj in objects {
+            if census.observe_object(obj, player, unique_owner) {
+                break;
+            }
+        }
+        census
+    }
+
+    fn projection(
+        players: Vec<VictoryPlayerView>,
+        objects: &[VictoryObjectView],
+        ally_pairs: &[(u32, u32)],
+    ) -> VictoryProjection {
+        let mut armies = HashMap::new();
+        for player in &players {
+            armies.insert(player.id, census_for(&players, objects, player.id));
+        }
+        let mut allies = VictoryAllianceInput::new();
+        for &(a, b) in ally_pairs {
+            allies.insert_mutual(a, b);
+        }
+        VictoryProjection {
+            players,
+            armies,
+            allies,
+            player_templates: HashMap::new(),
+        }
+    }
+
+    fn evaluate_skirmish(
+        conditions: &mut VictoryConditions,
+        projection: &VictoryProjection,
+        frame: u32,
+    ) -> Option<VictoryCondition> {
+        conditions.evaluate(projection, frame, VictoryGameMode::Skirmish)
     }
 
     #[test]
-    fn test_score_keeper() {
-        let mut keeper = ScoreKeeper::new();
-
-        keeper.init_player(0);
-        keeper.init_player(1);
-
-        keeper.add_score(0, ScoreCategory::UnitsBuilt, 100);
-        keeper.add_score(1, ScoreCategory::UnitsBuilt, 50);
-
-        assert_eq!(keeper.get_player_score(0).unwrap().get_total_score(), 100);
-        assert_eq!(keeper.get_player_score(1).unwrap().get_total_score(), 50);
-
-        assert_eq!(keeper.get_highest_scorer(), Some(0));
-    }
-
-    #[test]
-    fn test_kill_death_ratio() {
-        let mut score = PlayerScore::new(0);
-
-        score.add_score(ScoreCategory::KillValue, 100);
-        score.add_score(ScoreCategory::DeathValue, 50);
-
-        assert_eq!(score.get_kill_death_ratio(), 2.0);
-    }
-
-    #[test]
-    fn test_annihilation_victory() {
-        let mut conditions = VictoryConditions::new(VictoryType::Annihilation);
-        let mut player_list = PlayerList::new();
-
-        let template1 = make_player_template("Player 1", "USA");
-        let template2 = make_player_template("Player 2", "China");
-
-        let player1 = Player::new(0, template1, true);
-        let player2 = Player::new(1, template2, false);
-
-        player_list.add_player(player1);
-        let player2_index = player_list.add_player(player2);
-
-        let score_keeper = ScoreKeeper::new();
-
-        // Initially, game not ended
-        assert!(!conditions.check_conditions(&player_list, &score_keeper));
-
-        // Eliminate player 2
-        player_list
-            .get_player_mut(player2_index)
-            .unwrap()
-            .set_defeated(true);
-
-        // Now game should end
-        assert!(conditions.check_conditions(&player_list, &score_keeper));
-        assert!(conditions.is_game_ended());
-        assert_eq!(conditions.get_player_result(0), GameResult::Victory);
-        assert_eq!(conditions.get_player_result(1), GameResult::Defeat);
-    }
-
-    #[test]
-    fn test_score_limit_victory() {
-        let mut conditions = VictoryConditions::new(VictoryType::ScoreLimit);
-        conditions.set_score_limit(1000);
-
-        let mut player_list = PlayerList::new();
-        let mut score_keeper = ScoreKeeper::new();
-
-        let template = make_player_template("Player 1", "USA");
-        let player = Player::new(0, template, true);
-        player_list.add_player(player);
-
-        score_keeper.init_player(0);
-
-        // Add score below limit
-        score_keeper.add_score(0, ScoreCategory::UnitsBuilt, 500);
-        assert!(!conditions.check_conditions(&player_list, &score_keeper));
-
-        // Add score to reach limit
-        score_keeper.add_score(0, ScoreCategory::UnitsBuilt, 500);
-        assert!(conditions.check_conditions(&player_list, &score_keeper));
-        assert_eq!(conditions.get_player_result(0), GameResult::Victory);
-    }
-
-    #[test]
-    fn test_time_limit_victory() {
-        let mut conditions = VictoryConditions::new(VictoryType::TimeLimit);
-        conditions.set_time_limit(Duration::from_secs(0)); // Immediate timeout for test
-
-        let mut player_list = PlayerList::new();
-        let mut score_keeper = ScoreKeeper::new();
-
-        let template = make_player_template("Player 1", "USA");
-        let player = Player::new(0, template, true);
-        player_list.add_player(player);
-
-        score_keeper.init_player(0);
-        score_keeper.add_score(0, ScoreCategory::UnitsBuilt, 100);
-
-        // Time limit should trigger immediately
-        assert!(conditions.check_conditions(&player_list, &score_keeper));
-        assert_eq!(conditions.get_player_result(0), GameResult::Victory);
-    }
-
-    #[test]
-    fn test_game_duration() {
-        use std::thread;
-
-        let keeper = ScoreKeeper::new();
-
-        thread::sleep(Duration::from_millis(100));
-
-        let duration = keeper.get_game_duration();
-        assert!(duration.as_millis() >= 100);
-    }
-
-    #[test]
-    fn test_elimination_detector_default_flags_match_cxx() {
-        let template = make_player_template("Player 1", "USA");
-        let player = Player::new(0, template, true);
-
-        // Default C++ MP flags are NOUNITS | NOBUILDINGS.
-        assert!(EliminationDetector::should_eliminate_player(
-            &player, 0, 0, true
-        ));
-        assert!(!EliminationDetector::should_eliminate_player(
-            &player, 0, 1, false
-        ));
-        assert!(!EliminationDetector::should_eliminate_player(
-            &player, 1, 0, false
-        ));
-    }
-
-    #[test]
-    fn test_elimination_detector_flag_variants() {
-        let template = make_player_template("Player 1", "USA");
-        let player = Player::new(0, template, true);
-
-        assert!(EliminationDetector::should_eliminate_player_with_flags(
-            &player,
-            0,
-            9,
-            false,
-            MultiplayerEliminationFlags::NO_UNITS
-        ));
-        assert!(!EliminationDetector::should_eliminate_player_with_flags(
-            &player,
-            1,
-            0,
-            false,
-            MultiplayerEliminationFlags::NO_UNITS
-        ));
-
-        assert!(EliminationDetector::should_eliminate_player_with_flags(
-            &player,
-            9,
-            0,
-            true,
-            MultiplayerEliminationFlags::NO_BUILDINGS
-        ));
-        assert!(!EliminationDetector::should_eliminate_player_with_flags(
-            &player,
-            0,
-            1,
-            false,
-            MultiplayerEliminationFlags::NO_BUILDINGS
-        ));
-
-        assert!(!EliminationDetector::should_eliminate_player_with_flags(
-            &player,
-            0,
-            0,
-            false,
-            MultiplayerEliminationFlags::NONE
-        ));
-    }
-
-    #[test]
-    fn test_auto_eliminate_players_with_census() {
-        let mut player_list = PlayerList::new();
-
-        let p1 = Player::new(0, make_player_template("P1", "USA"), true);
-        let p2 = Player::new(1, make_player_template("P2", "China"), false);
-        player_list.add_player(p1);
-        player_list.add_player(p2);
-
-        let eliminated = EliminationDetector::auto_eliminate_players_with(
-            &mut player_list,
-            MultiplayerEliminationFlags::DEFAULT,
-            |player| {
-                if player.index == 0 {
-                    (0, 0, false)
-                } else {
-                    (2, 1, true)
-                }
-            },
+    fn victory_type_bit_layout_and_default_match_cpp() {
+        assert_eq!(VictoryType::NO_BUILDINGS.bits(), 1);
+        assert_eq!(VictoryType::NO_UNITS.bits(), 2);
+        assert_eq!(VictoryType::default().bits(), 3);
+        assert!(VictoryType::default().requires_units());
+        assert!(VictoryType::default().requires_buildings());
+        assert_eq!(
+            VictoryType::from_requirements(true, false),
+            VictoryType::NO_UNITS
         );
-
-        assert_eq!(eliminated, vec![0]);
-        assert!(player_list.get_player(0).unwrap().is_defeated);
-        assert!(!player_list.get_player(1).unwrap().is_defeated);
+        assert_eq!(
+            VictoryType::from_requirements(false, true),
+            VictoryType::NO_BUILDINGS
+        );
+        assert!(VictoryType::from_requirements(false, false).is_empty());
     }
 
     #[test]
-    fn test_auto_eliminate_players_legacy_entry_point_is_no_op_without_census() {
-        let mut player_list = PlayerList::new();
-        let p1 = Player::new(0, make_player_template("P1", "USA"), true);
-        player_list.add_player(p1);
+    fn early_frame_defeat_marks_and_kills_without_announce() {
+        let players = vec![player(0, Team::USA), player(1, Team::GLA)];
+        let objects = [object(Some(0), Team::USA, &[KindOf::Infantry])];
+        let projection = projection(players, &objects, &[]);
 
-        let eliminated =
-            EliminationDetector::auto_eliminate_players(&mut player_list, &HashMap::new());
-        assert!(eliminated.is_empty());
-        assert!(!player_list.get_player(0).unwrap().is_defeated);
+        for frame in [0, 1] {
+            let mut conditions = VictoryConditions::new();
+            let outcome = evaluate_skirmish(&mut conditions, &projection, frame);
+            assert_eq!(outcome, Some(VictoryCondition::Winner(0)));
+            assert!(
+                conditions.peek_defeat_events().is_empty(),
+                "frame {frame} must not emit GUI:PlayerHasBeenDefeated"
+            );
+            assert!(
+                conditions.take_pending_kills().contains(&1),
+                "frame {frame} still killPlayer()s the army-less side"
+            );
+        }
+
+        let mut late = VictoryConditions::new();
+        assert_eq!(
+            evaluate_skirmish(&mut late, &projection, 2),
+            Some(VictoryCondition::Winner(0))
+        );
+        assert!(late.peek_defeat_events().contains(&1));
+        assert!(late.take_pending_kills().contains(&1));
+
+        // Frame-0 mark sticks; later ticks must not announce a start-empty side.
+        let mut sticky = VictoryConditions::new();
+        evaluate_skirmish(&mut sticky, &projection, 0);
+        assert!(sticky.peek_defeat_events().is_empty());
+        let _ = sticky.take_pending_kills();
+        evaluate_skirmish(&mut sticky, &projection, 8);
+        assert!(sticky.peek_defeat_events().is_empty());
+    }
+
+    #[test]
+    fn end_frame_latches_on_first_single_alliance_frame() {
+        let players = vec![player(0, Team::USA), player(1, Team::GLA)];
+        let objects = [object(Some(0), Team::USA, &[KindOf::Infantry])];
+        let projection = projection(players, &objects, &[]);
+        let mut conditions = VictoryConditions::new();
+
+        assert_eq!(
+            evaluate_skirmish(&mut conditions, &projection, 10),
+            Some(VictoryCondition::Winner(0))
+        );
+        assert_eq!(conditions.end_frame(), Some(10));
+        evaluate_skirmish(&mut conditions, &projection, 12);
+        assert_eq!(
+            conditions.end_frame(),
+            Some(10),
+            "m_endFrame is latched before scripts can read later frames"
+        );
+    }
+
+    #[test]
+    fn draw_when_all_players_are_defeated_on_same_frame() {
+        let players = vec![player(0, Team::USA), player(1, Team::GLA)];
+        let projection = projection(players, &[], &[]);
+        let mut conditions = VictoryConditions::new();
+
+        assert_eq!(
+            evaluate_skirmish(&mut conditions, &projection, 5),
+            Some(VictoryCondition::Draw)
+        );
+        assert_eq!(conditions.end_frame(), Some(5));
+        assert!(conditions.is_player_defeated(0));
+        assert!(conditions.is_player_defeated(1));
+        assert_eq!(conditions.take_defeat_events(), vec![0, 1]);
+        assert_eq!(conditions.take_pending_kills(), vec![0, 1]);
+    }
+
+    #[test]
+    fn single_alliance_wins_and_local_state_follows_precomputed_allies() {
+        let players = vec![
+            player(0, Team::USA),
+            player(1, Team::China),
+            player(2, Team::GLA),
+        ];
+        let objects = [
+            object(Some(0), Team::USA, &[KindOf::Infantry]),
+            object(Some(1), Team::China, &[KindOf::Vehicle]),
+        ];
+        let projection = projection(players, &objects, &[(0, 1)]);
+        let mut conditions = VictoryConditions::new();
+
+        assert_eq!(
+            evaluate_skirmish(&mut conditions, &projection, 20),
+            Some(VictoryCondition::Winner(0))
+        );
+        assert_eq!(conditions.end_frame(), Some(20));
+        assert!(conditions.is_player_defeated(2));
+        assert!(conditions.is_local_allied_victory(
+            &projection.players,
+            &projection.allies,
+            Some(0)
+        ));
+        assert!(conditions.is_local_allied_victory(
+            &projection.players,
+            &projection.allies,
+            Some(1)
+        ));
+        assert!(!conditions.is_local_allied_defeat(
+            &projection.players,
+            &projection.allies,
+            Some(0)
+        ));
+        assert!(conditions.is_local_allied_defeat(
+            &projection.players,
+            &projection.allies,
+            Some(2)
+        ));
+    }
+
+    #[test]
+    fn allied_defeat_is_false_while_multiple_alliances_remain() {
+        let players = vec![
+            player(0, Team::USA),
+            player(1, Team::China),
+            player(2, Team::GLA),
+        ];
+        let objects = [
+            object(Some(0), Team::USA, &[KindOf::Infantry]),
+            object(Some(1), Team::China, &[KindOf::Vehicle]),
+            object(Some(2), Team::GLA, &[KindOf::Infantry]),
+        ];
+        let projection = projection(players, &objects, &[(0, 1)]);
+        let mut conditions = VictoryConditions::new();
+
+        assert_eq!(evaluate_skirmish(&mut conditions, &projection, 19), None);
+        assert!(!conditions.is_local_allied_defeat(
+            &projection.players,
+            &projection.allies,
+            Some(0)
+        ));
+        assert!(!conditions.is_local_allied_defeat(
+            &projection.players,
+            &projection.allies,
+            Some(2)
+        ));
+    }
+
+    #[test]
+    fn observer_civilian_and_neutral_slots_are_not_victory_players() {
+        let civilian_template_less = VictoryPlayerView::new(0, Team::USA, false, false);
+        let players = vec![
+            civilian_template_less,
+            observer(1),
+            player(2, Team::USA),
+            player(3, Team::GLA),
+            VictoryPlayerView::new(4, Team::Neutral, false, true),
+        ];
+        let objects = [
+            object(Some(2), Team::USA, &[KindOf::Infantry]),
+            object(Some(3), Team::GLA, &[KindOf::Infantry]),
+        ];
+        let projection = projection(players, &objects, &[]);
+        let mut conditions = VictoryConditions::new();
+
+        assert_eq!(evaluate_skirmish(&mut conditions, &projection, 7), None);
+        assert!(conditions.take_pending_kills().is_empty());
+        assert!(!conditions.is_player_defeated(0));
+        assert!(!conditions.is_player_defeated(1));
+        assert!(!conditions.is_player_defeated(4));
+    }
+
+    #[test]
+    fn unique_team_owner_object_attribution_requires_one_playable_owner() {
+        let one_owner = vec![player(0, Team::USA), player(1, Team::GLA)];
+        let unowned_usa = object(None, Team::USA, &[KindOf::Infantry]);
+        assert_eq!(unique_faction_owner(&one_owner, Team::USA), Some(0));
+        let census = census_for(&one_owner, &[unowned_usa], 0);
+        assert!(census.has_units);
+
+        let twoowners = vec![
+            player(0, Team::USA),
+            player(1, Team::USA),
+            player(2, Team::GLA),
+        ];
+        assert_eq!(unique_faction_owner(&twoowners, Team::USA), None);
+        for id in [0, 1] {
+            let census = census_for(&twoowners, &[unowned_usa], id);
+            assert!(
+                !census.has_units,
+                "shared-faction unowned object must not feed player {id}"
+            );
+        }
+
+        let explicitly_owned = object(Some(1), Team::USA, &[KindOf::Infantry]);
+        let census = census_for(&twoowners, &[explicitly_owned], 1);
+        assert!(
+            census.has_units,
+            "explicit owner_player_id wins over unique-team attribution"
+        );
+    }
+
+    #[test]
+    fn victory_building_requires_structure_and_mp_count_for_victory() {
+        let wall = object(Some(1), Team::GLA, &[KindOf::Structure]);
+        assert!(!counts_as_victory_building(&wall));
+        assert!(!counts_as_unit(&wall));
+
+        let command_center = object(
+            Some(1),
+            Team::GLA,
+            &[KindOf::Structure, KindOf::MpCountForVictory],
+        );
+        assert!(counts_as_victory_building(&command_center));
+
+        let players = vec![player(0, Team::USA), player(1, Team::GLA)];
+        let objects = [
+            object(
+                Some(0),
+                Team::USA,
+                &[KindOf::Structure, KindOf::MpCountForVictory],
+            ),
+            wall,
+        ];
+        let projection = projection(players, &objects, &[]);
+        let mut conditions = VictoryConditions::new();
+        conditions.set_victory_conditions(VictoryType::NO_BUILDINGS);
+        assert_eq!(
+            evaluate_skirmish(&mut conditions, &projection, 4),
+            Some(VictoryCondition::Winner(0)),
+            "wall-only STRUCTURE without MP_COUNT must not stall"
+        );
+    }
+
+    #[test]
+    fn projectile_mine_and_inert_exclusions_match_team_queries() {
+        for kind in [KindOf::Projectile, KindOf::Mine, KindOf::Inert] {
+            let obj = object(Some(1), Team::GLA, &[kind]);
+            assert!(!counts_as_any_object(&obj));
+        }
+        let infantry = object(Some(1), Team::GLA, &[KindOf::Infantry]);
+        assert!(counts_as_unit(&infantry));
+        assert!(counts_as_any_object(&infantry));
+        let projectile = object(Some(1), Team::GLA, &[KindOf::Projectile]);
+        assert!(!counts_as_unit(&projectile));
+        let mine = object(Some(1), Team::GLA, &[KindOf::Mine]);
+        assert!(!counts_as_unit(&mine));
+    }
+
+    #[test]
+    fn empty_victory_flags_never_auto_defeat() {
+        let players = vec![player(0, Team::USA), player(1, Team::GLA)];
+        let objects = [object(Some(0), Team::USA, &[KindOf::Infantry])];
+        let projection = projection(players, &objects, &[]);
+        let mut conditions = VictoryConditions::new();
+        conditions.set_victory_conditions(VictoryType::empty());
+
+        assert_eq!(evaluate_skirmish(&mut conditions, &projection, 20), None);
+        assert!(conditions.peek_defeat_events().is_empty());
+        assert!(conditions.take_pending_kills().is_empty());
+    }
+
+    #[test]
+    fn campaign_shell_and_none_do_not_evaluate() {
+        let players = vec![player(0, Team::USA), player(1, Team::GLA)];
+        let objects = [object(Some(0), Team::USA, &[KindOf::Infantry])];
+        let projection = projection(players, &objects, &[]);
+        let mut conditions = VictoryConditions::new();
+
+        for mode in [
+            VictoryGameMode::SinglePlayer,
+            VictoryGameMode::Shell,
+            VictoryGameMode::None,
+        ] {
+            assert_eq!(conditions.evaluate(&projection, 3, mode), None);
+        }
+        assert!(conditions.peek_defeat_events().is_empty());
     }
 }

@@ -64,11 +64,9 @@ pub fn format_duration(duration: Duration) -> String {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VictoryCondition {
-    Winner(u32),
-    Draw,
-}
+// Victory outcome judgment is owned by generals-sim. Keep this established
+// import path stable for score-screen and script consumers.
+pub use generals_sim::victory_conditions::VictoryCondition;
 
 /// Frozen presentation/diagnostic result of a completed victory update.
 /// C++ keeps match completion latched separately from live winner queries.

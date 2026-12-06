@@ -143,12 +143,14 @@ impl GameLogic {
         let local = local_id.and_then(|id| self.players.get(&id));
         Some(ScoreScreenSkirmishOutcome {
             sandbox,
-            allied_victory: self.victory_conditions.is_local_allied_victory_owned(
+            allied_victory: crate::game_logic::victory_conditions::host_is_local_allied_victory(
+                &self.victory_conditions,
                 &self.players,
                 self.player_template_definitions.as_ref(),
                 local_id,
             ),
-            allied_defeat: self.victory_conditions.is_local_allied_defeat_owned(
+            allied_defeat: crate::game_logic::victory_conditions::host_is_local_allied_defeat(
+                &self.victory_conditions,
                 &self.players,
                 self.player_template_definitions.as_ref(),
                 local_id,

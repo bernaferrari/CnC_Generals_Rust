@@ -1,63 +1,50 @@
 /*
 ** Command & Conquer Generals Zero Hour(tm) - Victory Conditions
 ** Mirrors GeneralsMD/Code/GameEngine/Source/GameLogic/ScriptEngine/VictoryConditions.cpp
+**
+** The judgment/state machine lives in `generals_sim::victory_conditions`.
+** This Main module is the host projection boundary: it freezes Player,
+** Object, PlayerTemplate, and Team relationship facts into plain sim inputs,
+** and retains the Main-owned map/campaign victory-rule parsing.
 */
 
-use bitflags::bitflags;
 use game_engine::common::rts::player_template::PlayerTemplateStore;
+use generals_sim::kind_of::KindOfSet;
 use log::{debug, warn};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::config::{ConfigValue, IniParser, LoadMode};
 
 use super::{
-    GameLogic, KindOf, ObjectId, Team,
+    GameLogic, KindOf, Team,
     game_logic::{GameMode, Player, PlayerTemplateIdentity},
     object::Object,
     victory::VictoryCondition,
 };
 
-bitflags! {
-    /// Multiplayer victory condition bitflags (see C++ VictoryType enum).
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub struct VictoryType: u32 {
-        const NO_BUILDINGS = 1 << 0;
-        const NO_UNITS = 1 << 1;
+pub use generals_sim::victory_conditions::{
+    AllianceNotification, AllianceState, VictoryAllianceInput, VictoryArmyCensus,
+    VictoryConditions, VictoryGameMode, VictoryObjectView, VictoryPlayerTemplateIdentity,
+    VictoryPlayerView, VictoryProjection, VictoryType,
+};
+
+pub(crate) fn victory_game_mode(mode: GameMode) -> VictoryGameMode {
+    match mode {
+        GameMode::SinglePlayer => VictoryGameMode::SinglePlayer,
+        GameMode::Skirmish => VictoryGameMode::Skirmish,
+        GameMode::Multiplayer => VictoryGameMode::Multiplayer,
+        GameMode::Replay => VictoryGameMode::Replay,
+        GameMode::Internet => VictoryGameMode::Internet,
+        GameMode::Lan => VictoryGameMode::Lan,
+        GameMode::Shell => VictoryGameMode::Shell,
+        GameMode::None => VictoryGameMode::None,
     }
 }
 
-impl Default for VictoryType {
-    fn default() -> Self {
-        Self::NO_BUILDINGS | Self::NO_UNITS
-    }
-}
-
-impl VictoryType {
-    pub fn from_requirements(require_units: bool, require_buildings: bool) -> Self {
-        let mut flags = VictoryType::empty();
-        if require_units {
-            flags |= VictoryType::NO_UNITS;
-        }
-        if require_buildings {
-            flags |= VictoryType::NO_BUILDINGS;
-        }
-        flags
-    }
-
-    pub fn requires_units(self) -> bool {
-        self.contains(VictoryType::NO_UNITS)
-    }
-
-    pub fn requires_buildings(self) -> bool {
-        self.contains(VictoryType::NO_BUILDINGS)
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-struct PlayerArmyState {
-    has_any_objects: bool,
-    has_units: bool,
-    has_structures: bool,
+/// C++ `TheRecorder->isMultiplayer()`: skirmish / network / replay of those.
+/// Campaign (`GAME_SINGLE_PLAYER`) and shell never run this evaluator.
+pub fn is_multiplayer_or_skirmish_victory(mode: GameMode) -> bool {
+    generals_sim::victory_conditions::is_multiplayer_or_skirmish_victory(victory_game_mode(mode))
 }
 
 /// C++ `Player::getRelationship(const Team*)` (`Player.cpp:542-572`).
@@ -144,475 +131,265 @@ fn live_players_are_allies(
         && live_player_relationship(b, a, team_factory) == Relationship::Allies
 }
 
-fn player_shares_winning_alliance(
-    players: &HashMap<u32, Player>,
-    player: &Player,
-    winning_rep: i32,
-    team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
-) -> bool {
-    let Some(rep) = players.get(&(winning_rep as u32)) else {
-        return false;
-    };
-    player.id == rep.id || live_players_are_allies(player, rep, team_factory)
+fn sorted_players(players: &HashMap<u32, Player>) -> Vec<&Player> {
+    let mut roster: Vec<&Player> = players.values().collect();
+    // C++ iterates the player list in slot order. Sorting also removes the old
+    // HashMap-order nondeterminism from same-frame defeat event ordering.
+    roster.sort_by_key(|player| player.id);
+    roster
 }
 
-/// C++ `TheRecorder->isMultiplayer()`: skirmish / network / replay of those.
-/// Campaign (`GAME_SINGLE_PLAYER`) and shell never run this evaluator.
-pub fn is_multiplayer_or_skirmish_victory(mode: GameMode) -> bool {
-    matches!(
-        mode,
-        GameMode::Skirmish
-            | GameMode::Multiplayer
-            | GameMode::Lan
-            | GameMode::Internet
-            | GameMode::Replay
+/// Project the PlayerTemplate part of `cachePlayerPtrs`. Missing host bindings
+/// retain the original permissive fallback; a bound identity must resolve to a
+/// non-observer, non-FactionCivilian template. Team/observer exclusion itself
+/// remains in the sim evaluator.
+fn projected_template_playable(
+    player: &Player,
+    identities: &HashMap<u32, PlayerTemplateIdentity>,
+    definitions: Option<&PlayerTemplateStore>,
+) -> bool {
+    let Some(ident) = identities.get(&player.id) else {
+        return true;
+    };
+    let playable = |template: &game_engine::common::rts::player_template::PlayerTemplate| {
+        !template.is_observer() && !template.get_name().eq_ignore_ascii_case("FactionCivilian")
+    };
+    match definitions {
+        Some(store) => ident.resolve_in(store).is_some_and(playable),
+        None => ident.resolve().as_ref().is_some_and(playable),
+    }
+}
+
+fn victory_player_views(
+    players: &HashMap<u32, Player>,
+    identities: &HashMap<u32, PlayerTemplateIdentity>,
+    definitions: Option<&PlayerTemplateStore>,
+) -> Vec<VictoryPlayerView> {
+    sorted_players(players)
+        .into_iter()
+        .map(|player| {
+            VictoryPlayerView::new(
+                player.id,
+                player.team,
+                player.is_observer,
+                projected_template_playable(player, identities, definitions),
+            )
+        })
+        .collect()
+}
+
+fn victory_alliance_input(
+    players: &HashMap<u32, Player>,
+    team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
+) -> VictoryAllianceInput {
+    let roster = sorted_players(players);
+    let mut allies = VictoryAllianceInput::new();
+    for (index, a) in roster.iter().copied().enumerate() {
+        for b in roster[index + 1..].iter().copied() {
+            if live_players_are_allies(a, b, team_factory) {
+                allies.insert_mutual(a.id, b.id);
+            }
+        }
+    }
+    allies
+}
+
+/// Victory classification only consumes these five KindOf facts. Projecting
+/// the relevant bits keeps the per-frame census small while the sim still owns
+/// the C++ Team-query judgment using those bits.
+fn victory_kind_of_projection(obj: &Object) -> KindOfSet {
+    let mut kinds = KindOfSet::new();
+    for kind in [
+        KindOf::Structure,
+        KindOf::MpCountForVictory,
+        KindOf::Projectile,
+        KindOf::Mine,
+        KindOf::Inert,
+    ] {
+        if obj.is_kind_of(kind) {
+            kinds.insert(kind);
+        }
+    }
+    kinds
+}
+
+fn victory_object_views(objects: crate::game_logic::HostObjectRead<'_>) -> Vec<VictoryObjectView> {
+    objects
+        .registered_values()
+        .map(|obj| {
+            VictoryObjectView::new(
+                obj.owner_player_id,
+                obj.team,
+                victory_kind_of_projection(obj),
+                obj.is_alive(),
+            )
+        })
+        .collect()
+}
+
+fn project_template_identities(
+    identities: &HashMap<u32, PlayerTemplateIdentity>,
+) -> HashMap<u32, VictoryPlayerTemplateIdentity> {
+    identities
+        .iter()
+        .map(|(&id, ident)| {
+            (
+                id,
+                VictoryPlayerTemplateIdentity::new(
+                    ident.template_name.clone(),
+                    ident.template_index,
+                ),
+            )
+        })
+        .collect()
+}
+
+fn unproject_template_identities(
+    identities: &HashMap<u32, VictoryPlayerTemplateIdentity>,
+) -> HashMap<u32, PlayerTemplateIdentity> {
+    identities
+        .iter()
+        .map(|(&id, ident)| {
+            (
+                id,
+                PlayerTemplateIdentity {
+                    template_name: ident.template_name.clone(),
+                    template_index: ident.template_index,
+                },
+            )
+        })
+        .collect()
+}
+
+fn census_for_projected_player(
+    player: &VictoryPlayerView,
+    players: &[VictoryPlayerView],
+    objects: &[VictoryObjectView],
+) -> VictoryArmyCensus {
+    let unique_owner =
+        generals_sim::victory_conditions::unique_faction_owner(players, player.team);
+    let mut census = VictoryArmyCensus::default();
+    for obj in objects {
+        if census.observe_object(obj, player, unique_owner) {
+            break;
+        }
+    }
+    census
+}
+
+fn host_victory_projection(
+    players: &HashMap<u32, Player>,
+    objects: crate::game_logic::HostObjectRead<'_>,
+    identities: &HashMap<u32, PlayerTemplateIdentity>,
+    definitions: Option<&PlayerTemplateStore>,
+    team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
+) -> VictoryProjection {
+    let player_views = victory_player_views(players, identities, definitions);
+    let object_views = victory_object_views(objects);
+    let armies = player_views
+        .iter()
+        .map(|player| {
+            (
+                player.id,
+                census_for_projected_player(player, &player_views, &object_views),
+            )
+        })
+        .collect();
+
+    VictoryProjection {
+        players: player_views,
+        armies,
+        allies: victory_alliance_input(players, team_factory),
+        player_templates: project_template_identities(identities),
+    }
+}
+
+/// Freeze the receiving world at the C++ victory phase and evaluate the
+/// sim-owned VictoryConditions state machine.
+pub(crate) fn evaluate_host_victory_with_factory(
+    conditions: &mut VictoryConditions,
+    players: &HashMap<u32, Player>,
+    objects: crate::game_logic::HostObjectRead<'_>,
+    frame: u32,
+    game_mode: GameMode,
+    identities: &HashMap<u32, PlayerTemplateIdentity>,
+    definitions: Option<&PlayerTemplateStore>,
+    team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
+) -> Option<VictoryCondition> {
+    let projection = host_victory_projection(
+        players,
+        objects,
+        identities,
+        definitions,
+        team_factory,
+    );
+    conditions.evaluate(&projection, frame, victory_game_mode(game_mode))
+}
+
+fn cached_query_projection(
+    conditions: &VictoryConditions,
+    players: &HashMap<u32, Player>,
+    definitions: Option<&PlayerTemplateStore>,
+) -> (Vec<VictoryPlayerView>, VictoryAllianceInput) {
+    let cached_identities = unproject_template_identities(conditions.player_templates());
+    (
+        victory_player_views(players, &cached_identities, definitions),
+        // The original query methods did not borrow the live team factory.
+        // Team-id overrides still apply through Player::default_team_id.
+        victory_alliance_input(players, None),
     )
 }
 
-fn unique_faction_owner(
+/// C++ `VictoryConditions::isLocalAlliedVictory`, using the receiving
+/// session's selected local player and the evaluator's cached template census.
+pub(crate) fn host_is_local_allied_victory(
+    conditions: &VictoryConditions,
     players: &HashMap<u32, Player>,
-    team: Team,
-    identities: &HashMap<u32, PlayerTemplateIdentity>,
     definitions: Option<&PlayerTemplateStore>,
-) -> Option<u32> {
-    if team == Team::Neutral {
-        return None;
-    }
-    let mut found = None;
-    for player in players.values() {
-        if player.team != team || !is_playable_victory_player(player, identities, definitions) {
-            continue;
-        }
-        if found.is_some() {
-            return None;
-        }
-        found = Some(player.id);
-    }
-    found
+    local_player_id: Option<u32>,
+) -> bool {
+    let (player_views, allies) = cached_query_projection(conditions, players, definitions);
+    conditions.is_local_allied_victory(&player_views, &allies, local_player_id)
 }
 
-fn object_belongs_to_player(obj: &Object, player: &Player, unique_team_owner: Option<u32>) -> bool {
-    match obj.owner_player_id {
-        Some(owner) => owner == player.id,
-        None => unique_team_owner == Some(player.id) && obj.team == player.team,
-    }
+/// C++ `VictoryConditions::isLocalAlliedDefeat`.
+pub(crate) fn host_is_local_allied_defeat(
+    conditions: &VictoryConditions,
+    players: &HashMap<u32, Player>,
+    definitions: Option<&PlayerTemplateStore>,
+    local_player_id: Option<u32>,
+) -> bool {
+    let (player_views, allies) = cached_query_projection(conditions, players, definitions);
+    conditions.is_local_allied_defeat(&player_views, &allies, local_player_id)
 }
 
-/// C++ `VictoryConditions::cachePlayerPtrs`: Neutral pointer, template-less
-/// after a failed resolve, `FactionCivilian` template identity, and
-/// `isPlayerObserver()`. Slot display names are never consulted.
-fn is_playable_victory_player(
+/// Receiving VictoryConditions is the sole defeat-status owner.
+pub(crate) fn host_local_player_defeated(
+    conditions: &VictoryConditions,
+    players: &HashMap<u32, Player>,
+    local_player_id: Option<u32>,
+) -> bool {
+    let cached_identities = unproject_template_identities(conditions.player_templates());
+    let player_views = victory_player_views(players, &cached_identities, None);
+    conditions.local_player_defeated(&player_views, local_player_id)
+}
+
+/// C++ `VictoryConditions::hasSinglePlayerBeenDefeated` for one host player.
+pub(crate) fn host_has_single_player_been_defeated(
+    conditions: &VictoryConditions,
     player: &Player,
-    identities: &HashMap<u32, PlayerTemplateIdentity>,
+    players: &HashMap<u32, Player>,
+    objects: crate::game_logic::HostObjectRead<'_>,
     definitions: Option<&PlayerTemplateStore>,
 ) -> bool {
-    if player.team == Team::Neutral || player.is_observer {
+    let cached_identities = unproject_template_identities(conditions.player_templates());
+    let player_views = victory_player_views(players, &cached_identities, definitions);
+    let Some(player_view) = player_views.iter().find(|view| view.id == player.id).copied() else {
         return false;
-    }
-    if let Some(ident) = identities.get(&player.id) {
-        let playable = |template: &game_engine::common::rts::player_template::PlayerTemplate| {
-            !template.is_observer() && !template.get_name().eq_ignore_ascii_case("FactionCivilian")
-        };
-        let valid = match definitions {
-            Some(store) => ident.resolve_in(store).is_some_and(playable),
-            None => ident.resolve().as_ref().is_some_and(playable),
-        };
-        if !valid {
-            return false;
-        }
-    }
-    true
-}
-
-/// C++ `Team::hasAnyBuildings(KINDOF_MP_COUNT_FOR_VICTORY)` — STRUCTURE is
-/// forced on the mask; walls without the victory bit do not stall a match.
-fn counts_as_victory_building(obj: &Object) -> bool {
-    obj.is_kind_of(KindOf::Structure) && obj.is_kind_of(KindOf::MpCountForVictory)
-}
-
-/// C++ `Team::hasAnyUnits`: not structure, not projectile, not mine.
-fn counts_as_unit(obj: &Object) -> bool {
-    !obj.is_kind_of(KindOf::Structure)
-        && !obj.is_kind_of(KindOf::Projectile)
-        && !obj.is_kind_of(KindOf::Mine)
-}
-
-/// C++ `Team::hasAnyObjects`: skip projectiles, mines, and inert
-/// (radiation fields stay living so ambulances can attack them).
-fn counts_as_any_object(obj: &Object) -> bool {
-    !obj.is_kind_of(KindOf::Projectile)
-        && !obj.is_kind_of(KindOf::Mine)
-        && !obj.is_kind_of(KindOf::Inert)
-}
-
-impl PlayerArmyState {
-    fn from_objects(
-        objects: crate::game_logic::HostObjectRead<'_>,
-        player: &Player,
-        unique_team_owner: Option<u32>,
-    ) -> Self {
-        let mut state = Self::default();
-
-        for obj in objects.registered_values() {
-            if !object_belongs_to_player(obj, player, unique_team_owner) || !obj.is_alive() {
-                continue;
-            }
-
-            if counts_as_any_object(obj) {
-                state.has_any_objects = true;
-            }
-
-            if counts_as_victory_building(obj) {
-                state.has_structures = true;
-            } else if counts_as_unit(obj) {
-                state.has_units = true;
-            }
-
-            if state.has_structures && state.has_units && state.has_any_objects {
-                break;
-            }
-        }
-
-        state
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum AllianceState {
-    Active,
-    AlliedVictory,
-    AlliedDefeat,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct AllianceNotification {
-    pub player_id: u32,
-    pub state: AllianceState,
-}
-
-#[derive(Debug)]
-pub struct VictoryConditions {
-    config: VictoryType,
-    defeated_players: HashSet<u32>,
-    end_frame: Option<u32>,
-    defeat_events: Vec<u32>,
-    alliance_states: HashMap<u32, AllianceState>,
-    alliance_events: Vec<AllianceNotification>,
-    winning_alliance: Option<i32>,
-    pending_kills: Vec<u32>,
-    player_templates: HashMap<u32, PlayerTemplateIdentity>,
-}
-
-impl Default for VictoryConditions {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl VictoryConditions {
-    pub fn new() -> Self {
-        Self {
-            config: VictoryType::default(),
-            defeated_players: HashSet::new(),
-            end_frame: None,
-            defeat_events: Vec::new(),
-            alliance_states: HashMap::new(),
-            alliance_events: Vec::new(),
-            winning_alliance: None,
-            pending_kills: Vec::new(),
-            player_templates: HashMap::new(),
-        }
-    }
-
-    pub fn reset(&mut self) {
-        self.defeated_players.clear();
-        self.end_frame = None;
-        self.config = VictoryType::default();
-        self.defeat_events.clear();
-        self.alliance_states.clear();
-        self.alliance_events.clear();
-        self.winning_alliance = None;
-        self.pending_kills.clear();
-        self.player_templates.clear();
-    }
-
-    pub fn set_victory_conditions(&mut self, config: VictoryType) {
-        self.config = config;
-    }
-
-    pub fn victory_type(&self) -> VictoryType {
-        self.config
-    }
-
-    pub fn end_frame(&self) -> Option<u32> {
-        self.end_frame
-    }
-
-    pub fn evaluate(
-        &mut self,
-        players: &HashMap<u32, Player>,
-        objects: crate::game_logic::HostObjectRead<'_>,
-        frame: u32,
-        game_mode: GameMode,
-    ) -> Option<VictoryCondition> {
-        self.evaluate_with_templates(players, objects, frame, game_mode, &HashMap::new())
-    }
-
-    /// C++ `cachePlayerPtrs` template identity: live host bindings, never names.
-    pub fn evaluate_with_templates(
-        &mut self,
-        players: &HashMap<u32, Player>,
-        objects: crate::game_logic::HostObjectRead<'_>,
-        frame: u32,
-        game_mode: GameMode,
-        identities: &HashMap<u32, PlayerTemplateIdentity>,
-    ) -> Option<VictoryCondition> {
-        self.evaluate_with_templates_and_factory(
-            players, objects, frame, game_mode, identities, None, None,
-        )
-    }
-
-    pub fn evaluate_with_world_factory(
-        &mut self,
-        players: &HashMap<u32, Player>,
-        objects: crate::game_logic::HostObjectRead<'_>,
-        frame: u32,
-        game_mode: GameMode,
-        identities: &HashMap<u32, PlayerTemplateIdentity>,
-        definitions: Option<&PlayerTemplateStore>,
-        team_factory: &gamelogic::team::TeamFactoryHandle,
-    ) -> Option<VictoryCondition> {
-        self.evaluate_with_templates_and_factory(
-            players,
-            objects,
-            frame,
-            game_mode,
-            identities,
-            definitions,
-            Some(team_factory),
-        )
-    }
-
-    fn evaluate_with_templates_and_factory(
-        &mut self,
-        players: &HashMap<u32, Player>,
-        objects: crate::game_logic::HostObjectRead<'_>,
-        frame: u32,
-        game_mode: GameMode,
-        identities: &HashMap<u32, PlayerTemplateIdentity>,
-        definitions: Option<&PlayerTemplateStore>,
-        team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
-    ) -> Option<VictoryCondition> {
-        self.player_templates.clear();
-        self.player_templates
-            .extend(identities.iter().map(|(&id, ident)| (id, ident.clone())));
-        // C++ VictoryConditions.cpp:125 — early-return unless isMultiplayer.
-        if !is_multiplayer_or_skirmish_victory(game_mode) {
-            return None;
-        }
-        if players.is_empty() {
-            return None;
-        }
-
-        let mut living_players = Vec::new();
-
-        for (&player_id, player) in players {
-            if !is_playable_victory_player(player, &self.player_templates, definitions) {
-                continue;
-            }
-
-            if self.defeated_players.contains(&player_id) {
-                continue;
-            }
-
-            let unique_owner =
-                unique_faction_owner(players, player.team, &self.player_templates, definitions);
-            let state = PlayerArmyState::from_objects(objects, player, unique_owner);
-            if self.is_defeated(state) {
-                if self.defeated_players.insert(player_id) {
-                    // C++ VictoryConditions.cpp:168-196 — mark m_isDefeated and
-                    // killPlayer even on frames 0-1. Reveal / GUI message /
-                    // GUIMessageReceived only when TheGameLogic->getFrame() > 1
-                    // so army-less start sides stay silent (leftover
-                    // impl_update.rs:1474).
-                    if frame > 1 {
-                        self.defeat_events.push(player_id);
-                    }
-                    self.pending_kills.push(player_id);
-                }
-                continue;
-            }
-
-            living_players.push(player_id);
-        }
-
-        living_players.sort_unstable();
-
-        if living_players.is_empty() {
-            self.end_frame.get_or_insert(frame);
-            self.winning_alliance = None;
-            self.refresh_alliance_states(players, definitions);
-
-            return Some(VictoryCondition::Draw);
-        }
-
-        // C++ update: first living player vs every other living player via areAllies.
-        let single_alliance = players.get(&living_players[0]).is_some_and(|first| {
-            living_players[1..].iter().all(|id| {
-                players
-                    .get(id)
-                    .is_some_and(|other| live_players_are_allies(first, other, team_factory))
-            })
-        });
-
-        self.winning_alliance = if single_alliance {
-            Some(living_players[0] as i32)
-        } else {
-            None
-        };
-        if single_alliance {
-            // C++ sets m_endFrame with m_singleAllianceRemaining before scripts read it.
-            self.end_frame.get_or_insert(frame);
-        }
-        self.refresh_alliance_states(players, definitions);
-
-        if single_alliance {
-            return Some(VictoryCondition::Winner(living_players[0]));
-        }
-
-        None
-    }
-
-    /// C++ `VictoryConditions::isLocalAlliedVictory`, using the receiving
-    /// session's selected local player.
-    pub(crate) fn is_local_allied_victory_owned(
-        &self,
-        players: &HashMap<u32, Player>,
-        definitions: Option<&PlayerTemplateStore>,
-        local_player_id: Option<u32>,
-    ) -> bool {
-        let Some(key) = self.winning_alliance else {
-            return false;
-        };
-        local_player_id
-            .and_then(|id| players.get(&id))
-            .is_some_and(|player| {
-                is_playable_victory_player(player, &self.player_templates, definitions)
-                    && player_shares_winning_alliance(players, player, key, None)
-            })
-    }
-
-    /// C++ `m_singleAllianceRemaining`: 0 or 1 living alliances.
-    fn is_single_alliance_remaining(&self) -> bool {
-        self.winning_alliance.is_some() || self.end_frame.is_some()
-    }
-
-    /// C++ `VictoryConditions::isLocalAlliedDefeat`.
-    pub(crate) fn is_local_allied_defeat_owned(
-        &self,
-        players: &HashMap<u32, Player>,
-        definitions: Option<&PlayerTemplateStore>,
-        local_player_id: Option<u32>,
-    ) -> bool {
-        if !self.is_single_alliance_remaining() {
-            return false;
-        }
-        // CPP observers return m_singleAllianceRemaining. The owning census
-        // already excludes observers from is_local_allied_victory, so this
-        // also covers an uncached local slot without another roster lookup.
-        !self.is_local_allied_victory_owned(players, definitions, local_player_id)
-    }
-
-    /// Receiving VictoryConditions is the sole defeat-status owner.
-    pub fn is_player_defeated(&self, player_id: u32) -> bool {
-        self.defeated_players.contains(&player_id)
-    }
-
-    pub(crate) fn local_player_defeated(
-        &self,
-        players: &HashMap<u32, Player>,
-        local_player_id: Option<u32>,
-    ) -> bool {
-        local_player_id
-            .and_then(|id| players.get(&id))
-            .is_some_and(|player| !player.is_observer && self.is_player_defeated(player.id))
-    }
-
-    pub(crate) fn has_single_player_been_defeated_owned(
-        &self,
-        player: &Player,
-        players: &HashMap<u32, Player>,
-        objects: crate::game_logic::HostObjectRead<'_>,
-        definitions: Option<&PlayerTemplateStore>,
-    ) -> bool {
-        let owner = unique_faction_owner(players, player.team, &self.player_templates, definitions);
-        self.is_defeated(PlayerArmyState::from_objects(objects, player, owner))
-    }
-
-    fn is_defeated(&self, state: PlayerArmyState) -> bool {
-        match (
-            self.config.contains(VictoryType::NO_UNITS),
-            self.config.contains(VictoryType::NO_BUILDINGS),
-        ) {
-            (true, true) => !state.has_any_objects,
-            (true, false) => !state.has_units,
-            (false, true) => !state.has_structures,
-            (false, false) => false,
-        }
-    }
-
-    pub fn peek_defeat_events(&self) -> &[u32] {
-        &self.defeat_events
-    }
-
-    pub fn take_defeat_events(&mut self) -> Vec<u32> {
-        std::mem::take(&mut self.defeat_events)
-    }
-
-    pub fn take_pending_kills(&mut self) -> Vec<u32> {
-        std::mem::take(&mut self.pending_kills)
-    }
-
-    pub fn peek_alliance_events(&self) -> &[AllianceNotification] {
-        &self.alliance_events
-    }
-
-    pub fn take_alliance_events(&mut self) -> Vec<AllianceNotification> {
-        std::mem::take(&mut self.alliance_events)
-    }
-
-    fn refresh_alliance_states(
-        &mut self,
-        players: &HashMap<u32, Player>,
-        definitions: Option<&PlayerTemplateStore>,
-    ) {
-        for (&player_id, player) in players {
-            if !is_playable_victory_player(player, &self.player_templates, definitions) {
-                continue;
-            }
-            let new_state = if self.defeated_players.contains(&player_id) {
-                AllianceState::AlliedDefeat
-            } else if self
-                .winning_alliance
-                .map(|key| player_shares_winning_alliance(players, player, key, None))
-                .unwrap_or(false)
-            {
-                AllianceState::AlliedVictory
-            } else {
-                AllianceState::Active
-            };
-            let previous = self
-                .alliance_states
-                .insert(player_id, new_state)
-                .unwrap_or(AllianceState::Active);
-            if previous != new_state {
-                self.alliance_events.push(AllianceNotification {
-                    player_id,
-                    state: new_state,
-                });
-            }
-        }
-    }
+    };
+    let object_views = victory_object_views(objects);
+    let census = census_for_projected_player(&player_view, &player_views, &object_views);
+    conditions.has_single_player_been_defeated(census)
 }
 
 pub fn victory_rules_for_map(
@@ -785,7 +562,7 @@ fn parse_victory_keyword(keyword: &str) -> Option<VictoryType> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::ThingTemplate;
+    use crate::game_logic::{HostObjectStore, ObjectId, ThingTemplate};
 
     fn player(id: u32, team: Team, alliance: i32) -> Player {
         let mut p = Player::new(id, team, &format!("P{id}"), id == 0);
@@ -808,20 +585,51 @@ mod tests {
         (oid, o)
     }
 
+    fn store_objects<const N: usize>(
+        entries: [(ObjectId, Object); N],
+    ) -> HostObjectStore {
+        let mut objects = HostObjectStore::new();
+        for (id, object) in entries {
+            objects.admit(id, object);
+        }
+        objects
+    }
+
+    fn evaluate_test(
+        vc: &mut VictoryConditions,
+        players: &HashMap<u32, Player>,
+        objects: crate::game_logic::HostObjectRead<'_>,
+        frame: u32,
+        mode: GameMode,
+    ) -> Option<VictoryCondition> {
+        evaluate_test_with_templates(vc, players, objects, frame, mode, &HashMap::new())
+    }
+
+    fn evaluate_test_with_templates(
+        vc: &mut VictoryConditions,
+        players: &HashMap<u32, Player>,
+        objects: crate::game_logic::HostObjectRead<'_>,
+        frame: u32,
+        mode: GameMode,
+        identities: &HashMap<u32, PlayerTemplateIdentity>,
+    ) -> Option<VictoryCondition> {
+        evaluate_host_victory_with_factory(
+            vc, players, objects, frame, mode, identities, None, None,
+        )
+    }
+
     #[test]
-    fn alliance_uses_slot_team_not_faction() {
+    fn alliance_projection_uses_slot_team_not_faction() {
         let mut vc = VictoryConditions::new();
         let mut players = HashMap::new();
         players.insert(0, player(0, Team::USA, 1));
         players.insert(1, player(1, Team::USA, 2));
-        let mut objects = crate::game_logic::HostObjectStore::new();
-        let (a, oa) = obj(1, 0, Team::USA, &[KindOf::Infantry]);
-        let (b, ob) = obj(2, 1, Team::USA, &[KindOf::Infantry]);
-        objects.admit(a, oa);
-        objects.admit(b, ob);
+        let objects = store_objects([
+            obj(1, 0, Team::USA, &[KindOf::Infantry]),
+            obj(2, 1, Team::USA, &[KindOf::Infantry]),
+        ]);
         assert!(
-            vc.evaluate(&players, objects.read(), 10, GameMode::Skirmish)
-                .is_none(),
+            evaluate_test(&mut vc, &players, objects.read(), 10, GameMode::Skirmish).is_none(),
             "USA-vs-USA with different alliance_team must continue"
         );
 
@@ -829,23 +637,17 @@ mod tests {
         mixed.insert(0, player(0, Team::USA, 7));
         mixed.insert(1, player(1, Team::China, 7));
         mixed.insert(2, player(2, Team::GLA, 8));
-        let mut objs = crate::game_logic::HostObjectStore::new();
-        let (c, oc) = obj(3, 0, Team::USA, &[KindOf::Infantry]);
-        let (d, od) = obj(4, 1, Team::China, &[KindOf::Infantry]);
-        objs.admit(c, oc);
-        objs.admit(d, od);
-        // GLA has no army → defeated; USA+China share alliance 7 → win.
-        let outcome = vc.evaluate(&mixed, objs.read(), 11, GameMode::Skirmish);
+        let objs = store_objects([
+            obj(3, 0, Team::USA, &[KindOf::Infantry]),
+            obj(4, 1, Team::China, &[KindOf::Infantry]),
+        ]);
+        // GLA has no army -> defeated; USA+China share alliance 7 -> win.
+        let outcome = evaluate_test(&mut vc, &mixed, objs.read(), 11, GameMode::Skirmish);
         assert!(
             matches!(outcome, Some(VictoryCondition::Winner(_))),
             "mixed-faction 2v1 with shared alliance_team must end, got {outcome:?}"
         );
-        assert!(
-            vc.is_local_allied_victory_owned(&mixed, None, Some(0)),
-            "C++ isLocalAlliedVictory is true for the living local alliance"
-        );
-        assert!(vc.is_local_allied_victory_owned(&mixed, None, Some(0)));
-        vc.reset();
+        assert!(host_is_local_allied_victory(&vc, &mixed, None, Some(0)));
     }
 
     #[test]
@@ -859,18 +661,16 @@ mod tests {
         gla.set_map_relationship(0, Relationship::Allies);
         allies.insert(0, usa);
         allies.insert(1, gla);
-        let mut objects = crate::game_logic::HostObjectStore::new();
-        let (a, oa) = obj(1, 0, Team::USA, &[KindOf::Infantry]);
-        let (b, ob) = obj(2, 1, Team::GLA, &[KindOf::Infantry]);
-        objects.admit(a, oa);
-        objects.admit(b, ob);
-        let outcome = vc.evaluate(&allies, objects.read(), 12, GameMode::Skirmish);
+        let objects = store_objects([
+            obj(1, 0, Team::USA, &[KindOf::Infantry]),
+            obj(2, 1, Team::GLA, &[KindOf::Infantry]),
+        ]);
+        let outcome = evaluate_test(&mut vc, &allies, objects.read(), 12, GameMode::Skirmish);
         assert!(
             matches!(outcome, Some(VictoryCondition::Winner(_))),
             "mutual PLAYER_RELATES Allies must be one alliance, got {outcome:?}"
         );
-        assert!(vc.is_local_allied_victory_owned(&allies, None, Some(0)));
-        vc.reset();
+        assert!(host_is_local_allied_victory(&vc, &allies, None, Some(0)));
 
         let mut ffa = HashMap::new();
         let mut usa = player(0, Team::USA, 7);
@@ -879,17 +679,10 @@ mod tests {
         china.set_map_relationship(0, Relationship::Enemies);
         ffa.insert(0, usa);
         ffa.insert(1, china);
-        let mut objs = crate::game_logic::HostObjectStore::new();
-        let (c, oc) = obj(3, 0, Team::USA, &[KindOf::Infantry]);
-        let (d, od) = obj(4, 1, Team::China, &[KindOf::Infantry]);
-        objs.admit(c, oc);
-        objs.admit(d, od);
         assert!(
-            vc.evaluate(&ffa, objs.read(), 13, GameMode::Skirmish)
-                .is_none(),
+            evaluate_test(&mut vc, &ffa, objects.read(), 13, GameMode::Skirmish).is_none(),
             "scripted Enemies on the same slot team must not share victory"
         );
-        vc.reset();
     }
 
     #[test]
@@ -905,18 +698,16 @@ mod tests {
         gla.set_team_relationship_override(1, Relationship::Allies);
         allies.insert(0, usa);
         allies.insert(1, gla);
-        let mut objects = crate::game_logic::HostObjectStore::new();
-        let (a, oa) = obj(1, 0, Team::USA, &[KindOf::Infantry]);
-        let (b, ob) = obj(2, 1, Team::GLA, &[KindOf::Infantry]);
-        objects.admit(a, oa);
-        objects.admit(b, ob);
-        let outcome = vc.evaluate(&allies, objects.read(), 14, GameMode::Skirmish);
+        let objects = store_objects([
+            obj(1, 0, Team::USA, &[KindOf::Infantry]),
+            obj(2, 1, Team::GLA, &[KindOf::Infantry]),
+        ]);
+        let outcome = evaluate_test(&mut vc, &allies, objects.read(), 14, GameMode::Skirmish);
         assert!(
             matches!(outcome, Some(VictoryCondition::Winner(_))),
             "mutual PLAYER_SET_OVERRIDE_RELATION_TO_TEAM Allies must be one alliance, got {outcome:?}"
         );
-        assert!(vc.is_local_allied_victory_owned(&allies, None, Some(0)));
-        vc.reset();
+        assert!(host_is_local_allied_victory(&vc, &allies, None, Some(0)));
 
         let mut one_way = HashMap::new();
         let mut usa = player(0, Team::USA, 1);
@@ -924,36 +715,94 @@ mod tests {
         usa.set_team_relationship_override(2, Relationship::Allies);
         one_way.insert(0, usa);
         one_way.insert(1, gla);
-        let mut objs = crate::game_logic::HostObjectStore::new();
-        let (c, oc) = obj(3, 0, Team::USA, &[KindOf::Infantry]);
-        let (d, od) = obj(4, 1, Team::GLA, &[KindOf::Infantry]);
-        objs.admit(c, oc);
-        objs.admit(d, od);
         assert!(
-            vc.evaluate(&one_way, objs.read(), 15, GameMode::Skirmish)
-                .is_none(),
+            evaluate_test(&mut vc, &one_way, objects.read(), 15, GameMode::Skirmish).is_none(),
             "one-way PLAYER_SET_OVERRIDE_RELATION_TO_TEAM must not share victory"
         );
-        vc.reset();
+    }
 
-        let mut teamplayer = HashMap::new();
-        let mut usa = player(0, Team::USA, 1);
-        let mut gla = player(1, Team::GLA, 2);
-        usa.set_team_relationship_override(2, Relationship::Allies);
-        gla.set_team_relationship_override(1, Relationship::Allies);
-        teamplayer.insert(0, usa);
-        teamplayer.insert(1, gla);
-        let mut objs = crate::game_logic::HostObjectStore::new();
-        let (e, oe) = obj(5, 0, Team::USA, &[KindOf::Infantry]);
-        let (f, of) = obj(6, 1, Team::GLA, &[KindOf::Infantry]);
-        objs.admit(e, oe);
-        objs.admit(f, of);
-        let outcome = vc.evaluate(&teamplayer, objs.read(), 16, GameMode::Skirmish);
+    #[test]
+    fn playable_projection_ignores_slot_names_but_not_civilian_template_identity() {
+        let mut vc = VictoryConditions::new();
+        let mut named = player(0, Team::USA, 1);
+        named.name = "CivilianCrusherObserver".into();
+        let mut players = HashMap::new();
+        players.insert(0, named);
+        players.insert(1, player(1, Team::GLA, 2));
+        let objects = store_objects([
+            obj(1, 0, Team::USA, &[KindOf::Infantry]),
+            obj(2, 1, Team::GLA, &[KindOf::Infantry]),
+        ]);
         assert!(
-            matches!(outcome, Some(VictoryCondition::Winner(_))),
-            "scripted teamplayerN default-team ALLIES must share victory, got {outcome:?}"
+            evaluate_test(&mut vc, &players, objects.read(), 12, GameMode::Skirmish).is_none(),
+            "a living army named Civilian/Observer still counts in cachePlayerPtrs"
         );
-        vc.reset();
+
+        let mut civilian_idents = HashMap::new();
+        if let Some(ident) = PlayerTemplateIdentity::from_exact_name("FactionCivilian") {
+            civilian_idents.insert(0, ident);
+        }
+        if !civilian_idents.is_empty() {
+            let outcome = evaluate_test_with_templates(
+                &mut vc,
+                &players,
+                objects.read(),
+                13,
+                GameMode::Skirmish,
+                &civilian_idents,
+            );
+            assert!(
+                matches!(outcome, Some(VictoryCondition::Winner(1))),
+                "FactionCivilian template identity is excluded, got {outcome:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn host_projection_preserves_core_annihilation_facts() {
+        let mut vc = VictoryConditions::new();
+        vc.set_victory_conditions(VictoryType::NO_BUILDINGS);
+        let mut players = HashMap::new();
+        players.insert(0, player(0, Team::USA, 1));
+        players.insert(1, player(1, Team::GLA, 2));
+        let objects = store_objects([
+            obj(
+                1,
+                0,
+                Team::USA,
+                &[KindOf::Structure, KindOf::MpCountForVictory],
+            ),
+            obj(2, 1, Team::GLA, &[KindOf::Structure]),
+        ]);
+        let outcome = evaluate_test(&mut vc, &players, objects.read(), 4, GameMode::Skirmish);
+        assert!(
+            matches!(outcome, Some(VictoryCondition::Winner(0))),
+            "wall-only STRUCTURE without MP_COUNT must not stall, got {outcome:?}"
+        );
+        assert!(vc.take_pending_kills().contains(&1));
+    }
+
+    #[test]
+    fn host_projection_excludes_inert_objects_from_annihilation() {
+        let mut vc = VictoryConditions::new();
+        let mut players = HashMap::new();
+        players.insert(0, player(0, Team::USA, 1));
+        players.insert(1, player(1, Team::GLA, 2));
+        let objects = store_objects([
+            obj(1, 0, Team::USA, &[KindOf::Infantry]),
+            obj(2, 1, Team::GLA, &[KindOf::Inert]),
+        ]);
+        let outcome = evaluate_test(
+            &mut vc,
+            &players,
+            objects.read(),
+            5,
+            GameMode::Skirmish,
+        );
+        assert!(
+            matches!(outcome, Some(VictoryCondition::Winner(0))),
+            "KINDOF_INERT radiation must not stall annihilation, got {outcome:?}"
+        );
     }
 
     #[test]
@@ -962,217 +811,12 @@ mod tests {
         let mut players = HashMap::new();
         players.insert(0, player(0, Team::USA, 1));
         players.insert(1, player(1, Team::GLA, 2));
-        let mut objects = crate::game_logic::HostObjectStore::new();
-        let (a, oa) = obj(1, 0, Team::USA, &[KindOf::Infantry]);
-        objects.admit(a, oa);
+        let objects = store_objects([obj(1, 0, Team::USA, &[KindOf::Infantry])]);
         assert!(
-            vc.evaluate(&players, objects.read(), 3, GameMode::SinglePlayer)
-                .is_none()
+            evaluate_test(&mut vc, &players, objects.read(), 3, GameMode::SinglePlayer).is_none()
         );
-        assert!(
-            vc.evaluate(&players, objects.read(), 3, GameMode::Shell)
-                .is_none()
-        );
+        assert!(evaluate_test(&mut vc, &players, objects.read(), 3, GameMode::Shell).is_none());
         assert!(vc.peek_defeat_events().is_empty());
-    }
-
-    #[test]
-    fn building_loss_requires_mp_count_for_victory() {
-        let mut vc = VictoryConditions::new();
-        vc.set_victory_conditions(VictoryType::NO_BUILDINGS);
-        let mut players = HashMap::new();
-        players.insert(0, player(0, Team::USA, 1));
-        players.insert(1, player(1, Team::GLA, 2));
-        let mut objects = crate::game_logic::HostObjectStore::new();
-        let (cc, occ) = obj(
-            1,
-            0,
-            Team::USA,
-            &[KindOf::Structure, KindOf::MpCountForVictory],
-        );
-        let (wall, owall) = obj(2, 1, Team::GLA, &[KindOf::Structure]);
-        objects.admit(cc, occ);
-        objects.admit(wall, owall);
-        let outcome = vc.evaluate(&players, objects.read(), 4, GameMode::Skirmish);
-        assert!(
-            matches!(outcome, Some(VictoryCondition::Winner(0))),
-            "wall-only STRUCTURE without MP_COUNT must not stall, got {outcome:?}"
-        );
-        assert!(vc.take_pending_kills().contains(&1));
-        assert!(vc.is_local_allied_victory_owned(&players, None, Some(0)));
-        vc.reset();
-    }
-
-    #[test]
-    fn inert_objects_do_not_count_as_any_objects() {
-        let mut vc = VictoryConditions::new();
-        let mut players = HashMap::new();
-        players.insert(0, player(0, Team::USA, 1));
-        players.insert(1, player(1, Team::GLA, 2));
-        let mut objects = crate::game_logic::HostObjectStore::new();
-        let (a, oa) = obj(1, 0, Team::USA, &[KindOf::Infantry]);
-        let (rad, orad) = obj(2, 1, Team::GLA, &[KindOf::Inert]);
-        objects.admit(a, oa);
-        objects.admit(rad, orad);
-        let outcome = vc.evaluate(&players, objects.read(), 5, GameMode::Skirmish);
-        assert!(
-            matches!(outcome, Some(VictoryCondition::Winner(0))),
-            "KINDOF_INERT radiation must not stall annihilation, got {outcome:?}"
-        );
-        vc.reset();
-    }
-
-    fn leftover_named(id: u32) -> std::sync::Arc<std::sync::RwLock<gamelogic::player::Player>> {
-        let mut leftover = gamelogic::player::Player::new(id as gamelogic::player::PlayerIndex);
-        leftover.set_display_name(format!("player{id}"));
-        std::sync::Arc::new(std::sync::RwLock::new(leftover))
-    }
-
-    #[test]
-    fn evaluate_marks_receiving_player_defeated_without_mutating_foreign_list() {
-        struct PlayerListLockSlot(std::sync::Mutex<()>);
-        impl std::ops::Deref for PlayerListLockSlot {
-            type Target = std::sync::Mutex<()>;
-            fn deref(&self) -> &Self::Target { &self.0 }
-        }
-        static PLAYER_LIST_LOCK: PlayerListLockSlot = PlayerListLockSlot(std::sync::Mutex::new(()));
-        let _lock = PLAYER_LIST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        {
-            let list_arc = gamelogic::player::ThePlayerList();
-            let mut list = list_arc
-                .write()
-                .unwrap_or_else(|e| e.into_inner());
-            list.clear();
-            list.add_player(leftover_named(0));
-            list.add_player(leftover_named(1));
-            list.set_local_player_index(0);
-        }
-
-        let mut vc = VictoryConditions::new();
-        let mut players = HashMap::new();
-        players.insert(0, player(0, Team::USA, 1));
-        players.insert(1, player(1, Team::GLA, 2));
-        let mut objects = crate::game_logic::HostObjectStore::new();
-        let (a, oa) = obj(1, 0, Team::USA, &[KindOf::Infantry]);
-        objects.admit(a, oa);
-
-        let outcome = vc.evaluate(&players, objects.read(), 8, GameMode::Skirmish);
-        assert!(
-            matches!(outcome, Some(VictoryCondition::Winner(0))),
-            "local should win when the other army is gone, got {outcome:?}"
-        );
-        let leftover_defeated = vc.is_player_defeated(1);
-        let __arc_bind = gamelogic::player::ThePlayerList();
-
-        let foreign = __arc_bind.read().unwrap();
-        assert!(!foreign.get_player(1).unwrap().read().unwrap().is_defeated());
-        drop(foreign);
-        assert!(
-            leftover_defeated,
-            "C++ VictoryConditions::update writes Player::setDefeated"
-        );
-        assert!(vc.is_local_allied_victory_owned(&players, None, Some(0)));
-        assert!(!vc.is_local_allied_defeat_owned(&players, None, Some(0)));
-
-        vc.reset();
-        let __arc_bind = gamelogic::player::ThePlayerList();
-if let Ok(mut list) = __arc_bind.write() {
-            list.clear();
-        }
-    }
-
-    #[test]
-    fn allied_defeat_requires_last_alliance_standing() {
-        let mut vc = VictoryConditions::new();
-        let mut players = HashMap::new();
-        players.insert(0, player(0, Team::USA, 1));
-        players.insert(1, player(1, Team::USA, 1));
-        players.insert(2, player(2, Team::China, 2));
-        players.insert(3, player(3, Team::GLA, 3));
-        let mut objects = crate::game_logic::HostObjectStore::new();
-        let (c, oc) = obj(3, 2, Team::China, &[KindOf::Infantry]);
-        let (d, od) = obj(4, 3, Team::GLA, &[KindOf::Infantry]);
-        objects.admit(c, oc);
-        objects.admit(d, od);
-
-        let outcome = vc.evaluate(&players, objects.read(), 9, GameMode::Skirmish);
-        assert!(
-            outcome.is_none(),
-            "two enemy alliances still fighting must not end the match, got {outcome:?}"
-        );
-        assert!(
-            !vc.is_local_allied_defeat_owned(&players, None, Some(0)),
-            "C++ isLocalAlliedDefeat is false while multiple alliances remain"
-        );
-        assert!(!vc.is_local_allied_defeat_owned(&players, None, Some(0)));
-        vc.reset();
-    }
-
-    #[test]
-    fn playable_census_ignores_observer_civilian_slot_names() {
-        let mut vc = VictoryConditions::new();
-        let mut named = player(0, Team::USA, 1);
-        named.name = "CivilianCrusherObserver".into();
-        let mut players = HashMap::new();
-        players.insert(0, named);
-        players.insert(1, player(1, Team::GLA, 2));
-        let mut objects = crate::game_logic::HostObjectStore::new();
-        let (a, oa) = obj(1, 0, Team::USA, &[KindOf::Infantry]);
-        let (b, ob) = obj(2, 1, Team::GLA, &[KindOf::Infantry]);
-        objects.admit(a, oa);
-        objects.admit(b, ob);
-        assert!(
-            vc.evaluate(&players, objects.read(), 12, GameMode::Skirmish)
-                .is_none(),
-            "a living army named Civilian/Observer still counts in cachePlayerPtrs"
-        );
-
-        let mut civilian_idents = HashMap::new();
-        if let Some(ident) = PlayerTemplateIdentity::from_exact_name("FactionCivilian") {
-            civilian_idents.insert(0, ident);
-        }
-        let mut named_only = HashMap::new();
-        named_only.insert(0, {
-            let mut p = player(0, Team::USA, 1);
-            p.name = "CivilianCrusherObserver".into();
-            p
-        });
-        named_only.insert(1, player(1, Team::GLA, 2));
-        let outcome = vc.evaluate_with_templates(
-            &named_only,
-            objects.read(),
-            13,
-            GameMode::Skirmish,
-            &civilian_idents,
-        );
-        if !civilian_idents.is_empty() {
-            assert!(
-                matches!(outcome, Some(VictoryCondition::Winner(1))),
-                "FactionCivilian template identity is excluded, got {outcome:?}"
-            );
-        }
-        vc.reset();
-    }
-
-    #[test]
-    fn empty_victory_flags_never_auto_defeat() {
-        let mut vc = VictoryConditions::new();
-        vc.set_victory_conditions(VictoryType::empty());
-        let mut players = HashMap::new();
-        players.insert(0, player(0, Team::USA, 1));
-        players.insert(1, player(1, Team::GLA, 2));
-        let mut objects = crate::game_logic::HostObjectStore::new();
-        let (a, oa) = obj(1, 0, Team::USA, &[KindOf::Infantry]);
-        objects.admit(a, oa);
-        // GLA has no army; empty flags must leave victory to scripts.
-        let outcome = vc.evaluate(&players, objects.read(), 20, GameMode::Skirmish);
-        assert!(
-            outcome.is_none(),
-            "C++ hasSinglePlayerBeenDefeated is false with no flags, got {outcome:?}"
-        );
-        assert!(vc.peek_defeat_events().is_empty());
-        assert!(vc.take_pending_kills().is_empty());
-        vc.reset();
     }
 
     #[test]
@@ -1182,13 +826,17 @@ if let Ok(mut list) = __arc_bind.write() {
         let mut players = HashMap::new();
         players.insert(0, player(0, Team::USA, 1));
         players.insert(1, player(1, Team::GLA, 2));
-        let mut objects = crate::game_logic::HostObjectStore::new();
-        let (a, oa) = obj(1, 0, Team::USA, &[KindOf::Infantry]);
-        objects.admit(a, oa);
+        let objects = store_objects([obj(1, 0, Team::USA, &[KindOf::Infantry])]);
 
         for frame in [0u32, 1] {
             let mut vc = VictoryConditions::new();
-            let outcome = vc.evaluate(&players, objects.read(), frame, GameMode::Skirmish);
+            let outcome = evaluate_test(
+                &mut vc,
+                &players,
+                objects.read(),
+                frame,
+                GameMode::Skirmish,
+            );
             assert!(
                 matches!(outcome, Some(VictoryCondition::Winner(0))),
                 "frame {frame} still ends the match, got {outcome:?}"
@@ -1201,32 +849,16 @@ if let Ok(mut list) = __arc_bind.write() {
                 vc.take_pending_kills().contains(&1),
                 "frame {frame} still killPlayer()s the army-less side"
             );
-            vc.reset();
         }
 
-        let mut late = VictoryConditions::new();
-        let late_outcome = late.evaluate(&players, objects.read(), 2, GameMode::Skirmish);
-        assert!(
-            matches!(late_outcome, Some(VictoryCondition::Winner(0))),
-            "frame 2 still ends the match, got {late_outcome:?}"
-        );
-        assert!(
-            late.peek_defeat_events().contains(&1),
-            "frame > 1 announces the newly defeated side"
-        );
-        assert!(late.take_pending_kills().contains(&1));
-        late.reset();
-
-        // Frame-0 mark sticks; later ticks must not announce a start-empty side.
         let mut sticky = VictoryConditions::new();
-        sticky.evaluate(&players, objects.read(), 0, GameMode::Skirmish);
+        evaluate_test(&mut sticky, &players, objects.read(), 0, GameMode::Skirmish);
         assert!(sticky.peek_defeat_events().is_empty());
         let _ = sticky.take_pending_kills();
-        sticky.evaluate(&players, objects.read(), 8, GameMode::Skirmish);
+        evaluate_test(&mut sticky, &players, objects.read(), 8, GameMode::Skirmish);
         assert!(
             sticky.peek_defeat_events().is_empty(),
             "already-marked start-empty side stays silent after frame > 1"
         );
-        sticky.reset();
     }
 }

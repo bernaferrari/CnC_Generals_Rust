@@ -11,7 +11,7 @@ use super::game_start::{GameStartSequence, ScriptResult};
 use super::map_loader::{Coord3D, MapCache, MapLoader};
 use super::engine_stores::EngineStores;
 use super::player_init::{Difficulty, PlayerInitializer, PlayerList, make_player_template};
-use super::victory_conditions::{ScoreKeeper, VictoryConditions, VictoryType};
+use super::victory_conditions::{VictoryConditions, VictoryType};
 use crate::ai::integration::{initialize_ai_integration, with_ai_integration_mut};
 use crate::common::well_known_keys::{
     key_multiplayer_start_index, key_player_allies, key_player_color, key_player_display_name,
@@ -120,8 +120,6 @@ pub struct GameInitParams {
     pub num_players: usize,
     pub player_templates: Vec<PlayerTemplate>,
     pub victory_type: VictoryType,
-    pub score_limit: Option<u64>,
-    pub time_limit: Option<std::time::Duration>,
     pub fog_of_war_enabled: bool,
     pub starting_resources: u32,
     pub ai_script: String,
@@ -143,9 +141,7 @@ impl Default for GameInitParams {
             difficulty: GameDifficulty::Normal,
             num_players: 2,
             player_templates: Vec::new(),
-            victory_type: VictoryType::Annihilation,
-            score_limit: None,
-            time_limit: None,
+            victory_type: VictoryType::default(),
             fog_of_war_enabled: true,
             starting_resources: 10000,
             ai_script: "DefaultAI".to_string(),
@@ -159,7 +155,6 @@ pub struct GameState {
     pub player_list: PlayerList,
     pub start_sequence: GameStartSequence,
     pub victory_conditions: VictoryConditions,
-    pub score_keeper: ScoreKeeper,
     pub game_mode: GameMode,
     pub is_initialized: bool,
 }
@@ -170,8 +165,7 @@ impl GameState {
             map_loader: MapLoader::new(),
             player_list: PlayerList::new(),
             start_sequence: GameStartSequence::new(0, 0),
-            victory_conditions: VictoryConditions::new(VictoryType::Annihilation),
-            score_keeper: ScoreKeeper::new(),
+            victory_conditions: VictoryConditions::new(),
             game_mode: GameMode::Skirmish,
             is_initialized: false,
         }
@@ -182,7 +176,6 @@ impl GameState {
         self.map_loader.reset();
         self.player_list.clear();
         self.victory_conditions.reset();
-        self.score_keeper.clear();
         self.is_initialized = false;
     }
 }
@@ -261,7 +254,7 @@ impl GameInitializer {
 
         // PHASE 4: VICTORY CONDITIONS
         // =====================================================================
-        // Setup victory condition checking and score tracking
+        // Setup victory condition checking. Runtime Players own score tracking.
         // Matches C++ VictoryConditions initialization
         Self::setup_victory_conditions(&mut game_state, &params);
 
@@ -1111,10 +1104,8 @@ impl GameInitializer {
             }
         }
 
-        // Initialize score tracking for all players
-        for player in game_state.player_list.get_all_players() {
-            game_state.score_keeper.init_player(player.index);
-        }
+        // Runtime Players own their C++ ScoreKeeper instances; no aggregate
+        // victory score-keeper duplicate is seeded here.
 
         // Apply alliances/enemies from SidesList. Unlisted pairs stay Neutral.
         game_state
@@ -1774,19 +1765,13 @@ impl GameInitializer {
     fn setup_victory_conditions(game_state: &mut GameState, params: &GameInitParams) {
         println!("[INIT] Phase 4: Setting up victory conditions");
 
-        game_state.victory_conditions = VictoryConditions::new(params.victory_type);
+        let mut victory_conditions = VictoryConditions::new();
+        victory_conditions.set_victory_conditions(params.victory_type);
+        game_state.victory_conditions = victory_conditions;
+        // C++ VictoryConditions has no score-limit or time-limit mode; those
+        // speculative legacy knobs were retired with the divergent duplicate.
 
-        if let Some(score_limit) = params.score_limit {
-            game_state.victory_conditions.set_score_limit(score_limit);
-            println!("[INIT] Victory condition: Score limit ({})", score_limit);
-        }
-
-        if let Some(time_limit) = params.time_limit {
-            game_state.victory_conditions.set_time_limit(time_limit);
-            println!("[INIT] Victory condition: Time limit ({:?})", time_limit);
-        }
-
-        if params.victory_type == VictoryType::Annihilation {
+        if params.victory_type == VictoryType::default() {
             println!("[INIT] Victory condition: Last player/team standing");
         }
     }
@@ -1850,7 +1835,7 @@ impl GameInitializer {
                 make_player_template("Player 1", "USA"),
                 make_player_template("Player 2", "China"),
             ],
-            victory_type: VictoryType::Annihilation,
+            victory_type: VictoryType::default(),
             fog_of_war_enabled: true,
             ..Default::default()
         };
@@ -1910,7 +1895,7 @@ mod tests {
         assert_eq!(params.game_mode, GameMode::Skirmish);
         assert_eq!(params.difficulty, GameDifficulty::Normal);
         assert_eq!(params.num_players, 2);
-        assert_eq!(params.victory_type, VictoryType::Annihilation);
+        assert_eq!(params.victory_type, VictoryType::default());
         assert!(params.fog_of_war_enabled);
         assert_eq!(params.starting_resources, 10000);
     }

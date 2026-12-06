@@ -68,10 +68,7 @@ pub use game_start::{
     AIPlayerState, CameraPosition, FogOfWar, GameStartSequence, MinimapGenerator, ScriptResult,
 };
 
-pub use victory_conditions::{
-    EliminationDetector, GameResult, PlayerScore, ScoreCategory, ScoreKeeper, VictoryConditions,
-    VictoryType,
-};
+pub use victory_conditions::{VictoryConditions, VictoryType};
 
 pub use game_initialization::{
     GameDifficulty, GameInitParams, GameInitializer, GameMode, GameState, MapCacheManager,

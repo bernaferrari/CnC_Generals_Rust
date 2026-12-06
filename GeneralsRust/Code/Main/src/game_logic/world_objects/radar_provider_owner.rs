@@ -421,14 +421,13 @@ impl GameLogic {
         };
         if self.players.get(&owner).is_some_and(|player| {
             player.is_alive
-                && !self
-                    .victory_conditions
-                    .has_single_player_been_defeated_owned(
-                        player,
-                        &self.players,
-                        self.objects.read(),
-                        self.player_template_definitions.as_ref(),
-                    )
+                && !crate::game_logic::victory_conditions::host_has_single_player_been_defeated(
+                    &self.victory_conditions,
+                    player,
+                    &self.players,
+                    self.objects.read(),
+                    self.player_template_definitions.as_ref(),
+                )
         }) {
             self.queue_audio_event(
                 AudioEventRequest::new(sound)

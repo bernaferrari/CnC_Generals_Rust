@@ -483,17 +483,23 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         let victory = &self.world.victory_conditions;
         let players = &self.world.players;
         generals_sim::scripting::world::ScriptOwnerQuery::Present((
-            victory.is_local_allied_victory_owned(
+            crate::game_logic::victory_conditions::host_is_local_allied_victory(
+                victory,
                 players,
                 self.world.player_template_definitions.as_ref(),
                 self.world.local_player_id(),
             ),
-            victory.is_local_allied_defeat_owned(
+            crate::game_logic::victory_conditions::host_is_local_allied_defeat(
+                victory,
                 players,
                 self.world.player_template_definitions.as_ref(),
                 self.world.local_player_id(),
             ),
-            victory.local_player_defeated(players, self.world.local_player_id()),
+            crate::game_logic::victory_conditions::host_local_player_defeated(
+                victory,
+                players,
+                self.world.local_player_id(),
+            ),
         ))
     }
 
