@@ -44,60 +44,150 @@ impl<'a> CommandExecutor<'a> {
         )
     }
 
-    /// C++ AIGroup::getCommandButtonSourceObject residual —
-    /// first living member that can act on `command` capability.
+    /// Reduce Main's order payload to the authored GUI command token(s) used
+    /// by C++ `GUICommandType` (`ControlBar.h:145-198`).  Most order payloads
+    /// carry no button provenance, so only their exact GUI-facing equivalents
+    /// are represented here.  `DoCommandButton*` is the important script path:
+    /// it still carries the button name, therefore the authored `Command =`
+    /// token is recovered directly instead of being inferred from the name.
+    fn command_button_gui_commands(
+        &self,
+        command: &crate::command_system::CommandType,
+    ) -> Vec<String> {
+        use crate::command_system::CommandType;
+
+        let tokens: &[&str] = match command {
+            CommandType::Invalid => &["NONE"],
+            CommandType::Build { .. }
+            | CommandType::DozerConstruct { .. }
+            | CommandType::DozerConstructLine { .. }
+            | CommandType::DozerConstructLineFacing { .. } => &["DOZER_CONSTRUCT"],
+            CommandType::DozerCancelConstruct { .. } => &["DOZER_CONSTRUCT_CANCEL"],
+            CommandType::QueueUnitCreate { .. } => &["UNIT_BUILD"],
+            CommandType::CancelUnitCreate { .. } => &["CANCEL_UNIT_BUILD"],
+            // Main's QueueUpgrade order does not retain whether the clicked
+            // button was PLAYER_UPGRADE or OBJECT_UPGRADE.  Both authored GUI
+            // tokens produce this one host order, so both are accepted here.
+            CommandType::QueueUpgrade { .. } => &["PLAYER_UPGRADE", "OBJECT_UPGRADE"],
+            CommandType::CancelUpgrade { .. } => &["CANCEL_UPGRADE"],
+            CommandType::AttackMoveTo { .. } => &["ATTACK_MOVE"],
+            CommandType::Guard { mode, .. } => match mode {
+                crate::game_logic::GuardMode::Normal => &["GUARD"],
+                crate::game_logic::GuardMode::WithoutPursuit => &["GUARD_WITHOUT_PURSUIT"],
+                crate::game_logic::GuardMode::FlyingUnitsOnly => {
+                    &["GUARD_FLYING_UNITS_ONLY"]
+                }
+            },
+            CommandType::Stop => &["STOP"],
+            CommandType::AddWaypoint { .. } => &["WAYPOINTS"],
+            CommandType::Exit => &["EXIT_CONTAINER"],
+            CommandType::Evacuate => &["EVACUATE"],
+            CommandType::ExecuteRailedTransport => &["EXECUTE_RAILED_TRANSPORT"],
+            CommandType::RemoveBeacon => &["BEACON_DELETE"],
+            CommandType::SetRallyPoint { .. } => &["SET_RALLY_POINT"],
+            CommandType::Sell { .. } => &["SELL"],
+            CommandType::DoWeapon { .. }
+            | CommandType::DemoTertiarySuicide
+            | CommandType::ClearMines => &["FIRE_WEAPON"],
+            CommandType::DoSpecialPower { .. }
+            | CommandType::CaptureBuilding { .. }
+            | CommandType::SnipeVehicle { .. }
+            | CommandType::PlantTimedDemoCharge { .. }
+            | CommandType::PlantRemoteDemoCharge { .. }
+            | CommandType::DetonateRemoteDemoCharges
+            | CommandType::StealCashHack { .. }
+            | CommandType::DisableVehicleHack { .. }
+            | CommandType::HackerDisableBuilding { .. }
+            | CommandType::DisguiseAsVehicle { .. }
+            | CommandType::PlantBoobyTrap { .. } => &["SPECIAL_POWER"],
+            CommandType::PurchaseScience { .. } => &["PURCHASE_SCIENCE"],
+            CommandType::HackInternet => &["HACK_INTERNET"],
+            CommandType::ToggleOvercharge => &["TOGGLE_OVERCHARGE"],
+            CommandType::CombatDrop { .. } => &["COMBATDROP"],
+            CommandType::SwitchWeapons { .. } => &["SWITCH_WEAPON"],
+            CommandType::Hijack { .. } => &["HIJACK_VEHICLE"],
+            CommandType::ConvertToCarbomb { .. } => &["CONVERT_TO_CARBOMB"],
+            CommandType::Sabotage { .. } => &["SABOTAGE_BUILDING"],
+            CommandType::PlaceBeacon { .. } => &["PLACE_BEACON"],
+            _ => &[],
+        };
+        if !tokens.is_empty() {
+            return tokens.iter().map(|token| (*token).to_string()).collect();
+        }
+
+        let button_name = match command {
+            CommandType::DoCommandButton { button }
+            | CommandType::DoCommandButtonAtPosition { button, .. }
+            | CommandType::DoCommandButtonAtObject { button, .. }
+            | CommandType::DoCommandButtonUsingWaypoints { button, .. } => {
+                Some(button.as_str())
+            }
+            CommandType::DoSpecialPowerWithMetadata {
+                command_button_name,
+                ..
+            } => Some(command_button_name.as_str()),
+            _ => None,
+        };
+        let Some(button_name) = button_name else {
+            return Vec::new();
+        };
+        self.game_logic
+            .command_definitions()
+            .find_command_button(button_name)
+            .map(|definition| vec![definition.command])
+            .unwrap_or_default()
+    }
+
+    /// C++ `AIGroup::getCommandButtonSourceObject` (`AIGroup.cpp:3189-3216`):
+    /// scan members in group order and return the first whose command set has
+    /// any button of the requested GUI command type.  Weapon presence,
+    /// mobility, structure kind-of, special-power readiness, and even button
+    /// identity are not part of this query.  C++ also does not test life here;
+    /// a missing host object is the analogue of the C++ null-member guard.
+    ///
+    /// Host adaptation: `Object::getCommandSetString` is the override when
+    /// non-empty, else the template command set (`Object.cpp:6084-6090`).  The
+    /// slots are read through the owning world's override table because C++
+    /// `CommandSet::getCommandButton` does the same (`ControlBar.cpp:810-817`).
     pub(crate) fn command_button_source_object(
         &self,
         units: &[ObjectId],
         command: &crate::command_system::CommandType,
     ) -> Option<ObjectId> {
-        use crate::command_system::CommandType;
+        let gui_commands = self.command_button_gui_commands(command);
+        if gui_commands.is_empty() {
+            return None;
+        }
+        let definitions = self.game_logic.command_definitions();
         for &id in units {
-            let Some(o) = self.game_logic.host_object(id) else {
+            let Some(object) = self.game_logic.host_object(id) else {
                 continue;
             };
-            if !o.is_alive() {
+            let set_name = object
+                .command_set_override
+                .as_deref()
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .or_else(|| self.game_logic.command_set_for_template(&object.template_name));
+            let Some(set_name) = set_name else {
+                continue;
+            };
+            if set_name.is_empty() {
                 continue;
             }
-            let ok = match command {
-                CommandType::Attack { .. }
-                | CommandType::AttackObject { .. }
-                | CommandType::ForceAttackObject { .. }
-                | CommandType::AttackPosition { .. }
-                | CommandType::ForceAttackGround { .. }
-                | CommandType::AttackMoveTo { .. }
-                | CommandType::AttackFollowWaypointPath { .. } => {
-                    // Prefer a member that actually carries a weapon module.
-                    o.weapon.is_some()
-                }
-                CommandType::Move { .. }
-                | CommandType::MoveTo { .. }
-                | CommandType::ForceMoveTo { .. }
-                | CommandType::FollowWaypointPath { .. }
-                | CommandType::Scatter { .. }
-                | CommandType::Guard { .. } => o.can_move(),
-                CommandType::Stop => true,
-                CommandType::Evacuate | CommandType::MoveToAndEvacuate { .. } => {
-                    o.can_contain() || !o.contained_units().is_empty()
-                }
-                CommandType::DoSpecialPower { power_type, .. } => {
-                    self.game_logic.is_special_power_ready_for(id, power_type)
-                        || o.special_power_cooldowns.contains_key(power_type)
-                }
-                CommandType::Sell { .. } => o.is_kind_of(crate::game_logic::KindOf::Structure),
-                CommandType::ToggleOvercharge => o.thing().template.supports_overcharge(),
-                // C++ exposes this command through the object's
-                // HackInternetAIUpdate interface.  A mobile unit or a
-                // Hacker-looking basename must not acquire income authority.
-                CommandType::HackInternet => o.thing().template.hack_internet_ai_update.is_some(),
-                CommandType::GetRepaired { .. } | CommandType::GetHealed { .. } => o.can_move(),
-                CommandType::CreateFormation => o.can_move(),
-                _ => {
-                    // Fall open: any living selectable member.
-                    o.is_kind_of(crate::game_logic::KindOf::Selectable) || o.can_move()
-                }
+            let Some(slots) = self.game_logic.effective_command_slots(&set_name) else {
+                continue;
             };
-            if ok {
+            let has_command_button = slots.iter().flatten().any(|button_name| {
+                definitions
+                    .find_command_button(button_name)
+                    .is_some_and(|button| {
+                        gui_commands
+                            .iter()
+                            .any(|wanted| button.command.eq_ignore_ascii_case(wanted))
+                    })
+            });
+            if has_command_button {
                 return Some(id);
             }
         }
