@@ -49,8 +49,8 @@ fn admitted_world(start_barrel: u8) -> GameLogic {
         },
     );
     assert!(source.set_weapon_barrel_count_for_slot(0, 3));
-    source.weapon_barrel_states[0].current_barrel = start_barrel;
-    source.weapon_barrel_states[0].shots_left_on_barrel = 1;
+    source.weapon_instances[0].current_barrel = start_barrel;
+    source.weapon_instances[0].shots_left_on_barrel = 1;
     logic.frame = 30;
     logic
 }

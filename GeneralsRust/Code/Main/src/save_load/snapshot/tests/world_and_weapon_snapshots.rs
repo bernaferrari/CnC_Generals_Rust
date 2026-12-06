@@ -1626,10 +1626,10 @@ fn snapshot_roundtrip_stages_primary_and_secondary_barrel_cursors() {
             range: 80.0,
             ..Weapon::default()
         });
-        object.weapon_barrel_states[0].current_barrel = 2;
-        object.weapon_barrel_states[0].shots_left_on_barrel = 1;
-        object.weapon_barrel_states[1].current_barrel = 1;
-        object.weapon_barrel_states[1].shots_left_on_barrel = 1;
+        object.weapon_instances[0].current_barrel = 2;
+        object.weapon_instances[0].shots_left_on_barrel = 1;
+        object.weapon_instances[1].current_barrel = 1;
+        object.weapon_instances[1].shots_left_on_barrel = 1;
         assert!(object.restore_weapon_discharge_marker(42, 1, 1, 9_001));
     }
 

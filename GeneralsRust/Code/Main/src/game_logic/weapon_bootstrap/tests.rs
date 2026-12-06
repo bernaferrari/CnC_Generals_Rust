@@ -1195,25 +1195,32 @@ fn scale_weapon_speed_lob_residual() {
 }
 
 #[test]
-fn leech_range_weapon_seed_residual() {
-    assert!(seed_leech_range_weapon_for("GLAInfantryTerrorist"));
-    assert!(seed_leech_range_weapon_for("ColonelBurtonKnifeAttack"));
-    assert!(!seed_leech_range_weapon_for("AmericaTankCrusaderGun"));
-    assert!(!seed_leech_range_weapon_for("PaladinPointDefenseLaser"));
-}
+fn historic_bonus_and_leech_range_come_from_authored_fields() {
+    use generals_sim::weapon::{WeaponCatalog, WeaponDefinitionLoadType};
 
-#[test]
-fn historic_bonus_seed_inferno_residual() {
-    let p = seed_historic_bonus_for("InfernoCannonGun");
-    assert!(p.is_active());
-    assert_eq!(p.count, 3);
-    assert_eq!(p.time_frames, 90);
-    assert!((p.radius - 20.0).abs() < 1e-3);
-    assert!(p.bonus_weapon.contains("Firestorm"));
-    let u = seed_historic_bonus_for("InfernoCannonGunUpgraded");
-    assert!(u.is_black_napalm_bonus());
-    let none = seed_historic_bonus_for("AmericaTankCrusaderGun");
-    assert!(!none.is_active());
+    let catalog = WeaponCatalog::from_ini_sources([(
+        r#"Weapon Inferno
+  HistoricBonusCount = 3
+  HistoricBonusTime = 3000
+  HistoricBonusRadius = 20
+  HistoricBonusWeapon = Firestorm
+  LeechRangeWeapon = Yes
+End
+Weapon Firestorm
+End
+"#,
+        WeaponDefinitionLoadType::Normal,
+    )])
+    .unwrap();
+    let inferno = catalog.get_by_name("Inferno").unwrap();
+    assert_eq!(inferno.historic_bonus_count, 3);
+    assert_eq!(inferno.historic_bonus_time, 90);
+    assert_eq!(inferno.historic_bonus_radius, 20.0);
+    assert_eq!(inferno.historic_bonus_weapon_name, "Firestorm");
+    assert!(inferno.leech_range_weapon);
+    let firestorm = catalog.get_by_name("Firestorm").unwrap();
+    assert_eq!(firestorm.historic_bonus_count, 0);
+    assert!(!firestorm.leech_range_weapon);
 }
 
 #[test]

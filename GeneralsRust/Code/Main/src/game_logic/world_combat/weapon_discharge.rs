@@ -466,8 +466,8 @@ mod tests {
             ..Weapon::default()
         });
         assert!(object.set_weapon_barrel_count_for_slot(0, 3));
-        object.weapon_barrel_states[0].current_barrel = 2;
-        object.weapon_barrel_states[0].shots_left_on_barrel = 1;
+        object.weapon_instances[0].current_barrel = 2;
+        object.weapon_instances[0].shots_left_on_barrel = 1;
         logic.objects.insert(source, object);
 
         let first = logic

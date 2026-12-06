@@ -42,28 +42,6 @@ pub fn host_effective_scatter_radius(name: &str, target_is_infantry: bool) -> f3
     if vs > 0.0 { base + vs } else { base }
 }
 
-/// Authored `ScatterTarget` XY pairs from the live WeaponStore.
-pub fn host_scatter_targets_for_weapon_name(name: &str) -> Vec<(f32, f32)> {
-    read_legacy_weapon_definition(name, |rule| {
-        rule.map(|wt| {
-            wt.scatter_targets
-                .iter()
-                .map(|coord| (coord.x, coord.y))
-                .collect()
-        })
-        .unwrap_or_default()
-    })
-    .unwrap_or_default()
-}
-
-/// C++ `WeaponTemplate::m_scatterTargetScalar`.
-pub fn host_scatter_target_scalar_for_weapon_name(name: &str) -> f32 {
-    read_legacy_weapon_definition(name, |rule| rule.map(|wt| wt.scatter_target_scalar))
-        .ok()
-        .flatten()
-        .unwrap_or(0.0)
-}
-
 pub(crate) fn seed_scatter_radius_for(name: &str) -> f32 {
     let n = name.to_ascii_lowercase();
     // Most combat shells use ScatterRadius 0 + ScatterRadiusVsInfantry only.
@@ -314,24 +292,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn host_scatter_targets_read_authored_store_table() {
-        // C++ Weapon.cpp:2584-2609 rebuildScatterTargets / unused pick.
-        ensure_host_weapon_store();
-        const NAME: &str = "Hunt4ScatterPatternWeapon";
-        let _ = gamelogic::weapon::with_weapon_store_mut(|store| {
-            let mut template = WeaponTemplate::new(NAME.to_string());
-            template.primary_damage = 10.0;
-            template.attack_range = 100.0;
-            template.scatter_target_scalar = 50.0;
-            template.scatter_targets = vec![
-                generals_sim::weapon::Coord2D { x: 1.0, y: 0.0 },
-                generals_sim::weapon::Coord2D { x: 0.0, y: 1.0 },
-            ];
-            store.add_weapon_template(template);
-        });
-        let targets = host_scatter_targets_for_weapon_name(NAME);
+    fn scatter_table_keeps_authored_order_and_scale() {
+        use generals_sim::weapon::{WeaponCatalog, WeaponDefinitionLoadType};
+
+        let catalog = WeaponCatalog::from_ini_sources([(
+            r#"Weapon ScatterPattern
+  ScatterTarget = X:1 Y:0
+  ScatterTarget = X:0 Y:1
+  ScatterTargetScalar = 50
+End
+"#,
+            WeaponDefinitionLoadType::Normal,
+        )])
+        .unwrap();
+        let rule = catalog.get_by_name("ScatterPattern").unwrap();
+        let targets: Vec<_> = rule.scatter_targets.iter().map(|point| (point.x, point.y)).collect();
         assert_eq!(targets, vec![(1.0, 0.0), (0.0, 1.0)]);
-        assert!((host_scatter_target_scalar_for_weapon_name(NAME) - 50.0).abs() < 0.01);
+        assert_eq!(rule.scatter_target_scalar, 50.0);
     }
 
     #[test]

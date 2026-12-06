@@ -2432,7 +2432,7 @@ impl Object {
                 weapon.reloading_clip = true;
                 weapon.frame_clock_status = WeaponFireStatus::ReloadingClip;
                 self.copy_authored_weapon_deadline(slot, true);
-                self.rebuild_scatter_targets_unused(slot, Some(&rule.name));
+                self.weapon_instances[slot as usize].rebuild_scatter_targets(&rule);
                 continue;
             }
             if let Some(w) = self.weapon_slot_mut(slot) {

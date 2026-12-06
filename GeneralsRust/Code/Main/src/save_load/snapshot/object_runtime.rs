@@ -109,8 +109,7 @@ pub struct ObjectRuntimeSnapshot {
     which_exit_path: i32,
     cheer_timer: f32,
     special_cheering: bool,
-    weapon_scatter_targets_unused: [Vec<i32>; 3],
-    weapon_scatter_targets_inited: [bool; 3],
+    weapon_scatter_targets: [Option<generals_sim::weapon::ScatterTargets>; 3],
     weapon_bonus_horde: bool,
     weapon_bonus_enthusiastic: bool,
     weapon_bonus_subliminal: bool,
@@ -223,17 +222,8 @@ impl ObjectRuntimeSnapshot {
             which_exit_path: object.exit_path_cursor.saved(),
             cheer_timer: object.cheer_timer,
             special_cheering: object_has_special_cheering(object),
-            weapon_scatter_targets_unused: std::array::from_fn(|slot| {
-                object
-                    .weapon_scatter_targets_remaining(slot as u8)
-                    .unwrap_or_default()
-                    .to_vec()
-            }),
-            weapon_scatter_targets_inited: std::array::from_fn(|slot| {
-                object
-                    .weapon_scatter_targets_remaining(slot as u8)
-                    .is_some()
-            }),
+            weapon_scatter_targets: object.weapon_instances.each_ref()
+                .map(|state| state.scatter_targets().cloned()),
             weapon_bonus_horde: object.weapon_bonus_horde,
             weapon_bonus_enthusiastic: object.weapon_bonus_enthusiastic,
             weapon_bonus_subliminal: object.weapon_bonus_subliminal,
@@ -548,13 +538,9 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
             generals_sim::containment_exit::ExitPathCursor::from_saved(entry.which_exit_path);
         object.cheer_timer = entry.cheer_timer;
         set_object_special_cheering(object, entry.special_cheering);
-        object.weapon_scatter_targets = std::array::from_fn(|slot| {
-            entry.weapon_scatter_targets_inited[slot].then(|| {
-                generals_sim::weapon::ScatterTargets::from_remaining(
-                    entry.weapon_scatter_targets_unused[slot].clone(),
-                )
-            })
-        });
+        for (state, targets) in object.weapon_instances.iter_mut().zip(&entry.weapon_scatter_targets) {
+            state.restore_scatter_targets(targets.clone());
+        }
         object.weapon_bonus_horde = entry.weapon_bonus_horde;
         object.weapon_bonus_enthusiastic = entry.weapon_bonus_enthusiastic;
         object.weapon_bonus_subliminal = entry.weapon_bonus_subliminal;

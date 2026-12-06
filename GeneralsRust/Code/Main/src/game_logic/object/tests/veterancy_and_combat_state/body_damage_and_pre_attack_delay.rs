@@ -122,8 +122,9 @@ fn body_damage_threshold_cpp_surface() {
 #[test]
 fn leech_range_waives_max_range_after_activate() {
     let mut tmpl = ThingTemplate::new("GLAInfantryTerrorist");
-    tmpl.primary_weapon_name = Some("GLAInfantryTerrorist".into());
-    tmpl.tertiary_weapon_name = Some("GLAInfantryTerrorist".into());
+    let mut rule = generals_sim::weapon::WeaponDefinition::new("LeechWeapon".into());
+    rule.leech_range_weapon = true;
+    tmpl.bind_native_weapon_row([Some(&rule), None, Some(&rule)]);
     let mut atk = Object::new(tmpl, ObjectId(1), Team::GLA);
     atk.set_position(glam::Vec3::ZERO);
     atk.weapon = Some(Weapon {

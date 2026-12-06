@@ -8,7 +8,7 @@
 
 use super::*;
 
-pub use generals_sim::weapon::WeaponBarrelState;
+pub use generals_sim::weapon::WeaponInstanceState;
 
 pub const WEAPON_BARREL_SLOT_COUNT: usize = 3;
 
@@ -38,7 +38,7 @@ impl Object {
     /// WeaponSet source.  C++ discards a Weapon instance when a conditional
     /// WeaponSet changes, which resets its barrel cursor; retain that behavior
     /// without resetting unrelated slots.
-    fn ensure_weapon_barrel_state_for_slot(&mut self, slot: u8) -> Option<&mut WeaponBarrelState> {
+    fn ensure_weapon_barrel_state_for_slot(&mut self, slot: u8) -> Option<&mut WeaponInstanceState> {
         let index = usize::from(slot);
         if index >= WEAPON_BARREL_SLOT_COUNT {
             return None;
@@ -46,10 +46,8 @@ impl Object {
 
         let shots_per_barrel = self.shots_per_barrel_for_slot(slot);
         let source = self.weapon_barrel_source_name_for_slot(slot).map(str::to_owned);
-        let state = &mut self.weapon_barrel_states[index];
-        if state.bind_source(source.as_deref(), shots_per_barrel) {
-            self.weapon_scatter_targets[index] = None;
-        }
+        let state = &mut self.weapon_instances[index];
+        state.bind_source(source.as_deref(), shots_per_barrel);
         Some(state)
     }
 
@@ -84,18 +82,18 @@ impl Object {
     }
 
     /// Runtime state for snapshot capture and focused visual consumers.
-    pub fn weapon_barrel_state_for_slot(&self, slot: u8) -> Option<&WeaponBarrelState> {
-        self.weapon_barrel_states.get(usize::from(slot))
+    pub fn weapon_barrel_state_for_slot(&self, slot: u8) -> Option<&WeaponInstanceState> {
+        self.weapon_instances.get(usize::from(slot))
     }
 
     pub(in crate::game_logic) fn weapon_instance_revision(&self, slot: u8) -> Option<u64> {
         self.weapon_slot(slot)?;
-        self.weapon_barrel_state_for_slot(slot).map(WeaponBarrelState::instance_revision)
+        self.weapon_barrel_state_for_slot(slot).map(WeaponInstanceState::instance_revision)
     }
 
     /// Snapshot the mutable cursor against the currently selected weapon.
     pub fn weapon_barrel_cursor_for_snapshot(&self, slot: u8) -> Option<(u8, u32)> {
-        let state = self.weapon_barrel_states.get(usize::from(slot))?;
+        let state = self.weapon_instances.get(usize::from(slot))?;
         Some(state.cursor_for_snapshot(
             self.weapon_barrel_source_name_for_slot(slot),
             self.shots_per_barrel_for_slot(slot),
@@ -124,7 +122,7 @@ impl Object {
     /// caller first compares active source identities so ordinary flag writes
     /// that leave the set unchanged do not erase a live firing sequence.
     pub fn reset_weapon_barrel_states(&mut self) {
-        for state in &mut self.weapon_barrel_states {
+        for state in &mut self.weapon_instances {
             state.replace_weapon_instance();
         }
     }
@@ -135,7 +133,7 @@ impl Object {
     /// upgrades have no such identity, so they must say that a new instance
     /// was installed instead of inheriting an old barrel cursor.
     pub fn reset_weapon_barrel_state_for_slot(&mut self, slot: u8) {
-        if let Some(state) = self.weapon_barrel_states.get_mut(usize::from(slot)) {
+        if let Some(state) = self.weapon_instances.get_mut(usize::from(slot)) {
             state.replace_weapon_instance();
         }
     }

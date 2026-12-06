@@ -1,5 +1,6 @@
-//! Independent barrel cadence and restore state for a WeaponSet slot.
+//! Mutable firing state for one concrete WeaponSet slot.
 
+use super::{ScatterTargets, WeaponDefinition};
 use serde::{Deserialize, Serialize};
 
 /// A saved cursor awaiting a host-side, validated W3D barrel topology.
@@ -13,14 +14,14 @@ struct PendingRestoredWeaponBarrelCursor {
     shots_left_on_barrel: u32,
 }
 
-/// Mutable barrel cursor for one active C++ WeaponSet slot.
+/// Mutable firing state for one active C++ WeaponSet slot.
 ///
 /// `shots_per_barrel` and `barrel_count` are re-derived from authored weapon
 /// and draw data.  Save/load persists only `current_barrel` and
 /// `shots_left_on_barrel`; the private source key lets a conditional set swap
 /// reset the cursor exactly as C++ destroys and rebuilds its Weapon instances.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WeaponBarrelState {
+pub struct WeaponInstanceState {
     /// C++ `Weapon::m_curBarrel`.
     pub current_barrel: u8,
     /// C++ `WeaponTemplate::m_shotsPerBarrel`, clamped to at least one.
@@ -47,15 +48,17 @@ pub struct WeaponBarrelState {
     pending_restored_cursor: Option<PendingRestoredWeaponBarrelCursor>,
     #[serde(skip)]
     instance_revision: u64,
+    #[serde(skip)]
+    scatter_targets: Option<ScatterTargets>,
 }
 
-impl Default for WeaponBarrelState {
+impl Default for WeaponInstanceState {
     fn default() -> Self {
         Self::new(1, 1, None)
     }
 }
 
-impl WeaponBarrelState {
+impl WeaponInstanceState {
     pub fn new(
         shots_per_barrel: u32,
         barrel_count: u8,
@@ -70,6 +73,7 @@ impl WeaponBarrelState {
             source_weapon_name,
             pending_restored_cursor: None,
             instance_revision: 0,
+            scatter_targets: None,
         }
     }
 
@@ -140,18 +144,54 @@ impl WeaponBarrelState {
         self.instance_revision = revision;
     }
 
-    /// Refresh one slot against its selected weapon. Returns whether the
-    /// source identity changed so callers can invalidate weapon scatter state.
-    pub fn bind_source(&mut self, source: Option<&str>, shots_per_barrel: u32) -> bool {
+    /// Refresh barrel cadence. A different weapon starts with a fresh scatter table.
+    pub fn bind_source(&mut self, source: Option<&str>, shots_per_barrel: u32) {
         let source_changed = self.source_weapon_name.as_deref() != source;
         if source_changed || source.is_some() && self.shots_per_barrel != shots_per_barrel {
             let revision = self.instance_revision;
+            let scatter_targets = if source_changed {
+                None
+            } else {
+                self.scatter_targets.take()
+            };
             *self = Self::new(shots_per_barrel, 1, source.map(str::to_owned));
             self.instance_revision = revision;
+            self.scatter_targets = scatter_targets;
         } else {
             self.normalize_cadence_only();
         }
-        source_changed
+    }
+
+    pub fn scatter_targets(&self) -> Option<&ScatterTargets> {
+        self.scatter_targets.as_ref()
+    }
+
+    pub fn restore_scatter_targets(&mut self, targets: Option<ScatterTargets>) {
+        self.scatter_targets = targets;
+    }
+
+    pub fn rebuild_scatter_targets(&mut self, rule: &WeaponDefinition) {
+        self.scatter_targets.get_or_insert_with(Default::default)
+            .rebuild(rule.scatter_targets.len());
+    }
+
+    pub fn take_scatter_offset(
+        &mut self,
+        rule: &WeaponDefinition,
+        pick: impl FnOnce(i32) -> usize,
+    ) -> Option<glam::Vec2> {
+        if rule.scatter_targets.is_empty() {
+            return None;
+        }
+        let sequence = self.scatter_targets.get_or_insert_with(|| {
+            let mut sequence = ScatterTargets::default();
+            sequence.rebuild(rule.scatter_targets.len());
+            sequence
+        });
+        sequence.take(pick, |index| {
+            let point = rule.scatter_targets.get(index)?;
+            Some(glam::Vec2::new(point.x, point.y) * rule.scatter_target_scalar)
+        })
     }
 
     /// Apply validated draw topology and resume any cursor saved for this slot.

@@ -579,7 +579,7 @@ fn barrel_advances_after_shots_per_barrel() {
     let vt = ThingTemplate::new("QuadCannon");
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
     o.weapon = Some(Weapon::default());
-    o.weapon_barrel_states[0] = WeaponBarrelState::new(2, 4, None);
+    o.weapon_instances[0] = WeaponInstanceState::new(2, 4, None);
     o.advance_weapon_barrel_after_shot(0);
     let primary = o
         .weapon_barrel_state_for_slot(0)
@@ -616,8 +616,8 @@ fn barrel_cursor_resets_on_next_fire_after_current_draw_topology_shrinks() {
     let template = ThingTemplate::new("TopologyShrinkTank");
     let mut object = Object::new(template, ObjectId(1), Team::USA);
     object.weapon = Some(Weapon::default());
-    object.weapon_barrel_states[0] = WeaponBarrelState::new(1, 5, None);
-    object.weapon_barrel_states[0].current_barrel = 4;
+    object.weapon_instances[0] = WeaponInstanceState::new(1, 5, None);
+    object.weapon_instances[0].current_barrel = 4;
 
     // A new ModelCondition state has fewer valid WeaponBarrelInfo entries.
     // C++ does not modulo the old cursor when that state is selected.
@@ -638,8 +638,8 @@ fn barrel_cursors_are_independent_per_weapon_set_slot() {
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
     o.weapon = Some(Weapon::default());
     o.secondary_weapon = Some(Weapon::default());
-    o.weapon_barrel_states[0] = WeaponBarrelState::new(2, 3, None);
-    o.weapon_barrel_states[1] = WeaponBarrelState::new(3, 2, None);
+    o.weapon_instances[0] = WeaponInstanceState::new(2, 3, None);
+    o.weapon_instances[1] = WeaponInstanceState::new(3, 2, None);
 
     o.advance_weapon_barrel_after_shot(0);
     o.advance_weapon_barrel_after_shot(0);
@@ -690,17 +690,17 @@ fn direct_weapon_set_replacement_resets_only_its_own_barrel_cursor() {
         2,
         Weapon::default(),
     );
-    o.weapon_barrel_states[0] = WeaponBarrelState::new(2, 4, None);
-    o.weapon_barrel_states[1] = WeaponBarrelState::new(3, 3, None);
-    o.weapon_barrel_states[2] = WeaponBarrelState::new(4, 2, None);
-    o.weapon_barrel_states[0].current_barrel = 3;
-    o.weapon_barrel_states[1].current_barrel = 2;
-    o.weapon_barrel_states[2].current_barrel = 1;
+    o.weapon_instances[0] = WeaponInstanceState::new(2, 4, None);
+    o.weapon_instances[1] = WeaponInstanceState::new(3, 3, None);
+    o.weapon_instances[2] = WeaponInstanceState::new(4, 2, None);
+    o.weapon_instances[0].current_barrel = 3;
+    o.weapon_instances[1].current_barrel = 2;
+    o.weapon_instances[2].current_barrel = 1;
 
     assert!(o.replace_weapon_set_slot(1, Some(Weapon::default())));
-    assert_eq!(o.weapon_barrel_states[0].current_barrel, 3);
-    assert_eq!(o.weapon_barrel_states[1].current_barrel, 0);
-    assert_eq!(o.weapon_barrel_states[2].current_barrel, 1);
+    assert_eq!(o.weapon_instances[0].current_barrel, 3);
+    assert_eq!(o.weapon_instances[1].current_barrel, 0);
+    assert_eq!(o.weapon_instances[2].current_barrel, 1);
     assert!(!o.replace_weapon_set_slot(3, Some(Weapon::default())));
 }
 
@@ -730,7 +730,7 @@ fn authored_shots_per_barrel_configures_the_exact_active_slot() {
 fn restored_multi_barrel_cursor_waits_for_validated_topology() {
     let vt = ThingTemplate::new("DeferredBarrelTopology");
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
-    o.weapon_barrel_states[0] = WeaponBarrelState::new(3, 1, None);
+    o.weapon_instances[0] = WeaponInstanceState::new(3, 1, None);
 
     assert!(o.restore_weapon_barrel_runtime_for_slot(0, 2, 2));
     let before_topology = o.weapon_barrel_state_for_slot(0).expect("barrel state");
@@ -760,7 +760,7 @@ fn live_fire_before_topology_never_replays_a_stale_restored_cursor() {
     let vt = ThingTemplate::new("DeferredBarrelTopologyLiveFire");
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
     o.weapon = Some(Weapon::default());
-    o.weapon_barrel_states[0] = WeaponBarrelState::new(3, 1, None);
+    o.weapon_instances[0] = WeaponInstanceState::new(3, 1, None);
 
     assert!(o.restore_weapon_barrel_runtime_for_slot(0, 2, 2));
     o.advance_weapon_barrel_after_shot(0);
@@ -853,10 +853,10 @@ fn mine_clearing_weapon_set_swap_resets_primary_barrel_cursor() {
 
     // Model a partially consumed old PRIMARY cursor.  The next conditional
     // WeaponSet bind must replace it even before the first detail shot.
-    o.weapon_barrel_states[0] =
-        WeaponBarrelState::new(2, 4, Some("OrdinaryMineDetailTestWeapon".to_string()));
-    o.weapon_barrel_states[0].current_barrel = 1;
-    o.weapon_barrel_states[0].shots_left_on_barrel = 1;
+    o.weapon_instances[0] =
+        WeaponInstanceState::new(2, 4, Some("OrdinaryMineDetailTestWeapon".to_string()));
+    o.weapon_instances[0].current_barrel = 1;
+    o.weapon_instances[0].shots_left_on_barrel = 1;
     assert_eq!(
         o.weapon_barrel_state_for_slot(0)
             .expect("primary state")

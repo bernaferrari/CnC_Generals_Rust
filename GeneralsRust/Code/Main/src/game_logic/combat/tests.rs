@@ -3339,6 +3339,14 @@ pub(in crate::game_logic) mod tests {
                 rule.death_type = generals_sim::damage::DeathType::Burned;
                 rule.damage_dealt_at_self_position = true;
                 rule.die_on_detonate = true;
+                rule.scatter_targets.push(generals_sim::weapon::Coord2D { x: 3.0, y: 4.0 });
+                rule.scatter_target_scalar = 30.0;
+                rule.scatter_radius = 40.0;
+                rule.historic_bonus_count = 3;
+                rule.historic_bonus_time = 90;
+                rule.historic_bonus_radius = 20.0;
+                rule.historic_bonus_weapon_name = "PeerFirestorm".into();
+                rule.leech_range_weapon = true;
                 store.add_weapon_template(rule);
             }).unwrap();
             assert_eq!(shooter.find_waypoint_following_capable_weapon_slot(), None);
@@ -3365,6 +3373,11 @@ pub(in crate::game_logic) mod tests {
         assert_eq!(pending[0].shock_wave_amount, 0.0);
         assert!(pending[0].self_damage_position.is_none());
         assert!(!pending[0].die_on_detonate);
+        assert!(pending[0].scatter_table_offset.is_none());
+        assert_eq!(pending[0].scatter_radius, 0.0);
+        assert_eq!(pending[0].historic_bonus_count, 0);
+        assert!(pending[0].historic_bonus_weapon.is_empty());
+        assert!(!shooter.leech_range_active_primary);
     }
 
     #[test]

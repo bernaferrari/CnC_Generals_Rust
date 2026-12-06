@@ -1122,16 +1122,9 @@ pub struct Object {
     /// Active looping FireSound name while until_frame is live.
     #[serde(default)]
     pub fire_sound_loop_name: String,
-    /// C++ `WeaponSet` owns a distinct `Weapon` instance per PRIMARY,
-    /// SECONDARY, and TERTIARY slot.  Keep each slot's mutable barrel cursor
-    /// independent rather than letting a secondary shot rotate PRIMARY's
-    /// muzzle/FX state.
+    /// Independent barrel cadence and scatter sequence for each WeaponSet slot.
     #[serde(default)]
-    pub weapon_barrel_states: [WeaponBarrelState; 3],
-    /// C++ Weapon scatter sequence per slot. An initialized, empty table
-    /// falls back to ScatterRadius until the clip or weapon changes.
-    #[serde(default)]
-    pub(crate) weapon_scatter_targets: [Option<generals_sim::weapon::ScatterTargets>; 3],
+    pub weapon_instances: [WeaponInstanceState; 3],
 
     /// C++ Weapon PRE_ATTACK residual: target being wound up against.
     #[serde(default)]
@@ -2325,7 +2318,7 @@ mod weapons;
 
 pub(crate) use panic_save::PanicSaveState;
 
-pub use barrels::WeaponBarrelState;
+pub use barrels::WeaponInstanceState;
 mod damage_context;
 mod dozer_tasks;
 pub(crate) use damage_context::{

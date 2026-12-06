@@ -1074,7 +1074,7 @@ fn scatter_sequence_continues_identically_after_same_id_world_restore() {
 
     fn draw(world: &mut GameLogic, shooter: ObjectId) -> Option<glam::Vec2> {
         let rng = world.logic_random.clone();
-        world.objects.get_mut(&shooter).unwrap().take_scatter_table_offset(0, Some(GUN), Some(&rng))
+        world.objects.get_mut(&shooter).unwrap().take_scatter_table_offset(0, Some(&rng))
     }
 
     let (mut owner, shooter) = with_scatter_sequence(17);
@@ -1109,7 +1109,15 @@ fn scatter_sequence_continues_identically_after_same_id_world_restore() {
     assert_eq!(draw(&mut peer, shooter), None);
     assert_eq!(owner.logic_random.seed_words(), exhausted_seed);
     assert_eq!(peer.logic_random.seed_words(), exhausted_seed);
-    owner.objects.get_mut(&shooter).unwrap().rebuild_scatter_targets_unused(0, Some(GUN));
+    let source = owner.objects.get_mut(&shooter).unwrap();
+    let rule = source.selected_native_weapon_rule(0).unwrap();
+    source.weapon_instances[0].rebuild_scatter_targets(&rule);
     assert!(draw(&mut owner, shooter).is_some());
     assert_eq!(draw(&mut peer, shooter), None);
+
+    let source = owner.objects.get_mut(&shooter).unwrap();
+    assert_eq!(source.weapon_scatter_targets_remaining(0).unwrap().len(), 2);
+    assert!(source.replace_weapon_set_slot(0, source.weapon.clone()));
+    assert!(source.weapon_scatter_targets_remaining(0).is_none());
+    assert_eq!(peer.objects[&peer_shooter].weapon_scatter_targets_remaining(0), Some(&[][..]));
 }

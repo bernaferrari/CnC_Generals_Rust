@@ -991,44 +991,14 @@ impl Object {
                 victim.position(),
             );
         }
-        let scatter_table_offset = self.take_scatter_table_offset(slot, name, random);
+        let scatter_table_offset = self.take_scatter_table_offset(slot, random);
         let scatter_radius = if scatter_table_offset.is_some() {
             0.0
         } else {
-            native_rule
-                .as_ref()
-                .map(|rule| {
-                    rule.scatter_radius
-                        + if target_is_infantry {
-                            rule.infantry_inaccuracy_dist
-                        } else {
-                            0.0
-                        }
-                })
-                .unwrap_or_else(|| {
-                    name.map(|weapon_name| {
-                        crate::game_logic::weapon_bootstrap::host_effective_scatter_radius(
-                            weapon_name,
-                            target_is_infantry,
-                        )
-                    })
-                    .unwrap_or(0.0)
-                })
+            native_rule.as_ref().map_or(0.0, |rule| {
+                rule.scatter_radius + if target_is_infantry { rule.infantry_inaccuracy_dist } else { 0.0 }
+            })
         };
-        let historic_bonus = native_rule
-            .as_ref()
-            .map(
-                |rule| crate::game_logic::weapon_bootstrap::HostHistoricBonusPeel {
-                    time_frames: rule.historic_bonus_time,
-                    count: rule.historic_bonus_count,
-                    radius: rule.historic_bonus_radius.max(0.0),
-                    bonus_weapon: rule.historic_bonus_weapon_name.clone(),
-                },
-            )
-            .unwrap_or_else(|| {
-                name.map(crate::game_logic::weapon_bootstrap::host_historic_bonus_for_weapon_name)
-                    .unwrap_or_default()
-            });
 
         let launch_transform = if projectile_object_name.is_empty() {
             None
@@ -1144,10 +1114,13 @@ impl Object {
             damage_status_type: native_rule
                 .as_ref()
                 .map(|rule| rule.damage_status_type.into()),
-            historic_bonus_time_frames: historic_bonus.time_frames,
-            historic_bonus_count: historic_bonus.count,
-            historic_bonus_radius: historic_bonus.radius,
-            historic_bonus_weapon: historic_bonus.bonus_weapon,
+            historic_bonus_time_frames: native_rule.as_ref().map_or(0, |rule| rule.historic_bonus_time),
+            historic_bonus_count: native_rule.as_ref().map_or(0, |rule| rule.historic_bonus_count),
+            historic_bonus_radius: native_rule.as_ref().map_or(0.0, |rule| rule.historic_bonus_radius.max(0.0)),
+            historic_bonus_weapon: native_rule
+                .as_ref()
+                .map(|rule| rule.historic_bonus_weapon_name.clone())
+                .unwrap_or_default(),
             die_on_detonate: native_rule.as_ref().is_some_and(|rule| rule.die_on_detonate),
         };
 
@@ -1289,11 +1262,9 @@ impl Object {
                 self.copy_authored_weapon_deadline(slot, auto_reload);
             }
             if auto_reload {
-                self.rebuild_scatter_targets_unused(slot, name);
+                self.weapon_instances[slot as usize].rebuild_scatter_targets(rule);
             }
-        } else if empty {
-            self.rebuild_scatter_targets_unused(slot, name);
-        } else if let Some(name) = name {
+        } else if !empty && let Some(name) = name {
             let rolled = match random {
                 Some(random) => crate::game_logic::weapon_bootstrap::host_delay_between_shots_secs_with_rof_and_random(name, rof, random),
                 None => crate::game_logic::weapon_bootstrap::host_delay_between_shots_secs_with_rof(name, rof),
@@ -1632,17 +1603,7 @@ impl Object {
     }
 
     pub fn activate_leech_range_for_slot(&mut self, slot: u8) {
-        let name = self.weapon_name_for_slot(slot);
-        let is_leech = self
-            .selected_native_weapon_rule(slot)
-            .map(|rule| rule.leech_range_weapon)
-            .unwrap_or_else(|| {
-                name.map(
-                    crate::game_logic::weapon_bootstrap::host_leech_range_weapon_for_weapon_name,
-                )
-                .unwrap_or(false)
-            });
-        if !is_leech {
+        if !self.borrow_selected_native_weapon_rule(slot).is_some_and(|rule| rule.leech_range_weapon) {
             return;
         }
         match slot {
@@ -1753,77 +1714,25 @@ impl Object {
         ((frames / rof.max(0.01)).floor() / 30.0).max(0.0)
     }
 
-    /// C++ `Weapon::rebuildScatterTargets` — refill unused indices for this clip.
-    pub(crate) fn rebuild_scatter_targets_unused(&mut self, slot: u8, weapon_name: Option<&str>) {
-        let index = usize::from(slot);
-        if index >= 3 {
-            return;
-        }
-        let count = self
-            .selected_native_weapon_rule(slot)
-            .map(|rule| rule.scatter_targets.len())
-            .unwrap_or_else(|| {
-                weapon_name
-                    .map(crate::game_logic::weapon_bootstrap::host_scatter_targets_for_weapon_name)
-                    .map(|targets| targets.len())
-                    .unwrap_or(0)
-            });
-        self.weapon_scatter_targets[index]
-            .get_or_insert_with(Default::default)
-            .rebuild(count);
-    }
-
-    /// Remaining authored targets. None denotes a slot awaiting initialization.
+    /// Remaining authored targets for an initialized WeaponSet slot.
     pub fn weapon_scatter_targets_remaining(&self, slot: u8) -> Option<&[i32]> {
-        self.weapon_scatter_targets
-            .get(usize::from(slot))?
-            .as_ref()
-            .map(generals_sim::weapon::ScatterTargets::remaining)
+        self.weapon_instances.get(usize::from(slot))?
+            .scatter_targets().map(generals_sim::weapon::ScatterTargets::remaining)
     }
 
-    /// C++ Weapon.cpp:2584-2609 — one unused ScatterTarget per shot.
+    /// C++ Weapon.cpp:2584–2609 consumes one unused ScatterTarget per shot.
     pub(crate) fn take_scatter_table_offset(
         &mut self,
         slot: u8,
-        weapon_name: Option<&str>,
         random: Option<&game_engine::common::random_value::SessionRandom>,
     ) -> Option<glam::Vec2> {
-        let name = weapon_name?;
-        let native = self.selected_native_weapon_rule(slot);
-        let legacy = if native.is_none() {
-            crate::game_logic::weapon_bootstrap::host_scatter_targets_for_weapon_name(name)
-        } else {
-            Vec::new()
-        };
-        let count = native
-            .as_ref()
-            .map_or(legacy.len(), |rule| rule.scatter_targets.len());
-        if count == 0 {
-            return None;
-        }
-        let sequence = self.weapon_scatter_targets.get_mut(usize::from(slot))?;
-        let sequence = sequence.get_or_insert_with(|| {
-            let mut sequence = generals_sim::weapon::ScatterTargets::default();
-            sequence.rebuild(count);
-            sequence
-        });
-        let (offset_x, offset_y) = sequence.take(
-            |last| random.map_or_else(
+        let rule = self.selected_native_weapon_rule(slot)?;
+        self.weapon_instances.get_mut(usize::from(slot))?.take_scatter_offset(&rule, |last| {
+            random.map_or_else(
                 || game_engine::common::random_value::get_game_logic_random_value(0, last),
                 |random| random.next_int(0, last),
-            ) as usize,
-            |index| match &native {
-                Some(rule) => rule.scatter_targets.get(index).map(|point| (point.x, point.y)),
-                None => legacy.get(index).copied(),
-            },
-        )?;
-        let scalar = native
-            .as_ref()
-            .map(|rule| rule.scatter_target_scalar)
-            .unwrap_or_else(|| {
-                crate::game_logic::weapon_bootstrap::host_scatter_target_scalar_for_weapon_name(name)
-            });
-        Some(glam::Vec2::new(offset_x * scalar, offset_y * scalar))
+            ) as usize
+        })
     }
 }
 

@@ -869,37 +869,25 @@ fn construct_binds_continuous_fire_and_auto_reload_from_store() {
 }
 
 #[test]
-fn take_scatter_table_offset_uses_store_pattern() {
+fn take_scatter_table_offset_uses_bound_pattern() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    // C++ Weapon.cpp:2584-2609 — fire picks an unused ScatterTarget.
-    crate::game_logic::weapon_bootstrap::ensure_host_weapon_store();
-    const NAME: &str = "Hunt4ScatterFireWeapon";
-    let _ = gamelogic::weapon::with_weapon_store_mut(|store| {
-        let mut template = generals_sim::weapon::WeaponDefinition::new(NAME.to_string());
-        template.primary_damage = 10.0;
-        template.attack_range = 100.0;
-        template.scatter_target_scalar = 10.0;
-        template.scatter_targets = vec![
-            generals_sim::weapon::Coord2D { x: 1.0, y: 0.0 },
-            generals_sim::weapon::Coord2D { x: 0.0, y: 1.0 },
-        ];
-        store.add_weapon_template(template);
-    });
-    let mut tpl = ThingTemplate::new("Hunt4ScatterUnit");
-    tpl.add_kind_of(KindOf::Vehicle);
-    tpl.set_primary_weapon_name(NAME);
-    let mut object = Object::new(tpl, ObjectId(9), Team::USA);
-    object.weapon = ThingTemplate::weapon_from_store(NAME);
+    use generals_sim::weapon::{Coord2D, WeaponDefinition};
+
+    let mut rule = WeaponDefinition::new("ScatterFireWeapon".into());
+    rule.scatter_target_scalar = 10.0;
+    rule.scatter_targets = vec![
+        Coord2D { x: 1.0, y: 0.0 },
+        Coord2D { x: 0.0, y: 1.0 },
+    ];
+    let mut template = ThingTemplate::new("ScatterUnit");
+    template.add_kind_of(KindOf::Vehicle);
+    template.bind_native_weapon_row([Some(&rule), None, None]);
+    let mut object = Object::new(template, ObjectId(9), Team::USA);
     let random = game_engine::common::random_value::SessionRandom::default();
     random.seed_random(619);
-    let offset = object
-        .take_scatter_table_offset(0, Some(NAME), Some(&random))
-        .expect("scatter table must offset fire");
-    let mag = (offset.x * offset.x + offset.y * offset.y).sqrt();
-    assert!(
-        (mag - 10.0).abs() < 0.01,
-        "scatter table * scalar must move aim off center, got {offset:?}"
-    );
+    let offset = object.take_scatter_table_offset(0, Some(&random)).unwrap();
+    assert_eq!(offset.length(), 10.0);
+    assert_eq!(object.weapon_scatter_targets_remaining(0).unwrap().len(), 1);
 }
 
 #[test]

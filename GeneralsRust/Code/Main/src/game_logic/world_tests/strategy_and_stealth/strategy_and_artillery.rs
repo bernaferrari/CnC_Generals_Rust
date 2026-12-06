@@ -2525,8 +2525,8 @@ fn weapon_discharge_world_tick_combat_preserves_preadvance_barrel_and_freezes_on
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         assert!(attacker.set_weapon_barrel_count_for_slot(0, 3));
-        attacker.weapon_barrel_states[0].current_barrel = 2;
-        attacker.weapon_barrel_states[0].shots_left_on_barrel = 1;
+        attacker.weapon_instances[0].current_barrel = 2;
+        attacker.weapon_instances[0].shots_left_on_barrel = 1;
     }
 
     game_logic.frame = 30;

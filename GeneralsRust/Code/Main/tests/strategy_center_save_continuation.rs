@@ -493,7 +493,7 @@ fn observe(logic: &GameLogic, ids: Ids, processed: Option<u32>) -> Value {
             "weapons":weapons,"selected_slot":center.selected_weapon_slot(),
             "weapon_fire_status":format!("{:?}",center.weapon_fire_status),
             "lock_type":format!("{:?}",center.weapon_lock_type),"lock_slot":center.weapon_lock_slot,
-            "barrel_configuration":center.weapon_barrel_states.iter().map(|b|json!({
+            "barrel_configuration":center.weapon_instances.iter().map(|b|json!({
                 "shots_per_barrel":b.shots_per_barrel,"barrel_count":b.barrel_count})).collect::<Vec<_>>(),
             "saved_barrel_cursors":(0..3).map(|slot|center.weapon_barrel_cursor_for_snapshot(slot)).collect::<Vec<_>>(),
             "pre_attack_target":center.pre_attack_target.map(|id|id.0),
@@ -514,7 +514,7 @@ fn observe(logic: &GameLogic, ids: Ids, processed: Option<u32>) -> Value {
             // The restore stages raw cursor values until draw topology exists.
             // Keep the representation difference visible without mistaking it
             // for loss of the strict saved_barrel_cursors above.
-            "raw_barrel_cursors":center.weapon_barrel_states.iter().map(|b|json!({
+            "raw_barrel_cursors":center.weapon_instances.iter().map(|b|json!({
                 "current_barrel":b.current_barrel,"shots_left_on_barrel":b.shots_left_on_barrel})).collect::<Vec<_>>(),
             "host_ai_player_count":logic.host_ai_player_count(),
             "controllers":([0,1].map(|id|json!({"player_id":id,"active":logic.is_host_ai_active(id),

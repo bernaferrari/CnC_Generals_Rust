@@ -223,8 +223,9 @@ fn snapshot_round_trips_object_xfer_clocks() {
         object.cheer_timer = 1.5;
         object.model_condition_bits |=
             1u128 << crate::game_logic::host_enum_table_residual::special_cheering_model_bit();
-        object.weapon_scatter_targets = [Some(vec![2, 0]), Some(vec![1]), None]
-            .map(|remaining| remaining.map(generals_sim::weapon::ScatterTargets::from_remaining));
+        for (state, remaining) in object.weapon_instances.iter_mut().zip([Some(vec![2, 0]), Some(vec![1]), None]) {
+            state.restore_scatter_targets(remaining.map(generals_sim::weapon::ScatterTargets::from_remaining));
+        }
         object.weapon_bonus_horde = true;
         object.weapon_bonus_enthusiastic = true;
         object.weapon_bonus_subliminal = true;
@@ -436,8 +437,9 @@ fn owned_runtime_round_trips_cheer_scatter_horde_bonus() {
         object.cheer_timer = 2.25;
         object.model_condition_bits |=
             1u128 << crate::game_logic::host_enum_table_residual::special_cheering_model_bit();
-        object.weapon_scatter_targets = [Some(vec![4, 1, 0]), None, Some(vec![2])]
-            .map(|remaining| remaining.map(generals_sim::weapon::ScatterTargets::from_remaining));
+        for (state, remaining) in object.weapon_instances.iter_mut().zip([Some(vec![4, 1, 0]), None, Some(vec![2])]) {
+            state.restore_scatter_targets(remaining.map(generals_sim::weapon::ScatterTargets::from_remaining));
+        }
         object.weapon_bonus_horde = true;
         object.weapon_bonus_enthusiastic = true;
         object.weapon_bonus_subliminal = true;

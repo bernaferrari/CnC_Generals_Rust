@@ -176,8 +176,8 @@ fn barrel_read_at_capture_does_not_advance_cursor() {
     let source = ObjectId(80);
     let mut object = test_object(80);
     assert!(object.set_weapon_barrel_count_for_slot(0, 3));
-    object.weapon_barrel_states[0].current_barrel = 1;
-    object.weapon_barrel_states[0].shots_left_on_barrel = 2;
+    object.weapon_instances[0].current_barrel = 1;
+    object.weapon_instances[0].shots_left_on_barrel = 2;
     assert!(object.capture_pending_weapon_visual_dispatch(0, 12, None, None));
     assert_eq!(
         object
@@ -304,7 +304,7 @@ fn accepted_weapon_discharge_does_not_advance_a_replaced_slot() {
     let mut object = test_object(88);
     object.has_drawable = true;
     assert!(object.set_weapon_barrel_count_for_slot(0, 2));
-    object.weapon_barrel_states[0].current_barrel = 1;
+    object.weapon_instances[0].current_barrel = 1;
     assert!(object.capture_pending_weapon_visual_dispatch(0, 10, None, None));
     world.add_object(object);
     let accepted = world.begin_accepted_weapon_discharge_with_effects(

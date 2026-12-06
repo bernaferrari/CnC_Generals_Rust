@@ -260,7 +260,7 @@ impl CombatSystem {
         if projectile.historic_bonus_count <= 0 {
             return;
         }
-        let peel = crate::game_logic::weapon_bootstrap::HostHistoricBonusPeel {
+        let peel = generals_sim::combat::historic_damage::HistoricBonusRule {
             time_frames: projectile.historic_bonus_time_frames,
             count: projectile.historic_bonus_count,
             radius: projectile.historic_bonus_radius,
