@@ -289,6 +289,7 @@ impl CombatSystem {
         );
     }
 
+    #[cfg(test)]
     pub fn update_projectiles(
         &mut self,
         dt: f32,
@@ -500,6 +501,7 @@ impl CombatSystem {
     }
 
     /// Projectile step with optional America Countermeasures diversion residual.
+    #[cfg(test)]
     pub fn update_projectiles_with_countermeasures(
         &mut self,
         dt: f32,
@@ -525,6 +527,7 @@ impl CombatSystem {
 
     /// Projectile step that applies RadiusDamageAffects via GameWorld player relationships.
 
+    #[cfg(test)]
     pub fn update_projectiles_with_relationships(
         &mut self,
         dt: f32,
@@ -551,6 +554,7 @@ impl CombatSystem {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn update_projectiles_with_relationships_and_terrain(
         &mut self,
         dt: f32,
@@ -640,6 +644,7 @@ impl CombatSystem {
     }
 
     /// Existing physical removal boundary after all selected callbacks complete.
+    #[cfg(test)]
     pub(in crate::game_logic) fn retire_projectile_impacts(
         &mut self,
         projectiles_to_remove: &[ObjectId],
@@ -652,6 +657,7 @@ impl CombatSystem {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn apply_damage_events(
         &mut self,
         damage_events: &[DamageEvent],
@@ -902,6 +908,7 @@ impl CombatSystem {
         }
     }
 
+    #[cfg(test)]
     fn apply_projectileless_delayed_shot(
         &mut self,
         shot: &LiveProjectilelessDelayedDamage,

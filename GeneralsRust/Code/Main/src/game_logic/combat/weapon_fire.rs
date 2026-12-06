@@ -278,6 +278,7 @@ fn handle_projectileless_pending(
 }
 
 /// Apply leftover delayed-damage entries whose frame has arrived to live objects.
+#[cfg(test)]
 pub fn apply_ready_projectileless_delayed_damage(
     combat: &mut CombatSystem,
     objects: &mut crate::game_logic::HostObjectStore,

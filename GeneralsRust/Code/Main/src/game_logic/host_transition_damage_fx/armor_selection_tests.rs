@@ -251,3 +251,48 @@ fn standalone_hive_dispatches_hull_damage_fx() {
         },
     );
 }
+
+#[test]
+fn no_view_armor_fx_publishes_visibility_only_to_the_receiving_world() {
+    use crate::game_logic::{GameLogic, object::BodyStateFx};
+    use generals_sim::object::ObjectShroudStatus;
+
+    isolated(
+        "no_view_armor_fx_publishes_visibility_only_to_the_receiving_world",
+        || {
+            let owner = GameLogic::new();
+            let peer = GameLogic::new();
+            let (mut victim, damage_fx) = owner.with_own_services(|| {
+                (body(), ini_damage_fx::get_damage_fx_store().unwrap().clone())
+            });
+            let id = victim.id.0;
+            for (world, visibility) in [
+                (&owner, ObjectShroudStatus::Fogged),
+                (&peer, ObjectShroudStatus::Clear),
+            ] {
+                world.world_services.shroud().lock().unwrap()
+                    .set_host_object_shroud_status(1, id, visibility);
+            }
+            peer.with_own_services(|| {
+                GameLogic::execute_body_state_fx_without_view(
+                    &mut victim,
+                    BodyStateFx::ArmorDamage {
+                        damage_type: DamageType::Explosive,
+                        actual_damage: 10.0,
+                        frame: 100,
+                    },
+                    None,
+                    &mut crate::game_logic::SessionAudio::default(),
+                    &game_engine::common::random_value::SessionRandom::default(),
+                    &damage_fx,
+                    Some(1),
+                    &owner.world_services,
+                );
+                assert!(gamelogic::helpers::host_fx_object_pose(id).is_none());
+            });
+            let pose = owner.with_own_services(|| gamelogic::helpers::host_fx_object_pose(id));
+            assert!(pose.expect("receiving pose was published").is_shrouded);
+            assert_eq!(victim.next_damage_fx_time, 130);
+        },
+    );
+}

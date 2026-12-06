@@ -916,6 +916,7 @@ pub(crate) fn dispatch_owned_armor_damage_fx(
     now: u32,
     source: Option<&HostDamageFxVictim>,
     store: &game_engine::common::ini::ini_damage_fx::DamageFXStore,
+    is_shrouded: bool,
 ) -> Option<String> {
     dispatch_armor_damage_fx_with_store(
         obj,
@@ -924,7 +925,7 @@ pub(crate) fn dispatch_owned_armor_damage_fx(
         now,
         source,
         store,
-        &mut dispatch_standalone_armor_fx,
+        &mut |object, name, source| dispatch_armor_fx_at_object(object, name, source, is_shrouded),
     )
 }
 
@@ -933,9 +934,20 @@ fn dispatch_standalone_armor_fx(
     name: &str,
     source: Option<&HostDamageFxVictim>,
 ) {
+    let is_shrouded =
+        crate::game_logic::host_fx_list_dispatch::host_object_is_shrouded_for_local(obj.id.0);
+    dispatch_armor_fx_at_object(obj, name, source, is_shrouded);
+}
+
+fn dispatch_armor_fx_at_object(
+    obj: &mut crate::game_logic::Object,
+    name: &str,
+    source: Option<&HostDamageFxVictim>,
+    is_shrouded: bool,
+) {
     // Standalone compatibility retains its registered Common runtime
     // and fallback, but neither definition guard spans this callback.
-    crate::game_logic::publish_host_fx_object_ex(
+    crate::game_logic::host_fx_list_dispatch::publish_host_fx_object_with_visibility(
         obj.id.0,
         obj.get_position(),
         obj.get_orientation(),
@@ -945,6 +957,7 @@ fn dispatch_standalone_armor_fx(
             (*obj.geometry_info()).bounding_circle_radius(),
             obj.thing().geometry.radius.max(obj.selection_radius),
         ),
+        is_shrouded,
     );
     let victim = snapshot_damage_fx_source(obj);
     game_engine::common::ini::ini_damage_fx::DamageFX::execute_selected_fx_list(

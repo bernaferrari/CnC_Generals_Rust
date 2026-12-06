@@ -715,7 +715,7 @@ impl GameLogic {
                     particles: &mut self.combat_particles,
                     random: &mut self.session_view.client_random,
                     player: body_particle_player,
-                    shroud: self.world_services.shroud(),
+                    services: &self.world_services,
                     frame: self.frame,
                 };
             let players = &mut self.players;
@@ -892,7 +892,7 @@ impl GameLogic {
                         particles: &mut self.combat_particles,
                         random: &mut self.session_view.client_random,
                         player: callback_player,
-                        shroud: self.world_services.shroud(),
+                        services: &self.world_services,
                         frame: frame as u32,
                     };
                 let players = &mut self.players;
@@ -1107,7 +1107,7 @@ impl GameLogic {
                 particles: &mut self.combat_particles,
                 random: &mut self.session_view.client_random,
                 player: body_particle_player,
-                shroud: self.world_services.shroud(),
+                services: &self.world_services,
                 frame: self.frame,
             };
         #[cfg(not(feature = "game_client"))]
@@ -1163,7 +1163,7 @@ impl GameLogic {
                         particles: &mut self.combat_particles,
                         random: &mut self.session_view.client_random,
                         player: body_particle_player,
-                        shroud: self.world_services.shroud(),
+                        services: &self.world_services,
                         frame: self.frame,
                     };
                 if let Some(victim) = self.objects.get_mut(&victim_id) {
@@ -1321,7 +1321,7 @@ impl GameLogic {
                     particles: &mut self.combat_particles,
                     random: &mut self.session_view.client_random,
                     player: body_particle_player,
-                    shroud: self.world_services.shroud(),
+                    services: &self.world_services,
                     frame: self.frame,
                 };
             let victim = self
@@ -1370,7 +1370,7 @@ impl GameLogic {
                 particles: &mut self.combat_particles,
                 random: &mut self.session_view.client_random,
                 player: body_particle_player,
-                shroud: self.world_services.shroud(),
+                services: &self.world_services,
                 frame: self.frame,
             };
         #[cfg(feature = "game_client")]

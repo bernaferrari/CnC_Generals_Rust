@@ -113,7 +113,7 @@ impl GameLogic {
                     particles: &mut self.combat_particles,
                     random: &mut self.session_view.client_random,
                     player,
-                    shroud: self.world_services.shroud(),
+                    services: &self.world_services,
                     frame,
                     source: bone_source,
                     pristine_bones: effects.pristine_bones,

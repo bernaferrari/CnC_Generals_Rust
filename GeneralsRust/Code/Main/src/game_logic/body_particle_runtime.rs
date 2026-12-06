@@ -84,8 +84,7 @@ pub(crate) struct HeadlessBodyParticleUpdate<'a> {
     pub particles: &'a mut crate::game_logic::combat_particles::CombatParticleRegistry,
     pub random: &'a mut game_engine::common::random_value::RandomState,
     pub player: Option<u32>,
-    pub shroud:
-        &'a std::sync::Mutex<generals_sim::shroud::ShroudManager>,
+    pub services: &'a std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
     pub frame: u32,
     pub source: Option<crate::game_logic::NativeSlaveSource>,
     pub pristine_bones: Option<&'a dyn crate::assets::pristine_bones::PristineBoneAssets>,
@@ -107,7 +106,7 @@ impl HeadlessBodyParticleUpdate<'_> {
             body_state,
             self.frame,
             self.player,
-            self.shroud,
+            self.services.shroud(),
             &mut effects,
             self.random,
             self.source.as_ref(),

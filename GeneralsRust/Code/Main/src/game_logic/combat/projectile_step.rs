@@ -139,6 +139,7 @@ fn mark_missile_detonated(
 }
 
 impl CombatSystem {
+    #[cfg(test)]
     pub(in crate::game_logic) fn prepare_projectile_impact(
         &mut self,
         proj_id: ObjectId,
@@ -152,76 +153,6 @@ impl CombatSystem {
         ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
         historic_damage_limit: u32,
     ) -> (Vec<DamageEvent>, Vec<ObjectId>) {
-        self.prepare_projectile_impact_with_fx(
-            proj_id,
-            dt,
-            objects,
-            countermeasures,
-            frame,
-            terrain,
-            ownership_events,
-            historic_damage_limit,
-            &mut dispatch_projectile_fx_standalone,
-        )
-    }
-
-    pub(in crate::game_logic) fn prepare_projectile_impact_with_fx(
-        &mut self,
-        proj_id: ObjectId,
-        dt: f32,
-        objects: &mut crate::game_logic::HostObjectStore,
-        mut countermeasures: Option<
-            &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
-        >,
-        frame: u32,
-        terrain: Option<&crate::game_logic::game_logic::FlightTerrainView<'_>>,
-        ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
-        historic_damage_limit: u32,
-        fx: &mut dyn FnMut(&str, ProjectileFxObject<'_>),
-    ) -> (Vec<DamageEvent>, Vec<ObjectId>) {
-        self.prepare_projectile_impact_with_fx_and_pose(
-            proj_id,
-            dt,
-            objects,
-            countermeasures,
-            frame,
-            terrain,
-            ownership_events,
-            historic_damage_limit,
-            fx,
-            &mut |projectile| {
-                crate::game_logic::host_fx_list_dispatch::publish_host_fx_object_with_visibility(
-                    projectile.id.0,
-                    projectile.position,
-                    projectile.velocity.z.atan2(projectile.velocity.x),
-                    projectile
-                        .source_owner_player_id
-                        .map(|id| id as i32)
-                        .unwrap_or(-1),
-                    0.0,
-                    crate::game_logic::host_fx_list_dispatch::host_object_is_shrouded_for_local(
-                        projectile.id.0,
-                    ),
-                );
-            },
-        )
-    }
-
-    pub(in crate::game_logic) fn prepare_projectile_impact_with_fx_and_pose(
-        &mut self,
-        proj_id: ObjectId,
-        dt: f32,
-        objects: &mut crate::game_logic::HostObjectStore,
-        mut countermeasures: Option<
-            &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
-        >,
-        frame: u32,
-        terrain: Option<&crate::game_logic::game_logic::FlightTerrainView<'_>>,
-        ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
-        historic_damage_limit: u32,
-        fx: &mut dyn FnMut(&str, ProjectileFxObject<'_>),
-        publish: &mut dyn FnMut(&Projectile),
-    ) -> (Vec<DamageEvent>, Vec<ObjectId>) {
         let impact = self.prepare_projectile_impact_with_runtime(
             proj_id,
             ProjectileCallback::Update(dt),
@@ -233,7 +164,7 @@ impl CombatSystem {
             ownership_events,
             historic_damage_limit,
             None,
-            &mut ProjectileFxCallbacks { fx, pose: publish },
+            &mut (),
         );
         (impact.damage, impact.retired)
     }

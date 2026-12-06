@@ -14,10 +14,12 @@ pub(in crate::game_logic) trait ProjectilePresentationRuntime {
     fn pose(&mut self, projectile: &Projectile);
     fn attach_exhaust(&mut self, projectile: &Projectile) -> Option<u32>;
 }
+#[cfg(test)]
 struct ProjectileFxCallbacks<'a> {
     fx: &'a mut dyn FnMut(&str, ProjectileFxObject<'_>),
     pose: &'a mut dyn FnMut(&Projectile),
 }
+#[cfg(test)]
 impl ProjectilePresentationRuntime for ProjectileFxCallbacks<'_> {
     fn fx(&mut self, name: &str, object: ProjectileFxObject<'_>) {
         (self.fx)(name, object);
@@ -36,30 +38,6 @@ impl ProjectilePresentationRuntime for () {
     fn attach_exhaust(&mut self, _: &Projectile) -> Option<u32> {
         None
     }
-}
-
-fn dispatch_projectile_fx_standalone(name: &str, object: ProjectileFxObject<'_>) {
-    let (id, position, yaw, owner) = match object {
-        ProjectileFxObject::Projectile(p) => (
-            p.id,
-            p.position,
-            p.velocity.z.atan2(p.velocity.x),
-            p.source_owner_player_id,
-        ),
-        ProjectileFxObject::Object(o) => (
-            o.id,
-            o.get_position(),
-            o.get_orientation(),
-            o.owner_player_id,
-        ),
-    };
-    crate::game_logic::publish_host_fx_object(
-        id.0,
-        position,
-        yaw,
-        owner.map(|p| p as i32).unwrap_or(-1),
-    );
-    crate::game_logic::dispatch_fx_list_at_object(name, id.0, None);
 }
 
 struct ProjectileWorld<'borrow, 'terrain> {
@@ -266,7 +244,7 @@ impl StandaloneProjectileFlight for Projectile {
             dt,
             target_is_live,
             terrain,
-            &mut dispatch_projectile_fx_standalone,
+            &mut |_, _| {},
         )
     }
 
@@ -277,21 +255,7 @@ impl StandaloneProjectileFlight for Projectile {
         terrain: Option<&crate::game_logic::game_logic::FlightTerrainView<'_>>,
         fx: &mut dyn FnMut(&str, ProjectileFxObject<'_>),
     ) -> ProjectileStep {
-        self.update_with_terrain_fx_and_pose(dt, target_is_live, terrain, fx, &mut |projectile| {
-            crate::game_logic::host_fx_list_dispatch::publish_host_fx_object_with_visibility(
-                projectile.id.0,
-                projectile.position,
-                projectile.velocity.z.atan2(projectile.velocity.x),
-                projectile
-                    .source_owner_player_id
-                    .map(|p| p as i32)
-                    .unwrap_or(-1),
-                0.0,
-                crate::game_logic::host_fx_list_dispatch::host_object_is_shrouded_for_local(
-                    projectile.id.0,
-                ),
-            );
-        })
+        self.update_with_terrain_fx_and_pose(dt, target_is_live, terrain, fx, &mut |_| {})
     }
 
     fn update_with_terrain_fx_and_pose(
