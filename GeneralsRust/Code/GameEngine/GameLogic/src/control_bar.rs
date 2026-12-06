@@ -19,8 +19,10 @@ use std::sync::Arc;
 pub struct ControlBarBridge {
     /// Catalog of parsed CommandButtons keyed by their own exact name (C++
     /// `ControlBar::m_commandButtons` searched by `getName() == name`; C++
-    /// has no numeric command-button id).
-    buttons_by_name: HashMap<String, CommandButton>,
+    /// has no numeric command-button id). The catalog is shared with the
+    /// session's CommandSets so a script slot override can resolve to the
+    /// name-keyed equivalent of C++'s cached `CommandButton*`.
+    buttons_by_name: Arc<HashMap<String, CommandButton>>,
     command_sets: HashMap<String, CommandSet>,
     /// The owning world's `GameLogic::m_controlBarOverrides` (bound when the
     /// bridge is installed in that world's slot); unbound bridges have none.
@@ -61,14 +63,37 @@ fn is_exact_unit_build_identity(
 }
 
 impl ControlBarBridge {
+    /// Share this bridge's name-keyed catalog with every CommandSet. C++
+    /// CommandSets store pointers into the ControlBar's catalog; Rust stores
+    /// authored values in the slots and uses this shared catalog only for
+    /// script replacement names.
+    fn attach_catalog_to_command_sets(&mut self) {
+        let catalog = Arc::clone(&self.buttons_by_name);
+        for set in self.command_sets.values_mut() {
+            set.set_catalog(Arc::clone(&catalog));
+        }
+    }
+
     /// Test bridge holding exactly `command_sets`, keyed by their names.
     #[cfg(test)]
     pub(crate) fn from_command_sets(command_sets: Vec<CommandSet>) -> Self {
-        Self {
-            buttons_by_name: HashMap::new(),
-            command_sets: command_sets.into_iter().map(|set| (set.name.clone(), set)).collect(),
-            overrides: None,
+        let command_sets: HashMap<String, CommandSet> = command_sets
+            .into_iter()
+            .map(|set| (set.name.clone(), set))
+            .collect();
+        let mut catalog = HashMap::new();
+        for set in command_sets.values() {
+            for button in set.buttons.iter().flatten() {
+                catalog.entry(button.name.clone()).or_insert_with(|| button.clone());
+            }
         }
+        let mut bridge = Self {
+            buttons_by_name: Arc::new(catalog),
+            command_sets,
+            overrides: None,
+        };
+        bridge.attach_catalog_to_command_sets();
+        bridge
     }
 
     /// Bind this catalog to its world's GameLogic override table (C++
@@ -141,11 +166,13 @@ impl ControlBarBridge {
             }
         }
 
-        Ok(Self {
-            buttons_by_name,
+        let mut bridge = Self {
+            buttons_by_name: Arc::new(buttons_by_name),
             command_sets,
             overrides: None,
-        })
+        };
+        bridge.attach_catalog_to_command_sets();
+        Ok(bridge)
     }
 
     /// Resolve a CommandButton by its unique name using the catalog's legacy
@@ -192,12 +219,20 @@ impl ControlBarBridge {
         }))
     }
 
-    pub fn set_command_set_slot_override(
-        &mut self,
-        command_set_name: &str,
+    /// Validate a script slot override the way the C++ action layer does.
+    ///
+    /// C++ `GameLogic::setControlBarOverride` writes only
+    /// `m_controlBarOverrides`; it never mutates `CommandSet::m_command`
+    /// (`GameLogic.cpp:4389-4395`, `ControlBar.cpp:800-818`). In particular
+    /// the authored slot array must remain intact behind a removal/replacement.
+    /// Missing replacement buttons are rejected here because C++ first resolves
+    /// the script name through `ControlBar::findCommandButton` and silently
+    /// does nothing when that lookup fails (`ScriptActions.cpp:6281-6301`).
+    pub(crate) fn validate_command_set_slot_override(
+        &self,
         slot: usize,
         button_name: Option<&str>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<String>, String> {
         if slot >= MAX_COMMANDS_PER_SET {
             return Err(format!(
                 "Command slot {} out of range [0, {})",
@@ -205,28 +240,13 @@ impl ControlBarBridge {
             ));
         }
 
-        let set_key = self
-            .command_sets
-            .keys()
-            .find(|name| name.eq_ignore_ascii_case(command_set_name))
-            .cloned()
-            .ok_or_else(|| format!("Command set '{}' not found", command_set_name))?;
-
-        let button = if let Some(name) = button_name {
-            Some(
+        button_name
+            .map(|name| {
                 self.find_command_button_by_name(name)
-                    .cloned()
-                    .ok_or_else(|| format!("Command button '{}' not found", name))?,
-            )
-        } else {
-            None
-        };
-
-        let Some(command_set) = self.command_sets.get_mut(&set_key) else {
-            return Err(format!("Command set '{}' not found", command_set_name));
-        };
-        command_set.buttons[slot] = button;
-        Ok(())
+                    .map(|button| button.name.clone())
+                    .ok_or_else(|| format!("Command button '{}' not found", name))
+            })
+            .transpose()
     }
 }
 
@@ -373,15 +393,13 @@ pub fn install_test_command_button(
             .map_err(|_| "ControlBarBridge lock poisoned".to_string())?;
         let bridge = guard.get_or_insert_with(|| {
             Arc::new(ControlBarBridge {
-                buttons_by_name: HashMap::new(),
+                buttons_by_name: Arc::new(HashMap::new()),
                 command_sets: HashMap::new(),
                 overrides: None,
             })
         });
         let bridge = Arc::make_mut(bridge);
-        bridge
-            .buttons_by_name
-            .insert(button.name.clone(), button.clone());
+        Arc::make_mut(&mut bridge.buttons_by_name).insert(button.name.clone(), button.clone());
         let overrides = bridge.overrides.clone();
         let set = bridge
             .command_sets
@@ -390,6 +408,7 @@ pub fn install_test_command_button(
         if !set.set_command_button(slot, Some(button)) {
             return Err(format!("Failed to set command button at slot {}", slot));
         }
+        bridge.attach_catalog_to_command_sets();
         Ok(())
     })
 }
@@ -473,28 +492,28 @@ fn find_academy_template_context(player: PlayerHandle) -> Option<AcademyTemplate
     None
 }
 
-/// C++ `doRemove/AddCommandBarButton`: the dispatching world's ControlBar
-/// slot and its `GameLogic::setControlBarOverride` table (shared with that
-/// ControlBar), never the world published on the thread.
+/// C++ `doRemove/AddCommandBarButton`: write only the dispatching world's
+/// `GameLogic::setControlBarOverride` table (shared with that ControlBar),
+/// never the world published on the thread and never the authored CommandSet
+/// slot array.
 pub fn set_command_set_slot_override_in(
     bridge_slot: &RwLock<Option<Arc<ControlBarBridge>>>,
     command_set_name: &str,
     slot: usize,
     button_name: Option<&str>,
 ) -> Result<(), String> {
-    let mut guard = bridge_slot
-        .write()
+    let guard = bridge_slot
+        .read()
         .map_err(|_| "ControlBarBridge lock poisoned".to_string())?;
-    let Some(bridge) = guard.as_mut() else {
+    let Some(bridge) = guard.as_ref() else {
         return Err("ControlBarBridge not initialized".to_string());
     };
-    let bridge = Arc::make_mut(bridge);
-    bridge.set_command_set_slot_override(command_set_name, slot, button_name)?;
+    let canonical_button = bridge.validate_command_set_slot_override(slot, button_name)?;
     if let Some(overrides) = bridge.overrides.as_ref() {
         overrides
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .set_button(command_set_name, slot as i32, button_name);
+            .set_button(command_set_name, slot as i32, canonical_button.as_deref());
     }
     Ok(())
 }
@@ -574,11 +593,11 @@ mod tests {
         let upper = CommandButton::new("COMMAND_UPPERCASE".to_string(), String::new(), 0);
         let mixed_upper = CommandButton::new("COMMAND_MIXEDCASE".to_string(), String::new(), 0);
         let bridge = ControlBarBridge {
-            buttons_by_name: HashMap::from([
+            buttons_by_name: Arc::new(HashMap::from([
                 (mixed.name.clone(), mixed),
                 (upper.name.clone(), upper),
                 (mixed_upper.name.clone(), mixed_upper),
-            ]),
+            ])),
             command_sets: HashMap::new(),
             overrides: None,
         };
@@ -596,6 +615,69 @@ mod tests {
             Some("COMMAND_UPPERCASE")
         );
         assert!(bridge.find_command_button_by_name("command_not_present").is_none());
+    }
+
+    #[test]
+    fn script_slot_override_uses_catalog_without_mutating_authored_slots() {
+        // C++ GameLogic::setControlBarOverride writes only m_controlBarOverrides
+        // (GameLogic.cpp:4389-4410); CommandSet::getCommandButton consults that
+        // entry before, and instead of, the authored m_command slot
+        // (ControlBar.cpp:800-818). A present null therefore hides the authored
+        // button while a replacement resolves through the ControlBar catalog.
+        let base = CommandButton::new("Command_Base".to_string(), String::new(), 0);
+        let replacement = CommandButton::new("Command_Replacement".to_string(), String::new(), 0);
+        let mut set = CommandSet::new("OverrideLifecycleSet".to_string());
+        assert!(set.set_command_button(0, Some(base.clone())));
+        let catalog = Arc::new(HashMap::from([
+            (base.name.clone(), base.clone()),
+            (replacement.name.clone(), replacement.clone()),
+        ]));
+        let mut bridge = ControlBarBridge {
+            buttons_by_name: Arc::clone(&catalog),
+            command_sets: HashMap::from([(set.name.clone(), set)]),
+            overrides: None,
+        };
+        bridge.attach_catalog_to_command_sets();
+        let overrides = ControlBarOverrides::default();
+        bridge.bind_overrides(Arc::clone(&overrides));
+
+        let set = bridge.find_command_set_by_name("OverrideLifecycleSet").unwrap();
+        assert_eq!(set.get_command_button(0).map(CommandButton::get_name), Some("Command_Base"));
+        overrides.write().unwrap().set_button("OverrideLifecycleSet", 0, None);
+        assert!(set.get_command_button(0).is_none(), "present null override hides the authored slot");
+        overrides.write().unwrap().set_button(
+            "OverrideLifecycleSet",
+            0,
+            Some("Command_Replacement"),
+        );
+        assert_eq!(
+            set.get_command_button(0).map(CommandButton::get_name),
+            Some("Command_Replacement")
+        );
+        assert_eq!(
+            set.buttons[0].as_ref().map(CommandButton::get_name),
+            Some("Command_Base"),
+            "runtime override must not destroy the authored INI slot"
+        );
+    }
+
+    #[test]
+    fn script_slot_override_validation_canonicalizes_exact_then_uppercase() {
+        let replacement = CommandButton::new("COMMAND_REPLACEMENT".to_string(), String::new(), 0);
+        let bridge = ControlBarBridge {
+            buttons_by_name: Arc::new(HashMap::from([(
+                replacement.name.clone(),
+                replacement,
+            )])),
+            command_sets: HashMap::new(),
+            overrides: None,
+        };
+        assert_eq!(
+            bridge.validate_command_set_slot_override(0, Some("command_replacement")),
+            Ok(Some("COMMAND_REPLACEMENT".to_string()))
+        );
+        assert!(bridge.validate_command_set_slot_override(0, Some("Command_Missing")).is_err());
+        assert!(bridge.validate_command_set_slot_override(MAX_COMMANDS_PER_SET, None).is_err());
     }
 
     #[test]
@@ -645,7 +727,7 @@ mod tests {
         let mut command_set = CommandSet::new("AmericaBarracksCommandSet".to_string());
         assert!(command_set.set_command_button(0, Some(ranger.clone())));
         let bridge = ControlBarBridge {
-            buttons_by_name: HashMap::from([(ranger.name.clone(), ranger)]),
+            buttons_by_name: Arc::new(HashMap::from([(ranger.name.clone(), ranger)])),
             command_sets: HashMap::from([("AmericaBarracksCommandSet".to_string(), command_set)]),
             overrides: None,
         };
@@ -682,7 +764,7 @@ mod tests {
                 let services = new_world_services();
                 with_world_services(&services, || {
                     let mut bridge = ControlBarBridge {
-                        buttons_by_name: HashMap::new(),
+                        buttons_by_name: Arc::new(HashMap::new()),
                         command_sets: HashMap::new(),
                         overrides: None,
                     };
@@ -725,7 +807,7 @@ mod owning_world_bridge_tests {
 
     fn bridge_with_set(name: &str) -> Arc<ControlBarBridge> {
         Arc::new(ControlBarBridge {
-            buttons_by_name: HashMap::new(),
+            buttons_by_name: Arc::new(HashMap::new()),
             command_sets: HashMap::from([(name.to_string(), CommandSet::new(name.to_string()))]),
             overrides: None,
         })

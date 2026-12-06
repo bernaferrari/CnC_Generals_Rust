@@ -287,10 +287,9 @@ impl ScriptActionDispatcher<'_> {
             control_bar
                 .find_command_set_by_name(command_set_name.as_str())
                 .and_then(|set| {
-                    set.buttons.iter().position(|button| {
-                        button
-                            .as_ref()
-                            .map(|b| b.name.eq_ignore_ascii_case(&button_name))
+                    (0..crate::command_button::MAX_COMMANDS_PER_SET).position(|slot| {
+                        set.get_command_button(slot)
+                            .map(|button| button.name.eq_ignore_ascii_case(&button_name))
                             .unwrap_or(false)
                     })
                 })

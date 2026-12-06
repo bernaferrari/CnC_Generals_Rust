@@ -1908,9 +1908,11 @@ fn script_engine_control_bar_follows_its_own_world_slot() {
     assert!(!std::sync::Arc::ptr_eq(&b, &engine_a.control_bar_bridge().unwrap()));
 }
 
-/// C++ doAdd/RemoveCommandBarButton write the dispatching world's ControlBar
-/// and its GameLogic::setControlBarOverride, then markUIDirty that world's
-/// bar; CommandSet::getCommandButton consults only its own world's table.
+/// C++ doAdd/RemoveCommandBarButton write the dispatching world's
+/// GameLogic::setControlBarOverride table and CommandSet::getCommandButton
+/// consults only its own world's table. They do not markUIDirty
+/// (`ScriptActions.cpp:6253-6302`), so already-bound UI buttons keep their
+/// cached resolution until the ordinary dirty/repopulate lifecycle.
 /// Two worlds take turns on ONE thread, each dispatching while the peer is
 /// published.
 #[test]
@@ -1978,14 +1980,14 @@ fn script_command_bar_override_lands_in_the_dispatching_engines_world() {
         Some(Some(BUTTON.to_string()))
     );
     assert_eq!(logic_b.lock().unwrap().find_control_bar_override(SET, 2), None);
-    assert_eq!((dirty_a.load(Ordering::Relaxed), dirty_b.load(Ordering::Relaxed)), (1, 0));
+    assert_eq!((dirty_a.load(Ordering::Relaxed), dirty_b.load(Ordering::Relaxed)), (0, 0));
     // Turn 2: B removes its INI slot 3 while A is published; A keeps its button.
     with_world_services(&world_a, || set_override(&engine_b, 3, None));
     assert_eq!(logic_b.lock().unwrap().find_control_bar_override(SET, 3), Some(None));
     assert_eq!(logic_a.lock().unwrap().find_control_bar_override(SET, 3), None);
     assert_eq!(slot_button(&engine_b, 3), None);
     assert_eq!(slot_button(&engine_a, 3).as_deref(), Some(INI_BUTTON));
-    assert_eq!((dirty_a.load(Ordering::Relaxed), dirty_b.load(Ordering::Relaxed)), (1, 1));
+    assert_eq!((dirty_a.load(Ordering::Relaxed), dirty_b.load(Ordering::Relaxed)), (0, 0));
     // Turn 3: B's world reloads its catalog while A is published: the rebuilt
     // bar still consults B's own GameLogic table (removed slot stays removed).
     with_world_services(&world_a, || {

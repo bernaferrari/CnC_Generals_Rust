@@ -15,7 +15,23 @@ use game_engine::common::ini::ini_command_button as common_buttons;
 use game_engine::common::rts::{
     SCIENCE_INVALID, ScienceAccess, ScienceStore, ScienceType, get_science_store,
 };
+use std::collections::HashMap;
 use std::sync::Arc;
+
+/// Name-keyed replacement for C++'s resolved `CommandButton*` catalog identity.
+///
+/// The C++ lookup is an exact `AsciiString` comparison.  The uppercase retry is
+/// the narrow compatibility rule already used by the port for legacy callers
+/// that lost the authored capitalization; mixed-case spellings are not folded.
+pub(crate) fn find_button_exact_then_uppercase<'a>(
+    catalog: &'a HashMap<String, CommandButton>,
+    name: &str,
+) -> Option<&'a CommandButton> {
+    catalog.get(name).or_else(|| {
+        let uppercase = name.to_ascii_uppercase();
+        catalog.get(uppercase.as_str())
+    })
+}
 
 /// Trait describing the bits of player state required to evaluate science gating.
 ///
@@ -110,7 +126,13 @@ pub struct CommandButton {
 #[derive(Debug, Clone)]
 pub struct CommandSet {
     pub name: String,
+    /// Authored INI slots (C++ `CommandSet::m_command`). Runtime script slot
+    /// overrides never mutate this array; they live only in GameLogic's table.
     pub buttons: Vec<Option<CommandButton>>,
+    /// Name-keyed equivalent of the owning ControlBar catalog C++ uses when a
+    /// script override supplies a `CommandButton*`. Shared immutable catalog
+    /// storage lets `get_command_button` return a catalog button by reference.
+    pub(crate) catalog: Option<Arc<HashMap<String, CommandButton>>>,
     /// The owning world's GameLogic override table (see
     /// `control_bar::ControlBarOverrides`); `None` for an unbound set.
     pub(crate) overrides: Option<crate::control_bar::ControlBarOverrides>,
@@ -121,8 +143,13 @@ impl CommandSet {
         Self {
             name,
             buttons: vec![None; MAX_COMMANDS_PER_SET],
+            catalog: None,
             overrides: None,
         }
+    }
+
+    pub(crate) fn set_catalog(&mut self, catalog: Arc<HashMap<String, CommandButton>>) {
+        self.catalog = Some(catalog);
     }
 
     pub(crate) fn with_overrides(
@@ -169,19 +196,9 @@ impl CommandSet {
         match self.slot_override(index as i32) {
             SlotOverride::Removed => None,
             SlotOverride::Replaced(name) => self
-                .buttons
-                .iter()
-                .flatten()
-                .find(|button| button.name.eq_ignore_ascii_case(&name))
-                .or_else(|| {
-                    // Override button may live only on the ControlBar catalog.
-                    // We cannot return a & to that catalog from &self; if the
-                    // snapshot already holds it in this slot, use that.
-                    self.buttons
-                        .get(index)
-                        .and_then(Option::as_ref)
-                        .filter(|button| button.name.eq_ignore_ascii_case(&name))
-                }),
+                .catalog
+                .as_ref()
+                .and_then(|catalog| find_button_exact_then_uppercase(catalog, &name)),
             SlotOverride::None => self.buttons.get(index).and_then(Option::as_ref),
         }
     }
@@ -660,6 +677,10 @@ mod tests {
     fn get_command_button_honors_script_removed_slot() {
         let mut set = CommandSet::new("OverrideSet".to_string());
         let button = CommandButton::new("Command_Stay".to_string(), String::new(), 0);
+        set.set_catalog(Arc::new(HashMap::from([(
+            button.name.clone(),
+            button.clone(),
+        )])));
         assert!(set.set_command_button(0, Some(button)));
         assert!(set.get_command_button(0).is_some());
 

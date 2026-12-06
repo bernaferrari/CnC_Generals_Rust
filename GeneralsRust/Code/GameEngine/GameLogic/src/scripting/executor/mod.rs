@@ -114,17 +114,18 @@ impl<'engine> ScriptActionDispatcher<'engine> {
     }
 
     /// Script command-bar override on the dispatching engine's own world (its
-    /// ControlBar slot and that world's GameLogic override table), followed by
-    /// C++ `TheControlBar->markUIDirty()` on the same world.
+    /// ControlBar slot and that world's GameLogic override table). C++ does not
+    /// mark the visible bar dirty here; already-bound window buttons keep their
+    /// cached resolved button until the normal UI-dirty lifecycle repopulates.
     pub(crate) fn set_owning_command_set_slot_override(
         &self,
         command_set_name: &str,
         slot: usize,
         button_name: Option<&str>,
     ) -> Result<(), String> {
-        let (bridge_slot, ui_hooks) = self
+        let bridge_slot = self
             .context
-            .with_engine_ref(|engine| (engine.control_bar_bridge_slot(), engine.control_bar_ui_hooks()))
+            .with_engine_ref(|engine| engine.control_bar_bridge_slot())
             .ok_or_else(|| "script command-bar override has no dispatching engine".to_string())?;
         let result = crate::control_bar::set_command_set_slot_override_in(
             &bridge_slot,
@@ -132,7 +133,6 @@ impl<'engine> ScriptActionDispatcher<'engine> {
             slot,
             button_name,
         );
-        crate::control_bar::mark_ui_dirty_in(&ui_hooks);
         result
     }
 
