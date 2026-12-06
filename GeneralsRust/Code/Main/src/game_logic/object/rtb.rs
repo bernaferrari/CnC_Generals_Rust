@@ -350,32 +350,31 @@ impl Object {
         true
     }
 
-    pub fn needs_return_to_base_rearm(&self) -> bool {
-        use crate::game_logic::weapon_bootstrap::{
-            HostReloadType, host_reload_type_for_weapon_name,
-        };
-        let empty_rtb = |w: &Weapon, name: Option<&str>| {
-            let rt = name
-                .map(host_reload_type_for_weapon_name)
-                .unwrap_or(HostReloadType::Auto);
-            rt == HostReloadType::ReturnToBase && matches!(w.ammo, Some(0))
-        };
-        self.weapon
-            .as_ref()
-            .is_some_and(|w| empty_rtb(w, self.primary_weapon_name()))
-            || self
-                .secondary_weapon
-                .as_ref()
-                .is_some_and(|w| empty_rtb(w, self.secondary_weapon_name()))
-            || self
-                .tertiary_weapon
-                .as_ref()
-                .is_some_and(|w| empty_rtb(w, self.tertiary_weapon_name()))
+    fn return_to_base_weapon_slots(&self) -> impl Iterator<Item = (u8, &Weapon)> {
+        use generals_sim::weapon::WeaponReloadType;
+
+        (0..3).filter_map(move |slot| {
+            let weapon = self.weapon_slot(slot)?;
+            let rule = self.borrow_selected_native_weapon_rule(slot)?;
+            (rule.reload_type == WeaponReloadType::ReturnToBaseToReload).then_some((slot, weapon))
+        })
     }
 
-    /// C++ `JetAIUpdate::isOutOfSpecialReloadAmmo` — all ReturnToBase clips empty.
-    pub fn is_out_of_special_reload_ammo(&self) -> bool {
-        self.needs_return_to_base_rearm()
+    pub fn needs_return_to_base_rearm(&self) -> bool {
+        self.return_to_base_weapon_slots().any(|(_, weapon)| weapon.ammo == Some(0))
+    }
+
+    /// C++ `JetAIUpdate::isOutOfSpecialReloadAmmo`: at least one special weapon
+    /// and every special weapon is out of ammo.
+    pub fn is_out_of_special_reload_ammo(&self, frame: u32) -> bool {
+        let mut weapons = self.return_to_base_weapon_slots().peekable();
+        weapons.peek().is_some() && weapons.all(|(_, weapon)| {
+            if weapon.frame_clock_active {
+                weapon.frame_status_at(frame) == WeaponFireStatus::OutOfAmmo
+            } else {
+                weapon.ammo == Some(0) && !weapon.reloading_clip
+            }
+        })
     }
 
     /// C++ `Object::isOutOfAmmo` / leftover `WeaponSet::isOutOfAmmo`.
@@ -406,8 +405,8 @@ impl Object {
     }
 
     /// Attack orders keep flying; only idle / guard-hunt interrupt auto-RTB.
-    pub fn jet_empty_clip_should_auto_rtb(&self) -> bool {
-        if !self.needs_return_to_base_rearm() {
+    pub fn jet_empty_clip_should_auto_rtb(&self, frame: u32) -> bool {
+        if !self.is_out_of_special_reload_ammo(frame) {
             return false;
         }
         if self.return_to_base_requested {
@@ -424,44 +423,16 @@ impl Object {
     }
 
     pub fn rearm_return_to_base_weapons(&mut self) -> bool {
-        use crate::game_logic::weapon_bootstrap::{
-            HostReloadType, host_reload_type_for_weapon_name,
-        };
-        let mut any = false;
-        let pri = self.primary_weapon_name().map(|s| s.to_string());
-        let sec = self.secondary_weapon_name().map(|s| s.to_string());
-        let ter = self.tertiary_weapon_name().map(str::to_owned);
-        if let Some(w) = self.weapon.as_mut() {
-            let rt = pri
-                .as_deref()
-                .map(host_reload_type_for_weapon_name)
-                .unwrap_or(HostReloadType::Auto);
-            if rt == HostReloadType::ReturnToBase {
-                Self::rearm_weapon_full(w);
-                any = true;
+        let mut selected = [false; 3];
+        for (slot, _) in self.return_to_base_weapon_slots() {
+            selected[usize::from(slot)] = true;
+        }
+        for (slot, rearm) in (0..3).zip(selected) {
+            if rearm && let Some(weapon) = self.weapon_slot_mut(slot) {
+                Self::rearm_weapon_full(weapon);
             }
         }
-        if let Some(w) = self.secondary_weapon.as_mut() {
-            let rt = sec
-                .as_deref()
-                .map(host_reload_type_for_weapon_name)
-                .unwrap_or(HostReloadType::Auto);
-            if rt == HostReloadType::ReturnToBase {
-                Self::rearm_weapon_full(w);
-                any = true;
-            }
-        }
-        if let Some(w) = self.tertiary_weapon.as_mut() {
-            let rt = ter
-                .as_deref()
-                .map(host_reload_type_for_weapon_name)
-                .unwrap_or(HostReloadType::Auto);
-            if rt == HostReloadType::ReturnToBase {
-                Self::rearm_weapon_full(w);
-                any = true;
-            }
-        }
-        any
+        selected.into_iter().any(|rearm| rearm)
     }
 
     /// C++ `FROM_BOUNDINGSPHERE_2D` (Weapon.cpp ATTACK_RANGE_IS_2D).
@@ -938,8 +909,6 @@ mod face_behavior_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::weapon_bootstrap::{HostReloadType, host_reload_type_for_weapon_name};
-
     #[test]
     fn empty_return_to_base_clip_is_out_of_special_reload_ammo() {
         let mut jet = Object::new(
@@ -947,17 +916,78 @@ mod tests {
             ObjectId(1),
             Team::USA,
         );
-        jet.weapon = Some(Weapon {
-            ammo: Some(0),
-            clip_size: 4,
-            ..Weapon::default()
-        });
-        jet.thing.template.primary_weapon_name = Some("RaptorMissileWeapon".to_string());
-        assert_eq!(
-            host_reload_type_for_weapon_name("RaptorMissileWeapon"),
-            HostReloadType::ReturnToBase
+        crate::fixture_content::arm_with_stats_and_fields(
+            &mut jet,
+            Weapon {
+                ammo: Some(0),
+                clip_size: 4,
+                ..Weapon::default()
+            },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
         );
-        assert!(jet.is_out_of_special_reload_ammo());
+        assert!(jet.is_out_of_special_reload_ammo(0));
+    }
+
+    #[test]
+    fn jet_rtb_waits_for_all_special_slots_in_its_own_weapon_set() {
+        use crate::game_logic::{GameLogic, object::JetAiTickAction};
+        use generals_sim::weapon::{WeaponDefinition, WeaponReloadType};
+
+        let id = ObjectId(1);
+        let mut special = WeaponDefinition::new("SameAircraftWeapon".into());
+        special.reload_type = WeaponReloadType::ReturnToBaseToReload;
+        special.clip_size = 2;
+        let mut other_special = special.clone();
+        other_special.name = "OtherAircraftWeapon".into();
+        let mut manual = special.clone();
+        manual.reload_type = WeaponReloadType::NoReload;
+
+        let make_jet = |first: &WeaponDefinition, second: &WeaponDefinition| {
+            let mut template = ThingTemplate::new("TestAircraft");
+            template.add_kind_of(KindOf::Aircraft);
+            template.bind_native_weapon_row([Some(first), Some(second), Some(&manual)]);
+            let mut aircraft = Object::new(template, id, Team::USA);
+            aircraft.weapon = Some(Weapon::from_definition_at(first, 0));
+            aircraft.secondary_weapon = Some(Weapon::from_definition_at(second, 0));
+            aircraft.tertiary_weapon = Some(Weapon::from_definition_at(&manual, 0));
+            aircraft.status.airborne_target = true;
+            aircraft.set_ai_state(
+                AIState::Idle,
+                0,
+                &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+            );
+            aircraft.weapon_slot_mut(0).unwrap().ammo = Some(0);
+            aircraft.weapon_slot_mut(2).unwrap().ammo = Some(0);
+            aircraft
+        };
+        let mut world = GameLogic::new();
+        world.objects.insert(id, make_jet(&special, &other_special));
+        let mut peer = GameLogic::new();
+        peer.objects.insert(id, make_jet(&manual, &manual));
+
+        peer.with_own_services(|| {
+            let aircraft = world.objects.get_mut(&id).unwrap();
+            assert!(aircraft.needs_return_to_base_rearm());
+            assert_eq!(aircraft.tick_jet_ai_update(4), JetAiTickAction::None);
+
+            let secondary = aircraft.weapon_slot_mut(1).unwrap();
+            secondary.ammo = Some(0);
+            secondary.next_fire_frame = 6;
+            secondary.frame_clock_active = true;
+            secondary.frame_clock_status = WeaponFireStatus::ReloadingClip;
+            assert_eq!(aircraft.tick_jet_ai_update(5), JetAiTickAction::None);
+            assert_eq!(aircraft.tick_jet_ai_update(6), JetAiTickAction::ReturnToBase);
+            assert!(aircraft.rearm_return_to_base_weapons());
+            assert_eq!(aircraft.weapon_slot(0).unwrap().ammo, Some(2));
+            assert_eq!(aircraft.weapon_slot(1).unwrap().ammo, Some(2));
+            assert_eq!(aircraft.weapon_slot(2).unwrap().ammo, Some(0));
+        });
+        world.with_own_services(|| {
+            let aircraft = peer.objects.get_mut(&id).unwrap();
+            assert!(!aircraft.needs_return_to_base_rearm());
+            assert_eq!(aircraft.tick_jet_ai_update(6), JetAiTickAction::None);
+            assert!(!aircraft.rearm_return_to_base_weapons());
+        });
     }
 
     #[test]

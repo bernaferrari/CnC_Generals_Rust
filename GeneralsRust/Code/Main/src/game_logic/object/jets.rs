@@ -423,13 +423,14 @@ impl Object {
     /// Returns true when this call entered the state (play VoiceLowFuel).
     pub fn enter_circling_dead_airfield(
         &mut self,
+        frame: u32,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> bool {
         if self.jet_circling_dead_airfield() {
             return false;
         }
         // Map-placed idle jet with no producer and a full clip is not dying.
-        if !self.needs_return_to_base_rearm() && self.producer_id.is_none() {
+        if !self.is_out_of_special_reload_ammo(frame) && self.producer_id.is_none() {
             return false;
         }
         self.exit_base_ai_move_owned(audio);
@@ -1089,13 +1090,12 @@ impl Object {
             && self.active_guard_target().is_none();
 
         if idle {
-            if self.needs_return_to_base_rearm() {
+            if self.is_out_of_special_reload_ammo(now) {
                 self.jet_ai.return_to_base_frame = 0;
                 return JetAiTickAction::ReturnToBase;
             }
             if self.jet_ai.has_pending_command
                 && self.jet_ai.pending_resume != HostJetPendingResume::None
-                && !self.needs_return_to_base_rearm()
             {
                 return JetAiTickAction::ResumePending;
             }
@@ -1113,7 +1113,7 @@ impl Object {
         }
 
         self.jet_ai.return_to_base_frame = 0;
-        if self.jet_ai.allow_interrupt_for_reload && self.needs_return_to_base_rearm() {
+        if self.jet_ai.allow_interrupt_for_reload && self.is_out_of_special_reload_ammo(now) {
             self.jet_ai.has_pending_command = true;
             if self.jet_ai.pending_resume == HostJetPendingResume::None {
                 self.jet_ai.pending_resume =

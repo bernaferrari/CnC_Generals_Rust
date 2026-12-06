@@ -265,9 +265,8 @@ fn empty_jet_circles_last_airfield_not_own_pos() {
     tmpl.set_health(100.0);
     let mut jet = Object::new(tmpl, ObjectId(1), Team::USA);
     jet.set_position(Vec3::new(2000.0, 50.0, 0.0));
-    crate::fixture_content::arm_slot_with_stats(
+    crate::fixture_content::arm_with_stats_and_fields(
         &mut jet,
-        0,
         Weapon {
             damage: 50.0,
             range: 200.0,
@@ -277,10 +276,12 @@ fn empty_jet_circles_last_airfield_not_own_pos() {
             can_target_ground: true,
             ..Weapon::default()
         },
+        &["AutoReloadsClip = RETURN_TO_BASE"],
     );
     jet.capture_jet_producer_location(Some(Vec3::ZERO));
     assert!(!jet.is_at_jet_producer_location(80.0));
     assert!(jet.enter_circling_dead_airfield(
+        0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
     assert!(jet.jet_circling_dead_airfield());
@@ -2164,18 +2165,18 @@ End
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     raptor.mark_jet_command_for_reload_interrupt(true);
-    crate::fixture_content::arm_slot_with_stats(
+    crate::fixture_content::arm_with_stats_and_fields(
         &mut raptor,
-        0,
         crate::game_logic::Weapon {
             ammo: Some(0),
             clip_size: 2,
             ..crate::game_logic::Weapon::default()
         },
+        &["AutoReloadsClip = RETURN_TO_BASE"],
     );
 
     assert!(raptor.needs_return_to_base_rearm());
-    assert!(raptor.jet_empty_clip_should_auto_rtb());
+    assert!(raptor.jet_empty_clip_should_auto_rtb(3));
     assert_eq!(raptor.tick_jet_ai_update(3), JetAiTickAction::ReturnToBase);
     assert!(raptor.jet_ai.has_pending_command);
     assert_eq!(
@@ -2191,7 +2192,7 @@ End
     raptor.target = Some(ObjectId(9));
     raptor.jet_ai.allow_interrupt_for_reload = false;
     raptor.jet_ai.has_pending_command = false;
-    assert!(!raptor.jet_empty_clip_should_auto_rtb());
+    assert!(!raptor.jet_empty_clip_should_auto_rtb(3));
     raptor.begin_guard_retaliate(
         ObjectId(9),
         Some(Vec3::ZERO),

@@ -47,7 +47,7 @@ fn airfield_parking_rearm_docks_and_heals() {
 
     {
         let (jet, fixture_partition_jet) = logic.host_object_and_partition_mut(jet_id).unwrap();
-        crate::fixture_content::arm_with_stats(
+        crate::fixture_content::arm_with_stats_and_fields(
             jet,
             crate::game_logic::Weapon {
                 damage: 50.0,
@@ -58,6 +58,7 @@ fn airfield_parking_rearm_docks_and_heals() {
                 can_target_ground: true,
                 ..Default::default()
             },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
         );
         jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
         jet.weapon.as_mut().unwrap().ammo = Some(0);
@@ -164,7 +165,7 @@ fn airfield_parking_capacity_blocks_fifth_jet() {
             )
             .unwrap();
         if let Some(jet) = logic.objects.get_mut(&id) {
-            crate::fixture_content::arm_with_stats(
+            crate::fixture_content::arm_with_stats_and_fields(
                 jet,
                 crate::game_logic::Weapon {
                     damage: 10.0,
@@ -173,6 +174,7 @@ fn airfield_parking_capacity_blocks_fifth_jet() {
                     clip_size: 2,
                     ..Default::default()
                 },
+                &["AutoReloadsClip = RETURN_TO_BASE"],
             );
             jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
             jet.weapon.as_mut().unwrap().ammo = Some(0);
@@ -227,7 +229,7 @@ fn airfield_takeoff_keeps_parking_stall_for_airborne_jet() {
         .create_object("KeepStallRaptor", Team::USA, Vec3::new(10.0, 0.0, 0.0))
         .unwrap();
     if let Some(jet) = logic.objects.get_mut(&jet_id) {
-        crate::fixture_content::arm_with_stats(
+        crate::fixture_content::arm_with_stats_and_fields(
             jet,
             crate::game_logic::Weapon {
                 damage: 10.0,
@@ -236,6 +238,7 @@ fn airfield_takeoff_keeps_parking_stall_for_airborne_jet() {
                 clip_size: 2,
                 ..Default::default()
             },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
         );
         jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
         jet.weapon.as_mut().unwrap().ammo = Some(0);

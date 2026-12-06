@@ -53,7 +53,7 @@ impl GameLogic {
             if self
                 .objects
                 .get(&object_id)
-                .is_some_and(|o| o.is_out_of_special_reload_ammo())
+                .is_some_and(|o| o.is_out_of_special_reload_ammo(frame))
             {
                 if let Some(o) = self.objects.get_mut(&object_id) {
                     o.return_to_base_requested = true;
@@ -175,7 +175,7 @@ impl GameLogic {
                 }) {
                     if let Some(o) = self.objects.get_mut(&object_id) {
                         // C++ JetAIUpdate intercepts hunt STATE_FAILURE.
-                        if o.is_out_of_special_reload_ammo()
+                        if o.is_out_of_special_reload_ammo(frame)
                             || o.is_kind_of(crate::game_logic::KindOf::Aircraft)
                         {
                             o.return_to_base_requested = true;
@@ -1426,12 +1426,15 @@ mod hq_m6gcj_tests {
             ObjectId(7),
             Team::USA,
         );
-        crate::fixture_content::arm_with_stats(&mut jet, Weapon {
-            ammo: Some(0),
-            clip_size: 4,
-            ..Weapon::default()
-        });
-        jet.template_mut().primary_weapon_name = Some("RaptorMissileWeapon".to_string());
+        crate::fixture_content::arm_with_stats_and_fields(
+            &mut jet,
+            Weapon {
+                ammo: Some(0),
+                clip_size: 4,
+                ..Weapon::default()
+            },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
+        );
         jet.set_ai_state(
             AIState::AttackMoving,
             logic.frame,

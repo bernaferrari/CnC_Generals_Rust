@@ -109,7 +109,7 @@ impl GameLogic {
                     && (o.is_kind_of(KindOf::Aircraft) || o.object_type == ObjectType::Aircraft)
                     && (o.return_to_base_requested
                         || o.jet_circling_dead_airfield()
-                        || (o.needs_return_to_base_rearm() && Self::jet_is_idle_for_rtb(o)))
+                        || (o.is_out_of_special_reload_ammo(self.frame) && Self::jet_is_idle_for_rtb(o)))
             })
             .map(|(id, _)| *id)
             .collect();
@@ -584,6 +584,7 @@ impl GameLogic {
         }
         let entered = self.objects.get_mut(&jet_id).is_some_and(|jet| {
             jet.enter_circling_dead_airfield(
+                self.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             )
         });
@@ -2605,7 +2606,7 @@ impl GameLogic {
                 return false;
             }
             (
-                jet.needs_return_to_base_rearm(),
+                jet.is_out_of_special_reload_ammo(self.frame),
                 jet.return_to_base_requested,
                 jet.get_position(),
             )
@@ -3231,14 +3232,18 @@ End
             .unwrap();
         let object = world.objects.get_mut(&jet).unwrap();
         object.status.airborne_target = true;
-        crate::fixture_content::arm_with_stats(object, Weapon {
-            ammo: Some(0),
-            clip_size: 2,
-            reload_time: 0.0,
-            can_target_air: true,
-            can_target_ground: true,
-            ..Weapon::default()
-        });
+        crate::fixture_content::arm_with_stats_and_fields(
+            object,
+            Weapon {
+                ammo: Some(0),
+                clip_size: 2,
+                reload_time: 0.0,
+                can_target_air: true,
+                can_target_ground: true,
+                ..Weapon::default()
+            },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
+        );
         assert!(object.needs_return_to_base_rearm());
         // Circling damage belongs to JetAIUpdate's CIRCLING_DEAD_AIRFIELD,
         // entered when RETURN_TO_DEAD_AIRFIELD has finished its move. Put the
@@ -3312,6 +3317,7 @@ End
                     jet.return_to_base_requested = false;
                     jet.jet_ai.landing_in_progress = false;
                     assert!(jet.enter_circling_dead_airfield(
+                        0,
                         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                     ));
                 }

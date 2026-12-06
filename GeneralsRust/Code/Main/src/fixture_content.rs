@@ -734,7 +734,15 @@ pub(crate) fn arm(object: &mut crate::game_logic::Object, weapons: &[FixtureWeap
 
 /// [`arm`] with one PRIMARY authored from a test's stated stats.
 pub(crate) fn arm_with_stats(object: &mut crate::game_logic::Object, stats: crate::game_logic::Weapon) {
-    arm_with_slot_stats(object, [Some(stats), None, None]);
+    arm_with_stats_and_fields(object, stats, &[]);
+}
+
+pub(crate) fn arm_with_stats_and_fields(
+    object: &mut crate::game_logic::Object,
+    stats: crate::game_logic::Weapon,
+    fields: &[&str],
+) {
+    arm_with_slot_stats_and_fields(object, [Some(stats), None, None], [fields, &[], &[]]);
 }
 
 /// [`arm_slots`] authored from a test's stated stats (plus its stated fire

@@ -2374,7 +2374,7 @@ fn jet_out_of_ammo_paths_to_distant_airfield_then_rearms() {
 
     {
         let jet = logic.objects.get_mut(&jet_id).unwrap();
-        crate::fixture_content::arm_with_stats(
+        crate::fixture_content::arm_with_stats_and_fields(
             jet,
             crate::game_logic::Weapon {
                 damage: 50.0,
@@ -2385,6 +2385,7 @@ fn jet_out_of_ammo_paths_to_distant_airfield_then_rearms() {
                 can_target_ground: true,
                 ..Default::default()
             },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
         );
         jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
         jet.weapon.as_mut().unwrap().ammo = Some(0);
@@ -2482,7 +2483,7 @@ fn jet_airfield_rearm_waits_clip_reload_frames() {
         .unwrap();
     {
         let (jet, fixture_partition_jet) = logic.host_object_and_partition_mut(jet_id).unwrap();
-        crate::fixture_content::arm_with_stats(
+        crate::fixture_content::arm_with_stats_and_fields(
             jet,
             crate::game_logic::Weapon {
                 damage: 50.0,
@@ -2495,6 +2496,7 @@ fn jet_airfield_rearm_waits_clip_reload_frames() {
                 can_target_ground: true,
                 ..Default::default()
             },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
         );
         jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
         jet.weapon.as_mut().unwrap().ammo = Some(0);
@@ -2610,7 +2612,7 @@ End
         let jet = logic.objects.get_mut(&jet_id).unwrap();
         jet.producer_id = Some(af_id);
         jet.status.airborne_target = true;
-        crate::fixture_content::arm_with_stats(
+        crate::fixture_content::arm_with_stats_and_fields(
             jet,
             crate::game_logic::Weapon {
                 damage: 50.0,
@@ -2621,6 +2623,7 @@ End
                 can_target_ground: true,
                 ..Default::default()
             },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
         );
         jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
         jet.weapon.as_mut().unwrap().ammo = Some(0);

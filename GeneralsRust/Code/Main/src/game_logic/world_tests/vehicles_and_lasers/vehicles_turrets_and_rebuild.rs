@@ -109,7 +109,7 @@ fn taxiing_jet_heals_from_reserved_stall() {
         .create_object("TaxiHealRaptor", Team::USA, Vec3::new(10.0, 0.0, 0.0))
         .unwrap();
     if let Some(jet) = logic.objects.get_mut(&jet_id) {
-        crate::fixture_content::arm_with_stats(
+        crate::fixture_content::arm_with_stats_and_fields(
             jet,
             crate::game_logic::Weapon {
                 damage: 10.0,
@@ -118,6 +118,7 @@ fn taxiing_jet_heals_from_reserved_stall() {
                 clip_size: 2,
                 ..Default::default()
             },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
         );
         jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
         jet.weapon.as_mut().unwrap().ammo = Some(0);
@@ -259,15 +260,19 @@ fn queued_jet_reserves_exit_stall() {
             )
             .unwrap();
         if let Some(jet) = logic.objects.get_mut(&j) {
-            jet.weapon = Some(crate::game_logic::Weapon {
-                damage: 10.0,
-                range: 100.0,
-                reload_time: 0.0,
-                last_fire_time: -100.0,
-                ammo: Some(0),
-                clip_size: 2,
-                ..crate::game_logic::Weapon::default()
-            });
+            crate::fixture_content::arm_with_stats_and_fields(
+                jet,
+                crate::game_logic::Weapon {
+                    damage: 10.0,
+                    range: 100.0,
+                    reload_time: 0.0,
+                    last_fire_time: -100.0,
+                    ammo: Some(0),
+                    clip_size: 2,
+                    ..crate::game_logic::Weapon::default()
+                },
+                &["AutoReloadsClip = RETURN_TO_BASE"],
+            );
         }
         assert!(logic.try_return_to_base_rearm(j), "dock {i}");
     }
@@ -275,15 +280,19 @@ fn queued_jet_reserves_exit_stall() {
         .create_object("ExitReserveRaptor", Team::USA, Vec3::new(80.0, 40.0, 0.0))
         .unwrap();
     if let Some(jet) = logic.objects.get_mut(&inbound) {
-        jet.weapon = Some(crate::game_logic::Weapon {
-            damage: 10.0,
-            range: 100.0,
-            reload_time: 0.0,
-            last_fire_time: -100.0,
-            ammo: Some(0),
-            clip_size: 2,
-            ..crate::game_logic::Weapon::default()
-        });
+        crate::fixture_content::arm_with_stats_and_fields(
+            jet,
+            crate::game_logic::Weapon {
+                damage: 10.0,
+                range: 100.0,
+                reload_time: 0.0,
+                last_fire_time: -100.0,
+                ammo: Some(0),
+                clip_size: 2,
+                ..crate::game_logic::Weapon::default()
+            },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
+        );
     }
     assert!(
         !logic.try_return_to_base_rearm(inbound),

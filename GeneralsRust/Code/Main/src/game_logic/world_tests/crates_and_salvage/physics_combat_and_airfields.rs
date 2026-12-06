@@ -2109,7 +2109,7 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
     if let Some(o) = logic.objects.get_mut(&jet) {
         o.object_type = ObjectType::Aircraft;
         o.status.airborne_target = true;
-        crate::fixture_content::arm_with_stats(
+        crate::fixture_content::arm_with_stats_and_fields(
             o,
             crate::game_logic::Weapon {
                 damage: 10.0,
@@ -2118,10 +2118,9 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
                 clip_size: 1,
                 ..Default::default()
             },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
         );
         o.weapon.as_mut().unwrap().ammo = Some(0);
-        // Ensure weapon name peels RETURN_TO_BASE.
-        o.template_mut().primary_weapon_name = Some("AmericaJetRaptorRocketPods".into());
     }
     // While runways busy, RTB is accepted (LANDING_AWAIT_CLEARANCE keeps the
     // stall) but the jet must not dock.
@@ -2211,7 +2210,7 @@ fn airfield_takeoff_releases_parking_slot() {
         .unwrap();
     {
         let jet = logic.objects.get_mut(&jet_id).unwrap();
-        crate::fixture_content::arm_with_stats(
+        crate::fixture_content::arm_with_stats_and_fields(
             jet,
             crate::game_logic::Weapon {
                 damage: 50.0,
@@ -2222,6 +2221,7 @@ fn airfield_takeoff_releases_parking_slot() {
                 can_target_ground: true,
                 ..Default::default()
             },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
         );
         jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
         jet.weapon.as_mut().unwrap().ammo = Some(0);
@@ -2267,7 +2267,7 @@ fn airfield_takeoff_releases_parking_slot() {
         .unwrap();
     {
         let j = logic.objects.get_mut(&jet2).unwrap();
-        crate::fixture_content::arm_with_stats(
+        crate::fixture_content::arm_with_stats_and_fields(
             j,
             crate::game_logic::Weapon {
                 damage: 10.0,
@@ -2276,6 +2276,7 @@ fn airfield_takeoff_releases_parking_slot() {
                 clip_size: 2,
                 ..Default::default()
             },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
         );
         j.weapon.as_mut().unwrap().last_fire_time = -100.0;
         j.weapon.as_mut().unwrap().ammo = Some(0);
@@ -2436,7 +2437,7 @@ fn helipad_landing_uses_two_point_descent_not_pad_snap() {
         .expect("comanche");
     {
         let heli = logic.objects.get_mut(&heli_id).unwrap();
-        crate::fixture_content::arm_with_stats(
+        crate::fixture_content::arm_with_stats_and_fields(
             heli,
             crate::game_logic::Weapon {
                 damage: 10.0,
@@ -2445,6 +2446,7 @@ fn helipad_landing_uses_two_point_descent_not_pad_snap() {
                 clip_size: 4,
                 ..Default::default()
             },
+            &["AutoReloadsClip = RETURN_TO_BASE"],
         );
         heli.weapon.as_mut().unwrap().last_fire_time = -100.0;
         heli.weapon.as_mut().unwrap().ammo = Some(0);
