@@ -3,7 +3,7 @@ use super::{CnCGameEngine, GameState};
 use crate::gpui_menu::options_style::{OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
 use crate::gpui_menu::score::ScoreSummary;
 use crate::gpui_menu::{
-    CreditLine, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
+    CreditLine, MapPreview, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
     MenuTextEdit, MenuWindow, StartPosition,
 };
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
@@ -32,23 +32,27 @@ fn write_menu_artwork(
     use game_client::display::image::ImageStatus;
     use image::{GenericImageView, ImageFormat};
 
-    let filename = source.get_filename().replace('\\', "/");
-    let Some(stem) = Path::new(&filename).file_stem().and_then(|stem| stem.to_str()) else {
-        return false;
-    };
-    let page = {
+    let decoded;
+    let page = if let Some(image) = source.get_image_data() {
+        image
+    } else {
+        let filename = source.get_filename().replace('\\', "/");
+        let Some(stem) = Path::new(&filename).file_stem().and_then(|stem| stem.to_str()) else {
+            return false;
+        };
         let Ok(mut assets) = assets.lock() else {
             return false;
         };
-        [("dds", ImageFormat::Dds), ("tga", ImageFormat::Tga)]
+        decoded = [("dds", ImageFormat::Dds), ("tga", ImageFormat::Tga)]
             .into_iter()
             .find_map(|(extension, format)| {
                 let path = format!("Art/Textures/{stem}.{extension}");
                 let bytes = assets.archive_file_system_mut().open_file_sync(&path).ok()?;
                 image::load_from_memory_with_format(&bytes, format).ok()
-            })
+            });
+        let Some(image) = decoded.as_ref() else { return false };
+        image
     };
-    let Some(page) = page else { return false };
     let (width, height) = page.dimensions();
     let uv = source.get_uv();
     if !(0.0..=1.0).contains(&uv.min.x)
@@ -65,16 +69,16 @@ fn write_menu_artwork(
     if left >= right || top >= bottom {
         return false;
     }
-    let logo = page.crop_imm(left, top, right - left, bottom - top);
-    let logo = if source.has_status(ImageStatus::ROTATED_90_CLOCKWISE) {
-        logo.rotate270()
+    let image = page.crop_imm(left, top, right - left, bottom - top);
+    let image = if source.has_status(ImageStatus::ROTATED_90_CLOCKWISE) {
+        image.rotate270()
     } else {
-        logo
+        image
     };
-    logo.save(destination).is_ok()
+    image.save(destination).is_ok()
 }
 
-struct ScoreArtCache {
+struct MenuArtCache {
     directory: tempfile::TempDir,
     images: BTreeMap<String, Option<PathBuf>>,
 }
@@ -85,7 +89,7 @@ pub(super) struct GpuiMenuHost {
     game_window_hidden: bool,
     unavailable: bool,
     shell_backdrop: Option<ShellBackdrop>,
-    score_artwork: Option<ScoreArtCache>,
+    menu_artwork: Option<MenuArtCache>,
 }
 
 impl GpuiMenuHost {
@@ -103,7 +107,7 @@ impl GpuiMenuHost {
         artwork: Option<&game_client::display::image::Image>,
         assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     ) {
-        let scene = screen.uses_shell_scene();
+        let scene = screen.uses_shell_scene() || screen.uses_skirmish_layout();
         if self.unavailable || !(scene || screen.options.is_some()) {
             return;
         }
@@ -124,35 +128,56 @@ impl GpuiMenuHost {
         screen.shell_logo = self.shell_backdrop.as_ref().and_then(|scene| scene.logo.clone());
     }
 
-    fn add_score_artwork(
+    fn add_menu_artwork(
         &mut self,
         screen: &mut MenuScreen,
         client: &game_client::core::GameClient,
+        world: &gamelogic::system::engine_stores::WorldServices,
         assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     ) {
-        let Some(score) = screen.controls.iter_mut().find_map(|control| match control {
-            MenuControl::ScoreSummary(score) => Some(score),
-            _ => None,
-        }) else {
+        if !screen.uses_skirmish_layout() && !screen.controls.iter().any(|control| {
+            matches!(control, MenuControl::ScoreSummary(_) | MenuControl::MapPreview(_))
+        }) {
             return;
-        };
-        if self.score_artwork.is_none()
-            && let Ok(directory) = tempfile::Builder::new().prefix("generals-gpui-score-").tempdir()
+        }
+        if self.menu_artwork.is_none()
+            && let Ok(directory) = tempfile::Builder::new().prefix("generals-gpui-art-").tempdir()
         {
-            self.score_artwork = Some(ScoreArtCache {
+            self.menu_artwork = Some(MenuArtCache {
                 directory,
                 images: BTreeMap::new(),
             });
         }
-        if let Some(cache) = &mut self.score_artwork {
-            score.resolve_artwork(|name| {
-                let index = cache.images.len();
-                cache.images.entry(name.to_owned()).or_insert_with(|| {
-                    let image = client.receiving_ui_image(name)?;
+        let Some(cache) = &mut self.menu_artwork else { return };
+        let mut export = |name: &str| {
+            let index = cache.images.len();
+            cache.images
+                .entry(name.to_owned())
+                .or_insert_with(|| {
                     let path = cache.directory.path().join(format!("{index}.png"));
+                    if let Some(image) = client.receiving_ui_image(name) {
+                        return write_menu_artwork(image, assets, &path).then_some(path);
+                    }
+                    let collection = world.client_image_collection().lock().ok()?.clone()?;
+                    let collection = collection.downcast_ref::<parking_lot::RwLock<
+                        game_client::display::image::ImageCollection,
+                    >>()?.read();
+                    let image = collection.find_image_by_name(name)?;
                     write_menu_artwork(image, assets, &path).then_some(path)
-                }).clone()
-            });
+                })
+                .clone()
+        };
+        if screen.uses_skirmish_layout() {
+            screen.frame_art = export("MainMenuRuler");
+        }
+        for control in &mut screen.controls {
+            match control {
+                MenuControl::ScoreSummary(score) => score.resolve_artwork(&mut export),
+                MenuControl::MapPreview(preview) => {
+                    preview.image = preview.image_name.as_deref().and_then(&mut export);
+                }
+                _ => {}
+            }
         }
     }
 
@@ -246,7 +271,10 @@ impl CnCGameEngine {
             .and_then(|menu| {
                 let logo = self.game_client.receiving_ui_image("GeneralsLogo");
                 menu.add_shell_backdrop(&mut screen, logo, &self.application_assets);
-                menu.add_score_artwork(&mut screen, &self.game_client, &self.application_assets);
+                menu.add_menu_artwork(
+                    &mut screen, &self.game_client, &self.game_logic.world_services,
+                    &self.application_assets,
+                );
                 menu.poll(&self.window, &screen)
             });
         let engine = self;
@@ -378,6 +406,7 @@ fn project_screen(
             controls: vec![MenuControl::Credits(credits)],
             shell_backdrop: None,
             shell_logo: None,
+            frame_art: None,
             options: None,
         });
     }
@@ -452,6 +481,7 @@ fn project_screen(
         controls,
         shell_backdrop: None,
         shell_logo: None,
+        frame_art: None,
         options,
     })
 }
@@ -610,12 +640,29 @@ fn collect_controls(
     let enabled = parent_enabled && window.is_enabled();
     let name = window.get_name();
     let text = window.get_text();
+    if !text.is_empty() && matches!(
+        name,
+        "SkirmishGameOptionsMenu.wnd:StaticTextTitle" | "SkirmishMapSelectMenu.wnd:"
+    ) {
+        projection.push(window, area, MenuControl::ScreenTitle(text.to_owned()));
+        return Some(());
+    }
+    if !text.is_empty() && matches!(
+        name,
+        "SkirmishGameOptionsMenu.wnd:StaticTextMapPreview"
+            | "SkirmishGameOptionsMenu.wnd:TextEntryMapDisplay"
+    ) {
+        projection.push(window, area, MenuControl::MapCaption(text.to_owned()));
+        return Some(());
+    }
     let area = if projection.options.is_some() {
         option_area(name, area)
     } else {
         area
     };
-    if name.eq_ignore_ascii_case("SkirmishGameOptionsMenu.wnd:MapWindow") {
+    if name.eq_ignore_ascii_case("SkirmishGameOptionsMenu.wnd:MapWindow")
+        || name.eq_ignore_ascii_case("SkirmishMapSelectMenu.wnd:WinMapPreview")
+    {
         let (width, height) = window.get_size();
         if width > 0 && height > 0 {
             let positions: Vec<_> = window
@@ -625,7 +672,8 @@ fn collect_controls(
                     let child = child.borrow();
                     let child_name = child.get_name();
                     let index = child_name
-                        .strip_prefix("SkirmishGameOptionsMenu.wnd:ButtonMapStartPosition")?
+                        .strip_prefix("SkirmishGameOptionsMenu.wnd:ButtonMapStartPosition")
+                        .or_else(|| child_name.strip_prefix("SkirmishMapSelectMenu.wnd:ButtonMapStartPosition"))?
                         .parse::<u8>()
                         .ok()
                         .filter(|index| *index < 8)?;
@@ -649,8 +697,12 @@ fn collect_controls(
                     })
                 })
                 .collect();
-            if !positions.is_empty() {
-                projection.push(window, area, MenuControl::StartPositions(positions));
+            let image_name = window.get_enabled_draw_data(0).and_then(|draw| draw.image)
+                .map(|image| image.name);
+            if image_name.is_some() || !positions.is_empty() {
+                projection.push(window, area, MenuControl::MapPreview(MapPreview {
+                    image_name, image: None, width: width as u32, height: height as u32, positions,
+                }));
             }
         }
         return Some(());

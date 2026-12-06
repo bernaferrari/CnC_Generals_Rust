@@ -2,6 +2,7 @@
 pub(crate) mod options_style;
 pub(crate) mod score;
 mod shell_style;
+mod skirmish;
 mod text_input;
 
 use game_client::gui::gadgets::text::ValidationMode;
@@ -119,15 +120,27 @@ pub(crate) struct StartPosition {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MapPreview {
+    #[serde(skip)]
+    pub image_name: Option<String>,
+    pub image: Option<PathBuf>,
+    pub width: u32,
+    pub height: u32,
+    pub positions: Vec<StartPosition>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuControl {
     Label(String),
+    ScreenTitle(String),
+    MapCaption(String),
     LobbyHeading { column: u8, text: String },
     ScoreSummary(score::ScoreSummary),
     Choices(MenuChoices),
     Slider(MenuSlider),
     Text(MenuText),
     Credits(Vec<CreditLine>),
-    StartPositions(Vec<StartPosition>),
+    MapPreview(MapPreview),
     Progress {
         label: String,
         percent: u8,
@@ -148,7 +161,7 @@ impl MenuControl {
         match (self, requested) {
             (Self::Credits(_), MenuAction::DismissCredits) => true,
             (
-                Self::StartPositions(positions),
+                Self::MapPreview(MapPreview { positions, .. }),
                 MenuAction::Press(name) | MenuAction::RightPress(name),
             ) => positions
                 .iter()
@@ -187,6 +200,8 @@ pub(crate) struct MenuScreen {
     #[serde(default)]
     pub shell_logo: Option<PathBuf>,
     #[serde(default)]
+    pub frame_art: Option<PathBuf>,
+    #[serde(default)]
     pub options: Option<options_style::OptionsLayout>,
 }
 
@@ -218,6 +233,10 @@ fn lobby_slot_cell(control: &MenuControl) -> Option<(usize, usize)> {
 }
 
 impl MenuScreen {
+    pub(super) fn uses_skirmish_layout(&self) -> bool {
+        matches!(self.layout.as_str(), "skirmishgameoptionsmenu.wnd" | "skirmishmapselectmenu.wnd")
+    }
+
     pub(crate) fn uses_shell_scene(&self) -> bool {
         matches!(self.layout.as_str(), "mainmenu.wnd" | "singleplayermenu.wnd" | "difficultyselect.wnd")
     }
@@ -540,6 +559,7 @@ impl Render for MenuView {
             _ => None,
         });
         let options = self.frame.screen.options.as_ref();
+        let skirmish_screen = self.frame.screen.uses_skirmish_layout();
         let colors = Theme::global(cx).tokens.colors;
         let text_fields = &self.text_fields;
         let open_choices = self.open_choices.as_deref();
@@ -556,9 +576,9 @@ impl Render for MenuView {
             .w_full()
             .when(!shell_screen, |body| body.h_full())
             .when(shell_screen, |body| body.min_h(px(0.)))
-            .when(options.is_none() && score.is_none(), |body| body.p_6())
+            .when(options.is_none() && score.is_none() && !skirmish_screen, |body| body.p_6())
             .when(score.is_some(), |body| body.px(px(46.)).py(px(30.)))
-            .when(!shell_screen && score.is_none(), |body| body.bg(colors.background))
+            .when(!shell_screen && score.is_none() && !skirmish_screen, |body| body.bg(colors.background))
             .text_color(colors.foreground)
             .id("menu-controls")
             .track_focus(&self.focus)
@@ -607,7 +627,7 @@ impl Render for MenuView {
                 window.prevent_default();
                 cx.stop_propagation();
             }))
-            .when(options.is_none(), |body| body.overflow_y_scroll());
+            .when(options.is_none() && !skirmish_screen, |body| body.overflow_y_scroll());
 
         let mut render_row = |index: usize, row: MenuRow<'_>| {
             let control = match row {
@@ -617,7 +637,10 @@ impl Render for MenuView {
                 }
             };
             let (event, alternate, text, enabled, selected, checkbox) = match control {
-                MenuControl::Label(text) | MenuControl::LobbyHeading { text, .. } => {
+                MenuControl::Label(text)
+                | MenuControl::ScreenTitle(text)
+                | MenuControl::MapCaption(text)
+                | MenuControl::LobbyHeading { text, .. } => {
                     return div()
                         .px_4()
                         .py_2()
@@ -625,8 +648,8 @@ impl Render for MenuView {
                         .into_any_element();
                 }
                 MenuControl::ScoreSummary(score) => return score.render(&colors),
-                MenuControl::StartPositions(positions) => {
-                    return render_start_positions(positions, index, revision, &colors, cx);
+                MenuControl::MapPreview(preview) => {
+                    return render_map_preview(preview, index, revision, &colors, cx);
                 }
                 MenuControl::Credits(lines) => {
                     return render_credits(lines, revision, &colors);
@@ -710,7 +733,7 @@ impl Render for MenuView {
                             }),
                     )
                 })
-                .when(shell_screen || score.is_some(), |button| {
+                .when(shell_screen || score.is_some() || skirmish_screen, |button| {
                     button
                         .rounded_none()
                         .border_t_1()
@@ -783,6 +806,9 @@ impl Render for MenuView {
                 }))
                 .child(pane.relative().children(content).child(footer.children(actions)))
                 .into_any_element()
+        } else if skirmish_screen {
+            pane.child(skirmish::render(&self.frame.screen, backdrop, &colors, render_row))
+                .into_any_element()
         } else {
             let controls = pane.children(self.frame.screen.rows().into_iter().enumerate()
                 .map(|(index, row)| render_row(index, row)));
@@ -846,23 +872,31 @@ fn render_lobby(
         .into_any_element()
 }
 
-fn render_start_positions(
-    positions: &[StartPosition],
+fn render_map_preview(
+    preview: &MapPreview,
     section: usize,
     revision: u64,
     colors: &ColorTokens,
     cx: &mut Context<MenuView>,
 ) -> gpui::AnyElement {
+    let width = preview.width as f32;
+    let height = preview.height as f32;
+    let scale = (250.0 / width.max(1.0)).min(218.0 / height.max(1.0));
     div()
         .relative()
-        .w_full()
-        .h(px(164.))
-        .rounded_md()
+        .w(px(width * scale))
+        .h(px(height * scale))
+        .max_w_full()
+        .border_1()
+        .border_color(colors.border)
         .bg(colors.input)
         .tab_group()
         .tab_index(section as isize)
         .tab_stop(false)
-        .children(positions.iter().enumerate().map(|(index, position)| {
+        .children(preview.image.as_deref().map(|path| {
+            img(path).absolute().inset_0().size_full().object_fit(ObjectFit::Fill)
+        }))
+        .children(preview.positions.iter().enumerate().map(|(index, position)| {
             let name = position.name.clone();
             let background = if position.occupied {
                 0x576c8e
