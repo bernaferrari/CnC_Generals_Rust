@@ -44,7 +44,7 @@ use animation_bridge::{
     apply_loaded_audio_settings_to_manager, read_audio_settings_from_game_fs, AnimatedSoundBridge,
 };
 #[cfg(not(target_arch = "wasm32"))]
-use rodio_hook::{get_rodio_stream_handle, live_audio_file_cache};
+use rodio_hook::get_rodio_stream_handle;
 #[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
 use rodio_hook::{wav_channel_count, CachedAudioBytes, RodioPlaybackHook, RodioSinkState, RodioVoice};
 #[cfg(target_arch = "wasm32")]
@@ -711,6 +711,8 @@ pub struct AudioManager {
 
     // Audio event registry
     all_audio_event_info: HashMap<AsciiString, Arc<AudioEventInfo>>,
+    /// C++ `MilesAudioManager`-owned audio file cache.
+    audio_file_cache: Arc<AudioFileCache>,
     /// Per-manager audio file duration cache (was process FILE_LENGTH_CACHE).
     file_length_cache: Mutex<HashMap<AsciiString, Real>>,
     audio_handle_pool: AudioHandle,
@@ -804,6 +806,7 @@ impl AudioManager {
             music_tracks: Vec::new(),
             current_music_track: String::new(),
             all_audio_event_info: HashMap::new(),
+            audio_file_cache: Arc::new(AudioFileCache::new(16 * 1024 * 1024)),
             file_length_cache: Mutex::new(HashMap::new()),
             audio_handle_pool: 1000, // Start at some reasonable value
             adjusted_volumes: Vec::new(),

@@ -25,10 +25,8 @@ use crate::common::game_engine::{GameClientInterface, GameEngine};
 use crate::common::global_data::GlobalData as RuntimeGlobalData;
 use crate::common::recorder::Recorder;
 use crate::common::version::Version;
-use crate::common::audio::audio_cache::AudioFileCache;
 use crate::common::audio::game_audio::{
-    AudioLocalityResolver, AudioManager as GameAudioManager, AudioViewResolver,
-    SoundPlaybackHook,
+    AudioLocalityResolver, AudioViewResolver, SoundPlaybackHook,
 };
 use crate::common::audio::gameplay_audio_dispatch::GameplayAudioDispatch;
 use crate::common::audio::audio_event_rts::AudioEventOwnerResolver;
@@ -116,7 +114,7 @@ pub struct SystemStores {
     pub recorder: Mutex<Option<Arc<Mutex<Recorder>>>>,
     pub version: Mutex<Option<Arc<ParkingRwLock<Version>>>>,
     /// C++ TheAudio — owned per CommonServices instance.
-    pub the_audio: Mutex<Option<Arc<Mutex<GameAudioManager>>>>,
+    pub the_audio: Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
     /// WW3D animated-sound definition bag (per CommonServices).
     pub animated_sound_mgr: Arc<AnimatedSoundMgr>,
     pub sound_playback_hook: Mutex<Option<Arc<dyn SoundPlaybackHook>>>,
@@ -125,7 +123,6 @@ pub struct SystemStores {
     pub audio_locality_resolver: Mutex<Option<Arc<dyn AudioLocalityResolver>>>,
     pub audio_view_resolver: Mutex<Option<Arc<dyn AudioViewResolver>>>,
     pub play_failure_reports: Mutex<std::collections::HashMap<String, String>>,
-    pub live_audio_file_cache: Arc<AudioFileCache>,
     /// Rodio default output stream slot (non-wasm). Stored as opaque mutex payload
     /// so system_stores does not depend on rodio types at the type level.
     pub rodio_stream_slot: Mutex<Option<Box<dyn std::any::Any + Send>>>,
@@ -202,7 +199,6 @@ impl SystemStores {
             audio_locality_resolver: Mutex::new(None),
             audio_view_resolver: Mutex::new(None),
             play_failure_reports: Mutex::new(std::collections::HashMap::new()),
-            live_audio_file_cache: Arc::new(AudioFileCache::new(16 * 1024 * 1024)),
             rodio_stream_slot: Mutex::new(None),
             gameplay_audio_dispatch: Mutex::new(None),
             audio_event_owner_resolver: Mutex::new(None),

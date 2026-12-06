@@ -603,7 +603,9 @@ fn the_audio_singleton_registers_rodio_not_wwaudio() {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .clone()
-        .expect("the_audio must be the live Common AudioManager singleton");
+        .expect("the_audio must be the live Common AudioManager singleton")
+        .downcast::<std::sync::Mutex<AudioManager>>()
+        .expect("the_audio type");
     assert!(Arc::ptr_eq(&manager, &live));
     assert!(
         sound_playback_hook_registered(),

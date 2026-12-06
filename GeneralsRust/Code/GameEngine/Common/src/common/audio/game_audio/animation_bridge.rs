@@ -139,7 +139,10 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         if let Some(existing) = slot.as_ref() {
-            return existing.clone();
+            return existing
+                .clone()
+                .downcast::<Mutex<AudioManager>>()
+                .expect("the_audio type");
         }
     }
 
@@ -152,6 +155,7 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
         created.movie_pcm_output =
             get_rodio_stream_handle().map(movie_pcm::MoviePcmOutput::from_device);
     }
+    let audio_file_cache = created.audio_file_cache.clone();
     let manager = Arc::new(Mutex::new(created));
     {
         let mut slot = services
@@ -160,12 +164,15 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         if let Some(existing) = slot.as_ref() {
-            return existing.clone();
+            return existing
+                .clone()
+                .downcast::<Mutex<AudioManager>>()
+                .expect("the_audio type");
         }
         *slot = Some(manager.clone());
     }
     #[cfg(not(target_arch = "wasm32"))]
-    register_rodio_playback_hook();
+    register_rodio_playback_hook(audio_file_cache);
     #[cfg(target_arch = "wasm32")]
     register_wasm_playback_hook();
     register_animation_sound_library(manager.clone());
@@ -184,6 +191,11 @@ pub fn get_global_audio_manager() -> Option<Arc<Mutex<AudioManager>>> {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .clone()
+        .map(|erased| {
+            erased
+                .downcast::<Mutex<AudioManager>>()
+                .expect("the_audio type")
+        })
 }
 
 const AUDIO_INI_FILES: &[&str] = &[

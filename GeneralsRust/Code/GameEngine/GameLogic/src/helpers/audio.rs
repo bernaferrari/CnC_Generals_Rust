@@ -1222,6 +1222,11 @@ mod leftover_the_audio_tests {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .clone()
+                .and_then(|erased| {
+                    erased
+                        .downcast::<std::sync::Mutex<game_engine::common::audio::game_audio::AudioManager>>()
+                        .ok()
+                })
         };
         let a = new_world_services();
         let b = new_world_services();
