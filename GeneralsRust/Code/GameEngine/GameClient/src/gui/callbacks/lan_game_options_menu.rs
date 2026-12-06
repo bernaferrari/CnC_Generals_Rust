@@ -1,7 +1,6 @@
 //! LanGameOptionsMenu.cpp callback port.
 //!
-//! Uses thread-local RefCell for window state (idiomatic Rust for single-threaded GUI)
-//! and Cell<bool> global flags matching C++ statics (via mod.rs helpers).
+//! Menu state and lobby are owned by the receiving window manager.
 
 use crate::display::image::get_mapped_image_collection;
 use crate::game_text::GameText;
@@ -33,8 +32,7 @@ const KEY_ESC: usize = 0x1B;
 const KEY_STATE_UP: usize = 0x0001;
 const MAX_SLOTS: usize = 8;
 
-/// Window state stored in thread-local RefCell (single-threaded GUI)
-/// This replaces Arc<Mutex> with zero-overhead RefCell
+/// Window state stored on the receiving WindowManagerOwner (single-threaded GUI).
 #[derive(Default)]
 pub(crate) struct LanGameOptionsState {
     /// The owning UI tree's `TheLANGameInfo` lobby, bound at owner construction.
@@ -83,16 +81,6 @@ impl LanGameOptionsState {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_LAN_GAME_OPTIONS: RefCell<LanGameOptionsState> =
-        RefCell::new(LanGameOptionsState::for_setup(
-            crate::gui::lan_setup::test_lan_setup_handle(),
-        ));
-    static TEST_LAN_MAP_SELECT_LAYOUT: RefCell<Option<Rc<RefCell<WindowLayout>>>> =
-        const { RefCell::new(None) };
-}
-
 fn with_state_on_owner<R>(
     owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
     f: impl FnOnce(&mut LanGameOptionsState) -> R,
@@ -101,14 +89,7 @@ fn with_state_on_owner<R>(
     if let Some(owner) = owner {
         return owner.with_lan_game_options_mut(|state| f.take().expect("lan")(&mut state.borrow_mut()));
     }
-    #[cfg(test)]
-    {
-        return TEST_LAN_GAME_OPTIONS.with(|s| f.take().expect("lan")(&mut s.borrow_mut()));
-    }
-    #[cfg(not(test))]
-    {
-        panic!("LAN options menu requires a WindowManagerOwner or live GameClient");
-    }
+    panic!("LAN options menu requires a WindowManagerOwner or live GameClient");
 }
 
 fn with_state<R>(f: impl FnOnce(&mut LanGameOptionsState) -> R, owner: Option<&crate::gui::window_manager::WindowManagerOwner>) -> R {
@@ -127,16 +108,7 @@ fn with_lan_map_select_layout_on_owner<R>(
     if let Some(owner) = owner {
         return owner.with_lan_map_select_layout_mut(|layout| f.take().expect("lan layout")(layout));
     }
-    #[cfg(test)]
-    {
-        return TEST_LAN_MAP_SELECT_LAYOUT.with(|layout| {
-            f.take().expect("lan layout")(&mut layout.borrow_mut())
-        });
-    }
-    #[cfg(not(test))]
-    {
-        f.take().expect("lan layout")(&mut None)
-    }
+    f.take().expect("lan layout")(&mut None)
 }
 
 fn with_lan_map_select_layout<R>(f: impl FnOnce(&mut Option<Rc<RefCell<WindowLayout>>>) -> R, owner: Option<&crate::gui::window_manager::WindowManagerOwner>) -> R {

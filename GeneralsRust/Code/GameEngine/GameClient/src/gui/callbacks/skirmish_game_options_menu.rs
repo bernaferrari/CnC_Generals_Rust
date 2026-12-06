@@ -59,7 +59,7 @@ const NO_FPS_LIMIT_SLIDER_VALUE: i32 = 61;
 const GREATER_NO_FPS_LIMIT: i32 = 1000;
 const UNKNOWN_MAP_PREVIEW_IMAGE: &str = "UnknownMap";
 
-/// Window state stored in thread-local RefCell (single-threaded GUI)
+/// Window state stored on the receiving WindowManagerOwner (single-threaded GUI).
 #[derive(Default)]
 pub(crate) struct SkirmishGameOptionsState {
     parent_id: i32,
@@ -118,17 +118,7 @@ impl SkirmishGameOptionsState {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_SKIRMISH_GAME_OPTIONS: RefCell<SkirmishGameOptionsState> =
-        RefCell::new(SkirmishGameOptionsState::for_setup(
-            crate::gui::skirmish_setup::test_skirmish_setup_handle(),
-        ));
-    static TEST_SKIRMISH_MAP_SELECT_LAYOUT: RefCell<Option<Rc<RefCell<WindowLayout>>>> =
-        const { RefCell::new(None) };
-}
-
-/// Access state with closure (owner / live client / test fallback).
+/// Access state through the receiving owner; ownerless use has no process fallback.
 fn with_state_on_owner<R>(
     owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
     f: impl FnOnce(&mut SkirmishGameOptionsState) -> R,
@@ -144,21 +134,9 @@ fn with_state_on_owner<R>(
             f.take().expect("skirmish")(&mut guard)
         });
     }
-    #[cfg(test)]
-    {
-        return TEST_SKIRMISH_GAME_OPTIONS.with(|s| {
-            let mut guard = s
-                .try_borrow_mut()
-                .expect("skirmish options re-entrant mut borrow on test TLS");
-            f.take().expect("skirmish")(&mut guard)
-        });
-    }
-    #[cfg(not(test))]
-    {
-        panic!(
-            "skirmish options require a WindowManagerOwner loan or live GameClient; no process scratch"
-        );
-    }
+    panic!(
+        "skirmish options require a WindowManagerOwner loan or live GameClient; no process scratch"
+    );
 }
 
 
@@ -172,16 +150,7 @@ fn with_skirmish_map_select_layout_on_owner<R>(
             f.take().expect("skirmish layout")(layout)
         });
     }
-    #[cfg(test)]
-    {
-        return TEST_SKIRMISH_MAP_SELECT_LAYOUT.with(|layout| {
-            f.take().expect("skirmish layout")(&mut layout.borrow_mut())
-        });
-    }
-    #[cfg(not(test))]
-    {
-        f.take().expect("skirmish layout")(&mut None)
-    }
+    f.take().expect("skirmish layout")(&mut None)
 }
 
 fn with_skirmish_map_select_layout<R>(
