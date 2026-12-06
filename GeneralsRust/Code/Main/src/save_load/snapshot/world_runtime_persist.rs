@@ -854,7 +854,7 @@ pub(super) fn apply_world_runtime(
             .map_err(SaveLoadError::Corrupted)?;
         terrain.restore_active_boundary_from_snapshot(persist.terrain_active_boundary);
         if !persist.polygon_water.is_empty() {
-            game_logic.restore_polygon_water_projection(&terrain);
+            game_logic.restore_polygon_water_projection(terrain.geometry(), terrain.regions());
         }
     }
 

@@ -332,7 +332,7 @@ fn flush_receiving_water_tracks(
         let terrain = world.world_services.terrain().read().map_err(|_| {
             game_client::terrain::TerrainError::WaterError("receiving map terrain poisoned".into())
         })?;
-        visual.flush_water_tracks_with_terrain(&terrain);
+        visual.flush_water_tracks_with_regions(terrain.regions());
     } else {
         visual.flush_water_tracks();
     }

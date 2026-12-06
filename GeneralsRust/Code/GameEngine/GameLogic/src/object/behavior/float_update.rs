@@ -128,7 +128,7 @@ impl UpdateModuleInterface for FloatUpdate {
             let water_z = crate::terrain::get_terrain_logic()
                 .try_read()
                 .ok()
-                .and_then(|terrain| terrain.water_height_at_location(pos.x, pos.y));
+                .and_then(|terrain| terrain.regions().water_height_at_location(pos.x, pos.y));
             if let Some(water_z) = water_z.filter(|height| height.is_finite()) {
                 pos.z = water_z;
                 let _ = me.set_position(&pos);

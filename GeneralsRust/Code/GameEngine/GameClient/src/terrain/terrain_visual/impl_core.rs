@@ -768,8 +768,8 @@ impl TerrainVisualImpl {
     }
 
     /// The receiving terrain logic selects the original polygon or visual grid.
-    pub fn flush_water_tracks_with_terrain(&mut self, terrain: &gamelogic::terrain::TerrainLogic) {
-        self.flush_water_tracks_inner(Some(terrain));
+    pub fn flush_water_tracks_with_regions(&mut self, regions: &generals_sim::terrain::TerrainRegions) {
+        self.flush_water_tracks_inner(Some(regions));
     }
 
     pub fn has_water_tracks_to_draw(&self) -> bool {
@@ -778,9 +778,9 @@ impl TerrainVisualImpl {
             && !self.water_tracks.used_handles().is_empty()
     }
 
-    fn flush_water_tracks_inner(&mut self, terrain: Option<&gamelogic::terrain::TerrainLogic>) {
+    fn flush_water_tracks_inner(&mut self, regions: Option<&generals_sim::terrain::TerrainRegions>) {
         struct SampledWaterHeight<'a> {
-            terrain: Option<&'a gamelogic::terrain::TerrainLogic>,
+            regions: Option<&'a generals_sim::terrain::TerrainRegions>,
             water_y: f32,
             grid: Option<&'a WaterGridCpuState>,
             world_to_grid: std::cell::OnceCell<Mat4>,
@@ -790,7 +790,7 @@ impl TerrainVisualImpl {
                 let sample_grid = || {
                     let grid = self.grid?;
                     let (cells_x, cells_y, cell_size) = grid.resolution;
-                    let require_mesh_bounds = self.terrain.is_some();
+                    let require_mesh_bounds = self.regions.is_some();
                     let (gx, gy) = match (require_mesh_bounds, grid.lookup_basis) {
                         (true, Some(basis)) => basis.grid_coordinates(x, y, cell_size),
                         _ => {
@@ -815,10 +815,8 @@ impl TerrainVisualImpl {
                     };
                     Some(grid.transform.w_axis.z + delta)
                 };
-                let height = match self.terrain {
-                    Some(terrain) => {
-                        terrain.water_surface_height_with_visual_grid(x, y, sample_grid)
-                    }
+                let height = match self.regions {
+                    Some(regions) => regions.water_surface_height_with_visual_grid(x, y, sample_grid),
                     None => sample_grid(),
                 };
                 height.unwrap_or(self.water_y)
@@ -832,7 +830,7 @@ impl TerrainVisualImpl {
         let use_grid =
             self.water_grid_enabled && cells_x >= 1.0 && cells_y >= 1.0 && cell_size > 0.0;
         let flush = self.water_tracks.flush(&SampledWaterHeight {
-            terrain,
+            regions,
             water_y: self.water_rules.position[2],
             grid: use_grid.then_some(&self.water_grid),
             world_to_grid: std::cell::OnceCell::new(),

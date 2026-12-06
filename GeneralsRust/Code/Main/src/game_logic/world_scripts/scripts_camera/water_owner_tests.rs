@@ -472,6 +472,7 @@ fn polygon_water_height_survives_mid_transition_and_completed_world_saves() {
                     .terrain()
                     .read()
                     .unwrap()
+                    .regions()
                     .water_height_at_location(20.0, 20.0)
                     .unwrap()
             }

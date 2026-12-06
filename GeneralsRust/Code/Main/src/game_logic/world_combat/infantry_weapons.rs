@@ -309,7 +309,7 @@ impl GameLogic {
                             .terrain()
                             .read()
                             .unwrap_or_else(|error| error.into_inner());
-                        terrain.water_height_at_location(position.x, position.z)
+                        terrain.regions().water_height_at_location(position.x, position.z)
                     });
                 if let Some(water_y) = water_y {
                     let mut target = position;

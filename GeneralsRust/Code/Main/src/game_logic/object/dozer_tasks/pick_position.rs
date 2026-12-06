@@ -53,7 +53,10 @@ impl GameLogic {
                     position.y = terrain.get_ground_height(position.x, position.z, None);
                     if (position.y - center.y).abs() > 1.0e10
                         || terrain.is_cliff_cell(position.x, position.z)
-                        || terrain.is_underwater(position.x, position.z, None, None)
+                        || terrain
+                            .regions()
+                            .underwater_height_at(position.x, position.z, terrain.height_map())
+                            .is_some()
                     {
                         return None;
                     }

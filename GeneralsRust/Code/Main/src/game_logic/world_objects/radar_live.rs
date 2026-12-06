@@ -541,7 +541,8 @@ impl GameLogic {
                 if self.terrain.is_none() {
                     height = geometry.height_map.get_ground_height(wx, wy, None);
                 }
-                water = water || terrain.is_underwater(wx, wy, None, None);
+                water = water
+                    || terrain.regions().underwater_height_at(wx, wy, &geometry.height_map).is_some();
                 min_z = min_z.min(height);
                 max_z = max_z.max(height);
                 samples.push((height, water));

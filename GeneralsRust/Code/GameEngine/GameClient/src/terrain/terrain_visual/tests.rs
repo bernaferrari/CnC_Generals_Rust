@@ -1399,6 +1399,27 @@ mod tests {
         );
         assert!(!flush.indices.is_empty());
         assert_eq!(flush.ranges[0].texture_name, "wave256.tga");
+
+        let regions_at = |height| {
+            let mut regions = generals_sim::terrain::TerrainRegions::default();
+            let mut pool = game_engine::polygon_trigger::PolygonTrigger::new(
+                7, "WakePool".into(), Vec::new(),
+            );
+            pool.set_water_area(true);
+            for (x, y) in [(-100, -100), (100, -100), (100, 100), (-100, 100)] {
+                pool.add_point(glam::IVec3::new(x, y, height));
+            }
+            regions.add_trigger(pool);
+            regions
+        };
+        let first = regions_at(16);
+        let peer = regions_at(32);
+        for (regions, expected) in [(&first, 17.5), (&peer, 33.5), (&first, 17.5)] {
+            visual.flush_water_tracks_with_regions(regions);
+            let vertices = &visual.last_water_tracks_flush().vertices;
+            assert!(!vertices.is_empty());
+            assert!(vertices.iter().all(|vertex| vertex.z == expected));
+        }
     }
 
     #[test]

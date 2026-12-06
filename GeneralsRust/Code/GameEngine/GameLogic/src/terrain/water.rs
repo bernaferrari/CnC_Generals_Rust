@@ -20,7 +20,7 @@ impl TerrainLogic {
         water_z: Option<&mut f32>,
         terrain_z: Option<&mut f32>,
     ) -> bool {
-        let Some(w_z) = self.water_height_at_location(x, y) else {
+        let Some(column) = self.regions.water_column_at(x, y, self.height_map()) else {
             // TerrainLogic.cpp:2128–2133 still reports an explicitly requested
             // terrain height on dry ground. Predicate-only callers can stop here.
             if let Some(tz) = terrain_z {
@@ -30,14 +30,13 @@ impl TerrainLogic {
         };
 
         if let Some(wz) = water_z {
-            *wz = w_z;
+            *wz = column.surface;
         }
 
-        let terrain_height = self.get_ground_height(x, y, None);
         if let Some(tz) = terrain_z {
-            *tz = terrain_height;
+            *tz = column.ground;
         }
-        terrain_height < w_z
+        column.submerged_height().is_some()
     }
 
     /// Check if cell is cliff
@@ -175,26 +174,9 @@ impl TerrainLogic {
         }
     }
 
-    /// Sample the authoritative logical water height in one search.
-    pub fn water_height_at_location(&self, x: f32, y: f32) -> Option<f32> {
-        self.regions.water_height_at_location(x, y)
-    }
-
     /// Get water handle at location
     pub fn get_water_handle(&self, x: f32, y: f32) -> Option<&WaterHandle> {
         self.regions.get_water_handle(x, y)
-    }
-
-    /// The W3D wake uses the receiving polygon table and the rendered water grid.
-    /// It needs the selected surface height, without a ground height lookup.
-    pub fn water_surface_height_with_visual_grid(
-        &self,
-        x: f32,
-        y: f32,
-        visual_grid_height: impl FnOnce() -> Option<f32>,
-    ) -> Option<f32> {
-        self.regions
-            .water_surface_height_with_visual_grid(x, y, visual_grid_height)
     }
 
     /// Get water handle by name

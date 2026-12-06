@@ -1,5 +1,6 @@
 //! A receiving map's ordered trigger regions and logical water continuations.
 
+use crate::terrain_height_map::TerrainHeightMap;
 use crate::terrain_water::{
     WaterGridSettings, WaterGridState, WaterSurface, select_water_surface, water_grid_setting_index,
 };
@@ -55,6 +56,19 @@ pub struct WaterHeightChange {
     pub affected_region: Region3D,
     pub reclassify: bool,
     pub damage_amount: f32,
+}
+
+/// Ground and the selected logical water surface at one position.
+#[derive(Debug, Clone, Copy)]
+pub struct WaterColumn {
+    pub ground: f32,
+    pub surface: f32,
+}
+
+impl WaterColumn {
+    pub fn submerged_height(self) -> Option<f32> {
+        (self.ground < self.surface).then_some(self.surface)
+    }
 }
 
 /// The trigger list owns lookup order. Its water handles are indexed by trigger ID.
@@ -219,6 +233,29 @@ impl TerrainRegions {
                 .get(&trigger_id)
                 .map(|handle| handle.get_current_height()),
         }
+    }
+
+    /// Observe the selected water and exact receiving ground under one borrow.
+    pub fn water_column_at(
+        &self,
+        x: f32,
+        y: f32,
+        height_map: &TerrainHeightMap,
+    ) -> Option<WaterColumn> {
+        let surface = self.water_height_at_location(x, y)?;
+        Some(WaterColumn {
+            ground: height_map.get_ground_height(x, y, None),
+            surface,
+        })
+    }
+
+    pub fn underwater_height_at(
+        &self,
+        x: f32,
+        y: f32,
+        height_map: &TerrainHeightMap,
+    ) -> Option<f32> {
+        self.water_column_at(x, y, height_map)?.submerged_height()
     }
 
     /// Get water handle at location

@@ -13,7 +13,7 @@ pub use crate::terrain_height_map::{TerrainHeightChange, TerrainHeightMap, Terra
 pub use crate::terrain_los::{LOS_FUDGE, is_clear_line_of_sight};
 pub use crate::terrain_ray::{TerrainHeightSamples, TerrainRayCast, source_height_cell_floor};
 pub use crate::terrain_regions::{
-    TerrainDynamicWaterSnapshotEntry, TerrainRegions, WaterHandle, WaterHeightChange,
+    TerrainDynamicWaterSnapshotEntry, TerrainRegions, WaterColumn, WaterHandle, WaterHeightChange,
 };
 pub use crate::terrain_water::{
     WaterGridCellSnapshot, WaterGridMeshMotion, WaterGridSettings, WaterGridState, WaterSurface,

@@ -1,8 +1,7 @@
 //! Main owns synchronous water effects; Core terrain supplies one in-place change.
 use super::super::*;
-use gamelogic::terrain::TerrainLogic;
 use generals_sim::scripting::world::ScriptWaterRequest;
-use generals_sim::terrain::WaterHeightChange;
+use generals_sim::terrain::{TerrainHeightMap, TerrainRegions, WaterHeightChange};
 
 impl GameLogic {
     pub(in crate::game_logic) fn apply_owned_script_water(
@@ -95,9 +94,9 @@ impl GameLogic {
             let terrain = handle.read().expect("owned terrain read");
             // Original forceMapRecalculation precedes every damage callback.
             if change.reclassify {
-                self.reclassify_pathfinding_from_terrain(&terrain);
+                self.reclassify_pathfinding_from_terrain(terrain.geometry(), terrain.regions());
             }
-            let ids = self.owned_water_damage_candidates(&terrain, change);
+            let ids = self.owned_water_damage_candidates(terrain.height_map(), terrain.regions(), change);
             if let Some(receiver) = effects.terrain.as_mut() {
                 receiver.water_state(terrain.regions().water_grid_state());
             }
@@ -109,7 +108,8 @@ impl GameLogic {
 
     fn owned_water_damage_candidates(
         &mut self,
-        terrain: &TerrainLogic,
+        height_map: &TerrainHeightMap,
+        regions: &TerrainRegions,
         change: WaterHeightChange,
     ) -> Vec<ObjectId> {
         let center_x = (change.affected_region.lo.x + change.affected_region.hi.x) * 0.5;
@@ -125,7 +125,9 @@ impl GameLogic {
                 continue;
             };
             let position = object.get_position();
-            let underwater = terrain.is_underwater(position.x, position.z, None, None);
+            let underwater = regions
+                .underwater_height_at(position.x, position.z, height_map)
+                .is_some();
             object.cell_is_underwater = underwater;
             let dx = position.x - center_x;
             let dy = position.z - center_y;
@@ -158,11 +160,14 @@ impl GameLogic {
             };
             // Recheck at the original callback point; an earlier damage effect
             // may change a later object's position or water table.
-            if !terrain
-                .read()
-                .expect("owned terrain read")
-                .is_underwater(position.x, position.z, None, None)
-            {
+            let submerged = {
+                let terrain = terrain.read().expect("owned terrain read");
+                terrain
+                    .regions()
+                    .underwater_height_at(position.x, position.z, terrain.height_map())
+                    .is_some()
+            };
+            if !submerged {
                 continue;
             }
             let Some(object) = self.objects.get(&id) else {

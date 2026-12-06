@@ -879,7 +879,7 @@ impl GameLogic {
                 if self.terrain.is_some() {
                     let terrain_owner = self.world_services.terrain().clone();
                     let terrain = terrain_owner.read().unwrap_or_else(|error| error.into_inner());
-                    self.reclassify_pathfinding_from_terrain(&terrain);
+                    self.reclassify_pathfinding_from_terrain(terrain.geometry(), terrain.regions());
                 }
                 self.pathfinding_system.map_ready = true;
                 if let Some(settings) = &parsed_settings {

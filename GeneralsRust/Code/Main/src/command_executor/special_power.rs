@@ -73,7 +73,7 @@ pub(super) fn owned_can_do_special_power_at_location(
     let loc = LogicCoord3D::new(loc.x, loc.z, loc.y);
     generals_sim::special_power::allows_location(
         power_type,
-        || terrain.is_underwater(loc.x, loc.y, None, None),
+        || terrain.regions().underwater_height_at(loc.x, loc.y, terrain.height_map()).is_some(),
         || {
             shroud.has_shroud_grid()
                 && (player_index < 0

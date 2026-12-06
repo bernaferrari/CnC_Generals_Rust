@@ -2716,14 +2716,13 @@ impl GameLogic {
                                     .terrain()
                                     .read()
                                     .unwrap_or_else(|e| e.into_inner());
-                                let under = if terrain.has_height_map()
-                                    || terrain.get_water_handle(p.x, p.z).is_some()
-                                {
-                                    terrain.is_underwater(p.x, p.z, None, None)
-                                } else {
-                                    self.terrain
-                                        .as_ref()
-                                        .is_some_and(|t| t.is_underwater_at_world(p))
+                                let height_map = terrain.height_map();
+                                let under = match terrain.regions().water_column_at(p.x, p.z, height_map) {
+                                    Some(column) => column.submerged_height().is_some(),
+                                    None => !height_map.has_height_map()
+                                        && self.terrain
+                                            .as_ref()
+                                            .is_some_and(|t| t.is_underwater_at_world(p)),
                                 };
                                 obj.apply_hover_over_water(under);
                             }

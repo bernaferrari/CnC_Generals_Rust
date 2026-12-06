@@ -7,13 +7,11 @@ pub(super) fn freeze(logic: &crate::game_logic::GameLogic) -> Option<follow::Fol
     let airborne_orientation = if object.selected_locomotor_is_airborne() {
         let owner = logic.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-        let mut water_height = 0.;
-        let surface =
-            if terrain.is_underwater(position.x, position.z, Some(&mut water_height), None) {
-                water_height
-            } else {
-                terrain.get_ground_height(position.x, position.z, None)
-            };
+        let height_map = terrain.height_map();
+        let surface = match terrain.regions().water_column_at(position.x, position.z, height_map) {
+            Some(column) => column.submerged_height().unwrap_or(column.ground),
+            None => height_map.get_ground_height(position.x, position.z, None),
+        };
         (position.y > surface).then_some(object.get_orientation())
     } else {
         None

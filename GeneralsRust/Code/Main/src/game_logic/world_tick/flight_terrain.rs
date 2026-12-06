@@ -70,13 +70,12 @@ impl FlightTerrainView<'_> {
         let ground = self.raw_ground(pos, fallback);
         if let Some(owner) = self.logical {
             let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-            if terrain.has_height_map() || terrain.get_water_handle(pos.x, pos.z).is_some() {
-                let mut water = 0.;
-                return if terrain.is_underwater(pos.x, pos.z, Some(&mut water), None) {
-                    water
-                } else {
-                    ground
-                };
+            let height_map = terrain.height_map();
+            if let Some(column) = terrain.regions().water_column_at(pos.x, pos.z, height_map) {
+                return column.submerged_height().unwrap_or(ground);
+            }
+            if height_map.has_height_map() {
+                return ground;
             }
         }
         self.terrain

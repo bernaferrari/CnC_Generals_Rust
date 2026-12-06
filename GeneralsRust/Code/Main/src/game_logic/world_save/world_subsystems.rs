@@ -3,7 +3,7 @@
 use super::*;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::system::game_type::Weather;
-use generals_sim::terrain::{TerrainGeometry, TerrainHeightMap};
+use generals_sim::terrain::{TerrainGeometry, TerrainHeightMap, TerrainRegions};
 
 #[cfg(test)]
 #[path = "script_status_owner_tests.rs"]
@@ -721,20 +721,20 @@ if let Ok(mut list) = __arc_bind.write() {
     pub(crate) fn is_underwater_at(&self, world_pos: Vec3) -> bool {
         let owner = self.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
-        self.underwater_surface_with_terrain_logic(world_pos, &terrain)
+        self.underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions())
             .is_some()
     }
 
-    fn underwater_surface_with_terrain_logic(
+    fn underwater_surface_with_regions(
         &self,
         world_pos: Vec3,
-        terrain: &gamelogic::terrain::TerrainLogic,
+        height_map: &TerrainHeightMap,
+        regions: &TerrainRegions,
     ) -> Option<f32> {
-        if let Some(height) = terrain.water_height_at_location(world_pos.x, world_pos.z) {
-            let ground = terrain.get_ground_height(world_pos.x, world_pos.z, None);
-            return (ground < height).then_some(height);
+        if let Some(column) = regions.water_column_at(world_pos.x, world_pos.z, height_map) {
+            return column.submerged_height();
         }
-        if terrain.has_height_map() {
+        if height_map.has_height_map() {
             return None;
         }
         self.terrain.as_ref()?.underwater_surface_at_world(world_pos)
@@ -743,23 +743,17 @@ if let Ok(mut list) = __arc_bind.write() {
     pub(crate) fn water_surface_at(&self, world_pos: Vec3) -> Option<f32> {
         let owner = self.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
-        self.water_surface_with_terrain_logic(world_pos, &terrain)
-    }
-
-    fn water_surface_with_terrain_logic(
-        &self,
-        world_pos: Vec3,
-        terrain: &gamelogic::terrain::TerrainLogic,
-    ) -> Option<f32> {
-        if let Some(height) = terrain.water_height_at_location(world_pos.x, world_pos.z) {
-            return Some(height);
-        }
-        if terrain.has_height_map() {
-            return None;
-        }
-        self.terrain
-            .as_ref()
-            .and_then(|t| t.water_surface_at_world(world_pos))
+        terrain
+            .regions()
+            .water_height_at_location(world_pos.x, world_pos.z)
+            .or_else(|| {
+                if terrain.height_map().has_height_map() {
+                    return None;
+                }
+                self.terrain
+                    .as_ref()
+                    .and_then(|terrain| terrain.water_surface_at_world(world_pos))
+            })
     }
 
     /// C++ `Locomotor::getSurfaceHtAtPt`. Search water once and use the
@@ -767,7 +761,7 @@ if let Ok(mut list) = __arc_bind.write() {
     pub fn surface_ht_at(&self, world_pos: Vec3) -> Option<f32> {
         let owner = self.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
-        self.underwater_surface_with_terrain_logic(world_pos, &terrain)
+        self.underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions())
             .or_else(|| self.terrain_height_with_geometry(world_pos, terrain.geometry()))
     }
 
@@ -779,7 +773,9 @@ if let Ok(mut list) = __arc_bind.write() {
         let owner = self.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
         let land = self.terrain_height_with_geometry(world_pos, terrain.geometry());
-        let surface = self.underwater_surface_with_terrain_logic(world_pos, &terrain).or(land);
+        let surface = self
+            .underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions())
+            .or(land);
         (land, surface)
     }
 
@@ -1205,7 +1201,7 @@ if let Ok(mut list) = __arc_bind.write() {
             // deletion must not resurrect the Object that was just retired.
             let owner = self.world_services.terrain().clone();
             let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-            self.reclassify_pathfinding_from_terrain(&terrain);
+            self.reclassify_pathfinding_from_terrain(terrain.geometry(), terrain.regions());
         } else {
             self.pathfinding_system.grid.reclassify_ground();
             self.refresh_owned_bridge_pathfinder_states();
@@ -1328,7 +1324,7 @@ if let Ok(mut list) = __arc_bind.write() {
         self.register_landmark_bridges_from_spawned_objects_with_effects_checked(effects)?;
         let owner = self.world_services.terrain().clone();
         let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
-        self.reclassify_pathfinding_from_terrain(&terrain);
+        self.reclassify_pathfinding_from_terrain(terrain.geometry(), terrain.regions());
 
         Ok(())
     }
@@ -1336,26 +1332,29 @@ if let Ok(mut list) = __arc_bind.write() {
     /// Rebuild classified cells without changing original bridge slot identity.
     pub(crate) fn reclassify_pathfinding_from_terrain(
         &mut self,
-        logical: &gamelogic::terrain::TerrainLogic,
+        geometry: &TerrainGeometry<AsciiString>,
+        regions: &TerrainRegions,
     ) {
-        self.classify_pathfinding_from_terrain(logical, &[]);
+        self.classify_pathfinding_from_terrain(geometry, regions, &[]);
     }
 
     /// Restore the derived water cells on top of the admitted static mask.
     pub(crate) fn restore_polygon_water_projection(
         &mut self,
-        logical: &gamelogic::terrain::TerrainLogic,
+        geometry: &TerrainGeometry<AsciiString>,
+        regions: &TerrainRegions,
     ) {
         if let Some(terrain) = self.terrain.as_mut() {
-            terrain.copy_water_from_regions(logical.regions());
+            terrain.copy_water_from_regions(regions);
         }
         let saved_blocks = self.pathfinding_system.grid.export_static_block_mask();
-        self.classify_pathfinding_from_terrain(logical, &saved_blocks);
+        self.classify_pathfinding_from_terrain(geometry, regions, &saved_blocks);
     }
 
     fn classify_pathfinding_from_terrain(
         &mut self,
-        logical: &gamelogic::terrain::TerrainLogic,
+        geometry: &TerrainGeometry<AsciiString>,
+        regions: &TerrainRegions,
         saved_blocks: &[bool],
     ) {
         let Some(terrain) = self.terrain.as_ref() else {
@@ -1365,7 +1364,7 @@ if let Ok(mut list) = __arc_bind.write() {
             self.pathfinding_system.grid.width(),
             self.pathfinding_system.grid.height(),
         );
-        let extent = logical.get_extent();
+        let extent = geometry.extent();
         self.pathfinding_system.grid.admit_logical_extent(
             Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y),
             Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y),
@@ -1397,7 +1396,9 @@ if let Ok(mut list) = __arc_bind.write() {
                             (tl.x + size, tl.z),
                         ]
                         .into_iter()
-                        .any(|(x, z)| logical.is_underwater(x, z, None, None));
+                        .any(|(x, z)| {
+                            regions.underwater_height_at(x, z, &geometry.height_map).is_some()
+                        });
                         super::pathfinding::PathfindingGrid::classify_map_cell(
                             terrain.is_cliff_at_world(tl),
                             water,
@@ -1413,9 +1414,7 @@ if let Ok(mut list) = __arc_bind.write() {
             }
         }
         grid.pinch_tighten_cliffs();
-        self.refresh_owned_bridge_pathfinder_states_with_ground(&PathfindingGround::receiving(
-            logical.geometry(),
-        ));
+        self.refresh_owned_bridge_pathfinder_states_with_ground(&PathfindingGround::receiving(geometry));
         self.pathfinding_system.grid.rebuild_terrain_zones();
         self.pathfinding_system.grid.rebuild_path_zones();
     }

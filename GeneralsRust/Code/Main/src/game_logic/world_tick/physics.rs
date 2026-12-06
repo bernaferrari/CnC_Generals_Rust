@@ -1,10 +1,14 @@
 //! Host tick `impl GameLogic` — `physics`.
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
-fn stun_surface_at(terrain: &gamelogic::terrain::TerrainLogic, pos: glam::Vec3) -> (bool, bool) {
+fn stun_surface_at(
+    height_map: &generals_sim::terrain::TerrainHeightMap,
+    regions: &generals_sim::terrain::TerrainRegions,
+    pos: glam::Vec3,
+) -> (bool, bool) {
     (
-        terrain.is_cliff_cell(pos.x, pos.z),
-        terrain.is_underwater(pos.x, pos.z, None, None),
+        height_map.is_cliff_cell(pos.x, pos.z),
+        regions.underwater_height_at(pos.x, pos.z, height_map).is_some(),
     )
 }
 
@@ -66,7 +70,7 @@ impl GameLogic {
         let terrain = self.world_services.terrain().read().ok();
         self.objects.for_each_registered_mut(|object| {
             let (cliff, water) = terrain.as_deref().map_or((false, false), |terrain| {
-                stun_surface_at(terrain, object.get_position())
+                stun_surface_at(terrain.height_map(), terrain.regions(), object.get_position())
             });
             object.cell_is_cliff = cliff;
             object.cell_is_underwater = water;
@@ -80,7 +84,7 @@ impl GameLogic {
         self.world_services
             .terrain()
             .read()
-            .map_or((false, false), |terrain| stun_surface_at(&terrain, pos))
+            .map_or((false, false), |terrain| stun_surface_at(terrain.height_map(), terrain.regions(), pos))
     }
 
     /// Advance Physics stun residual on all shocked units.

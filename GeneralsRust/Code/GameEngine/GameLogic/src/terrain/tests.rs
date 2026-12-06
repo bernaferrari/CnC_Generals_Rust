@@ -327,6 +327,10 @@ fn underwater_reports_dry_terrain_height_without_overwriting_water() {
     assert!(terrain.is_underwater(10.0, 10.0, Some(&mut water), Some(&mut ground)));
     assert_eq!(water, 20.0);
     assert_eq!(ground, 10.0 * MAP_HEIGHT_SCALE);
+
+    terrain.height_map_mut().admit(21, 21, 0, vec![32; 441]).unwrap();
+    assert!(!terrain.is_underwater(10.0, 10.0, Some(&mut water), Some(&mut ground)));
+    assert_eq!((water, ground), (20.0, 20.0));
 }
 
 #[test]
