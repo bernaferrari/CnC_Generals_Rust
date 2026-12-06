@@ -1,6 +1,6 @@
 use super::*;
 use game_engine::common::system::kind_of::KindOfMask;
-use generals_sim::dozer::DozerTask;
+use generals_sim::{ai_placement, dozer::DozerTask};
 
 pub(super) struct DozerReadiness {
     pub(super) available: Option<ObjectId>,
@@ -871,7 +871,6 @@ impl AIPlayer {
     }
 
     /// C++ `AIPlayer::findSupplyCenter`.
-    /// Leftover-calls leftover warehouse-dock / own cash-gen / 60/40 / cash-floor pick.
     pub(crate) fn find_supply_center(
         &self,
         game_logic: &GameLogic,
@@ -890,9 +889,9 @@ impl AIPlayer {
             .enemy_structure_bounds_midpoint(game_logic)
             .map(|p| (p.x, p.z));
         let value_per_box = game_logic.supply_box_value();
-        let mut candidates: Vec<gamelogic::ai::ai_player::LeftoverSupplyCenterCandidate> =
+        let mut candidates: Vec<ai_placement::SupplyCenterCandidate> =
             Vec::new();
-        let mut own_cash_gens: Vec<gamelogic::ai::ai_player::LeftoverOwnedCashGenerator> =
+        let mut own_cash_gens: Vec<ai_placement::OwnedCashGenerator> =
             Vec::new();
         for (&id, source) in game_logic.host_objects().registered() {
             if !source.is_alive() {
@@ -901,10 +900,10 @@ impl AIPlayer {
             if Self::is_host_cash_generator(source) && self.host_owned_by_us(game_logic, source) {
                 let p = source.get_position();
                 own_cash_gens
-                    .push(gamelogic::ai::ai_player::LeftoverOwnedCashGenerator { x: p.x, y: p.z });
+                    .push(ai_placement::OwnedCashGenerator { x: p.x, y: p.z });
             }
             let p = source.get_position();
-            candidates.push(gamelogic::ai::ai_player::LeftoverSupplyCenterCandidate {
+            candidates.push(ai_placement::SupplyCenterCandidate {
                 id: id.0,
                 x: p.x,
                 y: p.z,
@@ -918,7 +917,7 @@ impl AIPlayer {
                     && self.team != Team::Neutral,
             });
         }
-        gamelogic::ai::ai_player::leftover_find_supply_center(
+        ai_placement::find_supply_center(
             &candidates,
             &own_cash_gens,
             self.base_center.x,
@@ -1014,7 +1013,7 @@ impl AIPlayer {
         } else {
             0.0
         };
-        let radius = gamelogic::ai::ai_player::leftover_is_location_safe_radius(
+        let radius = ai_placement::location_safety_radius(
             Self::aidata_supply_center_safe_radius(ai_data),
             template_r,
         );
@@ -1033,7 +1032,7 @@ impl AIPlayer {
             })
             .map(|other| {
                 let p = other.get_position();
-                gamelogic::ai::ai_player::LeftoverLocationSafeCandidate {
+                ai_placement::LocationSafetyCandidate {
                     x: p.x,
                     y: p.z,
                     is_destroyed: other.status.destroyed,
@@ -1057,7 +1056,7 @@ impl AIPlayer {
                         },
                 }
             });
-        gamelogic::ai::ai_player::leftover_is_location_safe(pos.x, pos.z, radius, candidates)
+        ai_placement::is_location_safe(pos.x, pos.z, radius, candidates)
     }
 
     /// C++ `AIPlayer::isSupplySourceSafe` — find + isLocationSafe.
@@ -1251,8 +1250,6 @@ impl AIPlayer {
         }
     }
 
-    /// C++ `SUPPLY_CENTER_CLOSE_DIST` = 20 * PATHFIND_CELL_SIZE_F (10).
-    const SUPPLY_CENTER_CLOSE_DISTANCE: f32 = 200.0;
 
     /// Completed allied SupplyCenterDockUpdate owners, in stable object-id
     /// order.  C++ discovers these through its BuildListInfo records; Main's
@@ -1293,7 +1290,7 @@ impl AIPlayer {
         let center = game_logic.host_object(center_id)?;
         let center_position = center.get_position();
         let value_per_box = game_logic.supply_box_value();
-        let maximum_distance = Self::SUPPLY_CENTER_CLOSE_DISTANCE + center.selection_radius;
+        let maximum_distance = ai_placement::SUPPLY_CENTER_CLOSE_DIST + center.selection_radius;
         let maximum_distance_squared = maximum_distance * maximum_distance;
 
         game_logic

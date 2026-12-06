@@ -761,7 +761,7 @@ impl AIPlayer {
             entries.push((building.position.x, building.position.z, geom_r));
         }
         let (set, cx, cz, radius) =
-            gamelogic::ai::ai_player::leftover_compute_center_and_radius_of_base(&entries);
+            generals_sim::ai_placement::compute_base_center_and_radius(&entries);
         self.base_center_set = set;
         self.base_center = Vec3::new(cx, 0.0, cz);
         self.base_radius = radius;

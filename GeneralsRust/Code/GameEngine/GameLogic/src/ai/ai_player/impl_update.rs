@@ -4,6 +4,7 @@
 #![allow(unused_imports)]
 
 use super::*;
+use generals_sim::ai_placement::{LocationSafetyCandidate, is_location_safe, location_safety_radius};
 
 impl AIPlayer {
     pub(super) fn get_player_arc(&self) -> Option<Arc<RwLock<Player>>> {
@@ -463,14 +464,14 @@ impl AIPlayer {
             .read()
             .ok()
             .map(|ai| ai.get_ai_data().supply_center_safe_radius);
-        let radius = leftover_is_location_safe_radius(
+        let radius = location_safety_radius(
             aidata_r,
             thing
                 .get_template_geometry_info()
                 .get_bounding_circle_radius(),
         );
 
-        let mut candidates: Vec<LeftoverLocationSafeCandidate> = Vec::new();
+        let mut candidates: Vec<LocationSafetyCandidate> = Vec::new();
         for obj_id in partition.get_objects_in_range(pos, radius) {
             if let Some(c) = OBJECT_REGISTRY.with_object(obj_id, |obj_guard| {
                 // PartitionFilterAlive / harvester / dozer / stealth / enemies
@@ -483,7 +484,7 @@ impl AIPlayer {
                     })
                     .unwrap_or(false);
                 let p = obj_guard.get_position();
-                LeftoverLocationSafeCandidate {
+                LocationSafetyCandidate {
                     x: p.x,
                     y: p.y,
                     is_destroyed: obj_guard.is_destroyed(),
@@ -509,7 +510,7 @@ impl AIPlayer {
                 candidates.push(c);
             }
         }
-        leftover_is_location_safe(pos.x, pos.y, radius, candidates)
+        is_location_safe(pos.x, pos.y, radius, candidates)
     }
 
     /// Update loop variant for skirmish AI that supplies its own base-building logic.

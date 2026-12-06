@@ -4,6 +4,7 @@
 #![allow(unused_imports)]
 
 use super::*;
+use generals_sim::ai_placement::compute_base_center_and_radius;
 use crate::team::TeamPrototypeProductionEvalExt;
 
 impl AIPlayer {
@@ -749,7 +750,7 @@ impl AIPlayer {
         }
 
         // leftover helper: centroid + |dx|+geom*0.4 hypot into max_rad_sqr
-        let (set, cx, cy, radius) = leftover_compute_center_and_radius_of_base(&entries);
+        let (set, cx, cy, radius) = compute_base_center_and_radius(&entries);
         self.base_center_set = set;
         if set {
             self.base_center = Coord3D::new(cx, cy, 0.0);

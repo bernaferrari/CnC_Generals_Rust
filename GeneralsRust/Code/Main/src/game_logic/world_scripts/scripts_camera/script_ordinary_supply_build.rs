@@ -1,7 +1,7 @@
 //! Receiving coarse site selection for C++ AIPlayer::buildBySupplies.
 use super::*;
 
-const SUPPLY_CENTER_CLOSE_DIST: f32 = 20.0 * generals_sim::pathfinding::PATHFIND_CELL_SIZE_F;
+use generals_sim::ai_placement::SUPPLY_CENTER_CLOSE_DIST;
 
 impl GameLogic {
     pub(in super::super) fn prepare_ordinary_script_supply_build(

@@ -4,6 +4,7 @@
 
 pub mod a10_delivery;
 pub mod aircraft_producer;
+pub mod ai_placement;
 pub mod ai_player_snapshot;
 pub mod airfield_circling;
 pub mod airfield_healing;

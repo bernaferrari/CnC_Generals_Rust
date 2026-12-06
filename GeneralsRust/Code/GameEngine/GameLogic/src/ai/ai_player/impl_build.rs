@@ -4,6 +4,7 @@
 #![allow(unused_imports)]
 
 use super::*;
+use generals_sim::ai_placement::{OwnedCashGenerator, SUPPLY_CENTER_CLOSE_DIST, SupplyCenterCandidate, find_supply_center};
 use crate::upgrade::UpgradeCenterPlayerExt;
 
 impl AIPlayer {
@@ -371,8 +372,8 @@ impl AIPlayer {
             }
         }
 
-        let mut candidates: Vec<LeftoverSupplyCenterCandidate> = Vec::new();
-        let mut own_cash_gens: Vec<LeftoverOwnedCashGenerator> = Vec::new();
+        let mut candidates: Vec<SupplyCenterCandidate> = Vec::new();
+        let mut own_cash_gens: Vec<OwnedCashGenerator> = Vec::new();
         // Host path: dual-world factory empty — no supply-center residual.
         if OBJECT_REGISTRY.is_empty() {
             return None;
@@ -388,7 +389,7 @@ impl AIPlayer {
             if obj_guard.is_kind_of(KindOf::CashGenerator) {
                 if obj_guard.get_controlling_player_id() == Some(self.player_id as _) {
                     let p = obj_guard.get_position();
-                    own_cash_gens.push(LeftoverOwnedCashGenerator { x: p.x, y: p.y });
+                    own_cash_gens.push(OwnedCashGenerator { x: p.x, y: p.y });
                 }
             }
             if !obj_guard.is_kind_of(KindOf::Structure)
@@ -416,7 +417,7 @@ impl AIPlayer {
                 continue;
             };
             let center = *obj_guard.get_position();
-            candidates.push(LeftoverSupplyCenterCandidate {
+            candidates.push(SupplyCenterCandidate {
                 id: obj_id,
                 x: center.x,
                 y: center.y,
@@ -428,10 +429,10 @@ impl AIPlayer {
                 is_enemy,
             });
         }
-        // leftover_find_supply_center: SUPPLY_CENTER_CLOSE_DIST, dist_sqr * 0.4,
+        // find_supply_center: SUPPLY_CENTER_CLOSE_DIST, dist_sqr * 0.4,
         // enemy_dist_sqr * 0.6, cash_floor /= 2, if cash_floor <= 100
         let enemy = has_enemy.then_some((enemy_center.x, enemy_center.y));
-        let best_id = leftover_find_supply_center(
+        let best_id = find_supply_center(
             &candidates,
             &own_cash_gens,
             base_center.x,

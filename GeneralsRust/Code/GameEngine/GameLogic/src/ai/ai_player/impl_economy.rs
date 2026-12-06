@@ -4,6 +4,7 @@
 #![allow(unused_imports)]
 
 use super::*;
+use generals_sim::ai_placement::SUPPLY_CENTER_CLOSE_DIST;
 
 impl AIPlayer {
     /// C++ `AIPlayer::queueSupplyTruck` (AIPlayer.cpp).
