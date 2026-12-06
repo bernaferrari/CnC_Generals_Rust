@@ -57,6 +57,8 @@ pub(crate) struct MenuChoice {
 pub(crate) struct MenuChoices {
     pub name: String,
     pub current_text: String,
+    #[serde(default)]
+    pub caption: Option<String>,
     pub selected: Option<usize>,
     pub enabled: bool,
     pub items: Vec<MenuChoice>,
@@ -747,7 +749,7 @@ impl Render for MenuView {
                             }),
                     )
                 })
-                .when(!list_row && (shell_screen || score.is_some() || skirmish_screen), |button| {
+                .when(!list_row && !checkbox && (shell_screen || score.is_some() || skirmish_screen), |button| {
                     button
                         .rounded_none()
                         .border_t_1()
@@ -1057,6 +1059,7 @@ fn render_choices(
     let MenuChoices {
         name,
         current_text,
+        caption,
         selected,
         enabled,
         items,
@@ -1101,6 +1104,10 @@ fn render_choices(
         .tab_group()
         .tab_index(index as isize)
         .tab_stop(false)
+        .children(caption.as_ref().map(|text| {
+            div().text_sm().text_color(colors.muted_foreground)
+                .child(SharedString::from(text.clone()))
+        }))
         .child(header);
     if expanded {
         group = group.children(items.iter().enumerate().map(|(index, item)| {

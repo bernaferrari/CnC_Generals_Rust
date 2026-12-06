@@ -107,6 +107,7 @@ pub(super) fn render(
     let mut captions = Vec::new();
     let mut map = Vec::new();
     let mut honors = Vec::new();
+    let mut settings = Vec::new();
     let mut official = Vec::new();
     let mut unofficial = Vec::new();
     let mut primary = Vec::new();
@@ -120,6 +121,16 @@ pub(super) fn render(
             MenuRow::Control(MenuControl::MapCaption(_)) => &mut captions,
             MenuRow::Control(MenuControl::MapPreview(_)) => &mut map,
             MenuRow::Control(MenuControl::BattleHonors(_)) => &mut honors,
+            MenuRow::Control(MenuControl::Slider(slider))
+                if slider.name.ends_with(":SliderGameSpeed") =>
+            {
+                &mut settings
+            }
+            MenuRow::Control(MenuControl::Choices(choice))
+                if choice.name.ends_with(":ComboBoxStartingCash") =>
+            {
+                &mut settings
+            }
             MenuRow::Control(MenuControl::Text(entry))
                 if entry.name.ends_with(":TextEntryMapDisplay") =>
             {
@@ -130,6 +141,7 @@ pub(super) fn render(
                 ..
             }) => match name.rsplit(':').next() {
                 Some("ButtonSelectMap") => &mut map,
+                Some("CheckboxLimitSuperweapons") => &mut settings,
                 Some("RadioButtonSystemMaps") => &mut official,
                 Some("RadioButtonUserMaps") => &mut unofficial,
                 Some("ButtonStart" | "ButtonOK") => &mut primary,
@@ -152,17 +164,18 @@ pub(super) fn render(
                 .border_t_1()
                 .border_color(border)
         })
-        .when(!map_browser, |row| row.justify_between())
+        .when(!map_browser, |row| {
+            row.justify_between()
+                .px_4()
+                .py_2()
+                .border_t_1()
+                .border_color(border)
+        })
         .children(if map_browser {
             footer.into_iter().chain(primary).collect::<Vec<_>>()
         } else {
             primary.into_iter().chain(footer).collect::<Vec<_>>()
         });
-    let (panel_actions, outer_actions) = if map_browser {
-        (Some(actions), None)
-    } else {
-        (None, Some(actions))
-    };
     div()
         .relative()
         .size_full()
@@ -244,7 +257,21 @@ pub(super) fn render(
                                                 .when(!map_browser, |list| list.gap_2())
                                                 .overflow_y_scroll()
                                                 .children(main),
-                                        ),
+                                        )
+                                        .children((!settings.is_empty()).then(|| {
+                                            div()
+                                                .flex()
+                                                .flex_shrink_0()
+                                                .flex_wrap()
+                                                .items_end()
+                                                .gap_3()
+                                                .pt_2()
+                                                .border_t_1()
+                                                .border_color(rgba(0x5268d850))
+                                                .children(settings.into_iter().map(|control| {
+                                                    div().min_w(px(145.)).flex_1().child(control)
+                                                }))
+                                        })),
                                 )
                                 .children(
                                     (!map.is_empty() || !captions.is_empty() || !honors.is_empty())
@@ -262,8 +289,7 @@ pub(super) fn render(
                                         }),
                                 ),
                         )
-                        .children(panel_actions),
-                )
-                .children(outer_actions.map(|row| row.w_full())),
+                        .child(actions),
+                ),
         )
 }

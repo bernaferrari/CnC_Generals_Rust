@@ -744,6 +744,13 @@ fn collect_controls(
     let enabled = parent_enabled && window.is_enabled();
     let name = window.get_name();
     let text = window.get_text();
+    if name.starts_with("SkirmishGameOptionsMenu.wnd:")
+        && (matches!(name, "SkirmishGameOptionsMenu.wnd:StaticTextGameSpeed"
+            | "SkirmishGameOptionsMenu.wnd:StaticTextBattleHonors1")
+            || window.get_text_label() == "GUI:StartingMoney")
+    {
+        return Some(());
+    }
     if name.strip_prefix("SkirmishGameOptionsMenu.wnd:StaticText")
         .is_some_and(|suffix| CAREER_STATS.contains(&suffix.strip_suffix("Value").unwrap_or(suffix)))
     {
@@ -832,7 +839,11 @@ fn collect_controls(
         };
         projection.push(window, area, MenuControl::Slider(MenuSlider {
             name: name.to_owned(),
-            text: label.to_owned(),
+            text: if name == "SkirmishGameOptionsMenu.wnd:SliderGameSpeed" {
+                manager.fetch_game_text("GUI:GameSpeed")
+            } else {
+                label.to_owned()
+            },
             enabled,
             min,
             max,
@@ -848,6 +859,12 @@ fn collect_controls(
         Some(WindowWidget::CheckBox(button)) => Some((button.label(), Some(button.is_checked()))),
         Some(WindowWidget::StaticText(label)) => {
             let text = if text.is_empty() { label.text() } else { text };
+            if name == "SkirmishGameOptionsMenu.wnd:"
+                && text == manager.fetch_game_text("GUI:StartingMoney")
+            {
+                return Some(());
+            }
+
             if !text.is_empty() {
                 let heading = match name.strip_prefix("SkirmishGameOptionsMenu.wnd:") {
                     Some("StaticTextPlayers") => Some(0),
@@ -974,6 +991,8 @@ fn collect_controls(
             projection.push(window, area, MenuControl::Choices(MenuChoices {
                 name: name.to_owned(),
                 current_text: combo.text().to_owned(),
+                caption: (name == "SkirmishGameOptionsMenu.wnd:ComboBoxStartingCash")
+                    .then(|| manager.fetch_game_text("GUI:StartingMoney")),
                 selected: combo.selected_index(),
                 enabled,
                 items,
