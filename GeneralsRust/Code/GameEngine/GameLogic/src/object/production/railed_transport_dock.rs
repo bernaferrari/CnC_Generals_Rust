@@ -18,6 +18,7 @@ use crate::object::Object;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead};
+use generals_sim::railed_transport::{RailedDockConfig, RailedDockDefinition};
 use std::sync::{Arc, RwLock};
 
 /// Wave 361: host-only path has no dual-world factory objects.
@@ -25,7 +26,6 @@ use std::sync::{Arc, RwLock};
 fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
-
 const UNLOAD_ALL: Int = -1;
 const CLOSE_ENOUGH_PULL: Real = 6.0;
 const CLOSE_ENOUGH_PUSH: Real = 3.0;
@@ -48,26 +48,27 @@ fn safe_normalized(v: Coord3D) -> Coord3D {
 pub struct RailedTransportDockUpdateData {
     /// Base dock data
     pub base: super::DockUpdateData,
-    /// Duration to pull object inside (in frames)
-    pub pull_inside_duration_frames: UnsignedInt,
-    /// Duration to push object outside (in frames)
-    pub push_outside_duration_frames: UnsignedInt,
-    /// Tolerance distance for docking cheat
-    pub tolerance_distance: Real,
+    pub motion: RailedDockConfig,
 }
 
 impl Default for RailedTransportDockUpdateData {
     fn default() -> Self {
         Self {
             base: super::DockUpdateData::default(),
-            pull_inside_duration_frames: 0,
-            push_outside_duration_frames: 0,
-            tolerance_distance: 50.0,
+            motion: RailedDockConfig::default(),
         }
     }
 }
 
 impl RailedTransportDockUpdateData {
+    pub fn definition(&self) -> RailedDockDefinition {
+        RailedDockDefinition {
+            motion: self.motion,
+            approach_positions: self.base.number_approach_positions_data,
+            allows_passthrough: self.base.is_allow_passthrough,
+        }
+    }
+
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         ini.init_from_ini_with_inherited_fields(
             self,
@@ -86,7 +87,7 @@ fn parse_pull_inside_duration(
     tokens: &[&str],
 ) -> Result<(), INIError> {
     let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.pull_inside_duration_frames = INI::parse_duration_unsigned_int(token)?;
+    data.motion.pull_frames = INI::parse_duration_unsigned_int(token)?;
     Ok(())
 }
 
@@ -96,7 +97,7 @@ fn parse_push_outside_duration(
     tokens: &[&str],
 ) -> Result<(), INIError> {
     let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.push_outside_duration_frames = INI::parse_duration_unsigned_int(token)?;
+    data.motion.push_frames = INI::parse_duration_unsigned_int(token)?;
     Ok(())
 }
 
@@ -106,7 +107,7 @@ fn parse_tolerance_distance(
     tokens: &[&str],
 ) -> Result<(), INIError> {
     let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.tolerance_distance = INI::parse_real(token)?;
+    data.motion.tolerance = INI::parse_real(token)?;
     Ok(())
 }
 
@@ -131,7 +132,7 @@ pub struct RailedTransportDockUpdate {
     /// Base dock functionality
     base: super::DockUpdate,
     /// Transport configuration
-    data: ModuleDataHandle,
+    motion: RailedDockConfig,
     /// Object currently docking with us
     docking_object_id: ObjectID,
     /// Distance to move per frame when pulling inside
@@ -154,15 +155,23 @@ impl RailedTransportDockUpdate {
     }
 
     pub fn from_shared(data: ModuleDataHandle, owner_id: ObjectID, owner_position: &Coord3D) -> Self {
+        let motion = Self::motion_from_module_data(&data);
         Self {
-            base: super::DockUpdate::from_shared(data.clone(), owner_id, owner_position),
-            data,
+            base: super::DockUpdate::from_shared(data, owner_id, owner_position),
+            motion,
             docking_object_id: INVALID_ID,
             pull_inside_distance_per_frame: 0.0,
             unloading_object_id: INVALID_ID,
             push_outside_distance_per_frame: 0.0,
             unload_count: UNLOAD_ALL,
         }
+    }
+
+    fn motion_from_module_data(data: &ModuleDataHandle) -> RailedDockConfig {
+        data.read()
+            .downcast_ref::<RailedTransportDockUpdateData>()
+            .expect("RailedTransportDockUpdate requires RailedTransportDockUpdateData")
+            .motion
     }
 
     fn do_pull_in_docking(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -421,17 +430,11 @@ impl RailedTransportDockUpdate {
         );
         let mag = v.length();
 
-        let duration = {
-            let data = self.data.read();
-            game_engine::common::thing::module::ModuleData::as_any(&*data).downcast_ref::<RailedTransportDockUpdateData>()
-                .expect("RailedTransportDockUpdate requires RailedTransportDockUpdateData")
-                .push_outside_duration_frames
-        };
-        if duration > 0 {
-            self.push_outside_distance_per_frame = mag / duration as Real;
+        self.push_outside_distance_per_frame = if self.motion.push_frames > 0 {
+            self.motion.push_per_frame(mag)
         } else {
-            self.push_outside_distance_per_frame = mag;
-        }
+            mag
+        };
 
         self.unloading_object_id = unloader_id;
 
@@ -526,13 +529,7 @@ impl DockUpdateInterface for RailedTransportDockUpdate {
             );
             let mag = v.length();
 
-            let tolerance = {
-                let data = self.data.read();
-                game_engine::common::thing::module::ModuleData::as_any(&*data).downcast_ref::<RailedTransportDockUpdateData>()
-                    .expect("RailedTransportDockUpdate requires RailedTransportDockUpdateData")
-                    .tolerance_distance
-            };
-            if mag <= tolerance {
+            if mag <= self.motion.tolerance {
                 self.docking_object_id = docker_id;
 
                 if let Ok(mut docker_guard) = obj.write() {
@@ -544,17 +541,11 @@ impl DockUpdateInterface for RailedTransportDockUpdate {
                     let _ = docker_guard.set_orientation(angle);
                 }
 
-                let duration = {
-                    let data = self.data.read();
-                    game_engine::common::thing::module::ModuleData::as_any(&*data).downcast_ref::<RailedTransportDockUpdateData>()
-                        .expect("RailedTransportDockUpdate requires RailedTransportDockUpdateData")
-                        .pull_inside_duration_frames
-                };
-                if duration > 0 {
-                    self.pull_inside_distance_per_frame = mag / duration as Real;
+                self.pull_inside_distance_per_frame = if self.motion.pull_frames > 0 {
+                    self.motion.pull_per_frame(mag)
                 } else {
-                    self.pull_inside_distance_per_frame = mag;
-                }
+                    mag
+                };
             }
         }
 
@@ -747,7 +738,7 @@ impl RailedTransportDockUpdateModule {
         module_data: ModuleDataHandle,
     ) -> Self {
         let module_name_key = NameKeyGenerator::name_to_key(module_name.as_str());
-        behavior.data = module_data.clone();
+        behavior.motion = RailedTransportDockUpdate::motion_from_module_data(&module_data);
         behavior.base.data = module_data.clone();
         Self {
             behavior,
@@ -862,9 +853,9 @@ mod tests {
         ini.with_inline_source("NumberApproachPositions = 5\nPullInsideDuration = 1500ms\nAllowsPassthrough = No\nToleranceDistance = 12.5\nPushOutsideDuration = 2s\nEnd\n", |ini| data.parse_from_ini(ini)).unwrap();
         assert_eq!(data.base.number_approach_positions_data, 5);
         assert!(!data.base.is_allow_passthrough);
-        assert_eq!(data.pull_inside_duration_frames, 45);
-        assert_eq!(data.push_outside_duration_frames, 60);
-        assert_eq!(data.tolerance_distance, 12.5);
+        assert_eq!(data.motion.pull_frames, 45);
+        assert_eq!(data.motion.push_frames, 60);
+        assert_eq!(data.motion.tolerance, 12.5);
         assert!(
             ini.with_inline_source(
                 "PullInsideDuration = 10\nNumberApproachPositions = 2\nUnknownDockField = 3\nEnd\n",
@@ -877,9 +868,9 @@ mod tests {
     #[test]
     fn railed_transport_defaults_match_cpp() {
         let data = RailedTransportDockUpdateData::default();
-        assert_eq!(data.pull_inside_duration_frames, 0);
-        assert_eq!(data.push_outside_duration_frames, 0);
-        assert_eq!(data.tolerance_distance, 50.0);
+        assert_eq!(data.motion.pull_frames, 0);
+        assert_eq!(data.motion.push_frames, 0);
+        assert_eq!(data.motion.tolerance, 50.0);
     }
 
     #[test]

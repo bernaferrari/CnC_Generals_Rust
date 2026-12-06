@@ -430,7 +430,7 @@ impl GameLogic {
             _ => DockApproachArrival::AtPosition,
         };
         let n = if dock_kind == crate::game_logic::DockKind::RailedTransport {
-            self.railed_dock_approach_settings(dock_id)
+            self.railed_dock_definition(dock_id).map(|definition| (definition.approach_positions, definition.allows_passthrough))
                 .ok_or_else(|| generals_sim::GameLogicError::Configuration(
                     "railed dock requires receiving RailedTransportDockUpdate module data".into()
                 ))?.0

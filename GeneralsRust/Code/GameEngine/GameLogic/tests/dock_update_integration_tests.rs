@@ -124,9 +124,11 @@ mod dock_integration_tests {
     #[test]
     fn test_railed_transport_dock_loading_states() {
         let data = RailedTransportDockUpdateData {
-            pull_inside_duration_frames: 40,
-            push_outside_duration_frames: 40,
-            tolerance_distance: 12.0,
+            motion: generals_sim::railed_transport::RailedDockConfig {
+                pull_frames: 40,
+                push_frames: 40,
+                tolerance: 12.0,
+            },
             ..Default::default()
         };
 

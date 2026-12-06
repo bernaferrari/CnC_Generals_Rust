@@ -262,7 +262,8 @@ pub(crate) struct ReceivingClientTemplate {
     crate_collides: Option<Arc<[AuthoredCrateCollide]>>,
     sticky_bomb_offset_z: Option<f32>,
     pub(crate) open_contain_exit: Option<generals_sim::containment_exit::OpenContainExit>,
-    railed_dock_ordinal: Option<usize>,
+    pub(crate) railed_dock: Option<generals_sim::railed_transport::RailedDockDefinition>,
+    pub(crate) railed_contain: Option<generals_sim::railed_transport::RailedContainDefinition>,
     ai_source: Option<ReceivingAiSource>,
     spawn_behavior: Option<Arc<generals_sim::object::spawn_behavior::SpawnBehaviorDefinition>>,
 }
@@ -372,12 +373,6 @@ impl ReceivingClientTemplate {
         &self,
     ) -> Option<&Arc<generals_sim::object::spawn_behavior::SpawnBehaviorDefinition>> {
         self.spawn_behavior.as_ref()
-    }
-
-    pub(crate) fn railed_dock_module(
-        &self,
-    ) -> Option<&game_engine::common::thing::module::ModuleDataHandle> {
-        self.definition.behavior_modules().get_nth_data(self.railed_dock_ordinal?)
     }
 
     /// TurretAI.cpp rejects a zero controlled-slot mask while constructing
@@ -637,9 +632,35 @@ impl ReceivingClientTemplate {
                 door_open_time: open.door_open_time,
             })
         });
-        let railed_dock_ordinal = template.behavior_modules().iter().position(|entry| {
-            entry.name.as_str().eq_ignore_ascii_case("RailedTransportDockUpdate")
-        });
+        let railed_dock = template.behavior_modules().iter()
+            .find(|entry| entry.name.as_str().eq_ignore_ascii_case("RailedTransportDockUpdate"))
+            .and_then(|entry| {
+                use gamelogic::object::production::RailedTransportDockUpdateData;
+                entry.data.read().downcast_ref::<RailedTransportDockUpdateData>()
+                    .map(RailedTransportDockUpdateData::definition)
+            });
+        let railed_contain = template.behavior_modules().iter()
+            .find(|entry| entry.name.as_str().eq_ignore_ascii_case("RailedTransportContain"))
+            .and_then(|entry| {
+                use gamelogic::contain_module_overrides::ContainModuleDataKind;
+                use generals_sim::railed_transport::RailedContainDefinition;
+                let guard = entry.data.read();
+                let ContainModuleDataKind::RailedTransport(data) = ContainModuleDataKind::from_module_data(&*guard)? else {
+                    return None;
+                };
+                let data = &data.base;
+                Some(RailedContainDefinition {
+                    passengers_in_turret: data.base.passengers_in_turret,
+                    armed_riders_upgrade_weapon_set: data.armed_riders_upgrade_weapon_set,
+                    exit_bone: data.exit_bone.clone(),
+                    go_aggressive_on_exit: data.go_aggressive_on_exit,
+                    keep_container_velocity_on_exit: data.keep_container_velocity_on_exit,
+                    exit_delay: data.exit_delay,
+                    reset_mood_check_time_on_exit: data.reset_mood_check_time_on_exit,
+                    orient_like_container_on_exit: data.orient_like_container_on_exit,
+                    exit_pitch_rate: data.exit_pitch_rate,
+                })
+            });
         // ThingTemplate.cpp replaces older AI declarations during admission.
         // Object.cpp caches the first non-null interface of that effective list.
         let ai_source = template.behavior_modules().iter().enumerate().find_map(|(ordinal, entry)| {
@@ -688,7 +709,8 @@ impl ReceivingClientTemplate {
             crate_collides,
             sticky_bomb_offset_z,
             open_contain_exit,
-            railed_dock_ordinal,
+            railed_dock,
+            railed_contain,
             ai_source,
             spawn_behavior,
         }

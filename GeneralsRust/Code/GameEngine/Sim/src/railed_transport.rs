@@ -22,6 +22,57 @@ pub const RAILED_ARRIVE_DISTANCE: f32 = 5.0;
 /// C++ `UNLOAD_ALL` (`RailedTransportDockUpdate.cpp:22`).
 pub const RAILED_UNLOAD_ALL: i32 = -1;
 
+/// Authored distance and timing for one RailedTransportDockUpdate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RailedDockConfig {
+    pub pull_frames: u32,
+    pub push_frames: u32,
+    pub tolerance: f32,
+}
+
+impl Default for RailedDockConfig {
+    fn default() -> Self {
+        Self {
+            pull_frames: 0,
+            push_frames: 0,
+            tolerance: 50.0,
+        }
+    }
+}
+
+impl RailedDockConfig {
+    /// The original divides by the authored duration, including zero.
+    pub fn pull_per_frame(self, distance: f32) -> f32 {
+        distance / self.pull_frames as f32
+    }
+
+    pub fn push_per_frame(self, distance: f32) -> f32 {
+        distance / self.push_frames as f32
+    }
+}
+
+/// Effective dock setup after INI overrides and module replacement.
+#[derive(Debug, Clone, Copy)]
+pub struct RailedDockDefinition {
+    pub motion: RailedDockConfig,
+    pub approach_positions: i32,
+    pub allows_passthrough: bool,
+}
+
+/// TransportContain values read by the rail boarding and unloading callbacks.
+#[derive(Debug, Clone)]
+pub struct RailedContainDefinition {
+    pub passengers_in_turret: bool,
+    pub armed_riders_upgrade_weapon_set: bool,
+    pub exit_bone: String,
+    pub go_aggressive_on_exit: bool,
+    pub keep_container_velocity_on_exit: bool,
+    pub exit_delay: u32,
+    pub reset_mood_check_time_on_exit: bool,
+    pub orient_like_container_on_exit: bool,
+    pub exit_pitch_rate: f32,
+}
+
 /// C++ `RailedTransportAIUpdate` instance state owned by one object.
 ///
 /// `paths` is the C++ `m_path[0..m_numPaths]` window: the scan writes valid

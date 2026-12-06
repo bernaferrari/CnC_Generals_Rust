@@ -275,7 +275,7 @@ impl<'a> CommandExecutor<'a> {
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             let slots = self.game_logic.host_object(target_id).and_then(|dock| {
                 if dock.thing().template.dock_kind == crate::game_logic::DockKind::RailedTransport {
-                    self.game_logic.railed_dock_approach_settings(target_id).map(|settings| settings.0)
+                    self.game_logic.railed_dock_definition(target_id).map(|definition| definition.approach_positions)
                 } else {
                     Some(crate::game_logic::host_supply_gather::number_approach_positions_for_dock(
                         &dock.template_name,
