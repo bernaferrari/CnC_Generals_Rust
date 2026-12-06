@@ -929,7 +929,7 @@ impl AIPlayer {
     pub(super) fn arm_team_timer_after_build(&mut self) -> Result<(), AiError> {
         self.ready_to_build_team = false;
         // C++: m_teamTimer = m_teamSeconds * LOGICFRAMES_PER_SECOND (0 is valid).
-        let mut timer = (self.team_seconds.max(0.0) * LOGICFRAMES_PER_SECOND as f32) as u32;
+        let timer = (self.team_seconds.max(0.0) * LOGICFRAMES_PER_SECOND as f32) as u32;
 
         let __player_list_arc = player_list();
             let money = __player_list_arc.read()
@@ -938,15 +938,7 @@ impl AIPlayer {
             .and_then(|p| p.read().ok().map(|g| g.get_money().get_money()))
             .unwrap_or(0);
 
-        let (poor, wealthy, poor_mod, wealthy_mod) = Self::team_wealth_params();
-
-        // C++: timer = timer / mod when mod applies (mod 0 → skip).
-        // Integer divide of 0 stays 0 (immediate re-ready next doTeamBuilding).
-        if money < poor && poor_mod > 0.0 {
-            timer = (timer as f32 / poor_mod) as u32;
-        } else if money > wealthy && wealthy_mod > 0.0 {
-            timer = (timer as f32 / wealthy_mod) as u32;
-        }
+        let timer = Self::team_wealth_params().scale_timer_frames(timer, money);
         self.team_timer = timer;
         Ok(())
     }

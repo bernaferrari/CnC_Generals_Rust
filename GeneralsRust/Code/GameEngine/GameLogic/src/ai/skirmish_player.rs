@@ -720,11 +720,11 @@ impl AISkirmishPlayer {
                     if data.rebuild_delay_seconds > 0 {
                         data.rebuild_delay_seconds as u32
                     } else {
-                        crate::ai::ai_player::REBUILD_DELAY_SECONDS
+                        generals_sim::ai_economy::REBUILD_DELAY_SECONDS
                     }
                 })
             })
-            .unwrap_or(crate::ai::ai_player::REBUILD_DELAY_SECONDS)
+            .unwrap_or(generals_sim::ai_economy::REBUILD_DELAY_SECONDS)
             * LOGICFRAMES_PER_SECOND;
 
         let Some(player_arc) = self.base.get_player() else {
@@ -1045,55 +1045,13 @@ impl AISkirmishPlayer {
             return;
         };
 
-        let ai_store = the_ai();
-        let (poor, wealthy, poor_mod, wealthy_mod) = ai_store
-            .read()
-            .ok()
-            .and_then(|ai| {
-                Some(&*ai.get_ai_data()).map(|data| {
-                    (
-                        if data.resources_poor > 0 {
-                            data.resources_poor
-                        } else {
-                            crate::ai::ai_player::RESOURCES_POOR
-                        },
-                        if data.resources_wealthy > 0 {
-                            data.resources_wealthy
-                        } else {
-                            crate::ai::ai_player::RESOURCES_WEALTHY
-                        },
-                        if data.structures_poor_mod > 0.0 {
-                            data.structures_poor_mod
-                        } else {
-                            crate::ai::ai_player::STRUCTURES_POOR_MODIFIER
-                        },
-                        if data.structures_wealthy_mod > 0.0 {
-                            data.structures_wealthy_mod
-                        } else {
-                            crate::ai::ai_player::STRUCTURES_WEALTHY_MODIFIER
-                        },
-                    )
-                })
-            })
-            .unwrap_or((
-                crate::ai::ai_player::RESOURCES_POOR,
-                crate::ai::ai_player::RESOURCES_WEALTHY,
-                crate::ai::ai_player::STRUCTURES_POOR_MODIFIER,
-                crate::ai::ai_player::STRUCTURES_WEALTHY_MODIFIER,
-            ));
-
+        let rates = AIPlayer::structure_wealth_params();
         let current_timer = self.base.get_structure_timer();
         if current_timer == 0 {
             return;
         }
 
-        let new_timer = if poor_mod > 0.0 && money < poor {
-            (current_timer as f32 / poor_mod) as u32
-        } else if wealthy_mod > 0.0 && money > wealthy {
-            (current_timer as f32 / wealthy_mod) as u32
-        } else {
-            current_timer
-        };
+        let new_timer = rates.scale_timer_frames(current_timer, money);
 
         if new_timer != current_timer {
             self.base.set_structure_timer_frames(new_timer);
@@ -1123,55 +1081,13 @@ impl AISkirmishPlayer {
             return;
         };
 
-        let ai_store = the_ai();
-        let (poor, wealthy, poor_mod, wealthy_mod) = ai_store
-            .read()
-            .ok()
-            .and_then(|ai| {
-                Some(&*ai.get_ai_data()).map(|data| {
-                    (
-                        if data.resources_poor > 0 {
-                            data.resources_poor
-                        } else {
-                            crate::ai::ai_player::RESOURCES_POOR
-                        },
-                        if data.resources_wealthy > 0 {
-                            data.resources_wealthy
-                        } else {
-                            crate::ai::ai_player::RESOURCES_WEALTHY
-                        },
-                        if data.team_poor_mod > 0.0 {
-                            data.team_poor_mod
-                        } else {
-                            crate::ai::ai_player::TEAMS_POOR_MODIFIER
-                        },
-                        if data.team_wealthy_mod > 0.0 {
-                            data.team_wealthy_mod
-                        } else {
-                            crate::ai::ai_player::TEAMS_WEALTHY_MODIFIER
-                        },
-                    )
-                })
-            })
-            .unwrap_or((
-                crate::ai::ai_player::RESOURCES_POOR,
-                crate::ai::ai_player::RESOURCES_WEALTHY,
-                crate::ai::ai_player::TEAMS_POOR_MODIFIER,
-                crate::ai::ai_player::TEAMS_WEALTHY_MODIFIER,
-            ));
-
+        let rates = AIPlayer::team_wealth_params();
         let current_timer = self.base.get_team_timer();
         if current_timer == 0 {
             return;
         }
 
-        let new_timer = if poor_mod > 0.0 && money < poor {
-            (current_timer as f32 / poor_mod) as u32
-        } else if wealthy_mod > 0.0 && money > wealthy {
-            (current_timer as f32 / wealthy_mod) as u32
-        } else {
-            current_timer
-        };
+        let new_timer = rates.scale_timer_frames(current_timer, money);
 
         if new_timer != current_timer {
             self.base.set_team_timer_frames(new_timer);
@@ -1800,8 +1716,8 @@ impl AISkirmishPlayer {
                 (data.resources_poor, data.resources_wealthy)
             })
             .unwrap_or((
-                crate::ai::ai_player::RESOURCES_POOR,
-                crate::ai::ai_player::RESOURCES_WEALTHY,
+                generals_sim::ai_economy::RESOURCES_POOR,
+                generals_sim::ai_economy::RESOURCES_WEALTHY,
             ));
 
         let is_poor = current_money < poor;

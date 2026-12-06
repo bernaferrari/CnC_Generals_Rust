@@ -1,5 +1,6 @@
 use super::*;
 use game_engine::common::system::upgrade::UpgradeType;
+use generals_sim::ai_economy::TEAM_WEALTH_RATES;
 use generals_sim::team_production::{
     plan_team_build_work_orders, select_recruit_candidate, TeamBuildUnitSpec,
     TeamProductionChoiceSet, TeamRecruitmentCandidate,
@@ -1603,55 +1604,21 @@ impl AIPlayer {
         ai_data: &AiDataView,
     ) {
         let game_logic = &AiWorldView::new(game_logic);
-        let mut timer = (self.team_seconds.max(0.0) * LOGIC_FRAMES_PER_SECOND) as u32;
+        let timer = (self.team_seconds.max(0.0) * LOGIC_FRAMES_PER_SECOND) as u32;
         let money = game_logic
             .get_player(self.player_id)
             .map(|p| p.resources.supplies as i32)
             .unwrap_or(0);
-        let (poor, wealthy, poor_mod, wealthy_mod) = Self::team_wealth_params(ai_data);
-        if money < poor && poor_mod > 0.0 {
-            timer = (timer as f32 / poor_mod) as u32;
-        } else if money > wealthy && wealthy_mod > 0.0 {
-            timer = (timer as f32 / wealthy_mod) as u32;
-        }
+        let rates = ai_data.catalog().map_or(TEAM_WEALTH_RATES, |data| {
+            TEAM_WEALTH_RATES.with_overrides(
+                data.resources_poor,
+                data.resources_wealthy,
+                data.team_poor_mod,
+                data.team_wealthy_mod,
+            )
+        });
+        let timer = rates.scale_timer_frames(timer, money);
         self.next_team_time = current_time + (timer as f32 / LOGIC_FRAMES_PER_SECOND);
-    }
-
-    /// `AIPlayer::team_wealth_params`: world-owned effective AIData with retail
-    /// Default/AIData.ini fallbacks when a field is zero / unset.
-    pub(super) fn team_wealth_params(ai_data: &AiDataView) -> (i32, i32, f32, f32) {
-        ai_data
-            .catalog()
-            .map(|data| {
-                (
-                    if data.resources_poor > 0 {
-                        data.resources_poor
-                    } else {
-                        Self::POOR_RESOURCES as i32
-                    },
-                    if data.resources_wealthy > 0 {
-                        data.resources_wealthy
-                    } else {
-                        Self::WEALTHY_RESOURCES as i32
-                    },
-                    if data.team_poor_mod > 0.0 {
-                        data.team_poor_mod
-                    } else {
-                        Self::TEAMS_POOR_RATE
-                    },
-                    if data.team_wealthy_mod > 0.0 {
-                        data.team_wealthy_mod
-                    } else {
-                        Self::TEAMS_WEALTHY_RATE
-                    },
-                )
-            })
-            .unwrap_or((
-                Self::POOR_RESOURCES as i32,
-                Self::WEALTHY_RESOURCES as i32,
-                Self::TEAMS_POOR_RATE,
-                Self::TEAMS_WEALTHY_RATE,
-            ))
     }
 
     pub(super) fn player_team_prototype_candidates(&self) -> Vec<(String, i32)> {

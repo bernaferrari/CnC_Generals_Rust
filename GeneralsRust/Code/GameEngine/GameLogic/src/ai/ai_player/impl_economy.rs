@@ -749,13 +749,7 @@ impl AIPlayer {
             .and_then(|p| p.read().ok().map(|g| g.get_money().get_money()))
             .unwrap_or(0);
 
-        let (poor, wealthy, poor_mod, wealthy_mod) = Self::structure_wealth_params();
-
-        self.arm_structure_timer_with_inputs(
-            structure_seconds,
-            money,
-            (poor, wealthy, poor_mod, wealthy_mod),
-        )
+        self.arm_structure_timer_with_inputs(structure_seconds, money, Self::structure_wealth_params())
     }
 
     /// Arm using the definitions and money admitted by the driving session.
@@ -776,99 +770,46 @@ impl AIPlayer {
         &mut self,
         structure_seconds: f32,
         money: i32,
-        (poor, wealthy, poor_mod, wealthy_mod): (i32, i32, f32, f32),
+        rates: WealthRates,
     ) -> Result<(), AiError> {
         self.ready_to_build_structure = false;
         self.structure_seconds = structure_seconds;
-        let mut timer = (structure_seconds.max(0.0) * LOGICFRAMES_PER_SECOND as f32) as u32;
-        // C++: timer = timer / mod when mod applies (mod 0 → skip).
-        // Integer divide of 0 stays 0 (immediate re-ready).
-        if money < poor && poor_mod > 0.0 {
-            timer = (timer as f32 / poor_mod) as u32;
-        } else if money > wealthy && wealthy_mod > 0.0 {
-            timer = (timer as f32 / wealthy_mod) as u32;
-        }
-
-        self.structure_timer = timer;
+        let timer = (structure_seconds.max(0.0) * LOGICFRAMES_PER_SECOND as f32) as u32;
+        self.structure_timer = rates.scale_timer_frames(timer, money);
         Ok(())
     }
 
-    /// Retail AIData structure wealth params; zero AIData fields → Default/AIData.ini fallbacks.
-    pub(super) fn structure_wealth_params() -> (i32, i32, f32, f32) {
+    pub(in crate::ai) fn structure_wealth_params() -> WealthRates {
         the_ai()
             .read()
             .ok()
-            .map(|ai| Self::structure_wealth_params_from_data(&*ai.get_ai_data()))
-            .unwrap_or((
-                RESOURCES_POOR,
-                RESOURCES_WEALTHY,
-                STRUCTURES_POOR_MODIFIER,
-                STRUCTURES_WEALTHY_MODIFIER,
-            ))
+            .map(|ai| Self::structure_wealth_params_from_data(ai.get_ai_data()))
+            .unwrap_or(STRUCTURE_WEALTH_RATES)
     }
 
-    fn structure_wealth_params_from_data(data: &crate::ai::AiData) -> (i32, i32, f32, f32) {
-        (
-            if data.resources_poor > 0 {
-                data.resources_poor
-            } else {
-                RESOURCES_POOR
-            },
-            if data.resources_wealthy > 0 {
-                data.resources_wealthy
-            } else {
-                RESOURCES_WEALTHY
-            },
-            if data.structures_poor_mod > 0.0 {
-                data.structures_poor_mod
-            } else {
-                STRUCTURES_POOR_MODIFIER
-            },
-            if data.structures_wealthy_mod > 0.0 {
-                data.structures_wealthy_mod
-            } else {
-                STRUCTURES_WEALTHY_MODIFIER
-            },
+    fn structure_wealth_params_from_data(data: &crate::ai::AiData) -> WealthRates {
+        STRUCTURE_WEALTH_RATES.with_overrides(
+            data.resources_poor,
+            data.resources_wealthy,
+            data.structures_poor_mod,
+            data.structures_wealthy_mod,
         )
     }
 
-    /// Retail AIData team wealth params; zero AIData fields → Default/AIData.ini fallbacks.
-    pub(super) fn team_wealth_params() -> (i32, i32, f32, f32) {
+    pub(in crate::ai) fn team_wealth_params() -> WealthRates {
         the_ai()
             .read()
             .ok()
-            .and_then(|ai| {
-                Some(&*ai.get_ai_data()).map(|data| {
-                    (
-                        if data.resources_poor > 0 {
-                            data.resources_poor
-                        } else {
-                            RESOURCES_POOR
-                        },
-                        if data.resources_wealthy > 0 {
-                            data.resources_wealthy
-                        } else {
-                            RESOURCES_WEALTHY
-                        },
-                        if data.team_poor_mod > 0.0 {
-                            data.team_poor_mod
-                        } else {
-                            TEAMS_POOR_MODIFIER
-                        },
-                        if data.team_wealthy_mod > 0.0 {
-                            data.team_wealthy_mod
-                        } else {
-                            TEAMS_WEALTHY_MODIFIER
-                        },
-                    )
-                })
+            .map(|ai| {
+                let data = ai.get_ai_data();
+                TEAM_WEALTH_RATES.with_overrides(
+                    data.resources_poor,
+                    data.resources_wealthy,
+                    data.team_poor_mod,
+                    data.team_wealthy_mod,
+                )
             })
-            .unwrap_or((
-                RESOURCES_POOR,
-                RESOURCES_WEALTHY,
-                TEAMS_POOR_MODIFIER,
-                TEAMS_WEALTHY_MODIFIER,
-            ))
+            .unwrap_or(TEAM_WEALTH_RATES)
     }
 
     /// Analyze current building needs

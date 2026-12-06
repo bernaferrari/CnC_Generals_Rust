@@ -1031,7 +1031,8 @@ impl AIPlayer {
     }
 
     /// C++ `TAiData::m_skirmishBaseDefenseExtraDistance` (Default/AIData.ini = 150).
-    pub const SKIRMISH_BASE_DEFENSE_EXTRA_DISTANCE: f32 = 150.0;
+    pub const SKIRMISH_BASE_DEFENSE_EXTRA_DISTANCE: f32 =
+        generals_sim::ai_economy::SKIRMISH_BASE_DEFENSE_EXTRA_DISTANCE;
 
     pub(super) fn reset_base_defense_fan(&mut self) {
         self.cur_front_base_defense = 0;

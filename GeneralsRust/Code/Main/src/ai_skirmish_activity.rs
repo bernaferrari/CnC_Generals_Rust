@@ -8,53 +8,13 @@
 //! spawn) from authored content alone; there are no hand templates and no
 //! cash top-up (C++ AIPlayer never grants money).
 //!
-//! Wave 77 residual peels:
-//! - AIData/AIPlayer structure/team timer defaults residual honesty pack
-//! - poor/wealthy resource thresholds + build-speed modifiers residual
-//! - skirmish base-defense extra distance residual
 
-//!
-//! Wave 956: host_object/host_objects authority dual-read seal.
-//! Wave 958: host_object dual-read seal (tests + residual).
 use crate::ai::AIDifficulty;
 use crate::game_logic::{AIState, GameLogic, KindOf};
 use crate::parallel_harness::{
     HARNESS_MAP, HarnessAssetError, HeadlessSkirmish, SharedSkirmishAssets,
 };
 use glam::Vec3;
-
-// --- Wave 77: AI skirmish residual pack (AIPlayer / AIData defaults) ---
-
-/// C++ LOGICFRAMES_PER_SECOND residual used for structure/team timer conversion.
-pub const AI_SKIRMISH_LOGIC_FPS: u32 = gamelogic::ai::ai_player::LOGICFRAMES_PER_SECOND;
-/// C++ m_structureSeconds residual default.
-pub const AI_SKIRMISH_STRUCTURE_SECONDS: f32 = gamelogic::ai::ai_player::DEFAULT_STRUCTURE_SECONDS;
-/// C++ m_teamSeconds residual default.
-pub const AI_SKIRMISH_TEAM_SECONDS: f32 = gamelogic::ai::ai_player::DEFAULT_TEAM_SECONDS;
-/// C++ m_resourcesPoor residual.
-pub const AI_SKIRMISH_RESOURCES_POOR: i32 = gamelogic::ai::ai_player::RESOURCES_POOR;
-/// C++ m_resourcesWealthy residual.
-pub const AI_SKIRMISH_RESOURCES_WEALTHY: i32 = gamelogic::ai::ai_player::RESOURCES_WEALTHY;
-/// C++ m_structuresPoorMod residual.
-pub const AI_SKIRMISH_STRUCTURES_POOR_MOD: f32 = gamelogic::ai::ai_player::STRUCTURES_POOR_MODIFIER;
-/// C++ m_structuresWealthyMod residual.
-pub const AI_SKIRMISH_STRUCTURES_WEALTHY_MOD: f32 =
-    gamelogic::ai::ai_player::STRUCTURES_WEALTHY_MODIFIER;
-/// C++ m_teamsPoorMod residual.
-pub const AI_SKIRMISH_TEAMS_POOR_MOD: f32 = gamelogic::ai::ai_player::TEAMS_POOR_MODIFIER;
-/// C++ m_teamsWealthyMod residual.
-pub const AI_SKIRMISH_TEAMS_WEALTHY_MOD: f32 = gamelogic::ai::ai_player::TEAMS_WEALTHY_MODIFIER;
-/// C++ m_rebuildDelaySeconds residual.
-pub const AI_SKIRMISH_REBUILD_DELAY_SECONDS: u32 = gamelogic::ai::ai_player::REBUILD_DELAY_SECONDS;
-/// C++ m_skirmishBaseDefenseExtraDistance residual.
-pub const AI_SKIRMISH_BASE_DEFENSE_EXTRA_DISTANCE: f32 =
-    gamelogic::ai::ai_player::SKIRMISH_BASE_DEFENSE_EXTRA_DISTANCE;
-/// Structure timer frames residual: structureSeconds * LOGICFRAMES_PER_SECOND.
-pub const AI_SKIRMISH_STRUCTURE_TIMER_FRAMES: u32 =
-    (AI_SKIRMISH_STRUCTURE_SECONDS as u32).saturating_mul(AI_SKIRMISH_LOGIC_FPS);
-/// Team timer frames residual: teamSeconds * LOGICFRAMES_PER_SECOND.
-pub const AI_SKIRMISH_TEAM_TIMER_FRAMES: u32 =
-    (AI_SKIRMISH_TEAM_SECONDS as u32).saturating_mul(AI_SKIRMISH_LOGIC_FPS);
 
 #[derive(Debug, Clone)]
 pub struct AiSkirmishActivityResult {
@@ -518,26 +478,5 @@ mod tests {
             game.logic().host_ai_activity_count(),
             count_ai_structures(game.logic())
         );
-    }
-
-    #[test]
-    fn ai_skirmish_timer_and_wealth_defaults_match_retail() {
-        assert_eq!(AI_SKIRMISH_LOGIC_FPS, 30);
-        assert!((AI_SKIRMISH_STRUCTURE_SECONDS - 0.0).abs() < 0.01);
-        assert!((AI_SKIRMISH_TEAM_SECONDS - 10.0).abs() < 0.01);
-        assert_eq!(AI_SKIRMISH_STRUCTURE_TIMER_FRAMES, 0);
-        assert_eq!(AI_SKIRMISH_TEAM_TIMER_FRAMES, 300);
-        assert_eq!(AI_SKIRMISH_RESOURCES_POOR, 2000);
-        assert_eq!(AI_SKIRMISH_RESOURCES_WEALTHY, 7000);
-        assert!((AI_SKIRMISH_STRUCTURES_POOR_MOD - 0.6).abs() < 0.01);
-        assert!((AI_SKIRMISH_TEAMS_POOR_MOD - 0.6).abs() < 0.01);
-        assert!((AI_SKIRMISH_BASE_DEFENSE_EXTRA_DISTANCE - 150.0).abs() < 0.01);
-        assert_eq!(AI_SKIRMISH_REBUILD_DELAY_SECONDS, 30);
-        assert!(AI_SKIRMISH_RESOURCES_WEALTHY > AI_SKIRMISH_RESOURCES_POOR);
-        assert!((AI_SKIRMISH_STRUCTURES_WEALTHY_MOD - 2.0).abs() < 0.01);
-        assert!((AI_SKIRMISH_TEAMS_WEALTHY_MOD - 2.0).abs() < 0.01);
-        assert!(AI_SKIRMISH_STRUCTURES_POOR_MOD > 0.0);
-        assert!(AI_SKIRMISH_STRUCTURES_POOR_MOD < 1.0);
-        assert!(AI_SKIRMISH_STRUCTURES_WEALTHY_MOD > 1.0);
     }
 }

@@ -11,56 +11,6 @@ pub const INVALID_SKILLSET_SELECTION: i32 = -1;
 /// Maximum number of structures to repair simultaneously
 pub const MAX_STRUCTURES_TO_REPAIR: usize = 2;
 
-// Constants from C++ AIData (AI.cpp)
-// These match the defaults and are critical for AI behavior
-
-/// Frames per second for timing calculations (C++ LOGICFRAMES_PER_SECOND)
-pub const LOGICFRAMES_PER_SECOND: u32 = 30;
-
-/// C++ `AIPlayer::doBaseBuilding` recheck: `m_buildDelay = 2*LOGICFRAMES_PER_SECOND`.
-pub const BUILD_DELAY_RECHECK_FRAMES: u32 = 2 * LOGICFRAMES_PER_SECOND;
-
-/// C++ `AIPlayer::doTeamBuilding` recheck: `m_teamDelay = 5*LOGICFRAMES_PER_SECOND`.
-pub const TEAM_DELAY_RECHECK_FRAMES: u32 = 5 * LOGICFRAMES_PER_SECOND;
-
-/// Default delay between team production in seconds.
-/// Retail `Default/AIData.ini` TeamSeconds = 10 (C++ AIPlayer ctor uses AIData).
-pub const DEFAULT_TEAM_SECONDS: f32 = 10.0;
-
-/// Default delay between structure production in seconds.
-/// Retail `Default/AIData.ini` StructureSeconds = 0 (try every ready tick).
-pub const DEFAULT_STRUCTURE_SECONDS: f32 = 0.0;
-
-/// Resource threshold for "poor" AI (retail AIData Poor = 2000).
-pub const RESOURCES_POOR: i32 = 2000;
-
-/// Resource threshold for "wealthy" AI (retail AIData Wealthy = 7000).
-pub const RESOURCES_WEALTHY: i32 = 7000;
-
-/// Build speed modifier when poor (retail AIData StructuresPoorRate = 0.6).
-/// C++ divides the timer by this rate: 0.6 → slower when poor.
-pub const STRUCTURES_POOR_MODIFIER: f32 = 0.6;
-
-/// Build speed modifier when wealthy (retail AIData StructuresWealthyRate = 2.0).
-pub const STRUCTURES_WEALTHY_MODIFIER: f32 = 2.0;
-
-/// Team build speed modifier when poor (retail AIData TeamsPoorRate = 0.6).
-pub const TEAMS_POOR_MODIFIER: f32 = 0.6;
-
-/// Team build speed modifier when wealthy (retail AIData TeamsWealthyRate = 2.0).
-pub const TEAMS_WEALTHY_MODIFIER: f32 = 2.0;
-
-/// Delay before rebuilding destroyed structure in seconds.
-/// Retail `Default/AIData.ini` RebuildDelayTimeSeconds = 30.
-pub const REBUILD_DELAY_SECONDS: u32 = 30;
-
-/// Team resource multiplier for affordability check (C++ m_teamResourcesToBuild)
-pub const TEAM_RESOURCES_TO_BUILD: f32 = 0.5;
-
-/// Skirmish base defense extra distance.
-/// Retail `Default/AIData.ini` SkirmishBaseDefenseExtraDistance = 150.0.
-pub const SKIRMISH_BASE_DEFENSE_EXTRA_DISTANCE: f32 = 150.0;
-
 /// Huge distance constant for enemy prioritization (C++ HUGE_DIST)
 pub const HUGE_DIST: f32 = 100000.0;
 

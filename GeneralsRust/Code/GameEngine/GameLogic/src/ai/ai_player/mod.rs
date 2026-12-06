@@ -18,6 +18,8 @@
 )]
 
 use super::SkillSet;
+use generals_sim::ai_economy::*;
+use generals_sim::time::LOGIC_HZ as LOGICFRAMES_PER_SECOND;
 use crate::ai::modules::GameDifficulty as AiGameDifficulty;
 use crate::ai::modules::{
     BuildOrderOptimizer, DifficultyHandler, StrategicDecision, StrategicDecisionMaker,

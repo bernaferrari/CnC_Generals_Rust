@@ -1,4 +1,5 @@
 use super::*;
+use generals_sim::ai_economy;
 
 impl AIPlayer {
     /// Minimum seconds between host AI **attack re-evaluations**.
@@ -14,25 +15,25 @@ impl AIPlayer {
 
     /// Retail `AIData.ini` defaults (Default/AIData.ini).
     /// StructureSeconds = 0 → try structure decisions every AI economic tick when ready.
-    pub const STRUCTURE_SECONDS: f32 = 0.0;
+    pub const STRUCTURE_SECONDS: f32 = ai_economy::DEFAULT_STRUCTURE_SECONDS;
     /// TeamSeconds = 10 → wait between successful new-team selections.
-    pub const TEAM_SECONDS: f32 = 10.0;
+    pub const TEAM_SECONDS: f32 = ai_economy::DEFAULT_TEAM_SECONDS;
     /// C++ `AISkirmishPlayer::doTeamBuilding`: `m_teamDelay = 2 * LOGICFRAMES_PER_SECOND`.
     pub const TEAM_QUEUE_RETRY_SECONDS: f32 = 2.0;
     /// RebuildDelayTimeSeconds = 30 (base rebuild delay residual; full C++ path unported).
-    pub const REBUILD_DELAY_SECONDS: f32 = 30.0;
+    pub const REBUILD_DELAY_SECONDS: f32 = ai_economy::REBUILD_DELAY_SECONDS as f32;
     /// Wealthy resource threshold (AIData `Wealthy`).
-    pub const WEALTHY_RESOURCES: u32 = 7000;
+    pub const WEALTHY_RESOURCES: u32 = ai_economy::RESOURCES_WEALTHY as u32;
     /// Poor resource threshold (AIData `Poor`).
-    pub const POOR_RESOURCES: u32 = 2000;
+    pub const POOR_RESOURCES: u32 = ai_economy::RESOURCES_POOR as u32;
     /// StructuresWealthyRate — interval divisor when wealthy (2=twice as fast).
-    pub const STRUCTURES_WEALTHY_RATE: f32 = 2.0;
+    pub const STRUCTURES_WEALTHY_RATE: f32 = ai_economy::STRUCTURES_WEALTHY_MODIFIER;
     /// StructuresPoorRate.
-    pub const STRUCTURES_POOR_RATE: f32 = 0.6;
+    pub const STRUCTURES_POOR_RATE: f32 = ai_economy::STRUCTURES_POOR_MODIFIER;
     /// TeamsWealthyRate.
-    pub const TEAMS_WEALTHY_RATE: f32 = 2.0;
+    pub const TEAMS_WEALTHY_RATE: f32 = ai_economy::TEAMS_WEALTHY_MODIFIER;
     /// TeamsPoorRate.
-    pub const TEAMS_POOR_RATE: f32 = 0.6;
+    pub const TEAMS_POOR_RATE: f32 = ai_economy::TEAMS_POOR_MODIFIER;
     /// Retail AIData `TeamResourcesToStart` fallback when leftover AIData is unset.
     pub const TEAM_RESOURCES_TO_START: f32 = 0.1;
 
