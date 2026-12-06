@@ -445,11 +445,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     }
 
     fn enqueue_clear_game_data(&mut self) -> Option<()> {
-        use game_engine::common::message_stream::GameMessageType;
-        let application = &self.world.world_services.common().application;
-        if let Ok(mut stream) = application.message_stream.write() {
-            stream.append_message(GameMessageType::ClearGameData);
-        }
+        self.world.replay_pending.enqueue_script_clear_game_data();
         Some(())
     }
 

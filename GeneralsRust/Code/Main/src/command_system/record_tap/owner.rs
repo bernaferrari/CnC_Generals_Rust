@@ -48,6 +48,12 @@ impl ReplayPendingState {
         self.recorder.take_owner_effects()
     }
 
+    /// A script ending the match uses the same host boundary as a Recorder clear.
+    pub(crate) fn enqueue_script_clear_game_data(&mut self) {
+        self.lifecycle_messages
+            .push(GameMessage::new(GameMessageType::ClearGameData));
+    }
+
     pub(crate) fn take_lifecycle_messages_owned(&mut self) -> Vec<GameMessage> {
         std::mem::take(&mut self.lifecycle_messages)
     }

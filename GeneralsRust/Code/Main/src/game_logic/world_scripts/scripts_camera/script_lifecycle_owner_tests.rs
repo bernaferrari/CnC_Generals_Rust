@@ -472,24 +472,16 @@ fn refresh_radar_script_action_targets_only_the_receiving_world() {
 }
 
 #[test]
-fn mission_end_timer_posts_clear_only_to_the_receiving_application() {
+fn mission_end_timer_enqueues_one_clear_for_the_receiving_world() {
     use game_engine::common::common_services::ApplicationChannels;
     use game_engine::common::message_stream::GameMessageType;
     use gamelogic::scripting::engine::ScriptEngine;
     use generals_sim::scripting::context::ScriptContext;
 
     let application = std::sync::Arc::new(ApplicationChannels::new());
-    let peer_application = std::sync::Arc::new(ApplicationChannels::new());
     let mut owner = GameLogic::in_application(&application);
-    let peer = GameLogic::in_application(&peer_application);
+    let mut peer = GameLogic::in_application(&application);
     let engine = ScriptEngine::new_with_services(&peer.world_services).unwrap();
-    let has_clear = |app: &ApplicationChannels| {
-        app.message_stream
-            .read()
-            .unwrap()
-            .contains_message_of_type(&GameMessageType::ClearGameData)
-    };
-
     engine
         .friend_execute_action_with_driver_checked(
             &ScriptAction::new(ScriptActionType::Quickvictory),
@@ -500,8 +492,8 @@ fn mission_end_timer_posts_clear_only_to_the_receiving_application() {
         .unwrap();
     let saved = engine.interpreter().capture_continuation(Vec::new());
     assert_eq!(saved.end_game_timer, 1);
-    assert!(!has_clear(&application));
-    assert!(!has_clear(&peer_application));
+    assert!(owner.replay_pending.take_lifecycle_messages_owned().is_empty());
+    assert!(peer.replay_pending.take_lifecycle_messages_owned().is_empty());
 
     let restored = ScriptEngine::new_with_services(&peer.world_services).unwrap();
     restored.interpreter().restore_archive_continuation(&saved);
@@ -509,19 +501,19 @@ fn mission_end_timer_posts_clear_only_to_the_receiving_application() {
     HostScriptExecutionDriver::with_test_effects(&mut owner, &restored, Default::default())
         .advance_frame()
         .unwrap();
-    assert!(
-        has_clear(&application),
-        "mission expiry must post to the receiving application"
-    );
-    assert!(!has_clear(&peer_application));
+    let lifecycle = owner.replay_pending.take_lifecycle_messages_owned();
+    assert!(matches!(
+        lifecycle.as_slice(),
+        [message] if matches!(message.get_type(), GameMessageType::ClearGameData)
+    ));
+    assert!(peer.replay_pending.take_lifecycle_messages_owned().is_empty());
     assert_eq!(restored.interpreter().frame().mission_timers.end_game, 0);
-    application.message_stream.write().unwrap().clear_messages();
     owner.frame = 2;
     HostScriptExecutionDriver::with_test_effects(&mut owner, &restored, Default::default())
         .advance_frame()
         .unwrap();
-    assert!(!has_clear(&application));
-    assert!(!has_clear(&peer_application));
+    assert!(owner.replay_pending.take_lifecycle_messages_owned().is_empty());
+    assert!(peer.replay_pending.take_lifecycle_messages_owned().is_empty());
 }
 
 #[test]
