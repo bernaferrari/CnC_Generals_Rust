@@ -22,7 +22,7 @@ pub use generals_sim::railroad::{
     is_railroad_locomotive_template, is_railroad_template, railroad_coord_to_host,
 };
 use generals_sim::railroad::{
-    RailroadDefinition, RailroadSound, RailroadStationEvent, RailroadTemplateRole,
+    RailroadDefinition, RailroadSound, RailroadStationEvent, RailroadStep, RailroadTemplateRole,
 };
 use glam::Vec3;
 
@@ -230,16 +230,6 @@ impl GameLogic {
     }
 }
 
-fn heading_xz(from: Vec3, to: Vec3) -> f32 {
-    let dx = to.x - from.x;
-    let dz = to.z - from.z;
-    if dx == 0.0 && dz == 0.0 {
-        0.0
-    } else {
-        dz.atan2(dx)
-    }
-}
-
 fn xz_dist(a: Vec3, b: Vec3) -> f32 {
     let dx = a.x - b.x;
     let dz = a.z - b.z;
@@ -249,13 +239,15 @@ fn xz_dist(a: Vec3, b: Vec3) -> f32 {
 impl GameLogic {
     /// Live host railroad tick. C++ `RailroadBehavior::update` per locomotive.
     pub fn update_railroads(&mut self) {
-        self.update_railroads_with_effects(&mut Default::default())
+        if let Err(error) = self.update_railroads_with_effects(&mut Default::default()) {
+            log::error!("{error}");
+        }
     }
 
     pub(crate) fn update_railroads_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> generals_sim::GameLogicResult<()> {
         let pose_frame = self.frame;
         // Keep the C++ list traversal order while reusing this world's
         // template classifications on subsequent ticks.
@@ -279,7 +271,7 @@ impl GameLogic {
             .collect();
 
         if living.is_empty() {
-            return;
+            return Ok(());
         }
 
         let terrain_snaps = self.owned_railroad_waypoints();
@@ -323,90 +315,17 @@ impl GameLogic {
             }
         }
 
-        let mut poses: Vec<(ObjectId, Vec3, f32)> = Vec::new();
-        let mut station_events = Vec::new();
-        for loco_id in loco_ids {
-            self.with_railroad_registry_mut(|reg| {
-                let (
-                    pos,
-                    heading,
-                    mut pull_dist,
-                    pull_speed,
-                    pull_dir,
-                    mut next,
-                    track,
-                    station_event,
-                ) = {
-                    let Some(loco) = reg.get_mut(loco_id) else {
-                        return;
-                    };
-                    if loco.track.is_none() {
-                        return;
-                    }
-                    let station_event = loco.tick_conductor();
-                    let Some(pos) = loco.advance_along_track() else {
-                        return;
-                    };
-                    let heading = {
-                        let track = loco.track.as_ref().unwrap();
-                        let (ahead, _, _, _) = find_pos_by_path_distance(
-                            track,
-                            loco.track_distance + loco.hitch_radius.max(1.0),
-                        );
-                        heading_xz(pos, ahead)
-                    };
-                    (
-                        pos,
-                        heading,
-                        loco.track_distance,
-                        loco.speed,
-                        loco.direction,
-                        loco.trailer_id,
-                        loco.track.clone(),
-                        station_event,
-                    )
-                };
-                if let Some(event) = station_event {
-                    station_events.push((loco_id, event));
-                }
-                poses.push((loco_id, pos, heading));
-                reg.record_move();
-
-                // Pull trailers: C++ getPulled / updatePositionTrackDistance.
-                while let Some(tid) = next {
-                    let hitch_r = reg
-                        .get(tid)
-                        .map(|c| c.hitch_radius)
-                        .unwrap_or(RAILROAD_DEFAULT_HITCH_RADIUS);
-                    pull_dist -= hitch_r * 2.0;
-                    let Some(car) = reg.get_mut(tid) else {
-                        break;
-                    };
-                    if car.track.is_none() {
-                        car.track = track.clone();
-                    }
-                    car.speed = pull_speed;
-                    car.direction = pull_dir;
-                    car.track_distance = pull_dist;
-                    car.has_ever_been_hitched = true;
-                    if let Some(pos) = car.advance_along_track() {
-                        let heading = car
-                            .track
-                            .as_ref()
-                            .map(|t| {
-                                let (ahead, _, _, _) = find_pos_by_path_distance(
-                                    t,
-                                    car.track_distance + car.hitch_radius.max(1.0),
-                                );
-                                heading_xz(pos, ahead)
-                            })
-                            .unwrap_or(0.0);
-                        poses.push((tid, pos, heading));
-                    }
-                    next = car.trailer_id;
-                }
+        let mut step = RailroadStep::default();
+        for (id, _, _) in living {
+            self.railroad.step_car(id, &mut step, |trailer| {
+                self.objects.lookup(&trailer).is_some()
             });
         }
+        let RailroadStep {
+            poses,
+            station_events,
+            retire,
+        } = step;
 
         for &(head, event) in &station_events {
             if event == RailroadStationEvent::Departed {
@@ -461,6 +380,10 @@ impl GameLogic {
             }
             self.queue_audio_event(req);
         }
+        for id in retire {
+            self.destroy_object_with_effects(id, effects)?;
+        }
+        Ok(())
     }
 
     /// C++ `RailroadBehavior::createCarriages` chooses a map chain or spawns the INI list.
@@ -972,12 +895,120 @@ mod tests {
         source.update_railroads();
         receiver.update_railroads();
         check_chain(&receiver);
+        assert_eq!(
+            receiver
+                .objects
+                .ordered_ids()
+                .iter()
+                .rev()
+                .copied()
+                .collect::<Vec<_>>(),
+            source.objects.ordered_ids(),
+        );
         for id in ids {
-            assert_eq!(source.railroad_car(id), receiver.railroad_car(id));
+            let original = source.railroad_car(id).unwrap();
+            let mut loaded = receiver.railroad_car(id).unwrap();
+            if [first, second, third].contains(&id) {
+                // C++ reload prepends each saved object. The head now
+                // resets the counter before the carriage's own update.
+                assert_eq!(original.unpulled_updates, 0);
+                assert_eq!(loaded.unpulled_updates, 1);
+                loaded.unpulled_updates = original.unpulled_updates;
+            }
+            assert_eq!(original, loaded);
             assert_eq!(
                 source.host_object(id).unwrap().get_position(),
                 receiver.host_object(id).unwrap().get_position(),
             );
+        }
+    }
+
+    #[test]
+    fn detached_carriage_coasts_in_object_order_and_resumes_mid_countdown() {
+        use crate::save_load::{SnapshotBuilder, WorldSnapshot};
+
+        fn world(head_first: bool) -> (GameLogic, ObjectId, ObjectId) {
+            let mut world = GameLogic::new();
+            // New objects are prepended to the C++ global update list.
+            let (engine, car) = if !head_first {
+                let engine = spawn_train(&mut world, "CivilianTrainEngine", Vec3::ZERO);
+                let car = spawn_train(&mut world, "CivilianTrainCar", Vec3::ZERO);
+                (engine, car)
+            } else {
+                let car = spawn_train(&mut world, "CivilianTrainCar", Vec3::ZERO);
+                let engine = spawn_train(&mut world, "CivilianTrainEngine", Vec3::ZERO);
+                (engine, car)
+            };
+            let mut track = straight_track(120.0, None);
+            track.is_looping = false;
+            let mut head = HostRailroadCar::new_locomotive(engine);
+            head.track = Some(track.clone());
+            head.track_data_loaded = true;
+            head.carriages_created = true;
+            // Use the head's projected hitch distance from the C++ probe.
+            head.track_distance = 80.0;
+            head.speed = 2.0;
+            head.acceleration = 1.0;
+            head.speed_max = 2.0;
+            world.restore_railroad_car(head);
+
+            let mut carriage = HostRailroadCar::new_carriage(car);
+            carriage.friction = 0.75;
+            carriage.hitch_radius = 10.0;
+            world.restore_railroad_car(carriage);
+            assert!(world.link_railroad_carriage(engine, car, engine, &track));
+            (world, engine, car)
+        }
+
+        for head_first in [true, false] {
+            let (mut source, engine, car) = world(head_first);
+            source.update_railroads();
+            let attached = source.railroad_car(car).unwrap();
+            assert_eq!(attached.unpulled_updates, i32::from(head_first));
+            assert_eq!(attached.puller_distance, Some(82.0));
+            assert_eq!(attached.track_distance, 62.0);
+
+            source.destroy_object(engine).unwrap();
+            source.process_destroy_list();
+            source.update_railroads();
+
+            let builder = SnapshotBuilder::new();
+            let snapshot = builder.create_world_snapshot(&source).unwrap();
+            let saved = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
+            let (mut receiver, receiver_engine, receiver_car) = world(head_first);
+            assert_eq!((engine, car), (receiver_engine, receiver_car));
+            builder
+                .restore_from_snapshot(&saved, &mut receiver)
+                .unwrap();
+            assert!(receiver.host_object(engine).is_none());
+
+            let takeover = if head_first { 3 } else { 4 };
+            for missed in 2..=takeover + 1 {
+                source.update_railroads();
+                receiver.update_railroads();
+                let coast = source.railroad_car(car).unwrap();
+                assert_eq!(coast, receiver.railroad_car(car).unwrap());
+                assert_eq!(coast.is_lead_carriage, missed >= takeover);
+                let (conductor, own, speed) = match missed.cmp(&takeover) {
+                    std::cmp::Ordering::Less => (82.0, 62.0, 2.0),
+                    std::cmp::Ordering::Equal => (83.5, 63.5, 1.5),
+                    std::cmp::Ordering::Greater => (84.625, 64.625, 1.125),
+                };
+                assert_eq!(coast.puller_distance, Some(conductor));
+                assert_eq!(coast.track_distance, own);
+                assert_eq!(coast.speed, speed);
+            }
+
+            receiver.railroad.get_mut(car).unwrap().puller_distance = Some(161.0);
+            receiver.update_railroads();
+            assert!(
+                receiver
+                    .host_object(car)
+                    .is_none_or(|object| !object.is_alive())
+            );
+            receiver.process_destroy_list();
+            assert!(receiver.host_object(car).is_none());
+            assert!(receiver.railroad_car(car).is_none());
         }
     }
 

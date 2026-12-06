@@ -24,6 +24,13 @@ pub(super) fn preflight_railroad_owners(
                 "invalid railroad continuation owner {}", id.0
             )));
         }
+        if !(0..=generals_sim::railroad::RAILROAD_UNHITCH_FRAMES + 1).contains(&car.unpulled_updates)
+            || car.puller_distance.is_some_and(|distance| !distance.is_finite())
+        {
+            return Err(SaveLoadError::Corrupted(format!(
+                "invalid railroad pull continuation for object {}", id.0
+            )));
+        }
     }
     Ok(())
 }
@@ -381,6 +388,17 @@ mod tests {
             assert!(receiver.host_object(receiver_id).is_some());
             assert!(!receiver.railroad_car(receiver_id).unwrap().held);
             restored.railroad_cars.pop();
+        }
+        let mut invalid_count = restored.railroad_cars[0].clone();
+        invalid_count.unpulled_updates = -1;
+        let mut invalid_distance = restored.railroad_cars[0].clone();
+        invalid_distance.puller_distance = Some(f32::INFINITY);
+        for invalid in [invalid_count, invalid_distance] {
+            let continuation = std::mem::replace(&mut restored.railroad_cars[0], invalid);
+            let error = builder.restore_from_snapshot(&restored, &mut receiver).unwrap_err();
+            assert!(error.to_string().contains("invalid railroad pull continuation"));
+            assert!(!receiver.railroad_car(receiver_id).unwrap().held);
+            restored.railroad_cars[0] = continuation;
         }
         builder.restore_from_snapshot(&restored, &mut receiver).unwrap();
         assert!(receiver.railroad_car(receiver_id).unwrap().held);

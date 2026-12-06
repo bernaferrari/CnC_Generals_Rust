@@ -351,6 +351,9 @@ pub struct HostRailroadCar {
     pub conductor_state: HostConductorState,
     pub speed: f32,
     pub direction: f32,
+    /// The last upstream distance copied by getPulled, then advanced by a detached lead.
+    pub puller_distance: Option<f32>,
+    pub unpulled_updates: i32,
     pub track_distance: f32,
     pub wait_at_station_timer: i32,
     pub current_point_handle: u32,
@@ -395,6 +398,8 @@ impl HostRailroadCar {
             conductor_state: HostConductorState::Accelerate,
             speed: 0.0,
             direction: 1.0,
+            puller_distance: None,
+            unpulled_updates: 0,
             track_distance: 0.0,
             wait_at_station_timer: 0,
             current_point_handle: FACADE_HANDLE,
@@ -519,30 +524,44 @@ impl HostRailroadCar {
 
     /// C++ lead-carriage `trackDistance += speed` + station sniff.
     pub fn advance_along_track(&mut self) -> Option<Vec3> {
-        if self.track.is_none() {
-            return None;
-        }
+        let track = self.track.as_ref()?;
+        let is_looping = track.is_looping;
+        let length = track.length;
         if self.is_lead_carriage {
             if self.conductor_state == HostConductorState::Coast {
                 self.speed *= self.friction;
-                // C++ :766 lead-carriage coast removes the running handle.
                 self.stop_running();
             }
-            let (is_looping, length) = self
-                .track
-                .as_ref()
-                .map(|t| (t.is_looping, t.length))
-                .unwrap_or((false, 0.0));
-            self.track_distance += self.speed;
+            let mut distance = self.puller_distance.unwrap_or(self.track_distance) + self.speed;
             if is_looping && length > 0.0 {
-                while self.track_distance > length {
-                    self.track_distance -= length;
+                while distance > length {
+                    distance -= length;
                 }
-                while self.track_distance < 0.0 {
-                    self.track_distance += length;
+                while distance < 0.0 {
+                    distance += length;
                 }
             }
+            self.track_distance = if let Some(puller_distance) = &mut self.puller_distance {
+                *puller_distance = distance;
+                distance - self.hitch_radius * 2.0
+            } else {
+                distance
+            };
         }
+        self.sample_track_position()
+    }
+
+    fn accept_pull(&mut self, upstream_distance: f32, speed: f32, direction: f32) -> Option<Vec3> {
+        self.unpulled_updates = 0;
+        self.puller_distance = Some(upstream_distance);
+        self.track_distance = upstream_distance - self.hitch_radius * 2.0;
+        self.speed = speed;
+        self.direction = direction;
+        self.has_ever_been_hitched = true;
+        self.sample_track_position()
+    }
+
+    fn sample_track_position(&mut self) -> Option<Vec3> {
         let track_distance = self.track_distance;
         let (pos, waiting, end, handle) = {
             let track = self.track.as_ref()?;
@@ -588,6 +607,27 @@ impl HostRailroadCar {
             }
         }
         Some(pos)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct RailroadStep {
+    pub poses: Vec<(ObjectId, Vec3, f32)>,
+    pub station_events: Vec<(ObjectId, RailroadStationEvent)>,
+    pub retire: Vec<ObjectId>,
+}
+
+fn record_pose(step: &mut RailroadStep, car: &HostRailroadCar, position: Vec3) {
+    if let Some(track) = &car.track {
+        let (ahead, _, _, _) =
+            find_pos_by_path_distance(track, car.track_distance + car.hitch_radius.max(1.0));
+        let offset = ahead - position;
+        let heading = if offset.x == 0.0 && offset.z == 0.0 {
+            0.0
+        } else {
+            offset.z.atan2(offset.x)
+        };
+        step.poses.push((car.object_id, position, heading));
     }
 }
 
@@ -709,8 +749,71 @@ impl HostRailroadRegistry {
         self.cars.remove(&id)
     }
 
-    pub fn record_move(&mut self) {
+    /// C++ update and getPulled run in object-list order. A pull later in
+    /// that same frame resets the counter written by the carriage update.
+    pub fn step_car(
+        &mut self,
+        id: ObjectId,
+        step: &mut RailroadStep,
+        mut object_exists: impl FnMut(ObjectId) -> bool,
+    ) {
+        if step.retire.contains(&id) {
+            return;
+        }
+        let limit = self.cars.len();
+        let Some(car) = self.cars.get_mut(&id) else {
+            return;
+        };
+        if car.track.is_none() {
+            return;
+        }
+        if car.unpulled_updates > RAILROAD_UNHITCH_FRAMES {
+            car.is_lead_carriage = true;
+        }
+        if !car.is_lead_carriage {
+            car.unpulled_updates += 1;
+            return;
+        }
+        if let Some(event) = car.tick_conductor() {
+            step.station_events.push((id, event));
+        }
+        let Some(position) = car.advance_along_track() else {
+            return;
+        };
+        record_pose(step, car, position);
         self.moved_count = self.moved_count.saturating_add(1);
+
+        let mut previous = id;
+        let mut next = car.trailer_id;
+        let mut distance = car.track_distance;
+        let speed = car.speed;
+        let direction = car.direction;
+        for _ in 0..limit {
+            let Some(trailer) =
+                next.filter(|&trailer| object_exists(trailer) && !step.retire.contains(&trailer))
+            else {
+                if let Some(tail) = self.cars.get_mut(&previous) {
+                    tail.trailer_id = None;
+                    if tail.end_of_line {
+                        step.retire.push(previous);
+                    }
+                }
+                break;
+            };
+            let Some(trailer_car) = self.cars.get_mut(&trailer) else {
+                break;
+            };
+            if trailer_car.track.is_none() {
+                trailer_car.unpulled_updates = 0;
+                break;
+            }
+            if let Some(position) = trailer_car.accept_pull(distance, speed, direction) {
+                record_pose(step, trailer_car, position);
+            }
+            previous = trailer;
+            next = trailer_car.trailer_id;
+            distance = trailer_car.track_distance;
+        }
     }
 
     pub fn load_car_track(

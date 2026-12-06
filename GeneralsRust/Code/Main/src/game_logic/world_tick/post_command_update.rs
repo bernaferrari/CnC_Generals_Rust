@@ -509,7 +509,7 @@ impl GameLogic {
         }
 
         // C++ RailroadBehavior::update (RailroadGuideAIUpdate.cpp:652–832).
-        self.update_railroads_with_effects(ui);
+        self.update_railroads_with_effects(ui)?;
         // C++ RailedTransportAIUpdate::update parks at the nearest End and
         // opens the dock on arrival.
         self.update_railed_transports();
