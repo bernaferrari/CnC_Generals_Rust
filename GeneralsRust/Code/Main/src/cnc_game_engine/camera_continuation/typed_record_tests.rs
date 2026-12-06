@@ -16,26 +16,32 @@ fn with_completed_view(
     view: glam::Mat4,
     filter: Option<(glam::Vec2, Vec3)>,
 ) -> NativeCameraContinuation {
-    NativeCameraContinuation(
-        state.clone(),
-        NativeCameraExtras {
-            completed_view: Some(view),
-            filter,
-            ..Default::default()
-        },
-    )
+    let mut record = super::tests::complete_record(state.clone());
+    record.1.completed_view = view;
+    record.1.filter = filter;
+    record
 }
 
-fn record_for_camera(state: &CameraState, camera: &SessionCamera) -> NativeCameraContinuation {
+pub(super) fn record_for_camera(state: &CameraState, camera: &SessionCamera) -> NativeCameraContinuation {
     let mut record = with_completed_view(state, camera.view_matrix, None);
     record.1.follow_snap_immediate = camera.camera_follow_snap_immediate;
     record.1.constraints = camera.constraints;
-    record.1.camera_settings = Some(camera.settings);
-    record.1.clip_policy = Some(camera.clip_policy);
-    record.1.shake_policy = Some(camera.shake_policy);
-    record.1.rotation_timing = Some(camera.rotation);
-    record.1.rotation_registers = Some(camera.rotation_registers.capture());
+    record.1.camera_settings = camera.settings;
+    record.1.clip_policy = camera.clip_policy;
+    record.1.shake_policy = camera.shake_policy;
+    record.1.rotation_timing = camera.rotation;
+    record.1.rotation_registers = camera.rotation_registers.capture();
     record
+}
+
+#[test]
+fn native_record_requires_the_completed_matrix_and_signed_limiter() {
+    let record = super::tests::complete_record(super::tests::fixture());
+    for field in ["completed_view", "fps_limiter"] {
+        let mut payload = serde_json::to_value(&record).unwrap();
+        payload[1].as_object_mut().unwrap().remove(field);
+        assert!(serde_json::from_value::<NativeCameraContinuation>(payload).is_err());
+    }
 }
 
 #[cfg(feature = "game_client")]
@@ -51,9 +57,9 @@ mod tests {
             draw_entire_terrain: true,
         });
         let mut record = with_completed_view(&state, state.completed_view(), None);
-        record.1.clip_policy = Some(clip);
+        record.1.clip_policy = clip;
         let decoded = roundtrip_record(&record).unwrap();
-        assert_eq!(decoded.1.clip_policy, Some(clip));
+        assert_eq!(decoded.1.clip_policy, clip);
         let world = crate::game_logic::GameLogic::new();
         let before = world.capture_camera_continuation().unwrap();
         let logic = crate::game_logic::GameLogic::decode_camera_continuation(&before).unwrap();
@@ -82,9 +88,9 @@ mod tests {
         )
         .unwrap();
         let mut record = with_completed_view(&state, state.completed_view(), None);
-        record.1.shake_policy = Some(shake);
+        record.1.shake_policy = shake;
         let decoded = roundtrip_record(&record).unwrap();
-        assert_eq!(decoded.1.shake_policy, Some(shake));
+        assert_eq!(decoded.1.shake_policy, shake);
         assert_eq!(
             decoded.0.screen_shake_intensity,
             state.screen_shake_intensity
@@ -208,18 +214,18 @@ mod tests {
             .unwrap();
         settings.capture_default(0.75).unwrap();
         let mut record = with_completed_view(&state, view, None);
-        record.1.camera_settings = Some(settings);
+        record.1.camera_settings = settings;
         let decoded = roundtrip_record(&record).unwrap();
-        assert_eq!(decoded.1.camera_settings, Some(settings));
-        assert_eq!(decoded.1.camera_settings.unwrap().bounds(), (100., 450.));
+        assert_eq!(decoded.1.camera_settings, settings);
+        assert_eq!(decoded.1.camera_settings.bounds(), (100., 450.));
         let mut malformed = bincode_legacy::serialize(&settings).unwrap();
         let len = malformed.len();
         malformed[len - 4..].copy_from_slice(&f32::NAN.to_le_bytes());
-        record.1.camera_settings = Some(bincode_legacy::deserialize(&malformed).unwrap());
+        record.1.camera_settings = bincode_legacy::deserialize(&malformed).unwrap();
         assert!(roundtrip_record(&record).is_err());
         malformed[len - 4..].copy_from_slice(&450f32.to_le_bytes());
         malformed[len - 8..len - 4].copy_from_slice(&99f32.to_le_bytes());
-        record.1.camera_settings = Some(bincode_legacy::deserialize(&malformed).unwrap());
+        record.1.camera_settings = bincode_legacy::deserialize(&malformed).unwrap();
         assert!(roundtrip_record(&record).is_err());
 
         let world = crate::game_logic::GameLogic::new();

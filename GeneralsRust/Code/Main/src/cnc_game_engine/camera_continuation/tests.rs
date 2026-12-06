@@ -51,13 +51,7 @@ pub(super) fn fixture() -> CameraState {
         screen_shake_angle_cos: 0.0,
         screen_shake_angle_sin: 0.0,
         script_camera_shakers: Vec::new(),
-        script_fps_limit: None,
         camera_follow_factor: 0.0,
-        host_match_camera_follow_active: None,
-        host_match_camera_follow_position: None,
-        host_match_camera_follow_id: None,
-        host_match_script_camera_max_height: None,
-        host_match_script_camera_pitch: None,
         keys_pressed: Default::default(),
         mouse_position: (0.0, 0.0),
         mouse_cursor_seen: false,
@@ -99,14 +93,38 @@ pub(super) fn fixture() -> CameraState {
     }
 }
 
-#[test]
-fn legacy_camera_fps_above_signed_runtime_range_is_rejected() {
-    let mut state = fixture();
-    state.script_fps_limit = Some(i32::MAX as u32 + 1);
-    assert!(state.validate().is_err());
+/// Construct a complete native record from detached test inputs.
+pub(super) fn complete_record(state: CameraState) -> NativeCameraContinuation {
+    use crate::presentation_frame::camera::{
+        registers::RotationRegisters,
+        rotation::{RotationTime, RotationTiming},
+    };
+    let camera = SessionCamera::default();
+    let mut registers = RotationRegisters::default();
+    if state.camera_yaw_start != 0.0 || state.camera_yaw_target.is_some() {
+        registers = RotationRegisters::import_v7_scalar(state.camera_yaw_start, state.camera_yaw_target);
+    }
+    let extras = NativeCameraExtras {
+        fps_limiter: (false, 0),
+        rotation_timing: RotationTiming::historical(
+            state.camera_yaw_duration,
+            state.camera_yaw_ease_in,
+            state.camera_yaw_ease_out,
+            RotationTime::default(),
+        ),
+        rotation_registers: registers.capture(),
+        filter: None,
+        completed_view: state.completed_view(),
+        camera_settings: camera.settings,
+        clip_policy: camera.clip_policy,
+        shake_policy: camera.shake_policy,
+        follow_snap_immediate: camera.camera_follow_snap_immediate,
+        constraints: camera.constraints,
+    };
+    NativeCameraContinuation(state, extras)
 }
-/// Admit the authored native fixture onto the same actual owner the world
-/// snapshot captures. Native85 and Logic V2 must never describe two cameras.
+
+/// Bind the synthetic native fixture to the same owner used for the world record.
 pub(super) fn fixture_on_owner(state: &mut CameraState, world: &mut crate::game_logic::GameLogic) {
     state.admit_session_camera_fields(&mut world.session_view.camera);
     world.session_view.target = state.camera_target;
@@ -195,10 +213,7 @@ fn advance(state: &mut CameraState, full: bool, fast: bool, paused: bool) {
     }
 }
 fn roundtrip(state: &CameraState) -> CameraState {
-    roundtrip_record(&NativeCameraContinuation(
-        state.clone(),
-        NativeCameraExtras::default(),
-    ))
+    roundtrip_record(&complete_record(state.clone()))
     .unwrap()
     .0
 }
@@ -267,21 +282,21 @@ fn native_record_rejects_nonfinite_state_and_unknown_cursor_before_admission() {
     let mut bad = fixture();
     bad.camera_yaw_radians = f32::NAN;
     assert!(
-        NativeCameraContinuation(bad, NativeCameraExtras::default())
+        complete_record(bad)
             .validate()
             .is_err()
     );
     let mut bad = fixture();
     bad.completed_forward = Vec3::splat(f32::MAX);
     assert!(
-        NativeCameraContinuation(bad, NativeCameraExtras::default())
+        complete_record(bad)
             .validate()
             .is_err()
     );
     let mut bad = fixture();
     bad.cursor = Some("not-a-native-cursor".into());
     assert!(
-        NativeCameraContinuation(bad, NativeCameraExtras::default())
+        complete_record(bad)
             .validate()
             .is_err()
     );
@@ -291,7 +306,7 @@ fn native_record_rejects_nonfinite_state_and_unknown_cursor_before_admission() {
     let mut raw_target = fixture();
     raw_target.camera_zoom_target = Some(0.0);
     assert!(
-        NativeCameraContinuation(raw_target, NativeCameraExtras::default())
+        complete_record(raw_target)
             .validate()
             .is_ok()
     );
@@ -315,7 +330,7 @@ fn raw_pose_and_committed_view_remain_distinct_and_keys_survive() {
     assert_eq!(restored.completed_eye, state.completed_eye);
     assert_eq!(restored.completed_forward, state.completed_forward);
     assert_eq!(restored.camera_zoom_frame, 14);
-    let pose = NativeCameraContinuation(restored, NativeCameraExtras::default()).camera_persist();
+    let pose = complete_record(restored).camera_persist();
     assert_eq!(pose.angle, 7.25);
     assert_eq!(pose.position, state.camera_position.to_array());
     assert_eq!(pose.target, state.camera_target.to_array());
@@ -368,10 +383,7 @@ fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
                         target: [888.0; 3],
                         zoom: 1.2,
                     }),
-                    camera_continuation: Some(NativeCameraContinuation(
-                        state.clone(),
-                        NativeCameraExtras::default(),
-                    )),
+                    camera_continuation: Some(record_for_camera(state, &world.session_view.camera)),
                     control_groups: None,
                 },
             )

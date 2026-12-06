@@ -72,20 +72,6 @@ impl FpsLimiterState {
         }
     }
 
-    pub(crate) fn restore_legacy_camera_rate(
-        &mut self,
-        legacy_rate: Option<u32>,
-    ) -> Result<(), String> {
-        match legacy_rate {
-            Some(rate) => {
-                let rate = i32::try_from(rate)
-                    .map_err(|_| "legacy camera FPS rate exceeds signed engine range")?;
-                self.restore_continuation(true, rate);
-            }
-            None => self.rate = self.configured_rate,
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -111,23 +97,6 @@ mod tests {
         assert_eq!((first.enabled(), first.rate()), (false, -12));
         first.reset_game();
         assert_eq!((first.enabled(), first.rate()), (false, 37));
-        first
-            .restore_legacy_camera_rate(Some(24))
-            .expect("positive legacy rate fits engine range");
-        assert_eq!((first.enabled(), first.rate()), (true, 24));
-        first.reset_game();
-        assert_eq!((first.enabled(), first.rate()), (true, 37));
-        first.apply_script(24);
-        first
-            .restore_legacy_camera_rate(None)
-            .expect("legacy none clears old override");
-        assert_eq!((first.enabled(), first.rate()), (true, 37));
-        first.restore_continuation(false, 19);
-        first.restore_legacy_camera_rate(None).unwrap();
-        assert_eq!((first.enabled(), first.rate()), (false, 37));
-        let before = (first.enabled(), first.rate());
-        assert!(first.restore_legacy_camera_rate(Some(u32::MAX)).is_err());
-        assert_eq!((first.enabled(), first.rate()), before);
     }
 
     #[test]

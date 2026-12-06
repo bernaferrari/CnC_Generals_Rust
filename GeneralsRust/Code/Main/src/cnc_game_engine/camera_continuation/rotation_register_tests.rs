@@ -19,19 +19,10 @@ fn native_record_preserves_complete_rotation_register_state() {
 #[test]
 fn native_record_preserves_signed_enabled_fps_limiter() {
     let mut record = fixture();
-    record.1.fps_limiter = Some((true, -17));
-    assert_eq!(
-        roundtrip_record(&record).unwrap().1.fps_limiter,
-        Some((true, -17))
-    );
-    record.0.script_fps_limit = Some(27);
-    record.1.fps_limiter = Some((true, 27));
-    assert_eq!(
-        roundtrip_record(&record).unwrap().1.fps_limiter,
-        Some((true, 27))
-    );
-    record.1.fps_limiter = Some((true, 45));
-    assert!(roundtrip_record(&record).is_err());
+    for pair in [(true, -17), (true, 27), (false, 45)] {
+        record.1.fps_limiter = pair;
+        assert_eq!(roundtrip_record(&record).unwrap().1.fps_limiter, pair);
+    }
 }
 
 #[test]
@@ -41,10 +32,10 @@ fn native_record_rejects_mismatched_projection_and_timing() {
     let mut record = fixture();
     let mut wrong = RotationRegisters::default();
     wrong.begin_scalar(1.25, 2.5);
-    record.1.rotation_registers = Some(wrong.capture());
+    record.1.rotation_registers = wrong.capture();
     assert!(roundtrip_record(&record).is_err());
     let mut record = fixture();
-    record.1.rotation_timing.as_mut().unwrap().turn_frames = 0;
+    record.1.rotation_timing.turn_frames = 0;
     assert!(roundtrip_record(&record).is_err());
     assert_eq!(receiver.capture_camera_continuation().unwrap(), before);
 }

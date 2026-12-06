@@ -1,9 +1,9 @@
-//! Native85 keeps historical observations without creating another defaults owner.
+//! Script defaults belong to the world record.
 use super::*;
 use crate::game_logic::GameLogic;
 
 #[test]
-fn stale_native85_default_observations_do_not_override_receiving_world_defaults() {
+fn native_view_admission_preserves_script_defaults() {
     let mut source = GameLogic::new();
     let mut native = super::tests::fixture();
     super::tests::fixture_on_owner(&mut native, &mut source);
@@ -12,14 +12,7 @@ fn stale_native85_default_observations_do_not_override_receiving_world_defaults(
         .session_view
         .scripted
         .script_default_camera_max_height = 1.75;
-    // Deliberately stale historical cache observations still decode as before.
-    native.host_match_script_camera_max_height = Some(0.125);
-    native.host_match_script_camera_pitch = Some(-0.5);
-    let decoded = roundtrip_record(&NativeCameraContinuation(
-        native.clone(),
-        NativeCameraExtras::default(),
-    ))
-    .unwrap();
+    let decoded = roundtrip_record(&record_for_camera(&native, &source.session_view.camera)).unwrap();
     let logic =
         GameLogic::decode_camera_continuation(&source.capture_camera_continuation().unwrap())
             .unwrap();
@@ -35,41 +28,10 @@ fn stale_native85_default_observations_do_not_override_receiving_world_defaults(
         .unwrap()
         .unwrap();
     // This is the same field projection used by live native admission. Script
-    // defaults belong to the Logic continuation, outside this historical DTO.
+    // defaults belong to the Logic continuation, outside the native sidecar.
     restored
         .0
         .admit_session_camera_fields(&mut receiving.session_view.camera);
     assert_eq!(receiving.script_default_camera_max_height(), 1.75);
     assert_eq!(receiving.script_default_camera_pitch(), 0.625);
-    assert_eq!(restored.0.host_match_script_camera_max_height, Some(0.125));
-    assert_eq!(restored.0.host_match_script_camera_pitch, Some(-0.5));
-    // Empty observations are also a valid old wire record; they must not
-    // supply the former native cold fallback of zero for max-height scale.
-    native.host_match_script_camera_max_height = None;
-    native.host_match_script_camera_pitch = None;
-    let empty = NativeCameraContinuation(native, NativeCameraExtras::default());
-    empty.validate().unwrap();
-    let mut fresh = GameLogic::new();
-    empty
-        .0
-        .admit_session_camera_fields(&mut fresh.session_view.camera);
-    assert_eq!(fresh.script_default_camera_max_height(), 1.0);
-    assert_eq!(fresh.script_default_camera_pitch(), 0.0);
-}
-
-#[test]
-fn malformed_historical_native85_observations_still_reject_before_admission() {
-    let owner = GameLogic::new();
-    let before = owner.capture_camera_continuation().unwrap();
-    for (max_height, pitch) in [(Some(f32::NAN), None), (None, Some(f32::INFINITY))] {
-        let mut native = super::tests::fixture();
-        native.host_match_script_camera_max_height = max_height;
-        native.host_match_script_camera_pitch = pitch;
-        assert!(
-            NativeCameraContinuation(native, NativeCameraExtras::default())
-                .validate()
-                .is_err()
-        );
-        assert_eq!(owner.capture_camera_continuation().unwrap(), before);
-    }
 }

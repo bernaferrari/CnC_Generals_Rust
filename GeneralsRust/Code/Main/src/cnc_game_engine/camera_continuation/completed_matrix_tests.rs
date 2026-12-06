@@ -55,9 +55,7 @@ fn native_record_preserves_literal_reflection_roll_and_nonuniform_scale() {
     assert_eq!(bits(decoded.completed_view()), bits(view));
     assert_eq!(decoded.1.filter, filter());
     assert_eq!(bincode_legacy::serialize(&decoded.0).unwrap(), observations);
-    let raw = NativeCameraContinuation(state, NativeCameraExtras::default());
-    assert!(raw.completed_view().determinant() > 0.0);
-    assert_ne!(bits(raw.completed_view()), bits(view));
+    assert_ne!(bits(state.completed_view()), bits(view));
 }
 
 #[test]
@@ -86,16 +84,12 @@ fn native_record_preserves_rigid_reflection_and_roll() {
 #[test]
 fn full_matrix_validation_does_not_require_a_reconstructible_look_at() {
     // Finite invertible affine matrix, but eye+forward rounds back to eye.
-    // V2 stores its matrix and never asks look_at_rh to reconstruct this pose.
+    // The record keeps its full matrix even when look_at_rh cannot construct this pose.
     let view = Mat4::from_translation(Vec3::new(0.0, 0.0, -1.0e20));
     let state = fixture(view);
     assert_eq!(
         state.completed_eye + state.completed_forward,
         state.completed_eye
-    );
-    assert!(
-        state.validate().is_err(),
-        "historical normalized-pose restriction remains"
     );
     let bytes = with_completed_view(&state, view, None);
     assert_eq!(

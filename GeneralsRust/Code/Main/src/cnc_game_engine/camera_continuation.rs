@@ -14,19 +14,17 @@ use std::time::Duration;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct NativeCameraContinuation(CameraState, NativeCameraExtras);
 
-/// Detached versioned observations; admission writes the existing SessionCamera.
-/// Neither this value nor the historical Native85 record is a runtime owner.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// Complete view and limiter state captured with native input.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct NativeCameraExtras {
-    fps_limiter: Option<(bool, i32)>,
-    rotation_timing: Option<crate::presentation_frame::camera::rotation::RotationTiming>,
-    rotation_registers:
-        Option<crate::presentation_frame::camera::registers::RotationRegistersState>,
+    fps_limiter: (bool, i32),
+    rotation_timing: crate::presentation_frame::camera::rotation::RotationTiming,
+    rotation_registers: crate::presentation_frame::camera::registers::RotationRegistersState,
     filter: Option<(glam::Vec2, Vec3)>,
-    completed_view: Option<glam::Mat4>,
-    camera_settings: Option<crate::presentation_frame::camera::settings::CameraSettings>,
-    clip_policy: Option<crate::presentation_frame::camera::clip::CameraClipPolicy>,
-    shake_policy: Option<crate::presentation_frame::camera::shake_rules::CameraShakePolicy>,
+    completed_view: glam::Mat4,
+    camera_settings: crate::presentation_frame::camera::settings::CameraSettings,
+    clip_policy: crate::presentation_frame::camera::clip::CameraClipPolicy,
+    shake_policy: crate::presentation_frame::camera::shake_rules::CameraShakePolicy,
     follow_snap_immediate: bool,
     constraints: crate::presentation_frame::camera::constraints::CameraConstraints,
 }
@@ -73,17 +71,7 @@ struct CameraState {
     screen_shake_angle_cos: f32,
     screen_shake_angle_sin: f32,
     script_camera_shakers: Vec<ScriptCameraShaker>,
-    script_fps_limit: Option<u32>,
     camera_follow_factor: f32,
-    // Historical Native85 observations only. Validation retains their wire
-    // contract; admission never reinstalls them as mutable authorities.
-    host_match_camera_follow_active: Option<bool>,
-    host_match_camera_follow_position: Option<[f32; 3]>,
-    host_match_camera_follow_id: Option<Option<crate::game_logic::ObjectId>>,
-    // Historical Native85 observation slots: keep their exact positions and
-    // types, but never admit them as another mutable camera-default owner.
-    host_match_script_camera_max_height: Option<f32>,
-    host_match_script_camera_pitch: Option<f32>,
     keys_pressed: std::collections::BTreeSet<winit::keyboard::Key>,
     mouse_position: (f32, f32),
     mouse_cursor_seen: bool,
@@ -177,23 +165,13 @@ impl CameraState {
         camera.camera_pitch_ease_out = self.camera_pitch_ease_out;
         camera.camera_fx_pitch = self.camera_fx_pitch;
         camera.camera_yaw_radians = self.camera_yaw_radians;
-        camera.rotation_registers =
-            crate::presentation_frame::camera::registers::RotationRegisters::import_v7_scalar(
-                self.camera_yaw_start,
-                self.camera_yaw_target,
-            );
-        camera.rotation = crate::presentation_frame::camera::rotation::RotationTiming::historical(
-            self.camera_yaw_duration,
-            self.camera_yaw_ease_in,
-            self.camera_yaw_ease_out,
-            camera.rotation.time,
-        );
         camera.camera_yaw_frame = self.camera_yaw_frame;
         camera.camera_shake_rotation = self.camera_shake_rotation;
         camera.script_camera_shakers = self.script_camera_shakers.clone();
         camera.camera_follow_factor = self.camera_follow_factor;
     }
 
+    #[cfg(test)]
     fn completed_view(&self) -> glam::Mat4 {
         glam::Mat4::look_at_rh(
             self.completed_eye,
@@ -204,12 +182,8 @@ impl CameraState {
 }
 
 impl NativeCameraContinuation {
-    /// V2 retains the exact installed matrix. Raw/V1 only promised a normalized
-    /// semantic pose and use their original look-at reconstruction.
     fn completed_view(&self) -> glam::Mat4 {
-        self.1
-            .completed_view
-            .unwrap_or_else(|| self.0.completed_view())
+        self.1.completed_view
     }
 
     /// Decode/capture validates each record independently; this detects two
@@ -218,33 +192,21 @@ impl NativeCameraContinuation {
         &self,
         logic: &crate::game_logic::LogicCameraContinuation,
     ) -> Result<(), String> {
-        if let Some(native) = &self.1.rotation_registers {
-            if logic.owned_rotation_registers() != native {
-                return Err("logic/native complete camera registers disagree".into());
-            }
+        let view = &self.1;
+        if logic.owned_rotation_registers() != &view.rotation_registers {
+            return Err("logic/native complete camera registers disagree".into());
         }
-        if let Some(native) = self.1.rotation_timing {
-            if !logic.owned_rotation_timing().same_observation(native) {
-                return Err("logic/native scalar rotation time disagrees".into());
-            }
+        if !logic.owned_rotation_timing().same_observation(view.rotation_timing) {
+            return Err("logic/native scalar rotation time disagrees".into());
         }
-        if let Some(shake) = self.1.shake_policy {
-            shake.validate()?;
+        if logic.owned_shake_policy() != view.shake_policy {
+            return Err("logic/native shake policy disagrees".into());
         }
-        if let Some(native) = self.1.shake_policy {
-            if logic.owned_shake_policy() != native {
-                return Err("logic/native shake policy absent or disagrees".into());
-            }
+        if logic.owned_clip_policy() != view.clip_policy {
+            return Err("logic/native clip policy disagrees".into());
         }
-        if let Some(native) = self.1.clip_policy {
-            if logic.owned_clip_policy() != native {
-                return Err("logic/native clip policy absent or disagrees".into());
-            }
-        }
-        if let Some(native) = self.1.camera_settings {
-            if native != logic.owned_camera_settings() {
-                return Err("logic/native captured camera settings disagree".into());
-            }
+        if logic.owned_camera_settings() != view.camera_settings {
+            return Err("logic/native captured camera settings disagree".into());
         }
         if logic.owned_constraints() != self.1.constraints {
             return Err("logic/native constraint cache disagrees".into());
@@ -253,9 +215,7 @@ impl NativeCameraContinuation {
             return Err("logic/native pending follow snap disagrees".into());
         }
         let owned = logic.owned_camera_state();
-        if let Some(view) = self.1.completed_view {
-            owned.validate_completed_view(view)?;
-        }
+        owned.validate_completed_view(view.completed_view)?;
         let (eye, forward, up) = owned.completed_pose()?;
         let same =
             |a: Vec3, b: Vec3| a.to_array().map(f32::to_bits) == b.to_array().map(f32::to_bits);
@@ -267,6 +227,11 @@ impl NativeCameraContinuation {
         }
         let mut camera = SessionCamera::default();
         self.0.admit_session_camera_fields(&mut camera);
+        camera.rotation_registers =
+            crate::presentation_frame::camera::registers::RotationRegisters::restore(
+                view.rotation_registers.clone(),
+            );
+        camera.rotation = view.rotation_timing;
         camera.view_matrix = self.completed_view();
         #[cfg(feature = "game_client")]
         {
@@ -452,26 +417,12 @@ impl CnCGameEngine {
                 .camera
                 .script_camera_shakers
                 .clone(),
-            script_fps_limit: (self.fps_limiter.enabled() && self.fps_limiter.rate() > 0)
-                .then_some(self.fps_limiter.rate() as u32),
             camera_follow_factor: self
                 .game_logic
                 .session_view
                 .camera
                 .camera_follow_factor
                 .clone(),
-            host_match_camera_follow_active: Some(
-                self.game_logic.camera_follow_object_id().is_some(),
-            ),
-            host_match_camera_follow_position: self
-                .game_logic
-                .peek_camera_follow_target_position()
-                .map(|position| position.to_array()),
-            host_match_camera_follow_id: Some(self.game_logic.camera_follow_object_id()),
-            host_match_script_camera_max_height: Some(
-                self.game_logic.script_default_camera_max_height(),
-            ),
-            host_match_script_camera_pitch: Some(self.game_logic.script_default_camera_pitch()),
             keys_pressed: self.keys_pressed.iter().cloned().collect(),
             mouse_position: self.mouse_position.clone(),
             mouse_cursor_seen: self.mouse_cursor_seen.clone(),
@@ -522,9 +473,9 @@ impl CnCGameEngine {
         let continuation = NativeCameraContinuation(
             self.capture_native_camera_fields()?,
             NativeCameraExtras {
-                fps_limiter: Some((self.fps_limiter.enabled(), self.fps_limiter.rate())),
-                rotation_timing: Some(camera.rotation),
-                rotation_registers: Some(camera.rotation_registers.capture()),
+                fps_limiter: (self.fps_limiter.enabled(), self.fps_limiter.rate()),
+                rotation_timing: camera.rotation,
+                rotation_registers: camera.rotation_registers.capture(),
                 #[cfg(feature = "game_client")]
                 filter: Some((
                     camera.native_filter_scroll,
@@ -532,10 +483,10 @@ impl CnCGameEngine {
                 )),
                 #[cfg(not(feature = "game_client"))]
                 filter: None,
-                completed_view: Some(camera.view_matrix),
-                camera_settings: Some(camera.settings),
-                clip_policy: Some(camera.clip_policy),
-                shake_policy: Some(camera.shake_policy),
+                completed_view: camera.view_matrix,
+                camera_settings: camera.settings,
+                clip_policy: camera.clip_policy,
+                shake_policy: camera.shake_policy,
                 follow_snap_immediate: camera.camera_follow_snap_immediate,
                 constraints: camera.constraints,
             },
@@ -555,17 +506,9 @@ impl CnCGameEngine {
                 .native_filter_previous_target = previous_target;
         }
         let completed_view = continuation.completed_view();
-        // Pre-V7 native DTOs have no scalar endpoint observations; retain the
-        // logic companion's documented historical migration in that case.
-        if let Some(shake) = continuation.1.shake_policy {
-            self.game_logic.session_view.camera.shake_policy = shake;
-        }
-        if let Some(clip) = continuation.1.clip_policy {
-            self.game_logic.session_view.camera.clip_policy = clip;
-        }
-        if let Some(settings) = continuation.1.camera_settings {
-            self.game_logic.session_view.camera.settings = settings;
-        }
+        self.game_logic.session_view.camera.shake_policy = continuation.1.shake_policy;
+        self.game_logic.session_view.camera.clip_policy = continuation.1.clip_policy;
+        self.game_logic.session_view.camera.settings = continuation.1.camera_settings;
         self.game_logic.session_view.camera.constraints = continuation.1.constraints;
         self.game_logic
             .session_view
@@ -574,13 +517,11 @@ impl CnCGameEngine {
         let state = continuation.0;
         let now = Instant::now();
         state.admit_session_camera_fields(&mut self.game_logic.session_view.camera);
-        if let Some(registers) = continuation.1.rotation_registers {
-            self.game_logic.session_view.camera.rotation_registers =
-                crate::presentation_frame::camera::registers::RotationRegisters::restore(registers);
-        }
-        if let Some(time) = continuation.1.rotation_timing {
-            self.game_logic.session_view.camera.rotation = time;
-        }
+        self.game_logic.session_view.camera.rotation_registers =
+            crate::presentation_frame::camera::registers::RotationRegisters::restore(
+                continuation.1.rotation_registers,
+            );
+        self.game_logic.session_view.camera.rotation = continuation.1.rotation_timing;
 
         self.look_at_modes.admit_continuation(state.look_at);
         self.native_display
@@ -601,20 +542,9 @@ impl CnCGameEngine {
                 offset: state.camera_shake_offset,
             })
             .expect("native CameraState was validated before commitment");
-        if let Some((enabled, rate)) = continuation.1.fps_limiter {
-            self.fps_limiter.restore_continuation(enabled, rate);
-        } else {
-            // V1–V8 stored only an optional positive script override. Preserve
-            // that historical migration while retaining this application's
-            // configured baseline for later reset.
-            self.fps_limiter
-                .restore_legacy_camera_rate(state.script_fps_limit)
-                .expect("legacy camera FPS was validated before admission");
-        }
+        let (enabled, rate) = continuation.1.fps_limiter;
+        self.fps_limiter.restore_continuation(enabled, rate);
 
-        // Historical default observations were validated during detached decode.
-        // The Logic continuation already admitted the canonical script defaults;
-        // old presentation/cache observations must never overwrite them.
         self.keys_pressed = state.keys_pressed.into_iter().collect();
         self.mouse_position = state.mouse_position;
         self.mouse_cursor_seen = state.mouse_cursor_seen;
@@ -707,7 +637,7 @@ mod validation;
 #[cfg(test)]
 mod typed_record_tests;
 #[cfg(test)]
-use typed_record_tests::roundtrip_record;
+use typed_record_tests::{record_for_camera, roundtrip_record};
 
 #[cfg(test)]
 #[path = "camera_continuation/owner_consistency_tests.rs"]

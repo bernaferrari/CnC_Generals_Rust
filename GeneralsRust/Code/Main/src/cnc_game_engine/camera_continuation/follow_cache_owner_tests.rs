@@ -25,25 +25,14 @@ fn canonical_same_id_follow_resets_tether_and_stop_observes_new_script_lock() {
     assert_eq!(peer.peek_camera_tether_play(), Some(7.));
 }
 #[test]
-fn historical_native85_stale_follow_slots_are_validated_but_cannot_reselect_owner() {
+fn native_view_admission_preserves_the_logic_follow_target() {
     let mut camera = fixture();
     let mut world = crate::game_logic::GameLogic::new();
     let id = crate::game_logic::ObjectId(42);
     fixture_on_owner(&mut camera, &mut world);
     world.set_camera_tether_object(id, false, 9.);
-    camera.host_match_camera_follow_active = Some(false);
-    camera.host_match_camera_follow_position = Some([800., 370., 900.]);
-    camera.host_match_camera_follow_id = Some(None);
-    let stale = roundtrip_record(&NativeCameraContinuation(
-        camera,
-        NativeCameraExtras::default(),
-    ))
-    .unwrap();
-    // This is the exact canonical projection operation used by native admission;
-    // the obsolete observations remain wire-only and cannot alter the lock.
-    stale
-        .0
-        .admit_session_camera_fields(&mut world.session_view.camera);
+    let native = roundtrip_record(&record_for_camera(&camera, &world.session_view.camera)).unwrap();
+    native.0.admit_session_camera_fields(&mut world.session_view.camera);
     assert_eq!(world.camera_follow_object_id(), Some(id));
     assert_eq!(world.peek_camera_tether_play(), Some(9.));
 }

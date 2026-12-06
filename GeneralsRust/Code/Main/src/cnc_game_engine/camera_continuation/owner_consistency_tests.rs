@@ -14,10 +14,8 @@ fn pair() -> (GameLogic, NativeCameraContinuation) {
     state.completed_forward = inverse.transform_vector3(Vec3::NEG_Z);
     state.completed_up = inverse.transform_vector3(Vec3::Y);
     state.validate().unwrap();
-    (
-        source,
-        NativeCameraContinuation(state, NativeCameraExtras::default()),
-    )
+    let native = record_for_camera(&state, &source.session_view.camera);
+    (source, native)
 }
 
 fn logic(source: &GameLogic) -> crate::game_logic::LogicCameraContinuation {
@@ -218,12 +216,12 @@ fn plain_world_snapshot_resumes_actual_headless_camera_owner_without_native_reco
 }
 
 #[test]
-fn native_v7_scalar_time_preflight_rejects_conflicting_logic_before_admission() {
+fn native_scalar_time_preflight_rejects_conflicting_logic_before_admission() {
     let (source, mut native) = pair();
     let before = source.capture_camera_continuation().unwrap();
-    native.1.rotation_timing = Some(source.session_view.camera.rotation);
+    native.1.rotation_timing = source.session_view.camera.rotation;
     native.validate_logic_continuation(&logic(&source)).unwrap();
-    native.1.rotation_timing.as_mut().unwrap().time.end = 5;
+    native.1.rotation_timing.time.end = 5;
     assert!(
         native
             .validate_logic_continuation(&logic(&source))

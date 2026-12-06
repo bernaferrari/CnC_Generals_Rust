@@ -140,10 +140,7 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
                     &info,
                     ClientSaveState {
                         camera: None,
-                        camera_continuation: Some(NativeCameraContinuation(
-                            state.clone(),
-                            NativeCameraExtras::default(),
-                        )),
+                        camera_continuation: Some(record_for_camera(&state, &source.session_view.camera)),
                         control_groups: None,
                     },
                 )
