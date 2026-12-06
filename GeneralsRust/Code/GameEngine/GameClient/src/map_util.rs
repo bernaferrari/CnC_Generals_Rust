@@ -752,6 +752,33 @@ pub fn ladder_map_provider() -> impl LadderMapProvider {
     MapCacheLadderProvider
 }
 
+fn map_list_display_name(path: &str, meta: &MapMetaData) -> String {
+    let cached = meta.display_name.as_str();
+    if !cached.is_empty() && !cached.starts_with("MISSING:") {
+        return cached.to_owned();
+    }
+    let (localized, has_localized_name) = GameText::fetch_with_exists(&meta.name_lookup_tag);
+    let display = if has_localized_name && !localized.trim().is_empty() {
+        localized
+    } else {
+        let filename = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        let stem = filename.rsplit_once('.').map_or(filename, |(stem, _)| stem);
+        stem.split_whitespace()
+            .map(|word| {
+                let mut chars = word.chars();
+                chars.next().into_iter().flat_map(char::to_uppercase)
+                    .chain(chars).collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    if meta.num_players >= 2 {
+        format!("{display} ({})", meta.num_players)
+    } else {
+        display
+    }
+}
+
 pub fn populate_map_listbox(
     listbox: &mut ListBox,
     use_system_maps: bool,
@@ -789,7 +816,7 @@ pub fn populate_map_listbox_no_reset(
         if !name_norm.starts_with(&map_dir_norm) {
             continue;
         }
-        if meta.is_multiplayer != is_multiplayer || meta.display_name.is_empty() {
+        if meta.is_multiplayer != is_multiplayer {
             continue;
         }
         if is_banned_map(&name_norm) {
@@ -797,7 +824,7 @@ pub fn populate_map_listbox_no_reset(
         }
         entries.push((
             meta.num_players,
-            meta.display_name.as_str().to_string(),
+            map_list_display_name(&name, &meta),
             name,
         ));
     }
@@ -1485,6 +1512,8 @@ END
             first.find_map("maps/official/official.map").unwrap().display_name.as_str(),
             "MISSING: 'MAP:Official'"
         );
+        let missing = first.find_map("maps/official/official.map").unwrap();
+        assert_eq!(map_list_display_name("maps/official/official.map", &missing), "Official");
 
         let first_events = &first.io_debug_events_for_tests();
         let list_user = first_events.iter().position(|e| e == "list:user maps").unwrap();
