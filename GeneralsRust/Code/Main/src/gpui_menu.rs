@@ -7,7 +7,11 @@ pub(crate) mod skirmish;
 mod text_input;
 
 use game_client::gui::gadgets::text::ValidationMode;
-use gpui_kit::base::{ColorTokens, Theme, ThemeAppearance};
+use gpui_kit::base::{ColorTokens, Theme, actions::Cancel};
+use gpui_kit::component::{
+    Disableable, Selectable, Sizable, Size, Theme as KitTheme, ThemeMode,
+    button::{Button, ButtonVariants}, checkbox::Checkbox, popover::Popover,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     self as gpui, App, Bounds, Context, Entity, FocusHandle, SharedString, Window, WindowBounds,
@@ -522,7 +526,6 @@ struct MenuView {
     frame: MenuFrame,
     last_presented: Option<u64>,
     shell_backdrop_ready: bool,
-    open_choices: Option<String>,
     focus: FocusHandle,
     text_fields: BTreeMap<String, Entity<text_input::TextInput>>,
 }
@@ -569,7 +572,6 @@ impl Render for MenuView {
         let skirmish_screen = self.frame.screen.uses_skirmish_layout();
         let colors = Theme::global(cx).tokens.colors;
         let text_fields = &self.text_fields;
-        let open_choices = self.open_choices.as_deref();
         if self.last_presented != Some(revision) {
             self.last_presented = Some(revision);
             window.on_next_frame(move |_, _| {
@@ -588,6 +590,7 @@ impl Render for MenuView {
             .when(!shell_screen && score.is_none() && !skirmish_screen, |body| body.bg(colors.background))
             .text_color(colors.foreground)
             .id("menu-controls")
+            .key_context("GeneralsMenu")
             .track_focus(&self.focus)
             .tab_group()
             .tab_index(0)
@@ -617,22 +620,12 @@ impl Render for MenuView {
                     cx.stop_propagation();
                 }
             }))
-            .on_key_up(cx.listener(|view, event: &gpui::KeyUpEvent, window, cx| {
-                if event.keystroke.key != "escape" {
-                    return;
-                }
-                if view.open_choices.take().is_some() {
-                    cx.notify();
-                } else if view.frame.screen.escape_action().is_some() {
-                    let _ = write_message(
-                        io::stdout().lock(),
-                        &MenuEvent::Escape(view.frame.revision),
-                    );
+            .on_action(cx.listener(|view, _: &Cancel, _, cx| {
+                if view.frame.screen.escape_action().is_some() {
+                    let _ = write_message(io::stdout().lock(), &MenuEvent::Escape(view.frame.revision));
                 } else {
-                    return;
+                    cx.propagate();
                 }
-                window.prevent_default();
-                cx.stop_propagation();
             }))
             .when(options.is_none() && !skirmish_screen, |body| body.overflow_y_scroll());
 
@@ -640,7 +633,7 @@ impl Render for MenuView {
             let control = match row {
                 MenuRow::Control(control) => control,
                 MenuRow::Lobby { headings, slots } => {
-                    return render_lobby(&headings, &slots, text_fields, open_choices, index, revision, &colors, cx);
+                    return render_lobby(&headings, &slots, text_fields, index, revision, &colors, cx);
                 }
             };
             let (event, alternate, text, enabled, selected, checkbox) = match control {
@@ -707,7 +700,7 @@ impl Render for MenuView {
                     return render_slider(slider, index, revision, &colors);
                 }
                 MenuControl::Choices(choices) => {
-                    return render_choices(choices, open_choices, index, revision, &colors, false, cx);
+                    return render_choices(choices, index, revision, false, cx);
                 }
                 MenuControl::Action {
                     action,
@@ -719,16 +712,34 @@ impl Render for MenuView {
                 } => (action, alternate, text, enabled, selected, *checkbox),
             };
             let event = event.clone();
+            if checkbox {
+                return Checkbox::new(event.element_id())
+                    .label(SharedString::from(text.clone()))
+                    .checked(*selected == Some(true))
+                    .disabled(!*enabled)
+                    .tab_index(index as isize)
+                    .on_change(cx.listener(move |view, _, _, cx| {
+                        activate(revision, event.clone(), view.text_edits(cx));
+                    }))
+                    .into_any_element();
+            }
+
             let list_row = matches!(event, MenuAction::Select { .. });
             let map_filter = matches!(&event, MenuAction::Press(name)
                 if name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonSystemMaps")
                 || name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonUserMaps"));
-            let indicator = match selected.filter(|_| !checkbox && !list_row && !map_filter) {
+            let skirmish_action = matches!(&event, MenuAction::Press(name)
+                if matches!(name.as_str(),
+                    "SkirmishGameOptionsMenu.wnd:ButtonStart"
+                    | "SkirmishGameOptionsMenu.wnd:ButtonBack"
+                    | "SkirmishGameOptionsMenu.wnd:ButtonSelectMap"
+                ));
+            let indicator = match selected.filter(|_| !list_row && !map_filter) {
                 Some(true) => "● ",
                 Some(false) => "○ ",
                 None => "",
             };
-            let button_art = (!checkbox && selected.is_none() && matches!(event, MenuAction::Press(_)))
+            let button_art = (selected.is_none() && matches!(event, MenuAction::Press(_)))
                 .then_some(self.frame.screen.button_art.as_ref())
                 .flatten();
             let action = div()
@@ -737,19 +748,7 @@ impl Render for MenuView {
                 .py_2()
                 .bg(colors.surface)
                 .rounded_sm()
-                .when(checkbox, |button| {
-                    button.flex().items_center().gap_2().child(
-                        div()
-                            .size(px(15.))
-                            .flex_shrink_0()
-                            .border_1()
-                            .border_color(colors.primary)
-                            .when(*selected == Some(true), |mark| {
-                                mark.bg(colors.primary)
-                            }),
-                    )
-                })
-                .when(!list_row && !checkbox && (shell_screen || score.is_some() || skirmish_screen), |button| {
+                .when(!list_row && (shell_screen || score.is_some() || skirmish_screen), |button| {
                     button
                         .rounded_none()
                         .border_t_1()
@@ -758,6 +757,7 @@ impl Render for MenuView {
                         .bg(rgba(0x101d32de))
                         .text_center()
                 })
+                .when(skirmish_action, |button| button.min_w(px(180.)))
                 .when(map_filter, |tab| {
                     tab.px_3().py_1().text_sm().border_t_0().border_b_2()
                         .border_color(if *selected == Some(true) { rgba(0x58a5faff) } else { rgba(0x00000000) })
@@ -876,7 +876,6 @@ fn render_lobby(
     headings: &[Option<&str>; 4],
     slots: &[[Option<&MenuControl>; 4]],
     text_fields: &BTreeMap<String, Entity<text_input::TextInput>>,
-    open_choices: Option<&str>,
     section: usize,
     revision: u64,
     colors: &ColorTokens,
@@ -909,7 +908,7 @@ fn render_lobby(
                 let tab_index = index * slot.len() + column;
                 match control {
                     Some(MenuControl::Choices(choices)) => cell.child(render_choices(
-                        choices, open_choices, tab_index, revision, colors, true, cx,
+                        choices, tab_index, revision, true, cx,
                     )),
                     Some(MenuControl::Text(text)) => cell
                         .tab_group()
@@ -1049,100 +1048,91 @@ fn render_credits(lines: &[CreditLine], revision: u64, colors: &ColorTokens) -> 
 
 fn render_choices(
     choices: &MenuChoices,
-    open_choices: Option<&str>,
     index: usize,
     revision: u64,
-    colors: &ColorTokens,
     roster: bool,
-    cx: &mut Context<MenuView>,
+    cx: &Context<MenuView>,
 ) -> gpui::AnyElement {
-    let MenuChoices {
-        name,
-        current_text,
-        caption,
-        selected,
-        enabled,
-        items,
-    } = choices;
-    let expanded = open_choices == Some(name);
-    let key = name.clone();
-    let label = if current_text.is_empty() {
-        "Choose…"
+    let enabled = choices.enabled && choices.items.iter().any(|item| item.enabled);
+    let label = if choices.current_text.is_empty() {
+        SharedString::from("Choose…")
     } else {
-        current_text
+        SharedString::from(choices.current_text.clone())
     };
-    let header = div()
-        .id(SharedString::from(format!("{name}/choices")))
-        .truncate()
-        .px_4()
-        .py_2()
-        .rounded_md()
-        .bg(colors.surface)
-        .when(roster, |cell| {
-            cell.rounded_none().px_2().py_1().text_sm().bg(rgba(0x00000000))
-        })
-        .child(SharedString::from(format!(
-            "{label} {}",
-            if expanded { "▴" } else { "▾" }
-        )));
-    let header = if *enabled && items.iter().any(|choice| choice.enabled) {
-        header
-            .tab_index(0)
-            .hover(|style| style.bg(colors.accent))
-            .focus(|style| style.bg(colors.accent))
-            .on_click(cx.listener(move |view, _, _, cx| {
-                view.open_choices = (view.open_choices.as_ref() != Some(&key)).then(|| key.clone());
-                cx.notify();
-            }))
+    let trigger = Button::new("trigger")
+        .ghost()
+        .with_size(Size::Small)
+        .when(roster, |button| button.compact())
+        .disabled(!enabled)
+        .dropdown_caret(true)
+        .tab_index(index as isize)
+        .label(label)
+        .w_full()
+        .justify_start();
+    let picker = if enabled {
+        let owner = cx.entity().downgrade();
+        let name = choices.name.clone();
+        let items = choices.items.clone();
+        let selected = choices.selected;
+        let anchor = if (roster && index >= 16) || (!roster && choices.caption.is_some()) {
+            gpui::Anchor::BottomLeft
+        } else {
+            gpui::Anchor::TopLeft
+        };
+        Popover::new(SharedString::from(format!("{name}/picker")))
+            .trigger_style(gpui::StyleRefinement::default().w_full())
+            .anchor(anchor)
+            .p_1()
+            .trigger(trigger)
+            .content(move |_, _, cx| {
+                div()
+                    .id("choices")
+                    .w(px(256.))
+                    .max_h(px(276.))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .children(items.iter().enumerate().map(|(row, item)| {
+                        let event = MenuAction::Select {
+                            name: name.clone(),
+                            index: row,
+                        };
+                        let owner = owner.clone();
+                        Button::new(event.element_id())
+                            .ghost()
+                            .with_size(Size::Small)
+                            .selected(selected == Some(row))
+                            .disabled(!item.enabled)
+                            .label(SharedString::from(item.text.clone()))
+                            .w_full()
+                            .flex_shrink_0()
+                            .justify_start()
+                            .on_click(cx.listener(move |state, _, window, cx| {
+                                let edits = owner
+                                    .upgrade()
+                                    .map(|view| view.read(cx).text_edits(cx))
+                                    .unwrap_or_default();
+                                activate(revision, event.clone(), edits);
+                                state.dismiss(window, cx);
+                            }))
+                    }))
+            })
+            .into_any_element()
     } else {
-        header.text_color(colors.muted_foreground)
+        div()
+            .id(SharedString::from(choices.name.clone()))
+            .child(trigger)
+            .into_any_element()
     };
-    let mut group = div()
+    div()
         .flex()
         .flex_col()
         .gap_1()
-        .tab_group()
-        .tab_index(index as isize)
-        .tab_stop(false)
-        .children(caption.as_ref().map(|text| {
-            div().text_sm().text_color(colors.muted_foreground)
-                .child(SharedString::from(text.clone()))
+        .children(choices.caption.as_ref().map(|caption| {
+            div().text_sm().child(SharedString::from(caption.clone()))
         }))
-        .child(header);
-    if expanded {
-        group = group.children(items.iter().enumerate().map(|(index, item)| {
-            let action = MenuAction::Select {
-                name: name.clone(),
-                index,
-            };
-            let marker = if Some(index) == *selected {
-                "● "
-            } else {
-                "○ "
-            };
-            let option = div()
-                .id(action.element_id())
-                .ml_4()
-                .px_4()
-                .py_1()
-                .rounded_md()
-                .child(SharedString::from(format!("{marker}{}", item.text)));
-            if item.enabled {
-                option
-                    .tab_index(index as isize + 1)
-                    .hover(|style| style.bg(colors.accent))
-                    .focus(|style| style.bg(colors.accent))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        activate(revision, action.clone(), Vec::new());
-                        view.open_choices = None;
-                        cx.notify();
-                    }))
-            } else {
-                option.text_color(colors.muted_foreground)
-            }
-        }));
-    }
-    group.into_any_element()
+        .child(picker)
+        .into_any_element()
 }
 
 fn render_slider(slider: &MenuSlider, index: usize, revision: u64, colors: &ColorTokens) -> gpui::AnyElement {
@@ -1265,21 +1255,24 @@ fn render_slider(slider: &MenuSlider, index: usize, revision: u64, colors: &Colo
 }
 
 fn configure_menu_theme(app: &mut App) {
-    let theme = Theme::global_mut(app);
-    theme.appearance = ThemeAppearance::Dark;
-    let colors = &mut theme.tokens.colors;
-    colors.background = rgb(0x101923).into();
-    colors.border = rgb(0x38536b).into();
-    colors.foreground = rgb(0xe8edf4).into();
-    colors.surface = rgb(0x1d2e40).into();
-    colors.primary = rgb(0x7acef5).into();
-    colors.secondary = rgb(0x32445b).into();
-    colors.accent = rgb(0x315674).into();
-    colors.muted_foreground = rgb(0x8795a7).into();
-    colors.surface_foreground = rgb(0xaab9cc).into();
-    colors.input = rgb(0x222d3c).into();
-    colors.ring = rgb(0x738abb).into();
-    colors.selection = rgb(0x596b98).into();
+    KitTheme::change(ThemeMode::Dark, None, app);
+    KitTheme::update(app, |theme| {
+        theme.background = rgb(0x101923).into();
+        theme.border = rgb(0x38536b).into();
+        theme.foreground = rgb(0xe8edf4).into();
+        theme.popover = rgb(0x142033).into();
+        theme.popover_foreground = theme.foreground;
+        theme.primary = rgb(0x7acef5).into();
+        theme.primary_foreground = rgb(0x071421).into();
+        theme.secondary = rgb(0x32445b).into();
+        theme.accent = rgb(0x315674).into();
+        theme.accent_foreground = theme.foreground;
+        theme.muted_foreground = rgb(0x8795a7).into();
+        theme.input = rgb(0x38536b).into();
+        theme.ring = rgb(0x738abb).into();
+        theme.selection = rgb(0x596b98).into();
+        theme.radius = px(4.);
+    });
 }
 
 /// Child entry point, before the engine creates its Winit event loop.
@@ -1292,15 +1285,17 @@ pub fn run_child_if_requested() -> bool {
     let Ok(initial) = frames.recv() else {
         return true;
     };
-    gpui::application().run(move |app: &mut App| {
+    gpui::application().with_assets(gpui_kit::assets::Assets).run(move |app: &mut App| {
         gpui::init(app);
         configure_menu_theme(app);
+        app.bind_keys([gpui::KeyBinding::new("escape", Cancel, Some("GeneralsMenu"))]);
         let bounds = Bounds::centered(None, size(px(1024.), px(680.)), app);
-        let handle = match app.open_window(
+        let (handle, menu) = match gpui::open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
+            app,
             |window, app| {
                 app.new(|cx| {
                     let focus = cx.focus_handle();
@@ -1309,7 +1304,6 @@ pub fn run_child_if_requested() -> bool {
                         shell_backdrop_ready: initial.screen.shell_backdrop_is_ready(),
                         frame: initial,
                         last_presented: None,
-                        open_choices: None,
                         focus,
                         text_fields: BTreeMap::new(),
                     };
@@ -1332,9 +1326,8 @@ pub fn run_child_if_requested() -> bool {
                 match frames.try_recv() {
                     Ok(frame) => {
                         if handle
-                            .update(app, |model, window, cx| {
+                            .update(app, |_, window, app| menu.update(app, |model, cx| {
                                 if model.frame.screen.layout != frame.screen.layout {
-                                    model.open_choices = None;
                                     model.text_fields.clear();
                                     model.focus.focus(window, cx);
                                 }
@@ -1345,7 +1338,7 @@ pub fn run_child_if_requested() -> bool {
                                 model.sync_text_fields(cx);
                                 window.refresh();
                                 cx.notify();
-                            })
+                            }))
                             .is_err()
                         {
                             break;
@@ -1354,13 +1347,13 @@ pub fn run_child_if_requested() -> bool {
                     Err(mpsc::TryRecvError::Empty) => {}
                     Err(mpsc::TryRecvError::Disconnected) => break,
                 }
-                let _ = handle.update(app, |model, window, cx| {
+                let _ = handle.update(app, |_, window, app| menu.update(app, |model, cx| {
                     if !model.shell_backdrop_ready && model.frame.screen.shell_backdrop_is_ready() {
                         model.shell_backdrop_ready = true;
                         window.refresh();
                         cx.notify();
                     }
-                });
+                }));
                 timer.timer(Duration::from_millis(16)).await;
             }
             let _ = app.update(|app| app.quit());

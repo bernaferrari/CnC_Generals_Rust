@@ -84,25 +84,17 @@ fn compose_button_strip(
     export: &mut impl FnMut(&str) -> Option<PathBuf>,
 ) -> Option<PathBuf> {
     use image::{RgbaImage, imageops};
-    let [left, middle, right] = ["Left", "Middle", "Right"].map(|piece| {
-        let path = export(&format!("{prefix}-{piece}"))?;
-        Some(image::open(path).ok()?.into_rgba8())
-    });
-    let (left, middle, right) = (left?, middle?, right?);
-    let middle_width = middle.width();
-    if middle_width == 0 {
+    let middle = image::open(export(&format!("{prefix}-Middle"))?).ok()?.into_rgba8();
+    let width = middle.width();
+    if width == 0 {
         return None;
     }
-    // The C++ button repeats its center tile. Prepare one strip per state so
-    // resizing the GPUI button needs one image draw, not a node for every tile.
-    let tiles = 180_u32.saturating_sub(left.width() + right.width()).div_ceil(middle_width);
-    let right_start = left.width() + tiles * middle_width;
-    let mut strip = RgbaImage::new(right_start + right.width(), middle.height());
-    imageops::overlay(&mut strip, &left, 0, 0);
-    for tile in 0..tiles {
-        imageops::overlay(&mut strip, &middle, i64::from(left.width() + tile * middle_width), 0);
+    // Repeat the authored center for the game's horizontal button edges.
+    let tiles = 180_u32.div_ceil(width);
+    let mut strip = RgbaImage::new(tiles * width, middle.height());
+    for index in 0..tiles {
+        imageops::overlay(&mut strip, &middle, i64::from(index * width), 0);
     }
-    imageops::overlay(&mut strip, &right, i64::from(right_start), 0);
     let path = directory.join(format!("{prefix}.png"));
     strip.save(&path).ok()?;
     Some(path)
@@ -763,11 +755,10 @@ fn collect_controls(
         projection.push(window, area, MenuControl::ScreenTitle(text.to_owned()));
         return Some(());
     }
-    if !text.is_empty() && matches!(
-        name,
-        "SkirmishGameOptionsMenu.wnd:StaticTextMapPreview"
-            | "SkirmishGameOptionsMenu.wnd:TextEntryMapDisplay"
-    ) {
+    if name == "SkirmishGameOptionsMenu.wnd:StaticTextMapPreview" {
+        return Some(());
+    }
+    if !text.is_empty() && name == "SkirmishGameOptionsMenu.wnd:TextEntryMapDisplay" {
         projection.push(window, area, MenuControl::MapCaption(text.to_owned()));
         return Some(());
     }

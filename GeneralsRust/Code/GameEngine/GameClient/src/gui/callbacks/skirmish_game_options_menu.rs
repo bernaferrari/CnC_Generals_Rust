@@ -472,6 +472,40 @@ fn populate_color_combo(
     });
 }
 
+fn faction_menu_label(
+    label: &str,
+    manager: &crate::gui::window_manager::WindowManager,
+) -> String {
+    let Some(faction) = label.strip_prefix("INI:Faction") else {
+        return label.to_owned();
+    };
+    let localized = manager.fetch_game_text(label);
+    if localized != label && !localized.is_empty() && !localized.starts_with("MISSING:") {
+        return localized;
+    }
+    let (family, suffix) = [
+        ("America", "USA"),
+        ("China", "China"),
+        ("GLA", "GLA"),
+    ]
+    .into_iter()
+    .find_map(|(prefix, family)| faction.strip_prefix(prefix).map(|suffix| (family, suffix)))
+    .unwrap_or(("", faction));
+    let mut display = family.to_owned();
+    if !display.is_empty() && !suffix.is_empty() {
+        display.push(' ');
+    }
+    let mut previous_lowercase = false;
+    for character in suffix.chars() {
+        if character.is_uppercase() && previous_lowercase {
+            display.push(' ');
+        }
+        display.push(character);
+        previous_lowercase = character.is_lowercase();
+    }
+    display
+}
+
 fn populate_template_combo(
     window_id: i32,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
@@ -502,7 +536,7 @@ fn populate_template_combo(
                     }
                     combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
                         index as u32,
-                        template.get_display_name().to_string(),
+                        faction_menu_label(template.get_display_name(), receiving_manager),
                     ));
                 }
             }

@@ -13,7 +13,7 @@ default = ["game_client"]
 
 # Core features
 game_client = ["dep:game_client"]
-gpui-menu = ["game_client", "dep:gpui-kit"]
+gpui-menu = ["game_client", "dep:gpui-kit", "gpui-kit/component", "gpui-kit/assets"]
 network = ["dep:game_network", "dep:tokio"]
 
 # Platform-specific features
