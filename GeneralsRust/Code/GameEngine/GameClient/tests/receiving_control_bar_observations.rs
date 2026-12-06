@@ -244,8 +244,13 @@ fn beacon_predicates_and_escape_capture_the_actual_local_recipient() {
         WindowMsgHandled::Handled
     );
     assert!(a.take_menu_host_requests().is_empty());
+    let b_actions: Vec<_> = b
+        .take_menu_host_requests()
+        .into_iter()
+        .map(|queued| queued.into_parts().0)
+        .collect();
     assert!(matches!(
-        b.take_menu_host_requests().as_slice(),
+        b_actions.as_slice(),
         [MenuHostRequest::ClearSelection { player_id: 29 }]
     ));
 }
