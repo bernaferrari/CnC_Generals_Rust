@@ -36,6 +36,12 @@ pub(crate) fn unpublish_terrain_visual(visual: &PublishedTerrainVisual) {
 
 fn published_terrain_visual() -> Option<PublishedTerrainVisual> {
     let services = game_engine::common::common_services::try_common_services()?;
+    terrain_visual_in(&services)
+}
+
+fn terrain_visual_in(
+    services: &game_engine::common::common_services::CommonServices,
+) -> Option<PublishedTerrainVisual> {
     let any = services
         .system
         .terrain_visual_any
@@ -120,52 +126,28 @@ fn register_logic_height_hooks() {
             }
         }
     }
-    gamelogic::terrain_water::register_visual_water_hooks(
-        gamelogic::terrain_water::VisualWaterHooks {
-            publish_grid: Some(|state| {
-                if let Ok(mut visual) = get_terrain_visual() {
-                    if let Some(visual) = visual.as_mut() {
-                        visual.admit_water_mesh(state);
-                    }
-                }
-            }),
-            enable_water_grid: Some(|enable| {
-                if let Ok(mut visual) = get_terrain_visual() {
-                    if let Some(visual) = visual.as_mut() {
-                        visual.enable_water_grid(enable);
-                    }
-                }
-            }),
-            set_height_clamps: Some(|low, high| {
-                if let Ok(mut visual) = get_terrain_visual() {
-                    if let Some(visual) = visual.as_mut() {
-                        visual.set_water_grid_height_clamps(low, high);
-                    }
-                }
-            }),
-            set_transform_matrix: Some(|cols| {
-                if let Ok(mut visual) = get_terrain_visual() {
-                    if let Some(visual) = visual.as_mut() {
-                        visual.set_water_transform_matrix(Mat4::from_cols_array(&cols));
-                    }
-                }
-            }),
-            set_resolution: Some(|cells_x, cells_y, cell_size| {
-                if let Ok(mut visual) = get_terrain_visual() {
-                    if let Some(visual) = visual.as_mut() {
-                        visual.set_water_grid_resolution(cells_x, cells_y, cell_size);
-                    }
-                }
-            }),
-            set_attenuation: Some(|a, b, c, range| {
-                if let Ok(mut visual) = get_terrain_visual() {
-                    if let Some(visual) = visual.as_mut() {
-                        visual.set_water_attenuation_factors(a, b, c, range);
-                    }
-                }
-            }),
-        },
-    );
+    if let Some(world) = gamelogic::system::engine_stores::try_active_services() {
+        register_terrain_water_receiver(world);
+    }
+}
+
+fn register_terrain_water_receiver(
+    world: std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+) {
+    use gamelogic::helpers::{ClientVisualHandle, TerrainWaterUpdate};
+
+    let common = std::sync::Arc::downgrade(world.common());
+    ClientVisualHandle::new(world).set_terrain_water_receiver(std::sync::Arc::new(move |update| {
+        let Some(terrain) = common.upgrade().and_then(|owner| terrain_visual_in(&owner)) else {
+            return;
+        };
+        if let Some(visual) = terrain.lock().as_mut() {
+            match update {
+                TerrainWaterUpdate::Map(state) => visual.admit_map_water_configuration(state),
+                TerrainWaterUpdate::Simulation(state) => visual.admit_water_state(state),
+            }
+        }
+    }));
 }
 
 fn rebuild_shoreline_hook() {

@@ -1670,7 +1670,7 @@ impl GameLogic {
             terrain.next_owned_bridge_damage(&mut visited, |id| self.objects.get(&id))
         };
         let mut effect = terrain.write().ok().and_then(|mut terrain| {
-            terrain.update_owned_water(pathfinder.as_ref(), self.frame);
+            terrain.update_owned_water(pathfinder.as_ref(), owner.services(), self.frame);
             next(&mut terrain)
         });
         while let Some((damage, bridge)) = effect {

@@ -72,6 +72,79 @@ fn native_water_tracks_keep_the_authored_grid_lookup_after_matrix_only_delivery(
     );
 }
 
+#[test]
+fn native_water_delivery_keeps_its_client_under_a_foreign_common_scope() {
+    use game_client::terrain::terrain_visual::{init_terrain_visual, with_terrain_visual_mut};
+    use game_engine::common::common_services::with_common_services;
+
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "native_water_delivery_keeps_its_client_under_a_foreign_common_scope",
+        || {
+            let owner = GameLogic::new();
+            let peer = GameLogic::new();
+            install_water_areas(&owner, 25, 22);
+            for (world, height) in [(&owner, 35.0), (&peer, 9.0)] {
+                world.with_own_services(|| {
+                    init_terrain_visual().unwrap();
+                    with_terrain_visual_mut(|visual| *visual = Some(receiving_visual(height)))
+                        .unwrap();
+                });
+            }
+            let water = |world: &GameLogic| {
+                world.with_own_services(|| {
+                    with_terrain_visual_mut(|visual| visual.as_ref().unwrap().capture_water_state())
+                        .unwrap()
+                })
+            };
+            let peer_before = water(&peer);
+            let mut moved = water(&owner);
+            moved.transform = Mat4::from_translation(Vec3::new(420.0, 210.0, 39.0));
+            let terrain = owner.world_services.terrain();
+            terrain
+                .write()
+                .unwrap()
+                .regions_mut()
+                .restore_water_grid_state(moved.clone());
+
+            owner.with_own_services(|| {
+                with_common_services(peer.world_services.common(), || {
+                    terrain
+                        .write()
+                        .unwrap()
+                        .set_water_height(&"Water8".into(), 25.0, 0.0, false);
+                });
+            });
+            assert_eq!(water(&owner).transform, moved.transform);
+            assert_eq!(water(&peer).transform, peer_before.transform);
+
+            // No WaveGuide1 on this map. The disable call leaves the native
+            // mesh configuration and the peer's enablement alone.
+            owner.with_own_services(|| {
+                with_common_services(peer.world_services.common(), || {
+                    terrain.write().unwrap().new_map(false);
+                });
+            });
+            let disabled = water(&owner);
+            assert!(!disabled.enabled);
+            assert_eq!(disabled.transform, moved.transform);
+            assert_eq!(disabled.resolution, moved.resolution);
+            assert_eq!(water(&peer).enabled, peer_before.enabled);
+
+            owner.with_own_services(|| {
+                with_terrain_visual_mut(|visual| *visual = None).unwrap();
+                with_common_services(peer.world_services.common(), || {
+                    terrain
+                        .write()
+                        .unwrap()
+                        .set_water_height(&"Water8".into(), 25.0, 0.0, false);
+                });
+            });
+            assert_eq!(water(&peer).transform, peer_before.transform);
+        },
+    );
+}
+
 fn install_water_areas(world: &GameLogic, highest: i32, grid_polygon: i32) {
     let water_area = |id, min: [i32; 2], max: [i32; 2], height| {
         let mut trigger = PolygonTrigger::new(

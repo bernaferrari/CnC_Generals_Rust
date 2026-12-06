@@ -1,3 +1,11 @@
+/// A completed logical water grid for map admission or a running simulation.
+pub enum TerrainWaterUpdate<'a> {
+    Map(&'a generals_sim::terrain::WaterGridState),
+    Simulation(&'a generals_sim::terrain::WaterGridState),
+}
+
+pub type TerrainWaterReceiver = dyn Fn(TerrainWaterUpdate<'_>) + Send + Sync;
+
 /// Narrow HLOD live-child capture/store access pinned to one admitted logic world.
 ///
 /// The port carries only frozen child records and primitive capture inputs. It
@@ -306,6 +314,15 @@ impl DrawableVisualOwner {
 impl ClientVisualHandle {
     pub fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
         Self { stores }
+    }
+
+    pub fn set_terrain_water_receiver(&self, receiver: Arc<TerrainWaterReceiver>) {
+        *self
+            .stores
+            .client_visuals()
+            .terrain_water_receiver
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(receiver);
     }
 
     /// World admitted to this client, shared by input and presentation.

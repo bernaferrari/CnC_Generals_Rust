@@ -79,7 +79,6 @@ pub mod team;
 pub mod template;
 pub mod terrain;
 pub mod terrain_bridge;
-pub mod terrain_water;
 
 pub mod thing_template;
 pub mod tunnel_tracker;

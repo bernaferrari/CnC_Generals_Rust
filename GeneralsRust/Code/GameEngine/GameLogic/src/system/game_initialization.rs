@@ -223,7 +223,11 @@ impl GameInitializer {
         }
         let owner = super::engine_stores::active();
         Self::load_map_sidecar_resources(owner.services(), &params.map_path);
-        let mut delivery = crate::terrain_water::publish_map_water_legacy_native;
+        let mut delivery = |state: &generals_sim::terrain::WaterGridState| {
+            owner
+                .services()
+                .deliver_terrain_water(crate::helpers::TerrainWaterUpdate::Map(state));
+        };
         Self::load_map_in(&mut game_state, &params.map_path, &owner, Some(&mut delivery))?;
         if let Some(hooks) = load_screen_hooks.as_deref_mut() {
             hooks

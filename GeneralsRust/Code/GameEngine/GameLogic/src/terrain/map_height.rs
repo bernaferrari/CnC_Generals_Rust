@@ -125,10 +125,11 @@ impl TerrainLogic {
     pub(crate) fn update_owned_water(
         &mut self,
         pathfinder: Option<&Arc<RwLock<crate::ai::Pathfinder>>>,
+        services: &crate::system::engine_stores::WorldServices,
         frame: u32,
     ) {
         self.begin_host_bridge_frame();
-        self.update_dynamic_water_with_owner(pathfinder, frame);
+        self.update_dynamic_water_with_owner(pathfinder, services, frame);
     }
 
     /// Load map from file
@@ -225,7 +226,12 @@ impl TerrainLogic {
             .as_ref()
             .map(|data| data.map_name.as_str())
             .unwrap_or("");
-        let mut delivery = crate::terrain_water::publish_map_water_legacy_native;
+        let services = crate::system::engine_stores::try_active_services();
+        let mut delivery = |state: &generals_sim::terrain::WaterGridState| {
+            if let Some(services) = &services {
+                services.deliver_terrain_water(crate::helpers::TerrainWaterUpdate::Map(state));
+            }
+        };
         self.new_map_with_water_configuration(
             save_game,
             source,

@@ -213,8 +213,7 @@ pub(crate) struct ClientVisualState {
     pub(crate) observer_audio_view: Mutex<Option<ObserverAudioViewState>>,
     /// Presentation FX object poses for this world/session only.
     pub(crate) host_fx_poses: Mutex<HostFxPoseMap>,
-    /// GameClient terrain-water callbacks for this world/session only.
-    pub(crate) water_hooks: Mutex<crate::terrain_water::VisualWaterHooks>,
+    pub(crate) terrain_water_receiver: Mutex<Option<Arc<TerrainWaterReceiver>>>,
     pub(crate) terrain_visual_raw_height: Mutex<Option<fn(i32, i32, i32)>>,
     pub(crate) terrain_visual_lighting_changed: Mutex<Option<fn()>>,
     pub(crate) recalc_camera_constraints: std::sync::OnceLock<fn()>,
@@ -245,7 +244,7 @@ impl Default for ClientVisualState {
             observer_look_at: Mutex::new(None),
             observer_audio_view: Mutex::new(None),
             host_fx_poses: Mutex::new(HostFxPoseMap::default()),
-            water_hooks: Mutex::new(crate::terrain_water::VisualWaterHooks::default()),
+            terrain_water_receiver: Mutex::new(None),
             terrain_visual_raw_height: Mutex::new(None),
             terrain_visual_lighting_changed: Mutex::new(None),
             recalc_camera_constraints: std::sync::OnceLock::new(),

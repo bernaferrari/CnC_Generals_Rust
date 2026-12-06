@@ -324,6 +324,17 @@ impl WorldServices {
     pub(crate) fn client_visuals(&self) -> &ClientVisualState {
         &self.client_visuals
     }
+    pub(crate) fn deliver_terrain_water(&self, update: crate::helpers::TerrainWaterUpdate<'_>) {
+        let receiver = self
+            .client_visuals
+            .terrain_water_receiver
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(receiver) = receiver {
+            receiver(update);
+        }
+    }
     /// Seed this world's client random stream.
     pub fn seed_client_random(&self, seed: u32) {
         self.client_random.lock().unwrap_or_else(|e| e.into_inner()).seed_random(seed);

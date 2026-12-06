@@ -2,6 +2,8 @@
 
 use super::*;
 use generals_sim::terrain::TerrainRegions;
+use crate::helpers::TerrainWaterUpdate;
+use crate::system::engine_stores::{WorldServices, try_active_services};
 
 impl TerrainLogic {
     pub fn regions(&self) -> &TerrainRegions {
@@ -125,7 +127,6 @@ impl TerrainLogic {
             }
         }
         self.apply_water_rise_damage(&change.affected_region, change.damage_amount);
-        crate::terrain_water::publish_water_grid(self.map.regions.water_grid_state());
     }
 
     /// Set water height
@@ -139,26 +140,40 @@ impl TerrainLogic {
         if let Some(change) =
             self.mutate_named_water_height(water_name, height, damage_amount, force_pathfind_update)
         {
+            let services = try_active_services();
             self.apply_standalone_water_change(change);
+            if let Some(services) = services {
+                services.deliver_terrain_water(TerrainWaterUpdate::Simulation(
+                    self.map.regions.water_grid_state(),
+                ));
+            }
         }
     }
 
     pub(super) fn update_dynamic_water(&mut self) {
         let frame = crate::helpers::TheGameLogic::get_frame();
-        self.update_dynamic_water_with_owner_and_legacy(None, true, frame);
+        let services = try_active_services();
+        self.update_dynamic_water_with_owner_and_legacy(None, services.as_deref(), true, frame);
     }
 
     pub(super) fn update_dynamic_water_with_owner(
         &mut self,
         owner_pathfinder: Option<&Arc<RwLock<crate::ai::Pathfinder>>>,
+        services: &WorldServices,
         frame: u32,
     ) {
-        self.update_dynamic_water_with_owner_and_legacy(owner_pathfinder, false, frame);
+        self.update_dynamic_water_with_owner_and_legacy(
+            owner_pathfinder,
+            Some(services),
+            false,
+            frame,
+        );
     }
 
     fn update_dynamic_water_with_owner_and_legacy(
         &mut self,
         owner_pathfinder: Option<&Arc<RwLock<crate::ai::Pathfinder>>>,
+        services: Option<&WorldServices>,
         allow_legacy_owner: bool,
         frame: u32,
     ) {
@@ -169,6 +184,11 @@ impl TerrainLogic {
                     owner_pathfinder,
                     allow_legacy_owner,
                 );
+                if let Some(services) = services {
+                    services.deliver_terrain_water(TerrainWaterUpdate::Simulation(
+                        self.map.regions.water_grid_state(),
+                    ));
+                }
                 self.map.regions.finish_dynamic_water(index, terminal);
             }
         }
