@@ -2329,7 +2329,7 @@ impl GameLogic {
             // C++ ai->isIdle()
             let idle = matches!(u.ai_state(), crate::game_logic::AIState::Idle)
                 && u.target.is_none()
-                && u.move_away_from.is_none();
+                && u.movement_yield.move_away_from.is_none();
             if !idle {
                 return false;
             }
@@ -2358,7 +2358,7 @@ impl GameLogic {
             u.set_adjust_destinations(false);
             let _ = u.begin_request_safe_path(
                 rep_id,
-                u.move_away_destination.unwrap_or(rep_pos),
+                u.movement_yield.move_away_destination.unwrap_or(rep_pos),
                 self.frame,
             );
             true

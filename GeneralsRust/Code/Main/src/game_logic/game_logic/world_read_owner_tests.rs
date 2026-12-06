@@ -291,12 +291,12 @@ fn factory_exit_clearance_does_not_borrow_a_foreign_core_ai_store() {
                 // block this world's synchronous factory exit.
                 let _unavailable_foreign_ai = foreign.ai().write().unwrap();
                 a.move_allies_away_from_destination(mover, Vec3::new(25.0, 0.0, 5.0));
-                assert_eq!(a.objects[&ally].move_away_from, Some(mover));
-                assert_eq!(b.objects[&ally].move_away_from, None);
-                assert_eq!(a.objects[&mover].move_away_from, None);
+                assert_eq!(a.objects[&ally].movement_yield.move_away_from, Some(mover));
+                assert_eq!(b.objects[&ally].movement_yield.move_away_from, None);
+                assert_eq!(a.objects[&mover].movement_yield.move_away_from, None);
             });
             b.reset();
-            assert_eq!(a.objects[&ally].move_away_from, Some(mover));
+            assert_eq!(a.objects[&ally].movement_yield.move_away_from, Some(mover));
         },
     );
 }

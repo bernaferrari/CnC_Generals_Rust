@@ -1241,7 +1241,7 @@ impl GameLogic {
             }
             // C++ AIMoveAwayFromRepulsorsState::onEnter (AIStates.cpp:2265).
             u.set_adjust_destinations(false);
-            let dest = u.move_away_destination.unwrap_or(rep_pos);
+            let dest = u.movement_yield.move_away_destination.unwrap_or(rep_pos);
             let _ = u.begin_request_safe_path(rep_id, dest, self.frame);
             true
         } else {
@@ -2346,8 +2346,8 @@ mod tests {
             "leftover find_closest_repulsor must drop mid-hop wander"
         );
         let civ = logic.host_object(id).expect("civ");
-        assert_eq!(civ.move_away_from, Some(ObjectId(4229)));
-        assert!(civ.move_away_frames > 0);
+        assert_eq!(civ.movement_yield.move_away_from, Some(ObjectId(4229)));
+        assert!(civ.movement_yield.move_away_frames > 0);
         assert!(
             civ.is_panicking,
             "leftover-bail must enter MOVE_AWAY_FROM_REPULSORS"
@@ -2390,7 +2390,7 @@ mod tests {
             "mid-hop path wander must leftover-bail on repulsor"
         );
         let civ = logic.host_object(id).expect("civ");
-        assert_eq!(civ.move_away_from, Some(ObjectId(4230)));
+        assert_eq!(civ.movement_yield.move_away_from, Some(ObjectId(4230)));
         assert!(civ.is_panicking);
     }
 

@@ -513,7 +513,7 @@ fn publication_preserves_blocked_path_state_and_exact_peer_ids() {
         o.cur_max_blocked_speed = 3.5;
         o.num_frames_blocked = 7;
         o.is_blocked = true;
-        o.move_away_from = Some(other);
+        o.movement_yield.move_away_from = Some(other);
         o.requested_victim_id = Some(other);
         o.movement.max_speed = 10.0;
     }
@@ -525,7 +525,7 @@ fn publication_preserves_blocked_path_state_and_exact_peer_ids() {
     assert_eq!((o.cur_max_blocked_speed, o.num_frames_blocked), (3.5, 7));
     assert!(o.is_blocked);
     assert_eq!(
-        (o.move_away_from, o.requested_victim_id),
+        (o.movement_yield.move_away_from, o.requested_victim_id),
         (Some(other), Some(other))
     );
 }
@@ -743,7 +743,7 @@ fn publication_preserves_motive_force_and_collision_state() {
         o.can_path_through_units = true;
         o.ignore_collisions_until_frame = 40;
         o.is_panicking = true;
-        o.move_away_frames = 5;
+        o.movement_yield.move_away_frames = 5;
         o.aerodynamic_friction = 0.05;
         o.extra_friction = 0.02;
         o.apply_friction_2d_when_airborne = true;

@@ -163,8 +163,8 @@ fn try_idle_repulse_flees_flagged_repulsor() {
 
     assert!(logic.try_idle_repulse(cid));
     let civ = &logic.objects[&cid];
-    assert_eq!(civ.move_away_from, Some(eid));
-    assert!(civ.move_away_frames > 0);
+    assert_eq!(civ.movement_yield.move_away_from, Some(eid));
+    assert!(civ.movement_yield.move_away_frames > 0);
     assert!(civ.is_panicking, "flee must set MODELCONDITION_PANICKING");
     // INIZH Locomotor.ini PanicHumanLocomotor Speed = 25 (patched ";30").
     assert!(

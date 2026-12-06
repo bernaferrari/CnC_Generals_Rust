@@ -131,7 +131,7 @@ fn vehicle_requests_infantry_move_away() {
         let force = v.ai_process_collision(&other, 0, true, true);
         assert!(!force);
         assert!(v.is_blocked);
-        assert_eq!(v.request_other_move_away, Some(iid));
+        assert_eq!(v.movement_yield.request_other_move_away, Some(iid));
     }
     // C++ move-away steering is relative to the blocked unit's path
     // (AIUpdate::processCollision); give the vehicle the blocked column path.
@@ -141,9 +141,9 @@ fn vehicle_requests_infantry_move_away() {
     }
     assert!(logic.try_physics_collide(vid, iid, 8.0).unwrap());
     let inf = logic.objects.get(&iid).unwrap();
-    assert_eq!(inf.move_away_from, Some(vid));
-    assert!(inf.move_away_destination.is_some());
-    assert!(inf.move_away_frames > 0);
+    assert_eq!(inf.movement_yield.move_away_from, Some(vid));
+    assert!(inf.movement_yield.move_away_destination.is_some());
+    assert!(inf.movement_yield.move_away_frames > 0);
 }
 
 #[test]

@@ -269,7 +269,7 @@ impl GameLogic {
             let prev_path = self
                 .objects
                 .get(&ally)
-                .and_then(|o| o.move_away_from)
+                .and_then(|o| o.movement_yield.move_away_from)
                 .and_then(|id| {
                     self.objects.get(&id).and_then(|prev| {
                         (prev.movement.path.len() >= 2).then(|| prev.movement.path.coords())
@@ -437,7 +437,7 @@ impl GameLogic {
                     let from = obj.get_position();
                     let vision = obj.vision_range.max(50.0);
                     let rep2 = obj.safe_path_repulsor2;
-                    let fallback = obj.move_away_destination.unwrap_or(from);
+                    let fallback = obj.movement_yield.move_away_destination.unwrap_or(from);
                     let is_human = obj
                         .owner_player_id
                         .and_then(|pid| self.get_player(pid))
@@ -480,7 +480,7 @@ impl GameLogic {
                         repaths.push((id, path, false));
                     }
                 }
-            } else if obj.move_away_frames > 0 {
+            } else if obj.movement_yield.move_away_frames > 0 {
                 if obj.is_blocked_and_stuck {
                     yield_stuck.push(id);
                 }
@@ -957,7 +957,7 @@ impl GameLogic {
             let keep_path = self
                 .objects
                 .get(&id)
-                .is_some_and(|obj| obj.movement.path.is_empty() || obj.move_away_frames > 0);
+                .is_some_and(|obj| obj.movement.path.is_empty() || obj.movement_yield.move_away_frames > 0);
             if keep_path {
                 continue;
             }

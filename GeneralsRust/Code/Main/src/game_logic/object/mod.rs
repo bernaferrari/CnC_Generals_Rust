@@ -566,27 +566,9 @@ pub struct Object {
     /// C++ AIUpdateInterface::m_ignoreObstacleID residual.
     #[serde(default)]
     pub ignored_obstacle_id: Option<ObjectId>,
-    /// C++ m_moveOutOfWay1 residual (object id we're yielding for).
+    /// C++ movement yield-negotiation residuals (m_moveOutOfWay1/2 and friends).
     #[serde(default)]
-    pub move_away_from: Option<ObjectId>,
-    /// C++ m_moveOutOfWay2 residual (previous yield id).
-    #[serde(default)]
-    pub move_away_from_2: Option<ObjectId>,
-    /// C++ AI_MOVE_OUT_OF_THE_WAY temporary state frames remaining.
-    #[serde(default)]
-    pub move_away_frames: u32,
-    /// Desired yield position residual from aiMoveAwayFromUnit.
-    #[serde(default)]
-    pub move_away_destination: Option<glam::Vec3>,
-    /// When set by processCollision, GameLogic should call ai_move_away on this id.
-    #[serde(default)]
-    pub request_other_move_away: Option<ObjectId>,
-    /// Deadlock yield: this unit leaves using the named unit's path.
-    #[serde(default)]
-    pub request_self_yield_from: Option<ObjectId>,
-    /// Stopped overlap: physics tick separates this unit from the partner.
-    #[serde(default)]
-    pub unstack_partner: Option<ObjectId>,
+    pub movement_yield: generals_sim::movement_yield::MovementYieldState,
     /// C++ PhysicsBehaviorModuleData m_forwardFriction residual (per frame).
     #[serde(default = "default_forward_friction")]
     pub forward_friction: f32,

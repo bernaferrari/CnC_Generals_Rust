@@ -26,8 +26,8 @@ impl Object {
         {
             return;
         }
-        if self.move_away_frames > 0
-            && (self.move_away_from == Some(threat_id) || self.move_away_from_2 == Some(threat_id))
+        if self.movement_yield.move_away_frames > 0
+            && (self.movement_yield.move_away_from == Some(threat_id) || self.movement_yield.move_away_from_2 == Some(threat_id))
         {
             if self.is_blocked {
                 self.ignore_collisions_until_frame = self.ignore_collisions_until_frame.max(60);
@@ -49,10 +49,10 @@ impl Object {
         }
         let step = PATHFIND_CELL_SIZE_F_RESIDUAL * 2.0;
         let dest = glam::Vec3::new(us.x + dx * step, us.y, us.z + dz * step);
-        self.move_away_from_2 = self.move_away_from;
-        self.move_away_from = Some(threat_id);
-        self.move_away_destination = Some(dest);
-        self.move_away_frames = 10 * 30;
+        self.movement_yield.move_away_from_2 = self.movement_yield.move_away_from;
+        self.movement_yield.move_away_from = Some(threat_id);
+        self.movement_yield.move_away_destination = Some(dest);
+        self.movement_yield.move_away_frames = 10 * 30;
     }
 
     /// C++ privateMoveAwayFromUnit after getMoveAwayFromPath succeeds.
@@ -70,8 +70,8 @@ impl Object {
         {
             return false;
         }
-        if self.move_away_frames > 0
-            && (self.move_away_from == Some(threat_id) || self.move_away_from_2 == Some(threat_id))
+        if self.movement_yield.move_away_frames > 0
+            && (self.movement_yield.move_away_from == Some(threat_id) || self.movement_yield.move_away_from_2 == Some(threat_id))
         {
             if self.is_blocked {
                 self.ignore_collisions_until_frame = self.ignore_collisions_until_frame.max(60);
@@ -100,10 +100,10 @@ impl Object {
         if self.ultra_accurate {
             self.set_adjust_destinations(false);
         }
-        self.move_away_from_2 = self.move_away_from;
-        self.move_away_from = Some(threat_id);
-        self.move_away_destination = path.last().copied();
-        self.move_away_frames = 10 * 30;
+        self.movement_yield.move_away_from_2 = self.movement_yield.move_away_from;
+        self.movement_yield.move_away_from = Some(threat_id);
+        self.movement_yield.move_away_destination = path.last().copied();
+        self.movement_yield.move_away_frames = 10 * 30;
 
         true
     }
@@ -113,17 +113,17 @@ impl Object {
         &mut self,
         locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
     ) {
-        if !self.is_alive() && self.move_away_frames > 0 {
-            self.move_away_frames = 1;
+        if !self.is_alive() && self.movement_yield.move_away_frames > 0 {
+            self.movement_yield.move_away_frames = 1;
         }
-        if self.move_away_frames > 0 {
-            self.move_away_frames -= 1;
-            if self.move_away_frames == 0 {
-                let still_on_yield = self.move_away_destination.is_some()
-                    && (self.movement.target_position == self.move_away_destination
-                        || self.movement.path.last().copied() == self.move_away_destination);
+        if self.movement_yield.move_away_frames > 0 {
+            self.movement_yield.move_away_frames -= 1;
+            if self.movement_yield.move_away_frames == 0 {
+                let still_on_yield = self.movement_yield.move_away_destination.is_some()
+                    && (self.movement.target_position == self.movement_yield.move_away_destination
+                        || self.movement.path.last().copied() == self.movement_yield.move_away_destination);
                 if self.ultra_accurate {
-                    if let Some(goal) = self.move_away_destination {
+                    if let Some(goal) = self.movement_yield.move_away_destination {
                         if crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(
                             self,
                         ) {
@@ -137,9 +137,9 @@ impl Object {
                         }
                     }
                 }
-                self.move_away_from = None;
-                self.move_away_from_2 = None;
-                self.move_away_destination = None;
+                self.movement_yield.move_away_from = None;
+                self.movement_yield.move_away_from_2 = None;
+                self.movement_yield.move_away_destination = None;
                 self.can_path_through_units = false;
                 if still_on_yield {
                     self.movement.clear_path();
@@ -197,8 +197,8 @@ impl Object {
     pub fn clear_blocked_frame_state(&mut self) {
         self.is_blocked = false;
         self.cur_max_blocked_speed = 999_999.0;
-        self.request_other_move_away = None;
-        self.request_self_yield_from = None;
+        self.movement_yield.request_other_move_away = None;
+        self.movement_yield.request_self_yield_from = None;
     }
     pub fn set_ignore_collisions_with(&mut self, id: Option<ObjectId>) {
         self.ignore_collisions_with = id;

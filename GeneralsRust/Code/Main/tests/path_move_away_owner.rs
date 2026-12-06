@@ -308,7 +308,7 @@ fn collision_retry_sets_unit_flag_even_when_no_route_exists() {
     let actor = world.host_object_mut(mover).unwrap();
     actor.allow_collide_force = false;
     actor.movement.path = PathRoute::from_coords(vec![Vec3::new(-100.0, 0.0, 0.0), Vec3::new(100.0, 0.0, 0.0)]);
-    actor.request_other_move_away = Some(yielding);
+    actor.movement_yield.request_other_move_away = Some(yielding);
     world.try_physics_collide(mover, yielding, 1.0).unwrap();
     let actor = world.host_object(yielding).unwrap();
     assert!(
@@ -683,10 +683,10 @@ fn collision_moves_away_from_a_single_node_path() {
     let actor = world.host_object_mut(mover).unwrap();
     actor.allow_collide_force = false;
     actor.movement.path = PathRoute::from_coords(vec![Vec3::ZERO]);
-    actor.request_other_move_away = Some(yielding);
+    actor.movement_yield.request_other_move_away = Some(yielding);
     world.try_physics_collide(mover, yielding, 1.0).unwrap();
     let unit = world.host_object(yielding).unwrap();
-    assert_eq!(unit.move_away_from, Some(mover));
+    assert_eq!(unit.movement_yield.move_away_from, Some(mover));
     assert!(
         unit.movement.path.len() >= 2,
         "the unit receives a move-away route"

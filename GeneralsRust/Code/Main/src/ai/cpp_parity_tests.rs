@@ -3690,7 +3690,7 @@ fn factory_exit_nudge_idle_ally_on_dest_line() {
     logic.move_allies_away_from_destination(mover, Vec3::new(25.0, 0.0, 5.0));
     let ally_obj = logic.host_object(ally).expect("ally");
     assert_eq!(
-        ally_obj.move_away_from,
+        ally_obj.movement_yield.move_away_from,
         Some(mover),
         "idle ally on factory-exit dest line must scoot"
     );
@@ -3722,7 +3722,7 @@ fn factory_exit_nudge_scoots_idle_ally_on_destination_line() {
     logic.move_allies_away_from_destination(mover, Vec3::new(80.0, 0.0, 10.0));
     let ally_obj = logic.host_object(ally).expect("ally after nudge");
     assert_eq!(
-        ally_obj.move_away_from,
+        ally_obj.movement_yield.move_away_from,
         Some(mover),
         "idle ally on the dest line must aiMoveAwayFromUnit"
     );

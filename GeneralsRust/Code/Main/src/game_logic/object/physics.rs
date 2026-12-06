@@ -312,9 +312,9 @@ impl Object {
             status_moving: self.status.moving,
             ai_panic: self.ai_state() == super::AIState::Panic,
             waiting_for_path: self.waiting_for_path,
-            move_away_frames: self.move_away_frames,
-            move_away_from: self.move_away_from,
-            move_away_from_2: self.move_away_from_2,
+            move_away_frames: self.movement_yield.move_away_frames,
+            move_away_from: self.movement_yield.move_away_from,
+            move_away_from_2: self.movement_yield.move_away_from_2,
             using_ability: self.status.using_ability,
             ai_busy: matches!(
                 self.ai_state(),
@@ -399,7 +399,7 @@ impl Object {
             self.cur_max_blocked_speed = max_speed;
         }
         if let Some(other_id) = decision.request_other_move_away {
-            self.request_other_move_away = Some(other_id);
+            self.movement_yield.request_other_move_away = Some(other_id);
         }
         if let Some(frames) = decision.num_frames_blocked {
             self.num_frames_blocked = frames;
@@ -408,10 +408,10 @@ impl Object {
             self.is_blocked_and_stuck = true;
         }
         if let Some(other_id) = decision.request_self_yield_from {
-            self.request_self_yield_from = Some(other_id);
+            self.movement_yield.request_self_yield_from = Some(other_id);
         }
         if let Some(other_id) = decision.unstack_partner {
-            self.unstack_partner = Some(other_id);
+            self.movement_yield.unstack_partner = Some(other_id);
         }
         decision.apply_force
     }

@@ -390,10 +390,10 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     first
         .host_object_mut(first_switcher)
         .unwrap()
-        .move_away_frames = 1;
+        .movement_yield.move_away_frames = 1;
     peer.host_object_mut(peer_switcher)
         .unwrap()
-        .move_away_frames = 1;
+        .movement_yield.move_away_frames = 1;
     assert_eq!(first.update_with_dt(1.0 / 30.0).steps_run, 1);
     assert_eq!(peer.update_with_dt(1.0 / 30.0).steps_run, 1);
     for (world, id, expected) in [(&first, first_switcher, 30.0), (&peer, peer_switcher, 70.0)] {

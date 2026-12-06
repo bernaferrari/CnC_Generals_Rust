@@ -318,12 +318,12 @@ impl GameLogic {
             if a.is_blocked {
                 a.apply_blocked_speed_cap();
             }
-            a.request_other_move_away.take()
+            a.movement_yield.request_other_move_away.take()
         };
         if let Some(other_id) = req_away {
             let already_yielding = if let Some(other) = self.objects.get_mut(&other_id) {
-                if other.move_away_frames > 0
-                    && (other.move_away_from == Some(a_id) || other.move_away_from_2 == Some(a_id))
+                if other.movement_yield.move_away_frames > 0
+                    && (other.movement_yield.move_away_from == Some(a_id) || other.movement_yield.move_away_from_2 == Some(a_id))
                 {
                     if other.is_blocked {
                         other.ignore_collisions_until_frame = frame.saturating_add(60);
@@ -344,7 +344,7 @@ impl GameLogic {
                 let prev_path = self
                     .objects
                     .get(&other_id)
-                    .and_then(|o| o.move_away_from)
+                    .and_then(|o| o.movement_yield.move_away_from)
                     .and_then(|id| {
                         self.objects.get(&id).and_then(|prev| {
                             (prev.movement.path.len() >= 2).then(|| prev.movement.path.coords())
@@ -379,12 +379,12 @@ impl GameLogic {
         let self_yield = self
             .objects
             .get_mut(&a_id)
-            .and_then(|a| a.request_self_yield_from.take());
+            .and_then(|a| a.movement_yield.request_self_yield_from.take());
         if let Some(other_id) = self_yield {
             let already_yielding = if let Some(me) = self.objects.get_mut(&a_id) {
-                if me.move_away_frames > 0
-                    && (me.move_away_from == Some(other_id)
-                        || me.move_away_from_2 == Some(other_id))
+                if me.movement_yield.move_away_frames > 0
+                    && (me.movement_yield.move_away_from == Some(other_id)
+                        || me.movement_yield.move_away_from_2 == Some(other_id))
                 {
                     if me.is_blocked {
                         me.ignore_collisions_until_frame = frame.saturating_add(60);
@@ -405,7 +405,7 @@ impl GameLogic {
                 let prev_path = self
                     .objects
                     .get(&a_id)
-                    .and_then(|o| o.move_away_from)
+                    .and_then(|o| o.movement_yield.move_away_from)
                     .and_then(|id| {
                         self.objects.get(&id).and_then(|prev| {
                             (prev.movement.path.len() >= 2).then(|| prev.movement.path.coords())
@@ -440,7 +440,7 @@ impl GameLogic {
         let unstack = self
             .objects
             .get_mut(&a_id)
-            .and_then(|a| a.unstack_partner.take());
+            .and_then(|a| a.movement_yield.unstack_partner.take());
         if let Some(b_id) = unstack {
             if let Some(a) = self.objects.get(&a_id) {
                 if a.ai_state() == crate::game_logic::AIState::Idle {

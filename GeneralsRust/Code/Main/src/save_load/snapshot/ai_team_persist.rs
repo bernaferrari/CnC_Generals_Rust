@@ -482,9 +482,9 @@ fn clear_ai_order_residuals(object: &mut crate::game_logic::Object) {
     object.last_command_source = default_last_command_source();
     object.pending_move = None;
     object.safe_path_repulsor2 = None;
-    object.move_away_from = None;
-    object.move_away_from_2 = None;
-    object.move_away_frames = 0;
+    object.movement_yield.move_away_from = None;
+    object.movement_yield.move_away_from_2 = None;
+    object.movement_yield.move_away_frames = 0;
     object.locomotor_goal_type = crate::game_logic::LocoGoalType::None;
     object.locomotor_goal_angle = 0.0;
     object.next_mood_check_time = 0;
@@ -650,9 +650,9 @@ fn capture_orders(game_logic: &GameLogic) -> Vec<ObjectAiOrderPersist> {
             || object.ignored_obstacle_id.is_some()
             || object.path_extra_distance != 0.0
             || object.safe_path_repulsor2.is_some()
-            || object.move_away_from.is_some()
-            || object.move_away_from_2.is_some()
-            || object.move_away_frames > 0
+            || object.movement_yield.move_away_from.is_some()
+            || object.movement_yield.move_away_from_2.is_some()
+            || object.movement_yield.move_away_frames > 0
             || object.locomotor_goal_type != crate::game_logic::LocoGoalType::None
             || object.locomotor_goal_angle != 0.0
             || object.next_mood_check_time != 0
@@ -690,9 +690,9 @@ fn capture_orders(game_logic: &GameLogic) -> Vec<ObjectAiOrderPersist> {
             last_command_source: object.last_command_source,
             pending_move: object.pending_move.as_ref().map(vec3_to_arr),
             safe_path_repulsor2: object.safe_path_repulsor2.map(|v| v.0).unwrap_or(0),
-            move_away_from: object.move_away_from.map(|v| v.0).unwrap_or(0),
-            move_away_from_2: object.move_away_from_2.map(|v| v.0).unwrap_or(0),
-            move_away_frames: object.move_away_frames,
+            move_away_from: object.movement_yield.move_away_from.map(|v| v.0).unwrap_or(0),
+            move_away_from_2: object.movement_yield.move_away_from_2.map(|v| v.0).unwrap_or(0),
+            move_away_frames: object.movement_yield.move_away_frames,
             locomotor_goal_type: object.locomotor_goal_type as u8,
             locomotor_goal_angle: object.locomotor_goal_angle,
             next_mood_check_time: object.next_mood_check_time,
@@ -767,11 +767,11 @@ fn apply_payload(
         object.pending_move = order.pending_move.map(arr_to_vec3);
         object.safe_path_repulsor2 =
             (order.safe_path_repulsor2 != 0).then_some(ObjectId(order.safe_path_repulsor2));
-        object.move_away_from =
+        object.movement_yield.move_away_from =
             (order.move_away_from != 0).then_some(ObjectId(order.move_away_from));
-        object.move_away_from_2 =
+        object.movement_yield.move_away_from_2 =
             (order.move_away_from_2 != 0).then_some(ObjectId(order.move_away_from_2));
-        object.move_away_frames = order.move_away_frames;
+        object.movement_yield.move_away_frames = order.move_away_frames;
         object.locomotor_goal_type = match order.locomotor_goal_type {
             1 => crate::game_logic::LocoGoalType::PositionOnPath,
             2 => crate::game_logic::LocoGoalType::PositionExplicit,
@@ -1306,9 +1306,9 @@ mod tests {
             obj.next_mood_check_time = 240;
             obj.crate_created = Some(ObjectId(11));
             obj.desired_speed = 5.0;
-            obj.move_away_from = Some(ObjectId(7));
-            obj.move_away_from_2 = Some(ObjectId(3));
-            obj.move_away_frames = 40;
+            obj.movement_yield.move_away_from = Some(ObjectId(7));
+            obj.movement_yield.move_away_from_2 = Some(ObjectId(3));
+            obj.movement_yield.move_away_frames = 40;
             obj.locomotor_goal_type = crate::game_logic::LocoGoalType::Angle;
             obj.locomotor_goal_angle = 1.25;
             obj.can_path_through_units = true;
@@ -1340,9 +1340,9 @@ mod tests {
         assert_eq!(loaded.next_mood_check_time, 240);
         assert_eq!(loaded.crate_created, Some(ObjectId(11)));
         assert!((loaded.desired_speed - 5.0).abs() < 0.01);
-        assert_eq!(loaded.move_away_from, Some(ObjectId(7)));
-        assert_eq!(loaded.move_away_from_2, Some(ObjectId(3)));
-        assert_eq!(loaded.move_away_frames, 40);
+        assert_eq!(loaded.movement_yield.move_away_from, Some(ObjectId(7)));
+        assert_eq!(loaded.movement_yield.move_away_from_2, Some(ObjectId(3)));
+        assert_eq!(loaded.movement_yield.move_away_frames, 40);
         assert_eq!(
             loaded.locomotor_goal_type,
             crate::game_logic::LocoGoalType::Angle
