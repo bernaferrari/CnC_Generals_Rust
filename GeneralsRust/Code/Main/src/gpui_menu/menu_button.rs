@@ -28,16 +28,23 @@ impl ButtonArtwork {
                 .size_full()
                 .object_fit(ObjectFit::Fill)
         };
+        let highlighted = self.highlighted.as_deref().filter(|_| enabled);
+        let pressed = self.pressed.as_deref().filter(|_| enabled);
         div()
             .absolute()
             .inset_0()
-            .child(layer(normal))
-            .children(self.highlighted.as_deref().filter(|_| enabled).map(|path| {
+            .child(
+                layer(normal)
+                    .when(highlighted.is_some(), |image| image.group_hover(GROUP, |style| style.opacity(0.)))
+                    .when(pressed.is_some(), |image| image.group_active(GROUP, |style| style.opacity(0.))),
+            )
+            .children(highlighted.map(|path| {
                 layer(path)
                     .opacity(0.)
                     .group_hover(GROUP, |style| style.opacity(1.))
+                    .when(pressed.is_some(), |image| image.group_active(GROUP, |style| style.opacity(0.)))
             }))
-            .children(self.pressed.as_deref().filter(|_| enabled).map(|path| {
+            .children(pressed.map(|path| {
                 layer(path)
                     .opacity(0.)
                     .group_active(GROUP, |style| style.opacity(1.))

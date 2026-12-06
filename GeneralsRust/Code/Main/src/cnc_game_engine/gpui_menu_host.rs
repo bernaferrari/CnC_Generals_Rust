@@ -84,12 +84,17 @@ fn compose_button_strip(
     export: &mut impl FnMut(&str) -> Option<PathBuf>,
 ) -> Option<PathBuf> {
     use image::{RgbaImage, imageops};
-    let middle = image::open(export(&format!("{prefix}-Middle"))?).ok()?.into_rgba8();
+    let mut middle = image::open(export(&format!("{prefix}-Middle"))?).ok()?.into_rgba8();
     let width = middle.width();
     if width == 0 {
         return None;
     }
-    // Repeat the authored center for the game's horizontal button edges.
+    // The WND renderer samples each center tile separately, softening its seam.
+    // Preserve the seam when GPUI draws the whole strip as a single texture.
+    for y in 0..middle.height() {
+        let edge = middle.get_pixel_mut(width - 1, y);
+        edge[3] = (u16::from(edge[3]) * 3 / 4) as u8;
+    }
     let tiles = 180_u32.div_ceil(width);
     let mut strip = RgbaImage::new(tiles * width, middle.height());
     for index in 0..tiles {
@@ -249,6 +254,11 @@ impl GpuiMenuHost {
                 MenuControl::BattleHonors(honors) => {
                     for honor in honors {
                         honor.image = export(&honor.image_name, true);
+                    }
+                }
+                MenuControl::Choices(choices) => {
+                    for choice in &mut choices.items {
+                        choice.icon = choice.icon_name.as_deref().and_then(|name| export(name, false));
                     }
                 }
                 MenuControl::MapPreview(preview) => {
@@ -977,6 +987,9 @@ fn collect_controls(
                 .map(|item| MenuChoice {
                     text: item.text.clone(),
                     enabled: item.enabled,
+                    swatch_rgb: item.swatch_rgb,
+                    icon_name: item.icon.clone(),
+                    icon: None,
                 })
                 .collect();
             projection.push(window, area, MenuControl::Choices(MenuChoices {

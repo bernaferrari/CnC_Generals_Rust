@@ -55,6 +55,12 @@ impl MenuAction {
 pub(crate) struct MenuChoice {
     pub text: String,
     pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swatch_rgb: Option<u32>,
+    #[serde(skip)]
+    pub icon_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -525,6 +531,7 @@ impl Drop for MenuWindow {
 struct MenuView {
     frame: MenuFrame,
     last_presented: Option<u64>,
+    open_picker: Option<String>,
     shell_backdrop_ready: bool,
     focus: FocusHandle,
     text_fields: BTreeMap<String, Entity<text_input::TextInput>>,
@@ -621,7 +628,9 @@ impl Render for MenuView {
                 }
             }))
             .on_action(cx.listener(|view, _: &Cancel, _, cx| {
-                if view.frame.screen.escape_action().is_some() {
+                if view.open_picker.take().is_some() {
+                    cx.notify();
+                } else if view.frame.screen.escape_action().is_some() {
                     let _ = write_message(io::stdout().lock(), &MenuEvent::Escape(view.frame.revision));
                 } else {
                     cx.propagate();
@@ -633,7 +642,10 @@ impl Render for MenuView {
             let control = match row {
                 MenuRow::Control(control) => control,
                 MenuRow::Lobby { headings, slots } => {
-                    return render_lobby(&headings, &slots, text_fields, index, revision, &colors, cx);
+                    return render_lobby(
+                        &headings, &slots, text_fields, index, revision,
+                        self.open_picker.as_deref(), &colors, cx,
+                    );
                 }
             };
             let (event, alternate, text, enabled, selected, checkbox) = match control {
@@ -700,7 +712,7 @@ impl Render for MenuView {
                     return render_slider(slider, index, revision, &colors);
                 }
                 MenuControl::Choices(choices) => {
-                    return render_choices(choices, index, revision, false, cx);
+                    return render_choices(choices, index, revision, false, self.open_picker.as_deref(), cx);
                 }
                 MenuControl::Action {
                     action,
@@ -878,6 +890,7 @@ fn render_lobby(
     text_fields: &BTreeMap<String, Entity<text_input::TextInput>>,
     section: usize,
     revision: u64,
+    open_picker: Option<&str>,
     colors: &ColorTokens,
     cx: &mut Context<MenuView>,
 ) -> gpui::AnyElement {
@@ -908,7 +921,7 @@ fn render_lobby(
                 let tab_index = index * slot.len() + column;
                 match control {
                     Some(MenuControl::Choices(choices)) => cell.child(render_choices(
-                        choices, tab_index, revision, true, cx,
+                        choices, tab_index, revision, true, open_picker, cx,
                     )),
                     Some(MenuControl::Text(text)) => cell
                         .tab_group()
@@ -1046,34 +1059,62 @@ fn render_credits(lines: &[CreditLine], revision: u64, colors: &ColorTokens) -> 
         .into_any_element()
 }
 
+fn choice_label(text: &str, option: Option<&MenuChoice>, reserve_marker: bool) -> gpui::Div {
+    let marker = div()
+        .size(px(16.))
+        .flex_shrink_0()
+        .children(option.and_then(|item| item.swatch_rgb).map(|color| {
+            div()
+                .size_full()
+                .rounded_full()
+                .border_1()
+                .border_color(rgba(0xffffff35))
+                .bg(rgb(color))
+        }))
+        .children(option.and_then(|item| item.icon.as_deref()).map(|path| {
+            img(path).size_full().object_fit(ObjectFit::Contain)
+        }));
+    div()
+        .flex()
+        .items_center()
+        .flex_1()
+        .min_w(px(0.))
+        .gap_2()
+        .when(reserve_marker, |label| label.child(marker))
+        .child(div().min_w(px(0.)).text_ellipsis().child(SharedString::from(text.to_owned())))
+}
+
 fn render_choices(
     choices: &MenuChoices,
     index: usize,
     revision: u64,
     roster: bool,
+    open_picker: Option<&str>,
     cx: &Context<MenuView>,
 ) -> gpui::AnyElement {
     let enabled = choices.enabled && choices.items.iter().any(|item| item.enabled);
-    let label = if choices.current_text.is_empty() {
-        SharedString::from("Choose…")
-    } else {
-        SharedString::from(choices.current_text.clone())
-    };
-    let trigger = Button::new("trigger")
+    let current = choices.selected.and_then(|index| choices.items.get(index));
+    let label = if choices.current_text.is_empty() { "Choose…" } else { &choices.current_text };
+    let has_badges = choices.items.iter().any(|item| item.icon.is_some());
+    let has_swatches = choices.items.iter().any(|item| item.swatch_rgb.is_some());
+    let reserve_marker = has_badges || has_swatches;
+    let trigger = Button::new(SharedString::from(choices.name.clone()))
         .ghost()
         .with_size(Size::Small)
         .when(roster, |button| button.compact())
         .disabled(!enabled)
         .dropdown_caret(true)
         .tab_index(index as isize)
-        .label(label)
         .w_full()
-        .justify_start();
+        .child(choice_label(label, current, reserve_marker));
     let picker = if enabled {
         let owner = cx.entity().downgrade();
         let name = choices.name.clone();
+        let open_name = name.clone();
+        let open_owner = owner.clone();
         let items = choices.items.clone();
         let selected = choices.selected;
+        let width = if has_badges { 240. } else if has_swatches { 152. } else { 176. };
         let anchor = if (roster && index >= 16) || (!roster && choices.caption.is_some()) {
             gpui::Anchor::BottomLeft
         } else {
@@ -1082,12 +1123,24 @@ fn render_choices(
         Popover::new(SharedString::from(format!("{name}/picker")))
             .trigger_style(gpui::StyleRefinement::default().w_full())
             .anchor(anchor)
+            .offset(px(4.))
             .p_1()
+            .open(open_picker == Some(choices.name.as_str()))
+            .on_open_change(move |open, _, cx| {
+                let _ = open_owner.update(cx, |view, cx| {
+                    if *open {
+                        view.open_picker = Some(open_name.clone());
+                    } else if view.open_picker.as_deref() == Some(open_name.as_str()) {
+                        view.open_picker = None;
+                    }
+                    cx.notify();
+                });
+            })
             .trigger(trigger)
             .content(move |_, _, cx| {
                 div()
                     .id("choices")
-                    .w(px(256.))
+                    .w(px(width))
                     .max_h(px(276.))
                     .overflow_y_scroll()
                     .flex()
@@ -1103,10 +1156,9 @@ fn render_choices(
                             .with_size(Size::Small)
                             .selected(selected == Some(row))
                             .disabled(!item.enabled)
-                            .label(SharedString::from(item.text.clone()))
                             .w_full()
                             .flex_shrink_0()
-                            .justify_start()
+                            .child(choice_label(&item.text, Some(item), reserve_marker))
                             .on_click(cx.listener(move |state, _, window, cx| {
                                 let edits = owner
                                     .upgrade()
@@ -1304,6 +1356,7 @@ pub fn run_child_if_requested() -> bool {
                         shell_backdrop_ready: initial.screen.shell_backdrop_is_ready(),
                         frame: initial,
                         last_presented: None,
+                        open_picker: None,
                         focus,
                         text_fields: BTreeMap::new(),
                     };
@@ -1328,6 +1381,7 @@ pub fn run_child_if_requested() -> bool {
                         if handle
                             .update(app, |_, window, app| menu.update(app, |model, cx| {
                                 if model.frame.screen.layout != frame.screen.layout {
+                                    model.open_picker = None;
                                     model.text_fields.clear();
                                     model.focus.focus(window, cx);
                                 }

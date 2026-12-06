@@ -11,6 +11,7 @@ pub struct ComboBoxItem {
     pub text: String,
     pub enabled: bool,
     pub icon: Option<String>,
+    pub swatch_rgb: Option<u32>,
     pub data: Option<usize>,
 }
 
@@ -21,6 +22,7 @@ impl ComboBoxItem {
             text: text.into(),
             enabled: true,
             icon: None,
+            swatch_rgb: None,
             data: None,
         }
     }

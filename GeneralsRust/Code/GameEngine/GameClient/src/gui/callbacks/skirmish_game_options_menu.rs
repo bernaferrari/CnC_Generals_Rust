@@ -466,7 +466,9 @@ fn populate_color_combo(
             for (index, color) in settings.color_definitions.iter().enumerate() {
                 let (label, exists) = GameText::fetch_with_exists(color.get_tooltip_name().as_str());
                 let label = if exists { label } else { color.name.as_str().to_owned() };
-                combo.add_item(crate::gui::gadgets::ComboBoxItem::new(index as u32, label));
+                let mut item = crate::gui::gadgets::ComboBoxItem::new(index as u32, label);
+                item.swatch_rgb = Some(color.get_rgb_value());
+                combo.add_item(item);
             }
         });
     });
@@ -534,10 +536,15 @@ fn populate_template_combo(
                     if !template.playable {
                         continue;
                     }
-                    combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
+                    let mut item = crate::gui::gadgets::ComboBoxItem::new(
                         index as u32,
                         faction_menu_label(template.get_display_name(), receiving_manager),
-                    ));
+                    );
+                    let badge = template.get_side_icon_image();
+                    if !badge.is_empty() {
+                        item.icon = Some(badge.to_owned());
+                    }
+                    combo.add_item(item);
                 }
             }
         }
