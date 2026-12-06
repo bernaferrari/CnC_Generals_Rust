@@ -3,7 +3,6 @@
 use super::*;
 use crate::game_logic::*;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
@@ -414,19 +413,9 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<ObjectTypeSnapshot> {
         // Determine object type from the object's type field
         match object.object_type {
-            ObjectType::Infantry | ObjectType::Vehicle | ObjectType::Aircraft => {
-                Ok(ObjectTypeSnapshot::Unit(UnitSnapshot {
-                    unit_type: format!("{:?}", object.object_type),
-                    formation_position: (object.formation_id != 0).then_some(glam::Vec3::new(
-                        object.formation_offset.x,
-                        object.formation_offset.y,
-                        0.0,
-                    )),
-                    formation_id: (object.formation_id != 0).then_some(object.formation_id),
-                    group_id: None,
-                    waypoints: remaining_unit_waypoints(object),
-                }))
-            }
+            ObjectType::Infantry => Ok(ObjectTypeSnapshot::Infantry),
+            ObjectType::Vehicle => Ok(ObjectTypeSnapshot::Vehicle),
+            ObjectType::Aircraft => Ok(ObjectTypeSnapshot::Aircraft),
             ObjectType::Building => Ok(ObjectTypeSnapshot::Building(BuildingSnapshot {
                 building_type: object.template_name.clone(),
                 construction_progress: game_logic
@@ -1524,150 +1513,6 @@ impl SnapshotBuilder {
         })
     }
 
-    fn snapshot_pathfinding_cache(
-        &self,
-        game_logic: &GameLogic,
-    ) -> SaveLoadResult<PathfindingCacheSnapshot> {
-        let mut cached_paths: BTreeMap<(SerializableVec3, SerializableVec3), Vec<SerializableVec3>> =
-            BTreeMap::new();
-        let mut cache_timestamps: BTreeMap<(SerializableVec3, SerializableVec3), f32> =
-            BTreeMap::new();
-
-        let now = game_logic.get_current_frame() as f32 / 30.0;
-        for object in game_logic.host_objects().registered_values() {
-            if object.movement.path.len() < 2 {
-                continue;
-            }
-            let Some(target_position) = object
-                .movement
-                .target_position
-                .or_else(|| object.movement.path.last().copied())
-            else {
-                continue;
-            };
-
-            let key = (
-                SerializableVec3::from(object.get_position()),
-                SerializableVec3::from(target_position),
-            );
-
-            let path: Vec<SerializableVec3> = object
-                .movement
-                .path
-                .iter()
-                .copied()
-                .map(SerializableVec3::from)
-                .collect();
-            if path.len() < 2 {
-                continue;
-            }
-
-            let should_replace = match cached_paths.get(&key) {
-                Some(existing) => path.len() > existing.len(),
-                None => true,
-            };
-            if should_replace {
-                cached_paths.insert(key, path);
-                cache_timestamps.insert(key, now);
-            }
-        }
-
-        Ok(PathfindingCacheSnapshot {
-            cached_paths,
-            cache_timestamps,
-        })
-    }
-
-    #[allow(dead_code)] // Save system: will be wired to full save/load integration
-    fn snapshot_combat_tracker(
-        &self,
-        _game_logic: &GameLogic,
-    ) -> SaveLoadResult<CombatTrackerSnapshot> {
-        let sim_time = _game_logic.get_current_frame() as f32 / 30.0;
-
-        let mut active_combats = Vec::new();
-        for (&attacker_id, attacker) in _game_logic.host_objects().registered() {
-            if !attacker.is_alive() {
-                continue;
-            }
-            let Some(target_id) = attacker.target else {
-                continue;
-            };
-            let Some(target) = _game_logic.host_object(target_id) else {
-                continue;
-            };
-            if !target.is_alive() {
-                continue;
-            }
-            if !attacker.status.attacking
-                && !matches!(
-                    attacker.ai_state(),
-                    AIState::Attacking | AIState::AttackMoving | AIState::GuardingObject
-                )
-            {
-                continue;
-            }
-
-            active_combats.push(ActiveCombatSnapshot {
-                attacker: attacker_id,
-                target: target_id,
-                start_time: sim_time,
-                damage_dealt: attacker.weapon.as_ref().map(|w| w.damage).unwrap_or(0.0),
-            });
-        }
-
-        let mut recent_deaths = Vec::new();
-        for (&object_id, object) in _game_logic.host_objects().registered() {
-            if !object.status.destroyed {
-                continue;
-            }
-            recent_deaths.push(DeathEventSnapshot {
-                object_id,
-                killer_id: None,
-                death_time: sim_time,
-                death_position: object.get_position(),
-            });
-        }
-
-        Ok(CombatTrackerSnapshot {
-            active_combats,
-            recent_deaths,
-        })
-    }
-
-    #[allow(dead_code)] // Save system: will be wired to full save/load integration
-    fn snapshot_experience_tracker(
-        &self,
-        _game_logic: &GameLogic,
-    ) -> SaveLoadResult<ExperienceTrackerSnapshot> {
-        let sim_time = _game_logic.get_current_frame() as f32 / 30.0;
-        let mut experience_events = Vec::new();
-        let mut veterancy_bonuses = BTreeMap::new();
-
-        for (&object_id, object) in _game_logic.host_objects().registered() {
-            if object.experience.current <= 0.0 && object.experience.level == VeterancyLevel::Rookie
-            {
-                continue;
-            }
-
-            experience_events.push(ExperienceEventSnapshot {
-                object_id,
-                experience_gained: object.experience.current,
-                source: "snapshot_state".to_string(),
-                timestamp: sim_time,
-            });
-            veterancy_bonuses.insert(
-                object_id,
-                Self::veterancy_bonuses_for_level(object.experience.level),
-            );
-        }
-
-        Ok(ExperienceTrackerSnapshot {
-            experience_events,
-            veterancy_bonuses,
-        })
-    }
-
     /// Capture the host skirmish-AI rows that own offline build/attack
     /// decisions.  This intentionally excludes transient pathfinder caches;
     /// those are rebuilt from the restored objects and terrain.
@@ -1739,35 +1584,6 @@ impl SnapshotBuilder {
         })
     }
 
-    pub(super) fn veterancy_bonuses_for_level(level: VeterancyLevel) -> VeterancyBonuses {
-        match level {
-            VeterancyLevel::Rookie => VeterancyBonuses {
-                health_bonus: 1.0,
-                damage_bonus: 1.0,
-                accuracy_bonus: 1.0,
-                range_bonus: 1.0,
-            },
-            VeterancyLevel::Veteran => VeterancyBonuses {
-                health_bonus: 1.25,
-                damage_bonus: 1.25,
-                accuracy_bonus: 1.05,
-                range_bonus: 1.0,
-            },
-            VeterancyLevel::Elite => VeterancyBonuses {
-                health_bonus: 1.5,
-                damage_bonus: 1.5,
-                accuracy_bonus: 1.1,
-                range_bonus: 1.05,
-            },
-            VeterancyLevel::Heroic => VeterancyBonuses {
-                health_bonus: 2.0,
-                damage_bonus: 2.0,
-                accuracy_bonus: 1.2,
-                range_bonus: 1.1,
-            },
-        }
-    }
-
     pub(super) fn sorted_unique_strings<I>(iter: I) -> Vec<String>
     where
         I: IntoIterator<Item = String>,
@@ -1826,10 +1642,4 @@ fn disguise_team_from_u8(value: u8) -> Option<Team> {
         3 => Some(Team::Neutral),
         _ => None,
     }
-}
-
-fn remaining_unit_waypoints(object: &Object) -> Vec<Vec3> {
-    object.movement.path.iter_from_raw(object.movement.path_cursor.current())
-        .map(|(_, node)| node.position)
-        .collect()
 }

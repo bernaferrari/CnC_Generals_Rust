@@ -6,8 +6,7 @@ use super::lifecycle_records::LifecycleRecordSnapshots;
 use super::player::{PlayerEnergySnapshot, PlayerRankSnapshot, PlayerTemplateBindingSnapshot};
 use super::{
     AIPlayerSnapshot, ClientDrawableWorldSnapshot, CombatParticleRegistrySnapshot,
-    CombatTrackerSnapshot, ExperienceTrackerSnapshot,
-    HostUpgradeRegistrySnapshot, ObjectSnapshot, ObjectStatusSnapshot, PathfindingCacheSnapshot,
+    HostUpgradeRegistrySnapshot, ObjectSnapshot, ObjectStatusSnapshot,
     PlayerSnapshot, SpecialPowerStrikeRegistrySnapshot, TeamSnapshot,
     TerrainSnapshot, WeatherSnapshot,
 };
@@ -149,11 +148,6 @@ pub struct WorldSnapshot {
     pub terrain: TerrainSnapshot,
     pub weather: WeatherSnapshot,
 
-    // Game logic state
-    pub combat_tracker: CombatTrackerSnapshot,
-    pub experience_tracker: ExperienceTrackerSnapshot,
-    pub pathfinding_cache: PathfindingCacheSnapshot,
-
     pub ai_players: Vec<AIPlayerSnapshot>,
     /// Fixed-step elapsed time and pending time for the receiving simulation.
     pub session_clock: SimulationClockSnapshot,
@@ -237,8 +231,7 @@ pub struct WorldSnapshot {
     pub sell_list: Vec<SellListEntrySnapshot>,
 
     /// C++ `Object::xfer` sole-heal window, contain enter-frame, garrison
-    /// original team, and formation stamp. World tail so nested
-    /// `ObjectSnapshot` / `BuildingSnapshot` / `UnitSnapshot` stay aligned.
+    /// original team, and formation stamp, keyed by ObjectId.
     #[serde(default)]
     pub object_persist: Vec<ObjectPersistTailSnapshot>,
 
@@ -580,9 +573,6 @@ impl Default for WorldSnapshot {
             teams: Vec::new(),
             terrain: TerrainSnapshot::default(),
             weather: WeatherSnapshot::default(),
-            combat_tracker: CombatTrackerSnapshot::default(),
-            experience_tracker: ExperienceTrackerSnapshot::default(),
-            pathfinding_cache: PathfindingCacheSnapshot::default(),
             ai_players: Vec::new(),
             session_clock: SimulationClockSnapshot::default(),
             special_power_strikes: SpecialPowerStrikeRegistrySnapshot::default(),
@@ -653,35 +643,6 @@ impl Default for WorldSnapshot {
         )
         .expect("bounded empty Players capsule");
         world
-    }
-}
-
-/// Serializable Vec3 wrapper that can be used as a saved-map key. `Ord` is
-/// field order and exists so saved maps key deterministically.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct SerializableVec3 {
-    pub x: i32, // Use integer representation for hashing
-    pub y: i32,
-    pub z: i32,
-}
-
-impl From<Vec3> for SerializableVec3 {
-    fn from(v: Vec3) -> Self {
-        Self {
-            x: (v.x * 1000.0) as i32, // Convert to millimeters for precision
-            y: (v.y * 1000.0) as i32,
-            z: (v.z * 1000.0) as i32,
-        }
-    }
-}
-
-impl From<SerializableVec3> for Vec3 {
-    fn from(val: SerializableVec3) -> Self {
-        Vec3::new(
-            val.x as f32 / 1000.0,
-            val.y as f32 / 1000.0,
-            val.z as f32 / 1000.0,
-        )
     }
 }
 

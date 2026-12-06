@@ -5,8 +5,8 @@ use generals_main::game_logic::{
     Experience, GameLogic, ObjectId, Team, ThingTemplate, VeterancyLevel,
 };
 use generals_main::save_load::{
-    ExperienceEventSnapshot, GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo,
-    SaveLoadError, SnapshotBuilder, VeterancyBonuses,
+    GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo, SaveLoadError, SnapshotBuilder,
+    WorldSnapshot,
 };
 use glam::Vec3;
 use std::time::{Duration, UNIX_EPOCH};
@@ -112,13 +112,6 @@ fn round_trip(thresholds: [f32; 3], initial_xp: f32, level: VeterancyLevel, cont
         (saved.experience.current, saved.experience.level),
         (initial_xp, level)
     );
-    if initial_xp > 0.0 {
-        let events = &snapshot.experience_tracker.experience_events;
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].object_id, id);
-        assert_eq!(events[0].experience_gained, initial_xp);
-    }
-
     let mut restored = world(thresholds);
     manager.load_game("experience", &mut restored).unwrap();
     let after = state(&restored, id, thresholds);
@@ -188,7 +181,7 @@ fn zero_threshold_preserves_promoted_rank_without_inventing_xp() {
 }
 
 #[test]
-fn required_object_experience_wins_over_redundant_tracker_rows() {
+fn object_experience_and_scalar_round_trip_at_zero_and_promoted_rank() {
     let thresholds = [10.0, 100.0, 1000.0];
     for xp in [0.0, 10.0] {
         let mut source = world(thresholds);
@@ -200,42 +193,14 @@ fn required_object_experience_wins_over_redundant_tracker_rows() {
             .set_experience_scalar(2.0);
         let before = state(&source, id, thresholds);
         let builder = SnapshotBuilder::new();
-        for conflicting_tracker in [false, true] {
-            let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-            snapshot.experience_tracker = Default::default();
-            if conflicting_tracker {
-                // Object XP/rank are required fields. Redundant rows cannot
-                // redefine even an explicit zero/Rookie as "missing" XP.
-                snapshot
-                    .experience_tracker
-                    .experience_events
-                    .push(ExperienceEventSnapshot {
-                        object_id: id,
-                        experience_gained: 180.0,
-                        source: "snapshot_state".to_string(),
-                        timestamp: 0.0,
-                    });
-                snapshot.experience_tracker.veterancy_bonuses.insert(
-                    id,
-                    VeterancyBonuses {
-                        health_bonus: 2.0,
-                        damage_bonus: 2.0,
-                        accuracy_bonus: 1.2,
-                        range_bonus: 1.1,
-                    },
-                );
-            }
-            let mut restored = world(thresholds);
-            builder
-                .restore_from_snapshot(&snapshot, &mut restored)
-                .unwrap();
-            assert_eq!(restored.host_object(id).unwrap().experience_scalar, 2.0);
-            assert_eq!(
-                state(&restored, id, thresholds),
-                before,
-                "xp={xp}, conflicting_tracker={conflicting_tracker}"
-            );
-        }
+        let snapshot = builder.create_world_snapshot(&source).unwrap();
+        let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
+        let mut restored = world(thresholds);
+        builder
+            .restore_from_snapshot(&snapshot, &mut restored)
+            .unwrap();
+        assert_eq!(restored.host_object(id).unwrap().experience_scalar, 2.0);
+        assert_eq!(state(&restored, id, thresholds), before, "xp={xp}");
     }
 }
 

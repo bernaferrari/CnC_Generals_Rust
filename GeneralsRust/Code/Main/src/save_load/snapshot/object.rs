@@ -545,20 +545,13 @@ pub struct UpgradeModuleSnapshot {
 /// Object type specific data
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ObjectTypeSnapshot {
-    Unit(UnitSnapshot),
+    Infantry,
+    Vehicle,
+    Aircraft,
     Building(BuildingSnapshot),
     Projectile,
     Supply,
     Neutral,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UnitSnapshot {
-    pub unit_type: String,
-    pub formation_position: Option<glam::Vec3>,
-    pub formation_id: Option<u32>,
-    pub group_id: Option<u32>,
-    pub waypoints: Vec<glam::Vec3>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

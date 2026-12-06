@@ -354,20 +354,6 @@ fn complete_world_restore_does_not_resurrect_authoritative_empty_movement() {
         .expect("snapshot object");
     object.movement.clear_path();
     object.movement.target_position = None;
-    // UnitSnapshot retains its legacy nonempty waypoints to prove that it
-    // cannot override the authoritative ObjectSnapshot Movement either.
-    match &mut object.object_type {
-        crate::save_load::snapshot::ObjectTypeSnapshot::Unit(unit) => {
-            assert!(
-                !unit.waypoints.is_empty(),
-                "legacy waypoint mirror is present"
-            );
-        }
-        _ => panic!("fixture is a unit"),
-    }
-    snapshot.pathfinding_cache.cached_paths.clear();
-    snapshot.pathfinding_cache.cache_timestamps.clear();
-
     let mut restored = GameLogic::new();
     install_panic_waypoint_path(&restored);
     admit_panic_content(&mut restored);

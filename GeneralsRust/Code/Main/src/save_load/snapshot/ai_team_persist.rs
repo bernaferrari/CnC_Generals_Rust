@@ -937,7 +937,7 @@ mod typed_wire_tests {
 mod tests {
     use super::*;
     use crate::game_logic::{AIState, Player, Team};
-    use crate::save_load::snapshot::{ObjectTypeSnapshot, SnapshotBuilder};
+    use crate::save_load::snapshot::SnapshotBuilder;
 
     /// An AI-driven Ranger and a depot authored as INI before NewGame; a
     /// loading game admits the same content before the save is applied.
@@ -1045,16 +1045,6 @@ mod tests {
 
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-        match snapshot.objects.get(&id).map(|o| &o.object_type) {
-            Some(ObjectTypeSnapshot::Unit(unit)) => {
-                assert_eq!(
-                    unit.waypoints.as_slice(),
-                    remaining.as_slice(),
-                    "UnitSnapshot.waypoints must keep the remaining route"
-                );
-            }
-            other => panic!("expected unit snapshot, got {other:?}"),
-        }
         // Exercise both supported world encodings before restoring; neither may
         // flatten the skipped raw node or discard its layer and optimized link.
         use crate::save_load::{ WorldSnapshot};
@@ -1084,8 +1074,7 @@ mod tests {
             .expect("restore");
         let loaded = restored.host_object(id).expect("restored ranger");
         // The full Object movement record owns the live route, including
-        // traversed nodes and cursor. The remaining-only Unit/TMAI records
-        // must not replace it during a complete-world restore.
+        // traversed nodes and cursor. TMAI retains the AI-only requests.
         let original = source.host_object(id).expect("source ranger");
         assert_eq!(loaded.movement.path, original.movement.path);
         assert_eq!(loaded.movement.path_cursor, original.movement.path_cursor);

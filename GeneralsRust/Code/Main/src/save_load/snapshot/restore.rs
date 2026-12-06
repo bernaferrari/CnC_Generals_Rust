@@ -1179,24 +1179,9 @@ impl SnapshotBuilder {
         object: &mut Object,
     ) -> SaveLoadResult<()> {
         match object_type {
-            ObjectTypeSnapshot::Unit(unit_snapshot) => {
-                object.object_type = if object.is_kind_of(KindOf::Infantry) {
-                    ObjectType::Infantry
-                } else if object.is_kind_of(KindOf::Aircraft) {
-                    ObjectType::Aircraft
-                } else {
-                    ObjectType::Vehicle
-                };
-                let formation_id = unit_snapshot.formation_id.unwrap_or(0);
-                let offset = unit_snapshot
-                    .formation_position
-                    .map(|pos| glam::Vec2::new(pos.x, pos.y))
-                    .unwrap_or(glam::Vec2::ZERO);
-                object.set_formation(formation_id, offset);
-                // `ObjectSnapshot::movement` is present in both accepted
-                // world schemas and owns the path, index, and target exactly;
-                // `UnitSnapshot::waypoints` is a derived legacy mirror.
-            }
+            ObjectTypeSnapshot::Infantry => object.object_type = ObjectType::Infantry,
+            ObjectTypeSnapshot::Vehicle => object.object_type = ObjectType::Vehicle,
+            ObjectTypeSnapshot::Aircraft => object.object_type = ObjectType::Aircraft,
             ObjectTypeSnapshot::Building(building_snapshot) => {
                 object.object_type = ObjectType::Building;
                 object.construction_percent = building_snapshot.construction_progress;
@@ -1469,43 +1454,6 @@ impl SnapshotBuilder {
             weather_snapshot.next_weather_change,
         );
         game_logic.set_weather_visible(weather_snapshot.visible);
-
-        Ok(())
-    }
-
-    pub(super) fn restore_combat_tracker(
-        &self,
-        combat_tracker_snapshot: &CombatTrackerSnapshot,
-        game_logic: &mut GameLogic,
-    ) -> SaveLoadResult<()> {
-        for combat in &combat_tracker_snapshot.active_combats {
-            if game_logic.host_object(combat.attacker).is_none()
-                || game_logic.host_object(combat.target).is_none()
-            {
-                continue;
-            }
-
-            if let Some(attacker) = game_logic.host_object_mut(combat.attacker) {
-                attacker.target = Some(combat.target);
-                attacker.status.attacking = true;
-                if matches!(attacker.ai_state(), AIState::Idle | AIState::Moving) {
-                    attacker.restore_ai_state(AIState::Attacking);
-                }
-            }
-        }
-
-        let sim_time = game_logic.get_current_frame() as f32 / 30.0;
-        for death in &combat_tracker_snapshot.recent_deaths {
-            if death.death_time > sim_time {
-                continue;
-            }
-            if let Some(object) = game_logic.host_object_mut(death.object_id) {
-                object.status.destroyed = true;
-                object.health.current = 0.0;
-                object.restore_ai_state(AIState::Idle);
-                object.target = None;
-            }
-        }
 
         Ok(())
     }

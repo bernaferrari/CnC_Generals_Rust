@@ -77,7 +77,6 @@ mod booby_trap_persist;
 mod carpet_bomb_persist;
 mod client_drawable;
 mod game_client_save;
-mod game_state;
 mod hotkey_squad_persist;
 pub mod object_lifecycle;
 #[cfg(test)]
@@ -177,7 +176,6 @@ pub use game_client_save::{
     restore_game_client_from_archive, restore_objectless_from_client_drawables,
     validate_game_client_archive,
 };
-pub use game_state::*;
 pub use generals_sim::shroud::{
     ShroudCellSnapshot, ShroudGridSnapshot, ShroudPendingUndoRevealSnapshot, ShroudSnapshot,
 };

@@ -1157,57 +1157,61 @@ fn snapshot_restore_preserves_weather_state() {
 }
 
 #[test]
-fn snapshot_restore_does_not_replace_authoritative_empty_movement_from_path_cache() {
+fn snapshot_restore_keeps_each_movers_exact_route_and_combat_latch() {
     let mut source = GameLogic::new();
-    source
-        .templates
-        .insert("TestMover".to_string(), ThingTemplate::new("TestMover"));
+    let mut template = ThingTemplate::new("TestMover");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.0);
+    source.templates.insert(template.name.clone(), template);
 
-    let mover_id = source
-        .create_object("TestMover", Team::USA, Vec3::new(1.0, 0.0, 1.0))
-        .expect("failed to create mover");
+    let origin = Vec3::new(1.0, 0.0, 1.0);
+    let destination = Vec3::new(21.0, 0.0, 11.0);
+    let mover_id = source.create_object("TestMover", Team::USA, origin).unwrap();
+    let idle_id = source.create_object("TestMover", Team::USA, origin).unwrap();
+    let target_id = source
+        .create_object("TestMover", Team::China, destination)
+        .unwrap();
+    assert!(source.host_object(target_id).unwrap().is_alive());
     {
-        let mover = source
-            .host_object_mut(mover_id)
-            .expect("mover should exist for setup");
+        let mover = source.host_object_mut(mover_id).unwrap();
         mover.status.moving = true;
-        mover.movement.target_position = Some(Vec3::new(21.0, 0.0, 11.0));
+        mover.movement.target_position = Some(destination);
         mover.movement.path = crate::game_logic::pathfinding::PathRoute::from_coords(vec![
-            Vec3::new(1.0, 0.0, 1.0),
-            Vec3::new(11.0, 0.0, 6.0),
-            Vec3::new(21.0, 0.0, 11.0),
+            origin,
+            Vec3::new(11.000_4, 0.0, 6.0),
+            destination,
         ]);
-        mover.movement.path_cursor = mover.movement.path.cursor_start();
+        mover.movement.path_cursor = mover.movement.path.cursor_at_ordinal(1);
+    }
+    {
+        let idle = source.host_object_mut(idle_id).unwrap();
+        assert!(idle.is_alive());
+        assert_eq!(idle.ai_state(), AIState::Idle);
+        idle.movement.target_position = Some(destination);
+        idle.target = Some(target_id);
+        // Attack intent is a separate latch from the current AI state.
+        idle.status.attacking = true;
     }
 
     let builder = SnapshotBuilder::new();
-    let mut snapshot = builder
-        .create_world_snapshot(&source)
-        .expect("snapshot creation failed");
-
-    assert_eq!(snapshot.pathfinding_cache.cached_paths.len(), 1);
-    {
-        let mover_snap = snapshot
-            .objects
-            .get_mut(&mover_id)
-            .expect("mover snapshot should exist");
-        mover_snap.movement.clear_path();
-        mover_snap.status.moving = false;
-    }
-
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
     let mut restored = GameLogic::new();
     restored.templates = source.templates.clone();
-    builder
-        .restore_from_snapshot(&snapshot, &mut restored)
-        .expect("snapshot restore failed");
+    builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
 
-    let mover = restored
-        .host_object(mover_id)
-        .expect("restored mover should exist");
-    assert!(mover.movement.path.is_empty());
-    assert_eq!(mover.movement.path_cursor.current(), None);
-    assert!(!mover.status.moving);
-    assert_eq!(mover.ai_state(), AIState::Idle);
+    let mover = restored.host_object(mover_id).unwrap();
+    let original = source.host_object(mover_id).unwrap();
+    assert_eq!(mover.movement.path, original.movement.path);
+    assert_eq!(mover.movement.path_cursor, original.movement.path_cursor);
+    assert_eq!(mover.movement.target_position, Some(destination));
+    let idle = restored.host_object(idle_id).unwrap();
+    assert!(idle.movement.path.is_empty());
+    assert_eq!(idle.movement.path_cursor.current(), None);
+    assert_eq!(idle.movement.target_position, Some(destination));
+    assert!(!idle.status.moving);
+    assert!(idle.status.attacking);
+    assert_eq!(idle.target, Some(target_id));
+    assert_eq!(idle.ai_state(), AIState::Idle);
 }
 
 #[test]

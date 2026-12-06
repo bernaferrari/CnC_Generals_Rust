@@ -185,6 +185,9 @@ fn snapshot_round_trips_a_pending_physical_removal_and_drains_it_once() {
             .expect("queued object remains installed");
         assert!(restored.status.destroyed);
         assert!(!restored.status.on_die_started);
+        let source = world.host_object(queued_id).unwrap();
+        assert!(source.health.current > 0.0);
+        assert_eq!(restored.health.current, source.health.current);
     }
 
     receiving.process_destroy_list();
