@@ -1,8 +1,8 @@
 //! Host China Neutron Shell residual (Nuke Cannon secondary + NeutronBlast).
 //!
 //! Residual slice (playability):
-//! - `Upgrade_ChinaNeutronShells` research equips Nuke Cannon SECONDARY
-//!   `NukeCannonNeutronWeapon` (retail WeaponSet + WeaponSetUpgrade residual).
+//! - The retail Nuke Launcher mounts `NukeCannonNeutronWeapon` in its base
+//!   WeaponSet. `Command_ChinaNeutronWarhead` requires `Upgrade_ChinaNeutronShells`.
 //! - Neutron shell impact applies NeutronBlastBehavior residual:
 //!   - Infantry in blast radius are killed
 //!   - Vehicles become unmanned + Neutral (no HP damage; combat bikes residual

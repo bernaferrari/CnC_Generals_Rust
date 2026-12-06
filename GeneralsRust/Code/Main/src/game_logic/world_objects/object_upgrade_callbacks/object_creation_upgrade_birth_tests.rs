@@ -701,3 +701,95 @@ fn authored_ocl_enslaves_slaved_child_without_drone_name_sniff() {
         "startSlavedEffects marks UNSELECTABLE"
     );
 }
+
+#[test]
+fn neutron_research_never_equips_a_weapon_missing_from_the_authored_set() {
+    use crate::assets::ReceivingStartupContent;
+    use crate::game_logic::Player;
+    use crate::game_logic::host_neutron_shell::{
+        NUKE_CANNON_NEUTRON_WEAPON, NUKE_CANNON_PRIMARY_WEAPON, UPGRADE_CHINA_NEUTRON_SHELLS,
+    };
+    use crate::game_logic::host_upgrade_rules::register_test_upgrade;
+    use generals_sim::weapon::WeaponDefinition;
+    use std::sync::Arc;
+
+    const LAUNCHER: &str = "ChinaVehicleNukeLauncher";
+    const CUSTOM_CANNON: &str = "FixtureNukeCannon";
+    // ChinaVehicle.ini in INIZH.big binds SECONDARY in Conditions=None.
+    // Command_ChinaNeutronWarhead carries the research requirement.
+    let world = |secondary_damage: f32| {
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(1, Team::China, "Researcher", true));
+        world.add_player(Player::new(2, Team::China, "Peer", false));
+        register_test_upgrade(&mut world, UPGRADE_CHINA_NEUTRON_SHELLS, "PLAYER", 0, 1);
+        let mut primary = WeaponDefinition::new(NUKE_CANNON_PRIMARY_WEAPON.into());
+        primary.primary_damage = 100.0;
+        primary.attack_range = 350.0;
+        let mut secondary = WeaponDefinition::new(NUKE_CANNON_NEUTRON_WEAPON.into());
+        secondary.primary_damage = secondary_damage;
+        secondary.attack_range = 350.0;
+        let ini = format!(
+            "Object {LAUNCHER}\n\
+                KindOf = VEHICLE\n\
+                Body = ActiveBody Body\nMaxHealth = 400\nInitialHealth = 400\nEnd\n\
+                WeaponSet\nConditions = None\n\
+                Weapon = PRIMARY {NUKE_CANNON_PRIMARY_WEAPON}\n\
+                Weapon = SECONDARY {NUKE_CANNON_NEUTRON_WEAPON}\n\
+                AutoChooseSources = PRIMARY FROM_PLAYER FROM_SCRIPT FROM_AI\n\
+                AutoChooseSources = SECONDARY FROM_SCRIPT FROM_AI\n\
+                ShareWeaponReloadTime = Yes\nEnd\nEnd\n\
+            Object {CUSTOM_CANNON}\n\
+                KindOf = VEHICLE\n\
+                Body = ActiveBody Body\nMaxHealth = 400\nInitialHealth = 400\nEnd\n\
+                WeaponSet\nConditions = None\n\
+                Weapon = PRIMARY {NUKE_CANNON_PRIMARY_WEAPON}\nEnd\nEnd\n"
+        );
+        let content = ReceivingStartupContent::from_sources(
+            [("neutron-owner-fixture.ini".into(), ini)],
+            Arc::default(),
+            Arc::default(),
+            vec![
+                (primary.name.clone(), primary),
+                (secondary.name.clone(), secondary),
+            ],
+        )
+        .unwrap();
+        world.admit_startup_content(content).unwrap();
+        world
+    };
+
+    let mut first = world(13.0);
+    let mut second = world(29.0);
+    first.add_completed_player_upgrade(1, UPGRADE_CHINA_NEUTRON_SHELLS);
+    second.add_completed_player_upgrade(2, UPGRADE_CHINA_NEUTRON_SHELLS);
+
+    for (owner, pos) in [(1, Vec3::ZERO), (2, Vec3::X * 80.0)] {
+        let launcher_first = first
+            .create_object_for_player(LAUNCHER, owner, pos)
+            .unwrap();
+        let launcher_second = second
+            .create_object_for_player(LAUNCHER, owner, pos)
+            .unwrap();
+        assert_eq!(launcher_first, launcher_second);
+        let cannon_first = first
+            .create_object_for_player(CUSTOM_CANNON, owner, pos)
+            .unwrap();
+        let cannon_second = second
+            .create_object_for_player(CUSTOM_CANNON, owner, pos)
+            .unwrap();
+        assert_eq!(cannon_first, cannon_second);
+        for (world, damage, researcher) in [(&first, 13.0, 1), (&second, 29.0, 2)] {
+            let launcher = world.host_object(launcher_first).unwrap();
+            assert_eq!(launcher.weapon_slot(1).unwrap().damage, damage);
+            let cannon = world.host_object(cannon_first).unwrap();
+            assert!(
+                cannon.weapon_slot(1).is_none(),
+                "owner {owner} gained an undeclared slot"
+            );
+            assert_eq!(
+                cannon.has_upgrade_tag(UPGRADE_CHINA_NEUTRON_SHELLS),
+                owner == researcher,
+            );
+        }
+    }
+}

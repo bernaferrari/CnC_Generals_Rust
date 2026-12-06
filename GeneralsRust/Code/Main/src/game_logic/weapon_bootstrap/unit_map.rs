@@ -320,8 +320,6 @@ pub fn secondary_weapon_name_for_unit(template_name: &str) -> Option<&'static st
         | "GC_Slth_GLAStingerSite"
         | "GC_Chem_GLAStingerSite"
         | "TestStingerSite" => Some(STINGER_SECONDARY_WEAPON),
-        // Neutron shells are PLAYER_UPGRADE residual (Upgrade_ChinaNeutronShells) —
-        // not bound at create; research equips secondary (parity with rocket pods).
         // Rocket pods are PLAYER_UPGRADE residual — not bound at create; research equips.
         // Comanche residual SECONDARY anti-tank.  Rocket-pods upgrade adds an
         // independent TERTIARY slot rather than replacing this one.
