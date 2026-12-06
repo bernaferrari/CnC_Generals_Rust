@@ -97,7 +97,11 @@ impl ProneUpdate {
             let guard = self.module_data.read();
             guard.as_any().downcast_ref::<ProneUpdateModuleData>().expect("ProneUpdate module data type").damage_to_frames_ratio
         };
-        self.prone_frames += (damage_dealt as f32 * ratio) as i32;
+        self.prone_frames = generals_sim::object::prone_update::frames_after_damage(
+            self.prone_frames,
+            damage_dealt,
+            ratio,
+        );
 
         if !was_prone && self.prone_frames > 0 {
             self.start_prone_effects();
@@ -132,11 +136,10 @@ impl ProneUpdate {
 
 impl UpdateModuleInterface for ProneUpdate {
     fn update_simple(&mut self) -> UpdateSleepTime {
-        if self.prone_frames > 0 {
-            self.prone_frames -= 1;
-            if self.prone_frames == 0 && !self.stop_prone_effects() {
-                self.prone_frames = 1;
-            }
+        if generals_sim::object::prone_update::tick_frames(&mut self.prone_frames)
+            && !self.stop_prone_effects()
+        {
+            self.prone_frames = 1;
         }
         UPDATE_SLEEP_NONE
     }

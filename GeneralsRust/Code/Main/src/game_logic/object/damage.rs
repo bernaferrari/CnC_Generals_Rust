@@ -984,11 +984,6 @@ impl Object {
             if let Some(ah) = self.default_auto_heal.as_mut() {
                 ah.mark_damaged();
             }
-            // C++ ProneUpdate::goProne residual.
-
-            if let Some(pu) = self.prone_update.as_mut() {
-                let _ = pu.go_prone_damage(damage);
-            }
         }
 
         // C++ UndeadBody.cpp:58-68 / HighlanderBody.cpp:30-36 clamp

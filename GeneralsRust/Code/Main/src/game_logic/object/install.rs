@@ -613,15 +613,14 @@ impl Object {
         self.float_update = state;
     }
 
-    pub fn install_prone_update_if_needed(&mut self) {
-        if self.prone_update.is_some() {
-            return;
-        }
-        if let Some(data) = crate::game_logic::host_prone_update::HostProneUpdateData::for_template(
-            &self.template_name,
-        ) {
-            self.prone_update = Some(data);
-        }
+    pub(in crate::game_logic) fn install_authored_prone_update(&mut self) {
+        use gamelogic::object::behavior::ProneUpdateModuleData;
+        use generals_sim::object::prone_update::ProneUpdateState;
+
+        self.prone_update = self
+            .get_template()
+            .authored_module_data::<ProneUpdateModuleData>("ProneUpdate")
+            .map(|data| ProneUpdateState::new(data.damage_to_frames_ratio));
     }
 
     pub fn install_radius_decal_update_if_needed(&mut self) {

@@ -2244,7 +2244,7 @@ impl GameLogic {
             if object.float_update.is_some() {
                 self.float_update_reg.record_install();
             }
-            object.install_prone_update_if_needed();
+            object.install_authored_prone_update();
             if object.prone_update.is_some() {
                 self.prone_update_reg.record_install();
             }

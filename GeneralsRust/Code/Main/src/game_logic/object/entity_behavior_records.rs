@@ -57,7 +57,7 @@ pub(crate) struct ObjectBehaviorRecords {
     pub(crate) default_auto_heal: Option<crate::game_logic::host_heal::HostDefaultAutoHealData>,
     pub(crate) animation_steering: Option<AnimationSteering>,
     pub(crate) float_update: Option<generals_sim::object::float_update::FloatUpdateState>,
-    pub(crate) prone_update: Option<crate::game_logic::host_prone_update::HostProneUpdateData>,
+    pub(crate) prone_update: Option<generals_sim::object::prone_update::ProneUpdateState>,
     pub(crate) radius_decal_update: Option<crate::game_logic::host_radius_decal_update::HostRadiusDecalUpdateData>,
     pub(crate) spectre_gunship_deployment: Option<crate::game_logic::host_spectre_gunship_deployment::HostSpectreGunshipDeploymentData>,
     pub(crate) spectre_gunship_update: Option<crate::game_logic::host_spectre_gunship_update::HostSpectreGunshipUpdateData>,

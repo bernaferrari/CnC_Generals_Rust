@@ -13,6 +13,7 @@ mod core;
 pub use self::core::{ObjectCore, ObjectStatus, PilotFindVehicleState};
 pub mod dynamic_shroud;
 pub mod float_update;
+pub mod prone_update;
 mod geometry;
 pub mod group_movement;
 pub use geometry::{sphere_edge_distance_squared, GeometryInfo, GeometryShape, GeometryType};

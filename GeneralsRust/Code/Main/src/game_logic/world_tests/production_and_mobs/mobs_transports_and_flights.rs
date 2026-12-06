@@ -2360,44 +2360,90 @@ fn ocl_attack_scud_storm_shots() {
 }
 
 #[test]
-fn prone_update_damage_ratio_and_recovery() {
-    use crate::game_logic::KindOf;
-    use crate::game_logic::host_prone_update::PRONE_GLA_DAMAGE_TO_FRAMES_RATIO;
+fn authored_prone_update_uses_slaver_damage_and_recovers_on_the_exact_frame() {
+    use crate::fixture_content::FixtureObject;
+    use crate::game_logic::combat::DamageType;
+    use crate::game_logic::host_enum_table_residual::model_condition_bit_name_index;
+    use crate::game_logic::host_status_bits_upgrade::status_bits_has;
+    use crate::game_logic::host_usa_pilot::HostDeathType;
+    use crate::game_logic::object::DamageHitContext;
 
     let mut logic = GameLogic::new();
-    let mut tpl = crate::game_logic::ThingTemplate::new("GLAInfantryWorker");
-    tpl.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLAInfantryWorker".to_string(), tpl);
-    let id = logic
-        .create_object("GLAInfantryWorker", Team::GLA, Vec3::ZERO)
-        .expect("worker");
-    assert!(logic.host_object(id).unwrap().prone_update.is_some());
-    {
-        let o = logic.host_object_mut(id).unwrap();
-        if let Some(pu) = o.prone_update.as_mut() {
-            pu.damage_to_frames_ratio = PRONE_GLA_DAMAGE_TO_FRAMES_RATIO;
-        }
-    }
-    logic.record_prone_go_if_needed(id, 20.0);
-    assert_eq!(
-        logic
-            .host_object(id)
-            .and_then(|o| o.prone_update.as_ref().map(|p| p.prone_frames))
-            .unwrap_or(0),
-        100
-    );
-    assert!(logic.prone_update_reg.go_prone >= 1);
-    // Tick to recovery.
-    for f in 0u32..100 {
-        logic.set_current_frame(u64::from(f));
+    ensure_test_player_for_team(&mut logic, Team::GLA);
+    let site = FixtureObject::new("ProneTestSite")
+        .kind_of("STRUCTURE IMMOBILE SPAWNS_ARE_THE_WEAPONS")
+        .health(100.0)
+        .module("Behavior = DefaultProductionExitUpdate ModuleTag_Exit\nEnd")
+        .module(concat!(
+            "Behavior = SpawnBehavior ModuleTag_Spawn\n",
+            " OneShot = Yes\n SpawnNumber = 1\n SpawnTemplateName = ProneTestChild\nEnd",
+        ));
+    let child = FixtureObject::new("ProneTestChild")
+        .kind_of("INFANTRY")
+        .health(100.0)
+        .module("Behavior = AIUpdateInterface ModuleTag_AI\nEnd")
+        .module("Behavior = SlavedUpdate ModuleTag_Slave\nEnd")
+        .module("Behavior = ProneUpdate ModuleTag_Prone\n DamageToFramesRatio = 2.5\nEnd");
+    let worker = FixtureObject::new("ProneTestInfantryWorker")
+        .kind_of("INFANTRY")
+        .health(100.0);
+    logic
+        .admit_object_ini_sources([(
+            "prone-update.ini".into(),
+            [site.ini(), child.ini(), worker.ini()].join("\n"),
+        )])
+        .unwrap();
+
+    let site = logic.create_object("ProneTestSite", Team::GLA, Vec3::ZERO).unwrap();
+    let worker = logic
+        .create_object("ProneTestInfantryWorker", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
+        .unwrap();
+    assert!(logic.host_object(worker).unwrap().prone_update.is_none());
+    logic.set_current_frame(1);
+    logic
+        .update_spawn_behavior_with_effects(&mut Default::default())
+        .unwrap();
+    let births = logic.host_object(site).unwrap().spawn_behavior.child_births();
+    assert_eq!(births.len(), 1);
+    let child = births[0].0;
+    assert!(logic.host_object(child).unwrap().slaved_update.is_some());
+
+    let prone_mask = 1u128 << model_condition_bit_name_index("PRONE").unwrap();
+    let check = |logic: &GameLogic, frames| {
+        let object = logic.host_object(child).unwrap();
+        assert_eq!(object.prone_update.as_ref().unwrap().prone_frames, frames);
+        assert_eq!(object.model_condition_bits & prone_mask != 0, frames > 0);
+        assert_eq!(
+            status_bits_has(object.object_status_mask_for_queries(), "NO_ATTACK"),
+            frames > 0
+        );
+    };
+    let deal_damage = |logic: &mut GameLogic, id, damage| {
+        let result = logic
+            .apply_owned_damage(
+                id,
+                damage,
+                None,
+                DamageType::Unresistable,
+                HostDeathType::Normal,
+                None,
+                &DamageHitContext::default(),
+            )
+            .unwrap()
+            .unwrap();
+        assert!((result.hp_lost - damage).abs() < 0.001);
+    };
+    deal_damage(&mut logic, child, 20.0);
+    check(&logic, 0);
+    deal_damage(&mut logic, site, 2.9);
+    check(&logic, 5);
+    deal_damage(&mut logic, site, 1.99);
+    check(&logic, 7);
+    for frames in (0..7).rev() {
         logic.update_prone_update();
+        check(&logic, frames);
     }
-    assert!(
-        logic
-            .host_object(id)
-            .and_then(|o| o.prone_update.as_ref().map(|p| !p.is_prone()))
-            .unwrap_or(false)
-    );
+    assert_eq!(logic.prone_update_reg.recoveries, 1);
 }
 
 #[test]

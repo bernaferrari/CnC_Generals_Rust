@@ -1612,7 +1612,7 @@ pub struct Object {
     pub float_update: Option<generals_sim::object::float_update::FloatUpdateState>,
     /// C++ ProneUpdate residual (infantry cower).
     #[serde(default)]
-    pub prone_update: Option<crate::game_logic::host_prone_update::HostProneUpdateData>,
+    pub prone_update: Option<generals_sim::object::prone_update::ProneUpdateState>,
     /// C++ RadiusDecalUpdate residual (SW delivery decal).
     #[serde(default)]
     pub radius_decal_update:

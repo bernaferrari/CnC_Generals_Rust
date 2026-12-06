@@ -233,15 +233,24 @@ impl GameLogic {
     /// C++ BaseRegenerateUpdate residual (structure auto-heal after delay).
     /// C++ EnemyNearUpdate residual (scan vision for enemies → ENEMYNEAR).
     /// C++ AnimationSteeringUpdate residual (Battle Bus turn model conditions).
-    /// Record ProneUpdate goProne residual after damage (host helper).
-    pub fn record_prone_go_if_needed(&mut self, id: ObjectId, damage: f32) {
-        if let Some(obj) = self.objects.get_mut(&id) {
-            if let Some(pu) = obj.prone_update.as_mut() {
-                let before = pu.prone_frames;
-                if pu.go_prone_damage(damage) || pu.prone_frames > before {
-                    let added = (pu.prone_frames - before).max(0) as u32;
-                    self.prone_update_reg.record_go_prone(added);
-                }
+    /// Apply the slaver's actual damage to the child's authored ProneUpdate.
+    pub(in crate::game_logic) fn record_prone_go_if_needed(&mut self, id: ObjectId, damage: f32) {
+        let Some(object) = self.objects.get_mut(&id) else {
+            return;
+        };
+        let Some(prone) = object.prone_update.as_mut() else {
+            return;
+        };
+        let before = prone.prone_frames;
+        let started = prone.go_prone_damage(damage);
+        if prone.prone_frames > before {
+            self.prone_update_reg
+                .record_go_prone(prone.prone_frames.saturating_sub(before) as u32);
+        }
+        if started {
+            let _ = object.apply_status_bits_upgrade_masks(&["NO_ATTACK"], &[]);
+            if let Some(bit) = crate::game_logic::host_enum_table_residual::model_condition_bit_name_index("PRONE") {
+                object.model_condition_bits |= 1u128 << bit;
             }
         }
     }
