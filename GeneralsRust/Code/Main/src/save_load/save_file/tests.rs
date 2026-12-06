@@ -2326,8 +2326,8 @@ fn archive_round_trips_countermeasures_proximity_updates_and_score_keeper() {
     use crate::game_logic::host_checkpoint_update::{
         CheckpointDoorAnim, HostCheckpointUpdateData,
     };
-    use crate::game_logic::host_countermeasures::{
-        HostCountermeasuresState, PendingCountermeasureFlareSpawn,
+    use generals_sim::combat::countermeasures::{
+        AircraftCountermeasures, PendingCountermeasureFlareSpawn,
     };
 
     let mut source = GameLogic::new();
@@ -2349,7 +2349,7 @@ fn archive_round_trips_countermeasures_proximity_updates_and_score_keeper() {
     let wall = source
         .create_object("ArchiveWall", Team::USA, Vec3::new(8.0, 0.0, 3.0))
         .expect("wall");
-    let mut flares = HostCountermeasuresState::full_load();
+    let mut flares = AircraftCountermeasures::full_load();
     flares.available = 12;
     flares.active = 4;
     flares.reaction_frame = 44;
@@ -2394,7 +2394,11 @@ fn archive_round_trips_countermeasures_proximity_updates_and_score_keeper() {
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
     let decoded = decode_versioned_archive(&archive);
-    assert_eq!(decoded.snapshot.countermeasures, snapshot.countermeasures);
+    assert_eq!(
+        decoded.snapshot.objects[&jet].aircraft_countermeasures,
+        snapshot.objects[&jet].aircraft_countermeasures
+    );
+    assert_eq!(decoded.snapshot.pending_countermeasure_flares, snapshot.pending_countermeasure_flares);
     assert_eq!(decoded.snapshot.lifecycle_records.score_keeper, snapshot.lifecycle_records.score_keeper);
     assert_eq!(
         encode_snapshot_archive(&decoded.snapshot, &save_info),

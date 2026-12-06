@@ -360,9 +360,7 @@ impl SnapshotBuilder {
             next_object_id: game_logic.next_object_id_for_snapshot().0,
             pending_combat,
             combat_projectile,
-            countermeasures: super::super::countermeasures_persist::CountermeasuresSnapshot::capture(
-                &game_logic.countermeasures,
-            )?,
+            pending_countermeasure_flares: game_logic.countermeasures.pending_flare_spawns().to_vec(),
             audio_policy: AudioPolicySnapshot {
                 version: 1,
                 policy: game_logic.queued_audio_events.policy().clone(),
@@ -376,6 +374,7 @@ impl SnapshotBuilder {
             .validate()
             .map_err(SaveLoadError::Corrupted)?;
 
+        snapshot.validate_pending_countermeasure_flares()?;
         let chunks = super::super::player_team_chunks::stamp_from_live(game_logic)?;
         super::super::player_team_chunks::validate_roster(&snapshot, &chunks)?;
         super::super::player_team_chunks::bind_chunks_to_world(&mut snapshot, &chunks)?;
@@ -419,6 +418,7 @@ impl SnapshotBuilder {
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
         validate_world_snapshot_version(snapshot.version)?;
+        snapshot.validate_pending_countermeasure_flares()?;
         validate_world_path_links(snapshot)?;
         snapshot.airfield_parking.validate()?;
         snapshot
@@ -1060,10 +1060,16 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.dock_queues.as_ref(),
             game_logic,
         )?;
-        snapshot.countermeasures.apply(&mut game_logic.countermeasures);
+        game_logic.countermeasures.clear();
         for saved in snapshot.objects.values() {
+            if let Some(state) = &saved.aircraft_countermeasures {
+                game_logic.countermeasures.restore_state(saved.id, state.clone());
+            }
             saved.lifecycle.apply_proximity_updates(saved.id, game_logic);
         }
+        game_logic.countermeasures.restore_pending_flare_spawns(
+            snapshot.pending_countermeasure_flares.clone(),
+        );
         super::super::deliver_payload_persist::apply(
             snapshot.lifecycle_records.deliver_payloads.as_ref(),
             game_logic,

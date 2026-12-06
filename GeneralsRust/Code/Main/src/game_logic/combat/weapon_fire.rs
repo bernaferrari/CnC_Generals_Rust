@@ -524,7 +524,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
     combat: &mut CombatSystem,
     objects: HostObjectRead<'_>,
     countermeasures: Option<
-        &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+        &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
     >,
     frame: u32,
     p: PendingProjectile,
@@ -927,7 +927,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
         let victim_report = countermeasure_target_id.and_then(|victim_id| {
             objects.lookup(&victim_id).map(|target| {
                 let has_active_countermeasures =
-                    crate::game_logic::host_countermeasures::aircraft_has_countermeasures_upgrade(
+                    generals_sim::combat::countermeasures::aircraft_has_countermeasures_upgrade(
                         &target.applied_upgrades,
                     );
                 (
@@ -938,7 +938,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
                         has_active_countermeasures,
                         has_ai: target.has_ai_update_interface(),
                         locomotor_is_supersonic:
-                            crate::game_logic::host_countermeasures::victim_locomotor_is_supersonic(
+                            generals_sim::combat::countermeasures::victim_locomotor_is_supersonic(
                                 target.get_cur_locomotor_set_token(),
                             ),
                     },
@@ -954,7 +954,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
             if let (Some((victim_id, template_name, has_active_countermeasures, _)), Some(reg)) =
                 (victim_report, countermeasures.as_deref_mut())
             {
-                if crate::game_logic::host_countermeasures::report_missile_for_countermeasures_named(
+                if generals_sim::combat::countermeasures::report_missile_for_countermeasures_named(
                     reg,
                     victim_id,
                     pid,
@@ -964,7 +964,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
                     random,
                 ) {
                     proj.frames_till_decoyed = frame.saturating_add(
-                        crate::game_logic::host_countermeasures::MISSILE_DECOY_DELAY_FRAMES,
+                        generals_sim::combat::countermeasures::MISSILE_DECOY_DELAY_FRAMES,
                     );
                 }
             }

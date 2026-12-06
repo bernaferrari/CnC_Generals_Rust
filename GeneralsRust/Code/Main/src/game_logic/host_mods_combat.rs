@@ -71,8 +71,6 @@ pub mod host_combat_cycle;
 #[path = "host_command_button_hunt.rs"]
 pub mod host_command_button_hunt;
 
-#[path = "host_countermeasures.rs"]
-pub mod host_countermeasures;
 
 #[path = "host_create_object_die.rs"]
 pub(super) mod host_create_object_die;

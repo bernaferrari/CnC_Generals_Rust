@@ -13,8 +13,8 @@ The archive and world schemas version different records. The envelope uses a mag
 | Layer | Owner | Field | Current |
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
-| Archive schema | `Main::save_file` | `SaveArchive.version` | 34 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 180 |
+| Archive schema | `Main::save_file` | `SaveArchive.version` | 35 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 181 |
 
 Rules:
 
@@ -157,7 +157,7 @@ payload exactly.
 - GameClient restores typed Drawable records from the GeneralsRust archive.
   Hosted post-load processing applies the receiving Object transform and
   restarts eligible ambient audio on the receiving mixer.
-- Archive 34 and world schema 180 are the supported save versions. Schema 117
+- Archive 35 and world schema 181 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -239,8 +239,8 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 180.
-Archive readers reject versions other than 34 before decoding the
+break. `validate_world_snapshot_version` accepts exactly world schema 181.
+Archive readers reject versions other than 35 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
 capture functions. AI queue, A10 flight, and construction completion
@@ -562,3 +562,7 @@ schema 178 are rejected.
 Archive 34 and world schema 180 remove the name-based damage reaction record.
 The source-keyed temporary weapons on the owning Object carry the magazine,
 reload deadline, and module state for both reactions and continuous fire.
+
+Archive 35 and world schema 181 record countermeasure state with the owning
+aircraft. The world saves the ordered flare spawn requests and validates each
+request against the aircraft continuation.

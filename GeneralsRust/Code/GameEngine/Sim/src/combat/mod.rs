@@ -4,6 +4,7 @@ pub mod bezier;
 pub mod booby_trap;
 pub mod combat_effect_snapshot;
 pub mod countermeasure_diversion;
+pub mod countermeasures;
 pub mod damage_admission;
 mod damage_event;
 pub mod historic_damage;

@@ -317,7 +317,7 @@ impl GameLogic {
             spy_satellites: crate::game_logic::host_spy_satellite::HostSpySatelliteRegistry::new(),
             spy_drones: crate::game_logic::host_spy_drone::HostSpyDroneRegistry::new(),
             countermeasures:
-                crate::game_logic::host_countermeasures::HostCountermeasuresRegistry::new(),
+                generals_sim::combat::countermeasures::CountermeasuresRegistry::new(),
             cia_intelligence:
                 crate::game_logic::host_cia_intelligence::HostCiaIntelligenceRegistry::new(),
             hero_abilities: crate::game_logic::host_hero_abilities::HostHeroAbilityRegistry::new(),

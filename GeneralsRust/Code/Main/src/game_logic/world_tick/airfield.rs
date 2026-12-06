@@ -3019,7 +3019,7 @@ impl GameLogic {
         self.sync_airfield_healees();
         self.pulse_airfield_healees_with_effects(presentation_effects)?;
 
-        use crate::game_logic::host_countermeasures::aircraft_has_countermeasures_upgrade;
+        use generals_sim::combat::countermeasures::aircraft_has_countermeasures_upgrade;
         // Rearm / CM reload for docked aircraft. Helos skip hangar stalls.
         let jet_ids: Vec<ObjectId> = self
             .objects

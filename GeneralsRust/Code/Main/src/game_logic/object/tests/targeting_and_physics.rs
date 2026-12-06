@@ -2117,7 +2117,7 @@ End
         Some("SET_SUPERSONIC")
     );
     assert!(
-        crate::game_logic::host_countermeasures::victim_locomotor_is_supersonic(
+        generals_sim::combat::countermeasures::victim_locomotor_is_supersonic(
             aurora.get_cur_locomotor_set_token()
         )
     );

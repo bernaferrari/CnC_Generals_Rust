@@ -1,45 +1,23 @@
-//! Save the aircraft continuation and the world-owned flare spawn queue.
+//! Validate the ordered factory requests against the saved aircraft roster.
 
-use crate::game_logic::ObjectId;
-use crate::game_logic::host_countermeasures::{
-    HostCountermeasuresRegistry, HostCountermeasuresState, PendingCountermeasureFlareSpawn,
-};
+use super::WorldSnapshot;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct CountermeasuresSnapshot {
-    aircraft: Vec<(ObjectId, HostCountermeasuresState)>,
-    pending_flares: Vec<PendingCountermeasureFlareSpawn>,
-}
-
-impl CountermeasuresSnapshot {
-    pub(super) fn capture(registry: &HostCountermeasuresRegistry) -> SaveLoadResult<Self> {
-        let snapshot = Self {
-            aircraft: registry
-                .aircraft_ids()
-                .into_iter()
-                .filter_map(|id| registry.get(id).cloned().map(|state| (id, state)))
-                .collect(),
-            pending_flares: registry.pending_flare_spawns().to_vec(),
-        };
-        snapshot.validate()?;
-        Ok(snapshot)
-    }
-
-    pub(super) fn validate(&self) -> SaveLoadResult<()> {
-        let mut aircraft = HashSet::with_capacity(self.aircraft.len());
-        for (id, _) in &self.aircraft {
-            if !aircraft.insert(*id) {
+impl WorldSnapshot {
+    pub(super) fn validate_pending_countermeasure_flares(&self) -> SaveLoadResult<()> {
+        let mut seen = HashSet::with_capacity(self.pending_countermeasure_flares.len());
+        for request in &self.pending_countermeasure_flares {
+            if !self
+                .objects
+                .get(&request.aircraft_id)
+                .is_some_and(|aircraft| aircraft.aircraft_countermeasures.is_some())
+            {
                 return Err(SaveLoadError::Corrupted(
-                    "duplicate countermeasures aircraft".into(),
+                    "pending countermeasure flare has no saved aircraft continuation".into(),
                 ));
             }
-        }
-        let mut flares = HashSet::with_capacity(self.pending_flares.len());
-        for row in &self.pending_flares {
-            if !flares.insert((row.aircraft_id, row.frame, row.volley_index)) {
+            if !seen.insert((request.aircraft_id, request.frame, request.volley_index)) {
                 return Err(SaveLoadError::Corrupted(
                     "duplicate pending countermeasure flare".into(),
                 ));
@@ -47,52 +25,33 @@ impl CountermeasuresSnapshot {
         }
         Ok(())
     }
-
-    pub(super) fn apply(&self, registry: &mut HostCountermeasuresRegistry) {
-        registry.clear();
-        for (id, state) in &self.aircraft {
-            registry.restore_state(*id, state.clone());
-        }
-        registry.restore_pending_flare_spawns(self.pending_flares.clone());
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_logic::ObjectId;
+    use generals_sim::combat::countermeasures::{
+        AircraftCountermeasures, PendingCountermeasureFlareSpawn,
+    };
 
     #[test]
-    fn invalid_countermeasure_continuations_are_rejected() {
+    fn pending_flares_require_a_unique_request_and_an_aircraft_continuation() {
+        let mut snapshot = WorldSnapshot::default();
         let id = ObjectId(7);
-        let state = HostCountermeasuresState::full_load();
-        let mut snapshot = CountermeasuresSnapshot {
-            aircraft: vec![(id, state.clone()), (id, state)],
-            pending_flares: Vec::new(),
-        };
-        assert!(snapshot.validate().is_err());
-
-        snapshot.aircraft.pop();
-        let flare = PendingCountermeasureFlareSpawn {
+        let request = PendingCountermeasureFlareSpawn {
             aircraft_id: id,
             frame: 40,
             volley_index: 1,
         };
-        snapshot.pending_flares = vec![flare.clone(), flare];
-        assert!(snapshot.validate().is_err());
-    }
-
-    #[test]
-    fn empty_continuation_clears_the_receiving_registry() {
-        let id = ObjectId(7);
-        let mut receiving = HostCountermeasuresRegistry::new();
-        receiving.ensure(id);
-        receiving.restore_pending_flare_spawns(vec![PendingCountermeasureFlareSpawn {
-            aircraft_id: id,
-            frame: 40,
-            volley_index: 1,
-        }]);
-        CountermeasuresSnapshot::default().apply(&mut receiving);
-        assert!(receiving.aircraft_ids().is_empty());
-        assert!(receiving.pending_flare_spawns().is_empty());
+        snapshot.pending_countermeasure_flares.push(request.clone());
+        assert!(snapshot.validate_pending_countermeasure_flares().is_err());
+        let mut aircraft = super::super::test_snapshot_defaults::default_object_snapshot();
+        aircraft.id = id;
+        aircraft.aircraft_countermeasures = Some(AircraftCountermeasures::full_load());
+        snapshot.objects.insert(id, aircraft);
+        assert!(snapshot.validate_pending_countermeasure_flares().is_ok());
+        snapshot.pending_countermeasure_flares.push(request);
+        assert!(snapshot.validate_pending_countermeasure_flares().is_err());
     }
 }

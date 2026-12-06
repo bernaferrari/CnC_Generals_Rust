@@ -1,4 +1,4 @@
-//! Host America Countermeasures (CountermeasuresBehavior).
+//! World-owned CountermeasuresBehavior state and volley scheduling.
 //!
 //! C++ `CountermeasuresBehavior::reportMissileForCountermeasures` rolls
 //! `GameLogicRandomValueReal(0,1) < m_evasionRate`, then sets projectile
@@ -14,11 +14,12 @@
 //! - DelayBetweenVolleys **1000** ms → 30f; ReactionLaunchLatency **0**.
 //! - VolleyArcAngle **90°**, VolleyVelocityFactor **2.0**.
 
-use super::ObjectId;
+use generals_game_domain::ObjectId;
 use game_engine::common::random_value::SessionRandom;
-use crate::game_logic::host_upgrades::UPGRADE_AMERICA_COUNTERMEASURES;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
+
+pub const UPGRADE_AMERICA_COUNTERMEASURES: &str = "Upgrade_AmericaCountermeasures";
 
 /// Retail FlareTemplateName residual.
 pub const FLARE_TEMPLATE_NAME: &str = "CountermeasureFlare";
@@ -67,7 +68,7 @@ pub const VOLLEY_VELOCITY_FACTOR: f32 = 2.0;
 
 /// Per-aircraft countermeasures residual state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HostCountermeasuresState {
+pub struct AircraftCountermeasures {
     pub available: u32,
     pub active: u32,
     pub incoming_missiles: u32,
@@ -94,13 +95,13 @@ fn default_number_of_volleys() -> u32 {
     NUMBER_OF_VOLLEYS
 }
 
-impl Default for HostCountermeasuresState {
+impl Default for AircraftCountermeasures {
     fn default() -> Self {
         Self::full_load_with_volleys(NUMBER_OF_VOLLEYS)
     }
 }
 
-impl HostCountermeasuresState {
+impl AircraftCountermeasures {
     pub fn full_load() -> Self {
         Self::full_load_with_volleys(NUMBER_OF_VOLLEYS)
     }
@@ -158,8 +159,7 @@ pub fn victim_locomotor_is_supersonic(locomotor_set: Option<&str>) -> bool {
     locomotor_set == Some("SET_SUPERSONIC")
 }
 
-/// Host registry of countermeasures residual by aircraft ObjectId.
-/// Pending CountermeasureFlare SpecialObject spawn residual.
+/// A flare queued for creation by the receiving world.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingCountermeasureFlareSpawn {
     pub aircraft_id: ObjectId,
@@ -167,9 +167,10 @@ pub struct PendingCountermeasureFlareSpawn {
     pub volley_index: u32,
 }
 
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
-pub struct HostCountermeasuresRegistry {
-    states: HashMap<u32, HostCountermeasuresState>,
+/// Aircraft and pending flares for one simulation world.
+#[derive(Debug, Default)]
+pub struct CountermeasuresRegistry {
+    states: BTreeMap<ObjectId, AircraftCountermeasures>,
     total_reports: u32,
     total_diverts: u32,
     total_reloads: u32,
@@ -177,7 +178,7 @@ pub struct HostCountermeasuresRegistry {
     pending_flare_spawns: Vec<PendingCountermeasureFlareSpawn>,
 }
 
-impl HostCountermeasuresRegistry {
+impl CountermeasuresRegistry {
     pub fn new() -> Self {
         Self::default()
     }
@@ -200,17 +201,22 @@ impl HostCountermeasuresRegistry {
         self.flares_spawned = self.flares_spawned.saturating_add(n);
     }
 
-    /// LifetimeUpdate expired residual — free active flare slot bookkeeping.
-    pub fn note_flare_expired(&mut self, aircraft_id: ObjectId) {
-        if let Some(st) = self.states.get_mut(&aircraft_id.0) {
-            st.active = st.active.saturating_sub(1);
-        }
+    /// The behavior leaves with its aircraft. Spawned flares still have
+    /// their own lifetime (CountermeasuresBehavior.cpp:81).
+    pub fn retire_aircraft(&mut self, aircraft_id: ObjectId) {
+        self.states.remove(&aircraft_id);
+        self.pending_flare_spawns.retain(|flare| flare.aircraft_id != aircraft_id);
     }
 
-    /// Drop a destroyed flare id from the newest-volley seek list.
-    pub fn forget_flare_id(&mut self, aircraft_id: ObjectId, flare_id: ObjectId) {
-        if let Some(st) = self.states.get_mut(&aircraft_id.0) {
-            st.flare_ids.retain(|id| *id != flare_id);
+    /// An old flare may outlive its aircraft. Retire only the matching flare
+    /// from this aircraft's current volley history.
+    pub fn retire_flare(&mut self, aircraft_id: ObjectId, flare_id: ObjectId) {
+        if let Some(state) = self.states.get_mut(&aircraft_id) {
+            let before = state.flare_ids.len();
+            state.flare_ids.retain(|id| *id != flare_id);
+            if state.flare_ids.len() != before {
+                state.active = state.active.saturating_sub(1);
+            }
         }
     }
 
@@ -223,7 +229,7 @@ impl HostCountermeasuresRegistry {
         aircraft_id: ObjectId,
         mut object_exists: impl FnMut(ObjectId) -> bool,
     ) {
-        let Some(st) = self.states.get_mut(&aircraft_id.0) else {
+        let Some(st) = self.states.get_mut(&aircraft_id) else {
             return;
         };
         let mut missing = 0u32;
@@ -244,13 +250,8 @@ impl HostCountermeasuresRegistry {
     }
 
     pub fn aircraft_ids(&self) -> Vec<ObjectId> {
-        // C++ CountermeasuresBehavior runs from each object's update in stable
-        // object order. HashMap iteration would make same-frame volley/object-ID
-        // allocation order process-random, so expose the deterministic object-id
-        // order used by the host flush.
-        let mut ids: Vec<_> = self.states.keys().copied().collect();
-        ids.sort_unstable();
-        ids.into_iter().map(ObjectId).collect()
+        // Keep the same stable object order when allocating new flares.
+        self.states.keys().copied().collect()
     }
 
     /// Snapshot remaining same-frame flare spawns (host queues; C++ creates inline).
@@ -259,33 +260,33 @@ impl HostCountermeasuresRegistry {
     }
 
     /// Replace the flare registry entry without `ensure()` rebuilding a full load.
-    pub fn restore_state(&mut self, aircraft_id: ObjectId, state: HostCountermeasuresState) {
-        self.states.insert(aircraft_id.0, state);
+    pub fn restore_state(&mut self, aircraft_id: ObjectId, state: AircraftCountermeasures) {
+        self.states.insert(aircraft_id, state);
     }
 
     pub fn restore_pending_flare_spawns(&mut self, pending: Vec<PendingCountermeasureFlareSpawn>) {
         self.pending_flare_spawns = pending;
     }
 
-    pub fn ensure(&mut self, aircraft_id: ObjectId) -> &mut HostCountermeasuresState {
+    pub fn ensure(&mut self, aircraft_id: ObjectId) -> &mut AircraftCountermeasures {
         self.states
-            .entry(aircraft_id.0)
-            .or_insert_with(HostCountermeasuresState::full_load)
+            .entry(aircraft_id)
+            .or_insert_with(AircraftCountermeasures::full_load)
     }
 
     pub fn ensure_for_template(
         &mut self,
         aircraft_id: ObjectId,
         template_name: &str,
-    ) -> &mut HostCountermeasuresState {
+    ) -> &mut AircraftCountermeasures {
         let n = number_of_volleys_for_template(template_name);
         self.states
-            .entry(aircraft_id.0)
-            .or_insert_with(|| HostCountermeasuresState::full_load_with_volleys(n))
+            .entry(aircraft_id)
+            .or_insert_with(|| AircraftCountermeasures::full_load_with_volleys(n))
     }
 
-    pub fn get(&self, aircraft_id: ObjectId) -> Option<&HostCountermeasuresState> {
-        self.states.get(&aircraft_id.0)
+    pub fn get(&self, aircraft_id: ObjectId) -> Option<&AircraftCountermeasures> {
+        self.states.get(&aircraft_id)
     }
 
     pub fn reload_at_airfield(&mut self, aircraft_id: ObjectId) {
@@ -325,7 +326,7 @@ pub fn aircraft_has_countermeasures_upgrade(
 /// Returns `true` when the missile is marked for delayed diversion
 /// (`setFramesTillCountermeasureDiversionOccurs`).
 pub fn report_missile_for_countermeasures(
-    reg: &mut HostCountermeasuresRegistry,
+    reg: &mut CountermeasuresRegistry,
     aircraft_id: ObjectId,
     projectile_id: ObjectId,
     frame: u32,
@@ -344,7 +345,7 @@ pub fn report_missile_for_countermeasures(
 }
 
 pub fn report_missile_for_countermeasures_named(
-    reg: &mut HostCountermeasuresRegistry,
+    reg: &mut CountermeasuresRegistry,
     aircraft_id: ObjectId,
     projectile_id: ObjectId,
     frame: u32,
@@ -385,7 +386,7 @@ pub fn report_missile_for_countermeasures_named(
 
 /// Back-compat name for C++ report (no flare consume).
 pub fn try_divert_missile(
-    reg: &mut HostCountermeasuresRegistry,
+    reg: &mut CountermeasuresRegistry,
     aircraft_id: ObjectId,
     projectile_id: ObjectId,
     frame: u32,
@@ -403,7 +404,7 @@ pub fn try_divert_missile(
 }
 
 /// C++ `CountermeasuresBehavior::launchVolley` — queue `VolleySize` flare spawns.
-fn launch_volley(reg: &mut HostCountermeasuresRegistry, aircraft_id: ObjectId, frame: u32) {
+fn launch_volley(reg: &mut CountermeasuresRegistry, aircraft_id: ObjectId, frame: u32) {
     let st = reg.ensure(aircraft_id);
     let flares = st.available.min(VOLLEY_SIZE);
     if flares == 0 {
@@ -424,13 +425,13 @@ fn launch_volley(reg: &mut HostCountermeasuresRegistry, aircraft_id: ObjectId, f
 
 /// C++ `CountermeasuresBehavior::update` volley timers (airborne only).
 pub fn update_countermeasures(
-    reg: &mut HostCountermeasuresRegistry,
+    reg: &mut CountermeasuresRegistry,
     aircraft_id: ObjectId,
     now: u32,
     airborne: bool,
 ) {
     let (available, reaction, reaction_armed, next) = {
-        let Some(st) = reg.states.get(&aircraft_id.0) else {
+        let Some(st) = reg.states.get(&aircraft_id) else {
             return;
         };
         (
@@ -445,7 +446,7 @@ pub fn update_countermeasures(
     }
     if reaction_armed && reaction == now {
         launch_volley(reg, aircraft_id, now);
-        if let Some(st) = reg.states.get_mut(&aircraft_id.0) {
+        if let Some(st) = reg.states.get_mut(&aircraft_id) {
             st.next_volley_frame = now.saturating_add(DELAY_BETWEEN_VOLLEYS_FRAMES);
             st.reaction_frame = 0;
             st.reaction_armed = false;
@@ -453,12 +454,12 @@ pub fn update_countermeasures(
     }
     let next = reg
         .states
-        .get(&aircraft_id.0)
+        .get(&aircraft_id)
         .map(|s| s.next_volley_frame)
         .unwrap_or(next);
     if next != 0 && next == now {
         launch_volley(reg, aircraft_id, now);
-        if let Some(st) = reg.states.get_mut(&aircraft_id.0) {
+        if let Some(st) = reg.states.get_mut(&aircraft_id) {
             st.next_volley_frame = now.saturating_add(DELAY_BETWEEN_VOLLEYS_FRAMES);
         }
     }
@@ -499,13 +500,13 @@ pub fn flare_volley_motive_force(
 /// The selection rule is owned by generals-sim; this adapter supplies the
 /// receiving registry's recorded flare IDs and caller-resolved object facts.
 pub fn calculate_countermeasure_to_divert_to(
-    reg: &HostCountermeasuresRegistry,
+    reg: &CountermeasuresRegistry,
     aircraft_id: ObjectId,
     aircraft_xz: (f32, f32),
     flare_xz: &[(ObjectId, f32, f32)],
 ) -> Option<ObjectId> {
     let st = reg.get(aircraft_id)?;
-    generals_sim::combat::countermeasure_diversion::select_newest_volley_countermeasure(
+    super::countermeasure_diversion::select_newest_volley_countermeasure(
         &st.flare_ids,
         VOLLEY_SIZE,
         aircraft_xz,
@@ -517,6 +518,34 @@ pub fn calculate_countermeasure_to_divert_to(
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn retiring_an_aircraft_releases_its_state_without_affecting_a_reused_id() {
+        let mut world = CountermeasuresRegistry::new();
+        let mut peer = CountermeasuresRegistry::new();
+        let aircraft = ObjectId(7);
+        let retired_flare = ObjectId(70);
+        let new_flare = ObjectId(71);
+        launch_volley(&mut world, aircraft, 3);
+        launch_volley(&mut peer, aircraft, 3);
+        world.record_flare_id(aircraft, retired_flare);
+
+        world.retire_aircraft(aircraft);
+        assert!(world.get(aircraft).is_none());
+        assert!(world.pending_flare_spawns().is_empty());
+        assert_eq!(peer.get(aircraft).unwrap().active, VOLLEY_SIZE);
+        assert_eq!(peer.pending_flare_spawns().len(), VOLLEY_SIZE as usize);
+
+        launch_volley(&mut world, aircraft, 4);
+        world.record_flare_id(aircraft, new_flare);
+        world.retire_flare(aircraft, retired_flare);
+        assert_eq!(world.get(aircraft).unwrap().active, VOLLEY_SIZE);
+        assert_eq!(world.get(aircraft).unwrap().flare_ids, [new_flare]);
+        world.retire_flare(aircraft, new_flare);
+        world.retire_flare(aircraft, new_flare);
+        assert_eq!(world.get(aircraft).unwrap().active, VOLLEY_SIZE - 1);
+    }
+
 
     #[test]
     fn countermeasures_constant_matrix() {
@@ -546,7 +575,7 @@ mod tests {
     #[test]
     fn diversion_requires_upgrade_and_flares() {
         let random = SessionRandom::default();
-        let mut reg = HostCountermeasuresRegistry::new();
+        let mut reg = CountermeasuresRegistry::new();
         let air = ObjectId(1);
         let proj = ObjectId(99);
         assert!(!try_divert_missile(&mut reg, air, proj, 1, false, &random));
@@ -561,7 +590,7 @@ mod tests {
         assert!(reg.total_reports() > 0);
         assert!(reg.total_diverts() > 0);
         // Exhaust remaining by force-zero available.
-        if let Some(st) = reg.states.get_mut(&1) {
+        if let Some(st) = reg.states.get_mut(&ObjectId(1)) {
             st.available = 0;
             st.active = 0;
         }
@@ -577,7 +606,7 @@ mod tests {
 
     #[test]
     fn countermeasures_residual_missing_flare_cleanup_erases_id_and_decrements_active() {
-        let mut reg = HostCountermeasuresRegistry::new();
+        let mut reg = CountermeasuresRegistry::new();
         let air = ObjectId(21);
         {
             let st = reg.ensure(air);
@@ -592,7 +621,7 @@ mod tests {
 
     #[test]
     fn countermeasures_residual_aircraft_update_ids_are_deterministic_object_order() {
-        let mut reg = HostCountermeasuresRegistry::new();
+        let mut reg = CountermeasuresRegistry::new();
         reg.ensure(ObjectId(30));
         reg.ensure(ObjectId(10));
         reg.ensure(ObjectId(20));
@@ -605,7 +634,7 @@ mod tests {
     #[test]
     fn countermeasures_residual_evasion_roll_consumes_session_logic_stream_in_launch_order() {
         let random = SessionRandom::default();
-        let mut reg = HostCountermeasuresRegistry::new();
+        let mut reg = CountermeasuresRegistry::new();
         let air = ObjectId(11);
 
         for projectile in [ObjectId(50), ObjectId(51)] {
@@ -631,7 +660,7 @@ mod tests {
         // 0x4cccccbf maps just below 0.3 while 0x4cccccc0 maps exactly to the
         // same f32 as INI parsePercentToReal(30%). C++ uses `<`, not `<=`.
         random.script_raw([0x4ccc_ccbf, 0x4ccc_ccc0]);
-        let mut reg = HostCountermeasuresRegistry::new();
+        let mut reg = CountermeasuresRegistry::new();
         let air = ObjectId(12);
         assert!(report_missile_for_countermeasures(
             &mut reg,
@@ -654,7 +683,7 @@ mod tests {
     #[test]
     fn countermeasures_residual_evasion_roll_is_not_consumed_without_upgrade_or_flares() {
         let random = SessionRandom::default();
-        let mut reg = HostCountermeasuresRegistry::new();
+        let mut reg = CountermeasuresRegistry::new();
         let air = ObjectId(13);
         let before = random.seed_words();
         assert!(!report_missile_for_countermeasures(
@@ -679,8 +708,8 @@ mod tests {
         );
         let after_first = random.seed_words();
         assert_eq!(after_first, expected_after_one.seed_words());
-        reg.states.get_mut(&air.0).unwrap().available = 0;
-        reg.states.get_mut(&air.0).unwrap().active = 0;
+        reg.states.get_mut(&air).unwrap().available = 0;
+        reg.states.get_mut(&air).unwrap().active = 0;
         assert!(!report_missile_for_countermeasures(
             &mut reg,
             air,
@@ -694,7 +723,7 @@ mod tests {
 
     #[test]
     fn airfield_reload_restores_full_load() {
-        let mut reg = HostCountermeasuresRegistry::new();
+        let mut reg = CountermeasuresRegistry::new();
         let air = ObjectId(7);
         {
             let st = reg.ensure(air);
@@ -702,8 +731,8 @@ mod tests {
             st.volleys_fired = 5;
         }
         assert_eq!(reg.get(air).map(|s| s.available), Some(0));
-        reg.states.get_mut(&air.0).unwrap().active = 2;
-        reg.states.get_mut(&air.0).unwrap().flare_ids = vec![ObjectId(80), ObjectId(81)];
+        reg.states.get_mut(&air).unwrap().active = 2;
+        reg.states.get_mut(&air).unwrap().flare_ids = vec![ObjectId(80), ObjectId(81)];
         reg.reload_at_airfield(air);
         assert_eq!(
             reg.get(air).map(|s| s.available),
@@ -732,7 +761,7 @@ mod tests {
     #[test]
     fn report_does_not_consume_flares() {
         let random = SessionRandom::default();
-        let mut reg = HostCountermeasuresRegistry::new();
+        let mut reg = CountermeasuresRegistry::new();
         let air = ObjectId(1);
         let mut diverted = 0u32;
         for f in 0..80u32 {
@@ -759,7 +788,7 @@ mod tests {
     #[test]
     fn airborne_update_launches_timed_volleys() {
         let random = SessionRandom::default();
-        let mut reg = HostCountermeasuresRegistry::new();
+        let mut reg = CountermeasuresRegistry::new();
         let air = ObjectId(3);
         // Force a diverted report at frame 10.
         let mut frame = 10u32;
@@ -818,7 +847,7 @@ mod tests {
         assert_eq!(number_of_volleys_for_template("AmericaJetRaptor"), 5);
         assert_eq!(number_of_volleys_for_template("AmericaVehicleComanche"), 3);
         assert_eq!(number_of_volleys_for_template("AmericaJetAurora"), 3);
-        let mut reg = HostCountermeasuresRegistry::new();
+        let mut reg = CountermeasuresRegistry::new();
         let air = ObjectId(8);
         let st = reg.ensure_for_template(air, "AmericaVehicleComanche");
         assert_eq!(st.available, 12);
@@ -846,7 +875,7 @@ mod tests {
 
     #[test]
     fn divert_uses_newest_resolvable_volley_flare_before_distance() {
-        let mut reg = HostCountermeasuresRegistry::new();
+        let mut reg = CountermeasuresRegistry::new();
         let air = ObjectId(1);
         {
             let st = reg.ensure(air);

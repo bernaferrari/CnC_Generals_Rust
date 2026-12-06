@@ -599,7 +599,7 @@ pub struct GameLogic {
     /// Host America Countermeasures residual (aircraft flare diversion).
     /// CountermeasureFlare SpecialObject spawn residual closed.
     pub(crate) countermeasures:
-        crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+        generals_sim::combat::countermeasures::CountermeasuresRegistry,
 
     /// Host CIA Intelligence / SpyVision residual (setUnitsVisionSpied).
     /// Fail-closed: not full SpyVisionUpdate module / kindof filter / sabotage path.

@@ -1,7 +1,7 @@
 use super::*;
 use crate::game_logic::host_checkpoint_update::CheckpointDoorAnim;
-use crate::game_logic::host_countermeasures::{
-    HostCountermeasuresState, PendingCountermeasureFlareSpawn,
+use generals_sim::combat::countermeasures::{
+    AircraftCountermeasures, PendingCountermeasureFlareSpawn,
 };
 use crate::game_logic::host_enemy_near::ENEMY_NEAR_MODEL_CONDITION;
 use crate::game_logic::host_enum_table_residual::model_condition_bit_name_index;
@@ -35,7 +35,7 @@ fn snapshot_round_trips_flare_gate_and_wall_latch() {
         .create_object("AmericaWallSegment", Team::USA, Vec3::new(80.0, 0.0, 0.0))
         .expect("wall");
 
-    let mut cm = HostCountermeasuresState::full_load();
+    let mut cm = AircraftCountermeasures::full_load();
     cm.available = 12;
     cm.active = 4;
     cm.incoming_missiles = 3;

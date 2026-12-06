@@ -505,7 +505,7 @@ impl CombatSystem {
         dt: f32,
         objects: &mut crate::game_logic::HostObjectStore,
         countermeasures: Option<
-            &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+            &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
         >,
         frame: u32,
         health_events: &mut crate::game_logic::HostHealthEvents,
@@ -530,7 +530,7 @@ impl CombatSystem {
         dt: f32,
         objects: &mut crate::game_logic::HostObjectStore,
         countermeasures: Option<
-            &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+            &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
         >,
         frame: u32,
         players: Option<&HashMap<u32, crate::game_logic::Player>>,
@@ -556,7 +556,7 @@ impl CombatSystem {
         dt: f32,
         objects: &mut crate::game_logic::HostObjectStore,
         countermeasures: Option<
-            &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+            &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
         >,
         frame: u32,
         players: Option<&HashMap<u32, crate::game_logic::Player>>,
@@ -602,7 +602,7 @@ impl CombatSystem {
         dt: f32,
         objects: &mut crate::game_logic::HostObjectStore,
         mut countermeasures: Option<
-            &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+            &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
         >,
         frame: u32,
         terrain: Option<&crate::game_logic::game_logic::FlightTerrainView<'_>>,
@@ -1054,7 +1054,7 @@ impl CombatSystem {
 /// Lazy host object/registry facts for the sim-owned missile decoy decision.
 struct HostCountermeasureDiversionWorld<'objects, 'registry> {
     objects: HostObjectRead<'objects>,
-    registry: &'registry crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+    registry: &'registry generals_sim::combat::countermeasures::CountermeasuresRegistry,
 }
 
 impl generals_sim::combat::countermeasure_diversion::CountermeasureDiversionWorld
@@ -1065,7 +1065,7 @@ impl generals_sim::combat::countermeasure_diversion::CountermeasureDiversionWorl
     }
 
     fn select_diversion_target(&mut self, victim_id: ObjectId) -> Option<(ObjectId, Vec3)> {
-        use crate::game_logic::host_countermeasures::calculate_countermeasure_to_divert_to;
+        use generals_sim::combat::countermeasures::calculate_countermeasure_to_divert_to;
 
         let victim = self.objects.lookup(&victim_id)?;
         let victim_pos = victim.get_position();
@@ -1105,7 +1105,7 @@ fn apply_countermeasure_report_and_decoy(
     projectile: &mut Projectile,
     _proj_id: ObjectId,
     objects: HostObjectRead<'_>,
-    reg: &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+    reg: &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
     frame: u32,
 ) {
     projectile.countermeasure_diversion_step(

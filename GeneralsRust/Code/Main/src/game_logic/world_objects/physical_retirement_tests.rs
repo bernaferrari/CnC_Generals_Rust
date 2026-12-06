@@ -1070,3 +1070,28 @@ fn admitted_bridge_bulk_retirement_finishes_in_one_pass_without_factory_reentry(
     assert!(!peer.objects[&peer_id].status.destroyed);
     assert_eq!(peer.next_object_id_for_snapshot(), peer_next);
 }
+
+#[test]
+fn physically_retiring_an_aircraft_releases_only_its_owned_countermeasures() {
+    use generals_sim::combat::countermeasures::PendingCountermeasureFlareSpawn;
+
+    let (mut owner, id) = world();
+    let (mut peer, peer_id) = world();
+    assert_eq!(id, peer_id);
+    owner.countermeasures.ensure(id).available = 3;
+    peer.countermeasures.ensure(peer_id).available = 6;
+    owner.countermeasures.restore_pending_flare_spawns(vec![PendingCountermeasureFlareSpawn {
+        aircraft_id: id,
+        frame: 40,
+        volley_index: 0,
+    }]);
+
+    let mut effects = ScriptPresentationEffects::default();
+    owner.destroy_object_with_effects(id, &mut effects).unwrap();
+    assert!(owner.countermeasures.get(id).is_some());
+    owner.process_destroy_list_with_effects_checked(&mut effects).unwrap();
+    assert!(owner.host_object(id).is_none());
+    assert!(owner.countermeasures.get(id).is_none());
+    assert!(owner.countermeasures.pending_flare_spawns().is_empty());
+    assert_eq!(peer.countermeasures.get(peer_id).unwrap().available, 6);
+}

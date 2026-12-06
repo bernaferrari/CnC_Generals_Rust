@@ -80,6 +80,7 @@ impl GameLogic {
         // remove the actor before KILL_SELF reaches its flight deadline.
         let birth = Some((object.visual_object_generation, self.visual_world_epoch));
         self.combat_system.retire_projectile_incarnation(id, birth);
+        self.countermeasures.retire_aircraft(id);
         // Object::~Object first removes its pathfinder entries after unlinking.
         if !object.is_kind_of(KindOf::Immobile) {
             if self.pathfinding_system.map_ready && object.has_ai_update_interface() {

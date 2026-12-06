@@ -2350,7 +2350,7 @@ fn science_purchase_spends_points_not_supplies() {
 
 #[test]
 fn airfield_dock_reloads_countermeasures_residual() {
-    use crate::game_logic::host_countermeasures::{
+    use generals_sim::combat::countermeasures::{
         FULL_LOAD_COUNTERMEASURES, aircraft_has_countermeasures_upgrade,
     };
     use crate::game_logic::host_upgrades::UPGRADE_AMERICA_COUNTERMEASURES;
@@ -2429,7 +2429,7 @@ fn airfield_dock_reloads_countermeasures_residual() {
 
 #[test]
 fn countermeasures_diverts_projectile_direct_hits() {
-    use crate::game_logic::host_countermeasures::{
+    use generals_sim::combat::countermeasures::{
         EVASION_RATE, FULL_LOAD_COUNTERMEASURES, try_divert_missile,
     };
     use crate::game_logic::host_upgrades::UPGRADE_AMERICA_COUNTERMEASURES;

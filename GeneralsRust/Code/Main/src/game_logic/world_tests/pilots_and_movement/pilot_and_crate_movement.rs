@@ -955,7 +955,7 @@ fn angry_mob_spawns_member_objects_on_nexus() {
 
 #[test]
 fn countermeasures_divert_spawns_flare_objects() {
-    use crate::game_logic::host_countermeasures::{
+    use generals_sim::combat::countermeasures::{
         FLARE_LIFETIME_FRAMES, FLARE_TEMPLATE_NAME, VOLLEY_SIZE, try_divert_missile,
     };
     use crate::game_logic::host_upgrades::UPGRADE_AMERICA_COUNTERMEASURES;

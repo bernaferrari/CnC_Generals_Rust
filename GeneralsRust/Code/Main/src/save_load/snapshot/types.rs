@@ -161,7 +161,8 @@ use std::time::SystemTime;
 /// Version 173 stores the repair-dock cache on the Object.
 /// Version 179 stores one Checkpoint and EnemyNear continuation per Object.
 /// Version 180 records only authored damage-triggered weapons.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 180;
+/// Version 181 saves the aircraft countermeasure continuation on its Object.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 181;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -462,7 +463,8 @@ pub struct WorldSnapshot {
     /// Required by schema 23; a missing payload must never default to an empty queue.
     pub pending_combat: crate::game_logic::combat::PendingCombatSnapshot,
     pub combat_projectile: super::combat_projectile_persist::CombatContinuationSnapshot,
-    pub countermeasures: super::countermeasures_persist::CountermeasuresSnapshot,
+    /// Ordered flare creations that have not reached the receiving factory.
+    pub pending_countermeasure_flares: Vec<generals_sim::combat::countermeasures::PendingCountermeasureFlareSpawn>,
     /// Required versioned match audio policy; physical device preferences are not a save field.
     pub audio_policy: AudioPolicySnapshot,
 
@@ -770,7 +772,7 @@ impl Default for WorldSnapshot {
             next_object_id: 0,
             pending_combat: Default::default(),
             combat_projectile: super::combat_projectile_persist::empty_record(),
-            countermeasures: Default::default(),
+            pending_countermeasure_flares: Vec::new(),
             audio_policy: Default::default(),
             dynamic_debris_generations: 0,
             lifecycle_records: LifecycleRecordSnapshots::default(),

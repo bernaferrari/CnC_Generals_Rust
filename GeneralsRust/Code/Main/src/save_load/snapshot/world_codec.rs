@@ -17,7 +17,7 @@ pub(super) fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Save
 
 pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     super::player::validate_player_records(&snapshot.players)?;
-    snapshot.countermeasures.validate()?;
+    snapshot.validate_pending_countermeasure_flares()?;
     snapshot.special_power_strikes.validate_particle_settings()?;
     let mut generated_mines = std::collections::HashSet::new();
     for (&id, object) in &snapshot.objects {

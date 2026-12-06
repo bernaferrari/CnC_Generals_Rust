@@ -102,7 +102,7 @@ pub const UPGRADE_CHINA_SATELLITE_HACK_ONE: &str = "Upgrade_ChinaSatelliteHackOn
 /// China Satellite Hack Two residual.
 pub const UPGRADE_CHINA_SATELLITE_HACK_TWO: &str = "Upgrade_ChinaSatelliteHackTwo";
 /// America Countermeasures residual.
-pub const UPGRADE_AMERICA_COUNTERMEASURES: &str = "Upgrade_AmericaCountermeasures";
+pub use generals_sim::combat::countermeasures::UPGRADE_AMERICA_COUNTERMEASURES;
 /// Fortified structure AddMaxHealth residual (retail BlackMarket path honesty).
 pub const FORTIFIED_STRUCTURE_ADD_MAX_HEALTH: f32 = 500.0;
 

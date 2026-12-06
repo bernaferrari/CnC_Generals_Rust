@@ -2527,7 +2527,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         let tree_move_frame = self.frame;
-        use crate::game_logic::host_countermeasures::{
+        use generals_sim::combat::countermeasures::{
             FLARE_LIFETIME_FRAMES, FLARE_MAX_HEALTH, FLARE_TEMPLATE_NAME, VOLLEY_SIZE,
             flare_volley_motive_force,
         };
@@ -2616,7 +2616,7 @@ impl GameLogic {
 
     /// C++ CountermeasuresBehavior::update volley launch while airborne.
     pub fn update_countermeasure_volleys(&mut self) {
-        use crate::game_logic::host_countermeasures::update_countermeasures;
+        use generals_sim::combat::countermeasures::update_countermeasures;
         let frame = self.frame;
         let ids = self.countermeasures.aircraft_ids();
         for id in ids {
@@ -2625,7 +2625,7 @@ impl GameLogic {
             // modules. Validation itself is lines 199-212.
             let behavior_update_active = self.objects.get(&id).is_some_and(|o| {
                 o.is_alive()
-                    && crate::game_logic::host_countermeasures::aircraft_has_countermeasures_upgrade(
+                    && generals_sim::combat::countermeasures::aircraft_has_countermeasures_upgrade(
                         &o.applied_upgrades,
                     )
             });
@@ -2702,8 +2702,7 @@ impl GameLogic {
                 o.countermeasure_flare = false;
             }
             if let Some(pid) = producer {
-                self.countermeasures.note_flare_expired(pid);
-                self.countermeasures.forget_flare_id(pid, id);
+                self.countermeasures.retire_flare(pid, id);
             }
             self.mark_object_for_destruction_with_effects(id, None, effects);
         }
@@ -2711,7 +2710,7 @@ impl GameLogic {
 
     pub fn countermeasures_registry(
         &self,
-    ) -> &crate::game_logic::host_countermeasures::HostCountermeasuresRegistry {
+    ) -> &generals_sim::combat::countermeasures::CountermeasuresRegistry {
         &self.countermeasures
     }
 

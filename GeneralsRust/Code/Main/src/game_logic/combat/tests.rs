@@ -3389,8 +3389,8 @@ pub(in crate::game_logic) mod tests {
 
     #[test]
     fn countermeasure_dispatch_respects_following_goal_and_tracks_real_flare_loss() {
-        use crate::game_logic::host_countermeasures::{
-            HostCountermeasuresRegistry, report_missile_for_countermeasures,
+        use generals_sim::combat::countermeasures::{
+            CountermeasuresRegistry, report_missile_for_countermeasures,
             MISSILE_DECOY_DELAY_FRAMES,
         };
         use crate::game_logic::weapon_bootstrap::{
@@ -3411,7 +3411,7 @@ pub(in crate::game_logic) mod tests {
             decoy.countermeasure_flare = true;
             decoy.producer_id = Some(aircraft);
             objects.insert(flare, decoy);
-            let mut registry = HostCountermeasuresRegistry::new();
+            let mut registry = CountermeasuresRegistry::new();
             registry.record_flare_id(aircraft, flare);
             let mut combat = CombatSystem::new();
             combat.fire_projectile_ex_with_id(shot_id, Vec3::new(0.0, 10.0, 0.0),

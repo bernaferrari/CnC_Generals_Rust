@@ -162,6 +162,8 @@ pub struct ObjectSnapshot {
     #[serde(default)]
     pub weapon_frame_statuses: [WeaponFireStatus; 3],
 
+    /// CountermeasuresBehavior timers, magazine, and live flare identities.
+    pub aircraft_countermeasures: Option<generals_sim::combat::countermeasures::AircraftCountermeasures>,
     /// Scripted transport movement and pending unload on this Object.
     pub transport_movement: Option<super::TransportMovementSnapshot>,
 }

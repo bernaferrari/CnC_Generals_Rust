@@ -145,7 +145,7 @@ impl CombatSystem {
         dt: f32,
         objects: &mut crate::game_logic::HostObjectStore,
         countermeasures: Option<
-            &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+            &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
         >,
         frame: u32,
         terrain: Option<&crate::game_logic::game_logic::FlightTerrainView<'_>>,
@@ -171,7 +171,7 @@ impl CombatSystem {
         dt: f32,
         objects: &mut crate::game_logic::HostObjectStore,
         mut countermeasures: Option<
-            &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+            &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
         >,
         frame: u32,
         terrain: Option<&crate::game_logic::game_logic::FlightTerrainView<'_>>,
@@ -213,7 +213,7 @@ impl CombatSystem {
         dt: f32,
         objects: &mut crate::game_logic::HostObjectStore,
         mut countermeasures: Option<
-            &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+            &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
         >,
         frame: u32,
         terrain: Option<&crate::game_logic::game_logic::FlightTerrainView<'_>>,
@@ -243,7 +243,7 @@ impl CombatSystem {
         callback: ProjectileCallback,
         objects: &mut crate::game_logic::HostObjectStore,
         countermeasures: Option<
-            &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+            &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
         >,
         frame: u32,
         terrain: Option<&crate::game_logic::game_logic::FlightTerrainView<'_>>,
@@ -279,7 +279,7 @@ impl CombatSystem {
         callback: ProjectileCallback,
         objects: &mut crate::game_logic::HostObjectStore,
         mut countermeasures: Option<
-            &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+            &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
         >,
         frame: u32,
         terrain: Option<&crate::game_logic::game_logic::FlightTerrainView<'_>>,
