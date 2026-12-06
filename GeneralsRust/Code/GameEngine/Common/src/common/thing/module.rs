@@ -1087,7 +1087,11 @@ pub trait StealthDetectorControlInterface {
 }
 
 pub trait StealthDisguiseControlInterface {
-    fn disguise_as_template(&mut self, template_name: Option<String>, current_frame: u32);
+    fn set_disguise(
+        &mut self,
+        identity: Option<generals_game_domain::stealth::DisguiseIdentity>,
+        current_frame: u32,
+    );
 }
 
 pub trait PayloadTargetControlInterface {

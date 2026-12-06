@@ -611,18 +611,7 @@ impl SpectreGunshipUpdate {
             return false;
         }
 
-        let mut disguised_player_index = None;
-        for mut behavior in target.get_behavior_modules() {
-            let Ok(guard) = behavior.access() else {
-                continue;
-            };
-            if let Some(idx) = guard.get_disguised_player_index() {
-                disguised_player_index = Some(idx);
-                break;
-            }
-        }
-
-        let Some(disguised_index) = disguised_player_index else {
+        let Some(disguised_index) = target.disguised_player_index() else {
             return false;
         };
 

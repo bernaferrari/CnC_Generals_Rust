@@ -207,7 +207,7 @@ impl Object {
     }
 
     pub fn get_stealth(&self) -> Option<StealthUpdateHandle> {
-        self.stealth.clone()
+        self.stealth.as_ref().map(|stealth| Arc::clone(&stealth.controller))
     }
 
     pub fn get_stealth_module(&self) -> Option<StealthUpdateHandle> {
@@ -218,8 +218,40 @@ impl Object {
         self.test_status(ObjectStatusTypes::Stealthed)
     }
 
-    pub fn set_stealth_module(&mut self, module: StealthUpdateHandle) {
-        self.stealth = Some(module);
+    pub fn set_stealth_module(&mut self, controller: StealthUpdateHandle) {
+        let disguise_identity = controller
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .disguise_identity_handle();
+        self.stealth = Some(InstalledStealth {
+            controller,
+            disguise_identity,
+        });
+    }
+
+    pub fn disguise_identity(&self) -> Option<crate::stealth_update::DisguiseIdentity> {
+        self.stealth.as_ref()?.disguise_identity.read().clone()
+    }
+
+    pub fn disguised_player_index(&self) -> Option<Int> {
+        self.stealth
+            .as_ref()?
+            .disguise_identity
+            .read()
+            .as_ref()
+            .map(|identity| identity.player_index)
+    }
+
+    pub(crate) fn identity_to_copy_for_disguise(
+        &self,
+    ) -> Option<crate::stealth_update::DisguiseIdentity> {
+        let player_index = self.get_controlling_player_id()? as Int;
+        self.disguise_identity().or_else(|| {
+            Some(crate::stealth_update::DisguiseIdentity {
+                template_name: self.get_template_name().to_owned(),
+                player_index,
+            })
+        })
     }
 
     pub fn get_ai_update_interface(&self) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
@@ -1700,4 +1732,70 @@ fn template_can_possibly_have_any_weapon(template: &dyn ThingTemplate) -> bool {
         .weapon_template_sets()
         .iter()
         .any(|set| set.has_any_weapons())
+}
+
+#[cfg(test)]
+mod disguise_tests {
+    use super::*;
+
+    #[test]
+    fn stealth_disguise_target_copies_the_identity_of_the_exact_object() {
+        use crate::common::DefaultThingTemplate;
+        use crate::stealth_update::{DisguiseIdentity, StealthUpdateModule};
+        use crate::team::Team;
+        use game_engine::common::thing::module::ModuleDataHandle;
+        use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
+
+        let id = 4253;
+        let make_object = |template_name: &str, player_id| {
+            let mut team = Team::new(template_name.into(), id);
+            team.set_controlling_player_id(Some(player_id));
+            Object::new_unpublished_preparing_ai(
+                Arc::new(DefaultThingTemplate::new(template_name.into())),
+                id,
+                ObjectStatusMaskType::none(),
+                Some(Arc::new(RwLock::new(team))),
+                false,
+                None,
+                None,
+            )
+            .expect("staged disguise target")
+        };
+        let target = make_object("GLAVehicleBombTruck", 1);
+        let peer = make_object("AmericaVehicleHumvee", 2);
+        let expected = DisguiseIdentity {
+            template_name: "ChinaVehicleTroopCrawler".into(),
+            player_index: 3,
+        };
+        let mut module = StealthUpdateModule::new_staged(
+            9,
+            ModuleDataHandle::new(StealthUpdateModuleData::default()),
+            id,
+        );
+        let controller = module.bind_construction_owner(&target, true);
+        target.write().unwrap().set_stealth_module(Arc::clone(&controller));
+
+        let mut runtime = controller.lock().unwrap();
+        runtime.set_disguise(Some(expected.clone()), 12);
+        // This query holds the Object borrow even while the module is busy.
+        assert_eq!(
+            target.read().unwrap().identity_to_copy_for_disguise(),
+            Some(expected)
+        );
+        assert_eq!(
+            peer.read().unwrap().identity_to_copy_for_disguise(),
+            Some(DisguiseIdentity {
+                template_name: "AmericaVehicleHumvee".into(),
+                player_index: 2,
+            })
+        );
+        runtime.set_disguise(None, 13);
+        assert_eq!(
+            target.read().unwrap().identity_to_copy_for_disguise(),
+            Some(DisguiseIdentity {
+                template_name: "GLAVehicleBombTruck".into(),
+                player_index: 1,
+            })
+        );
+    }
 }

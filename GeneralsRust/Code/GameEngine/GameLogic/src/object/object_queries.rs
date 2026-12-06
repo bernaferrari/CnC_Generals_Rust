@@ -796,7 +796,7 @@ impl Object {
     /// Enable/disable stealth capability.
     pub fn enable_stealth_capability(&mut self, enabled: bool) {
         if let Some(stealth) = &self.stealth {
-            if let Ok(mut guard) = stealth.lock() {
+            if let Ok(mut guard) = stealth.controller.lock() {
                 let _ = guard.receive_grant(enabled, 0, TheGameLogic::get_frame());
                 return;
             }

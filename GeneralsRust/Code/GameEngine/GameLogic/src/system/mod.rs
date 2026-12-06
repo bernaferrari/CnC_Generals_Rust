@@ -11,7 +11,6 @@ pub mod detection_events;
 pub mod detection_manager;
 pub mod detection_modifiers;
 pub mod detection_performance;
-pub mod disguise_manager;
 pub mod engine_stores;
 pub mod world_ctx;
 pub mod world_logic_managers;

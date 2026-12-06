@@ -1518,25 +1518,19 @@ impl SpecialAbilityUpdate {
                     Some(target) => target,
                     None => return,
                 };
-                let template_name = target
-                    .read()
-                    .ok()
-                    .map(|g| g.get_template().get_name().to_string());
-                if let Some(template_name) = template_name {
-                    let _ = self.with_object(|obj_guard| {
-                        if let Some(module) = obj_guard.find_update_module("StealthUpdate") {
-                            module.with_module(|module| {
-                                if let Some(disguise) =
-                                    module.get_stealth_disguise_control_interface()
-                                {
-                                    disguise.disguise_as_template(
-                                        Some(template_name),
-                                        TheGameLogic::get_frame(),
-                                    );
-                                }
-                            });
-                        }
-                    });
+                let identity = target.read().ok()
+                    .and_then(|target| target.identity_to_copy_for_disguise());
+                if let Some(identity) = identity {
+                    let module = self
+                        .with_object(|object| object.find_update_module("StealthUpdate"))
+                        .flatten();
+                    if let Some(module) = module {
+                        module.with_module(|module| {
+                            if let Some(disguise) = module.get_stealth_disguise_control_interface() {
+                                disguise.set_disguise(Some(identity), TheGameLogic::get_frame());
+                            }
+                        });
+                    }
                 }
             }
             _ => {

@@ -280,38 +280,17 @@ impl InGameUI {
         None
     }
 
-    fn mouseover_tooltip_template_for_object(object: &Object) -> String {
+    fn mouseover_tooltip_color_for_object(
+        object: &Object,
+        disguise_player: Option<i32>,
+    ) -> [u8; 4] {
         let local_player = player_list()
             .read()
             .ok()
             .and_then(|list| list.get_local_player().cloned());
         let local_player_guard = local_player.as_ref().and_then(|player| player.read().ok());
 
-        if Self::disguise_visible_player_index_for_object(object, local_player_guard.as_deref())
-            .is_some()
-        {
-            if let Some(template_name) = get_disguise_manager()
-                .lock()
-                .ok()
-                .and_then(|manager| manager.get_disguise(object.get_id()).ok())
-            {
-                return template_name;
-            }
-        }
-
-        object.get_template_name().to_string()
-    }
-
-    fn mouseover_tooltip_color_for_object(object: &Object) -> [u8; 4] {
-        let local_player = player_list()
-            .read()
-            .ok()
-            .and_then(|list| list.get_local_player().cloned());
-        let local_player_guard = local_player.as_ref().and_then(|player| player.read().ok());
-
-        if let Some(disguised_index) =
-            Self::disguise_visible_player_index_for_object(object, local_player_guard.as_deref())
-        {
+        if let Some(disguised_index) = disguise_player {
             if let Some(disguised_color) = player_list()
                 .read()
                 .ok()
@@ -345,7 +324,10 @@ impl InGameUI {
         [color.r, color.g, color.b, color.a]
     }
 
-    fn mouseover_tooltip_player_for_object(object: &Object) -> Option<Arc<RwLock<Player>>> {
+    fn mouseover_tooltip_player_for_object(
+        object: &Object,
+        disguise_player: Option<i32>,
+    ) -> Option<Arc<RwLock<Player>>> {
         let local_player = player_list()
             .read()
             .ok()
@@ -362,9 +344,7 @@ impl InGameUI {
             player = object.get_controlling_player();
         }
 
-        if let Some(disguised_index) =
-            Self::disguise_visible_player_index_for_object(object, local_player_guard.as_deref())
-        {
+        if let Some(disguised_index) = disguise_player {
             if let Some(disguised_player) = player_list()
                 .read()
                 .ok()

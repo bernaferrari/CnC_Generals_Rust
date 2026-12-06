@@ -1,4 +1,11 @@
-//! Authored settings shared by StealthUpdate parsing and simulation.
+//! Shared StealthUpdate settings and disguise identity.
+
+/// The template and player copied from a disguise target.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisguiseIdentity {
+    pub template_name: String,
+    pub player_index: i32,
+}
 
 /// C++ `StealthLevel` bits in `TheStealthLevelNames` order (StealthUpdate.h:43-62).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

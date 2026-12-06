@@ -1224,7 +1224,8 @@ fn visible_friendly_stealth_uses_module_friendly_opacity_like_cpp() {
     use gamelogic::common::DefaultThingTemplate;
     use generals_sim::object::ObjectStatusMaskType;
     use gamelogic::object::Object;
-    use gamelogic::stealth_update::{StealthUpdateModule, StealthUpdateModuleData};
+    use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
+    use gamelogic::stealth_update::StealthUpdateModule;
 
     let global_data = game_engine::common::ini::ini_game_data::ensure_global_data();
     let original_global_opacity = global_data.read().stealth_friendly_opacity;
@@ -1259,7 +1260,8 @@ fn disguised_friendly_stealth_leaves_opacity_and_second_pass_like_cpp_break() {
     use gamelogic::common::DefaultThingTemplate;
     use generals_sim::object::ObjectStatusMaskType;
     use gamelogic::object::Object;
-    use gamelogic::stealth_update::{StealthUpdateModule, StealthUpdateModuleData};
+    use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
+    use gamelogic::stealth_update::StealthUpdateModule;
 
     let object_id = 900_004;
     let template = Arc::new(DefaultThingTemplate::new(
@@ -1274,7 +1276,13 @@ fn disguised_friendly_stealth_leaves_opacity_and_second_pass_like_cpp_break() {
     stealth_module
         .get_stealth_disguise_control_interface()
         .unwrap()
-        .disguise_as_template(Some("ChinaVehicleTroopCrawler".to_string()), 0);
+        .set_disguise(
+            Some(gamelogic::stealth_update::DisguiseIdentity {
+                template_name: "ChinaVehicleTroopCrawler".into(),
+                player_index: 3,
+            }),
+            0,
+        );
 
     let mut drawable = BasicDrawable::new(DrawableId(4));
     drawable.set_object_id(Some(object_id));

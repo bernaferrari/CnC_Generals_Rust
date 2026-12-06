@@ -34,7 +34,6 @@ pub mod detection;
 pub mod detection_events;
 pub mod detection_modifiers;
 pub mod detection_performance;
-pub mod disguise;
 pub mod docking;
 pub mod dozer;
 pub mod error;

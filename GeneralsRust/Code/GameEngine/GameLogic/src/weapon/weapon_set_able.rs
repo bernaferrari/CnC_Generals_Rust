@@ -754,28 +754,7 @@ fn disguised_as_non_enemy(
     victim: &crate::object::Object,
     world: Option<&dyn AiWorld>,
 ) -> bool {
-    let Some(stealth) = victim.get_stealth() else {
-        return false;
-    };
-    let Ok(stealth_guard) = stealth.lock() else {
-        return false;
-    };
-    if !stealth_guard.is_disguised() {
-        return false;
-    }
-    drop(stealth_guard);
-
-    let mut disguised_index = None;
-    for mut behavior in victim.get_behavior_modules() {
-        let Ok(mut guard) = behavior.access() else {
-            continue;
-        };
-        if let Some(idx) = guard.get_disguised_player_index() {
-            disguised_index = Some(idx);
-            break;
-        }
-    }
-    let Some(idx) = disguised_index else {
+    let Some(idx) = victim.disguised_player_index() else {
         return false;
     };
     let Some(our_player) = (match world {

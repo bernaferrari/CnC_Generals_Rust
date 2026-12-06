@@ -36,10 +36,6 @@ pub trait BehaviorModuleInterface: Send + Sync + AsAny + Any + 'static {
     fn get_module_name_key(&self) -> NameKeyType {
         0
     }
-    /// Optional typed query used by callers that need disguise-owner context.
-    fn get_disguised_player_index(&self) -> Option<Int> {
-        None
-    }
     /// Enable/disable slow-death or similar behavior toggles (default no-op).
     fn set_sd_enabled(&mut self, enabled: bool) {
         let _ = enabled;

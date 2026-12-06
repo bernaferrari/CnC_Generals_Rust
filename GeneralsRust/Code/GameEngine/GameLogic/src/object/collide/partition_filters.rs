@@ -667,14 +667,7 @@ impl PartitionFilterStealthedAndUndetected {
             return None;
         }
 
-        let disguised_player_index = target
-            .get_behavior_modules()
-            .into_iter()
-            .filter_map(|mut module| module.access().ok()?.get_disguised_player_index())
-            .next();
-        let Some(disguised_player_index) = disguised_player_index else {
-            return None;
-        };
+        let disguised_player_index = target.disguised_player_index()?;
 
         self.with_source(context, |_, source_player| {
             let other_player = if let Some(context) = context {

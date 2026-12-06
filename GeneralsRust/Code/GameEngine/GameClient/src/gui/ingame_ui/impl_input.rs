@@ -779,41 +779,26 @@ impl InGameUI {
             .unwrap_or(Self::INVALID_DRAWABLE_ID)
     }
 
-    fn disguised_player_index_for_object(object: &Object) -> Option<i32> {
+    fn apparent_disguise_for_object(object: &Object) -> Option<DisguiseIdentity> {
         if !object.is_kind_of(KindOf::Disguiser) {
             return None;
         }
-
-        for mut behavior in object.get_behavior_modules() {
-            let Ok(behavior) = behavior.access() else {
-                continue;
-            };
-            if let Some(index) = behavior.get_disguised_player_index() {
-                return Some(index);
+        let local_player = player_list().read().ok()?.get_local_player().cloned()?;
+        let local_team = {
+            let local_player = local_player.read().ok()?;
+            if !local_player.is_player_active() {
+                return None;
             }
-        }
-        None
-    }
-
-    fn disguise_visible_player_index_for_object(
-        object: &Object,
-        local_player: Option<&Player>,
-    ) -> Option<i32> {
-        let disguised_index = Self::disguised_player_index_for_object(object)?;
-        let local_player = local_player?;
-        if !local_player.is_player_active() {
-            return None;
-        }
-
+            local_player.get_default_team()?
+        };
         let real_player = object.get_controlling_player()?;
         let real_player = real_player.read().ok()?;
-        let local_team = local_player.get_default_team()?;
         let local_team = local_team.read().ok()?;
         if real_player.get_relationship_with_team(&local_team) == Relationship::Allies {
             return None;
         }
 
-        Some(disguised_index)
+        object.disguise_identity()
     }
 
     fn command_hint_after_shroud_projection(
@@ -1615,14 +1600,19 @@ impl InGameUI {
                             guard.get_shrouded_status(self.player_id as i32),
                         );
                         if visible {
-                            let template_name = Self::mouseover_tooltip_template_for_object(&guard);
-                            let real_template = guard.get_template_name().to_string();
-                            if let Some(player) = Self::mouseover_tooltip_player_for_object(&guard)
+                            let disguise = Self::apparent_disguise_for_object(&guard);
+                            let real_template = guard.get_template_name();
+                            let template_name = disguise.as_ref().map_or(real_template, |identity| {
+                                identity.template_name.as_str()
+                            });
+                            let disguise_player = disguise.as_ref().map(|identity| identity.player_index);
+                            if let Some(player) =
+                                Self::mouseover_tooltip_player_for_object(&guard, disguise_player)
                             {
                                 if let Some(mut display_name) =
                                     Self::mouseover_tooltip_for_templates(
-                                        &template_name,
-                                        &real_template,
+                                        template_name,
+                                        real_template,
                                     )
                                 {
                                     if let Some(boxes) =
@@ -1643,7 +1633,7 @@ impl InGameUI {
                                             Self::mouseover_tooltip_is_multiplayer(),
                                         );
                                         let indicator =
-                                            Self::mouseover_tooltip_color_for_object(&guard);
+                                            Self::mouseover_tooltip_color_for_object(&guard, disguise_player);
                                         mouse.set_cursor_tooltip(
                                             display_name,
                                             Some(-1),

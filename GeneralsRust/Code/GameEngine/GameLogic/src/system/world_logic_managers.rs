@@ -11,7 +11,6 @@ use crate::system::beacon_manager::BeaconManager;
 use crate::system::detection_events::DetectionEventManager;
 use crate::system::detection_manager::DetectionManager;
 use crate::system::detection_modifiers::DetectionModifierCalculator;
-use crate::system::disguise_manager::DisguiseManager;
 use crate::system::explored_territory::ExploredTerritoryManager;
 use crate::system::stealth_conditions::StealthConditionsManager;
 use crate::system::stealth_manager::StealthManager;
@@ -23,7 +22,6 @@ use std::sync::{Arc, Mutex, RwLock};
 pub struct WorldLogicManagers {
     pub stealth: Arc<Mutex<StealthManager>>,
     pub detection: Arc<Mutex<DetectionManager>>,
-    pub disguise: Arc<Mutex<DisguiseManager>>,
     pub stealth_conditions: Arc<Mutex<StealthConditionsManager>>,
     pub stealth_upgrade: Arc<Mutex<StealthUpgradeManager>>,
     pub stealth_special_power: Arc<Mutex<StealthSpecialPowerManager>>,
@@ -68,7 +66,6 @@ impl WorldLogicManagers {
         Self {
             stealth: Arc::new(Mutex::new(StealthManager::new())),
             detection: Arc::new(Mutex::new(DetectionManager::new())),
-            disguise: Arc::new(Mutex::new(DisguiseManager::new())),
             stealth_conditions: Arc::new(Mutex::new(StealthConditionsManager::new())),
             stealth_upgrade: Arc::new(Mutex::new(StealthUpgradeManager::new())),
             stealth_special_power: Arc::new(Mutex::new(StealthSpecialPowerManager::new())),

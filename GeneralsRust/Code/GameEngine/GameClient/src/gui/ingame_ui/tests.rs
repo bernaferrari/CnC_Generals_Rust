@@ -286,6 +286,85 @@ mod tests {
     }
 
     #[test]
+    fn mouseover_disguise_uses_the_copied_player_and_template_for_enemies() {
+        use game_engine::common::thing::module::{Module, ModuleDataHandle};
+        use gamelogic::common::DefaultThingTemplate;
+        use generals_sim::object::ObjectStatusMaskType;
+        use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
+        use gamelogic::stealth_update::StealthUpdateModule;
+        use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+        use gamelogic::team::Team;
+
+        crate::test_support::ensure_ambient_host();
+        let services = new_world_services();
+        with_world_services(&services, || {
+            let viewer = Arc::new(RwLock::new(Player::new(0)));
+            let owner = Arc::new(RwLock::new(Player::new(1)));
+            let impersonated = Arc::new(RwLock::new(Player::new(2)));
+            let mut viewer_team = Team::new("Viewer".into(), 10);
+            viewer_team.set_controlling_player_id(Some(0));
+            viewer.write().unwrap().set_default_team(Some(Arc::new(RwLock::new(viewer_team))));
+            let mut owner_team = Team::new("Owner".into(), 11);
+            owner_team.set_controlling_player_id(Some(1));
+            let owner_team = Arc::new(RwLock::new(owner_team));
+            owner.write().unwrap().set_default_team(Some(Arc::clone(&owner_team)));
+            owner.write().unwrap().set_player_relationship_by_index(0, Relationship::Enemies);
+            {
+                let roster = services.players();
+                let mut roster = roster.write().unwrap();
+                roster.add_player(Arc::clone(&viewer));
+                roster.add_player(Arc::clone(&owner));
+                roster.add_player(Arc::clone(&impersonated));
+                roster.set_local_player_index(0);
+            }
+
+            let id = 900_015;
+            let mut template = DefaultThingTemplate::new("GLAVehicleBombTruck".into());
+            template.parse_object_fields_from_ini(&std::collections::HashMap::from([
+                ("KindOf".into(), "DISGUISER".into()),
+            ])).unwrap();
+            let object = Object::new_with_id(
+                Arc::new(template),
+                id,
+                ObjectStatusMaskType::none(),
+                Some(owner_team),
+            ).unwrap();
+            let mut module = StealthUpdateModule::new(
+                0,
+                ModuleDataHandle::new(StealthUpdateModuleData::default()),
+                id,
+            );
+            module.on_object_created();
+            let identity = DisguiseIdentity {
+                template_name: "ChinaVehicleTroopCrawler".into(),
+                player_index: 2,
+            };
+            module.get_stealth_disguise_control_interface().unwrap()
+                .set_disguise(Some(identity.clone()), 0);
+            {
+                let object = object.read().unwrap();
+                let apparent = InGameUI::apparent_disguise_for_object(&object);
+                assert_eq!(apparent, Some(identity));
+                let player = InGameUI::mouseover_tooltip_player_for_object(
+                    &object,
+                    apparent.map(|identity| identity.player_index),
+                ).unwrap();
+                assert!(Arc::ptr_eq(&player, &impersonated));
+            }
+
+            owner.write().unwrap().set_player_relationship_by_index(0, Relationship::Allies);
+            assert_eq!(InGameUI::apparent_disguise_for_object(&object.read().unwrap()), None);
+            owner.write().unwrap().set_player_relationship_by_index(0, Relationship::Enemies);
+            viewer.write().unwrap().set_defeated(true);
+            assert_eq!(InGameUI::apparent_disguise_for_object(&object.read().unwrap()), None);
+            viewer.write().unwrap().set_defeated(false);
+
+            module.get_stealth_disguise_control_interface().unwrap().set_disguise(None, 1);
+            assert_eq!(InGameUI::apparent_disguise_for_object(&object.read().unwrap()), None);
+        });
+    }
+
+    #[test]
     fn presentation_warehouse_tooltip_appends_dollar_value() {
         crate::test_support::ensure_ambient_host();
         Language::clear_localized_strings();

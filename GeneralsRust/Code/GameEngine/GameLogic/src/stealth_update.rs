@@ -1,5 +1,6 @@
 use crate::upgrade::UpgradeTemplatePlayerExt;
 use generals_sim::object::stealth_update::StealthUpdateRuntime;
+pub use generals_game_domain::stealth::DisguiseIdentity;
 use std::any::Any;
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
@@ -38,6 +39,10 @@ fn dual_world_registry_unavailable() -> bool {
 mod owned_reveal;
 
 pub type StealthUpdateHandle = Arc<Mutex<StealthController>>;
+
+// Readers frequently hold the Object lock. Controller updates can acquire that
+// lock, so publish one identity through an independent, short-lived borrow.
+pub(crate) type DisguiseIdentityHandle = Arc<parking_lot::RwLock<Option<DisguiseIdentity>>>;
 
 const STEALTH_NOT_WHILE_ATTACKING: u32 = 0x00000001;
 const STEALTH_NOT_WHILE_MOVING: u32 = 0x00000002;
@@ -131,8 +136,8 @@ pub struct StealthController {
     data: ModuleDataView<StealthUpdateModuleData>,
     object_id: ObjectID,
     runtime: StealthUpdateRuntime,
-    disguise_as_player_index: Int,
-    disguise_as_template_name: Option<String>,
+    disguise_identity: DisguiseIdentityHandle,
+    disguise_reveal_pending: bool,
     disguise_transition_frames: UnsignedInt,
     disguise_halfpoint_reached: Bool,
     transitioning_to_disguise: Bool,
@@ -150,8 +155,7 @@ impl std::fmt::Debug for StealthController {
             .field("enabled", &self.runtime.enabled)
             .field("pulse_phase_rate", &self.runtime.pulse_phase_rate)
             .field("pulse_phase", &self.runtime.pulse_phase)
-            .field("disguise_as_player_index", &self.disguise_as_player_index)
-            .field("disguise_as_template_name", &self.disguise_as_template_name)
+            .field("disguise_identity", &*self.disguise_identity.read())
             .field(
                 "disguise_transition_frames",
                 &self.disguise_transition_frames,
@@ -202,8 +206,8 @@ impl StealthController {
                 pulse_phase: pulse,
                 ..Default::default()
             },
-            disguise_as_player_index: -1,
-            disguise_as_template_name: None,
+            disguise_identity: Arc::default(),
+            disguise_reveal_pending: false,
             disguise_transition_frames: 0,
             disguise_halfpoint_reached: false,
             transitioning_to_disguise: false,
@@ -469,8 +473,9 @@ impl StealthController {
             return;
         }
 
-        let applying = self.disguise_as_template_name.is_some();
-        let revealing = !applying && self.disguise_as_player_index != -1;
+        let identity = self.disguise_identity.read().clone();
+        let applying = identity.is_some();
+        let revealing = !applying && self.disguise_reveal_pending;
         if !applying && !revealing {
             self.xfer_restore_disguise = false;
             return;
@@ -511,14 +516,12 @@ impl StealthController {
             return;
         };
 
-        let template_name = if applying {
-            self.disguise_as_template_name.clone()
-        } else {
-            Some(true_template)
-        };
+        let template_name = identity
+            .as_ref()
+            .map_or(true_template.as_str(), |identity| identity.template_name.as_str());
 
-        if let (Some(name), Some(client)) = (template_name, crate::helpers::TheGameClient::get()) {
-            if let Some(template) = crate::helpers::TheThingFactory::find_template(&name) {
+        if let Some(client) = crate::helpers::TheGameClient::get() {
+            if let Some(template) = crate::helpers::TheThingFactory::find_template(template_name) {
                 if let Some(old) = old_id {
                     client.destroy_drawable(old);
                 }
@@ -543,8 +546,8 @@ impl StealthController {
                 let night = crate::helpers::TheGlobalData::get()
                     .map(|g| g.get_time_of_day() == crate::common::audio::TimeOfDay::Night)
                     .unwrap_or(false);
-                let color = if applying {
-                    let disguise_idx = self.disguise_as_player_index;
+                let color = if let Some(identity) = &identity {
+                    let disguise_idx = identity.player_index;
                     let __player_list_arc = player_list();
         let local_idx = __player_list_arc.read().ok().and_then(|list| {
                         list.get_local_player().and_then(|local| {
@@ -632,7 +635,7 @@ impl StealthController {
                 }
             });
         } else {
-            self.disguise_as_player_index = -1;
+            self.disguise_reveal_pending = false;
             let successful_reveal = OBJECT_REGISTRY
                 .with_object(self.object_id, |obj| obj.get_current_victim_id().is_some())
                 .unwrap_or(false);
@@ -660,7 +663,11 @@ impl StealthController {
     }
 
     pub fn is_disguised(&self) -> bool {
-        self.disguise_as_template_name.is_some()
+        self.disguise_identity.read().is_some()
+    }
+
+    pub(crate) fn disguise_identity_handle(&self) -> DisguiseIdentityHandle {
+        Arc::clone(&self.disguise_identity)
     }
 
     pub fn get_friendly_opacity(&self) -> Real {
@@ -671,37 +678,44 @@ impl StealthController {
         self.runtime.frames_granted > 0
     }
 
-    pub fn disguise_as_template(
-        &mut self,
-        template_name: Option<String>,
-        _current_frame: UnsignedInt,
-    ) {
-        if let Some(template_name) = template_name {
-            self.disguise_as_template_name = Some(template_name);
-            self.disguise_as_player_index = OBJECT_REGISTRY
-                .with_object(self.object_id, |guard| guard.get_controlling_player_id())
-                .flatten()
-                .map(|player_id| player_id as Int)
-                .unwrap_or(0);
+    pub fn set_disguise(&mut self, identity: Option<DisguiseIdentity>, frame: UnsignedInt) {
+        if let Some(identity) = identity {
+            *self.disguise_identity.write() = Some(identity);
+            self.disguise_reveal_pending = false;
             self.runtime.enabled = true;
             self.transitioning_to_disguise = true;
             self.disguise_transition_frames = self.data.read().tuning.disguise_transition_frames;
             self.disguise_halfpoint_reached = false;
-            let now = TheGameLogic::get_frame();
-            if let Some(object) = TheGameLogic::find_object_by_id(self.object_id)
-                .or_else(|| OBJECT_REGISTRY.get_object(self.object_id))
-            {
-                if let Ok(guard) = object.read() {
-                    guard.reschedule_installed_update(self.data.handle(), now.saturating_add(1));
+            let owner = match &self.owner {
+                Some(owner) => owner.upgrade(),
+                None => TheGameLogic::find_object_by_id(self.object_id)
+                    .or_else(|| OBJECT_REGISTRY.get_object(self.object_id)),
+            };
+            if let Some(owner) = owner {
+                if let Ok(owner) = owner.read() {
+                    owner.reschedule_installed_update(self.data.handle(), frame.saturating_add(1));
                 }
             }
-        } else if self.disguised || self.disguise_as_template_name.is_some() {
-            self.disguise_as_template_name = None;
-            self.disguise_as_player_index = 0;
-            self.disguise_transition_frames = self.data.read().tuning.disguise_reveal_transition_frames;
-            self.transitioning_to_disguise = false;
-            self.disguise_halfpoint_reached = false;
+        } else if self.disguised || self.is_disguised() {
+            self.begin_disguise_reveal();
             self.disguised = false;
+        }
+    }
+
+    fn begin_disguise_reveal(&mut self) {
+        *self.disguise_identity.write() = None;
+        self.disguise_reveal_pending = true;
+        self.disguise_transition_frames = self.data.read().tuning.disguise_reveal_transition_frames;
+        self.transitioning_to_disguise = false;
+        self.disguise_halfpoint_reached = false;
+    }
+
+    fn disguise_xfer_fields(&self) -> (Int, String) {
+        let identity = self.disguise_identity.read();
+        if let Some(identity) = identity.as_ref() {
+            (identity.player_index, identity.template_name.clone())
+        } else {
+            (if self.disguise_reveal_pending { 0 } else { -1 }, String::new())
         }
     }
 
@@ -768,9 +782,8 @@ impl StealthController {
         let (stealth_delay, _, order_idles) = self.stealth_rules_for(owner_id);
 
         // C++ StealthUpdate.cpp:875-878 — permanently strip an active disguise.
-        if self.disguise_as_template_name.is_some() || self.disguised {
-            let now = TheGameLogic::get_frame();
-            self.disguise_as_template(None, now);
+        if self.is_disguised() || self.disguised {
+            self.set_disguise(None, TheGameLogic::get_frame());
         }
 
         let now = TheGameLogic::get_frame();
@@ -1325,9 +1338,9 @@ impl UpdateModuleInterface for StealthUpdateModule {
 }
 
 impl StealthDisguiseControlInterface for StealthUpdateModule {
-    fn disguise_as_template(&mut self, template_name: Option<String>, current_frame: u32) {
+    fn set_disguise(&mut self, identity: Option<DisguiseIdentity>, current_frame: u32) {
         if let Ok(mut controller) = self.controller.lock() {
-            controller.disguise_as_template(template_name, current_frame);
+            controller.set_disguise(identity, current_frame);
         }
     }
 }
@@ -1359,15 +1372,9 @@ impl Snapshotable for StealthUpdateModule {
         let mut pulse_phase = controller.runtime.pulse_phase;
         xfer.xfer_real(&mut pulse_phase)
             .map_err(|e| e.to_string())?;
-        let mut disguise_as_player_index = controller.disguise_as_player_index;
-        xfer.xfer_int(&mut disguise_as_player_index)
-            .map_err(|e| e.to_string())?;
-        let mut disguise_as_template_name = controller
-            .disguise_as_template_name
-            .clone()
-            .unwrap_or_default();
-        xfer.xfer_ascii_string(&mut disguise_as_template_name)
-            .map_err(|e| e.to_string())?;
+        let (mut player_index, mut template_name) = controller.disguise_xfer_fields();
+        xfer.xfer_int(&mut player_index).map_err(|e| e.to_string())?;
+        xfer.xfer_ascii_string(&mut template_name).map_err(|e| e.to_string())?;
         let mut disguise_transition_frames = controller.disguise_transition_frames;
         xfer.xfer_unsigned_int(&mut disguise_transition_frames)
             .map_err(|e| e.to_string())?;
@@ -1411,20 +1418,14 @@ impl Snapshotable for StealthUpdateModule {
             .map_err(|e| e.to_string())?;
         xfer.xfer_real(&mut controller.runtime.pulse_phase)
             .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut controller.disguise_as_player_index)
-            .map_err(|e| e.to_string())?;
-        let mut disguise_as_template_name = controller
-            .disguise_as_template_name
-            .clone()
-            .unwrap_or_default();
-        xfer.xfer_ascii_string(&mut disguise_as_template_name)
-            .map_err(|e| e.to_string())?;
+        let (mut player_index, mut template_name) = controller.disguise_xfer_fields();
+        xfer.xfer_int(&mut player_index).map_err(|e| e.to_string())?;
+        xfer.xfer_ascii_string(&mut template_name).map_err(|e| e.to_string())?;
         if xfer.get_xfer_mode() == XferMode::Load {
-            controller.disguise_as_template_name = if disguise_as_template_name.is_empty() {
-                None
-            } else {
-                Some(disguise_as_template_name)
-            };
+            controller.disguise_reveal_pending = template_name.is_empty() && player_index != -1;
+            *controller.disguise_identity.write() = (!template_name.is_empty()).then_some(
+                DisguiseIdentity { template_name, player_index },
+            );
         }
         xfer.xfer_unsigned_int(&mut controller.disguise_transition_frames)
             .map_err(|e| e.to_string())?;
@@ -1452,7 +1453,7 @@ impl Snapshotable for StealthUpdateModule {
             .map_err(|_| "StealthUpdateModule: controller lock poisoned".to_string())?;
         // C++ StealthUpdate::loadPostProcess: if (isDisguised()) where
         // isDisguised() is m_disguiseAsTemplate != NULL, not m_disguised.
-        if controller.disguise_as_template_name.is_some() {
+        if controller.is_disguised() {
             controller.xfer_restore_disguise = true;
         }
         Ok(())
@@ -1818,8 +1819,10 @@ mod tests {
             controller.runtime.enabled = false;
             controller.runtime.pulse_phase_rate = 0.37;
             controller.runtime.pulse_phase = 1.25;
-            controller.disguise_as_player_index = 3;
-            controller.disguise_as_template_name = Some("ChinaVehicleTroopCrawler".to_string());
+            *controller.disguise_identity.write() = Some(DisguiseIdentity {
+                template_name: "ChinaVehicleTroopCrawler".into(),
+                player_index: 3,
+            });
             controller.disguise_transition_frames = 17;
             controller.disguise_halfpoint_reached = true;
             controller.transitioning_to_disguise = true;
@@ -1845,10 +1848,12 @@ mod tests {
         assert!(!controller.runtime.enabled);
         assert_eq!(controller.runtime.pulse_phase_rate, 0.37);
         assert_eq!(controller.runtime.pulse_phase, 1.25);
-        assert_eq!(controller.disguise_as_player_index, 3);
         assert_eq!(
-            controller.disguise_as_template_name.as_deref(),
-            Some("ChinaVehicleTroopCrawler")
+            *controller.disguise_identity.read(),
+            Some(DisguiseIdentity {
+                template_name: "ChinaVehicleTroopCrawler".into(),
+                player_index: 3,
+            })
         );
         assert_eq!(controller.disguise_transition_frames, 17);
         assert!(controller.disguise_halfpoint_reached);
@@ -1869,15 +1874,20 @@ mod tests {
         module
             .get_stealth_disguise_control_interface()
             .expect("disguise interface")
-            .disguise_as_template(Some("GLAVehicleBombTruck".to_string()), 100);
+            .set_disguise(Some(DisguiseIdentity {
+                template_name: "ChinaVehicleTroopCrawler".into(),
+                player_index: 3,
+            }), 100);
 
         {
             let controller = module.controller.lock().unwrap();
             assert_eq!(
-                controller.disguise_as_template_name.as_deref(),
-                Some("GLAVehicleBombTruck")
+                *controller.disguise_identity.read(),
+                Some(DisguiseIdentity {
+                    template_name: "ChinaVehicleTroopCrawler".into(),
+                    player_index: 3,
+                })
             );
-            assert_eq!(controller.disguise_as_player_index, 0);
             assert!(controller.runtime.enabled);
             assert!(controller.transitioning_to_disguise);
             assert_eq!(controller.disguise_transition_frames, 12);
@@ -1892,11 +1902,11 @@ mod tests {
         module
             .get_stealth_disguise_control_interface()
             .expect("disguise interface")
-            .disguise_as_template(None, 110);
+            .set_disguise(None, 110);
 
         let controller = module.controller.lock().unwrap();
-        assert_eq!(controller.disguise_as_template_name, None);
-        assert_eq!(controller.disguise_as_player_index, 0);
+        assert!(!controller.is_disguised());
+        assert!(controller.disguise_reveal_pending);
         assert!(!controller.transitioning_to_disguise);
         assert_eq!(controller.disguise_transition_frames, 7);
         assert!(!controller.disguise_halfpoint_reached);
@@ -1912,7 +1922,10 @@ mod tests {
         data.tuning.order_idle_enemies_to_attack_me_upon_reveal = true;
         data.tuning.use_rider_stealth = true;
         let mut controller = StealthController::new(ModuleDataHandle::new(data), object_id);
-        controller.disguise_as_template(Some("GLAVehicleBombTruck".to_string()), 0);
+        controller.set_disguise(Some(DisguiseIdentity {
+            template_name: "ChinaVehicleTroopCrawler".into(),
+            player_index: 3,
+        }), 0);
         assert!(controller.is_disguised());
 
         controller.mark_as_detected();

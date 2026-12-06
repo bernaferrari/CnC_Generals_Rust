@@ -110,11 +110,7 @@ impl StealthController {
         // CPP disguiseAsObject(NULL) changes the reveal transition only once
         // the visual disguise is installed. A pending template alone is not it.
         if disguise && self.disguised {
-            self.disguise_as_template_name = None;
-            self.disguise_as_player_index = 0;
-            self.disguise_transition_frames = self.data.read().tuning.disguise_reveal_transition_frames;
-            self.transitioning_to_disguise = false;
-            self.disguise_halfpoint_reached = false;
+            self.begin_disguise_reveal();
         }
         if frames == 0 {
             self.runtime.detection_expires_frame = frame.wrapping_add(self.data.read().tuning.stealth_delay_frames);

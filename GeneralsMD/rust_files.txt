@@ -890,7 +890,6 @@
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/detection_manager.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/detection_modifiers.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/detection_performance.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/disguise_manager.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/explored_territory.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/game_initialization.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/game_logic_dispatch.rs
@@ -904,7 +903,6 @@
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/radar_notifier.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/rank_info.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/shroud_manager.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_api_guide.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_conditions.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_detection_comprehensive_tests.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_detection_integration_tests.rs

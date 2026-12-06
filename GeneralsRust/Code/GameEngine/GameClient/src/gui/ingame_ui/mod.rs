@@ -59,7 +59,7 @@ use gamelogic::object::registry::OBJECT_REGISTRY;
 use gamelogic::object::special_power_template::get_special_power_store;
 use generals_game_domain::command_options::SpecialPowerCommandOption;
 use gamelogic::player::{Player, player_list};
-use gamelogic::system::disguise_manager::get_disguise_manager;
+use generals_game_domain::stealth::DisguiseIdentity;
 use generals_sim::shroud::{ShroudState, ShroudVisibility};
 
 /// Re-export of the INI settings type from the Common crate's INI parser.

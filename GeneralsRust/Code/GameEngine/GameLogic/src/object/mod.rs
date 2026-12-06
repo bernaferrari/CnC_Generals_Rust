@@ -1214,6 +1214,11 @@ enum ObjectLifecycle {
     Finalized,
 }
 
+struct InstalledStealth {
+    controller: StealthUpdateHandle,
+    disguise_identity: crate::stealth_update::DisguiseIdentityHandle,
+}
+
 /// Main Object struct - the core game entity
 #[allow(dead_code)]
 pub struct Object {
@@ -1368,7 +1373,7 @@ pub struct Object {
     upgrade_module_handles: Vec<usize>,
     body: Option<Arc<Mutex<dyn BodyModuleInterface>>>,
     contain: Option<Arc<Mutex<dyn ContainModuleInterface>>>,
-    stealth: Option<StealthUpdateHandle>,
+    stealth: Option<InstalledStealth>,
     ai: Option<Arc<Mutex<dyn AIUpdateInterface>>>,
     physics: Option<PhysicsInterfaceHandle>,
 
