@@ -2,10 +2,10 @@
 use super::*;
 use crate::save_load::{GameDifficulty, SaveFileType};
 #[test]
-fn legacy_camera_restore_uses_saved_map_rules_not_active_or_application_maximum() {
+fn version_zero_camera_restore_preserves_captured_map_bounds_and_receiving_input() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
-        "legacy_camera_restore_uses_saved_map_rules_not_active_or_application_maximum",
+        "version_zero_camera_restore_preserves_captured_map_bounds_and_receiving_input",
         || {
             let temp = tempfile::tempdir().unwrap();
             let path = temp.path().join("SavedCamera.map");
@@ -81,20 +81,10 @@ fn legacy_camera_restore_uses_saved_map_rules_not_active_or_application_maximum(
             // detached candidate will load; an un-loaded Skirmish is not a
             // valid complete roster for this map.
             assert!(source.load_map(path.to_str().unwrap()));
+            source.session_view.camera.settings.capture_default(0.75).unwrap();
+            assert_eq!(source.session_view.camera.settings.bounds(), (100., 450.));
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
-            let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-            let captured = source.capture_logic_camera_continuation().unwrap();
-            let mut legacy = serde_json::to_value(captured).unwrap();
-            legacy["script_default_camera_max_height"] = serde_json::json!(0.75);
-            legacy["owned_extras"]["camera_settings"] = serde_json::Value::Null;
-            let logic: crate::game_logic::LogicCameraContinuation =
-                serde_json::from_value(legacy).unwrap();
-            logic.validate_archive().unwrap();
-            snapshot.camera_continuation =
-                Some(crate::save_load::snapshot::CameraContinuationSnapshot {
-                    logic,
-                    native: None,
-                });
+            let snapshot = builder.create_world_snapshot(&source).unwrap();
             let info = SaveGameInfo {
                 pristine_map_name: None,
                 filename: "camera".into(),

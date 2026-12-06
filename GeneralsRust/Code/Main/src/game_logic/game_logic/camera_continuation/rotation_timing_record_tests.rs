@@ -110,8 +110,6 @@ fn malformed_owned_rotation_rejects_capture_and_direct_admission_without_mutatio
     malformed
         .owned_extras
         .rotation_timing
-        .as_mut()
-        .unwrap()
         .turn_frames = 0;
     let mut receiving = GameLogic::new();
     let before = receiving.capture_camera_continuation().unwrap();
@@ -151,12 +149,7 @@ fn inconsistent_tracking_timing_rejects_capture_and_direct_admission_without_mut
     malformed
         .owned_extras
         .rotation_timing
-        .as_mut()
-        .unwrap()
         .turn_frames = 999;
-    // Keep the legacy remaining-time observation consistent with the malformed
-    // count, so this specifically exercises the tracking count/curve contract.
-    malformed.script_camera_rotate_remaining = (999 + 4) as f32 * 0.033;
     let mut receiving = GameLogic::new();
     let before = receiving.capture_camera_continuation().unwrap();
     assert!(
@@ -173,13 +166,4 @@ fn inconsistent_tracking_timing_rejects_capture_and_direct_admission_without_mut
             .unwrap_err()
             .contains("tracking rotation timing")
     );
-    let mut missing = GameLogic::decode_camera_continuation(&saved).unwrap();
-    missing.owned_extras.rotation_timing = None;
-    assert!(
-        receiving
-            .admit_camera_continuation(missing)
-            .unwrap_err()
-            .contains("missing its rotation timing")
-    );
-    assert_eq!(receiving.capture_camera_continuation().unwrap(), before);
 }

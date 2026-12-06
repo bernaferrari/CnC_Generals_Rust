@@ -32,6 +32,9 @@ The world stores objects by ObjectId, including disable masks and their
 deadlines, script flags, aircraft countermeasures, and active crate
 pickups. It also stores ordered requests, player state, and pickup history.
 
+The session camera record stores the current view, motion, rotation, settings,
+and pending camera commands. The archive can also carry native input state.
+
 The loader validates the archive, ownership references, and receiving
 templates before applying the snapshot. Post-load processing restores
 client drawables against the receiving objects and restarts eligible

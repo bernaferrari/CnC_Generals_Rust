@@ -116,7 +116,7 @@ fn logic_camera_continuation_peer_reset_and_malformed_candidates_leave_owner_unc
     assert!(GameLogic::decode_camera_continuation(&trailing).is_err());
     assert!(GameLogic::decode_camera_continuation(&baseline[..baseline.len() - 1]).is_err());
     let mut invalid = GameLogic::decode_camera_continuation(&baseline).unwrap();
-    invalid.script_camera_focus_estimate.x = f32::NAN;
+    invalid.owned_extras.target.x = f32::NAN;
     assert!(
         GameLogic::decode_camera_continuation(&bincode_legacy::serialize(&invalid).unwrap())
             .is_err()

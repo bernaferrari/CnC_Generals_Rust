@@ -104,8 +104,11 @@ fn camera_record_preserves_tracking_turn_hold_cache_and_actual_frame_future() {
     source.session_view.scripted.script_camera_freeze_time = true;
     let bytes = source.capture_camera_continuation().unwrap();
     let state = GameLogic::decode_camera_continuation(&bytes).unwrap();
-    assert_eq!(state.script_look_toward_hold_seconds, 4. * 33. / 1000.);
-    assert_eq!(state.script_camera_rotate_remaining, 5. * 0.033);
+    let registers = crate::presentation_frame::camera::registers::RotationRegisters::restore(
+        state.owned_rotation_registers().clone(),
+    );
+    assert_eq!(registers.hold_frames(), 4);
+    assert_eq!(state.owned_rotation_timing().turn_frames, 3);
     let mut receiving = GameLogic::new();
     receiving.admit_camera_continuation(state).unwrap();
     for _ in 0..5 {
@@ -216,17 +219,15 @@ fn camera_owner_reset_cancels_actual_scalar_and_tracking_flags_without_replacing
 }
 
 #[test]
-fn conflicting_camera_target_observation_rejects_before_admission() {
-    let mut record = GameLogic::new()
+fn version_zero_camera_record_requires_target_and_rotation_timing() {
+    let record = GameLogic::new()
         .capture_logic_camera_continuation()
         .unwrap();
-    record.script_camera_focus_estimate.x += 1.;
-    let bytes = bincode_legacy::serialize(&record).unwrap();
-    assert!(
-        GameLogic::decode_camera_continuation(&bytes)
-            .unwrap_err()
-            .contains("ambiguous V2")
-    );
+    for field in ["target", "rotation_timing"] {
+        let mut value = serde_json::to_value(&record).unwrap();
+        value["owned_extras"].as_object_mut().unwrap().remove(field);
+        assert!(serde_json::from_value::<LogicCameraContinuation>(value).is_err());
+    }
 }
 
 #[path = "clip_record_tests.rs"]

@@ -61,7 +61,7 @@ pub(crate) fn write_native_camera_continuation(
 /// No persisted flag is needed: the decoded versioned owner record is canonical.
 pub(crate) fn read_owned_session_camera(snapshot: &super::WorldSnapshot) -> SaveLoadResult<bool> {
     Ok(decode(snapshot.camera_continuation.as_ref())?
-        .is_some_and(|state| state.logic.owned_camera_state().is_some()))
+        .is_some())
 }
 
 pub(crate) fn read_native_camera_continuation(
@@ -82,7 +82,7 @@ mod tests {
             .unwrap();
         let record = snapshot.camera_continuation.as_mut().unwrap();
         let mut invalid = serde_json::to_value(&record.logic).unwrap();
-        invalid["script_camera_focus_estimate"] = serde_json::json!([91.0, 0.0, 0.0]);
+        invalid["owned_extras"]["camera_settings"]["effective_max"] = serde_json::json!(-1.0);
         record.logic = serde_json::from_value(invalid).unwrap();
         let mut receiver = GameLogic::new();
         receiver.queue_pending_camera_zoom(1.5, 7.0);

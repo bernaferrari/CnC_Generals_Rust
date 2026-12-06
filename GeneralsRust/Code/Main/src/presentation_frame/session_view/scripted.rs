@@ -2,23 +2,6 @@
 //! Transport queues and positional save records remain separate adapters.
 use super::waypoint::WaypointMotion;
 use crate::game_logic::ObjectId;
-use glam::Vec3;
-
-/// Detached observation checked against the camera's rotation registers.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct CameraObjectTracking {
-    pub(crate) hold_frames: u32,
-    pub(crate) last_position: Vec3,
-}
-impl CameraObjectTracking {
-    pub(crate) fn validate(&self) -> Result<(), String> {
-        if self.hold_frames > i32::MAX as u32 / 33 || !self.last_position.is_finite() {
-            Err("invalid camera object tracking continuation".into())
-        } else {
-            Ok(())
-        }
-    }
-}
 
 #[derive(Debug)]
 pub(crate) struct ScriptCameraState {

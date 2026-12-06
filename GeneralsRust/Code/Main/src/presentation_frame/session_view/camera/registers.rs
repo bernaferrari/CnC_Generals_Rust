@@ -150,22 +150,6 @@ impl RotationRegisters {
         }
     }
 
-    /// Import the EXISTING retained Rust tracking value from a historical V7
-    /// DTO. This preserves that record's promised continuation, not proof that
-    /// C++ had offered/observed it before that historical record was written.
-    pub(crate) fn import_v7_tracking(
-        id: u32,
-        target: [f32; 3],
-        active: bool,
-        hold_frames: u32,
-    ) -> Self {
-        let mut owner = Self::default();
-        owner.begin_tracking(id, hold_frames);
-        owner.observe_tracking(Some(glam::Vec3::new(target[0], target[2], target[1])));
-        owner.active = active;
-        owner
-    }
-
     /// V7 scalar records did not retain inactive end words or trailing cache.
     /// Do not guess those missing source values from current camera position.
     pub(crate) fn import_v7_scalar(start: f32, active_end: Option<f32>) -> Self {
@@ -197,6 +181,7 @@ impl RotationRegisters {
         };
         (finite(self.first), self.active.then(|| finite(self.second)))
     }
+    #[cfg(test)]
     pub(crate) fn legacy_id(&self) -> Option<u32> {
         self.tracking_id().filter(|id| *id != 0)
     }

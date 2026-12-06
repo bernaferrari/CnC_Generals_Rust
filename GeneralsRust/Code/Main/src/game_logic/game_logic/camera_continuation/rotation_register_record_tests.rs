@@ -106,7 +106,7 @@ fn malformed_saved_registers_and_projection_reject_before_receiving_mutation() {
     ];
     for registers in invalid {
         let mut direct = GameLogic::decode_camera_continuation(&valid).unwrap();
-        direct.owned_extras.rotation_registers = Some(registers);
+        direct.owned_extras.rotation_registers = registers;
         assert!(
             GameLogic::decode_camera_continuation(&bincode_legacy::serialize(&direct).unwrap())
                 .is_err()
@@ -114,10 +114,6 @@ fn malformed_saved_registers_and_projection_reject_before_receiving_mutation() {
         assert!(receiver.admit_camera_continuation(direct).is_err());
         assert_eq!(receiver.capture_camera_continuation().unwrap(), before);
     }
-    let mut missing = GameLogic::decode_camera_continuation(&valid).unwrap();
-    missing.owned_extras.rotation_timing = None;
-    assert!(receiver.admit_camera_continuation(missing).is_err());
-    assert_eq!(receiver.capture_camera_continuation().unwrap(), before);
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
 }
 

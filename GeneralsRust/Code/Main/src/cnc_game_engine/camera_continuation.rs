@@ -219,34 +219,30 @@ impl NativeCameraContinuation {
         logic: &crate::game_logic::LogicCameraContinuation,
     ) -> Result<(), String> {
         if let Some(native) = &self.1.rotation_registers {
-            if logic.owned_rotation_registers() != Some(native) {
+            if logic.owned_rotation_registers() != native {
                 return Err("logic/native complete camera registers disagree".into());
             }
         }
         if let Some(native) = self.1.rotation_timing {
-            if logic
-                .owned_rotation_timing()
-                .is_none_or(|logic| !logic.same_observation(native))
-            {
-                return Err("logic/native scalar rotation time absent or disagrees".into());
+            if !logic.owned_rotation_timing().same_observation(native) {
+                return Err("logic/native scalar rotation time disagrees".into());
             }
         }
         if let Some(shake) = self.1.shake_policy {
             shake.validate()?;
         }
         if let Some(native) = self.1.shake_policy {
-            if logic.owned_shake_policy() != Some(native) {
+            if logic.owned_shake_policy() != native {
                 return Err("logic/native shake policy absent or disagrees".into());
             }
         }
         if let Some(native) = self.1.clip_policy {
-            if logic.owned_clip_policy() != Some(native) {
+            if logic.owned_clip_policy() != native {
                 return Err("logic/native clip policy absent or disagrees".into());
             }
         }
-        if let (Some(native), Some(owned)) = (self.1.camera_settings, logic.owned_camera_settings())
-        {
-            if native != owned {
+        if let Some(native) = self.1.camera_settings {
+            if native != logic.owned_camera_settings() {
                 return Err("logic/native captured camera settings disagree".into());
             }
         }
@@ -256,10 +252,7 @@ impl NativeCameraContinuation {
         if logic.owned_follow_snap_immediate() != self.1.follow_snap_immediate {
             return Err("logic/native pending follow snap disagrees".into());
         }
-        let Some(owned) = logic.owned_camera_state() else {
-            // Raw/V1 inactive Rust records have no complete camera to compare.
-            return Ok(());
-        };
+        let owned = logic.owned_camera_state();
         if let Some(view) = self.1.completed_view {
             owned.validate_completed_view(view)?;
         }

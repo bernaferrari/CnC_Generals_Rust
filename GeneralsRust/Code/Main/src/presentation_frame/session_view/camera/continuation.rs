@@ -356,45 +356,4 @@ impl SessionCameraState {
         }
         Ok(())
     }
-
-    /// Historical Logic slots are projections, never independent live clocks.
-    /// The ordering is rotate, zoom, pitch, matching that positional record.
-    pub(crate) fn remaining_axis_seconds(
-        &self,
-        tracking: Option<&crate::presentation_frame::scripted::CameraObjectTracking>,
-        timing: Option<super::rotation::RotationTiming>,
-    ) -> [f32; 3] {
-        fn remaining(target: Option<f32>, duration: f32, frame: u32) -> f32 {
-            if target.is_none() {
-                return 0.0;
-            }
-            let count = (((duration * 1000.0) as i32).max(1) / 33).max(1) as u32;
-            count.saturating_sub(frame) as f32 * 0.033
-        }
-        let count = timing.map_or_else(
-            || (((self.camera_yaw_duration * 1000.) as i32).max(1) / 33).max(1) as u32,
-            |timing| timing.turn_frames,
-        );
-        let rotate = if self.camera_yaw_target.is_some() {
-            count
-                .saturating_add(tracking.map_or(0, |tracking| tracking.hold_frames))
-                .saturating_sub(self.camera_yaw_frame) as f32
-                * 0.033
-        } else {
-            0.
-        };
-        [
-            rotate,
-            remaining(
-                self.camera_zoom_target,
-                self.camera_zoom_duration,
-                self.camera_zoom_frame,
-            ),
-            remaining(
-                self.camera_pitch_target,
-                self.camera_pitch_duration,
-                self.camera_pitch_frame,
-            ),
-        ]
-    }
 }

@@ -589,11 +589,6 @@ impl SnapshotBuilder {
         }
         let camera_continuation =
             super::super::camera_continuation::decode(snapshot.camera_continuation.as_ref())?;
-        if let Some(camera) = camera_continuation.as_ref() {
-            game_logic
-                .validate_camera_continuation_admission(&camera.logic)
-                .map_err(SaveLoadError::Corrupted)?;
-        }
         if !game_logic.combat_particles().can_clear() {
             return Err(SaveLoadError::Corrupted(
                 "snapshot replacement requires the actual live receiving particle manager".into(),
@@ -764,7 +759,7 @@ impl SnapshotBuilder {
         game_logic.initial_skirmish_admission = initial_skirmish;
         game_logic.clear_victory_observation();
         // These are transient UI births, not snapshot state. Clear for every
-        // replacement, including legacy saves lacking a camera continuation.
+        // replacement, including detached snapshots without a camera continuation.
         // Production prepares this direct mutating restore on a detached candidate.
         game_logic.session_view.world_animations.clear();
         game_logic.health_events.clear();

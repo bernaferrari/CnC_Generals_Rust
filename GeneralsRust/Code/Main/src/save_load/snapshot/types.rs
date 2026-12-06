@@ -199,8 +199,7 @@ pub struct WorldSnapshot {
     /// Session-owned conductor continuations in Object registration order.
     pub railroad_cars: Vec<HostRailroadCar>,
 
-    /// v60 camera continuation (was the CAMC positional record heading
-    /// `lifecycle_tail`). None models a legacy save without a CAMC record.
+    /// Session camera state and optional native input. Live capture writes this record.
     #[serde(default)]
     pub camera_continuation: Option<CameraContinuationSnapshot>,
 
