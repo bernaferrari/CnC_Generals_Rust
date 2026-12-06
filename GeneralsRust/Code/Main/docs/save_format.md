@@ -34,7 +34,8 @@ ambient audio on the receiving mixer.
 
 ## Determinism
 
-Persist maps as a BTreeMap or as sorted rows. Capture and restore object
-records in ObjectId order. Identical typed records produce identical
-archive bytes. Save/load tests also exercise continued simulation after
-restore, including interleaved restores into independent worlds.
+Persist maps as a BTreeMap or as sorted rows. Encode object records by
+ObjectId and admit them in the saved global list order. This preserves
+the original game's object and team visitation rules. Identical typed
+records produce identical archive bytes. Save/load tests also exercise
+continued simulation after restore in independent worlds.

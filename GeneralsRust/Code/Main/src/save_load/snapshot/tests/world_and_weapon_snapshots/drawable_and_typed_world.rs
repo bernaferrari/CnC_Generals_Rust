@@ -262,6 +262,7 @@ fn typed_world_preserves_hacker_disable_tail() {
         HackerDisableChannelPhase::Packing,
         777,
     ));
+    world.lifecycle_records.object_order.push(object_id);
     world.objects.insert(object_id, object);
     let mut player = default_player_snapshot();
     player.id = 19;
@@ -327,6 +328,7 @@ fn typed_world_round_trips_logical_and_client_drawable_tails() {
     object.last_weapon_discharge_slot = 1;
     object.last_weapon_discharge_barrel = 2;
     object.last_weapon_discharge_frame = 7_654;
+    world.lifecycle_records.object_order.push(object_id);
     world.objects.insert(object_id, object);
     let mut player = default_player_snapshot();
     player.id = 20;
@@ -428,6 +430,7 @@ fn typed_world_round_trips_exact_player_template_binding_tail() {
         stored_supply_boxes: 6,
         generic_stored_supplies: 37,
     });
+    world.lifecycle_records.object_order.push(collector.id);
     world.objects.insert(collector.id, collector);
 
     let bytes = world.to_bytes().unwrap();
@@ -535,6 +538,7 @@ fn typed_world_round_trips_weapon_suspend_fx_tail() {
     object.weapons[0].last_fire_frame = 123;
     object.weapons[2].last_fire_frame = 456;
     object.weapon_suspend_fx_frames = vec![1_234, 0, 5_678];
+    world.lifecycle_records.object_order.push(object_id);
     world.objects.insert(object_id, object);
     let mut player = default_player_snapshot();
     player.id = 21;
@@ -619,6 +623,7 @@ fn typed_world_round_trips_temporary_weapon_tail() {
     let mut object = default_object_snapshot();
     object.id = object_id;
     object.temporary_weapon_runtime = Some(runtime.clone());
+    world.lifecycle_records.object_order.push(object_id);
     world.objects.insert(object_id, object);
     let mut player = default_player_snapshot();
     player.id = 22;
@@ -689,6 +694,7 @@ fn typed_world_appends_weapon_clip_residual() {
             WeaponFireStatus::BetweenFiringShots,
             WeaponFireStatus::OutOfAmmo,
         ];
+        world.lifecycle_records.object_order.push(object_id);
         world.objects.insert(object_id, object);
 
         let mut player = default_player_snapshot();

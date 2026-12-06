@@ -11,6 +11,7 @@ fn typed_world_preserves_player_and_object_ids() {
     source.players.push(player);
     let mut object = super::super::test_snapshot_defaults::default_object_snapshot();
     object.id = ObjectId(17);
+    source.lifecycle_records.object_order.push(object.id);
     source.objects.insert(object.id, object);
     let bytes = source.to_bytes().unwrap();
     let destination = WorldSnapshot::from_bytes(&bytes).unwrap();

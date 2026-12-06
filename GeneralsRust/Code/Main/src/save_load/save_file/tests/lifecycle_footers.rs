@@ -70,18 +70,14 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     let object = &snapshot.objects[&id];
     let body_kind = object.lifecycle.body_kind;
     let shape = object.lifecycle.geometry_shape.expect("saved Object shape");
-    let typed_order = snapshot
-        .lifecycle_records
-        .object_order
-        .clone()
-        .expect("typed OLST continuation must be captured");
+    let typed_order = &snapshot.lifecycle_records.object_order;
     let typed_repair = object.lifecycle.repair_dock.expect("saved RepairDock");
     let typed_weapon_leech = snapshot
         .lifecycle_records
         .weapon_leech
         .clone()
         .expect("typed WLCH continuation must be captured");
-    assert_eq!(typed_order, [id]);
+    assert_eq!(typed_order, &[id]);
     assert_eq!(typed_repair.last_repair, Some(crate::game_logic::ObjectId(900)));
     assert_eq!(typed_repair.health_per_frame_bits, 0.25f32.to_bits());
 
@@ -93,8 +89,8 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     assert_eq!(restored_object.lifecycle.current_layer, Some(3));
     assert_eq!(restored_object.lifecycle.frame_exit_not_busy, 88);
     assert_eq!(
-        archive.snapshot.lifecycle_records.object_order.as_ref(),
-        Some(&typed_order),
+        &archive.snapshot.lifecycle_records.object_order,
+        typed_order,
         "typed OLST state must survive compressed archive encoding"
     );
     assert_eq!(

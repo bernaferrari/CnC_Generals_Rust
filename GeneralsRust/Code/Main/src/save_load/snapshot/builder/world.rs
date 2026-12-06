@@ -204,7 +204,7 @@ impl SnapshotBuilder {
         let combat_projectile = super::super::combat_projectile_persist::capture_record(game_logic, &pending_combat)?;
         use crate::save_load::snapshot;
         let lifecycle_records = snapshot::LifecycleRecordSnapshots {
-            object_order: Some(snapshot::object_order_persist::capture_record(game_logic)),
+            object_order: snapshot::object_order_persist::capture_record(game_logic),
             subdual: snapshot::subdual_persist::capture_record(game_logic)?,
             supply_drops: snapshot::supply_drop_persist::capture_record(game_logic)?,
             warehouse_crippling: snapshot::warehouse_crippling_persist::capture_record(game_logic)?,
@@ -639,11 +639,7 @@ impl SnapshotBuilder {
             game_logic,
         )?;
         super::super::object_lifecycle::validate_repair_docks(&snapshot.objects, game_logic)?;
-        let object_order = snapshot.lifecycle_records.object_order.as_deref();
-        super::super::object_order_persist::validate(
-            object_order,
-            &snapshot.objects,
-        )?;
+        let object_order = &snapshot.lifecycle_records.object_order;
         let native_die =
             super::super::native_die_persist::decode(&snapshot.lifecycle_records.native_die)?;
         let stealth_grants =
@@ -1226,7 +1222,7 @@ impl SnapshotBuilder {
         let restored_team_energy = super::super::player_team_chunks::apply_members(
             game_logic,
             &player_team_chunks,
-            object_order,
+            Some(object_order),
         )?;
         if !restored_team_energy {
             game_logic.restore_player_power();

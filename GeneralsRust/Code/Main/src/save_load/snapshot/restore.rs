@@ -121,25 +121,6 @@ impl SnapshotBuilder {
 
     // Private helper methods for snapshot restoration
 
-    #[allow(dead_code)] // Save system: will be wired to full save/load integration
-    pub(super) fn restore_all_objects(
-        &self,
-        objects: &BTreeMap<ObjectId, ObjectSnapshot>,
-        next_object_id: u32,
-        game_logic: &mut GameLogic,
-    ) -> SaveLoadResult<()> {
-        self.restore_object_roster(
-            objects,
-            next_object_id,
-            &HashMap::new(),
-            None,
-            false,
-            game_logic,
-        )?;
-        Self::restore_all_weapon_barrel_cursors(objects, game_logic);
-        Ok(())
-    }
-
     pub(super) fn restore_object_roster(
         &self,
         objects: &BTreeMap<ObjectId, ObjectSnapshot>,
@@ -148,28 +129,19 @@ impl SnapshotBuilder {
             ObjectId,
             crate::game_logic::native_lifecycle::NativeLifecycleRuntime,
         >,
-        saved_order: Option<&[ObjectId]>,
+        saved_order: &[ObjectId],
         pathfinder_ready: bool,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
         let containment_parents = self.validate_object_restore_admission(objects, game_logic)?;
-        super::object_order_persist::validate(saved_order, objects)?;
         self.validate_receiving_object_templates(objects, game_logic)?;
-        let ids: Vec<ObjectId> = match saved_order {
-            Some(order) => order.to_vec(),
-            None => {
-                let mut ids: Vec<_> = objects.keys().copied().collect();
-                ids.sort();
-                ids
-            }
-        };
 
         // C++ ProductionUpdate::xfer rejects absent unit/upgrade definitions
         // (ProductionUpdate.cpp:1304–1328). A live object's synthesized template
         // cannot supply a queued unit's definition; an upgrade must resolve in
         // this candidate's own UpgradeCenter. Validate both catalogs before
         // restoring any objects, independently of their saved ID order.
-        for id in &ids {
+        for id in saved_order {
             if let Some(template) = game_logic.templates.get(&objects[id].template_name) {
                 if let Some(Err(error)) = &template.structure_topple_definition {
                     return Err(SaveLoadError::Corrupted(format!(
@@ -201,10 +173,8 @@ impl SnapshotBuilder {
         // GameStateMap.cpp:372–383 installs the counter before loading objects.
         game_logic.set_next_object_id_for_restore(ObjectId(next_object_id));
 
-        for id in ids {
-            let snapshot = objects.get(&id).ok_or_else(|| {
-                SaveLoadError::Corrupted(format!("Missing snapshot for object {}", id))
-            })?;
+        for id in saved_order {
+            let snapshot = &objects[id];
             self.restore_object_with_context(
                 snapshot,
                 native_lifecycle.get(&snapshot.id),

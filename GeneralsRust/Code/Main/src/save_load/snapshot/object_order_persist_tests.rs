@@ -160,11 +160,10 @@ fn typed_order_requires_exact_roster_coverage() {
         vec![700, 9, 444],
     ] {
         let ids: Vec<_> = ids.into_iter().map(ObjectId).collect();
-        assert!(validate(Some(&ids), &snapshot.objects).is_err());
+        assert!(validate(&ids, &snapshot.objects).is_err());
     }
     let ids = [ObjectId(300), ObjectId(9), ObjectId(700)];
-    validate_typed_payload(&ids).unwrap();
-    validate(Some(&ids), &snapshot.objects).unwrap();
+    validate(&ids, &snapshot.objects).unwrap();
 }
 
 #[test]
@@ -172,13 +171,11 @@ fn invalid_order_is_rejected_before_mutating_receiving_world() {
     let source = world();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let order = snapshot
-        .lifecycle_records
-        .object_order
-        .as_mut()
-        .unwrap();
-    // Duplicate the first row in typed state.
-    order[1] = order[0];
+    snapshot.lifecycle_records.object_order.clear();
+    assert!(snapshot.to_bytes().is_err());
+    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let decode_error = super::super::decode_bincode_world_snapshot(&bytes).unwrap_err();
+    assert!(decode_error.to_string().contains("Object list order"));
     let mut receiving = world();
     receiving.set_current_frame(713);
     let before = receiving.objects.ordered_ids().to_vec();

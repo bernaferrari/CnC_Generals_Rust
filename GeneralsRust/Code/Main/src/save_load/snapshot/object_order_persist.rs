@@ -10,27 +10,10 @@ pub(super) fn capture_record(world: &GameLogic) -> Vec<ObjectId> {
     world.objects.ordered_ids().to_vec()
 }
 
-/// Validate object-independent typed shape before any receiving world is
-/// mutated. Coverage against the object roster remains world-scoped validation.
-pub(super) fn validate_typed_payload(order: &[ObjectId]) -> SaveLoadResult<()> {
-    let mut seen = HashSet::with_capacity(order.len());
-    for id in order {
-        if id.0 == 0 || !seen.insert(*id) {
-            return Err(corrupted("invalid or duplicate object"));
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn validate(
-    order: Option<&[ObjectId]>,
+    order: &[ObjectId],
     objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
-    let Some(order) = order else {
-        // Historical native saves did not record list order. Their former
-        // sorted-ID restoration remains the explicitly limited fallback.
-        return Ok(());
-    };
     if order.len() != objects.len() {
         return Err(corrupted("list does not cover all object records"));
     }

@@ -47,9 +47,8 @@ pub struct LifecycleRecordSnapshots {
     /// Native lifecycle continuation and transport payload latches.
     #[serde(default)]
     pub native_lifecycle: Option<NativeLifecycleRecordSnapshot>,
-    /// Explicit global Object admission order.
-    #[serde(default)]
-    pub object_order: Option<Vec<ObjectId>>,
+    /// Global Object order in the saved world, from head to tail.
+    pub object_order: Vec<ObjectId>,
     /// Native Die receipts, SlowDeath flight, and pending physical removals.
     #[serde(default)]
     pub native_die: NativeDieRecordSnapshot,
@@ -127,9 +126,6 @@ pub struct LifecycleRecordSnapshots {
 impl LifecycleRecordSnapshots {
     /// Validate each world continuation before creating a receiving world.
     pub(super) fn validate(&self) -> SaveLoadResult<()> {
-        if let Some(rows) = &self.object_order {
-            super::object_order_persist::validate_typed_payload(rows)?;
-        }
         if let Some(rows) = &self.rebuild_holes {
             super::rebuild_hole_persist::validate_typed_payload(rows)?;
         }

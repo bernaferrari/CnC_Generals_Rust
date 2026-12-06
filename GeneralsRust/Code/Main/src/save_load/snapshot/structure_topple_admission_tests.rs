@@ -31,9 +31,12 @@ fn invalid_receiving_definition_rejects_before_live_objects_are_cleared_or_resto
     receiving.templates.insert(invalid.name.clone(), invalid);
     assert!(
         builder
-            .restore_all_objects(
+            .restore_object_roster(
                 &snapshot.objects,
                 snapshot.next_object_id,
+                &std::collections::HashMap::new(),
+                &snapshot.lifecycle_records.object_order,
+                false,
                 &mut receiving
             )
             .is_err()

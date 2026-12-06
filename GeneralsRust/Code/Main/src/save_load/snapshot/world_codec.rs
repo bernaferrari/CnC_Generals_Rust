@@ -18,6 +18,10 @@ pub(super) fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Save
 
 pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     super::player::validate_player_records(&snapshot.players)?;
+    super::object_order_persist::validate(
+        &snapshot.lifecycle_records.object_order,
+        &snapshot.objects,
+    )?;
     snapshot.validate_pending_countermeasure_flares()?;
     snapshot.special_power_strikes.validate_particle_settings()?;
     let mut generated_mines = std::collections::HashSet::new();
@@ -189,16 +193,12 @@ mod tests {
         let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&crate::game_logic::GameLogic::new())
             .unwrap();
-        let typed = snapshot
-            .lifecycle_records
-            .object_order
-            .clone()
-            .expect("typed OLST record");
+        let typed = snapshot.lifecycle_records.object_order.clone();
         let snapshot = round_trip(&snapshot);
 
         assert_eq!(
-            snapshot.lifecycle_records.object_order.as_ref(),
-            Some(&typed),
+            snapshot.lifecycle_records.object_order,
+            typed,
             "typed save must preserve object IDs"
         );
     }
