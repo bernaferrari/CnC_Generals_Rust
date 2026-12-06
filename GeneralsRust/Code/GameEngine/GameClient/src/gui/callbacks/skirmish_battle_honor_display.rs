@@ -632,4 +632,18 @@ pub fn populate(
         &mut rows_to_skip,
         );
     }
+    // C++ adds 10px spacer images in rows 0 and 2. Direct column
+    // writes leave the final medal row at the list's text height.
+    for index in 0..listbox.items().len() {
+        let height = listbox.items()[index]
+            .column_data
+            .iter()
+            .filter_map(|cell| match cell {
+                ListBoxItemData::Image { height, .. } => Some(height.saturating_add(1)),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(10);
+        listbox.set_measured_row_height(index, height);
+    }
 }

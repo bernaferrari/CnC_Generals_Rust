@@ -1,7 +1,7 @@
 //! Projects the active offline menu into the native GPUI renderer.
 use super::{CnCGameEngine, GameState};
 use crate::gpui_menu::options_style::{OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
-use crate::gpui_menu::score::ScoreSummary;
+use crate::gpui_menu::{menu_button::ButtonArtwork, score::ScoreSummary, skirmish::BattleHonor};
 use crate::gpui_menu::{
     CreditLine, MapPreview, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
     MenuTextEdit, MenuWindow, StartPosition,
@@ -78,9 +78,40 @@ fn write_menu_artwork(
     image.save(destination).is_ok()
 }
 
+fn compose_button_strip(
+    prefix: &str,
+    directory: &Path,
+    export: &mut impl FnMut(&str) -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    use image::{RgbaImage, imageops};
+    let [left, middle, right] = ["Left", "Middle", "Right"].map(|piece| {
+        let path = export(&format!("{prefix}-{piece}"))?;
+        Some(image::open(path).ok()?.into_rgba8())
+    });
+    let (left, middle, right) = (left?, middle?, right?);
+    let middle_width = middle.width();
+    if middle_width == 0 {
+        return None;
+    }
+    // The C++ button repeats its center tile. Prepare one strip per state so
+    // resizing the GPUI button needs one image draw, not a node for every tile.
+    let tiles = 180_u32.saturating_sub(left.width() + right.width()).div_ceil(middle_width);
+    let right_start = left.width() + tiles * middle_width;
+    let mut strip = RgbaImage::new(right_start + right.width(), middle.height());
+    imageops::overlay(&mut strip, &left, 0, 0);
+    for tile in 0..tiles {
+        imageops::overlay(&mut strip, &middle, i64::from(left.width() + tile * middle_width), 0);
+    }
+    imageops::overlay(&mut strip, &right, i64::from(right_start), 0);
+    let path = directory.join(format!("{prefix}.png"));
+    strip.save(&path).ok()?;
+    Some(path)
+}
+
 struct MenuArtCache {
     directory: tempfile::TempDir,
     images: BTreeMap<String, Option<PathBuf>>,
+    buttons: Option<ButtonArtwork>,
 }
 
 #[derive(Default)]
@@ -135,8 +166,10 @@ impl GpuiMenuHost {
         world: &gamelogic::system::engine_stores::WorldServices,
         assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     ) {
-        if !screen.uses_skirmish_layout() && !screen.controls.iter().any(|control| {
-            matches!(control, MenuControl::ScoreSummary(_) | MenuControl::MapPreview(_))
+        let styled_buttons = screen.uses_shell_scene() || screen.uses_skirmish_layout()
+            || screen.layout == "scorescreen.wnd";
+        if !styled_buttons && !screen.controls.iter().any(|control| {
+            matches!(control, MenuControl::ScoreSummary(_) | MenuControl::MapPreview(_) | MenuControl::BattleHonors(_))
         }) {
             return;
         }
@@ -146,15 +179,16 @@ impl GpuiMenuHost {
             self.menu_artwork = Some(MenuArtCache {
                 directory,
                 images: BTreeMap::new(),
+                buttons: None,
             });
         }
-        let Some(cache) = &mut self.menu_artwork else { return };
+        let Some(MenuArtCache { directory, images, buttons }) = &mut self.menu_artwork else { return };
         let mut export = |name: &str| {
-            let index = cache.images.len();
-            cache.images
+            let index = images.len();
+            images
                 .entry(name.to_owned())
                 .or_insert_with(|| {
-                    let path = cache.directory.path().join(format!("{index}.png"));
+                    let path = directory.path().join(format!("{index}.png"));
                     if let Some(image) = client.receiving_ui_image(name) {
                         return write_menu_artwork(image, assets, &path).then_some(path);
                     }
@@ -167,12 +201,30 @@ impl GpuiMenuHost {
                 })
                 .clone()
         };
+        if styled_buttons {
+            if buttons.is_none()
+                && let Some(normal) = compose_button_strip("Buttons", directory.path(), &mut export)
+            {
+                *buttons = Some(ButtonArtwork {
+                    normal,
+                    highlighted: compose_button_strip("Buttons-HiLite", directory.path(), &mut export),
+                    pressed: compose_button_strip("Buttons-Pushed", directory.path(), &mut export),
+                    disabled: compose_button_strip("Buttons-Disabled", directory.path(), &mut export),
+                });
+            }
+            screen.button_art = buttons.clone();
+        }
         if screen.uses_skirmish_layout() {
             screen.frame_art = export("MainMenuRuler");
         }
         for control in &mut screen.controls {
             match control {
                 MenuControl::ScoreSummary(score) => score.resolve_artwork(&mut export),
+                MenuControl::BattleHonors(honors) => {
+                    for honor in honors {
+                        honor.image = export(&honor.image_name);
+                    }
+                }
                 MenuControl::MapPreview(preview) => {
                     preview.image = preview.image_name.as_deref().and_then(&mut export);
                 }
@@ -407,6 +459,7 @@ fn project_screen(
             shell_backdrop: None,
             shell_logo: None,
             frame_art: None,
+            button_art: None,
             options: None,
         });
     }
@@ -482,6 +535,7 @@ fn project_screen(
         shell_backdrop: None,
         shell_logo: None,
         frame_art: None,
+        button_art: None,
         options,
     })
 }
@@ -757,18 +811,26 @@ fn collect_controls(
         Some(WindowWidget::ListBox(list))
             if name.eq_ignore_ascii_case("SkirmishGameOptionsMenu.wnd:ListboxInfo") =>
         {
+            let mut honors = Vec::new();
             for (row, item) in list.items().iter().enumerate() {
                 for (column, data) in item.column_data.iter().enumerate() {
-                    if matches!(data, ListBoxItemData::Image { .. })
+                    if let ListBoxItemData::Image { name, .. } = data
                         && let Some(key) =
                             game_client::gui::callbacks::skirmish_game_options_menu::battle_honor_tooltip_at(
                                 list, row as i32, column as i32,
                             )
                     {
-                        projection.push(window, area, MenuControl::Label(manager.fetch_game_text(key)));
+                        honors.push(BattleHonor {
+                            image_name: name.clone(),
+                            image: None,
+                            label: manager.fetch_game_text(key),
+                            earned: item.column_colors.get(column).and_then(|color| *color)
+                                .is_some_and(|color| color.r == 255),
+                        });
                     }
                 }
             }
+            projection.push(window, area, MenuControl::BattleHonors(honors));
             return Some(());
         }
         Some(WindowWidget::ListBox(list)) if list.selection_mode() == SelectionMode::Single => {

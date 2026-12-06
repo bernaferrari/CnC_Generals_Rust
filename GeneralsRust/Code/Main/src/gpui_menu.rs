@@ -1,8 +1,9 @@
 //! Native menu presentation. The game process owns the receiving menu and world.
+pub(crate) mod menu_button;
 pub(crate) mod options_style;
 pub(crate) mod score;
 mod shell_style;
-mod skirmish;
+pub(crate) mod skirmish;
 mod text_input;
 
 use game_client::gui::gadgets::text::ValidationMode;
@@ -141,6 +142,7 @@ pub(crate) enum MenuControl {
     Text(MenuText),
     Credits(Vec<CreditLine>),
     MapPreview(MapPreview),
+    BattleHonors(Vec<skirmish::BattleHonor>),
     Progress {
         label: String,
         percent: u8,
@@ -201,6 +203,8 @@ pub(crate) struct MenuScreen {
     pub shell_logo: Option<PathBuf>,
     #[serde(default)]
     pub frame_art: Option<PathBuf>,
+    #[serde(default)]
+    pub button_art: Option<menu_button::ButtonArtwork>,
     #[serde(default)]
     pub options: Option<options_style::OptionsLayout>,
 }
@@ -648,6 +652,7 @@ impl Render for MenuView {
                         .into_any_element();
                 }
                 MenuControl::ScoreSummary(score) => return score.render(&colors),
+                MenuControl::BattleHonors(honors) => return skirmish::render_honors(honors),
                 MenuControl::MapPreview(preview) => {
                     return render_map_preview(preview, index, revision, &colors, cx);
                 }
@@ -715,6 +720,9 @@ impl Render for MenuView {
                 Some(false) => "○ ",
                 None => "",
             };
+            let button_art = (!checkbox && selected.is_none() && matches!(event, MenuAction::Press(_)))
+                .then_some(self.frame.screen.button_art.as_ref())
+                .flatten();
             let action = div()
                 .id(event.element_id())
                 .px_4()
@@ -742,14 +750,26 @@ impl Render for MenuView {
                         .bg(rgba(0x101d32de))
                         .text_center()
                 })
-                .child(SharedString::from(format!("{indicator}{text}")));
+                .when_some(button_art, |button, artwork| {
+                    button.relative().group(menu_button::GROUP)
+                        .bg(rgba(0x00000000))
+                        .border_color(rgba(0x00000000))
+                        .child(artwork.render(*enabled))
+                })
+                .child(div().relative().child(SharedString::from(format!("{indicator}{text}"))));
             if *enabled {
                 let alternate = alternate.clone();
                 action
                     .tab_index(index as isize)
                     .cursor_pointer()
-                    .focus(|style| style.bg(colors.accent).border_color(colors.primary))
-                    .hover(|style| style.bg(colors.accent))
+                    .when(button_art.is_none(), |button| {
+                        button.focus(|style| style.bg(colors.accent).border_color(colors.primary))
+                            .hover(|style| style.bg(colors.accent))
+                    })
+                    .when(button_art.is_some(), |button| {
+                        button.focus(|style| style.text_color(rgb(0xbaff0c)))
+                            .hover(|style| style.text_color(rgb(0xbaff0c)))
+                    })
                     .on_mouse_up(
                         gpui::MouseButton::Right,
                         cx.listener(move |view, _, _, cx| {
@@ -763,7 +783,8 @@ impl Render for MenuView {
                     }))
                     .into_any_element()
             } else {
-                action.text_color(colors.muted_foreground).into_any_element()
+                action.text_color(if button_art.is_some() { rgb(0x3e405c) } else { colors.muted_foreground })
+                    .into_any_element()
             }
         };
         let backdrop = self.frame.screen.shell_backdrop.as_deref()

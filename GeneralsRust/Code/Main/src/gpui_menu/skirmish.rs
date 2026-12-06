@@ -5,7 +5,68 @@ use gpui_kit::{
     AnyElement, FontWeight, ObjectFit, SharedString, base::ColorTokens, div, img, prelude::*, px,
     rgba,
 };
-use std::path::Path;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub(crate) struct BattleHonor {
+    #[serde(skip)]
+    pub image_name: String,
+    pub image: Option<PathBuf>,
+    pub label: String,
+    pub earned: bool,
+}
+
+struct HonorTooltip(SharedString);
+
+impl gpui_kit::Render for HonorTooltip {
+    fn render(
+        &mut self,
+        _: &mut gpui_kit::Window,
+        _: &mut gpui_kit::Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .max_w(px(280.))
+            .rounded_sm()
+            .px_2()
+            .py_1()
+            .bg(rgba(0x0b1422f5))
+            .text_color(gpui_kit::rgb(0xffffff))
+            .text_sm()
+            .child(self.0.clone())
+    }
+}
+
+pub(super) fn render_honors(honors: &[BattleHonor]) -> AnyElement {
+    div()
+        .grid()
+        .grid_cols(6)
+        .gap_2()
+        .w_full()
+        .children(honors.iter().enumerate().map(|(index, honor)| {
+            let label = SharedString::from(honor.label.clone());
+            let cell = div()
+                .id(("battle-honor", index))
+                .flex()
+                .justify_center()
+                .items_center()
+                .min_h(px(32.))
+                .tooltip(move |_, cx| cx.new(|_| HonorTooltip(label.clone())).into());
+            if let Some(path) = honor.image.as_deref() {
+                cell.child(
+                    img(path)
+                        .size(px(30.))
+                        .object_fit(ObjectFit::Contain)
+                        .opacity(if honor.earned { 1. } else { 0.48 }),
+                )
+            } else {
+                cell.text_xs()
+                    .truncate()
+                    .child(SharedString::from(honor.label.clone()))
+            }
+        }))
+        .into_any_element()
+}
 
 pub(super) fn render(
     screen: &MenuScreen,
@@ -17,6 +78,7 @@ pub(super) fn render(
     let mut main = Vec::new();
     let mut captions = Vec::new();
     let mut map = Vec::new();
+    let mut honors = Vec::new();
     let mut filters = Vec::new();
     let mut footer = Vec::new();
     for (index, row) in screen.rows().into_iter().enumerate() {
@@ -27,6 +89,7 @@ pub(super) fn render(
             }
             MenuRow::Control(MenuControl::MapCaption(_)) => &mut captions,
             MenuRow::Control(MenuControl::MapPreview(_)) => &mut map,
+            MenuRow::Control(MenuControl::BattleHonors(_)) => &mut honors,
             MenuRow::Control(MenuControl::Text(entry))
                 if entry.name.ends_with(":TextEntryMapDisplay") =>
             {
@@ -122,17 +185,21 @@ pub(super) fn render(
                                                 .children(main),
                                         ),
                                 )
-                                .children((!map.is_empty() || !captions.is_empty()).then(|| {
-                                    div()
-                                        .w(px(250.))
-                                        .flex_shrink_0()
-                                        .flex()
-                                        .flex_col()
-                                        .items_center()
-                                        .gap_2()
-                                        .children(captions)
-                                        .children(map)
-                                })),
+                                .children(
+                                    (!map.is_empty() || !captions.is_empty() || !honors.is_empty())
+                                        .then(|| {
+                                            div()
+                                                .w(px(250.))
+                                                .flex_shrink_0()
+                                                .flex()
+                                                .flex_col()
+                                                .items_center()
+                                                .gap_2()
+                                                .children(captions)
+                                                .children(map)
+                                                .children(honors)
+                                        }),
+                                ),
                         ),
                 )
                 .child(div().flex().justify_between().gap_3().children(footer)),
