@@ -72,7 +72,21 @@ save, reload, and a post-load order on the same executable.
 
 ## Reference revision 812bba6f1
 
-The requested release build averaged **32.765 ms/frame windowed** and
+The December 6 paired `lone_eagle_bench` run used the pinned release binaries
+at `812bba6f18e799c67fbf8f9f2674a062cf98fc69` on an Apple M2 Max. The display
+was unlocked and the two CPU idle samples before launch were 80.0% and 83.7%.
+These are wall-clock averages from one settled run per mode.
+
+| Mode | Boot to InGame | Logic ticks | Surface presents | ms/tick | ms/frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Windowed 1280 × 720 | 15.99 s | 301 | 309 | 33.629 | 32.759 |
+| Headless | 11.72 s | 302 | — | 32.037 | — |
+
+All 309 rendered windowed frames presented to the display (30.53 FPS).
+The windowed present stage averaged 1.130 ms, including 0.732 ms for the
+forward stage. Headless ms/tick includes the 30 Hz frame pacer.
+
+An earlier run of this release averaged **32.765 ms/frame windowed** and
 **30.798 ms/tick headless** on the Mac. Each number is the average of one
 run. The other Generals process remained running.
 
@@ -82,7 +96,7 @@ idle samples before launch were 79.33%, 81.84%, 81.13%, and 83.55%. No other
 Generals or compiler process was running at launch. The display was locked,
 so the run used the headless-only benchmark driver with the pinned
 `812bba6f1` release executable. The tick average includes the 30 Hz frame
-pacer. A quiet windowed result for this revision is pending.
+pacer.
 
 ## Earlier Mac arm64 runs
 
