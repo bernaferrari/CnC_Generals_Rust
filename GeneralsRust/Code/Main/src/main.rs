@@ -9,6 +9,13 @@
 //
 ////////////////////////////////////////////////////////////////////////////////
 
+// Parallel boot phases (object INI parse, inheritance resolution) are
+// allocation-dense; the platform malloc serializes them.  mimalloc's
+// thread-local heaps keep the worker scaling the hardware allows.
+#[cfg(not(target_arch = "wasm32"))]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 // FILE: main.rs
 //
 // Main entry point for game application (equivalent to WinMain.cpp)

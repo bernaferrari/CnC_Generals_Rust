@@ -974,7 +974,6 @@ impl WW3DAssetManager {
                 .map(|_| {
                     scope.spawn(|| {
                         let mut memo: HashMap<String, ObjectDefinition> = HashMap::new();
-                        let mut out = Vec::new();
                         loop {
                             let index = cursor.fetch_add(1, Ordering::Relaxed);
                             let Some(&name) = names.get(index) else {
@@ -988,11 +987,12 @@ impl WW3DAssetManager {
                                 &mut stack,
                                 default_ref,
                             ) {
-                                memo.insert(name.clone(), definition.clone());
-                                out.push((name.clone(), definition));
+                                // The memo doubles as the worker output exactly
+                                // like the serial shared map — no extra clone.
+                                memo.insert(name.clone(), definition);
                             }
                         }
-                        out
+                        memo.into_iter().collect::<Vec<_>>()
                     })
                 })
                 .collect();

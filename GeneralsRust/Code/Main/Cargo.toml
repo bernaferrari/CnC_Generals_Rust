@@ -60,6 +60,7 @@ hot-reload = []
 compressed-assets = []
 
 [dependencies]
+mimalloc = "0.1"
 async-lock = "3.4"
 tempfile = { workspace = true }
 flate2 = { workspace = true }
