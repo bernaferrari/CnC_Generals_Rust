@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "proxied-server",
+  "dolt_database": "cnc",
+  "project_id": "ec82ae4d-76e1-4312-8dcd-f360a2985683"
+}

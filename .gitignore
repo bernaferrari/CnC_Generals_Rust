@@ -114,3 +114,5 @@ daemon/*.log
 /GeneralsRust/Code/GameEngine/GameLogic/gamelogic_check_output*.txt
 **/.beads/dolt-server.log
 **/.beads/dolt-config.log
+.beads/proxieddb/
+*.gate.lock*
