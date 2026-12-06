@@ -221,7 +221,6 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                     ground_loan.geometry(),
                     world.map_loaded,
                     world.terrain.as_ref(),
-                    world.pathfinding_height_samples.as_ref(),
                     &world.pathfinding_system.grid,
                 );
                 world.pathfinding_system.grid.stamp_bridge_deck(
@@ -239,7 +238,6 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                     logical: None,
                     grid: &world.pathfinding_system.grid,
                     terrain: world.terrain.as_ref(),
-                    samples: world.pathfinding_height_samples.as_ref(),
                 };
                 view.highest_surface(object)
             };
@@ -294,7 +292,6 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                 logical: None,
                 grid,
                 terrain: world.terrain.as_ref(),
-                samples: world.pathfinding_height_samples.as_ref(),
             };
             let (object, fixture_partition_object) = (
                 world.objects.get_mut(&id).unwrap(),
@@ -364,9 +361,9 @@ fn native_save_restores_authored_smooth_flight_and_continues_owned_wall_lift() {
 }
 
 #[test]
-fn authored_map_raw_height_is_owned_and_uses_the_cpp_triangle_on_both_backends() {
+fn authored_map_raw_height_uses_cpp_triangles_and_edges_in_each_world() {
     isolated(
-        "authored_map_raw_height_is_owned_and_uses_the_cpp_triangle_on_both_backends",
+        "authored_map_raw_height_uses_cpp_triangles_and_edges_in_each_world",
         || {
             let dir = tempfile::TempDir::new().unwrap();
             let mut worlds = Vec::new();
@@ -400,15 +397,14 @@ fn authored_map_raw_height_is_owned_and_uses_the_cpp_triangle_on_both_backends()
                 let (mut world, _) = world(21.0, 3.0);
                 assert!(world.load_map(path.to_str().unwrap()));
                 assert!(
-                    world.terrain.is_some(),
+                    world.world_services.terrain().read().unwrap().has_height_map(),
                     "actual map admission retains owned raw heights"
                 );
                 let pos = Vec3::new(2.5, 60.0, 7.5);
                 let view = FlightTerrainView {
-                    logical: None,
+                    logical: Some(world.world_services.terrain().as_ref()),
                     grid: &world.pathfinding_system.grid,
                     terrain: world.terrain.as_ref(),
-                    samples: world.pathfinding_height_samples.as_ref(),
                 };
                 assert!(
                     (view.raw_ground(pos, 999.0) - 20.0 * (index as f32 + 1.0)).abs() < 2.0e-5,
@@ -433,10 +429,9 @@ fn authored_map_raw_height_is_owned_and_uses_the_cpp_triangle_on_both_backends()
             worlds[1].0.reset();
             let (first, pos) = &worlds[0];
             let view = FlightTerrainView {
-                logical: None,
+                logical: Some(first.world_services.terrain().as_ref()),
                 grid: &first.pathfinding_system.grid,
                 terrain: first.terrain.as_ref(),
-                samples: first.pathfinding_height_samples.as_ref(),
             };
             assert!((view.raw_ground(*pos, 999.0) - 20.0).abs() < 2.0e-5);
         },
@@ -459,7 +454,6 @@ fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
                             ground_loan.geometry(),
                             world.map_loaded,
                             world.terrain.as_ref(),
-                            world.pathfinding_height_samples.as_ref(),
                             &world.pathfinding_system.grid,
                         );
                     world.pathfinding_system.grid.stamp_bridge_deck(
@@ -583,7 +577,6 @@ fn flight_and_evacuation_ground_follow_receiving_raw_bytes_after_lowering() {
         grid: &world.pathfinding_system.grid,
         logical: Some(world.world_services.terrain().as_ref()),
         terrain: world.terrain.as_ref(),
-        samples: world.pathfinding_height_samples.as_ref(),
     };
     assert_eq!(view.raw_ground(point, -1.), 5.);
     assert_eq!(world.evacuation_surface_height(point, -1.), 5.);

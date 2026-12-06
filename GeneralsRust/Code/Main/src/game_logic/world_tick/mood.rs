@@ -558,7 +558,6 @@ impl GameLogic {
                                 ground_loan.geometry(),
                                 self.map_loaded,
                                 self.terrain.as_ref(),
-                                self.pathfinding_height_samples.as_ref(),
                                 &*grid,
                             );
                         grid.adjust_coord_to_ground_cell(
@@ -2379,7 +2378,6 @@ mod common_target_parity {
                 ground_loan.geometry(),
                 logic.map_loaded,
                 logic.terrain.as_ref(),
-                logic.pathfinding_height_samples.as_ref(),
                 &logic.pathfinding_system.grid,
             );
             logic
@@ -2407,7 +2405,6 @@ mod common_target_parity {
                 ground_loan.geometry(),
                 logic.map_loaded,
                 logic.terrain.as_ref(),
-                logic.pathfinding_height_samples.as_ref(),
                 &logic.pathfinding_system.grid,
             );
             logic
@@ -2504,7 +2501,6 @@ mod common_target_parity {
                 ground_loan.geometry(),
                 logic.map_loaded,
                 logic.terrain.as_ref(),
-                logic.pathfinding_height_samples.as_ref(),
                 &logic.pathfinding_system.grid,
             );
             logic
@@ -2531,7 +2527,6 @@ mod common_target_parity {
                 ground_loan.geometry(),
                 logic.map_loaded,
                 logic.terrain.as_ref(),
-                logic.pathfinding_height_samples.as_ref(),
                 &logic.pathfinding_system.grid,
             );
             logic

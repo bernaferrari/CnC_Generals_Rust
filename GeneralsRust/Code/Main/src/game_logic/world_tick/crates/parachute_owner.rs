@@ -338,7 +338,6 @@ impl GameLogic {
             grid: &self.pathfinding_system.grid,
             logical: Some(self.world_services.terrain().as_ref()),
             terrain: self.terrain.as_ref(),
-            samples: self.pathfinding_height_samples.as_ref(),
         };
         let altitude =
             rider.get_position().y - terrain.raw_ground(rider.get_position(), rider.ground_height);

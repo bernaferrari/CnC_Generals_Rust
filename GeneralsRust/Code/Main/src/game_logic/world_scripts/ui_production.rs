@@ -1597,7 +1597,6 @@ impl GameLogic {
             terrain.geometry(),
             self.map_loaded,
             self.terrain.as_ref(),
-            self.pathfinding_height_samples.as_ref(),
             grid,
         );
         if grid.layer_for_destination(position, &ground) != PathfindLayerEnum::Ground {

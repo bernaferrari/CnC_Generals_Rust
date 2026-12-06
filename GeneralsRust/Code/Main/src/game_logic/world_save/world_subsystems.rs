@@ -675,7 +675,6 @@ if let Ok(mut list) = __arc_bind.write() {
             logical: None,
             grid: &self.pathfinding_system.grid,
             terrain: self.terrain.as_ref(),
-            samples: self.pathfinding_height_samples.as_ref(),
         }
         .raw_ground(position, 0.0)
     }
@@ -700,18 +699,11 @@ if let Ok(mut list) = __arc_bind.write() {
         // second height authority once this world admits its Core map.
         #[cfg(feature = "game_client")]
         {
-            if let Some(h) = self.terrain.as_ref().map(|t| t.height_at_world(world_pos)) {
-                Some(h)
-            } else {
-                self.pathfinding_height_samples
-                    .as_ref()
-                    .and_then(|cache| self.cached_pathfind_height(world_pos, cache))
-            }
+            self.terrain.as_ref().map(|terrain| terrain.height_at_world(world_pos))
         }
         #[cfg(not(feature = "game_client"))]
         {
-            self.pathfinding_height_samples
-                .as_ref()
+            self.terrain.as_ref().and_then(|terrain| terrain.coarse_heights())
                 .and_then(|cache| self.cached_pathfind_height(world_pos, cache))
         }
     }
@@ -863,14 +855,15 @@ if let Ok(mut list) = __arc_bind.write() {
         height_die_target_world_y(terrain, &ini, structure_h) - ini.target_height
     }
 
-    pub(in super::super) fn cached_pathfind_height(
+    #[cfg(not(feature = "game_client"))]
+    fn cached_pathfind_height(
         &self,
         world_pos: Vec3,
         cache: &PathfindingHeightSamples,
     ) -> Option<f32> {
         let width = self.pathfinding_system.grid.width().max(0) as u32;
         let height = self.pathfinding_system.grid.height().max(0) as u32;
-        if cache.width != width || cache.height != height || width == 0 || height == 0 {
+        if cache.dimensions() != (width, height) || width == 0 || height == 0 {
             return None;
         }
         let cell = self.pathfinding_system.grid.world_to_grid(world_pos);
@@ -878,7 +871,7 @@ if let Ok(mut list) = __arc_bind.write() {
             return None;
         }
         let idx = (cell.y as u32 * width + cell.x as u32) as usize;
-        cache.values.get(idx).copied()
+        cache.values().get(idx).copied()
     }
 
     #[cfg(feature = "game_client")]
@@ -1052,6 +1045,12 @@ if let Ok(mut list) = __arc_bind.write() {
             .terrain()
             .read()
             .unwrap_or_else(|error| error.into_inner());
+        if !terrain.has_height_map()
+            && let Some(samples) = self.terrain.as_ref().and_then(|terrain| terrain.coarse_heights())
+            && samples.dimensions() == (width, height)
+        {
+            return Some(samples.values().to_vec());
+        }
         if terrain.has_height_map() || self.terrain.is_some() {
             let grid_size = self.pathfinding_system.grid.grid_size();
             let origin = self.pathfinding_system.grid.origin();
@@ -1069,8 +1068,7 @@ if let Ok(mut list) = __arc_bind.write() {
             }
             return Some(samples);
         }
-        let cache = self.pathfinding_height_samples.as_ref()?;
-        (cache.width == width && cache.height == height).then_some(cache.values.clone())
+        None
     }
 
     pub(crate) fn admit_saved_terrain_height_map(
@@ -1091,7 +1089,9 @@ if let Ok(mut list) = __arc_bind.write() {
             }
             self.terrain = None;
         }
-        self.pathfinding_height_samples = None;
+        if self.terrain.as_ref().is_some_and(|terrain| terrain.coarse_heights().is_some()) {
+            self.terrain = None;
+        }
         Ok(())
     }
 
@@ -1117,16 +1117,9 @@ if let Ok(mut list) = __arc_bind.write() {
         heights: &[f32],
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let expected_len = (width as usize).saturating_mul(height as usize);
-        if width == 0 || height == 0 || heights.len() != expected_len {
+        let Some(samples) = PathfindingHeightSamples::new(width, height, heights) else {
             return false;
-        }
-
-        self.pathfinding_height_samples = Some(PathfindingHeightSamples {
-            width,
-            height,
-            values: heights.to_vec(),
-        });
+        };
 
         // Raw loaded bytes remain canonical. Only worlds without a raw grid
         // use the coarse samples for ground queries.
@@ -1140,23 +1133,13 @@ if let Ok(mut list) = __arc_bind.write() {
             return true;
         }
 
+        self.terrain = Some(super::terrain::TerrainData::from_coarse_heights(
+            samples,
+            self.world_min,
+            self.world_max,
+        ));
         #[cfg(feature = "game_client")]
         {
-            let max_height = heights.iter().copied().fold(0.0_f32, f32::max).max(1.0_f32);
-            let mut heightmap =
-                game_client::terrain::height_map::HeightMap::new(width, height, max_height, 1.0);
-
-            for (dst, src) in heightmap.heights.iter_mut().zip(heights.iter().copied()) {
-                *dst = (src / max_height).clamp(0.0, 1.0);
-            }
-
-            let terrain = super::terrain::TerrainData::from_heightmap(
-                heightmap,
-                self.world_min,
-                self.world_max,
-                0,
-            );
-            self.terrain = Some(terrain);
             self.seed_pathfinding_from_terrain_with_effects(effects);
             let wall_height = self.pathfind_ai_rules().wall_height;
             ({
@@ -1168,7 +1151,6 @@ if let Ok(mut list) = __arc_bind.write() {
                     ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system.apply_structure_static_blocks(
@@ -1209,7 +1191,6 @@ if let Ok(mut list) = __arc_bind.write() {
                 ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.apply_structure_static_blocks(
@@ -1252,7 +1233,6 @@ if let Ok(mut list) = __arc_bind.write() {
                 ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             if insert {

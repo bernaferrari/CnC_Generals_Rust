@@ -1257,7 +1257,6 @@ pub struct GameLogic {
     pub(super) terrain: Option<super::terrain::TerrainData>,
     pub(super) runtime_road_segments: Arc<[crate::presentation_frame::PresentationRoadSegment]>,
     pub(super) runtime_terrain_texture_classes: Vec<super::script_loader::BlendTileTextureClass>,
-    pub(super) pathfinding_height_samples: Option<PathfindingHeightSamples>,
     pub(super) weather_state: RuntimeWeatherState,
     /// C++ `m_sleepyUpdates` host residual (`GameLogic.cpp:3699-3740`).
     pub(super) recurring_updates: generals_sim::recurring::RecurringUpdates,
@@ -1474,13 +1473,6 @@ impl Drop for GameLogic {
         gamelogic::system::engine_stores::uninstall_services(&self.world_services);
         crate::main_services::uninstall_main_services_if_current(&self.main_services);
     }
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct PathfindingHeightSamples {
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) values: Vec<f32>,
 }
 
 #[derive(Debug, Clone)]

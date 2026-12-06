@@ -2428,7 +2428,6 @@ impl GameLogic {
             logical: Some(self.world_services.terrain().as_ref()),
             grid: &self.pathfinding_system.grid,
             terrain: self.terrain.as_ref(),
-            samples: self.pathfinding_height_samples.as_ref(),
         };
         #[cfg(feature = "game_client")]
         let impact = {

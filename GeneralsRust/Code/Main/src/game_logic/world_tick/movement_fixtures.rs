@@ -95,7 +95,6 @@ pub(super) fn admitted_cell_position(logic: &GameLogic, unit: &Object, point: Ve
             ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
-            logic.pathfinding_height_samples.as_ref(),
             &*grid,
         );
         grid.adjust_coord_to_ground_cell(cell, center, &ground_source)

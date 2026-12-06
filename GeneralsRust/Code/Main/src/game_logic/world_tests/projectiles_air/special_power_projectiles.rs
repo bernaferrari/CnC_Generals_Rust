@@ -2519,7 +2519,9 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
     // clear for combat observation of RANGE residual (paralyze tested separately).
     // Flat synthetic LOS for range residual: clear coarse height samples and
     // structure static blocks so AttackNeedsLineOfSight fails-open without a map.
-    game_logic.pathfinding_height_samples = None;
+    if game_logic.terrain.as_ref().is_some_and(|terrain| terrain.coarse_heights().is_some()) {
+        game_logic.terrain = None;
+    }
     game_logic.pathfinding_system.clear_static_blocks();
     {
         let ai_entry_frame = game_logic.frame;

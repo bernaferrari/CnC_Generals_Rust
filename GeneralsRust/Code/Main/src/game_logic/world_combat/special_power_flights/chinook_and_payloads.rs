@@ -91,7 +91,6 @@ impl GameLogic {
                 grid: &self.pathfinding_system.grid,
                 logical: Some(self.world_services.terrain().as_ref()),
                 terrain: self.terrain.as_ref(),
-                samples: self.pathfinding_height_samples.as_ref(),
             };
             let ground = view.raw_ground(pos, fallback_ground);
             let layer = view.highest_layer(pos, ground, true);
@@ -107,7 +106,6 @@ impl GameLogic {
                 ground.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.adjust_to_landing_destination_radius(

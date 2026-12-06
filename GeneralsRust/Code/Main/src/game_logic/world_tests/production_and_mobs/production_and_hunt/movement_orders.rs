@@ -195,7 +195,6 @@ fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
             ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
-            logic.pathfinding_height_samples.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic
@@ -870,7 +869,6 @@ fn guard_object_adjusts_off_an_impassable_post() {
             ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
-            logic.pathfinding_height_samples.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic.pathfinding_system.grid.adjust_destination(
@@ -908,7 +906,6 @@ fn guard_object_adjusts_off_an_impassable_post() {
             ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
-            logic.pathfinding_height_samples.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic.pathfinding_system.grid.adjust_destination(

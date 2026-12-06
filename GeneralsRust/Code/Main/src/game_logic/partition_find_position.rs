@@ -54,8 +54,7 @@ impl GameLogic {
         let owner = self.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            terrain.geometry(), self.map_loaded, self.terrain.as_ref(),
-            self.pathfinding_height_samples.as_ref(), &self.pathfinding_system.grid,
+            terrain.geometry(), self.map_loaded, self.terrain.as_ref(), &self.pathfinding_system.grid,
         );
         self.pathfinding_system.client_safe_quick_does_path_exist(
             from, to, surfaces, &ground,
@@ -125,7 +124,6 @@ impl GameLogic {
             if self.map_loaded
                 && !terrain.has_height_map()
                 && self.terrain.is_none()
-                && self.pathfinding_height_samples.is_none()
             {
                 return Err(generals_sim::GameLogicError::Configuration(
                     "Partition landing query lacks receiving terrain".into(),
@@ -160,7 +158,7 @@ impl GameLogic {
             let extent = if terrain.has_height_map() {
                 terrain.get_maximum_pathfind_extent()
             } else {
-                if self.map_loaded && self.terrain.is_none() && self.pathfinding_height_samples.is_none() {
+                if self.map_loaded && self.terrain.is_none() {
                     return Err(generals_sim::GameLogicError::Configuration(
                         "Crate placement requires the receiving terrain".into(),
                     ));
@@ -203,7 +201,6 @@ impl GameLogic {
             logical: Some(owner.as_ref()),
             grid: &self.pathfinding_system.grid,
             terrain: self.terrain.as_ref(),
-            samples: self.pathfinding_height_samples.as_ref(),
         };
         candidate.y = terrain.raw_ground(candidate, 0.); // Explicit mapless component ground; loaded maps preflight above.
         if (candidate.y - center_height).abs() > 1e10 {
@@ -265,8 +262,7 @@ impl GameLogic {
         {
             let terrain_owner = self.world_services.terrain();
             let terrain = terrain_owner.read().unwrap_or_else(|error| error.into_inner());
-            if self.map_loaded && !terrain.has_height_map() && self.terrain.is_none()
-                && self.pathfinding_height_samples.is_none() {
+            if self.map_loaded && !terrain.has_height_map() && self.terrain.is_none() {
                 return Err(generals_sim::GameLogicError::Configuration(
                     "Partition dock query lacks receiving terrain".into(),
                 ));
@@ -326,7 +322,6 @@ impl GameLogic {
             if self.map_loaded
                 && !terrain.has_height_map()
                 && self.terrain.is_none()
-                && self.pathfinding_height_samples.is_none()
             {
                 return Err(generals_sim::GameLogicError::Configuration(
                     "Partition contact attack query lacks receiving terrain".into(),

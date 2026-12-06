@@ -1,5 +1,4 @@
 //! Borrowed driving-world terrain observations for live locomotor Z.
-use crate::game_logic::game_logic::PathfindingHeightSamples;
 use crate::game_logic::{Object, PathfindingGrid, terrain::TerrainData};
 use glam::Vec3;
 
@@ -7,7 +6,6 @@ pub(crate) struct FlightTerrainView<'a> {
     pub(crate) grid: &'a PathfindingGrid,
     pub(crate) logical: Option<&'a std::sync::RwLock<gamelogic::terrain::TerrainLogic>>,
     pub(crate) terrain: Option<&'a TerrainData>,
-    pub(crate) samples: Option<&'a PathfindingHeightSamples>,
 }
 
 impl FlightTerrainView<'_> {
@@ -39,25 +37,6 @@ impl FlightTerrainView<'_> {
         }
         if let Some(terrain) = self.terrain {
             return terrain.logic_height_at_world(pos);
-        }
-        if let Some(cache) = self.samples {
-            let width = self.grid.width().max(0) as u32;
-            let height = self.grid.height().max(0) as u32;
-            let cell = self.grid.world_to_grid(pos);
-            if cache.width == width
-                && cache.height == height
-                && cell.x >= 0
-                && cell.y >= 0
-                && cell.x < width as i32
-                && cell.y < height as i32
-            {
-                if let Some(y) = cache
-                    .values
-                    .get((cell.y as u32 * width + cell.x as u32) as usize)
-                {
-                    return *y;
-                }
-            }
         }
         // Mapless objects can carry an explicit owned ground observation.
         // TerrainData and coarse caches support explicit mapless fixtures.
@@ -104,7 +83,6 @@ impl crate::game_logic::GameLogic {
             logical: Some(self.world_services.terrain().as_ref()),
             grid: &self.pathfinding_system.grid,
             terrain: self.terrain.as_ref(),
-            samples: self.pathfinding_height_samples.as_ref(),
         };
         let ground = view.raw_ground(pos, fallback);
         let layer = view.highest_layer(pos, ground, false);

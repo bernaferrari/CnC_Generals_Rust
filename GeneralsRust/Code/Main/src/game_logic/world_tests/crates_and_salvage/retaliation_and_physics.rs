@@ -3309,7 +3309,6 @@ fn highest_layer_surface_falls_back_to_ground() {
         logical: None,
         grid: &world.pathfinding_system.grid,
         terrain: None,
-        samples: None,
     };
     let surface = view.highest_surface(world.objects.get(&id).unwrap());
     assert!(

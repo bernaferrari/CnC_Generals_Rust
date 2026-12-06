@@ -459,7 +459,6 @@ impl GameLogic {
                                 ground_loan.geometry(),
                                 self.map_loaded,
                                 self.terrain.as_ref(),
-                                self.pathfinding_height_samples.as_ref(),
                                 &self.pathfinding_system.grid,
                             );
                         self.pathfinding_system.adjust_to_possible_destination_for(
@@ -488,7 +487,6 @@ impl GameLogic {
                                 ground_loan.geometry(),
                                 self.map_loaded,
                                 self.terrain.as_ref(),
-                                self.pathfinding_height_samples.as_ref(),
                                 &self.pathfinding_system.grid,
                             );
                         self.pathfinding_system.adjust_to_possible_destination_for(
@@ -1377,7 +1375,6 @@ impl GameLogic {
             logical: Some(self.world_services.terrain().as_ref()),
             grid: &self.pathfinding_system.grid,
             terrain: self.terrain.as_ref(),
-            samples: self.pathfinding_height_samples.as_ref(),
         };
         let raw = terrain.raw_ground(position, object.ground_height);
         let highest = terrain.highest_surface(object);

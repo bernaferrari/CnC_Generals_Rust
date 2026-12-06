@@ -46,7 +46,7 @@ pub use crate_tick::{
     AICommand, AudioEventRequest, FixedStepDiagnostics, GameMode, PendingSpecialAbility,
     PlayerStatistics, SimTimingSnapshot,
 };
-pub(crate) use host::PathfindingHeightSamples;
+pub(crate) use generals_sim::terrain::CoarseTerrainHeights as PathfindingHeightSamples;
 pub use host::{CampaignSessionKind, GameLogic, RuntimeWeatherState};
 pub use host_object_store::{HostObjectRead, HostObjectStore};
 pub(crate) use player::PlayerSideRole;

@@ -161,7 +161,6 @@ fn host_attack_los_gates_fire_through_building() {
                             ground_loan.geometry(),
                             logic.map_loaded,
                             logic.terrain.as_ref(),
-                            logic.pathfinding_height_samples.as_ref(),
                             &logic.pathfinding_system.grid,
                         );
                     logic
@@ -497,7 +496,6 @@ fn find_attack_path_picks_los_cell_not_target_footprint() {
                 ground_loan.geometry(),
                 logic.map_loaded,
                 logic.terrain.as_ref(),
-                logic.pathfinding_height_samples.as_ref(),
                 &logic.pathfinding_system.grid,
             );
             logic

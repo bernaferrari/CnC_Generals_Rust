@@ -670,7 +670,6 @@ impl GameLogic {
             terrain: None,
             runtime_road_segments: Default::default(),
             runtime_terrain_texture_classes: Vec::new(),
-            pathfinding_height_samples: None,
             weather_state: RuntimeWeatherState::default(),
             recurring_updates: generals_sim::recurring::RecurringUpdates::new(),
             install_multiplayer_scripts: false,
@@ -1413,7 +1412,6 @@ impl GameLogic {
         self.recent_beacons.clear();
         self.terrain = None;
         self.runtime_road_segments = Default::default();
-        self.pathfinding_height_samples = None;
         self.weather_state = RuntimeWeatherState::default();
         // Host AI is match-scoped. Wipe so rematch / start_new_game cannot leave
         // orphan AI slots with stale object_ids while players were cleared above.

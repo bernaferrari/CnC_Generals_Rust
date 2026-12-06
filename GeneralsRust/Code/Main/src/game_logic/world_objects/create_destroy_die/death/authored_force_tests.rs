@@ -1263,7 +1263,6 @@ End";
             terrain.geometry(),
             world.map_loaded,
             world.terrain.as_ref(),
-            world.pathfinding_height_samples.as_ref(),
             &world.pathfinding_system.grid,
         );
         world.pathfinding_system.grid.stamp_bridge_deck(

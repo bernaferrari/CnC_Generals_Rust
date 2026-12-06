@@ -420,7 +420,6 @@ impl GameLogic {
         self.construction_events.reset();
         self.map_name = map_name.to_string();
         self.map_definition_source = Some(definition_source.unwrap_or(map_name).to_string());
-        self.pathfinding_height_samples = None;
         // A new map must not inherit the preceding map's raw flight surface.
         self.terrain = None;
         self.runtime_terrain_texture_classes.clear();
@@ -1288,7 +1287,6 @@ impl GameLogic {
                                 } else {
                                     crate::game_logic::pathfinding::PathfindingGround::mapless(
                                         self.terrain.as_ref(),
-                                        self.pathfinding_height_samples.as_ref(),
                                         &self.pathfinding_system.grid,
                                     )
                                 };

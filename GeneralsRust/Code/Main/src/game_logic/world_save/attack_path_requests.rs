@@ -95,7 +95,6 @@ impl GameLogic {
                     ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system.find_safe_path_from(
@@ -144,7 +143,6 @@ impl GameLogic {
                     ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system.find_closest_path(

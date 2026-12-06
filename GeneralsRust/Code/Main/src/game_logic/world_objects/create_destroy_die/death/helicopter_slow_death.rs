@@ -270,7 +270,6 @@ impl GameLogic {
             logical: Some(self.world_services.terrain().as_ref()),
             grid: &self.pathfinding_system.grid,
             terrain: self.terrain.as_ref(),
-            samples: self.pathfinding_height_samples.as_ref(),
         };
         let ground = view.raw_ground(position, object.ground_height);
         let layer = view.highest_layer(Vec3::new(position.x, 99_999.0, position.z), ground, false);

@@ -600,7 +600,6 @@ fn ground_slam_lifts_a_vehicle_onto_the_cell_just_entered() {
     let (start, goal) = {
         let ground = PathfindingGround::mapless(
             None,
-            logic.pathfinding_height_samples.as_ref(),
             &logic.pathfinding_system.grid,
         );
         let grid = &logic.pathfinding_system.grid;

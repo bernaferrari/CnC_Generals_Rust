@@ -22,7 +22,6 @@ impl GameLogic {
             ground.geometry(),
             self.map_loaded,
             self.terrain.as_ref(),
-            self.pathfinding_height_samples.as_ref(),
             &self.pathfinding_system.grid,
         );
         crate::game_logic::pathfinding::PathRoute::from_points_with_layer(points, |point| {
@@ -56,7 +55,6 @@ impl GameLogic {
             ground.geometry(),
             self.map_loaded,
             self.terrain.as_ref(),
-            self.pathfinding_height_samples.as_ref(),
             grid,
         );
         for index in 0..unit.movement.path.nodes().len() {
@@ -77,7 +75,6 @@ impl GameLogic {
             ground.geometry(),
             self.map_loaded,
             self.terrain.as_ref(),
-            self.pathfinding_height_samples.as_ref(),
             &self.pathfinding_system.grid,
         );
         self.pathfinding_system
@@ -730,7 +727,6 @@ impl GameLogic {
                 terrain.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             let objects = self
@@ -771,7 +767,6 @@ impl GameLogic {
                 ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.find_path_ex_surfaces(
@@ -879,7 +874,6 @@ impl GameLogic {
                             ground_loan.geometry(),
                             self.map_loaded,
                             self.terrain.as_ref(),
-                            self.pathfinding_height_samples.as_ref(),
                             &self.pathfinding_system.grid,
                         );
                     self.pathfinding_system
@@ -932,7 +926,6 @@ impl GameLogic {
                     ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system
@@ -970,7 +963,6 @@ impl GameLogic {
                             ground_loan.geometry(),
                             self.map_loaded,
                             self.terrain.as_ref(),
-                            self.pathfinding_height_samples.as_ref(),
                             &self.pathfinding_system.grid,
                         );
                     self.pathfinding_system.patch_path(
@@ -997,7 +989,6 @@ impl GameLogic {
                             ground_loan.geometry(),
                             self.map_loaded,
                             self.terrain.as_ref(),
-                            self.pathfinding_height_samples.as_ref(),
                             &self.pathfinding_system.grid,
                         );
                     self.pathfinding_system.find_path_ex_surfaces(
@@ -1294,7 +1285,6 @@ impl GameLogic {
                 ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.find_group_ground_path(
@@ -1762,7 +1752,6 @@ impl GameLogic {
                 ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.find_closest_path(
@@ -1825,7 +1814,6 @@ impl GameLogic {
                     ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system
@@ -2004,7 +1992,6 @@ impl GameLogic {
                 ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.adjust_to_possible_destination_for(
@@ -2114,7 +2101,6 @@ impl GameLogic {
                     ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system.find_closest_path(
@@ -2142,7 +2128,6 @@ impl GameLogic {
                     ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system.find_attack_firing_position(
@@ -2427,7 +2412,6 @@ impl GameLogic {
                 ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system
@@ -2624,7 +2608,6 @@ impl GameLogic {
                 ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.find_path_ex(
@@ -2839,7 +2822,6 @@ mod group_lane_tests {
                 ground_loan.geometry(),
                 logic.map_loaded,
                 logic.terrain.as_ref(),
-                logic.pathfinding_height_samples.as_ref(),
                 &logic.pathfinding_system.grid,
             );
             logic.pathfinding_system.find_group_ground_path(
@@ -2939,7 +2921,6 @@ mod group_lane_tests {
                 ground_loan.geometry(),
                 logic.map_loaded,
                 logic.terrain.as_ref(),
-                logic.pathfinding_height_samples.as_ref(),
                 &logic.pathfinding_system.grid,
             );
             // Raw inserts skip Object::setPosition / AI idle registration;

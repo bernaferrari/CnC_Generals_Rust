@@ -166,7 +166,6 @@ impl GameLogic {
             terrain.geometry(),
             self.map_loaded,
             self.terrain.as_ref(),
-            self.pathfinding_height_samples.as_ref(),
             &self.pathfinding_system.grid,
         );
         self.pathfinding_system

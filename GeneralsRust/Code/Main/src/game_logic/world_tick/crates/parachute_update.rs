@@ -281,7 +281,6 @@ impl GameLogic {
             grid: &self.pathfinding_system.grid,
             logical: Some(self.world_services.terrain().as_ref()),
             terrain: self.terrain.as_ref(),
-            samples: self.pathfinding_height_samples.as_ref(),
         }.highest_layer(position, ground, false);
         self.set_parachute_pathfind_layer_owned(id, layer);
         if let Some(rider) = original_rider(self) {
@@ -322,7 +321,6 @@ impl GameLogic {
             grid: &self.pathfinding_system.grid,
             logical: Some(self.world_services.terrain().as_ref()),
             terrain: self.terrain.as_ref(),
-            samples: self.pathfinding_height_samples.as_ref(),
         }
         .raw_ground(position, fallback)
     }

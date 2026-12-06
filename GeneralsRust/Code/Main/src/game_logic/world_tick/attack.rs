@@ -2597,7 +2597,6 @@ impl GameLogic {
                     ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system
@@ -2613,7 +2612,6 @@ impl GameLogic {
                     ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system.grid.adjust_destination_on_layer(
@@ -2637,7 +2635,6 @@ impl GameLogic {
                             ground_loan.geometry(),
                             self.map_loaded,
                             self.terrain.as_ref(),
-                            self.pathfinding_height_samples.as_ref(),
                             &self.pathfinding_system.grid,
                         );
                     self.pathfinding_system.grid.grid_to_world_on_layer(
@@ -2657,7 +2654,6 @@ impl GameLogic {
                             ground_loan.geometry(),
                             self.map_loaded,
                             self.terrain.as_ref(),
-                            self.pathfinding_height_samples.as_ref(),
                             &self.pathfinding_system.grid,
                         );
                     self.pathfinding_system.snap_closest_goal_position(
@@ -3222,7 +3218,6 @@ impl GameLogic {
                     ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system.find_path_ex_surfaces(
@@ -3250,7 +3245,6 @@ impl GameLogic {
                                 ground_loan.geometry(),
                                 self.map_loaded,
                                 self.terrain.as_ref(),
-                                self.pathfinding_height_samples.as_ref(),
                                 &self.pathfinding_system.grid,
                             );
                         self.objects.lookup(&id).is_some_and(|obj| {
@@ -3282,7 +3276,6 @@ impl GameLogic {
                                 ground_loan.geometry(),
                                 self.map_loaded,
                                 self.terrain.as_ref(),
-                                self.pathfinding_height_samples.as_ref(),
                                 &self.pathfinding_system.grid,
                             );
                         self.pathfinding_system.find_path_ex_surfaces(

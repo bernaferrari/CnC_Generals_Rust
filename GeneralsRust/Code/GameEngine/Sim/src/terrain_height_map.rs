@@ -10,6 +10,47 @@ use crate::terrain::{
 use crate::terrain_los::is_clear_line_of_sight;
 use crate::terrain_ray::{TerrainHeightSamples, TerrainRayCast, source_height_cell_floor};
 
+/// An unbordered height grid for worlds without an authored map.
+#[derive(Debug, Clone)]
+pub struct CoarseTerrainHeights {
+    width: u32,
+    height: u32,
+    values: std::sync::Arc<[f32]>,
+    normalization_height: f32,
+}
+
+impl CoarseTerrainHeights {
+    pub fn new(width: u32, height: u32, values: &[f32]) -> Option<Self> {
+        let size = (width as usize).checked_mul(height as usize)?;
+        if size == 0 || values.len() != size {
+            return None;
+        }
+        Some(Self {
+            width,
+            height,
+            values: values.into(),
+            normalization_height: values.iter().copied().fold(1.0_f32, f32::max),
+        })
+    }
+
+    pub fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    pub fn values(&self) -> &[f32] {
+        &self.values
+    }
+
+    pub fn normalization_height(&self) -> f32 {
+        self.normalization_height
+    }
+
+    /// Match the historical renderer projection from path-grid samples.
+    pub fn normalized_sample(&self, value: f32) -> f32 {
+        (value / self.normalization_height).clamp(0.0, 1.0)
+    }
+}
+
 /// One accepted raw lower-write, in original playable ground-plane XY.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerrainHeightChange {

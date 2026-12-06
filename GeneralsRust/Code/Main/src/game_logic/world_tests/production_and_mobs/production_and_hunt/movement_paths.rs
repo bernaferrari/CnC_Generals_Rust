@@ -806,7 +806,6 @@ fn full_vehicle_leaves_the_repair_pad_for_its_rally() {
             ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
-            logic.pathfinding_height_samples.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic
@@ -937,7 +936,6 @@ fn contact_attack_ignores_the_victim() {
             ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
-            logic.pathfinding_height_samples.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic.pathfinding_system.apply_structure_static_blocks(
@@ -955,7 +953,6 @@ fn contact_attack_ignores_the_victim() {
             ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
-            logic.pathfinding_height_samples.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic
@@ -1187,7 +1184,6 @@ fn non_final_hop_keeps_the_obstacle_corner() {
             ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
-            logic.pathfinding_height_samples.as_ref(),
             grid,
         );
         grid.grid_to_world(corner_cell, &ground_source)
@@ -1804,7 +1800,6 @@ fn close_arrival_plants_the_goal_cell_not_the_raw_point() {
             ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
-            logic.pathfinding_height_samples.as_ref(),
             grid,
         );
         grid.adjust_coord_to_ground_cell(registered_goal, center, &ground_source)

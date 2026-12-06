@@ -383,7 +383,6 @@ impl GameLogic {
                     loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 garrison_evac_burst_end(start, major, &self.pathfinding_system.grid, &ground)

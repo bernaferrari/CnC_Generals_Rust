@@ -998,7 +998,6 @@ fn retail_harvesters_parse_and_accept_gather_through_live_command_authority() {
                 ground_loan.geometry(),
                 game_logic.map_loaded,
                 game_logic.terrain.as_ref(),
-                game_logic.pathfinding_height_samples.as_ref(),
                 &game_logic.pathfinding_system.grid,
             );
             game_logic.pathfinding_system.find_path_ex(

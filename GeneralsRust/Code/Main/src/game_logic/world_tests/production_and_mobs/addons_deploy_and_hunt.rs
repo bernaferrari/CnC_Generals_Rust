@@ -431,7 +431,6 @@ fn bridge_deck_locomotor_ignores_the_water_underneath() {
             ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
-            logic.pathfinding_height_samples.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic.pathfinding_system.grid.stamp_bridge_deck(
@@ -637,7 +636,6 @@ fn ignored_structure_keeps_its_stored_position() {
             ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
-            logic.pathfinding_height_samples.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic
@@ -661,7 +659,6 @@ fn ignored_structure_keeps_its_stored_position() {
             ground_loan.geometry(),
             logic.map_loaded,
             logic.terrain.as_ref(),
-            logic.pathfinding_height_samples.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic

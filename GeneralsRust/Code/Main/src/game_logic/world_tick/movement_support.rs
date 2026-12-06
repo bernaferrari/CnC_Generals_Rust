@@ -95,7 +95,6 @@ impl GameLogic {
                 ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.find_path_ex_surfaces(
@@ -223,7 +222,6 @@ impl GameLogic {
             ground_loan.geometry(),
             self.map_loaded,
             self.terrain.as_ref(),
-            self.pathfinding_height_samples.as_ref(),
             &self.pathfinding_system.grid,
         );
         let first = self.pathfinding_system.get_move_away_from_path(
@@ -461,7 +459,6 @@ impl GameLogic {
                                 ground_loan.geometry(),
                                 self.map_loaded,
                                 self.terrain.as_ref(),
-                                self.pathfinding_height_samples.as_ref(),
                                 &self.pathfinding_system.grid,
                             );
                         self.pathfinding_system.find_safe_path_from(
@@ -529,7 +526,6 @@ impl GameLogic {
                                 } else {
                                     crate::game_logic::pathfinding::PathfindingGround::mapless(
                                         self.terrain.as_ref(),
-                                        self.pathfinding_height_samples.as_ref(),
                                         &self.pathfinding_system.grid,
                                     )
                                 };
@@ -570,7 +566,6 @@ impl GameLogic {
                             ground_loan.geometry(),
                             self.map_loaded,
                             self.terrain.as_ref(),
-                            self.pathfinding_height_samples.as_ref(),
                             &self.pathfinding_system.grid,
                         );
                     self.pathfinding_system
@@ -615,7 +610,6 @@ impl GameLogic {
                                     ground_loan.geometry(),
                                     self.map_loaded,
                                     self.terrain.as_ref(),
-                                    self.pathfinding_height_samples.as_ref(),
                                     &self.pathfinding_system.grid,
                                 );
                             self.pathfinding_system
@@ -643,7 +637,6 @@ impl GameLogic {
                                     ground_loan.geometry(),
                                     self.map_loaded,
                                     self.terrain.as_ref(),
-                                    self.pathfinding_height_samples.as_ref(),
                                     &self.pathfinding_system.grid,
                                 );
                             self.pathfinding_system.find_closest_path(
@@ -677,7 +670,6 @@ impl GameLogic {
                                 ground_loan.geometry(),
                                 self.map_loaded,
                                 self.terrain.as_ref(),
-                                self.pathfinding_height_samples.as_ref(),
                                 &self.pathfinding_system.grid,
                             );
                         self.pathfinding_system.patch_path(
@@ -711,7 +703,6 @@ impl GameLogic {
                                 } else {
                                     crate::game_logic::pathfinding::PathfindingGround::mapless(
                                         self.terrain.as_ref(),
-                                        self.pathfinding_height_samples.as_ref(),
                                         &self.pathfinding_system.grid,
                                     )
                                 };
@@ -752,7 +743,6 @@ impl GameLogic {
                                     ground_loan.geometry(),
                                     self.map_loaded,
                                     self.terrain.as_ref(),
-                                    self.pathfinding_height_samples.as_ref(),
                                     &self.pathfinding_system.grid,
                                 );
                             self.pathfinding_system
@@ -774,7 +764,6 @@ impl GameLogic {
                                     ground_loan.geometry(),
                                     self.map_loaded,
                                     self.terrain.as_ref(),
-                                    self.pathfinding_height_samples.as_ref(),
                                     &self.pathfinding_system.grid,
                                 );
                             self.pathfinding_system.find_path_ex_surfaces(
@@ -815,7 +804,6 @@ impl GameLogic {
                                 } else {
                                     crate::game_logic::pathfinding::PathfindingGround::mapless(
                                         self.terrain.as_ref(),
-                                        self.pathfinding_height_samples.as_ref(),
                                         &self.pathfinding_system.grid,
                                     )
                                 };
@@ -984,7 +972,6 @@ impl GameLogic {
                     ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system
@@ -1032,7 +1019,6 @@ impl GameLogic {
                     logical: Some(self.world_services.terrain().as_ref()),
                     grid: &self.pathfinding_system.grid,
                     terrain: self.terrain.as_ref(),
-                    samples: self.pathfinding_height_samples.as_ref(),
                 };
                 let smooth = matches!(
                     obj.loco_behavior_z,
@@ -1112,7 +1098,6 @@ impl GameLogic {
                 logical: Some(self.world_services.terrain().as_ref()),
                 grid: &self.pathfinding_system.grid,
                 terrain: self.terrain.as_ref(),
-                samples: self.pathfinding_height_samples.as_ref(),
             };
             'unit: {
                 if let Some(mut obj) = self.objects.get_mut(&id) {
@@ -1132,7 +1117,6 @@ impl GameLogic {
                                 logical: Some(self.world_services.terrain().as_ref()),
                                 grid: &self.pathfinding_system.grid,
                                 terrain: self.terrain.as_ref(),
-                                samples: self.pathfinding_height_samples.as_ref(),
                             };
                             let Some(mut obj) = self.objects.get_mut(&id) else {
                                 break 'unit;
@@ -1158,7 +1142,6 @@ impl GameLogic {
                             logical: Some(self.world_services.terrain().as_ref()),
                             grid: &self.pathfinding_system.grid,
                             terrain: self.terrain.as_ref(),
-                            samples: self.pathfinding_height_samples.as_ref(),
                         };
                         let Some(mut obj) = self.objects.get_mut(&id) else {
                             break 'unit;
@@ -1218,7 +1201,6 @@ impl GameLogic {
                                 logical: Some(self.world_services.terrain().as_ref()),
                                 grid: &self.pathfinding_system.grid,
                                 terrain: self.terrain.as_ref(),
-                                samples: self.pathfinding_height_samples.as_ref(),
                             };
                             obj = match self.objects.get_mut(&id) {
                                 Some(object) => object,
@@ -1248,7 +1230,6 @@ impl GameLogic {
                                 logical: Some(self.world_services.terrain().as_ref()),
                                 grid: &self.pathfinding_system.grid,
                                 terrain: self.terrain.as_ref(),
-                                samples: self.pathfinding_height_samples.as_ref(),
                             };
                             obj = match self.objects.get_mut(&id) {
                                 Some(object) => object,
@@ -1297,7 +1278,6 @@ impl GameLogic {
                             logical: Some(self.world_services.terrain().as_ref()),
                             grid: &self.pathfinding_system.grid,
                             terrain: self.terrain.as_ref(),
-                            samples: self.pathfinding_height_samples.as_ref(),
                         };
                         let Some(mut obj) = self.objects.get_mut(&id) else {
                             break 'unit;
@@ -1372,7 +1352,6 @@ impl GameLogic {
                             logical: Some(self.world_services.terrain().as_ref()),
                             grid: &self.pathfinding_system.grid,
                             terrain: self.terrain.as_ref(),
-                            samples: self.pathfinding_height_samples.as_ref(),
                         };
                         obj = match self.objects.get_mut(&id) {
                             Some(object) => object,
@@ -1448,7 +1427,6 @@ impl GameLogic {
                                     logical: Some(self.world_services.terrain().as_ref()),
                                     grid: &self.pathfinding_system.grid,
                                     terrain: self.terrain.as_ref(),
-                                    samples: self.pathfinding_height_samples.as_ref(),
                                 };
                                 obj = match self.objects.get_mut(&id) {
                                     Some(object) => object,
@@ -1467,7 +1445,6 @@ impl GameLogic {
                                     logical: Some(self.world_services.terrain().as_ref()),
                                     grid: &self.pathfinding_system.grid,
                                     terrain: self.terrain.as_ref(),
-                                    samples: self.pathfinding_height_samples.as_ref(),
                                 };
                                 let Some(mut obj) = self.objects.get_mut(&id) else {
                                     break 'unit;
@@ -1497,7 +1474,6 @@ impl GameLogic {
                             logical: Some(self.world_services.terrain().as_ref()),
                             grid: &self.pathfinding_system.grid,
                             terrain: self.terrain.as_ref(),
-                            samples: self.pathfinding_height_samples.as_ref(),
                         };
                         obj = match self.objects.get_mut(&id) {
                             Some(object) => object,
@@ -1516,7 +1492,6 @@ impl GameLogic {
                             logical: Some(self.world_services.terrain().as_ref()),
                             grid: &self.pathfinding_system.grid,
                             terrain: self.terrain.as_ref(),
-                            samples: self.pathfinding_height_samples.as_ref(),
                         };
                         let Some(mut obj) = self.objects.get_mut(&id) else {
                             break 'unit;
@@ -1620,7 +1595,6 @@ impl GameLogic {
                                             logical: Some(self.world_services.terrain().as_ref()),
                                             terrain: self.terrain.as_ref(),
                                             grid: &self.pathfinding_system.grid,
-                                            samples: self.pathfinding_height_samples.as_ref(),
                                         };
                                         obj = match self.objects.get_mut(&id) {
                                             Some(object) => object,
@@ -1652,7 +1626,6 @@ impl GameLogic {
                                         logical: Some(self.world_services.terrain().as_ref()),
                                         terrain: self.terrain.as_ref(),
                                         grid: &self.pathfinding_system.grid,
-                                        samples: self.pathfinding_height_samples.as_ref(),
                                     };
                                     obj = match self.objects.get_mut(&id) {
                                         Some(object) => object,
@@ -1724,7 +1697,6 @@ impl GameLogic {
                                     logical: Some(self.world_services.terrain().as_ref()),
                                     grid: &self.pathfinding_system.grid,
                                     terrain: self.terrain.as_ref(),
-                                    samples: self.pathfinding_height_samples.as_ref(),
                                 };
                                 obj = match self.objects.get_mut(&id) {
                                     Some(object) => object,
@@ -1743,7 +1715,6 @@ impl GameLogic {
                                     logical: Some(self.world_services.terrain().as_ref()),
                                     grid: &self.pathfinding_system.grid,
                                     terrain: self.terrain.as_ref(),
-                                    samples: self.pathfinding_height_samples.as_ref(),
                                 };
                                 let Some(mut obj) = self.objects.get_mut(&id) else {
                                     break 'unit;
@@ -1861,7 +1832,6 @@ impl GameLogic {
                                         logical: Some(self.world_services.terrain().as_ref()),
                                         grid: &self.pathfinding_system.grid,
                                         terrain: self.terrain.as_ref(),
-                                        samples: self.pathfinding_height_samples.as_ref(),
                                     };
                                     obj = match self.objects.get_mut(&id) {
                                         Some(object) => object,
@@ -1888,7 +1858,6 @@ impl GameLogic {
                                     logical: Some(self.world_services.terrain().as_ref()),
                                     grid: &self.pathfinding_system.grid,
                                     terrain: self.terrain.as_ref(),
-                                    samples: self.pathfinding_height_samples.as_ref(),
                                 };
                                 obj = match self.objects.get_mut(&id) {
                                     Some(object) => object,
@@ -1907,7 +1876,6 @@ impl GameLogic {
                                     logical: Some(self.world_services.terrain().as_ref()),
                                     grid: &self.pathfinding_system.grid,
                                     terrain: self.terrain.as_ref(),
-                                    samples: self.pathfinding_height_samples.as_ref(),
                                 };
                                 let Some(mut obj) = self.objects.get_mut(&id) else {
                                     break 'unit;
@@ -2009,7 +1977,6 @@ impl GameLogic {
                                     logical: Some(self.world_services.terrain().as_ref()),
                                     grid: &self.pathfinding_system.grid,
                                     terrain: self.terrain.as_ref(),
-                                    samples: self.pathfinding_height_samples.as_ref(),
                                 };
                                 obj = match self.objects.get_mut(&id) {
                                     Some(object) => object,
@@ -2028,7 +1995,6 @@ impl GameLogic {
                                     logical: Some(self.world_services.terrain().as_ref()),
                                     grid: &self.pathfinding_system.grid,
                                     terrain: self.terrain.as_ref(),
-                                    samples: self.pathfinding_height_samples.as_ref(),
                                 };
                                 let Some(mut obj) = self.objects.get_mut(&id) else {
                                     break 'unit;
@@ -2060,7 +2026,6 @@ impl GameLogic {
                                     logical: Some(self.world_services.terrain().as_ref()),
                                     terrain: self.terrain.as_ref(),
                                     grid: &self.pathfinding_system.grid,
-                                    samples: self.pathfinding_height_samples.as_ref(),
                                 };
                                 obj = match self.objects.get_mut(&id) {
                                     Some(object) => object,
@@ -2078,7 +2043,6 @@ impl GameLogic {
                                     logical: Some(self.world_services.terrain().as_ref()),
                                     grid: &self.pathfinding_system.grid,
                                     terrain: self.terrain.as_ref(),
-                                    samples: self.pathfinding_height_samples.as_ref(),
                                 };
                                 obj = match self.objects.get_mut(&id) {
                                     Some(object) => object,
@@ -2129,9 +2093,6 @@ impl GameLogic {
                                                         ),
                                                         terrain: self.terrain.as_ref(),
                                                         grid: &self.pathfinding_system.grid,
-                                                        samples: self
-                                                            .pathfinding_height_samples
-                                                            .as_ref(),
                                                     };
                                                 obj = match self.objects.get_mut(&id) {
                                                     Some(object) => object,
@@ -2168,9 +2129,6 @@ impl GameLogic {
                                                     ),
                                                     terrain: self.terrain.as_ref(),
                                                     grid: &self.pathfinding_system.grid,
-                                                    samples: self
-                                                        .pathfinding_height_samples
-                                                        .as_ref(),
                                                 };
                                             obj = match self.objects.get_mut(&id) {
                                                 Some(object) => object,
@@ -2391,7 +2349,6 @@ impl GameLogic {
                                         logical: Some(self.world_services.terrain().as_ref()),
                                         grid: &self.pathfinding_system.grid,
                                         terrain: self.terrain.as_ref(),
-                                        samples: self.pathfinding_height_samples.as_ref(),
                                     };
                                     obj = match self.objects.get_mut(&id) {
                                         Some(object) => object,
@@ -2410,7 +2367,6 @@ impl GameLogic {
                                         logical: Some(self.world_services.terrain().as_ref()),
                                         grid: &self.pathfinding_system.grid,
                                         terrain: self.terrain.as_ref(),
-                                        samples: self.pathfinding_height_samples.as_ref(),
                                     };
                                     obj = match self.objects.get_mut(&id) {
                                         Some(object) => object,
@@ -2430,7 +2386,6 @@ impl GameLogic {
                                             logical: Some(self.world_services.terrain().as_ref()),
                                             grid: &self.pathfinding_system.grid,
                                             terrain: self.terrain.as_ref(),
-                                            samples: self.pathfinding_height_samples.as_ref(),
                                         };
                                     let Some(mut obj) = self.objects.get_mut(&id) else {
                                         break 'unit;
@@ -2524,7 +2479,6 @@ impl GameLogic {
                                         logical: Some(self.world_services.terrain().as_ref()),
                                         grid: &self.pathfinding_system.grid,
                                         terrain: self.terrain.as_ref(),
-                                        samples: self.pathfinding_height_samples.as_ref(),
                                     };
                                     obj = match self.objects.get_mut(&id) {
                                         Some(object) => object,
@@ -2605,7 +2559,6 @@ impl GameLogic {
                                 logical: Some(self.world_services.terrain().as_ref()),
                                 grid: &self.pathfinding_system.grid,
                                 terrain: self.terrain.as_ref(),
-                                samples: self.pathfinding_height_samples.as_ref(),
                             };
                             obj = match self.objects.get_mut(&id) {
                                 Some(object) => object,
@@ -2623,7 +2576,6 @@ impl GameLogic {
                                 logical: Some(self.world_services.terrain().as_ref()),
                                 grid: &self.pathfinding_system.grid,
                                 terrain: self.terrain.as_ref(),
-                                samples: self.pathfinding_height_samples.as_ref(),
                             };
                             obj = match self.objects.get_mut(&id) {
                                 Some(object) => object,
@@ -2654,7 +2606,6 @@ impl GameLogic {
                                     logical: Some(self.world_services.terrain().as_ref()),
                                     grid: &self.pathfinding_system.grid,
                                     terrain: self.terrain.as_ref(),
-                                    samples: self.pathfinding_height_samples.as_ref(),
                                 };
                                 obj = match self.objects.get_mut(&id) {
                                     Some(object) => object,
@@ -2700,7 +2651,6 @@ impl GameLogic {
                                     logical: Some(self.world_services.terrain().as_ref()),
                                     grid: &self.pathfinding_system.grid,
                                     terrain: self.terrain.as_ref(),
-                                    samples: self.pathfinding_height_samples.as_ref(),
                                 };
                                 obj = match self.objects.get_mut(&id) {
                                     Some(object) => object,
@@ -2758,9 +2708,6 @@ impl GameLogic {
                                                     ),
                                                     terrain: self.terrain.as_ref(),
                                                     grid: &self.pathfinding_system.grid,
-                                                    samples: self
-                                                        .pathfinding_height_samples
-                                                        .as_ref(),
                                                 };
                                             obj = match self.objects.get_mut(&id) {
                                                 Some(object) => object,
@@ -2801,7 +2748,6 @@ impl GameLogic {
                                             logical: Some(self.world_services.terrain().as_ref()),
                                             terrain: self.terrain.as_ref(),
                                             grid: &self.pathfinding_system.grid,
-                                            samples: self.pathfinding_height_samples.as_ref(),
                                         };
                                         obj = match self.objects.get_mut(&id) {
                                             Some(object) => object,
@@ -2911,7 +2857,6 @@ impl GameLogic {
                                 logical: Some(self.world_services.terrain().as_ref()),
                                 terrain: self.terrain.as_ref(),
                                 grid: &self.pathfinding_system.grid,
-                                samples: self.pathfinding_height_samples.as_ref(),
                             };
                             obj = match self.objects.get_mut(&id) {
                                 Some(object) => object,
@@ -2946,7 +2891,6 @@ impl GameLogic {
                                 logical: Some(self.world_services.terrain().as_ref()),
                                 grid: &self.pathfinding_system.grid,
                                 terrain: self.terrain.as_ref(),
-                                samples: self.pathfinding_height_samples.as_ref(),
                             };
                             obj = match self.objects.get_mut(&id) {
                                 Some(object) => object,
@@ -3077,7 +3021,6 @@ impl GameLogic {
                                 logical: Some(self.world_services.terrain().as_ref()),
                                 grid: &self.pathfinding_system.grid,
                                 terrain: self.terrain.as_ref(),
-                                samples: self.pathfinding_height_samples.as_ref(),
                             };
                             obj = match self.objects.get_mut(&id) {
                                 Some(object) => object,
@@ -3098,7 +3041,6 @@ impl GameLogic {
                             logical: Some(self.world_services.terrain().as_ref()),
                             terrain: self.terrain.as_ref(),
                             grid: &self.pathfinding_system.grid,
-                            samples: self.pathfinding_height_samples.as_ref(),
                         };
                         obj = match self.objects.get_mut(&id) {
                             Some(object) => object,
@@ -3128,7 +3070,6 @@ impl GameLogic {
                             logical: Some(self.world_services.terrain().as_ref()),
                             grid: &self.pathfinding_system.grid,
                             terrain: self.terrain.as_ref(),
-                            samples: self.pathfinding_height_samples.as_ref(),
                         };
                         obj = match self.objects.get_mut(&id) {
                             Some(object) => object,
@@ -3241,7 +3182,6 @@ impl GameLogic {
                 terrain.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system
@@ -3389,7 +3329,6 @@ impl GameLogic {
                 ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.grid.adjust_coord_to_ground_cell(
@@ -3411,7 +3350,6 @@ impl GameLogic {
                     ground_loan.geometry(),
                     self.map_loaded,
                     self.terrain.as_ref(),
-                    self.pathfinding_height_samples.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system

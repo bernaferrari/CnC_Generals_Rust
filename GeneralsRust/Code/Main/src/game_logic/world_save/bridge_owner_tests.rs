@@ -584,7 +584,6 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                                 ground_loan.geometry(),
                                 first.map_loaded,
                                 first.terrain.as_ref(),
-                                first.pathfinding_height_samples.as_ref(),
                                 &first.pathfinding_system.grid,
                             );
                         first
@@ -606,7 +605,6 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                                 ground_loan.geometry(),
                                 second.map_loaded,
                                 second.terrain.as_ref(),
-                                second.pathfinding_height_samples.as_ref(),
                                 &second.pathfinding_system.grid,
                             );
                         second
@@ -633,7 +631,6 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                                 ground_loan.geometry(),
                                 first.map_loaded,
                                 first.terrain.as_ref(),
-                                first.pathfinding_height_samples.as_ref(),
                                 &first.pathfinding_system.grid,
                             );
                         first
@@ -720,7 +717,6 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
                                 ground_loan.geometry(),
                                 world.map_loaded,
                                 world.terrain.as_ref(),
-                                world.pathfinding_height_samples.as_ref(),
                                 &world.pathfinding_system.grid,
                             );
                         world
@@ -977,7 +973,6 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                                 ground_loan.geometry(),
                                 restored.map_loaded,
                                 restored.terrain.as_ref(),
-                                restored.pathfinding_height_samples.as_ref(),
                                 &restored.pathfinding_system.grid,
                             );
                         restored
@@ -995,7 +990,6 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                                 ground_loan.geometry(),
                                 source.map_loaded,
                                 source.terrain.as_ref(),
-                                source.pathfinding_height_samples.as_ref(),
                                 &source.pathfinding_system.grid,
                             );
                         source

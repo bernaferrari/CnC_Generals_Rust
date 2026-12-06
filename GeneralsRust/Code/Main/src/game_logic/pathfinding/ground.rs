@@ -31,13 +31,12 @@ impl<'a> PathfindingGround<'a> {
         logical: &'a TerrainGeometry<AsciiString>,
         map_loaded: bool,
         detached: Option<&'a super::super::terrain::TerrainData>,
-        samples: Option<&'a super::super::game_logic::PathfindingHeightSamples>,
         grid: &PathfindingGrid,
     ) -> Self {
         if map_loaded || logical.height_map.has_height_map() {
             Self::Receiving(logical)
         } else {
-            Self::mapless(detached, samples, grid)
+            Self::mapless(detached, grid)
         }
     }
 
@@ -47,20 +46,19 @@ impl<'a> PathfindingGround<'a> {
     /// presentation geometry; loaded logical bytes were already selected above.
     pub(crate) fn mapless(
         terrain: Option<&'a super::super::terrain::TerrainData>,
-        samples: Option<&'a super::super::game_logic::PathfindingHeightSamples>,
         grid: &PathfindingGrid,
     ) -> Self {
-        if let Some(samples) = samples.filter(|samples| {
-            samples.width == grid.width().max(0) as u32
-                && samples.height == grid.height().max(0) as u32
-        }) {
-            return Self::Coarse {
-                values: &samples.values,
-                width: samples.width as i32,
-                height: samples.height as i32,
-                origin: grid.origin(),
-                cell_size: grid.grid_size(),
-            };
+        if let Some(samples) = terrain.and_then(|terrain| terrain.coarse_heights()) {
+            let (width, height) = samples.dimensions();
+            if (width, height) == (grid.width().max(0) as u32, grid.height().max(0) as u32) {
+                return Self::Coarse {
+                    values: samples.values(),
+                    width: width as i32,
+                    height: height as i32,
+                    origin: grid.origin(),
+                    cell_size: grid.grid_size(),
+                };
+            }
         }
         if let Some(terrain) = terrain {
             return Self::Detached(terrain);

@@ -254,7 +254,10 @@ fn mapless_coarse_height_public_roundtrip_needs_no_raw_or_authored_map() {
             manager.init().unwrap();
             let mut source = GameLogic::new();
             let (width, height, _) = source.snapshot_pathfinding_passability();
-            let samples = vec![17.; (width as usize) * (height as usize)];
+            assert!(width > 1 && height > 1);
+            let samples: Vec<f32> = (0..height)
+                .flat_map(|y| (0..width).map(move |x| ((x * 11 + y * 23) % 31) as f32 - 4.25))
+                .collect();
             assert!(source.restore_terrain_heights_from_grid(width, height, &samples));
             assert!(
                 source
@@ -265,7 +268,17 @@ fn mapless_coarse_height_public_roundtrip_needs_no_raw_or_authored_map() {
                     .logic_height_map_bytes()
                     .is_empty()
             );
-            let expected = source.snapshot_terrain_heights_for_path_grid().unwrap();
+            assert_eq!(source.snapshot_terrain_heights_for_path_grid().unwrap(), samples);
+            #[cfg(feature = "game_client")]
+            {
+                let projection = source.terrain_heightmap_snapshot().unwrap();
+                let max_height = samples.iter().copied().fold(1.0_f32, f32::max);
+                assert_eq!((projection.width, projection.height), (width, height));
+                assert_eq!(projection.max_height, max_height);
+                assert!(projection.heights.iter().zip(&samples).all(|(&actual, &raw)| {
+                    actual == (raw / max_height).clamp(0.0, 1.0)
+                }));
+            }
             manager
                 .save_game("logical_coarse", &source, &fixture_save_info())
                 .unwrap();
@@ -274,8 +287,16 @@ fn mapless_coarse_height_public_roundtrip_needs_no_raw_or_authored_map() {
             manager.load_game("logical_coarse", &mut fresh).unwrap();
             assert_eq!(
                 fresh.snapshot_terrain_heights_for_path_grid().unwrap(),
-                expected
+                samples
             );
+            manager
+                .save_game("logical_coarse_repeat", &fresh, &fixture_save_info())
+                .unwrap();
+            let saved = manager.load_game_snapshot("logical_coarse_repeat").unwrap();
+            let TerrainHeightSnapshot::Coarse(coarse) = saved.snapshot.terrain.heights else {
+                panic!("a grid-only world must save coarse samples");
+            };
+            assert_eq!(coarse, samples);
             assert!(
                 fresh
                     .world_services

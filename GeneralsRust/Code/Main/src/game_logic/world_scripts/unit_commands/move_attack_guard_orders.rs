@@ -964,7 +964,6 @@ impl GameLogic {
                 ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &*grid,
             );
             grid.adjust_destination_on_layer(
@@ -989,7 +988,6 @@ impl GameLogic {
                 ground_loan.geometry(),
                 self.map_loaded,
                 self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
                 &*grid,
             );
             grid.grid_to_world(adjusted, &ground_source)

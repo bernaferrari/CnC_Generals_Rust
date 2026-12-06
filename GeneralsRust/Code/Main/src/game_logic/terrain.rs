@@ -8,7 +8,7 @@
 
 #[cfg(feature = "game_client")]
 use generals_sim::terrain::MAP_HEIGHT_SCALE;
-use generals_sim::terrain::{MAP_XY_FACTOR, TerrainHeightMap};
+use generals_sim::terrain::{CoarseTerrainHeights, MAP_XY_FACTOR, TerrainHeightMap};
 use glam::Vec3;
 use std::sync::Arc;
 
@@ -50,10 +50,25 @@ pub fn triangle_split_height_sample(
     generals_sim::terrain::triangle_height(h00, h10, h01, h11, fx, fy)
 }
 
+#[derive(Debug, Clone)]
+enum DetachedHeights {
+    Map(HeightMap),
+    Coarse(CoarseTerrainHeights),
+}
+
+impl DetachedHeights {
+    fn normalization_height(&self) -> f32 {
+        match self {
+            Self::Map(map) => map.max_height,
+            Self::Coarse(grid) => grid.normalization_height(),
+        }
+    }
+}
+
 /// Host terrain metadata and a sample grid for detached terrain.
 #[derive(Debug, Clone)]
 pub struct TerrainData {
-    detached_heightmap: Option<HeightMap>,
+    detached_heights: Option<DetachedHeights>,
     #[cfg(feature = "game_client")]
     authored_blend_tiles: Option<Arc<super::script_loader::BlendTileData>>,
     width: u32,
@@ -83,8 +98,26 @@ impl TerrainData {
             world_min,
             world_max,
         );
-        terrain.detached_heightmap = Some(heightmap);
+        terrain.detached_heights = Some(DetachedHeights::Map(heightmap));
         terrain
+    }
+
+    pub(crate) fn from_coarse_heights(
+        heights: CoarseTerrainHeights,
+        world_min: Vec3,
+        world_max: Vec3,
+    ) -> Self {
+        let (width, height) = heights.dimensions();
+        let mut terrain = Self::new(width, height, 0, world_min, world_max);
+        terrain.detached_heights = Some(DetachedHeights::Coarse(heights));
+        terrain
+    }
+
+    pub(crate) fn coarse_heights(&self) -> Option<&CoarseTerrainHeights> {
+        match &self.detached_heights {
+            Some(DetachedHeights::Coarse(heights)) => Some(heights),
+            _ => None,
+        }
     }
 
     /// Keep authored material and construction data. Simulation owns the height samples.
@@ -117,7 +150,7 @@ impl TerrainData {
         let playable_w = width.saturating_sub(border_size.saturating_mul(2)).max(2) as f32;
         let playable_h = height.saturating_sub(border_size.saturating_mul(2)).max(2) as f32;
         Self {
-            detached_heightmap: None,
+            detached_heights: None,
             #[cfg(feature = "game_client")]
             authored_blend_tiles: None,
             width,
@@ -142,12 +175,12 @@ impl TerrainData {
         #[cfg(not(feature = "game_client"))]
         {
             let mut terrain = Self::new(2, 2, 0, world_min, world_max);
-            terrain.detached_heightmap = Some(HeightMap {
+            terrain.detached_heights = Some(DetachedHeights::Map(HeightMap {
                 width: 2,
                 height: 2,
                 heights: vec![0.0; 4],
                 max_height: 0.0,
-            });
+            }));
             terrain.scale_x = 10.0;
             terrain.scale_z = 10.0;
             terrain
@@ -224,7 +257,17 @@ impl TerrainData {
 
     #[cfg(feature = "game_client")]
     pub fn heightmap_clone(&self) -> Option<HeightMap> {
-        self.detached_heightmap.clone()
+        match self.detached_heights.as_ref()? {
+            DetachedHeights::Map(map) => Some(map.clone()),
+            DetachedHeights::Coarse(heights) => {
+                let (width, height) = heights.dimensions();
+                let mut map = HeightMap::new(width, height, heights.normalization_height(), 1.0);
+                for (dest, &sample) in map.heights.iter_mut().zip(heights.values()) {
+                    *dest = heights.normalized_sample(sample);
+                }
+                Some(map)
+            }
+        }
     }
 
     /// Read-only presentation adapter. The receiving Core bytes own every
@@ -248,7 +291,10 @@ impl TerrainData {
         let count = raw.len();
         let metadata = metadata
             .filter(|terrain| terrain.width == width as u32 && terrain.height == height as u32);
-        let detached_map = metadata.and_then(|terrain| terrain.detached_heightmap.as_ref());
+        let detached_map = metadata.and_then(|terrain| match &terrain.detached_heights {
+            Some(DetachedHeights::Map(map)) => Some(map),
+            _ => None,
+        });
         let minimum = f32::from(*raw.iter().min().expect("positive grid"));
         let maximum = f32::from(*raw.iter().max().expect("positive grid"));
         let mut map = HeightMap {
@@ -289,17 +335,20 @@ impl TerrainData {
         Ok(map)
     }
 
-    fn sample_normalized(heightmap: &HeightMap, x: u32, z: u32) -> f32 {
-        let x = x.min(heightmap.width.saturating_sub(1));
-        let z = z.min(heightmap.height.saturating_sub(1));
-        heightmap.heights[(z * heightmap.width + x) as usize]
+    fn sample_normalized(&self, heights: &DetachedHeights, x: u32, z: u32) -> f32 {
+        let index = (z.min(self.height.saturating_sub(1)) * self.width
+            + x.min(self.width.saturating_sub(1))) as usize;
+        match heights {
+            DetachedHeights::Map(map) => map.heights[index],
+            DetachedHeights::Coarse(grid) => grid.normalized_sample(grid.values()[index]),
+        }
     }
 
     /// Logic-safe raw height query from BaseHeightMap.cpp:858-909. Unlike the
     /// presentation mapping below, C++ uses fixed 10-unit cells and clips to a
     /// single sample near the outer edge (BaseHeightMap.h:115-131).
     pub(crate) fn logic_height_at_world(&self, world: Vec3) -> f32 {
-        let Some(heightmap) = self.detached_heightmap.as_ref() else {
+        let Some(heightmap) = self.detached_heights.as_ref() else {
             return 0.0;
         };
         let x = world.x / MAP_XY_FACTOR;
@@ -309,14 +358,14 @@ impl TerrainData {
         let ix = floor_x as i32 + self.border_size as i32;
         let iz = floor_z as i32 + self.border_size as i32;
         let sample = |x: i32, z: i32| {
-            Self::sample_normalized(
+            self.sample_normalized(
                 heightmap,
-                x.clamp(0, heightmap.width as i32 - 1) as u32,
-                z.clamp(0, heightmap.height as i32 - 1) as u32,
+                x.clamp(0, self.width as i32 - 1) as u32,
+                z.clamp(0, self.height as i32 - 1) as u32,
             )
         };
-        if ix > heightmap.width as i32 - 3 || iz > heightmap.height as i32 - 3 || ix < 1 || iz < 1 {
-            return sample(ix, iz) * heightmap.max_height;
+        if ix > self.width as i32 - 3 || iz > self.height as i32 - 3 || ix < 1 || iz < 1 {
+            return sample(ix, iz) * heightmap.normalization_height();
         }
         triangle_split_height_sample(
             sample(ix, iz),
@@ -325,34 +374,34 @@ impl TerrainData {
             sample(ix + 1, iz + 1),
             x - floor_x,
             z - floor_z,
-        ) * heightmap.max_height
+        ) * heightmap.normalization_height()
     }
 
     pub fn height_at_world(&self, world: Vec3) -> f32 {
-        let Some(heightmap) = self.detached_heightmap.as_ref() else {
+        let Some(heightmap) = self.detached_heights.as_ref() else {
             return 0.0;
         };
         let u = ((world.x - self.world_min.x) / self.scale_x + self.border_size as f32)
-            .clamp(0.0, heightmap.width as f32 - 1.0);
+            .clamp(0.0, self.width as f32 - 1.0);
         let v = ((world.z - self.world_min.z) / self.scale_z + self.border_size as f32)
-            .clamp(0.0, heightmap.height as f32 - 1.0);
+            .clamp(0.0, self.height as f32 - 1.0);
 
         let x0 = u.floor() as u32;
         let z0 = v.floor() as u32;
-        let x1 = (x0 + 1).min(heightmap.width.saturating_sub(1));
-        let z1 = (z0 + 1).min(heightmap.height.saturating_sub(1));
+        let x1 = (x0 + 1).min(self.width.saturating_sub(1));
+        let z1 = (z0 + 1).min(self.height.saturating_sub(1));
 
         let tx = u - x0 as f32;
         let tz = v - z0 as f32;
 
-        let h00 = Self::sample_normalized(heightmap, x0, z0);
-        let h10 = Self::sample_normalized(heightmap, x1, z0);
-        let h01 = Self::sample_normalized(heightmap, x0, z1);
-        let h11 = Self::sample_normalized(heightmap, x1, z1);
+        let h00 = self.sample_normalized(heightmap, x0, z0);
+        let h10 = self.sample_normalized(heightmap, x1, z0);
+        let h01 = self.sample_normalized(heightmap, x0, z1);
+        let h11 = self.sample_normalized(heightmap, x1, z1);
 
         let normalized = triangle_split_height_sample(h00, h10, h01, h11, tx, tz);
 
-        normalized * heightmap.max_height
+        normalized * heightmap.normalization_height()
     }
 
     /// C++ `WorldHeightMap::setCellCliffFlagFromHeights`.
@@ -361,21 +410,21 @@ impl TerrainData {
     /// and flagged cliff when maxZ−minZ > `PATHFIND_CLIFF_SLOPE_LIMIT_F` (9.8).
     #[cfg(feature = "game_client")]
     pub fn is_cliff_at_world(&self, world: Vec3) -> bool {
-        let Some(heightmap) = self.detached_heightmap.as_ref() else {
+        let Some(heightmap) = self.detached_heights.as_ref() else {
             return false;
         };
         use generals_sim::terrain::is_cliff_from_raw_heights;
         // Recover the cell’s four raw height samples from normalized storage.
         let u = ((world.x - self.world_min.x) / self.scale_x + self.border_size as f32)
-            .clamp(0.0, heightmap.width as f32 - 1.0);
+            .clamp(0.0, self.width as f32 - 1.0);
         let v = ((world.z - self.world_min.z) / self.scale_z + self.border_size as f32)
-            .clamp(0.0, heightmap.height as f32 - 1.0);
+            .clamp(0.0, self.height as f32 - 1.0);
         let x0 = u.floor() as u32;
         let z0 = v.floor() as u32;
-        let x1 = (x0 + 1).min(heightmap.width.saturating_sub(1));
-        let z1 = (z0 + 1).min(heightmap.height.saturating_sub(1));
+        let x1 = (x0 + 1).min(self.width.saturating_sub(1));
+        let z1 = (z0 + 1).min(self.height.saturating_sub(1));
         let to_raw = |xn: u32, zn: u32| -> u8 {
-            let n = Self::sample_normalized(heightmap, xn, zn).clamp(0.0, 1.0);
+            let n = self.sample_normalized(heightmap, xn, zn).clamp(0.0, 1.0);
             (n * 255.0).round() as u8
         };
         let h00 = to_raw(x0, z0);

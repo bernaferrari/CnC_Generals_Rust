@@ -156,7 +156,6 @@ fn scene_for_weapon(
                 ground_loan.geometry(),
                 logic.map_loaded,
                 logic.terrain.as_ref(),
-                logic.pathfinding_height_samples.as_ref(),
                 &logic.pathfinding_system.grid,
             );
             logic.pathfinding_system.is_attack_view_blocked(
