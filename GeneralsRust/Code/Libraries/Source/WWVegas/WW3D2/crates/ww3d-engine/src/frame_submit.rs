@@ -50,15 +50,6 @@ struct PendingCommand {
     buffer: CommandBuffer,
 }
 
-#[cfg(target_arch = "wasm32")]
-// SAFETY: wasm32-only. `buffer: wgpu::CommandBuffer` is an `Rc`-backed handle
-// on the web backend and therefore `!Send` by default. wasm32 has no threads,
-// so the encoder can never move to or be submitted from another thread.
-unsafe impl Send for PendingCommand {}
-#[cfg(target_arch = "wasm32")]
-// SAFETY: same wasm32-only scope: the target is single-threaded.
-unsafe impl Sync for PendingCommand {}
-
 /// Per-engine (or standalone) frame-submit bookkeeping.
 ///
 /// C++ WW3D keeps one in-flight device frame on the engine object; this is the
