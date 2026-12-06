@@ -1494,8 +1494,18 @@ mod tests {
 
     #[test]
     fn exact_skirmish_general_identities_bind_human_ai_and_slot_overrides() {
-        let air_force = exact_template("FactionAmericaAirForceGeneral");
-        let tank = exact_template("FactionChinaTankGeneral");
+        let definitions = crate::parallel_harness::RetailWorldDefinitions::load_for_verification()
+            .expect("retail skirmish definitions");
+        let mut logic = definitions.boot_skirmish_world().expect("mounted skirmish world");
+        let templates = logic.player_template_definitions.as_ref().unwrap();
+        let air_force = SkirmishPlayerTemplateSelection::exact_template_name_in(
+            "FactionAmericaAirForceGeneral",
+            templates,
+        );
+        let tank = SkirmishPlayerTemplateSelection::exact_template_name_in(
+            "FactionChinaTankGeneral",
+            templates,
+        );
         let air_force_index = template_index(&air_force);
         let tank_index = template_index(&tank);
         let config = SkirmishMatchConfig {
@@ -1517,8 +1527,6 @@ mod tests {
             ],
         };
 
-        let mut logic = GameLogic::new();
-        logic.admit_object_ini_sources(std::iter::empty()).expect("fixture Object content admitted before NewGame");
         apply_skirmish_config(&mut logic, &config).expect("exact General config must apply");
 
         assert_eq!(logic.game_mode(), GameMode::Skirmish);
@@ -1601,10 +1609,8 @@ mod tests {
 
     #[test]
     fn locked_boss_persona_is_rejected_and_excluded_from_random() {
-        // C++ GameLogic.cpp:716-718 only consults TheChallengeGenerals when
-        // a persona record exists. Live boot currently fails ChallengeMode.ini
-        // (End of file), so Challenge-named templates stay fail-closed and
-        // vanilla FactionAmerica/China/GLA stay Random-eligible.
+        // C++ GameLogic.cpp:716-718 excludes personas marked StartsEnabled=No.
+        // Plain factions remain eligible when ChallengeMode.ini is absent.
         let _ = game_engine::common::ini::ensure_challenge_generals_loaded();
         let boss = exact_template("FactionBossGeneral");
         let config = SkirmishMatchConfig {

@@ -187,7 +187,13 @@ fn unavailable_map_staging_preserves_actual_receiver_and_peer_viewports() {
                 receiver.session_view.camera.input_policy,
                 &receiver.world_services,
             );
-            assert!(matches!(result, Err(ref error) if error.contains("not available on disk")));
+            let Err(error) = result else {
+                panic!("the unavailable saved map was staged");
+            };
+            assert!(
+                error.contains("saved map 'No Such Native Viewport Map' is unavailable"),
+                "unexpected staging rejection: {error}"
+            );
             assert_eq!(receiver.session_view.capture(), before);
             assert_eq!(receiver.session_view.camera.viewport, viewport);
             assert_eq!(receiver.session_view.camera.projection_matrix, projection);
