@@ -947,7 +947,7 @@ pub enum ClientModuleKind {
 
 /// Effective scalar parse state at the end of ordered client declarations.
 /// Retaining the mask avoids reinterpreting a last raw `+FLAG` as a fresh set.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientModuleParseContext {
     pub kind_of: game_engine::common::system::kind_of::KindOfMask,
     pub trainable: bool,

@@ -60,9 +60,23 @@ impl IniParser {
         filename: &str,
         create_overrides: bool,
     ) -> Result<usize> {
+        let lines: Vec<&str> = content.lines().collect();
+        self.parse_ini_lines_with_overrides(&lines, filename, create_overrides, 0)
+    }
+
+    /// Parse an already line-split INI slice. `line_number_base` is the
+    /// zero-based line number of `lines[0]` in the source file, so captured
+    /// source provenance stays identical when one large file is parsed as
+    /// independent line ranges.
+    pub(crate) fn parse_ini_lines_with_overrides(
+        &mut self,
+        lines: &[&str],
+        filename: &str,
+        create_overrides: bool,
+        line_number_base: usize,
+    ) -> Result<usize> {
         debug!("Parsing INI file: {}", filename);
 
-        let lines: Vec<&str> = content.lines().collect();
         let mut current_object: Option<ObjectDefinition> = None;
         // This parser intentionally remains lightweight, but Draw blocks have
         // a regular enough shape to preserve their authored ConditionState
@@ -117,7 +131,7 @@ impl IniParser {
                 object.parent_name = parent_name;
                 let (properties, _) =
                     game_engine::common::thing::thing_template::ObjectIniFields::capture_body(
-                        &lines,
+                        lines,
                         index + 1,
                     );
                 object.capture_client_modules(&properties, create_overrides);
@@ -125,7 +139,7 @@ impl IniParser {
                     properties,
                     trimmed,
                     filename,
-                    index + 1,
+                    line_number_base + index + 1,
                     create_overrides,
                 );
                 current_object = Some(object);
@@ -149,7 +163,7 @@ impl IniParser {
                     && active_weapon_set.is_none()
                     && active_armor_set.is_none()
                     && !active_prerequisites
-                    && Self::is_object_terminator(&lines, index + 1)
+                    && Self::is_object_terminator(lines, index + 1)
                 {
                     if let Some(obj) = current_object.take() {
                         self.definitions.insert(obj.name.clone(), obj);
@@ -789,7 +803,7 @@ impl IniParser {
         Ok(object_count)
     }
 
-    fn is_object_header(line: &str) -> bool {
+    pub(crate) fn is_object_header(line: &str) -> bool {
         Self::parse_object_header(line).is_some()
     }
 
@@ -863,7 +877,7 @@ impl IniParser {
         true
     }
 
-    fn strip_inline_comment(value: &str) -> &str {
+    pub(crate) fn strip_inline_comment(value: &str) -> &str {
         let bytes = value.as_bytes();
         let mut in_single = false;
         let mut in_double = false;

@@ -11,7 +11,7 @@ pub(crate) struct CompiledParticleDraw {
 
 /// Represents a drawable object definition from INI files
 /// Matches C++ ObjectDefinition structure
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ObjectDefinition {
     /// Object name (e.g., "USA_Ranger", "ChinaInfantry")
     pub name: String,

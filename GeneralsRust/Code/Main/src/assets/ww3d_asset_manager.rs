@@ -311,6 +311,359 @@ pub struct WW3DAssetManager {
     initialized: bool,
 }
 
+/// Files smaller than this stay whole-file work items.  Above it, cleanly
+/// independent Object blocks can become additional parallel work items; the
+/// value is deliberately much larger than a chunk so tiny INIs do not pay
+/// split/merge scheduling costs.
+#[cfg(not(target_arch = "wasm32"))]
+const OBJECT_INI_INTRA_FILE_PARALLEL_MIN_BYTES: usize = 96 * 1024;
+
+/// Target contiguous source bytes per intra-file parse unit.  A single very
+/// large Object remains indivisible, but normal faction objects are small
+/// enough that this still leaves workers several independently parseable
+/// definitions per unit.
+#[cfg(not(target_arch = "wasm32"))]
+const OBJECT_INI_PARALLEL_CHUNK_TARGET_BYTES: usize = 64 * 1024;
+
+/// One cleanly closed top-level Object/ChildObject/ObjectReskin extent.
+/// Line and byte offsets refer to the complete original file.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ObjectIniBlockExtent {
+    start_line: usize,
+    start_byte: usize,
+    end_byte: usize,
+}
+
+/// A contiguous group of top-level object blocks, parsed as one work item.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ObjectIniChunkExtent {
+    start_line: usize,
+    start_byte: usize,
+    end_byte: usize,
+}
+
+/// One schedulable parse item. Whole small files use `line_number_base == 0`
+/// and span their entire source; split chunks are byte extents of the exact
+/// original text, so nothing is copied or normalized before parsing.
+#[cfg(not(target_arch = "wasm32"))]
+struct ObjectIniWorkUnit {
+    file_index: usize,
+    chunk_index: usize,
+    start_byte: usize,
+    end_byte: usize,
+    line_number_base: usize,
+    weight: usize,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const OBJECT_INI_FIELD_SUBBLOCK_TOKENS: &[&str] = &[
+    "armorset",
+    "weaponset",
+    "prerequisites",
+    "behavior",
+    "body",
+    "draw",
+    "clientupdate",
+    "addmodule",
+    "replacemodule",
+    "inheritablemodule",
+    "overrideablebylikekind",
+    "unitspecificsounds",
+    "unitspecificfx",
+];
+
+#[cfg(not(target_arch = "wasm32"))]
+const OBJECT_INI_MODULE_FIELD_SUBBLOCK_TOKENS: &[&str] = &[
+    "defaultconditionstate",
+    "conditionstate",
+    "transitionstate",
+    "turret",
+    "altturret",
+    "attackareadecal",
+    "targetingreticledecal",
+    "griddecaltemplate",
+    "deliverydecal",
+];
+
+#[cfg(not(target_arch = "wasm32"))]
+const OBJECT_INI_MODULE_ASSIGNMENT_SUBBLOCK_TOKENS: &[&str] =
+    &["conditionstate", "transitionstate"];
+
+#[cfg(not(target_arch = "wasm32"))]
+fn ini_token_is(field: &str, tokens: &[&str]) -> bool {
+    tokens
+        .iter()
+        .any(|token| field.eq_ignore_ascii_case(token))
+}
+
+/// Mirror the block-opening token grammar used by Common's
+/// `capture_object_block_properties`.  The scanner is intentionally
+/// conservative: it only needs to prove that an Object extent is balanced;
+/// the real parser still performs all semantic interpretation.
+#[cfg(not(target_arch = "wasm32"))]
+fn object_ini_line_starts_subblock(line: &str, depth: usize) -> bool {
+    if let Some((key, _value)) = line.split_once('=') {
+        let key = key.trim();
+        return ini_token_is(key, OBJECT_INI_FIELD_SUBBLOCK_TOKENS)
+            || (depth > 0
+                && ini_token_is(
+                    key,
+                    OBJECT_INI_MODULE_ASSIGNMENT_SUBBLOCK_TOKENS,
+                ));
+    }
+
+    let first_token = line.split_whitespace().next().unwrap_or("");
+    ini_token_is(first_token, OBJECT_INI_FIELD_SUBBLOCK_TOKENS)
+        || (depth > 0
+            && ini_token_is(
+                first_token,
+                OBJECT_INI_MODULE_FIELD_SUBBLOCK_TOKENS,
+            ))
+}
+
+/// Scan one file once and return complete top-level object extents, or
+/// `None` when the file is outside the safely separable grammar.  Anything
+/// other than comments/whitespace outside object blocks makes the file
+/// non-separable here; those files keep the existing whole-file parser path.
+/// In particular this conservatively rejects mixed files such as Crate.ini
+/// (CrateData plus Object blocks), malformed/unterminated objects, and any
+/// unexpected line that could indicate a missed nested block opener.
+///
+/// The independence contract is deliberately narrow: a unit may contain only
+/// complete outer Object/ChildObject/ObjectReskin declarations.  Object INI
+/// parsing does not resolve a parent while reading the child (inheritance is
+/// resolved globally after all raw definitions merge), so those complete
+/// declarations have no cross-block parse inputs.  Duplicate-name last-wins
+/// behavior is not associative by accident; it is restored explicitly by
+/// merging chunks and files in original source order.  If either premise is
+/// not provable for a file, the scanner returns `None` and the exact legacy
+/// whole-file parse remains authoritative.
+#[cfg(not(target_arch = "wasm32"))]
+fn scan_object_ini_block_extents(content: &str) -> Option<Vec<ObjectIniBlockExtent>> {
+    let mut blocks = Vec::new();
+    let mut open_block: Option<(usize, usize, usize)> = None;
+    let mut byte_offset = 0usize;
+    let mut line_index = 0usize;
+
+    for part in content.split_inclusive('\n') {
+        let without_lf = part.strip_suffix('\n').unwrap_or(part);
+        let line_text = without_lf.strip_suffix('\r').unwrap_or(without_lf);
+        let line_start = byte_offset;
+        let line_end = line_start + line_text.len();
+        byte_offset += part.len();
+
+        let trimmed = IniParser::strip_inline_comment(line_text.trim()).trim();
+        let ignorable = trimmed.is_empty()
+            || trimmed.starts_with(';')
+            || trimmed.starts_with("//")
+            || trimmed.starts_with('#');
+
+        if let Some((start_line, start_byte, mut depth)) = open_block {
+            if ignorable {
+                line_index += 1;
+                continue;
+            }
+            // An Object-looking line before the preceding Object closes is
+            // malformed for the whole-file parser too, but the serial reader
+            // has very specific recovery behavior. Do not try to reproduce
+            // that recovery out of order; keep the file on the serial path.
+            if IniParser::is_object_header(trimmed) {
+                return None;
+            }
+            let first_token = trimmed.split_whitespace().next().unwrap_or("");
+            if first_token.eq_ignore_ascii_case("End") {
+                let exact_end = trimmed.eq_ignore_ascii_case("End");
+                if !exact_end {
+                    // Retail has two nested module terminators written as
+                    // `End Upgrade_AmericaHallfireDrone`.  Common's capture
+                    // kernel compares only the first token, and the line is
+                    // clearly the module End plus a stray upgrade note.  Use
+                    // that structural interpretation while scanning nested
+                    // blocks, but reject the ambiguous form at Object depth:
+                    // an Object boundary itself must remain an exact End.
+                    if depth == 0 || trimmed.contains('=') {
+                        return None;
+                    }
+                }
+                if depth == 0 {
+                    blocks.push(ObjectIniBlockExtent {
+                        start_line,
+                        start_byte,
+                        end_byte: line_end,
+                    });
+                    open_block = None;
+                } else {
+                    depth -= 1;
+                    open_block = Some((start_line, start_byte, depth));
+                }
+                line_index += 1;
+                continue;
+            }
+            if object_ini_line_starts_subblock(trimmed, depth) {
+                depth += 1;
+                open_block = Some((start_line, start_byte, depth));
+            }
+            line_index += 1;
+            continue;
+        }
+
+        if ignorable {
+            line_index += 1;
+            continue;
+        }
+        if IniParser::is_object_header(trimmed) {
+            open_block = Some((line_index, line_start, 0));
+            line_index += 1;
+            continue;
+        }
+
+        // Mixed top-level INI statements are legal inputs for the serial
+        // parser but are not provably independent Object-only streams.  The
+        // conservative whole-file path exactly preserves their behavior.
+        return None;
+    }
+
+    if open_block.is_some() {
+        return None;
+    }
+    Some(blocks)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn group_object_ini_blocks(
+    blocks: &[ObjectIniBlockExtent],
+) -> Vec<ObjectIniChunkExtent> {
+    let mut chunks = Vec::new();
+    let mut current: Option<(usize, usize, usize)> = None;
+
+    for block in blocks {
+        match current {
+            Some((start_line, start_byte, end_byte))
+                if block.end_byte.saturating_sub(start_byte)
+                    > OBJECT_INI_PARALLEL_CHUNK_TARGET_BYTES =>
+            {
+                // Close before this block.  The resulting chunks stay near
+                // the target instead of target-plus-one-largest-object,
+                // while an individual oversized Object still remains one
+                // indivisible chunk.
+                chunks.push(ObjectIniChunkExtent {
+                    start_line,
+                    start_byte,
+                    end_byte,
+                });
+                current = Some((block.start_line, block.start_byte, block.end_byte));
+            }
+            Some((start_line, start_byte, _)) => {
+                current = Some((start_line, start_byte, block.end_byte));
+            }
+            None => {
+                current = Some((block.start_line, block.start_byte, block.end_byte));
+            }
+        }
+    }
+
+    if let Some((start_line, start_byte, end_byte)) = current {
+        chunks.push(ObjectIniChunkExtent {
+            start_line,
+            start_byte,
+            end_byte,
+        });
+    }
+    chunks
+}
+
+/// Build longest-processing-time schedulable units.  Large files that scan
+/// as pure, balanced object streams contribute contiguous block groups;
+/// every other file remains one whole-file unit exactly as before.
+#[cfg(not(target_arch = "wasm32"))]
+fn object_ini_work_units(sources: &[(&String, String)]) -> Vec<ObjectIniWorkUnit> {
+    let mut units = Vec::new();
+    for (file_index, (ini_file, content)) in sources.iter().enumerate() {
+        let mut split_chunks = Vec::new();
+        if content.len() >= OBJECT_INI_INTRA_FILE_PARALLEL_MIN_BYTES {
+            if let Some(blocks) = scan_object_ini_block_extents(content) {
+                if blocks.len() > 1 {
+                    let chunks = group_object_ini_blocks(&blocks);
+                    if chunks.len() > 1 {
+                        split_chunks = chunks;
+                    }
+                }
+            }
+        }
+
+        if split_chunks.is_empty() {
+            units.push(ObjectIniWorkUnit {
+                file_index,
+                chunk_index: 0,
+                start_byte: 0,
+                end_byte: content.len(),
+                line_number_base: 0,
+                weight: content.len(),
+            });
+            continue;
+        }
+
+        let chunk_count = split_chunks.len();
+        debug!(
+            "🧵 Split object INI {} into {} parallel chunks",
+            ini_file, chunk_count
+        );
+        for (chunk_index, chunk) in split_chunks.into_iter().enumerate() {
+            units.push(ObjectIniWorkUnit {
+                file_index,
+                chunk_index,
+                start_byte: chunk.start_byte,
+                end_byte: chunk.end_byte,
+                line_number_base: chunk.start_line,
+                weight: chunk.end_byte.saturating_sub(chunk.start_byte),
+            });
+        }
+    }
+    units
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn fold_object_ini_work_results(
+    source_count: usize,
+    indexed: Vec<(usize, usize, IniParser, usize, Vec<String>)>,
+) -> Vec<(IniParser, usize, Vec<String>)> {
+    let mut rows_by_file: Vec<Vec<(usize, IniParser, usize, Vec<String>)>> =
+        (0..source_count).map(|_| Vec::new()).collect();
+    for (file_index, chunk_index, parser, loaded, errors) in indexed {
+        rows_by_file[file_index].push((chunk_index, parser, loaded, errors));
+    }
+
+    let mut results = Vec::with_capacity(source_count);
+    for mut rows in rows_by_file {
+        rows.sort_by_key(|(chunk_index, ..)| *chunk_index);
+        let mut parser = IniParser::new();
+        let mut loaded = 0usize;
+        let mut errors = Vec::new();
+        let mut failed = false;
+
+        for (_, chunk_parser, chunk_loaded, chunk_errors) in rows {
+            if failed {
+                break;
+            }
+            // Merge even the erroring chunk: serial parsing retains objects
+            // completed before parse_ini_content returns Err, while later
+            // source order is unreachable and therefore intentionally omitted.
+            parser.merge_definitions(chunk_parser.into_definitions());
+            if let Some(error) = chunk_errors.into_iter().next() {
+                errors.push(error);
+                failed = true;
+                loaded = 0;
+            } else {
+                loaded += chunk_loaded;
+            }
+        }
+        results.push((parser, loaded, errors));
+    }
+    results
+}
+
 impl WW3DAssetManager {
     /// Create a new WW3D Asset Manager
     pub fn new() -> Self {
@@ -321,6 +674,7 @@ impl WW3DAssetManager {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
     fn parse_object_ini_chunk(sources: &[(&String, String)]) -> (IniParser, usize, Vec<String>) {
         let mut parser = IniParser::new();
         let mut loaded = 0;
@@ -350,19 +704,21 @@ impl WW3DAssetManager {
         sources: &[(&String, String)],
     ) -> Vec<(IniParser, usize, Vec<String>)> {
         use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let work_units = object_ini_work_units(sources);
         let worker_count = std::thread::available_parallelism()
             .map(|count| count.get())
             .unwrap_or(4)
-            .min(sources.len().max(1));
-        // Longest-processing-time-first scheduling: static contiguous chunks let
-        // one worker inherit several large faction INIs while its peers idle.
-        // Pulling single files largest-first keeps the makespan near the
-        // largest file instead of the largest accumulated chunk.  Every file
-        // is still parsed whole by one parser, so intra-file override
-        // semantics are unchanged.
-        let mut schedule: Vec<usize> = (0..sources.len()).collect();
-        schedule.sort_by_key(|&idx| std::cmp::Reverse(sources[idx].1.len()));
+            .min(work_units.len().max(1));
+        // Longest-processing-time-first scheduling now operates on parse
+        // units, not just files.  A large clean faction INI contributes
+        // several contiguous Object-block units, so its final large chunk no
+        // longer forms one serial tail while the other workers idle.  Small,
+        // mixed, or malformed files remain indivisible whole-file units.
+        let mut schedule: Vec<usize> = (0..work_units.len()).collect();
+        schedule.sort_by_key(|&idx| std::cmp::Reverse(work_units[idx].weight));
         let schedule = &schedule;
+        let work_units_ref = &work_units;
         let next = AtomicUsize::new(0);
         let next_ref = &next;
         std::thread::scope(|scope| {
@@ -375,35 +731,52 @@ impl WW3DAssetManager {
                             if ticket >= schedule.len() {
                                 break;
                             }
-                            let file_index = schedule[ticket];
-                            let (ini_file, content) = &sources[file_index];
+                            let unit = &work_units_ref[schedule[ticket]];
+                            let (ini_file, content) = &sources[unit.file_index];
+                            let text = &content[unit.start_byte..unit.end_byte];
                             let mut parser = IniParser::new();
                             let mut errors = Vec::new();
                             let mut loaded = 0usize;
-                            match parser.parse_ini_content(content, ini_file) {
+                            let lines: Vec<&str> = text.lines().collect();
+                            match parser.parse_ini_lines_with_overrides(
+                                &lines,
+                                ini_file,
+                                false,
+                                unit.line_number_base,
+                            ) {
                                 Ok(count) => {
-                                    debug!("✅ Loaded {} objects from {}", count, ini_file);
+                                    debug!(
+                                        "✅ Loaded {} objects from {}",
+                                        count, ini_file
+                                    );
                                     loaded = count;
                                 }
-                                Err(error) => errors.push(format!("{ini_file}: {error}")),
+                                Err(error) => {
+                                    errors.push(format!("{ini_file}: {error}"))
+                                }
                             }
-                            local.push((file_index, parser, loaded, errors));
+                            local.push((
+                                unit.file_index,
+                                unit.chunk_index,
+                                parser,
+                                loaded,
+                                errors,
+                            ));
                         }
                         local
                     })
                 })
                 .collect();
-            let mut indexed: Vec<(usize, IniParser, usize, Vec<String>)> = handles
+            let mut indexed: Vec<(usize, usize, IniParser, usize, Vec<String>)> = handles
                 .into_iter()
                 .filter_map(|handle| handle.join().ok())
                 .flatten()
                 .collect();
-            // Fold back in original source order so later files keep precedence.
-            indexed.sort_by_key(|(file_index, ..)| *file_index);
-            indexed
-                .into_iter()
-                .map(|(_, parser, loaded, errors)| (parser, loaded, errors))
-                .collect()
+            // Fold chunks back in exact source order: first by file, then by
+            // block group inside that file.  This is the same last-wins write
+            // order as the serial whole-file parser.
+            indexed.sort_by_key(|(file_index, chunk_index, ..)| (*file_index, *chunk_index));
+            fold_object_ini_work_results(sources.len(), indexed)
         })
     }
 
@@ -1506,6 +1879,259 @@ End
             "Default DestroyDie must not append onto an object that never authored modules"
         );
         assert!(authored.behavior_modules.is_empty());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn parallel_equivalence_fixture(object_count: usize) -> String {
+        use std::fmt::Write as _;
+        let mut source = String::from("; synthetic parallel-object fixture\n");
+        for index in 0..object_count {
+            let final_duplicate = index + 1 == object_count;
+            let name = if index == 0 || final_duplicate {
+                "DuplicateUnit".to_string()
+            } else {
+                format!("ParallelUnit{index}")
+            };
+            if index % 11 == 10 && !final_duplicate {
+                writeln!(source, "ChildObject {name} DuplicateUnit").unwrap();
+            } else if index % 13 == 12 && !final_duplicate {
+                writeln!(source, "ObjectReskin {name} DuplicateUnit").unwrap();
+            } else {
+                writeln!(source, "Object {name}").unwrap();
+            }
+            let display = if final_duplicate {
+                "OBJECT:DuplicateLast".to_string()
+            } else {
+                format!("OBJECT:Unit{index}")
+            };
+            writeln!(
+                source,
+                "  DisplayName = {display}\n  Draw = W3DModelDraw ModuleTag_01\n    DefaultConditionState\n      Model = Model{index}\n      AnimationSpeedFactorRange 0.9 1.1\n      WaitForStateToFinishIfPossible TRANS_STAND\n    End\n    ConditionState = DAMAGED\n      Model = Model{index}_D\n    End\n  End\n  Behavior = DeployStyleMeleeAttackBehavior ModuleTag_02\n    Turret\n      TurretTurnRate = 90\n    End\n    PackTime = 1000\n  End\n  WeaponSet\n    Conditions = None\n    Weapon = PRIMARY ParallelGun\n  End\n  ArmorSet\n    Conditions = None\n    Armor = NoArmor\n  End\n  Prerequisites\n    Object = DuplicateUnit\n  End\n  UnitSpecificSounds\n    VoiceSelect = ParallelVoice\n  End\n  Locomotor = SET_NORMAL ParallelLocomotor\nEnd\n; inter-object comment\n"
+            )
+            .unwrap();
+        }
+        source
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn object_ini_scanner_tracks_nested_blocks_and_no_equals_scalars() {
+        let source = "; prologue\nObject Alpha\n  Draw = W3DModelDraw Tag\n    DefaultConditionState\n      Model = Alpha\n      AnimationSpeedFactorRange 0.9 1.1\n    End\n    ConditionState = DAMAGED\n      Model = Alpha_D\n    End\n  End\n  Behavior = DeployStyleMeleeAttackBehavior Tag\n    Turret\n      TurretTurnRate = 90\n    End\n  End\nEnd\n; between\nChildObject Beta Alpha\nEnd\n";
+        let blocks = scan_object_ini_block_extents(source).expect("clean object stream");
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].start_line, 1);
+        assert_eq!(
+            &source[blocks[0].start_byte..blocks[0].end_byte],
+            "Object Alpha\n  Draw = W3DModelDraw Tag\n    DefaultConditionState\n      Model = Alpha\n      AnimationSpeedFactorRange 0.9 1.1\n    End\n    ConditionState = DAMAGED\n      Model = Alpha_D\n    End\n  End\n  Behavior = DeployStyleMeleeAttackBehavior Tag\n    Turret\n      TurretTurnRate = 90\n    End\n  End\nEnd"
+        );
+        assert_eq!(blocks[1].start_line, 18);
+
+        // Retail AmericaVehicle.ini and BossGeneral.ini contain this stray
+        // upgrade note on a nested module terminator.  It must not leave the
+        // scanner's depth stuck inside the Behavior and force a serial fallback.
+        let retail_stray = "Object Alpha\n  Behavior = ObjectCreationUpgrade Tag\n    ConflictsWith = Upgrade_Other\n  End Upgrade_AmericaHallfireDrone\n  Behavior = ProductionUpdate Tag2\n  End\nEnd\n";
+        assert_eq!(
+            scan_object_ini_block_extents(retail_stray)
+                .expect("retail stray nested End note")
+                .len(),
+            1
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn object_ini_scanner_rejects_mixed_or_malformed_streams() {
+        for source in [
+            "CrateData Example\n  CreationChance = 1.0\nEnd\nObject Alpha\nEnd\n",
+            "Object Alpha\nEnd\nCrateData Example\nEnd\n",
+            "Object Alpha\n  Draw = W3DModelDraw Tag\n    DefaultConditionState\n    End\n",
+            "Object Alpha\nEnd\nEnd\n",
+            "Object Alpha\nObject NestedBeforeClose\nEnd\n",
+        ] {
+            assert!(
+                scan_object_ini_block_extents(source).is_none(),
+                "mixed/malformed stream must keep the serial path: {source:?}"
+            );
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn parallel_object_ini_parse_matches_serial_merged_definitions() {
+        let content = parallel_equivalence_fixture(240);
+        assert!(
+            content.len() >= OBJECT_INI_INTRA_FILE_PARALLEL_MIN_BYTES,
+            "fixture must exercise the intra-file path"
+        );
+        let filename = "parallel-equivalence.ini".to_string();
+        let sources = vec![(&filename, content.clone())];
+        let units = object_ini_work_units(&sources);
+        assert!(
+            units.len() > 1,
+            "fixture must produce multiple intra-file work units"
+        );
+        assert!(units.iter().any(|unit| unit.line_number_base > 0));
+
+        let mut serial_parser = IniParser::new();
+        let serial_count = serial_parser
+            .parse_ini_content(&content, &filename)
+            .expect("serial fixture parse");
+        let serial_definitions = serial_parser.into_definitions();
+
+        let results = WW3DAssetManager::parse_object_ini_sources(&sources);
+        assert_eq!(results.len(), 1);
+        let (parallel_parser, parallel_count, errors) = results.into_iter().next().unwrap();
+        assert!(errors.is_empty(), "parallel fixture errors: {errors:?}");
+        assert_eq!(parallel_count, serial_count);
+        let parallel_definitions = parallel_parser.into_definitions();
+        assert_eq!(parallel_definitions, serial_definitions);
+        assert_eq!(
+            parallel_definitions
+                .get("DuplicateUnit")
+                .map(|definition| definition.display_name.as_str()),
+            Some("OBJECT:DuplicateLast"),
+            "the later duplicate definition must remain last-wins in source order"
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn parallel_object_ini_parse_preserves_first_error_and_partial_prefix() {
+        let mut content = parallel_equivalence_fixture(240);
+        content.push_str(
+            "Object ErrorTail\n  Locomotor = SET_NORMAL FirstLocomotor\n  Locomotor = SET_NORMAL SecondLocomotor\nEnd\nObject UnreachableLater\nEnd\n",
+        );
+        let filename = "parallel-error.ini".to_string();
+        let sources = vec![(&filename, content.clone())];
+        assert!(
+            object_ini_work_units(&sources).len() > 1,
+            "fixture must exercise chunked parsing"
+        );
+
+        let mut serial_parser = IniParser::new();
+        assert!(serial_parser.parse_ini_content(&content, &filename).is_err());
+        let serial_definitions = serial_parser.into_definitions();
+
+        let results = WW3DAssetManager::parse_object_ini_sources(&sources);
+        assert_eq!(results.len(), 1);
+        let (parallel_parser, parallel_count, errors) = results.into_iter().next().unwrap();
+        assert_eq!(parallel_count, 0, "a file parse error keeps the legacy zero count");
+        assert_eq!(errors.len(), 1, "only the first source-order error is reported");
+        let parallel_definitions = parallel_parser.into_definitions();
+        assert_eq!(parallel_definitions, serial_definitions);
+        assert!(!parallel_definitions.contains_key("ErrorTail"));
+        assert!(!parallel_definitions.contains_key("UnreachableLater"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn parallel_results_keep_exact_file_order_for_cross_file_last_wins() {
+        let first_name = "first-large.ini".to_string();
+        let second_name = "second-small.ini".to_string();
+        let first_content = parallel_equivalence_fixture(240);
+        let second_content =
+            "Object DuplicateUnit\n  DisplayName = OBJECT:SecondFileWins\nEnd\n".to_string();
+        let sources = vec![
+            (&first_name, first_content),
+            (&second_name, second_content),
+        ];
+        assert!(
+            object_ini_work_units(&sources)
+                .iter()
+                .any(|unit| unit.file_index == 0 && unit.chunk_index == 1),
+            "the first source must be split while the second remains a later whole file"
+        );
+
+        let results = WW3DAssetManager::parse_object_ini_sources(&sources);
+        assert_eq!(results.len(), 2);
+        let mut merged = IniParser::new();
+        for (parser, _, errors) in results {
+            assert!(errors.is_empty(), "{errors:?}");
+            merged.merge_definitions(parser.into_definitions());
+        }
+        assert_eq!(
+            merged
+                .get_definition("DuplicateUnit")
+                .map(|definition| definition.display_name.as_str()),
+            Some("OBJECT:SecondFileWins"),
+            "result folding must retain the original file order before file-level merge"
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn retail_faction_building_source() -> Option<(std::path::PathBuf, String)> {
+        if let Ok(path) = std::env::var("GENERALS_OBJECT_INI_FILE") {
+            let path = std::path::PathBuf::from(path);
+            if let Ok(content) = std::fs::read_to_string(&path) {
+                return Some((path, content));
+            }
+        }
+
+        let mut roots = Vec::new();
+        if let Ok(path) = std::env::var("GENERALS_ASSETS_DIR") {
+            roots.push(std::path::PathBuf::from(path));
+        }
+        if let Ok(path) = std::env::var("GENERALS_INSTALL_PATH") {
+            roots.push(std::path::PathBuf::from(path));
+        }
+        roots.extend(game_engine::common::system::install_layout::extracted_asset_roots());
+        let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        roots.push(repo_root.join("windows_game/extracted_big_files/INIZH"));
+        roots.push(repo_root.join("windows_game/extracted_big_files_v2/INIZH"));
+        roots.push(repo_root.join("GeneralsRust/windows_game/extracted_big_files_v2/INI"));
+        roots.push(repo_root.join("GeneralsRust/windows_game/extracted_big_files_v2/INIZH"));
+
+        for root in roots {
+            for candidate in [
+                root.join("Data/INI/Object/FactionBuilding.ini"),
+                root.join("INI/Object/FactionBuilding.ini"),
+                root.join("Object/FactionBuilding.ini"),
+                root.join("FactionBuilding.ini"),
+            ] {
+                if let Ok(content) = std::fs::read_to_string(&candidate) {
+                    return Some((candidate, content));
+                }
+            }
+        }
+        None
+    }
+
+    /// Key equivalence proof on retail input when the host has the extracted
+    /// game assets.  The synthetic test above is the always-on oracle; this
+    /// environmental test additionally covers the exact large file shape that
+    /// motivated intra-file parallelism.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn retail_faction_building_parallel_parse_matches_serial_when_available() {
+        let Some((path, content)) = retail_faction_building_source() else {
+            eprintln!(
+                "retail FactionBuilding.ini not reachable; set GENERALS_OBJECT_INI_FILE to run this equivalence proof"
+            );
+            return;
+        };
+        let blocks = scan_object_ini_block_extents(&content).unwrap_or_else(|| {
+            panic!("retail object INI should be a clean object stream: {}", path.display())
+        });
+        assert!(blocks.len() > 20);
+        let filename = "Data/INI/Object/FactionBuilding.ini".to_string();
+        let sources = vec![(&filename, content.clone())];
+        assert!(
+            object_ini_work_units(&sources).len() > 1,
+            "retail FactionBuilding.ini must use intra-file parallelism"
+        );
+
+        let mut serial_parser = IniParser::new();
+        let serial_count = serial_parser
+            .parse_ini_content(&content, &filename)
+            .expect("serial retail parse");
+        let serial_definitions = serial_parser.into_definitions();
+
+        let results = WW3DAssetManager::parse_object_ini_sources(&sources);
+        assert_eq!(results.len(), 1);
+        let (parallel_parser, parallel_count, errors) = results.into_iter().next().unwrap();
+        assert!(errors.is_empty(), "parallel retail errors: {errors:?}");
+        assert_eq!(parallel_count, serial_count);
+        assert_eq!(parallel_parser.into_definitions(), serial_definitions);
     }
 }
 

@@ -9,7 +9,7 @@ pub(crate) enum CapturedObjectKind {
 }
 
 /// One original declaration/override, not a reconstruction of the merged row.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CapturedObjectSource {
     pub(crate) kind: CapturedObjectKind,
     pub(crate) create_overrides: bool,
