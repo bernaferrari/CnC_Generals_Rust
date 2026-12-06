@@ -624,13 +624,17 @@ mod tests {
                 owner
                     .update_owned_partition_with_effects(&mut Default::default())
                     .unwrap();
+                let mut rule = generals_sim::weapon::WeaponDefinition::new("PartitionShock".into());
+                rule.shock_wave_amount = 250.0;
+                rule.shock_wave_radius = 100.0;
+                rule.shock_wave_taper_off = 0.75;
                 for _ in 0..4 {
                     assert!(
                         owner.apply_shock_wave_at_impact(
                             glam::Vec3::ZERO,
                             glam::Vec3::ZERO,
                             80.,
-                            Some("MOABDetonationWeapon"),
+                            &rule,
                             None
                         ) > 0
                     );

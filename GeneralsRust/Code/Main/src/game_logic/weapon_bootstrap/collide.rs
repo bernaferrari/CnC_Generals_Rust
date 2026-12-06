@@ -25,28 +25,6 @@ pub use generals_sim::combat::projectile::DEFAULT_PROJECTILE_COLLISIONS as PROJE
 /// C++ Weapon.cpp:271 default `m_affectsMask` when RadiusDamageAffects is omitted.
 pub const WEAPON_AFFECTS_DEFAULT: u32 = generals_sim::weapon::WeaponAffectsMask::DEFAULT;
 
-/// C++ Weapon.ini RadiusDamageAffects residual mask (Regular).
-///
-/// Live fire reads the leftover WeaponStore (Weapon.cpp:1275 getAffectsMask).
-/// Missing template → C++ constructor default ALLIES|ENEMIES|NEUTRALS.
-pub fn host_radius_damage_affects_for_weapon_name(name: &str) -> u32 {
-
-    let from_store = read_legacy_weapon_definition(name, |rule| {
-        rule
-            .map(|wt| wt.affects_mask.bits())
-    })
-    .ok()
-    .flatten();
-    from_store.unwrap_or(WEAPON_AFFECTS_DEFAULT)
-}
-
-#[allow(dead_code)]
-pub(super) fn seed_radius_damage_affects_for(name: &str) -> u32 {
-    // C++ getAffectsMask() — leftover WeaponStore / Weapon.cpp:271 default.
-    // Do not invent ALLIES / NOT_AIRBORNE from name substrings.
-    host_radius_damage_affects_for_weapon_name(name)
-}
-
 /// Compare templates in the driving match's effective content. C++ resolves
 /// both objects' ThingTemplates and compares their reskins/build variations;
 /// another match's factory cannot supply either side of that comparison.

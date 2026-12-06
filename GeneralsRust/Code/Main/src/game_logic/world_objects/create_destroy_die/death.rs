@@ -1305,11 +1305,8 @@ impl GameLogic {
                 break;
             };
             let team = source.team;
-            let (damage_bonus, _, _, _, radius_bonus) = source
-                .weapon_bonus_fields_for_named_weapon_with_solo_set(
-                    &weapon.name,
-                    &self.solo_weapon_bonus_set,
-                );
+            let (damage_bonus, _, _, _, radius_bonus) =
+                self.receiving_weapon_bonus_fields(source, Some(weapon));
             let crushing_fx = source
                 .structure_topple_data
                 .as_ref()
@@ -1331,7 +1328,7 @@ impl GameLogic {
                 building_id,
                 team,
                 ObjectId(0), // positional shot has no primary victim
-                Some(&weapon.name),
+                Some(weapon),
                 presentation_effects,
             ).map_err(|error| error.to_string())?;
             // CPP doDamageLine407-429: even an empty/no-damage weapon shot is

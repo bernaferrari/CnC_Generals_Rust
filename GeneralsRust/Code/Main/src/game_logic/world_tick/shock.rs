@@ -406,84 +406,20 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Leftover `dealDamageInternal` directional cone evaluated against the
-    /// live source at each victim's turn, so an earlier callback can move the
-    /// source before later victims and shock victims are filtered the same way.
-    fn splash_cone_allows(&self, angle: f32, source_id: ObjectId, victim_pos: Vec3) -> bool {
-        let host_to_cpp = |v: Vec3| Vec3::new(v.x, v.z, v.y);
-        let (position, facing) =
-            crate::game_logic::combat::splash_cone_source(self.objects.lookup(&source_id));
-        generals_sim::combat::damage_admission::radius_damage_cone_allows(
-            angle,
-            position.map(host_to_cpp),
-            facing.map(host_to_cpp),
-            host_to_cpp(victim_pos),
-        )
-    }
-
+    #[cfg(test)]
     pub(crate) fn apply_shock_wave_at_impact(
         &mut self,
         impact: glam::Vec3,
         source_pos: glam::Vec3,
         search_radius: f32,
-        weapon_name: Option<&str>,
+        rule: &generals_sim::weapon::WeaponDefinition,
         skip_id: Option<ObjectId>,
     ) -> u32 {
-        self.apply_shock_wave_at_impact_with_cone(
-            impact,
-            source_pos,
-            search_radius,
-            weapon_name,
-            skip_id,
-            None,
-        )
-    }
+        use crate::game_logic::weapon_bootstrap::compute_shock_wave_force;
 
-    fn apply_shock_wave_at_impact_with_cone(
-        &mut self,
-        impact: glam::Vec3,
-        source_pos: glam::Vec3,
-        search_radius: f32,
-        weapon_name: Option<&str>,
-        skip_id: Option<ObjectId>,
-        cone: Option<(ObjectId, f32)>,
-    ) -> u32 {
-        // Content cannot be changed by an earlier victim's callbacks. Keep
-        // this accepted rule alive while preserving original visitation order.
-        let native_rule = weapon_name.and_then(|name| {
-            self.weapon_definitions
-                .as_ref()?
-                .get(&name.to_ascii_lowercase())
-                .cloned()
-        });
-        if self.weapon_definitions.is_some() && weapon_name.is_some() && native_rule.is_none() {
-            log::error!("Receiving weapon definition missing for accepted splash/shock");
-            return 0;
-        }
-
-        use crate::game_logic::weapon_bootstrap::{
-            compute_shock_wave_force, host_shock_wave_amount_for_weapon_name,
-            host_shock_wave_radius_for_weapon_name, host_shock_wave_taper_for_weapon_name,
-        };
-        let Some(name) = weapon_name else {
-            return 0;
-        };
-        let (amount, radius, taper) = native_rule
-            .as_ref()
-            .map(|rule| {
-                (
-                    rule.shock_wave_amount,
-                    rule.shock_wave_radius,
-                    rule.shock_wave_taper_off,
-                )
-            })
-            .unwrap_or_else(|| {
-                (
-                    host_shock_wave_amount_for_weapon_name(name),
-                    host_shock_wave_radius_for_weapon_name(name),
-                    host_shock_wave_taper_for_weapon_name(name),
-                )
-            });
+        let amount = rule.shock_wave_amount;
+        let radius = rule.shock_wave_radius;
+        let taper = rule.shock_wave_taper_off;
         if amount <= 0.0 || radius <= 0.0 || search_radius <= 0.0 {
             return 0;
         }
@@ -499,9 +435,6 @@ impl GameLogic {
                     return None;
                 }
                 let p = obj.get_position();
-                if cone.is_some_and(|(source, angle)| !self.splash_cone_allows(angle, source, p)) {
-                    return None;
-                }
                 let dx = p.x - impact.x;
                 let dz = p.z - impact.z;
                 if dx * dx + dz * dz > r2 {
@@ -548,10 +481,7 @@ impl GameLogic {
         attacker_id: ObjectId,
         attacker_team: Team,
         excluded_victim: ObjectId,
-        weapon_name: Option<&str>,
         native_rule: Option<&generals_sim::weapon::WeaponDefinition>,
-        radius_damage_angle: f32,
-        affects: u32,
         filter_enclosing_hidden: bool,
         team_relationship_fallback: bool,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -586,41 +516,19 @@ impl GameLogic {
                 )
             })
             .unwrap_or_default();
-        let (shock_wave_amount, shock_wave_radius, shock_wave_taper_off) = native_rule
-            .map(|rule| {
-                (
-                    rule.shock_wave_amount,
-                    rule.shock_wave_radius,
-                    rule.shock_wave_taper_off,
-                )
-            })
-            .unwrap_or_else(|| {
-                weapon_name
-                    .map(|name| {
-                        (
-                            crate::game_logic::weapon_bootstrap::host_shock_wave_amount_for_weapon_name(name),
-                            crate::game_logic::weapon_bootstrap::host_shock_wave_radius_for_weapon_name(name),
-                            crate::game_logic::weapon_bootstrap::host_shock_wave_taper_for_weapon_name(name),
-                        )
-                    })
-                    .unwrap_or((0.0, 0.0, 0.0))
+        let (shock_wave_amount, shock_wave_radius, shock_wave_taper_off) =
+            native_rule.map_or((0.0, 0.0, 0.0), |rule| {
+                (rule.shock_wave_amount, rule.shock_wave_radius, rule.shock_wave_taper_off)
             });
-        let Some(damage_type) = native_rule
-            .map(|rule| crate::game_logic::armor::map_store_damage_type(rule.damage_type))
-            .or_else(|| match weapon_name {
-                Some(name) => crate::game_logic::armor::host_damage_type_for_weapon_name(name),
-                None => Some(crate::game_logic::combat::DamageType::Explosive),
-            })
-        else {
-            return Ok(0);
-        };
-        let death_type = native_rule
-            .map(|rule| {
-                crate::game_logic::host_usa_pilot::HostDeathType::from_store(rule.death_type)
-            })
-            .unwrap_or_else(|| {
-                crate::game_logic::armor::resolve_host_death_type(weapon_name, damage_type)
-            });
+        let weapon_name = native_rule.map(|rule| rule.name.as_str());
+        let radius_damage_angle = native_rule.map_or(std::f32::consts::PI, |rule| rule.radius_damage_angle);
+        let affects = native_rule.map_or(generals_sim::weapon::WeaponAffectsMask::DEFAULT, |rule| rule.affects_mask.bits());
+        let damage_type = native_rule.map_or(crate::game_logic::combat::DamageType::Explosive, |rule| {
+            crate::game_logic::armor::map_store_damage_type(rule.damage_type)
+        });
+        let death_type = native_rule.map_or(crate::game_logic::host_usa_pilot::HostDeathType::Normal, |rule| {
+            crate::game_logic::host_usa_pilot::HostDeathType::from_store(rule.death_type)
+        });
 
         // Weapon.cpp:1283 iterateObjectsInRange — partition fastest-iterator
         // order, never HostObjectStore registration order. Distances freeze at
@@ -867,6 +775,7 @@ impl GameLogic {
         Ok(hits)
     }
 
+    #[cfg(test)]
     pub(crate) fn apply_instant_hit_splash_at(
         &mut self,
         impact: glam::Vec3,
@@ -877,7 +786,7 @@ impl GameLogic {
         attacker_id: ObjectId,
         attacker_team: Team,
         intended_id: ObjectId,
-        weapon_name: Option<&str>,
+        native_rule: Option<&generals_sim::weapon::WeaponDefinition>,
     ) -> generals_sim::GameLogicResult<u32> {
         self.with_own_services_mut(|this| {
             this.apply_instant_hit_splash_at_with_effects(
@@ -889,7 +798,7 @@ impl GameLogic {
                 attacker_id,
                 attacker_team,
                 intended_id,
-                weapon_name,
+                native_rule,
                 &mut Default::default(),
             )
         })
@@ -905,35 +814,9 @@ impl GameLogic {
         attacker_id: ObjectId,
         attacker_team: Team,
         intended_id: ObjectId,
-        weapon_name: Option<&str>,
+        native_rule: Option<&generals_sim::weapon::WeaponDefinition>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
-        // Content cannot be changed by an earlier victim's callbacks. Keep
-        // this accepted rule alive while preserving original visitation order.
-        let native_rule = weapon_name.and_then(|name| {
-            self.weapon_definitions
-                .as_ref()?
-                .get(&name.to_ascii_lowercase())
-                .cloned()
-        });
-        if self.weapon_definitions.is_some() && weapon_name.is_some() && native_rule.is_none() {
-            log::error!("Receiving weapon definition missing for accepted splash/shock");
-            return Ok(0);
-        }
-        let radius_damage_angle = native_rule
-            .as_ref()
-            .map_or(std::f32::consts::PI, |rule| rule.radius_damage_angle);
-        use crate::game_logic::weapon_bootstrap::{
-            WEAPON_AFFECTS_DEFAULT, host_radius_damage_affects_for_weapon_name,
-        };
-        let affects = native_rule
-            .as_ref()
-            .map(|rule| rule.affects_mask.bits())
-            .unwrap_or_else(|| {
-                weapon_name
-                    .map(host_radius_damage_affects_for_weapon_name)
-                    .unwrap_or(WEAPON_AFFECTS_DEFAULT)
-            });
         self.execute_sim_admitted_radius_splash(
             impact,
             primary_damage,
@@ -943,16 +826,14 @@ impl GameLogic {
             attacker_id,
             attacker_team,
             intended_id,
-            weapon_name,
-            native_rule.as_deref(),
-            radius_damage_angle,
-            affects,
+            native_rule,
             true,
             false,
             effects,
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn apply_scatter_miss_splash_at(
         &mut self,
         impact: glam::Vec3,
@@ -961,118 +842,36 @@ impl GameLogic {
         attacker_id: ObjectId,
         attacker_team: Team,
         skip_id: ObjectId,
-        weapon_name: Option<&str>,
+        native_rule: Option<&generals_sim::weapon::WeaponDefinition>,
     ) -> generals_sim::GameLogicResult<u32> {
         self.with_own_services_mut(|this| {
-            this.apply_scatter_miss_splash_at_with_effects(
+            let (primary_radius, secondary_radius, secondary_damage) =
+                native_rule.map_or((splash_radius, 0.0, 0.0), |rule| {
+                    let (damage, _, _, _, radius) = this.objects.lookup(&attacker_id)
+                        .map_or((1.0, 1.0, 1.0, 1.0, 1.0), |source| {
+                            this.receiving_weapon_bonus_fields(source, Some(rule))
+                        });
+                    (
+                        rule.primary_damage_radius * radius,
+                        rule.secondary_damage_radius * radius,
+                        rule.secondary_damage * damage,
+                    )
+                });
+            this.execute_sim_admitted_radius_splash(
                 impact,
                 weapon_damage,
-                splash_radius,
+                secondary_damage,
+                primary_radius,
+                secondary_radius,
                 attacker_id,
                 attacker_team,
                 skip_id,
-                weapon_name,
+                native_rule,
+                false,
+                true,
                 &mut Default::default(),
             )
         })
-    }
-
-    pub(crate) fn apply_scatter_miss_splash_at_with_effects(
-        &mut self,
-        impact: glam::Vec3,
-        weapon_damage: f32,
-        splash_radius: f32,
-        attacker_id: ObjectId,
-        attacker_team: Team,
-        skip_id: ObjectId,
-        weapon_name: Option<&str>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<u32> {
-        // Content cannot be changed by an earlier victim's callbacks. Keep
-        // this accepted rule alive while preserving original visitation order.
-        let native_rule = weapon_name.and_then(|name| {
-            self.weapon_definitions
-                .as_ref()?
-                .get(&name.to_ascii_lowercase())
-                .cloned()
-        });
-        if self.weapon_definitions.is_some() && weapon_name.is_some() && native_rule.is_none() {
-            log::error!("Receiving weapon definition missing for accepted splash/shock");
-            return Ok(0);
-        }
-        let radius_damage_angle = native_rule
-            .as_ref()
-            .map_or(std::f32::consts::PI, |rule| rule.radius_damage_angle);
-
-        use crate::game_logic::weapon_bootstrap::{
-            WEAPON_AFFECTS_DEFAULT, host_primary_damage_radius_for_weapon_name,
-            host_radius_damage_affects_for_weapon_name, host_secondary_damage_for_weapon_name,
-            host_secondary_damage_radius_for_weapon_name,
-        };
-        // C++ dealDamageInternal: authored primary/secondary radii, no 1.5x ring.
-        let (damage_mult, radius_mult) =
-            self.objects
-                .lookup(&attacker_id)
-                .map_or((1.0, 1.0), |source| {
-                    let bonus = if weapon_name.is_some() {
-                        self.receiving_weapon_bonus_fields(source, native_rule.as_deref())
-                    } else {
-                        self.receiving_weapon_bonus_fields_for_slot(
-                            source,
-                            source.active_weapon_slot,
-                        )
-                    };
-                    (bonus.0, bonus.4)
-                });
-        let (primary_r, secondary_r, primary_dmg, secondary_dmg) =
-            if let Some(rule) = native_rule.as_ref() {
-                (
-                    rule.primary_damage_radius * radius_mult,
-                    rule.secondary_damage_radius * radius_mult,
-                    weapon_damage,
-                    rule.secondary_damage * damage_mult,
-                )
-            } else {
-                match weapon_name {
-                    Some(n) => {
-                        let pr = host_primary_damage_radius_for_weapon_name(n) * radius_mult;
-                        let sr = host_secondary_damage_radius_for_weapon_name(n) * radius_mult;
-                        let sd = host_secondary_damage_for_weapon_name(n) * damage_mult;
-                        let primary = if pr > 0.0 {
-                            pr
-                        } else {
-                            splash_radius * radius_mult
-                        };
-                        (primary, sr, weapon_damage, sd)
-                    }
-                    None => (splash_radius, 0.0, weapon_damage, 0.0),
-                }
-            };
-        let affects = native_rule
-            .as_ref()
-            .map(|rule| rule.affects_mask.bits())
-            .unwrap_or_else(|| {
-                weapon_name
-                    .map(host_radius_damage_affects_for_weapon_name)
-                    .unwrap_or(WEAPON_AFFECTS_DEFAULT)
-            });
-        self.execute_sim_admitted_radius_splash(
-            impact,
-            primary_dmg,
-            secondary_dmg,
-            primary_r,
-            secondary_r,
-            attacker_id,
-            attacker_team,
-            skip_id,
-            weapon_name,
-            native_rule.as_deref(),
-            radius_damage_angle,
-            affects,
-            false,
-            true,
-            effects,
-        )
     }
     /// Host-owned terrain clipping for the C++ backup branch. Main's ground
     /// plane is XZ; the sim arithmetic deliberately leaves this host effect out.

@@ -32,6 +32,8 @@ impl Splash {
     fn apply(self, world: &mut GameLogic, source: ObjectId, team: Team, skip: ObjectId) -> u32 {
         // The match's partition phase admits factory births before combat queries.
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        let rule = world.weapon_definitions.as_ref().unwrap()
+            .get_shared_by_name(self.weapon()).unwrap().clone();
         match self {
             Self::Hit => world.apply_instant_hit_splash_at(
                 Vec3::new(30.0, 0.0, 0.0),
@@ -42,7 +44,7 @@ impl Splash {
                 source,
                 team,
                 skip,
-                Some(self.weapon()),
+                Some(&rule),
             ),
             Self::Scatter => world.apply_scatter_miss_splash_at(
                 Vec3::new(30.0, 0.0, 0.0),
@@ -51,7 +53,7 @@ impl Splash {
                 source,
                 team,
                 skip,
-                Some(self.weapon()),
+                Some(&rule),
             ),
         }.unwrap()
     }

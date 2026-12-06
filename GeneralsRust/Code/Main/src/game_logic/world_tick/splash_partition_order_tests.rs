@@ -153,6 +153,8 @@ fn instant_splash_radius_damage_angle_keeps_front_and_skips_rear() {
         "instant_splash_radius_damage_angle_keeps_front_and_skips_rear",
         || {
             let (mut world, source, behind, ahead) = cone_world();
+            let rule = world.weapon_definitions.as_ref().unwrap()
+                .get_shared_by_name("ConeBlast").unwrap().clone();
             let hits = world
                 .apply_instant_hit_splash_at(
                     Vec3::new(50.0, 0.0, 0.0),
@@ -163,7 +165,7 @@ fn instant_splash_radius_damage_angle_keeps_front_and_skips_rear() {
                     source,
                     Team::China,
                     ObjectId(0),
-                    Some("ConeBlast"),
+                    Some(&rule),
                 )
                 .unwrap();
             assert_eq!(hits, 1);
@@ -188,6 +190,8 @@ fn instant_splash_zero_damage_admitted_victim_still_receives_shock() {
         "instant_splash_zero_damage_admitted_victim_still_receives_shock",
         || {
             let (mut world, source, behind, ahead) = cone_world();
+            let rule = world.weapon_definitions.as_ref().unwrap()
+                .get_shared_by_name("ConeBlast").unwrap().clone();
             let hits = world
                 .apply_instant_hit_splash_at(
                     Vec3::new(50.0, 0.0, 0.0),
@@ -198,7 +202,7 @@ fn instant_splash_zero_damage_admitted_victim_still_receives_shock() {
                     source,
                     Team::China,
                     ObjectId(0),
-                    Some("ConeBlast"),
+                    Some(&rule),
                 )
                 .unwrap();
             assert_eq!(hits, 1);
@@ -218,6 +222,8 @@ fn scatter_miss_splash_radius_damage_angle_keeps_front_and_skips_rear() {
         "scatter_miss_splash_radius_damage_angle_keeps_front_and_skips_rear",
         || {
             let (mut world, source, behind, ahead) = cone_world();
+            let rule = world.weapon_definitions.as_ref().unwrap()
+                .get_shared_by_name("ConeBlast").unwrap().clone();
             let hits = world
                 .apply_scatter_miss_splash_at(
                     Vec3::new(50.0, 0.0, 0.0),
@@ -226,7 +232,7 @@ fn scatter_miss_splash_radius_damage_angle_keeps_front_and_skips_rear() {
                     source,
                     Team::China,
                     ObjectId(999),
-                    Some("ConeBlast"),
+                    Some(&rule),
                 )
                 .unwrap();
             assert_eq!(hits, 1);

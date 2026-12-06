@@ -967,41 +967,48 @@ fn laser_identity_and_bone_come_from_the_retail_weapon_definition() {
 }
 
 #[test]
-fn secondary_damage_for_seeded_weapons_residual() {
-    assert_eq!(seed_secondary_damage_for("ScudStormDamageWeapon"), 150.0);
-    assert_eq!(
-        seed_secondary_damage_radius_for("ScudStormDamageWeapon"),
-        200.0
-    );
-    assert_eq!(seed_secondary_damage_for("SuicideDynamitePack"), 50.0);
-    assert_eq!(seed_secondary_damage_for("AmericaTankCrusaderGun"), 0.0);
-    assert_eq!(
-        host_secondary_damage_for_weapon_name("UnknownWeaponXYZ"),
-        0.0
-    );
+fn splash_and_shock_use_authored_fields_and_cpp_defaults() {
+    use generals_sim::weapon::{WeaponCatalog, WeaponDefinitionLoadType};
+
+    let catalog = WeaponCatalog::from_ini_sources([(
+        r#"Weapon SplashAndShock
+    SecondaryDamage = 150
+    SecondaryDamageRadius = 200
+    ShockWaveAmount = 250
+    ShockWaveRadius = 100
+    ShockWaveTaperOff = 0.75
+End
+Weapon Defaults
+End
+"#,
+        WeaponDefinitionLoadType::Normal,
+    )]).unwrap();
+    let rule = catalog.get_by_name("SplashAndShock").unwrap();
+    assert_eq!((rule.secondary_damage, rule.secondary_damage_radius), (150.0, 200.0));
+    assert_eq!((rule.shock_wave_amount, rule.shock_wave_radius, rule.shock_wave_taper_off), (250.0, 100.0, 0.75));
+    let default = catalog.get_by_name("Defaults").unwrap();
+    assert_eq!(default.secondary_damage, 0.0);
+    assert_eq!(default.shock_wave_amount, 0.0);
 }
 
 #[test]
-fn shock_wave_for_seeded_weapons_residual() {
-    assert_eq!(seed_shock_wave_amount_for("MOABDetonationWeapon"), 250.0);
-    assert_eq!(seed_shock_wave_radius_for("MOABDetonationWeapon"), 100.0);
-    assert!((seed_shock_wave_taper_for("MOABDetonationWeapon") - 0.75).abs() < 1e-3);
-    assert_eq!(seed_shock_wave_amount_for("AmericaTankCrusaderGun"), 0.0);
-    assert_eq!(
-        host_shock_wave_amount_for_weapon_name("UnknownWeaponXYZ"),
-        0.0
-    );
-}
-
-#[test]
-fn radius_damage_affects_for_seeded_weapons_residual() {
+fn radius_damage_affects_preserves_cpp_defaults_and_authored_exclusions() {
     use crate::game_logic::ObjectId;
     use game_engine::common::game_common::Relationship;
     use generals_sim::weapon::WeaponAffectsMask;
 
-    ensure_host_weapon_store();
-    // Omitted RadiusDamageAffects / unknown name: C++ constructor default.
-    let omitted = seed_radius_damage_affects_for("CompletelyUnknownSplashWeaponXYZ");
+    use generals_sim::weapon::{WeaponCatalog, WeaponDefinitionLoadType};
+
+    let catalog = WeaponCatalog::from_ini_sources([(
+        r#"Weapon DefaultSplash
+End
+Weapon TestNeutronSplashWeapon
+  RadiusDamageAffects = SUICIDE SELF ALLIES ENEMIES NEUTRALS NOT_SIMILAR NOT_AIRBORNE
+End
+"#,
+        WeaponDefinitionLoadType::Normal,
+    )]).unwrap();
+    let omitted = catalog.get_by_name("DefaultSplash").unwrap().affects_mask.bits();
     assert_eq!(omitted, WEAPON_AFFECTS_DEFAULT);
     assert_eq!(
         omitted & WeaponAffectsMask::ALLIES,
@@ -1016,19 +1023,9 @@ fn radius_damage_affects_for_seeded_weapons_residual() {
         WeaponAffectsMask::NEUTRALS
     );
 
-    assert_eq!(
-        crate::assets::ini_template_loader::register_weapons_from_ini_text(
-            r#"Weapon TestNeutronSplashWeapon
-  RadiusDamageAffects = SUICIDE SELF ALLIES ENEMIES NEUTRALS NOT_SIMILAR NOT_AIRBORNE
-End
-"#,
-        ),
-        1
-    );
-    let n = host_radius_damage_affects_for_weapon_name("TestNeutronSplashWeapon");
+    let n = catalog.get_by_name("TestNeutronSplashWeapon").unwrap().affects_mask.bits();
     assert_ne!(n & WeaponAffectsMask::DOESNT_AFFECT_AIRBORNE, 0);
     assert_ne!(n & WeaponAffectsMask::ALLIES, 0);
-    assert_eq!(n, seed_radius_damage_affects_for("TestNeutronSplashWeapon"));
 
     assert!(radius_damage_affects_victim(
         omitted,
@@ -1058,15 +1055,6 @@ End
         || true,
         None,
     ));
-}
-
-#[test]
-fn host_radius_damage_affects_uses_store_or_cpp_default() {
-    use generals_sim::weapon::WeaponAffectsMask;
-    ensure_host_weapon_store();
-    let unknown = host_radius_damage_affects_for_weapon_name("CompletelyUnknownSplashWeaponXYZ");
-    assert_eq!(unknown, WEAPON_AFFECTS_DEFAULT);
-    assert_ne!(unknown & WeaponAffectsMask::ALLIES, 0);
 }
 
 #[test]

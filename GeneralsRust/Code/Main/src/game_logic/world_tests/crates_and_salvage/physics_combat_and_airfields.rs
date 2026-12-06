@@ -1089,10 +1089,10 @@ fn tick_shock_stun_all_samples_terrain_surface() {
 
 #[test]
 fn shock_wave_impulse_applies_on_splash_impact() {
-    use crate::game_logic::weapon_bootstrap::{
-        compute_shock_wave_force, host_shock_wave_amount_for_weapon_name,
-    };
-    assert!(host_shock_wave_amount_for_weapon_name("MOABDetonationWeapon") >= 250.0 - 1e-3);
+    let mut rule = generals_sim::weapon::WeaponDefinition::new("ShockWave".into());
+    rule.shock_wave_amount = 250.0;
+    rule.shock_wave_radius = 100.0;
+    rule.shock_wave_taper_off = 0.75;
     let mut logic = GameLogic::new();
     {
         let mut t = ThingTemplate::new("SwVic");
@@ -1116,7 +1116,7 @@ fn shock_wave_impulse_applies_on_splash_impact() {
         glam::Vec3::ZERO,
         glam::Vec3::ZERO,
         80.0,
-        Some("MOABDetonationWeapon"),
+        &rule,
         None,
     );
     assert!(n >= 1, "near victim shocked n={n}");
@@ -1133,13 +1133,6 @@ fn shock_wave_impulse_applies_on_splash_impact() {
     assert!(s1 > 0.0, "near shock acceleration {s1}");
     assert!(s2 < s1 * 0.1, "far much weaker {s2} near {s1}");
     assert!(s2 < 1e-2, "far essentially unshocked {s2}");
-    let _ = compute_shock_wave_force(
-        glam::Vec3::ZERO,
-        glam::Vec3::new(10.0, 0.0, 0.0),
-        100.0,
-        50.0,
-        0.75,
-    );
 }
 
 #[test]
@@ -1189,7 +1182,7 @@ fn direct_hit_applies_dual_radius_splash_to_neighbors() {
         gun,
         Team::USA,
         tgt,
-        Some("FireBaseHowitzerGun"),
+        None,
     ).unwrap();
     assert!(hits >= 1, "neighbor in primary ring must splash");
     let nh = logic
@@ -1283,7 +1276,7 @@ fn splash_kill_awards_score_the_kill_experience() {
         gun,
         Team::USA,
         tgt,
-        Some("FireBaseHowitzerGun"),
+        None,
     ).unwrap();
     assert!(hits >= 1, "neighbor in splash ring must be hit");
     let near_dead = logic
@@ -1306,33 +1299,6 @@ fn splash_kill_awards_score_the_kill_experience() {
 #[test]
 fn scatter_miss_splash_honors_radius_damage_affects() {
     use generals_sim::weapon::WeaponAffectsMask;
-    use crate::game_logic::weapon_bootstrap::{
-        WEAPON_AFFECTS_DEFAULT, ensure_host_weapon_store,
-        host_radius_damage_affects_for_weapon_name,
-    };
-
-    ensure_host_weapon_store();
-    assert_eq!(
-        crate::assets::ini_template_loader::register_weapons_from_ini_text(
-            r#"Weapon TestNoAllySplashWeapon
-  RadiusDamageAffects = ENEMIES NEUTRALS
-  PrimaryDamageRadius = 30
-  PrimaryDamage = 50
-  DamageType = EXPLOSION
-  DeathType = NORMAL
-End
-"#,
-        ),
-        1
-    );
-
-    let gun = host_radius_damage_affects_for_weapon_name("TestNoAllySplashWeapon");
-    assert_eq!(gun & WeaponAffectsMask::ALLIES, 0);
-    // C++ omitted RadiusDamageAffects / unknown name: ALLIES|ENEMIES|NEUTRALS.
-    let omitted = host_radius_damage_affects_for_weapon_name("CompletelyUnknownSplashWeaponXYZ");
-    assert_eq!(omitted, WEAPON_AFFECTS_DEFAULT);
-    assert_ne!(omitted & WeaponAffectsMask::ALLIES, 0);
-
     let mut logic = GameLogic::new();
     enemy_players(&mut logic);
     // The world's own Weapon catalog carries the authored splash rule and the
@@ -1376,6 +1342,9 @@ End
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
+    let rule = logic.weapon_definitions.as_ref().unwrap()
+        .get_shared_by_name("TestNoAllySplashWeapon").unwrap().clone();
+    assert_eq!(rule.affects_mask.bits() & WeaponAffectsMask::ALLIES, 0);
     let _ = logic.apply_scatter_miss_splash_at(
         impact,
         50.0,
@@ -1383,7 +1352,7 @@ End
         src,
         Team::USA,
         ObjectId(0), // no skip
-        Some("TestNoAllySplashWeapon"),
+        Some(&rule),
     ).unwrap();
     let ah = logic
         .objects
@@ -1417,7 +1386,7 @@ End
         .unwrap_or(0.0);
     assert!(ah2 < 200.0 - 1.0, "default splash hits allies ah2={ah2}");
     assert!(generals_sim::combat::projectile_impact::radius_damage_affects_victim(
-        omitted,
+        WeaponAffectsMask::DEFAULT,
         game_engine::common::game_common::Relationship::Allies,
         src,
         ally,
@@ -1430,29 +1399,6 @@ End
 #[test]
 fn scatter_miss_splash_honors_not_airborne_ini() {
     use generals_sim::weapon::WeaponAffectsMask;
-    use crate::game_logic::weapon_bootstrap::{
-        ensure_host_weapon_store, host_radius_damage_affects_for_weapon_name,
-    };
-
-    ensure_host_weapon_store();
-    assert_eq!(
-        crate::assets::ini_template_loader::register_weapons_from_ini_text(
-            r#"Weapon TestNotAirborneSplashWeapon
-  RadiusDamageAffects = ENEMIES NEUTRALS NOT_AIRBORNE
-  PrimaryDamageRadius = 30
-  PrimaryDamage = 50
-  DamageType = EXPLOSION
-  DeathType = NORMAL
-End
-"#,
-        ),
-        1
-    );
-    let mask = host_radius_damage_affects_for_weapon_name("TestNotAirborneSplashWeapon");
-    assert_ne!(mask & WeaponAffectsMask::DOESNT_AFFECT_AIRBORNE, 0);
-    assert_eq!(mask & WeaponAffectsMask::ENEMIES, WeaponAffectsMask::ENEMIES);
-    assert_eq!(mask & WeaponAffectsMask::NEUTRALS, WeaponAffectsMask::NEUTRALS);
-
     let mut logic = GameLogic::new();
     enemy_players(&mut logic);
     {
@@ -1501,6 +1447,12 @@ End
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
+    let rule = logic.weapon_definitions.as_ref().unwrap()
+        .get_shared_by_name("TestNotAirborneSplashWeapon").unwrap().clone();
+    let mask = rule.affects_mask.bits();
+    assert_ne!(mask & WeaponAffectsMask::DOESNT_AFFECT_AIRBORNE, 0);
+    assert_eq!(mask & WeaponAffectsMask::ENEMIES, WeaponAffectsMask::ENEMIES);
+    assert_eq!(mask & WeaponAffectsMask::NEUTRALS, WeaponAffectsMask::NEUTRALS);
     let _ = logic.apply_scatter_miss_splash_at(
         glam::Vec3::ZERO,
         50.0,
@@ -1508,7 +1460,7 @@ End
         src,
         Team::USA,
         ObjectId(0),
-        Some("TestNotAirborneSplashWeapon"),
+        Some(&rule),
     ).unwrap();
     let gh = logic
         .objects
@@ -1594,7 +1546,7 @@ fn scatter_miss_applies_splash_at_offset() {
         arty,
         Team::USA,
         intended,
-        Some("FireBaseHowitzerGun"),
+        None,
     ).unwrap();
     assert!(hits >= 1, "neighbor in splash must be hit");
     let nh = logic

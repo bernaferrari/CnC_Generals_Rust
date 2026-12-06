@@ -1518,6 +1518,7 @@ impl GameLogic {
             if self
                 .create_and_fire_temp_weapon_with_effects(target_id, &spec, presentation_effects)?
                 .is_none()
+                && self.weapon_definitions.is_none()
             {
                 self.apply_instant_hit_splash_at_with_effects(
                     target_pos,
@@ -1528,7 +1529,7 @@ impl GameLogic {
                     attacker_id.unwrap_or(target_id),
                     attacker_team,
                     target_id,
-                    Some(BUNKER_BUSTER_SHOCKWAVE_WEAPON),
+                    None,
                     presentation_effects,
                 )?;
             }
