@@ -236,8 +236,6 @@ impl ScoreSummary {
                     .mx(px(32.))
                     .mb_4()
                     .min_h(px(110.))
-                    .border_1()
-                    .border_color(outline)
                     .bg(rgba(0x030b278f))
                     .children(self.artwork.analysis.as_deref().map(|path| {
                         img(path)
