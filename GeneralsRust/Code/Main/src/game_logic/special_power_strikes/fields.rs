@@ -565,11 +565,11 @@ pub struct HostParticleBeamField {
     /// Parent ParticleCannon strike id (0 if spawned without a strike).
     pub parent_strike_id: u32,
     /// Settings captured by the source ParticleUplinkCannonUpdate at queue
-    /// time. Persisted in the lifecycle OXFR capsule, not the positional body.
-    #[serde(skip, default)]
+    /// time. The beam retains them after its source is destroyed.
+    #[serde(default)]
     pub manual_drive_settings: ParticleManualDriveSettings,
     /// Authored SwathOfDeathDistance/Amplitude from the source module.
-    #[serde(skip, default)]
+    #[serde(default)]
     pub swath_settings: crate::game_logic::special_power_strikes::ParticleSwathSettings,
     /// Last residual SwathOfDeath epicenter used for a damage pulse.
     #[serde(default)]

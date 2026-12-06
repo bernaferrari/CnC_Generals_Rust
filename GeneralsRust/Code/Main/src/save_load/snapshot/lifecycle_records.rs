@@ -21,7 +21,6 @@ use super::inferno_fire_persist::InfernoFireRecordSnapshot;
 use super::jet_ai_persist::JetAiRecordSnapshot;
 use generals_sim::money_crate::MoneyCrateRegistrySnapshot;
 use super::score_keeper_persist::ScoreKeeperRecordSnapshot;
-use super::object_module_xfer_persist::ObjectModuleXferRecordSnapshot;
 use super::object_xfer_persist::ObjectXferRecordSnapshot;
 use super::ai_team_persist::AiTeamRecordSnapshot;
 use super::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
@@ -86,9 +85,6 @@ pub struct LifecycleRecordSnapshots {
     pub dock_queues: Option<DockQueueRecordSnapshot>,
     #[serde(default)]
     pub deliver_payloads: Option<DeliverPayloadRecordSnapshot>,
-    /// `OXFR` record body (tag and positional ordering removed).
-    #[serde(default)]
-    pub object_module_xfer: ObjectModuleXferRecordSnapshot,
     #[serde(default)]
     pub auto_deposits: Option<AutoDepositRecordSnapshot>,
     #[serde(default)]
@@ -165,7 +161,6 @@ impl LifecycleRecordSnapshots {
         if let Some(rows) = &self.subdual {
             super::subdual_persist::validate_typed_payload(rows)?;
         }
-        super::object_module_xfer_persist::validate_typed_payload(&self.object_module_xfer)?;
         if let Some(record) = &self.object_xfer {
             super::object_xfer_persist::validate_typed_payload(record)?;
         }
@@ -280,7 +275,6 @@ mod tests {
     #[test]
     fn typed_records_round_trip() {
         let snapshot = crate::save_load::snapshot::WorldSnapshot::default();
-        assert_eq!(snapshot.lifecycle_records.object_module_xfer, ObjectModuleXferRecordSnapshot::default());
         let encoded = bincode_legacy::serialize(&snapshot.lifecycle_records).unwrap();
         let decoded: LifecycleRecordSnapshots = bincode_legacy::deserialize(&encoded).unwrap();
         assert_eq!(decoded, snapshot.lifecycle_records);

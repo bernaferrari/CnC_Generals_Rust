@@ -252,7 +252,6 @@ impl SnapshotBuilder {
             auto_deposits: snapshot::auto_deposit_persist::capture_record(game_logic)?,
             hacker_income: snapshot::hacker_income_persist::capture_record(game_logic)?,
             weapon_leech: snapshot::weapon_leech_persist::capture_record(game_logic),
-            object_module_xfer: snapshot::object_module_xfer_persist::capture_record(game_logic)?,
             ..Default::default()
         };
         let lifecycle_footers = snapshot::LifecycleFooterSnapshots {
@@ -473,13 +472,9 @@ impl SnapshotBuilder {
             )?;
         let hotkey_groups =
             super::super::hotkey_squad_persist::read_typed_control_groups(&snapshot.lifecycle_records)?;
-        let module_continuations = &snapshot.lifecycle_records.object_module_xfer;
-        super::super::object_module_xfer_persist::validate_completion_provenance_before_restore(
-            module_continuations,
-            &snapshot.objects,
-            &snapshot.special_power_strikes,
-            game_logic,
-        )?;
+        for object in snapshot.objects.values() {
+            object.lifecycle.upgrades.validate(&object.template_name, game_logic)?;
+        }
         let player_team_chunks = super::super::player_team_chunks::chunks_from_world(snapshot)?;
         let script_tail = snapshot.world_runtime.script_engine_tail.as_ref();
         let side_scripts =
@@ -1080,9 +1075,9 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.deliver_payloads.as_ref(),
             game_logic,
         )?;
-        super::super::object_module_xfer_persist::apply(game_logic, module_continuations.clone())?;
         for (&id, saved) in &snapshot.objects {
             if let Some(object) = game_logic.host_objects_mut().get_mut(&id) {
+                saved.lifecycle.apply_armor_and_upgrades(object);
                 saved.lifecycle.apply_death_and_private_status(object);
             }
         }

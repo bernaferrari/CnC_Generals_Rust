@@ -51,15 +51,21 @@ fn radar_executed_payload_rejects_missing_contributor_rows() {
     let id = source
         .create_object("MalformedRadarState", Team::Neutral, Vec3::ZERO)
         .unwrap();
-    let mut payload = capture(&source);
-    payload.radar.push(RadarPersist {
-        object_id: id.0,
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let mut payload = builder.create_world_snapshot(&source).unwrap();
+    payload
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .lifecycle
+        .upgrades
+        .radar = Some(RadarUpgradeSnapshot {
         executed: vec![true],
         contributors: Vec::new(),
         extension: Default::default(),
     });
     assert!(matches!(
-        apply(&mut source, payload),
+        builder.restore_from_snapshot(&payload, &mut source),
         Err(SaveLoadError::Corrupted(_))
     ));
 }

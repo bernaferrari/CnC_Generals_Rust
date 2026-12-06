@@ -18,6 +18,7 @@ pub(super) fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Save
 pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     super::player::validate_player_records(&snapshot.players)?;
     snapshot.countermeasures.validate()?;
+    snapshot.special_power_strikes.validate_particle_settings()?;
     for object in snapshot.objects.values() {
         object.validate_geometry_and_layer()?;
         object
@@ -27,6 +28,8 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
         object
             .lifecycle
             .validate_slow_death()
+            .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
+        object.lifecycle.validate_battle_bus()
             .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
         if let Some(repair_dock) = object.lifecycle.repair_dock {
             repair_dock.validate()?;

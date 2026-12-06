@@ -18,6 +18,8 @@ use std::fmt;
 pub struct ObjectLifecycleSnapshot {
     pub object_status_bits: u64,
     pub(crate) private_status: ObjectPrivateStatusSnapshot,
+    pub(crate) armor_set_second_life: bool,
+    pub(crate) upgrades: super::object_upgrades::ObjectUpgradeSnapshot,
     pub(crate) body_kind: Option<crate::game_logic::thing::BodyKind>,
     pub(crate) geometry_shape: Option<generals_sim::object::GeometryShape>,
     /// A missing layer uses the Object constructor's ground layer.
@@ -141,6 +143,34 @@ impl fmt::Display for ObjectLifecycleError {
 impl std::error::Error for ObjectLifecycleError {}
 
 impl ObjectLifecycleSnapshot {
+    /// Whether the saved Object was outside the active map boundary.
+    pub fn is_off_map(&self) -> bool {
+        self.private_status.off_map
+    }
+
+    pub(crate) fn validate_battle_bus(&self) -> Result<(), ObjectLifecycleError> {
+        if self
+            .behaviors
+            .battle_bus_body
+            .as_ref()
+            .is_some_and(|body| !body.throw_vz.is_finite())
+        {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
+                component: "BattleBus body",
+            });
+        }
+        Ok(())
+    }
+
+    pub(super) fn apply_armor_and_upgrades(&self, object: &mut crate::game_logic::Object) {
+        if self.armor_set_second_life || self.behaviors.battle_bus_body.is_some() {
+            object.armor_set_second_life = self.armor_set_second_life;
+            object.battle_bus_body = self.behaviors.battle_bus_body.clone();
+            super::object_upgrades::apply_second_life_bits(object);
+        }
+        self.upgrades.apply(object);
+    }
+
     pub(crate) fn validate_slow_death(&self) -> Result<(), ObjectLifecycleError> {
         let behavior = &self.behaviors;
         let finite = behavior.slow_death.as_ref().is_none_or(|death| {

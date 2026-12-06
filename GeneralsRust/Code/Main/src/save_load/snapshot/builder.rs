@@ -1819,7 +1819,7 @@ impl SnapshotBuilder {
         game_logic: &GameLogic,
     ) -> SaveLoadResult<SpecialPowerStrikeRegistrySnapshot> {
         let reg = game_logic.special_power_strikes();
-        Ok(SpecialPowerStrikeRegistrySnapshot {
+        let snapshot = SpecialPowerStrikeRegistrySnapshot {
             next_id: reg.next_id(),
             strikes: reg.strikes_snapshot(),
             next_radiation_id: reg.next_radiation_id(),
@@ -1846,7 +1846,9 @@ impl SnapshotBuilder {
             remnant_fields_spawned_total: reg.remnant_fields_spawned_total(),
             remnant_objects_spawned: reg.remnant_objects_spawned(),
             remnant_damage_applications_total: reg.remnant_damage_applications_total(),
-        })
+        };
+        snapshot.validate_particle_settings()?;
+        Ok(snapshot)
     }
 
     /// Capture host combat particle registry residual (not full GPU particles).

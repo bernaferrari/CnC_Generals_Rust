@@ -1025,11 +1025,11 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
         "re-admission must preserve the existing pathfinder grid"
     );
     assert_eq!(switched.world_runtime.terrain_active_boundary, 1);
-    let value = serde_json::to_value(&switched.lifecycle_records.object_module_xfer).unwrap();
-    let rows = value["off_map"].as_array().unwrap();
     for object in [candidate, attacker, victim] {
-        let row = rows.iter().find(|row| row["object_id"] == object.0).unwrap();
-        assert_eq!(row["off_map"], false, "object must be on the expanded map");
+        assert!(
+            !switched.objects[&object].lifecycle.is_off_map(),
+            "object must be on the expanded map"
+        );
     }
     let grid = switched.shroud.grid.as_ref().unwrap();
     let large_cells =

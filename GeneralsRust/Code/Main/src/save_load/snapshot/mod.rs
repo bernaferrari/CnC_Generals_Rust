@@ -129,7 +129,9 @@ mod jet_ai_persist;
 mod countermeasures_persist;
 mod money_crate_persist;
 mod neutron_slow_death_persist;
-mod object_module_xfer_persist;
+pub(crate) mod object_upgrades;
+#[cfg(test)]
+mod object_module_restore_tests;
 mod object_xfer_persist;
 mod transport_movement_persist;
 mod point_defense_persist;
@@ -161,7 +163,6 @@ mod lifecycle_save_file;
 mod tests;
 pub use ai::*;
 pub use ai_team_persist::AiTeamRecordSnapshot;
-pub use object_module_xfer_persist::ObjectModuleXferRecordSnapshot;
 pub use object_xfer_persist::ObjectXferRecordSnapshot;
 pub use transport_movement_persist::TransportMovementSnapshot;
 pub use generals_sim::angry_mob::{AngryMobRecordSnapshot, AngryMobSnapshot};

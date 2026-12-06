@@ -18,12 +18,10 @@ pub struct HostSpecialPowerStrike {
     pub id: u32,
     pub kind: HostSuperweaponKind,
     /// Exact per-cannon module data captured from the receiving source Object.
-    /// OXFR carries this for bincode/direct-Xfer without changing the positional
-    /// registry body; legacy/programmatic strikes use the previous Main values.
-    #[serde(skip, default)]
+    #[serde(default)]
     pub manual_drive_settings: ParticleManualDriveSettings,
     /// Authored SwathOfDeathDistance/Amplitude from the source module.
-    #[serde(skip, default)]
+    #[serde(default)]
     pub swath_settings: ParticleSwathSettings,
     pub source_object: ObjectId,
     pub source_team: crate::game_logic::Team,

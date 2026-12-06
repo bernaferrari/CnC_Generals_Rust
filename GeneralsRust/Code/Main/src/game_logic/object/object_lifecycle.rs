@@ -30,6 +30,8 @@ impl Object {
                 effectively_dead: self.status.effectively_dead,
                 keep_as_rubble: self.status.keep_as_rubble,
             },
+            armor_set_second_life: self.armor_set_second_life,
+            upgrades: crate::save_load::snapshot::object_upgrades::ObjectUpgradeSnapshot::capture(self),
             body_kind: self.thing().template.body_kind,
             geometry_shape: Some(*self.geometry_info()),
             current_layer: (self.pathfind_layer != PathfindLayerEnum::Ground as u8)
@@ -47,6 +49,7 @@ impl Object {
         };
         snapshot.validate_proximity_updates()?;
         snapshot.validate_slow_death()?;
+        snapshot.validate_battle_bus()?;
         Ok(snapshot)
     }
 
