@@ -2,6 +2,7 @@
 
 use super::prelude::*;
 use generals_sim::combat::neutron_missile::NeutronMissileFlight;
+use generals_sim::combat::laser_beam::LaserBeamLifetime;
 use generals_sim::combat::point_defense::PointDefenseState;
 use generals_sim::object::{ConstructorLookupError, ConstructorLookupReceipt};
 use generals_sim::object::{ObjectIdentity, ObjectRoster, RosterEntry};
@@ -153,6 +154,20 @@ impl HostObjectStore {
 
     pub(crate) fn replace_proximity_updates(&mut self, id: ObjectId, state: generals_sim::object::proximity_updates::ObjectProximityUpdates) {
         self.0.replace_proximity_updates(id, state);
+    }
+
+    pub(crate) fn laser_beam(&self, id: ObjectId) -> Option<LaserBeamLifetime> {
+        self.0.laser_beam(id)
+    }
+
+    pub(crate) fn replace_laser_beam(&mut self, id: ObjectId, lifetime: Option<LaserBeamLifetime>) {
+        self.0.replace_laser_beam(id, lifetime);
+    }
+
+    pub(crate) fn laser_beams(
+        &self,
+    ) -> impl Iterator<Item = (ObjectId, &Object, LaserBeamLifetime)> + '_ {
+        self.0.laser_beams()
     }
 
     pub(crate) fn point_defense_states(&self, id: ObjectId) -> &[PointDefenseState] {

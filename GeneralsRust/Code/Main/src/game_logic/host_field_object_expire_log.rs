@@ -7,7 +7,6 @@ pub enum FieldObjectKind {
     InfernoFire,
     SpectreHowitzerShell,
     CountermeasureFlare,
-    PointDefenseLaserBeam,
     WeaponLaserBeam,
     ParticleTrailRemnant,
     ParticleOrbitalLaser,

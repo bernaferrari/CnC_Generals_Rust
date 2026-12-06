@@ -785,7 +785,10 @@ fn avenger_air_laser_spawns_laser_beam_object() {
     assert!(logic.weapon_laser_beams_spawned > 0);
     let beam = logic.host_object(bid).unwrap();
     assert_eq!(beam.template_name, AVENGER_LASER_NAME);
-    assert!(beam.weapon_laser_beam);
+    assert_eq!(
+        logic.objects.laser_beam(bid).unwrap().kind,
+        generals_sim::combat::laser_beam::LaserBeamKind::Weapon
+    );
     assert_eq!(beam.producer_id, Some(shooter));
     let _ = AVENGER_AIR_LASER;
     logic.frame = logic

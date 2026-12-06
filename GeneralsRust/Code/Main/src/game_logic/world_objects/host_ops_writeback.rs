@@ -624,12 +624,7 @@ impl GameLogic {
                                 FieldObjectKind::CountermeasureFlare => {
                                     obj.countermeasure_flare = false;
                                 }
-                                FieldObjectKind::PointDefenseLaserBeam => {
-                                    obj.point_defense_laser_beam = false;
-                                }
-                                FieldObjectKind::WeaponLaserBeam => {
-                                    obj.weapon_laser_beam = false;
-                                }
+                                FieldObjectKind::WeaponLaserBeam => {}
                                 FieldObjectKind::ParticleTrailRemnant => {
                                     obj.particle_trail_remnant = false;
                                 }
@@ -651,6 +646,13 @@ impl GameLogic {
                             }
                         }
                     }
+                }
+                if clear == ObjectIdentityClear::FieldObject(
+                    crate::game_logic::host_field_object_expire_log::FieldObjectKind::WeaponLaserBeam,
+                ) && self.objects.laser_beam(id).is_some_and(|lifetime| {
+                    lifetime.kind == generals_sim::combat::laser_beam::LaserBeamKind::Weapon
+                }) {
+                    self.objects.replace_laser_beam(id, None);
                 }
                 if clear == ObjectIdentityClear::AngryMobProjectile {
                     self.objects.replace_angry_mob_flight(id, None);

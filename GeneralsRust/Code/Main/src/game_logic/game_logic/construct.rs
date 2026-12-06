@@ -296,7 +296,6 @@ impl GameLogic {
             base_defense_residual_fires: 0,
             point_defense_residual_intercepts: 0,
             ecm_missiles_jammed: 0,
-            point_defense_laser_beams_spawned: 0,
             avenger: crate::game_logic::host_avenger::HostAvengerRegistry::new(),
             neutron_shell_residual_blasts: 0,
             neutron_shell_residual_infantry_kills: 0,
@@ -1087,7 +1086,6 @@ impl GameLogic {
         self.base_defense_residual_fires = 0;
         self.point_defense_residual_intercepts = 0;
         self.ecm_missiles_jammed = 0;
-        self.point_defense_laser_beams_spawned = 0;
         self.avenger.clear();
         self.neutron_shell_residual_blasts = 0;
         self.neutron_shell_residual_infantry_kills = 0;

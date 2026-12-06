@@ -332,7 +332,6 @@ impl GameLogic {
             self.update_point_defense_intercept_with_effects(ui)?;
         }
         {
-            self.update_point_defense_laser_beam_objects_with_effects(ui);
         }
         {
             self.update_weapon_laser_beam_objects_with_effects(ui);

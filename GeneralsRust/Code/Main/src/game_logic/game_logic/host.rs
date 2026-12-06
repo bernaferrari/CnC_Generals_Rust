@@ -545,8 +545,6 @@ pub struct GameLogic {
     pub(super) point_defense_residual_intercepts: u32,
     /// Honesty: ECMTankMissileJammer missiles jammed/scattered residual.
     pub(super) ecm_missiles_jammed: u32,
-    /// Honesty: PointDefenseLaserBeam objects spawned on intercept residual.
-    pub(super) point_defense_laser_beams_spawned: u32,
 
     /// Host America Avenger residual honesty (FAERIE_FIRE paint / air laser / ROF).
     /// Fail-closed: not full portable laser turret / dual AirLaser stream matrix.

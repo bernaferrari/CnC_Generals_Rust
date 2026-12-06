@@ -1488,9 +1488,9 @@ fn point_defense_laser_shot_spawns_exactly_one_beam_object() {
     );
     assert_eq!(
         world
-            .host_objects()
-            .registered_values()
-            .filter(|object| object.weapon_laser_beam)
+            .objects
+            .laser_beams()
+            .filter(|(_, _, lifetime)| lifetime.kind == generals_sim::combat::laser_beam::LaserBeamKind::Weapon)
             .count(),
         1
     );

@@ -180,6 +180,7 @@ impl SnapshotBuilder {
             aircraft_countermeasures: game_logic.countermeasures.get(object.id).cloned(),
             money_crate: game_logic.host_money_crates.get(object.id).cloned(),
             point_defense: game_logic.objects.point_defense_states(object.id).to_vec(),
+            laser_beam: game_logic.objects.laser_beam(object.id),
             production_door,
             stealth_detector,
             transport_movement: object.unit_ai_runtime.saved_transport_movement(),

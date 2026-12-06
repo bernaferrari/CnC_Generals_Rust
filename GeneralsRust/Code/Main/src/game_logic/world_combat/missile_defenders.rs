@@ -2,6 +2,7 @@
 //! Child of `world_combat` (itself a child of `game_logic.rs`).
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
+use generals_sim::combat::laser_beam::{LaserBeamKind, LaserBeamLifetime};
 
 impl GameLogic {
     /// C++ SpecialAbilityUpdate SpecialObject = LaserBeam residual for MD laser lock.
@@ -39,13 +40,10 @@ impl GameLogic {
         // One active LaserBeam special object per shooter residual.
         let stale: Vec<ObjectId> = self
             .objects
-            .registered()
-            .filter_map(|(id, o)| {
-                if o.missile_defender_laser_beam && o.producer_id == Some(shooter_id) {
-                    Some(*id)
-                } else {
-                    None
-                }
+            .laser_beams()
+            .filter_map(|(id, object, lifetime)| {
+                (lifetime.kind == LaserBeamKind::MissileDefender
+                    && object.producer_id == Some(shooter_id)).then_some(id)
             })
             .collect();
         for sid in stale {
@@ -57,8 +55,8 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.missile_defender_laser_beam = false;
             }
+            self.objects.replace_laser_beam(sid, None);
             self.mark_object_for_destruction_with_effects(sid, None, presentation_effects);
         }
 
@@ -88,9 +86,7 @@ impl GameLogic {
             .frame
             .saturating_add(LASER_GUIDED_BEAM_LIFETIME_FRAMES.max(1));
         if let Some(o) = self.objects.get_mut(&bid) {
-            o.missile_defender_laser_beam = true;
             o.producer_id = Some(shooter_id);
-            o.missile_defender_laser_beam_expires_frame = Some(expires);
             o.set_body_max_health_with_mode(
                 LASER_GUIDED_BEAM_MAX_HEALTH,
                 crate::game_logic::object::MaxHealthChange::FullyHeal,
@@ -98,6 +94,10 @@ impl GameLogic {
             self.health_events
                 .record_applied_heal(o.id, o.health.current);
         }
+        self.objects.replace_laser_beam(bid, Some(LaserBeamLifetime {
+            kind: LaserBeamKind::MissileDefender,
+            expires_at: expires,
+        }));
         self.weapon_lasers
             .retain(|laser| laser.from_id != shooter_id || laser.laser_name != beam_name);
         self.weapon_lasers
@@ -129,28 +129,15 @@ impl GameLogic {
         let frame = self.frame;
         let due: Vec<ObjectId> = self
             .objects
-            .registered()
-            .filter_map(|(id, o)| {
-                if !o.missile_defender_laser_beam {
+            .laser_beams()
+            .filter_map(|(id, object, lifetime)| {
+                if lifetime.kind != LaserBeamKind::MissileDefender {
                     return None;
                 }
-                // Expire on prep window end or dead producer.
-                if let Some(exp) = o.missile_defender_laser_beam_expires_frame {
-                    if exp <= frame {
-                        return Some(*id);
-                    }
-                }
-                if let Some(pid) = o.producer_id {
-                    let producer_dead = self
-                        .objects
-                        .get(&pid)
-                        .map(|p| !p.is_alive() || p.status.destroyed)
-                        .unwrap_or(true);
-                    if producer_dead {
-                        return Some(*id);
-                    }
-                }
-                None
+                let producer_dead = object.producer_id.is_some_and(|producer| {
+                    self.objects.get(&producer).is_none_or(|p| !p.is_alive() || p.status.destroyed)
+                });
+                (lifetime.expires_at <= frame || producer_dead).then_some(id)
             })
             .collect();
         for id in due {
@@ -162,8 +149,8 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.missile_defender_laser_beam = false;
             }
+            self.objects.replace_laser_beam(id, None);
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
     }

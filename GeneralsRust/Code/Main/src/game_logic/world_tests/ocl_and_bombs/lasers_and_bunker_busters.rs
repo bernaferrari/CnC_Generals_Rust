@@ -1533,8 +1533,11 @@ fn microwave_disable_spawns_laser_stream() {
     assert!(logic.microwave_residual().laser_beams_spawned >= 1);
     let beams = logic
         .objects
-        .registered_values()
-        .filter(|o| o.weapon_laser_beam && o.template_name == HOST_MICROWAVE_LASER_NAME)
+        .laser_beams()
+        .filter(|(_, o, lifetime)| {
+            lifetime.kind == generals_sim::combat::laser_beam::LaserBeamKind::Weapon
+                && o.template_name == HOST_MICROWAVE_LASER_NAME
+        })
         .count();
     assert!(beams >= 1, "MicrowaveDisableStream beam object expected");
     assert!(

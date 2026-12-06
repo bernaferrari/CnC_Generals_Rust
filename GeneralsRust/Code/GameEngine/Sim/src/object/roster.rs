@@ -4,6 +4,7 @@
 //! contains constructors before registration and is cleared before reset walks
 //! the remaining list. Both paths borrow the same allocations here.
 
+use crate::combat::laser_beam::LaserBeamLifetime;
 use crate::combat::point_defense::PointDefenseState;
 use crate::production::PendingSpecialPowerConstructionButton;
 use super::PowerPlantRods;
@@ -85,6 +86,7 @@ pub struct ObjectRoster<T> {
     // migration in its own conflict-reduced block.
     proximity_updates: FxHashMap<ObjectId, super::proximity_updates::ObjectProximityUpdates>,
     point_defense_states: FxHashMap<ObjectId, Vec<PointDefenseState>>,
+    laser_beams: FxHashMap<ObjectId, LaserBeamLifetime>,
     registration_order: Vec<ObjectId>,
     /// Reused across ordered mutable scans while list membership is stable.
     registration_positions: Option<FxHashMap<ObjectId, usize>>,
@@ -128,6 +130,7 @@ impl<T> Default for ObjectRoster<T> {
             airfield_pending_helipad_exits: FxHashMap::default(),
             proximity_updates: FxHashMap::default(),
             point_defense_states: FxHashMap::default(),
+            laser_beams: FxHashMap::default(),
             registration_order: Vec::new(),
             registration_positions: None,
             #[cfg(any(test, feature = "test-object-roster"))]
@@ -293,6 +296,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.construction_audio_loops.remove(&id);
         self.proximity_updates.remove(&id);
         self.point_defense_states.remove(&id);
+        self.laser_beams.remove(&id);
         self.map.insert(id, Box::new(object)).map(|object| *object)
     }
 
@@ -319,6 +323,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.construction_audio_loops.remove(id);
         self.proximity_updates.remove(id);
         self.point_defense_states.remove(id);
+        self.laser_beams.remove(id);
         self.mark_objects_mutably_accessed();
         let count = self.registration_order.len();
         self.registration_order.retain(|existing| existing != id);
@@ -342,6 +347,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.construction_audio_loops.clear();
         self.proximity_updates.clear();
         self.point_defense_states.clear();
+        self.laser_beams.clear();
         self.registration_order.clear();
         self.registration_positions = None;
         self.ordinary_lookup_hidden_ids = None;
@@ -490,6 +496,32 @@ impl<T: RosterEntry> ObjectRoster<T> {
         } else if self.map.contains_key(&id) {
             self.proximity_updates.insert(id, state);
         }
+    }
+
+    pub fn laser_beam(&self, id: ObjectId) -> Option<LaserBeamLifetime> {
+        self.laser_beams.get(&id).copied()
+    }
+
+    pub fn replace_laser_beam(&mut self, id: ObjectId, lifetime: Option<LaserBeamLifetime>) {
+        if let Some(lifetime) = lifetime {
+            assert!(self.map.contains_key(&id), "laser beam requires an admitted object");
+            self.laser_beams.insert(id, lifetime);
+        } else {
+            self.laser_beams.remove(&id);
+        }
+    }
+
+    /// Visit live beams in original Object registration order.
+    pub fn laser_beams(&self) -> impl Iterator<Item = (ObjectId, &T, LaserBeamLifetime)> + '_ {
+        let order: &[ObjectId] = if self.laser_beams.is_empty() {
+            &[]
+        } else {
+            &self.registration_order
+        };
+        order.iter().filter_map(|&id| {
+            let lifetime = self.laser_beam(id)?;
+            Some((id, self.map.get(&id)?.as_ref(), lifetime))
+        })
     }
 
     pub fn point_defense_states(&self, id: ObjectId) -> &[PointDefenseState] {
@@ -1230,6 +1262,38 @@ mod tests {
         source.admit(id, Entry::new(id));
         assert!(source.proximity_updates(id).is_none());
         assert!(!source.has_proximity_updates());
+    }
+
+    #[test]
+    fn laser_lifetimes_follow_registration_order_and_clear_when_an_id_is_reused() {
+        use crate::combat::laser_beam::LaserBeamKind;
+
+        let first = ObjectId(6);
+        let second = ObjectId(3);
+        let mut roster = ObjectRoster::default();
+        let mut peer = ObjectRoster::default();
+        for world in [&mut roster, &mut peer] {
+            world.admit(first, Entry::new(first));
+            world.admit(second, Entry::new(second));
+        }
+        let lifetime = LaserBeamLifetime {
+            kind: LaserBeamKind::Weapon,
+            expires_at: 18,
+        };
+        roster.replace_laser_beam(first, Some(lifetime));
+        roster.replace_laser_beam(second, Some(lifetime));
+        assert_eq!(
+            roster.laser_beams().map(|(id, _, _)| id).collect::<Vec<_>>(),
+            vec![second, first],
+        );
+        assert!(peer.laser_beams().next().is_none());
+
+        roster.remove_owned(&first).unwrap();
+        roster.admit(first, Entry::new(first));
+        assert!(roster.laser_beam(first).is_none());
+        assert_eq!(roster.laser_beam(second), Some(lifetime));
+        roster.clear();
+        assert!(roster.laser_beams().next().is_none());
     }
 
     #[test]

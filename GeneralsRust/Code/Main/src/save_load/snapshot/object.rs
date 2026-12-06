@@ -170,6 +170,8 @@ pub struct ObjectSnapshot {
     pub stealth_detector: Option<StealthDetectorContinuation>,
     /// PointDefenseLaserUpdate continuations in authored module order.
     pub point_defense: Vec<generals_sim::combat::point_defense::PointDefenseState>,
+    /// LifetimeUpdate deadline for an admitted laser beam.
+    pub laser_beam: Option<generals_sim::combat::laser_beam::LaserBeamLifetime>,
     /// Scripted transport movement and pending unload on this Object.
     pub transport_movement: Option<super::TransportMovementSnapshot>,
 }

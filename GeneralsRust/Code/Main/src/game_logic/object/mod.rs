@@ -1501,18 +1501,6 @@ pub struct Object {
     /// Absolute frame when connector laser residual expires.
     #[serde(default)]
     pub particle_connector_laser_expires_frame: Option<u32>,
-    /// C++ PointDefenseLaserBeam residual object.
-    #[serde(default)]
-    pub point_defense_laser_beam: bool,
-    /// Absolute frame when PointDefenseLaserBeam Lifetime residual expires.
-    #[serde(default)]
-    pub point_defense_laser_beam_expires_frame: Option<u32>,
-    /// C++ MissileDefender SpecialAbilityUpdate SpecialObject = LaserBeam residual.
-    #[serde(default)]
-    pub missile_defender_laser_beam: bool,
-    /// Absolute frame when MD LaserBeam residual expires (prep window).
-    #[serde(default)]
-    pub missile_defender_laser_beam_expires_frame: Option<u32>,
     /// C++ BoobyTrap SpecialObject residual (GLA Rebel plant).
     #[serde(default)]
     pub booby_trap_special: bool,
@@ -1535,12 +1523,6 @@ pub struct Object {
     /// Nexus owner for AngryMob member residual.
     #[serde(default)]
     pub angry_mob_nexus_id: Option<ObjectId>,
-    /// C++ Weapon.ini LaserName laser beam SpecialObject residual.
-    #[serde(default)]
-    pub weapon_laser_beam: bool,
-    /// Absolute frame when weapon laser beam Lifetime residual expires.
-    #[serde(default)]
-    pub weapon_laser_beam_expires_frame: Option<u32>,
     /// C++ NapalmBomb SpecialObject residual (Helix drop).
     #[serde(default)]
     pub helix_napalm_bomb_projectile: bool,

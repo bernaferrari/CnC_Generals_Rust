@@ -122,6 +122,8 @@ pub(super) enum LeftoverSaTick {
     Finished,
 }
 
+use generals_sim::combat::laser_beam::LaserBeamKind;
+
 impl GameLogic {
     /// Cancel active ability channels when the current order replaces their AI state.
     pub(super) fn cancel_replaced_ability_channels(
@@ -1163,24 +1165,15 @@ impl GameLogic {
             });
         let stale: Vec<ObjectId> = self
             .objects
-            .registered()
-            .filter_map(|(id, o)| {
-                if (o.weapon_laser_beam || o.missile_defender_laser_beam)
-                    && o.producer_id == Some(producer_id)
-                {
-                    Some(*id)
-                } else {
-                    None
-                }
-            })
+            .laser_beams()
+            .filter_map(|(id, object, _)| (object.producer_id == Some(producer_id)).then_some(id))
             .collect();
         for sid in stale {
             if let Some(o) = self.objects.get_mut(&sid) {
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.weapon_laser_beam = false;
-                o.missile_defender_laser_beam = false;
             }
+            self.objects.replace_laser_beam(sid, None);
             self.mark_object_for_destruction_with_effects(sid, None, effects);
         }
         self.weapon_lasers
@@ -1232,8 +1225,9 @@ impl GameLogic {
             effects,
         )?;
         let expires = self.frame.saturating_add(lifetime_frames.max(1));
-        if let Some(o) = self.objects.get_mut(&bid) {
-            o.weapon_laser_beam_expires_frame = Some(expires);
+        if let Some(mut lifetime) = self.objects.laser_beam(bid) {
+            lifetime.expires_at = expires;
+            self.objects.replace_laser_beam(bid, Some(lifetime));
         }
         self.weapon_lasers
             .retain(|laser| laser.from_id != from_id || laser.laser_name != laser_name);
@@ -1310,8 +1304,8 @@ impl GameLogic {
     ) -> bool {
         let tree_move_frame = self.frame;
         let md_beam = special_object_id
-            .and_then(|sid| self.objects.get(&sid))
-            .is_some_and(|o| o.missile_defender_laser_beam);
+            .and_then(|sid| self.objects.laser_beam(sid))
+            .is_some_and(|lifetime| lifetime.kind == LaserBeamKind::MissileDefender);
         let bone_name = self
             .weapon_lasers
             .iter()
@@ -1376,18 +1370,13 @@ impl GameLogic {
                 if !self.set_owned_object_position_with_effects(sid, from, tree_move_frame, effects) {
                     return found;
                 }
-                let Some(o) = self.objects.get_mut(&sid) else { return found };
-                let extra = if o.missile_defender_laser_beam {
-                    crate::game_logic::host_missile_defender::LASER_GUIDED_BEAM_LIFETIME_FRAMES
-                } else {
-                    crate::game_logic::host_hero_abilities::LOTUS_DISABLE_PREP_FRAMES
-                };
-                let until = frame.saturating_add(extra.max(1));
-                if o.missile_defender_laser_beam {
-                    o.missile_defender_laser_beam_expires_frame = Some(until);
-                }
-                if o.weapon_laser_beam {
-                    o.weapon_laser_beam_expires_frame = Some(until);
+                if let Some(mut lifetime) = self.objects.laser_beam(sid) {
+                    let extra = match lifetime.kind {
+                        LaserBeamKind::MissileDefender => crate::game_logic::host_missile_defender::LASER_GUIDED_BEAM_LIFETIME_FRAMES,
+                        LaserBeamKind::Weapon => crate::game_logic::host_hero_abilities::LOTUS_DISABLE_PREP_FRAMES,
+                    };
+                    lifetime.expires_at = frame.saturating_add(extra.max(1));
+                    self.objects.replace_laser_beam(sid, Some(lifetime));
                 }
             }
         }

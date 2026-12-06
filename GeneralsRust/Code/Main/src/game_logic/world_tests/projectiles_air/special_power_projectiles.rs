@@ -964,9 +964,10 @@ fn point_defense_intercept_spawns_laser_beam_object() {
     );
     assert!(logic.weapon_laser_beams_spawned >= 1);
     let beam = logic
-        .host_objects()
-        .registered_values()
-        .find(|o| o.weapon_laser_beam)
+        .objects
+        .laser_beams()
+        .find(|(_, _, lifetime)| lifetime.kind == generals_sim::combat::laser_beam::LaserBeamKind::Weapon)
+        .map(|(_, beam, _)| beam)
         .expect("PDL beam object");
     assert_eq!(beam.template_name, PDL_LASER_BEAM_DEFAULT);
     let bid = beam.id;

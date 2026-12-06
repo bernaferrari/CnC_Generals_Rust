@@ -43,6 +43,7 @@ pub(super) fn default_object_snapshot() -> ObjectSnapshot {
         aircraft_countermeasures: None,
         money_crate: None,
         point_defense: Vec::new(),
+        laser_beam: None,
         production_door: None,
         stealth_detector: None,
         transport_movement: None,

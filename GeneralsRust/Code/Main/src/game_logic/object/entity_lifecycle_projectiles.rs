@@ -38,18 +38,12 @@ pub(crate) struct ProjectileFlightResiduals {
     pub particle_orbital_laser_expires_frame: Option<u32>,
     pub particle_connector_laser: bool,
     pub particle_connector_laser_expires_frame: Option<u32>,
-    pub point_defense_laser_beam: bool,
-    pub point_defense_laser_beam_expires_frame: Option<u32>,
-    pub missile_defender_laser_beam: bool,
-    pub missile_defender_laser_beam_expires_frame: Option<u32>,
     pub booby_trap_special: bool,
     pub booby_trap_attached_to: Option<ObjectId>,
     pub countermeasure_flare: bool,
     pub countermeasure_flare_expires_frame: Option<u32>,
     pub angry_mob_member: bool,
     pub angry_mob_nexus_id: Option<ObjectId>,
-    pub weapon_laser_beam: bool,
-    pub weapon_laser_beam_expires_frame: Option<u32>,
     pub later: LaterProjectileFlight,
 }
 
@@ -81,18 +75,12 @@ impl ProjectileFlightResiduals {
             || object.particle_orbital_laser_expires_frame.is_some()
             || object.particle_connector_laser
             || object.particle_connector_laser_expires_frame.is_some()
-            || object.point_defense_laser_beam
-            || object.point_defense_laser_beam_expires_frame.is_some()
-            || object.missile_defender_laser_beam
-            || object.missile_defender_laser_beam_expires_frame.is_some()
             || object.booby_trap_special
             || object.booby_trap_attached_to.is_some()
             || object.countermeasure_flare
             || object.countermeasure_flare_expires_frame.is_some()
             || object.angry_mob_member
             || object.angry_mob_nexus_id.is_some()
-            || object.weapon_laser_beam
-            || object.weapon_laser_beam_expires_frame.is_some()
             || LaterProjectileFlight::present(object)
     }
 
@@ -124,19 +112,12 @@ impl ProjectileFlightResiduals {
             particle_orbital_laser_expires_frame: object.particle_orbital_laser_expires_frame,
             particle_connector_laser: object.particle_connector_laser,
             particle_connector_laser_expires_frame: object.particle_connector_laser_expires_frame,
-            point_defense_laser_beam: object.point_defense_laser_beam,
-            point_defense_laser_beam_expires_frame: object.point_defense_laser_beam_expires_frame,
-            missile_defender_laser_beam: object.missile_defender_laser_beam,
-            missile_defender_laser_beam_expires_frame: object
-                .missile_defender_laser_beam_expires_frame,
             booby_trap_special: object.booby_trap_special,
             booby_trap_attached_to: object.booby_trap_attached_to,
             countermeasure_flare: object.countermeasure_flare,
             countermeasure_flare_expires_frame: object.countermeasure_flare_expires_frame,
             angry_mob_member: object.angry_mob_member,
             angry_mob_nexus_id: object.angry_mob_nexus_id,
-            weapon_laser_beam: object.weapon_laser_beam,
-            weapon_laser_beam_expires_frame: object.weapon_laser_beam_expires_frame,
             later: LaterProjectileFlight::from_object(object),
         }
     }
@@ -168,19 +149,12 @@ impl ProjectileFlightResiduals {
         object.particle_orbital_laser_expires_frame = self.particle_orbital_laser_expires_frame;
         object.particle_connector_laser = self.particle_connector_laser;
         object.particle_connector_laser_expires_frame = self.particle_connector_laser_expires_frame;
-        object.point_defense_laser_beam = self.point_defense_laser_beam;
-        object.point_defense_laser_beam_expires_frame = self.point_defense_laser_beam_expires_frame;
-        object.missile_defender_laser_beam = self.missile_defender_laser_beam;
-        object.missile_defender_laser_beam_expires_frame =
-            self.missile_defender_laser_beam_expires_frame;
         object.booby_trap_special = self.booby_trap_special;
         object.booby_trap_attached_to = self.booby_trap_attached_to;
         object.countermeasure_flare = self.countermeasure_flare;
         object.countermeasure_flare_expires_frame = self.countermeasure_flare_expires_frame;
         object.angry_mob_member = self.angry_mob_member;
         object.angry_mob_nexus_id = self.angry_mob_nexus_id;
-        object.weapon_laser_beam = self.weapon_laser_beam;
-        object.weapon_laser_beam_expires_frame = self.weapon_laser_beam_expires_frame;
         self.later.apply(object);
     }
 }

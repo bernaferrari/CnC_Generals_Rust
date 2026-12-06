@@ -139,9 +139,10 @@ fn missile_defender_laser_guided_spawns_laser_beam_object() {
     assert!(logic.activate_missile_defender_laser_guided(shooter, target));
     assert!(logic.missile_defender_laser_beams_spawned >= 1);
     let beam = logic
-        .host_objects()
-        .registered_values()
-        .find(|o| o.missile_defender_laser_beam)
+        .objects
+        .laser_beams()
+        .find(|(_, _, lifetime)| lifetime.kind == generals_sim::combat::laser_beam::LaserBeamKind::MissileDefender)
+        .map(|(_, beam, _)| beam)
         .expect("LaserBeam special object");
     assert_eq!(beam.template_name, LASER_GUIDED_SPECIAL_OBJECT);
     assert_eq!(beam.producer_id, Some(shooter));

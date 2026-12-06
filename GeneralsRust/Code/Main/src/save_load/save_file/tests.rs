@@ -2841,3 +2841,59 @@ fn oxob_archive_round_trip_uses_typed_record_without_legacy_frame() {
         f32::MIN_POSITIVE.to_bits()
     );
 }
+
+#[test]
+fn laser_beam_archive_restores_deadlines_and_expires_only_the_receiving_objects() {
+    use crate::game_logic::{Player, ThingTemplate};
+    use generals_sim::combat::laser_beam::LaserBeamKind;
+
+    let mut source = GameLogic::new();
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    source.templates.insert(
+        "LaserSource".into(),
+        ThingTemplate::new("LaserSource").set_health(100.0).clone(),
+    );
+    let producer = source.create_object("LaserSource", Team::USA, Vec3::ZERO).unwrap();
+    source.set_current_frame(80);
+    let weapon = source
+        .spawn_weapon_laser_beam_object("PointDefenseLaserBeam", producer, None, Vec3::ZERO, Vec3::X)
+        .unwrap();
+    let missile_defender = source
+        .spawn_missile_defender_laser_beam(producer, producer, Vec3::ZERO, Vec3::X)
+        .unwrap();
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let save = builder.create_world_snapshot(&source).unwrap();
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&save, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(encode_snapshot_archive(&decoded.snapshot, &save_info), archive);
+    let mut receiving = GameLogic::new();
+    receiving.templates = source.templates.clone();
+    receiving.add_player(Player::new(0, Team::USA, "USA", true));
+    builder.restore_from_snapshot(&decoded.snapshot, &mut receiving).unwrap();
+
+    for (id, kind) in [
+        (weapon, LaserBeamKind::Weapon),
+        (missile_defender, LaserBeamKind::MissileDefender),
+    ] {
+        let lifetime = source.objects.laser_beam(id).unwrap();
+        assert_eq!(lifetime.kind, kind);
+        assert_eq!(decoded.snapshot.objects[&id].laser_beam, Some(lifetime));
+        assert_eq!(receiving.objects.laser_beam(id), Some(lifetime));
+        assert_eq!(receiving.host_object(id).unwrap().producer_id, Some(producer));
+
+        let expire = match kind {
+            LaserBeamKind::Weapon => GameLogic::update_weapon_laser_beam_objects,
+            LaserBeamKind::MissileDefender => GameLogic::update_missile_defender_laser_beam_objects,
+        };
+        receiving.set_current_frame(u64::from(lifetime.expires_at - 1));
+        expire(&mut receiving);
+        assert!(receiving.host_object(id).unwrap().is_alive());
+        receiving.set_current_frame(u64::from(lifetime.expires_at));
+        expire(&mut receiving);
+        assert!(receiving.host_object(id).is_none_or(|beam| !beam.is_alive()));
+        assert_eq!(receiving.objects.laser_beam(id), None);
+        assert_eq!(source.objects.laser_beam(id), Some(lifetime));
+    }
+}

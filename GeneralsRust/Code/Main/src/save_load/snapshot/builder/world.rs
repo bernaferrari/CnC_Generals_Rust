@@ -1137,6 +1137,7 @@ impl SnapshotBuilder {
             game_logic
                 .objects
                 .replace_point_defense_states(object.id, object.point_defense.clone());
+            game_logic.objects.replace_laser_beam(object.id, object.laser_beam);
         }
         super::super::projectile_stream_persist::apply(
             snapshot.lifecycle_records.projectile_streams.as_deref(),

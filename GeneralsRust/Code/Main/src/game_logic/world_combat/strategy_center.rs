@@ -2,6 +2,7 @@
 //! Child of `world_combat` (itself a child of `game_logic.rs`).
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
+use generals_sim::combat::laser_beam::{LaserBeamKind, LaserBeamLifetime};
 
 impl GameLogic {
     /// Live gates shared by Strategy mood acquisition and its residual FIRE.
@@ -892,13 +893,6 @@ impl GameLogic {
         self.base_defense_residual_fires
     }
 
-    /// Host PointDefenseLaser residual: Paladin / Avenger destroy nearest
-    /// interceptable missile/projectile (primary) or damage infantry (secondary)
-    /// in residual fire range without a manual AttackObject order.
-    ///
-    /// Fail-closed: not full PointDefenseLaserUpdate velocity prediction,
-    /// TERTIARY WeaponStore allocate, or laser drawable path.
-    /// C++ PointDefenseLaserBeam ThingFactory Object residual (95ms LifetimeUpdate).
     /// C++ Weapon::createLaser ThingFactory residual for combat LaserName beams.
     pub fn spawn_weapon_laser_beam_object(
         &mut self,
@@ -962,9 +956,7 @@ impl GameLogic {
         let life = laser_beam_lifetime_frames(laser_name).max(1);
         let expires = self.frame.saturating_add(life);
         if let Some(o) = self.objects.get_mut(&bid) {
-            o.weapon_laser_beam = true;
             o.producer_id = Some(from_id);
-            o.weapon_laser_beam_expires_frame = Some(expires);
             o.set_body_max_health_with_mode(
                 WEAPON_LASER_BEAM_MAX_HEALTH,
                 crate::game_logic::object::MaxHealthChange::FullyHeal,
@@ -972,6 +964,10 @@ impl GameLogic {
             self.health_events
                 .record_applied_heal(o.id, o.health.current);
         }
+        self.objects.replace_laser_beam(bid, Some(LaserBeamLifetime {
+            kind: LaserBeamKind::Weapon,
+            expires_at: expires,
+        }));
         let _ = to_id;
         self.weapon_laser_beams_spawned = self.weapon_laser_beams_spawned.saturating_add(1);
         Some(bid)
@@ -990,16 +986,10 @@ impl GameLogic {
         let frame = self.frame;
         let due: Vec<ObjectId> = self
             .objects
-            .registered()
-            .filter_map(|(id, o)| {
-                if o.weapon_laser_beam {
-                    if let Some(exp) = o.weapon_laser_beam_expires_frame {
-                        if exp <= frame {
-                            return Some(*id);
-                        }
-                    }
-                }
-                None
+            .laser_beams()
+            .filter_map(|(id, _, lifetime)| {
+                (lifetime.kind == LaserBeamKind::Weapon && lifetime.expires_at <= frame)
+                    .then_some(id)
             })
             .collect();
         for id in due {
@@ -1011,133 +1001,8 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.weapon_laser_beam = false;
             }
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
-        }
-    }
-
-    pub fn spawn_point_defense_laser_beam(
-        &mut self,
-        carrier_id: ObjectId,
-        carrier_template: &str,
-        from: glam::Vec3,
-        to: glam::Vec3,
-        to_id: Option<ObjectId>,
-    ) -> Option<ObjectId> {
-        self.spawn_point_defense_laser_beam_with_effects(
-            carrier_id,
-            carrier_template,
-            from,
-            to,
-            to_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
-    pub(crate) fn spawn_point_defense_laser_beam_with_effects(
-        &mut self,
-        carrier_id: ObjectId,
-        carrier_template: &str,
-        from: glam::Vec3,
-        to: glam::Vec3,
-        to_id: Option<ObjectId>,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Option<ObjectId> {
-        use crate::game_logic::host_point_defense::{
-            PDL_LASER_BEAM_LIFETIME_FRAMES, PDL_LASER_BEAM_MAX_HEALTH, pdl_laser_beam_name,
-        };
-        use crate::game_logic::host_weapon_laser::ResidualWeaponLaser;
-        use crate::game_logic::{KindOf, ThingTemplate};
-
-        let beam_name = pdl_laser_beam_name(carrier_template);
-        if !self.templates.contains_key(beam_name) {
-            let mut t = ThingTemplate::new(beam_name);
-            t.add_kind_of(KindOf::Immobile)
-                .set_health(PDL_LASER_BEAM_MAX_HEALTH)
-                .set_cost(0, 0);
-            self.templates.insert(beam_name.to_string(), t);
-        }
-        let team = self
-            .objects
-            .get(&carrier_id)
-            .map(|o| o.team)
-            .unwrap_or(Team::Neutral);
-        let mid = glam::Vec3::new(
-            (from.x + to.x) * 0.5,
-            (from.y + to.y) * 0.5 + 5.0,
-            (from.z + to.z) * 0.5,
-        );
-        let bid = self.create_object_with_script_effects(
-            beam_name,
-            team,
-            mid,
-            None,
-            presentation_effects,
-        )?;
-        let expires = self
-            .frame
-            .saturating_add(PDL_LASER_BEAM_LIFETIME_FRAMES.max(1));
-        if let Some(o) = self.objects.get_mut(&bid) {
-            o.point_defense_laser_beam = true;
-            o.producer_id = Some(carrier_id);
-            o.point_defense_laser_beam_expires_frame = Some(expires);
-            o.set_body_max_health_with_mode(
-                PDL_LASER_BEAM_MAX_HEALTH,
-                crate::game_logic::object::MaxHealthChange::FullyHeal,
-            );
-            self.health_events
-                .record_applied_heal(o.id, o.health.current);
-        }
-        self.weapon_lasers.push(ResidualWeaponLaser::new(
-            beam_name,
-            carrier_id,
-            to_id,
-            (from.x, from.y, from.z),
-            (to.x, to.y, to.z),
-            self.frame,
-        ));
-        self.point_defense_laser_beams_spawned =
-            self.point_defense_laser_beams_spawned.saturating_add(1);
-        Some(bid)
-    }
-
-    pub fn update_point_defense_laser_beam_objects(&mut self) {
-        self.update_point_defense_laser_beam_objects_with_effects(
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
-    pub(crate) fn update_point_defense_laser_beam_objects_with_effects(
-        &mut self,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        let frame = self.frame;
-        let due: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter_map(|(id, o)| {
-                if o.point_defense_laser_beam {
-                    if let Some(exp) = o.point_defense_laser_beam_expires_frame {
-                        if exp <= frame {
-                            return Some(*id);
-                        }
-                    }
-                }
-                None
-            })
-            .collect();
-        for id in due {
-            if let Some(o) = self.objects.get_mut(&id) {
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
-                {
-                    o.internal_change_health(-o.health.current);
-                }
-                o.status.destroyed = true;
-                o.status.effectively_dead = true;
-                o.point_defense_laser_beam = false;
-            }
+            self.objects.replace_laser_beam(id, None);
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
     }
