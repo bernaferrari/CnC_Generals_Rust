@@ -275,7 +275,11 @@ fn train_held_action_before_first_tick_is_owned_and_failed_restore_preserves_pee
         world_with(
             &[crate::fixture_content::FixtureObject::new("CivilianTrainEngine")
                 .kind_of("VEHICLE")
-                .health(100.0)],
+                .health(100.0)
+                // C++ doNamedSetTrainHeld requires a real RailroadBehavior
+                // module (ScriptActions.cpp:6361-6375); a train-like name is
+                // not sufficient for receiving-backed templates.
+                .module("Behavior = RailroadBehavior Rail\n IsLocomotive = Yes\nEnd")],
             &[],
             "",
         )
