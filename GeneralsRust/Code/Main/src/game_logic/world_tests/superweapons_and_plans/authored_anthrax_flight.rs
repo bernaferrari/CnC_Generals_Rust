@@ -94,16 +94,12 @@ fn anthrax_tier_and_owner(
     crate::game_logic::host_anthrax_bomb_flight::AnthraxBombPayloadTier,
     Option<u32>,
 ) {
-    let transport = world
-        .host_object(jet)
-        .expect("transport")
-        .anthrax_bomb_transport
-        .as_ref()
-        .expect("anthrax flight data");
-    (
-        transport.tier,
-        world.host_object(jet).unwrap().owner_player_id,
-    )
+    use crate::game_logic::host_deliver_payload::CargoPayload;
+    let transport = world.host_object(jet).expect("transport");
+    let Some(CargoPayload::Anthrax(tier)) = transport.cargo_payload() else {
+        panic!("anthrax flight data");
+    };
+    (tier, transport.owner_player_id)
 }
 
 #[test]
@@ -225,7 +221,7 @@ fn authored_anthrax_bomb_bound_no_ocl_suppresses_invented_blast() {
         world
             .host_objects()
             .registered_values()
-            .all(|o| o.anthrax_bomb_transport.is_none()),
+            .all(|o| !matches!(o.cargo_payload(), Some(crate::game_logic::host_deliver_payload::CargoPayload::Anthrax(_)))),
         "no transport exists after an authored no-op"
     );
 

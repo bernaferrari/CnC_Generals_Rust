@@ -10,7 +10,7 @@ pub const CLUSTER_MINES_DELIVERY_DISTANCE: f32 = 140.0;
 const CLUSTER_MINES_DROP_OFFSET: (f32, f32, f32) = (0.0, 0.0, -2.0);
 
 /// The retail Cluster Mines transport does not specify a pre-open distance.
-const CLUSTER_MINES_PRE_OPEN_DISTANCE: f32 = 0.0;
+pub const CLUSTER_MINES_PRE_OPEN_DISTANCE: f32 = 0.0;
 
 /// C++ HeadOffMapState extent diagonal multiplier for HUGE_DIST.
 pub const HEAD_OFF_MAP_EXTENT_FUDGE: f32 = 1.2;
@@ -75,70 +75,118 @@ pub fn head_off_map_exit_point_residual(
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ClusterMinesFlight {
+pub struct DeliveryFlight {
     pub target: Vec3,
     pub launch: Vec3,
     /// C++ DeliveringState finished → HeadOffMapState.
     #[serde(default)]
-    pub delivery_complete: bool,
+    delivery_complete: bool,
     /// Previous 2D dist² for C++ isCloseEnoughToTarget inbound tracking
     /// (DeliverPayloadAIUpdate.cpp:99,356-357; starts at 0 like m_previousDistanceSqr).
     #[serde(default)]
-    pub prev_dist_sq: f32,
+    previous_distance_squared: f32,
     /// Map extent for C++ `isOffMap` / HeadOffMap HUGE_DIST (world_min/max).
     #[serde(default)]
-    pub map_min: Vec3,
+    map_min: Vec3,
     #[serde(default)]
-    pub map_max: Vec3,
+    map_max: Vec3,
 }
 
-pub struct ClusterMinesFlightStep {
+#[derive(Clone, Copy)]
+pub enum DeliveryTrigger {
+    Scheduled,
+    Within(f32),
+    Inbound {
+        distance: f32,
+        pre_open_distance: f32,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub struct DeliveryFlightProfile {
+    pub altitude_floor: f32,
+    pub speed: f32,
+    pub trigger: DeliveryTrigger,
+}
+
+pub struct DeliveryFlightStep {
     pub position: Vec3,
     pub velocity: Vec3,
     pub drop_payload: bool,
     pub off_map: bool,
 }
 
-impl ClusterMinesFlight {
-    pub fn start(launch: Vec3, target: Vec3) -> Self {
+impl DeliveryFlight {
+    pub fn start(launch: Vec3, target: Vec3, map_min: Vec3, map_max: Vec3) -> Self {
         Self {
             target,
             launch,
             delivery_complete: false,
-            prev_dist_sq: 0.0,
-            map_min: Vec3::ZERO,
-            map_max: Vec3::ZERO,
+            previous_distance_squared: 0.0,
+            map_min,
+            map_max,
         }
     }
 
-    pub fn map_extent_ok(&self) -> bool {
+    fn map_extent_ok(&self) -> bool {
         self.map_max.x > self.map_min.x && self.map_max.z > self.map_min.z
     }
 
-    /// C++ DeliverPayloadAIUpdate::isCloseEnoughToTarget (DeliveryDistance 140,
-    /// PreOpenDistance 0): inbound expands the allowed band to the sum.
-    fn in_delivery_band(&mut self, pos: Vec3) -> bool {
-        let dx = self.target.x - pos.x;
-        let dz = self.target.z - pos.z;
-        let current = dx * dx + dz * dz;
-        let previous = self.prev_dist_sq;
-        self.prev_dist_sq = current;
-        is_close_enough_to_target_squared_residual(
-            current,
-            previous,
-            CLUSTER_MINES_DELIVERY_DISTANCE,
-            CLUSTER_MINES_PRE_OPEN_DISTANCE,
-        )
+    pub fn fill_missing_bounds(&mut self, min: Vec3, max: Vec3) {
+        if !self.map_extent_ok() {
+            self.map_min = min;
+            self.map_max = max;
+        }
     }
 
-    /// Choose the drop from the entry position, then move the plane for this tick.
-    pub fn advance(&mut self, position: Vec3) -> ClusterMinesFlightStep {
-        let drop_payload = !self.delivery_complete && self.in_delivery_band(position);
-        if drop_payload {
-            self.delivery_complete = true;
+    pub fn finish_delivery(&mut self) {
+        self.delivery_complete = true;
+    }
+
+    pub fn delivery_complete(&self) -> bool {
+        self.delivery_complete
+    }
+
+    pub fn previous_distance_squared(&self) -> f32 {
+        self.previous_distance_squared
+    }
+
+    fn in_delivery_band(&mut self, pos: Vec3, trigger: DeliveryTrigger) -> bool {
+        let dx = self.target.x - pos.x;
+        let dz = self.target.z - pos.z;
+        let distance_squared = dx * dx + dz * dz;
+        match trigger {
+            DeliveryTrigger::Scheduled => false,
+            DeliveryTrigger::Within(distance) => distance_squared.sqrt() <= distance,
+            DeliveryTrigger::Inbound {
+                distance,
+                pre_open_distance,
+            } => {
+                let previous =
+                    std::mem::replace(&mut self.previous_distance_squared, distance_squared);
+                is_close_enough_to_target_squared_residual(
+                    distance_squared,
+                    previous,
+                    distance,
+                    pre_open_distance,
+                )
+            }
         }
-        let (position, velocity, off_map) = self.tick_transport(position);
-        ClusterMinesFlightStep {
+    }
+
+    /// Check the drop at the entry position. A drop begins departure on this tick.
+    pub fn advance(
+        &mut self,
+        position: Vec3,
+        profile: DeliveryFlightProfile,
+    ) -> DeliveryFlightStep {
+        let drop_payload =
+            !self.delivery_complete && self.in_delivery_band(position, profile.trigger);
+        if drop_payload {
+            self.finish_delivery();
+        }
+        let (position, velocity, off_map) = self.tick_transport(position, profile);
+        DeliveryFlightStep {
             position,
             velocity,
             drop_payload,
@@ -148,7 +196,7 @@ impl ClusterMinesFlight {
 
     /// C++ Approach/Delivering toward moveToPos, then HeadOffMap HUGE_DIST.
     /// Returns (new_pos, vel, off_map / CLEAN_UP).
-    fn tick_transport(&mut self, pos: Vec3) -> (Vec3, Vec3, bool) {
+    fn tick_transport(&self, pos: Vec3, profile: DeliveryFlightProfile) -> (Vec3, Vec3, bool) {
         let hx = self.target.x - self.launch.x;
         let hz = self.target.z - self.launch.z;
         let (min_x, min_z, max_x, max_z) = if self.map_extent_ok() {
@@ -174,11 +222,10 @@ impl ClusterMinesFlight {
         let dx = dest.x - pos.x;
         let dz = dest.z - pos.z;
         let dist = (dx * dx + dz * dz).sqrt();
-        let speed = 18.0_f32;
         let mut new_pos = pos;
-        new_pos.y = new_pos.y.max(150.0);
+        new_pos.y = new_pos.y.max(profile.altitude_floor);
         let vel = if dist >= 1.0 {
-            let step = speed.min(dist);
+            let step = profile.speed.min(dist);
             new_pos.x += dx / dist * step;
             new_pos.z += dz / dist * step;
             new_pos - pos
@@ -235,48 +282,81 @@ impl ClusterMinesFlightRegistry {
 mod tests {
     use super::*;
 
-    #[test]
-    fn delivery_band_is_full_140_not_half() {
-        let mut data =
-            ClusterMinesFlight::start(Vec3::new(0.0, 150.0, 0.0), Vec3::new(200.0, 0.0, 0.0));
-        // C++ strict boundary: exactly DeliveryDistance is outside the band.
-        assert!(!data.advance(Vec3::new(60.0, 150.0, 0.0)).drop_payload);
-        // Inbound approach inside the full 140 band.
-        assert!(data.advance(Vec3::new(61.0, 150.0, 0.0)).drop_payload);
-        assert!(!data.advance(Vec3::new(62.0, 150.0, 0.0)).drop_payload);
-        assert!(!data.in_delivery_band(Vec3::new(200.0 - 141.0, 150.0, 0.0)));
-        let plane = Vec3::new(60.0, 150.0, 0.0);
-        let drop = cluster_mines_payload_drop_pos(plane);
-        assert!((drop.x - plane.x).abs() < 0.01);
-        assert!((drop.y - (plane.y - 2.0)).abs() < 0.01);
-        assert_ne!(drop.x, data.target.x);
+    fn flight(target: Vec3) -> DeliveryFlight {
+        DeliveryFlight::start(Vec3::ZERO, target, Vec3::ZERO, Vec3::splat(500.0))
     }
 
     #[test]
-    fn head_off_map_flies_past_target_then_destroys() {
-        let mut data =
-            ClusterMinesFlight::start(Vec3::new(0.0, 150.0, 0.0), Vec3::new(100.0, 0.0, 0.0));
-        data.map_min = Vec3::new(0.0, 0.0, 0.0);
-        data.map_max = Vec3::new(200.0, 0.0, 200.0);
-        data.delivery_complete = true;
-        let mut pos = Vec3::new(98.0, 150.0, 0.0);
-        let mut left = false;
-        let mut destroyed = false;
-        for _ in 0..80 {
-            let (next, vel, at_exit) = data.tick_transport(pos);
-            assert!(vel.x > 0.0 || at_exit, "must keep flying past the target");
-            pos = next;
-            if pos.x > 100.0 {
-                left = true;
-            }
-            if at_exit {
-                destroyed = true;
-                break;
+    fn delivery_boundaries_and_one_shot_release() {
+        for (trigger, distance, drop_at_boundary) in [
+            (
+                DeliveryTrigger::Inbound {
+                    distance: 140.0,
+                    pre_open_distance: 0.0,
+                },
+                140.0,
+                false,
+            ),
+            (DeliveryTrigger::Within(140.0), 140.0, true),
+            (DeliveryTrigger::Within(70.0), 70.0, true),
+            (DeliveryTrigger::Within(80.0), 80.0, true),
+            (DeliveryTrigger::Within(75.0), 75.0, true),
+        ] {
+            let profile = DeliveryFlightProfile {
+                altitude_floor: 150.0,
+                speed: 18.0,
+                trigger,
+            };
+            let mut flight = flight(Vec3::new(200.0, 0.0, 0.0));
+            let boundary = Vec3::new(200.0 - distance, 150.0, 0.0);
+            assert!(!flight.advance(boundary - Vec3::X, profile).drop_payload);
+            assert_eq!(
+                flight.advance(boundary, profile).drop_payload,
+                drop_at_boundary
+            );
+            assert_eq!(
+                flight.advance(boundary + Vec3::X, profile).drop_payload,
+                !drop_at_boundary
+            );
+            assert!(
+                !flight
+                    .advance(boundary + 2.0 * Vec3::X, profile)
+                    .drop_payload
+            );
+        }
+        let plane = Vec3::new(60.0, 150.0, 0.0);
+        assert_eq!(
+            cluster_mines_payload_drop_pos(plane),
+            Vec3::new(60.0, 148.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn scheduled_transport_holds_until_delivery_finishes_then_leaves() {
+        let profile = DeliveryFlightProfile {
+            altitude_floor: 120.0,
+            speed: 18.0,
+            trigger: DeliveryTrigger::Scheduled,
+        };
+        let mut flight = flight(Vec3::new(100.0, 0.0, 0.0));
+        let step = flight.advance(Vec3::new(98.0, 110.0, 0.0), profile);
+        assert_eq!(step.position, Vec3::new(100.0, 120.0, 0.0));
+        assert_eq!(step.velocity, Vec3::new(2.0, 10.0, 0.0));
+        let held = flight.advance(step.position, profile);
+        assert_eq!(held.position, step.position);
+        assert!(!held.off_map && !held.drop_payload);
+        flight.finish_delivery();
+        let mut pos = held.position;
+        for _ in 0..32 {
+            let step = flight.advance(pos, profile);
+            assert_eq!(step.velocity, Vec3::new(18.0, 0.0, 0.0));
+            assert!(!step.drop_payload);
+            pos = step.position;
+            assert_eq!(step.off_map, pos.x > 500.0);
+            if step.off_map {
+                return;
             }
         }
-        assert!(
-            left && destroyed,
-            "C++ HeadOffMap+CleanUp after delivery, pos={pos:?}"
-        );
+        panic!("scheduled transport did not depart the map");
     }
 }

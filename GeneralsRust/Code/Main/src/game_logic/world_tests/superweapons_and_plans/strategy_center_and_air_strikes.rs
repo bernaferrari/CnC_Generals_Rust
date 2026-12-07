@@ -3080,11 +3080,10 @@ fn cluster_mines_flight_places_field() {
         .spawn_cluster_mines_flight(cc_id, Vec3::new(180.0, 0.0, 0.0))
         .expect("cargo");
     assert!(
-        logic
-            .host_object(jet)
-            .unwrap()
-            .cluster_mines_transport
-            .is_some()
+        matches!(
+            logic.host_object(jet).unwrap().cargo_payload(),
+            Some(crate::game_logic::host_deliver_payload::CargoPayload::ClusterMines)
+        )
     );
     {
         let o = logic.host_object(jet).unwrap();
@@ -3176,11 +3175,10 @@ fn anthrax_bomb_flight_drops_payload() {
         );
     }
     assert!(
-        logic
-            .host_object(jet)
-            .unwrap()
-            .anthrax_bomb_transport
-            .is_some()
+        matches!(
+            logic.host_object(jet).unwrap().cargo_payload(),
+            Some(crate::game_logic::host_deliver_payload::CargoPayload::Anthrax(_))
+        )
     );
     assert!(logic.anthrax_bomb_flight_reg.transports_spawned >= 1);
     for f in 0..400 {
@@ -3253,7 +3251,7 @@ fn anthrax_bomb_queue_spawns_one_cargo_plane() {
     let planes = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.anthrax_bomb_transport.is_some() || o.template_name == "GLAJetCargoPlane")
+        .filter(|o| matches!(o.cargo_payload(), Some(crate::game_logic::host_deliver_payload::CargoPayload::Anthrax(_))) || o.template_name == "GLAJetCargoPlane")
         .count();
     assert_eq!(
         planes, 1,

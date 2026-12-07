@@ -13,7 +13,9 @@ fn restore_test_record(record: &WorldSnapshot, world: &mut GameLogic) -> SaveLoa
 #[test]
 fn cluster_mines_delivery_resumes_after_version_zero_roundtrip() {
     use crate::game_logic::host_mines::CLUSTER_MINES_OCL_TRANSPORT;
-    use generals_sim::delivery_flight::ClusterMinesFlight;
+    use crate::game_logic::host_anthrax_bomb_flight::AnthraxBombPayloadTier;
+    use crate::game_logic::host_daisy_cutter_flight::DaisyFlightPayloadTier;
+    use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 
     let new_world = || {
         let mut world = GameLogic::new();
@@ -32,17 +34,33 @@ fn cluster_mines_delivery_resumes_after_version_zero_roundtrip() {
     let plane = source
         .create_object_for_player(CLUSTER_MINES_OCL_TRANSPORT, 1, launch)
         .unwrap();
-    source.host_object_mut(plane).unwrap().cluster_mines_transport =
-        Some(ClusterMinesFlight::start(launch, target));
+    let bounds = Vec3::splat(500.0);
+    source.host_object_mut(plane).unwrap().cargo_delivery = Some(CargoDelivery::start(
+        launch, target, Vec3::ZERO, bounds, CargoPayload::ClusterMines,
+    ));
+    let other_cargo = [
+        CargoPayload::Anthrax(AnthraxBombPayloadTier::Gamma),
+        CargoPayload::DaisyCutter(DaisyFlightPayloadTier::Moab),
+        CargoPayload::EmpPulse { player_id: 1, caster_id: plane.0 },
+        CargoPayload::CarpetBombs,
+    ].map(|payload| {
+        let id = source
+            .create_object_for_player(CLUSTER_MINES_OCL_TRANSPORT, 1, launch)
+            .unwrap();
+        source.host_object_mut(id).unwrap().cargo_delivery = Some(CargoDelivery::start(
+            launch, target, Vec3::ZERO, bounds, payload,
+        ));
+        (id, payload)
+    });
     source.update_cluster_mines_flights().unwrap();
     let approach = source
         .host_object(plane)
         .unwrap()
-        .cluster_mines_transport
+        .cargo_delivery
         .as_ref()
         .unwrap();
-    assert!(!approach.delivery_complete);
-    assert!(approach.prev_dist_sq > 0.0);
+    assert!(!approach.flight.delivery_complete());
+    assert!(approach.flight.previous_distance_squared() > 0.0);
 
     let bytes = bincode_legacy::serialize(&capture_record(&source).unwrap()).unwrap();
     let record = bincode_legacy::deserialize(&bytes).unwrap();
@@ -51,9 +69,12 @@ fn cluster_mines_delivery_resumes_after_version_zero_roundtrip() {
         .restore_from_snapshot(&record, &mut restored)
         .unwrap();
 
+    for (id, payload) in other_cargo {
+        assert_eq!(restored.host_object(id).unwrap().cargo_payload(), Some(payload));
+    }
     let observe = |world: &GameLogic| {
         let cargo = world.host_object(plane).unwrap();
-        let flight = cargo.cluster_mines_transport.as_ref().unwrap();
+        let flight = &cargo.cargo_delivery.as_ref().unwrap().flight;
         let bombs = world
             .host_objects()
             .registered()
@@ -62,8 +83,8 @@ fn cluster_mines_delivery_resumes_after_version_zero_roundtrip() {
             .collect::<Vec<_>>();
         (
             cargo.get_position(),
-            flight.prev_dist_sq,
-            flight.delivery_complete,
+            flight.previous_distance_squared(),
+            flight.delivery_complete(),
             bombs,
         )
     };

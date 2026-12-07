@@ -1,5 +1,6 @@
 //! Neutron, Scud, carpet bomb, artillery and A-10 strike flights.
 
+use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 use super::*;
 use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
@@ -581,7 +582,6 @@ impl GameLogic {
         tier: crate::game_logic::special_power_strikes::CarpetBombFactionTier,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        use crate::game_logic::host_carpet_bomb_flight::HostCarpetBombFlightData;
         use crate::game_logic::{KindOf, ThingTemplate};
 
         // C++ ObjectCreationList.cpp:264 (DeliverPayloadNugget::create):
@@ -633,10 +633,9 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
-            let mut data = HostCarpetBombFlightData::start(edge, target, tier);
-            data.map_min = self.world_min;
-            data.map_max = self.world_max;
-            o.carpet_bomb_transport = Some(data);
+            o.cargo_delivery = Some(CargoDelivery::start(
+                edge, target, self.world_min, self.world_max, CargoPayload::CarpetBombs,
+            ));
             o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
         }
         self.carpet_bomb_flight_reg.record_transport();
@@ -679,7 +678,7 @@ impl GameLogic {
         let tids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.carpet_bomb_transport.is_some() && o.is_alive())
+            .filter(|(_, o)| o.cargo_payload() == Some(CargoPayload::CarpetBombs) && o.is_alive())
             .map(|(id, _)| *id)
             .collect();
         let mut leave = Vec::new();
@@ -688,11 +687,14 @@ impl GameLogic {
                 continue;
             };
             let pos = o.get_position();
-            let Some(data) = o.carpet_bomb_transport.as_mut() else {
+            let Some(delivery) = o.cargo_delivery.as_mut() else {
                 continue;
             };
-            let (new_pos, vel, at_exit) = data.tick_transport(pos);
-            drop(data);
+            if delivery.payload != CargoPayload::CarpetBombs {
+                continue;
+            }
+            let step = delivery.advance(pos);
+            let (new_pos, vel, at_exit) = (step.position, step.velocity, step.off_map);
             let _ = o;
             if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
                 continue;
@@ -714,25 +716,14 @@ impl GameLogic {
         }
 
         // C++ payload is contained on the transport. Dead bomber cancels remaining drops.
-        let carpet_ids: Vec<ObjectId> = self
+        let alive_transports: Vec<u32> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.carpet_bomb_transport.is_some())
-            .map(|(id, _)| *id)
+            .filter(|(_, object)| {
+                object.cargo_payload() == Some(CargoPayload::CarpetBombs) && object.is_alive()
+            })
+            .map(|(id, _)| id.0)
             .collect();
-        let mut alive_transports = Vec::new();
-        for id in carpet_ids {
-            let Some(o) = self.objects.get_mut(&id) else {
-                continue;
-            };
-            let alive = o.is_alive();
-            if let Some(data) = o.carpet_bomb_transport.as_mut() {
-                data.transport_alive = alive;
-                if data.transport_alive {
-                    alive_transports.push(id.0);
-                }
-            }
-        }
         let due = self
             .carpet_bomb_flight_reg
             .take_due_drops(self.frame, &alive_transports);
@@ -788,16 +779,16 @@ impl GameLogic {
         let mark: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.carpet_bomb_transport.is_some())
+            .filter(|(_, o)| o.cargo_payload() == Some(CargoPayload::CarpetBombs))
             .map(|(id, _)| *id)
             .collect();
         for id in mark {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            if let Some(data) = o.carpet_bomb_transport.as_mut() {
+            if let Some(delivery) = o.cargo_delivery.as_mut() {
                 if !pending_tids.contains(&id.0) {
-                    data.delivery_complete = true;
+                    delivery.flight.finish_delivery();
                 }
             }
         }

@@ -1,5 +1,6 @@
 //! Anthrax, cluster mine and EMP flights plus frenzy markers.
 
+use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 use super::*;
 
 impl GameLogic {
@@ -21,7 +22,7 @@ impl GameLogic {
 
         let is_payload = |object: &crate::game_logic::Object| object.anthrax_bomb_payload;
         let (tids, existing_payloads) =
-            self.collect_delivery_flight_objects(|object| object.anthrax_bomb_transport.is_some(), is_payload);
+            self.collect_delivery_flight_objects(|object| matches!(object.cargo_payload(), Some(CargoPayload::Anthrax(_))), is_payload);
         let has_transports = !tids.is_empty();
         let mut drops: Vec<(
             Team,
@@ -38,21 +39,20 @@ impl GameLogic {
                 continue;
             };
             let pos = o.get_position();
-            let Some(data) = o.anthrax_bomb_transport.as_mut() else {
+            let Some(delivery) = o.cargo_delivery.as_mut() else {
                 continue;
             };
-            if !data.map_extent_ok() {
-                data.map_min = self.world_min;
-                data.map_max = self.world_max;
-            }
-            let should_drop = !data.delivery_complete && data.in_delivery_band(pos);
-            if should_drop {
-                data.delivery_complete = true;
-            }
-            let (new_pos, vel, at_exit) = data.tick_transport(pos);
-            let target = data.target;
-            let tier = data.tier;
-            let _ = data;
+            let CargoPayload::Anthrax(tier) = delivery.payload else {
+                continue;
+            };
+            delivery.flight.fill_missing_bounds(self.world_min, self.world_max);
+            let target = delivery.flight.target;
+            let step = delivery.advance(pos);
+            let new_pos = step.position;
+            let vel = step.velocity;
+            let at_exit = step.off_map;
+            let should_drop = step.drop_payload;
+            let _ = delivery;
             if should_drop {
                 o.kill_delivery_radius_decal();
             }
@@ -289,7 +289,6 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         use crate::game_logic::host_mines::{CLUSTER_MINES_BOMB_TEMPLATE, CLUSTER_MINES_OCL_TRANSPORT};
-        use generals_sim::delivery_flight::ClusterMinesFlight;
         use crate::game_logic::{KindOf, ThingTemplate};
 
         // C++ ObjectCreationList.cpp:264 (DeliverPayloadNugget::create):
@@ -356,10 +355,9 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
-            let mut data = ClusterMinesFlight::start(edge, target);
-            data.map_min = self.world_min;
-            data.map_max = self.world_max;
-            o.cluster_mines_transport = Some(data);
+            o.cargo_delivery = Some(CargoDelivery::start(
+                edge, target, self.world_min, self.world_max, CargoPayload::ClusterMines,
+            ));
             o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
         }
         self.cluster_mines_flight_reg.record_transport();
@@ -396,7 +394,7 @@ impl GameLogic {
 
         let is_payload = |object: &crate::game_logic::Object| object.cluster_mines_bomb;
         let (tids, existing_payloads) =
-            self.collect_delivery_flight_objects(|object| object.cluster_mines_transport.is_some(), is_payload);
+            self.collect_delivery_flight_objects(|object| object.cargo_payload() == Some(CargoPayload::ClusterMines), is_payload);
         let has_transports = !tids.is_empty();
         let mut drops: Vec<(Team, Option<u32>, Vec3, ObjectId, Vec3, Vec3)> = Vec::new();
         let mut leave = Vec::new();
@@ -405,16 +403,16 @@ impl GameLogic {
                 continue;
             };
             let pos = o.get_position();
-            let Some(data) = o.cluster_mines_transport.as_mut() else {
+            let Some(delivery) = o.cargo_delivery.as_mut() else {
                 continue;
             };
-            if !data.map_extent_ok() {
-                data.map_min = self.world_min;
-                data.map_max = self.world_max;
+            if delivery.payload != CargoPayload::ClusterMines {
+                continue;
             }
-            let step = data.advance(pos);
-            let target = data.target;
-            let _ = data;
+            delivery.flight.fill_missing_bounds(self.world_min, self.world_max);
+            let target = delivery.flight.target;
+            let step = delivery.advance(pos);
+            let _ = delivery;
             if step.drop_payload {
                 o.kill_delivery_radius_decal();
             }
@@ -860,7 +858,6 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         use crate::game_logic::host_emp_pulse::{EMP_PULSE_BOMB_TEMPLATE, EMP_PULSE_OCL_TRANSPORT};
-        use crate::game_logic::host_emp_pulse_flight::HostEmpPulseFlightData;
         use crate::game_logic::{KindOf, ThingTemplate};
 
         // C++ ObjectCreationList.cpp:264 (DeliverPayloadNugget::create):
@@ -919,10 +916,9 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
-            let mut data = HostEmpPulseFlightData::start(edge, target, player_id, source_id.0);
-            data.map_min = self.world_min;
-            data.map_max = self.world_max;
-            o.emp_pulse_transport = Some(data);
+            o.cargo_delivery = Some(CargoDelivery::start(
+                edge, target, self.world_min, self.world_max, CargoPayload::EmpPulse { player_id, caster_id: source_id.0 },
+            ));
             o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
         }
         self.emp_pulse_flight_reg.record_transport();
@@ -949,7 +945,7 @@ impl GameLogic {
 
         let is_payload = |object: &crate::game_logic::Object| object.emp_pulse_bomb;
         let (tids, existing_payloads) =
-            self.collect_delivery_flight_objects(|object| object.emp_pulse_transport.is_some(), is_payload);
+            self.collect_delivery_flight_objects(|object| matches!(object.cargo_payload(), Some(CargoPayload::EmpPulse { .. })), is_payload);
         let has_transports = !tids.is_empty();
         let mut drops: Vec<(Team, Option<u32>, Vec3, ObjectId, u32, u32)> = Vec::new();
         let mut leave = Vec::new();
@@ -960,22 +956,20 @@ impl GameLogic {
                 continue;
             };
             let pos = o.get_position();
-            let Some(data) = o.emp_pulse_transport.as_mut() else {
+            let Some(delivery) = o.cargo_delivery.as_mut() else {
                 continue;
             };
-            if !data.map_extent_ok() {
-                data.map_min = world_min;
-                data.map_max = world_max;
-            }
-            let should_drop = !data.delivery_complete && data.in_delivery_band(pos);
-            if should_drop {
-                data.delivery_complete = true;
-            }
-            let (new_pos, vel, at_exit) = data.tick_transport(pos);
-            let target = data.target;
-            let player_id = data.player_id;
-            let caster = data.caster_id;
-            let _ = data;
+            let CargoPayload::EmpPulse { player_id, caster_id } = delivery.payload else {
+                continue;
+            };
+            delivery.flight.fill_missing_bounds(world_min, world_max);
+            let target = delivery.flight.target;
+            let step = delivery.advance(pos);
+            let new_pos = step.position;
+            let vel = step.velocity;
+            let at_exit = step.off_map;
+            let should_drop = step.drop_payload;
+            let _ = delivery;
             if should_drop {
                 o.kill_delivery_radius_decal();
             }
@@ -998,7 +992,7 @@ impl GameLogic {
                 // owner residual.
                 let owner_player_id = o.owner_player_id;
                 let producer = o.producer_id.unwrap_or(id);
-                drops.push((team, owner_player_id, target, producer, player_id, caster));
+                drops.push((team, owner_player_id, target, producer, player_id, caster_id));
             }
             if at_exit {
                 leave.push(id);

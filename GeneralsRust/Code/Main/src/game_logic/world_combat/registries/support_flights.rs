@@ -1,5 +1,6 @@
 //! Leaflet, paradrop, daisy cutter and anthrax bomb flights.
 
+use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 use super::*;
 
 impl GameLogic {
@@ -623,9 +624,7 @@ impl GameLogic {
         tier: crate::game_logic::host_daisy_cutter_flight::DaisyFlightPayloadTier,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        use crate::game_logic::host_daisy_cutter_flight::{
-            DaisyFlightPayloadTier, HostDaisyCutterFlightData,
-        };
+        use crate::game_logic::host_daisy_cutter_flight::DaisyFlightPayloadTier;
         use crate::game_logic::host_ocl_special_power::{find_ocl_name, peel_for_special_power};
         use crate::game_logic::host_replace_object_upgrade::grant_science_for_upgrade;
         use crate::game_logic::{KindOf, ThingTemplate};
@@ -714,10 +713,9 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
-            let mut data = HostDaisyCutterFlightData::start(edge, target, tier);
-            data.map_min = self.world_min;
-            data.map_max = self.world_max;
-            o.daisy_cutter_transport = Some(data);
+            o.cargo_delivery = Some(CargoDelivery::start(
+                edge, target, self.world_min, self.world_max, CargoPayload::DaisyCutter(tier),
+            ));
             o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
         }
         self.daisy_cutter_flight_reg.record_transport(tier);
@@ -745,7 +743,7 @@ impl GameLogic {
 
         let is_payload = |object: &crate::game_logic::Object| object.daisy_cutter_bomb;
         let (tids, existing_payloads) =
-            self.collect_delivery_flight_objects(|object| object.daisy_cutter_transport.is_some(), is_payload);
+            self.collect_delivery_flight_objects(|object| matches!(object.cargo_payload(), Some(CargoPayload::DaisyCutter(_))), is_payload);
         let has_transports = !tids.is_empty();
         let mut drops: Vec<(Team, Option<u32>, Vec3, ObjectId, DaisyFlightPayloadTier)> = Vec::new();
         let mut leave = Vec::new();
@@ -756,21 +754,20 @@ impl GameLogic {
                 continue;
             };
             let pos = o.get_position();
-            let Some(data) = o.daisy_cutter_transport.as_mut() else {
+            let Some(delivery) = o.cargo_delivery.as_mut() else {
                 continue;
             };
-            if !data.map_extent_ok() {
-                data.map_min = world_min;
-                data.map_max = world_max;
-            }
-            let should_drop = !data.delivery_complete && data.in_delivery_band(pos);
-            if should_drop {
-                data.delivery_complete = true;
-            }
-            let (new_pos, vel, at_exit) = data.tick_transport(pos);
-            let target = data.target;
-            let tier = data.tier;
-            let _ = data;
+            let CargoPayload::DaisyCutter(tier) = delivery.payload else {
+                continue;
+            };
+            delivery.flight.fill_missing_bounds(world_min, world_max);
+            let target = delivery.flight.target;
+            let step = delivery.advance(pos);
+            let new_pos = step.position;
+            let vel = step.velocity;
+            let at_exit = step.off_map;
+            let should_drop = step.drop_payload;
+            let _ = delivery;
             if should_drop {
                 o.kill_delivery_radius_decal();
             }
@@ -956,7 +953,6 @@ impl GameLogic {
     ) -> Option<ObjectId> {
         use crate::game_logic::host_anthrax_bomb_flight::{
             ANTHRAX_BOMB_GAMMA_OBJECT, ANTHRAX_TRANSPORT, AnthraxBombPayloadTier,
-            HostAnthraxBombFlightData,
         };
         use crate::game_logic::host_ocl_special_power::{
             deliver_payload_for_ocl, resolve_anthrax_bomb_ocl,
@@ -1050,10 +1046,9 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
-            let mut data = HostAnthraxBombFlightData::start(edge, target, tier);
-            data.map_min = self.world_min;
-            data.map_max = self.world_max;
-            o.anthrax_bomb_transport = Some(data);
+            o.cargo_delivery = Some(CargoDelivery::start(
+                edge, target, self.world_min, self.world_max, CargoPayload::Anthrax(tier),
+            ));
             o.movement.target_position = None;
             o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
         }

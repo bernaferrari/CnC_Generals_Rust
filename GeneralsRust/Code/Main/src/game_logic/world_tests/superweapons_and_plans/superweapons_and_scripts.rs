@@ -130,11 +130,11 @@ fn anthrax_gamma_science_drops_gamma_bomb_and_field() {
     let jet = logic
         .spawn_anthrax_bomb_flight(cc_id, Vec3::new(150.0, 0.0, 0.0))
         .expect("cargo");
-    let tier = logic
-        .host_object(jet)
-        .and_then(|o| o.anthrax_bomb_transport.as_ref())
-        .map(|d| d.tier)
-        .expect("tier");
+    let Some(crate::game_logic::host_deliver_payload::CargoPayload::Anthrax(tier)) =
+        logic.host_object(jet).unwrap().cargo_payload()
+    else {
+        panic!("anthrax tier");
+    };
     assert_eq!(tier, AnthraxBombPayloadTier::Gamma);
     for f in 0..400 {
         logic.frame = f;

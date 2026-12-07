@@ -1159,11 +1159,10 @@ fn daisy_cutter_flight_drops_bomb() {
         )
         .expect("b52");
     assert!(
-        logic
-            .host_object(jet)
-            .unwrap()
-            .daisy_cutter_transport
-            .is_some()
+        matches!(
+            logic.host_object(jet).unwrap().cargo_payload(),
+            Some(crate::game_logic::host_deliver_payload::CargoPayload::DaisyCutter(_))
+        )
     );
     assert!(logic.daisy_cutter_flight_reg.transports_spawned >= 1);
     for f in 0..400 {
@@ -1796,11 +1795,10 @@ fn carpet_bomb_flight_drops_payload() {
         )
         .expect("b52");
     assert!(
-        logic
-            .host_object(transport)
-            .unwrap()
-            .carpet_bomb_transport
-            .is_some()
+        matches!(
+            logic.host_object(transport).unwrap().cargo_payload(),
+            Some(crate::game_logic::host_deliver_payload::CargoPayload::CarpetBombs)
+        )
     );
     assert!(logic.carpet_bomb_flight_reg.bombs_scheduled >= 15);
     for f in 0..400 {

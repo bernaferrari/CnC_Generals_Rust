@@ -44,13 +44,9 @@ pub(crate) struct ObjectBehaviorRecords {
     pub(crate) fuel_air_gas_slow_death: Option<crate::game_logic::host_fuel_air_gas_slow_death::HostFuelAirGasSlowDeathData>,
     pub(crate) missile_launcher_building: Option<crate::game_logic::host_missile_launcher_building_update::HostMissileLauncherBuildingUpdateData>,
     pub(crate) scud_storm_missile_flight: Option<crate::game_logic::host_scud_storm_missile_flight::HostScudStormMissileFlightData>,
-    pub(crate) carpet_bomb_transport: Option<crate::game_logic::host_carpet_bomb_flight::HostCarpetBombFlightData>,
+    pub(crate) cargo_delivery: Option<crate::game_logic::host_deliver_payload::CargoDelivery>,
     pub(crate) artillery_barrage_transport: Option<crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightData>,
     pub(crate) a10_strike_transport: Option<crate::game_logic::host_a10_strike_flight::HostA10StrikeFlightData>,
-    pub(crate) daisy_cutter_transport: Option<crate::game_logic::host_daisy_cutter_flight::HostDaisyCutterFlightData>,
-    pub(crate) anthrax_bomb_transport: Option<crate::game_logic::host_anthrax_bomb_flight::HostAnthraxBombFlightData>,
-    pub(crate) cluster_mines_transport: Option<generals_sim::delivery_flight::ClusterMinesFlight>,
-    pub(crate) emp_pulse_transport: Option<crate::game_logic::host_emp_pulse_flight::HostEmpPulseFlightData>,
     pub(crate) tensile_formation: Option<crate::game_logic::host_tensile_formation::HostTensileFormationData>,
     pub(crate) fire_spread: Option<crate::game_logic::host_fire_spread::HostFireSpreadData>,
     pub(crate) base_regenerate: Option<crate::game_logic::host_base_regenerate::HostBaseRegenerateData>,
@@ -117,13 +113,9 @@ impl ObjectBehaviorRecords {
             fuel_air_gas_slow_death: object.fuel_air_gas_slow_death.clone(),
             missile_launcher_building: object.missile_launcher_building.clone(),
             scud_storm_missile_flight: object.scud_storm_missile_flight.clone(),
-            carpet_bomb_transport: object.carpet_bomb_transport.clone(),
+            cargo_delivery: object.cargo_delivery.clone(),
             artillery_barrage_transport: object.artillery_barrage_transport.clone(),
             a10_strike_transport: object.a10_strike_transport.clone(),
-            daisy_cutter_transport: object.daisy_cutter_transport.clone(),
-            anthrax_bomb_transport: object.anthrax_bomb_transport.clone(),
-            cluster_mines_transport: object.cluster_mines_transport.clone(),
-            emp_pulse_transport: object.emp_pulse_transport.clone(),
             tensile_formation: object.tensile_formation.clone(),
             fire_spread: object.fire_spread.clone(),
             base_regenerate: object.base_regenerate.clone(),
@@ -301,26 +293,12 @@ impl ObjectBehaviorRecords {
         if let Some(saved) = self.scud_storm_missile_flight {
             object.scud_storm_missile_flight = Some(saved);
         }
-        if let Some(saved) = self.carpet_bomb_transport {
-            object.carpet_bomb_transport = Some(saved);
-        }
+        object.cargo_delivery = self.cargo_delivery;
         if let Some(saved) = self.artillery_barrage_transport {
             object.artillery_barrage_transport = Some(saved);
         }
         if let Some(saved) = self.a10_strike_transport {
             object.a10_strike_transport = Some(saved);
-        }
-        if let Some(saved) = self.daisy_cutter_transport {
-            object.daisy_cutter_transport = Some(saved);
-        }
-        if let Some(saved) = self.anthrax_bomb_transport {
-            object.anthrax_bomb_transport = Some(saved);
-        }
-        if let Some(saved) = self.cluster_mines_transport {
-            object.cluster_mines_transport = Some(saved);
-        }
-        if let Some(saved) = self.emp_pulse_transport {
-            object.emp_pulse_transport = Some(saved);
         }
         if let Some(saved) = self.tensile_formation {
             object.tensile_formation = Some(saved);

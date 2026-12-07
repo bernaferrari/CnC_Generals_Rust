@@ -747,6 +747,12 @@ impl Object {
             )
         };
         self.install_radius_decal_update_if_needed();
+        // DeliverPayloadAIUpdate keeps this until HeadOffMapState. AttackNugget
+        // uses RadiusDecalUpdate's killWhenNoLongerAttacking rule.
+        let kill_when_no_longer_attacking = !matches!(
+            self.cargo_payload(),
+            Some(crate::game_logic::host_deliver_payload::CargoPayload::Anthrax(_))
+        );
         let rd = self
             .radius_decal_update
             .get_or_insert_with(Default::default);
@@ -754,14 +760,12 @@ impl Object {
             crate::game_logic::host_radius_decal_update::default_delivery_decal_template_for_host(
                 &self.template_name,
             );
-        // DeliverPayloadAIUpdate keeps this until HeadOffMapState; AttackNugget
-        // uses RadiusDecalUpdate's killWhenNoLongerAttacking rule.
         (
             rd,
             tmpl,
             radius.max(1.0),
             self.owner_player_id.map(|id| id as i32),
-            self.anthrax_bomb_transport.is_none(),
+            kill_when_no_longer_attacking,
         )
     }
 

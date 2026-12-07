@@ -1363,10 +1363,8 @@ pub struct Object {
     /// C++ CarpetBomb payload HeightDie residual.
     #[serde(default)]
     pub carpet_bomb_payload: bool,
-    /// C++ AmericaJetB52 carpet transport residual.
-    #[serde(default)]
-    pub carpet_bomb_transport:
-        Option<crate::game_logic::host_carpet_bomb_flight::HostCarpetBombFlightData>,
+    /// Active DeliverPayload cargo, with one flight per object.
+    pub(crate) cargo_delivery: Option<crate::game_logic::host_deliver_payload::CargoDelivery>,
     /// C++ ChinaArtilleryBarrageShell HeightDie residual.
     #[serde(default)]
     pub artillery_barrage_shell: bool,
@@ -1396,34 +1394,18 @@ pub struct Object {
     /// Source ParachuteContain attachment fields; mutable state belongs to this Object.
     #[serde(default)]
     pub(crate) parachute_attachments:Option<parachute_contain::ParachuteAttachments>,
-    /// C++ DaisyCutter AmericaJetB52 transport residual.
-    #[serde(default)]
-    pub daisy_cutter_transport:
-        Option<crate::game_logic::host_daisy_cutter_flight::HostDaisyCutterFlightData>,
     /// C++ DaisyCutterBomb HeightDie residual.
     #[serde(default)]
     pub daisy_cutter_bomb: bool,
-    /// C++ AnthraxBomb GLAJetCargoPlane transport residual.
-    #[serde(default)]
-    pub anthrax_bomb_transport:
-        Option<crate::game_logic::host_anthrax_bomb_flight::HostAnthraxBombFlightData>,
     /// C++ AnthraxBomb payload HeightDie residual.
     #[serde(default)]
     pub anthrax_bomb_payload: bool,
     /// C++ GLASneakAttackTunnelNetworkStart residual marker.
     #[serde(default)]
     pub sneak_tunnel_start: bool,
-    /// C++ ClusterMines ChinaJetCargoPlane transport residual.
-    #[serde(default)]
-    pub cluster_mines_transport:
-        Option<generals_sim::delivery_flight::ClusterMinesFlight>,
     /// C++ ClusterMinesBomb HeightDie residual.
     #[serde(default)]
     pub cluster_mines_bomb: bool,
-    /// C++ EMPPulse ChinaJetCargoPlane transport residual.
-    #[serde(default)]
-    pub emp_pulse_transport:
-        Option<crate::game_logic::host_emp_pulse_flight::HostEmpPulseFlightData>,
     /// C++ EMPPulseBomb HeightDie residual.
     #[serde(default)]
     pub emp_pulse_bomb: bool,

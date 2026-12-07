@@ -210,6 +210,91 @@ pub use generals_sim::delivery_flight::{
     is_close_enough_to_target_squared_residual, is_off_map_residual,
 };
 
+/// The contained payload determines the transport's delivery rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum CargoPayload {
+    CarpetBombs,
+    Anthrax(super::host_anthrax_bomb_flight::AnthraxBombPayloadTier),
+    DaisyCutter(super::host_daisy_cutter_flight::DaisyFlightPayloadTier),
+    ClusterMines,
+    EmpPulse { player_id: u32, caster_id: u32 },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct CargoDelivery {
+    pub flight: generals_sim::delivery_flight::DeliveryFlight,
+    pub payload: CargoPayload,
+}
+
+impl CargoDelivery {
+    pub fn start(
+        launch: Vec3,
+        target: Vec3,
+        map_min: Vec3,
+        map_max: Vec3,
+        payload: CargoPayload,
+    ) -> Self {
+        Self {
+            flight: generals_sim::delivery_flight::DeliveryFlight::start(
+                launch, target, map_min, map_max,
+            ),
+            payload,
+        }
+    }
+
+    pub fn advance(&mut self, position: Vec3) -> generals_sim::delivery_flight::DeliveryFlightStep {
+        use generals_sim::delivery_flight::{
+            CLUSTER_MINES_DELIVERY_DISTANCE, CLUSTER_MINES_PRE_OPEN_DISTANCE,
+            DeliveryFlightProfile, DeliveryTrigger,
+        };
+
+        let (altitude_floor, speed, trigger) = match self.payload {
+            CargoPayload::CarpetBombs => (120.0, 18.0, DeliveryTrigger::Scheduled),
+            CargoPayload::Anthrax(_) => (
+                150.0,
+                18.0,
+                DeliveryTrigger::Within(super::host_anthrax_bomb_flight::ANTHRAX_DELIVERY_DISTANCE),
+            ),
+            CargoPayload::DaisyCutter(tier) => (
+                150.0,
+                20.0,
+                DeliveryTrigger::Within(tier.delivery_distance() * 0.5),
+            ),
+            CargoPayload::ClusterMines => (
+                150.0,
+                18.0,
+                DeliveryTrigger::Inbound {
+                    distance: CLUSTER_MINES_DELIVERY_DISTANCE,
+                    pre_open_distance: CLUSTER_MINES_PRE_OPEN_DISTANCE,
+                },
+            ),
+            CargoPayload::EmpPulse { .. } => (
+                150.0,
+                18.0,
+                DeliveryTrigger::Within(
+                    crate::game_logic::host_emp_pulse::EMP_PULSE_DELIVERY_DISTANCE * 0.5,
+                ),
+            ),
+        };
+        self.flight.advance(
+            position,
+            DeliveryFlightProfile {
+                altitude_floor,
+                speed,
+                trigger,
+            },
+        )
+    }
+}
+
+impl crate::game_logic::Object {
+    pub(crate) fn cargo_payload(&self) -> Option<CargoPayload> {
+        self.cargo_delivery
+            .as_ref()
+            .map(|delivery| delivery.payload)
+    }
+}
+
 // --- AmericaCrateParachute bone attach residual ---
 
 /// Retail AmericaCrateParachute pristine bone names (same as AmericaParachute).
