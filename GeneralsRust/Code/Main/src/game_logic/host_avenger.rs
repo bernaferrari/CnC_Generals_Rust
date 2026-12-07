@@ -87,9 +87,6 @@ pub const AVENGER_LASER_BEAM_MAX_HEALTH: f32 = 1.0;
 /// Retail LaserBoneName residual (AvengerAirLaserOne).
 pub const AVENGER_LASER_BONE_NAME: &str = "TurretFX01";
 
-/// Retail GameData.ini WeaponBonus TARGET_FAERIE_FIRE RATE_OF_FIRE 150%.
-pub const FAERIE_FIRE_ROF_MULTIPLIER: f32 = 1.50;
-
 /// Paint / designator audio residual.
 pub const AVENGER_PAINT_AUDIO: &str = "AvengerPaintWeaponLoop";
 /// Air laser fire audio residual.
@@ -200,28 +197,6 @@ pub fn is_avenger_template(template_name: &str) -> bool {
     n.contains("avenger")
 }
 
-/// Effective weapon reload seconds under TARGET_FAERIE_FIRE ROF residual.
-///
-/// `reload_time / 1.5` when target is painted; identity otherwise.
-pub fn effective_reload_vs_target(reload_time: f32, target_has_faerie_fire: bool) -> f32 {
-    if target_has_faerie_fire && reload_time > 0.0 {
-        reload_time / FAERIE_FIRE_ROF_MULTIPLIER
-    } else {
-        reload_time
-    }
-}
-
-/// Weapon ready check with FAERIE_FIRE ROF residual.
-pub fn weapon_ready_vs_faerie(
-    last_fire_time: f32,
-    reload_time: f32,
-    current_time: f32,
-    target_has_faerie_fire: bool,
-) -> bool {
-    let effective = effective_reload_vs_target(reload_time, target_has_faerie_fire);
-    current_time - last_fire_time >= effective
-}
-
 /// Build residual designator primary weapon (status paint; no HP damage residual).
 pub fn avenger_designator_weapon() -> Weapon {
     Weapon {
@@ -296,18 +271,6 @@ mod tests {
         assert!(!is_avenger_template("AmericaTankPaladin"));
         assert!(!is_avenger_template("AmericaTankCrusader"));
         assert!(!is_avenger_template(""));
-    }
-
-    #[test]
-    fn faerie_rof_speeds_reload() {
-        let base = 1.0_f32;
-        let effective = effective_reload_vs_target(base, true);
-        assert!((effective - base / 1.5).abs() < 0.001);
-        assert!((effective_reload_vs_target(base, false) - base).abs() < 0.001);
-        // With 150% ROF, a shot at t=0 is ready again by t≈0.667.
-        assert!(weapon_ready_vs_faerie(0.0, 1.0, 0.67, true));
-        assert!(!weapon_ready_vs_faerie(0.0, 1.0, 0.50, true));
-        assert!(!weapon_ready_vs_faerie(0.0, 1.0, 0.67, false));
     }
 
     #[test]

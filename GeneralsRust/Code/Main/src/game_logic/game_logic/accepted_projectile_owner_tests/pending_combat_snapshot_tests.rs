@@ -56,7 +56,7 @@ fn encoded_pending_missile_keeps_accepted_launch_pose_after_shooter_is_destroyed
     let target_pos = source_world.objects[&target].get_position();
     let (_, shot) = source_world.objects.get_mut(&source).unwrap()
         .prepare_passive_weapon_shot(
-            0, target, 10.0, false, false, source_world.frame, target_pos,
+            0, target, 10.0, false, source_world.frame, target_pos,
             &mut source_world.combat_system.fire_sound_loop_events,
             &mut source_world.attack_events,
             Some(&source_world.projectile_definitions),
@@ -93,7 +93,7 @@ fn nonfinite_queued_launch_is_rejected_before_encoded_or_world_restore() {
     let target_pos = source_world.objects[&target].get_position();
     let (_, mut shot) = source_world.objects.get_mut(&source).unwrap()
         .prepare_passive_weapon_shot(
-            0, target, 10.0, false, false, source_world.frame, target_pos,
+            0, target, 10.0, false, source_world.frame, target_pos,
             &mut source_world.combat_system.fire_sound_loop_events,
             &mut source_world.attack_events,
             Some(&source_world.projectile_definitions),

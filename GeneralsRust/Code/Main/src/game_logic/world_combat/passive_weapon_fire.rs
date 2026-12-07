@@ -31,7 +31,6 @@ impl GameLogic {
             return Ok(false);
         };
         let infantry = victim.is_kind_of(KindOf::Infantry);
-        let faerie = victim.is_faerie_fire();
         let projectile_team_id = self
             .objects
             .get(&source)
@@ -58,7 +57,6 @@ impl GameLogic {
             target,
             self.frame as f32 * LOGIC_FRAME_TIMESTEP,
             infantry,
-            faerie,
             self.frame,
             origin,
             &mut self.combat_system.fire_sound_loop_events,

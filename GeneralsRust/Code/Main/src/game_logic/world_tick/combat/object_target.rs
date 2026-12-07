@@ -113,10 +113,9 @@ impl GameLogic {
             let (ready, in_range) = if let (Some(attacker), Some(target)) =
                 (self.objects.get(&attacker_id), self.objects.get(&target_id))
             {
-                let faerie = target.is_faerie_fire();
                 let rof = self.receiving_weapon_bonus_fields_for_slot(attacker, slot).2;
                 let ready = attacker.weapon_ready_vs_target_with_owned_rof(
-                    slot, self.frame, faerie, rof,
+                    slot, self.frame, rof,
                 );
                 let in_range = attacker.weapon_slot(slot).is_some_and(|w| {
                     attacker.can_target_with_slot_and_solo_set(

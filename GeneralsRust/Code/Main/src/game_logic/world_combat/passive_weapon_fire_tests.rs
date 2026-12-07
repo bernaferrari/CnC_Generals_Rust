@@ -402,7 +402,6 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
             TARGET,
             0.0,
             false,
-            false,
             7,
             MUZZLE,
             &mut sound,
@@ -451,7 +450,7 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
 
     // The same physical slot is replaced after a second shot is prepared.
     let (_, pending) = source.prepare_passive_weapon_shot_with_operation_and_solo_set(
-        1, TARGET, 30.0, false, false, 900, MUZZLE, &mut sound, &mut attacks,
+        1, TARGET, 30.0, false, 900, MUZZLE, &mut sound, &mut attacks,
         None, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()), 900,
         &mut Default::default(), &solo, 1.0, 1.0, rates, &random, None, false,
     ).expect("second prepared shot");

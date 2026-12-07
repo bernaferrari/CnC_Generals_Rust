@@ -891,8 +891,12 @@ fn take_scatter_table_offset_uses_bound_pattern() {
 }
 
 #[test]
-fn fire_at_ex_faerie_fire_speeds_reload() {
-    use crate::game_logic::host_avenger::FAERIE_FIRE_ROF_MULTIPLIER;
+fn fire_at_ex_never_reads_victim_faerie_status_for_cadence() {
+    // C++ FiringTracker.cpp:66-81 + Weapon.cpp:2563-2669: TARGET_FAERIE_FIRE is
+    // an attacker WeaponBonusCondition set only after the first shot at a
+    // painted victim. The shot operation must never probe victim status for
+    // readiness or cooldown; this Object-only path has no admitted GameData
+    // rows at all, so victim paint cannot change any frame of its cadence.
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
     use glam::Vec3;
 
@@ -902,8 +906,6 @@ fn fire_at_ex_faerie_fire_speeds_reload() {
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
     logic.templates.insert("FF_ATK".to_string(), tpl);
-    // The ROF bonus sets the delay when the shot fires (Weapon::reloadWithBonus),
-    // so the faerie-fire shooter and the plain shooter are separate sequences.
     let armed_attacker = |logic: &mut GameLogic| {
         let id = logic
             .create_object("FF_ATK", Team::USA, Vec3::ZERO)
@@ -921,13 +923,12 @@ fn fire_at_ex_faerie_fire_speeds_reload() {
         );
         id
     };
-    fn shoot(logic: &mut GameLogic, id: ObjectId, faerie: bool, frame: u32) -> bool {
+    fn shoot(logic: &mut GameLogic, id: ObjectId, frame: u32) -> bool {
         let a = logic.objects.get_mut(&id).unwrap();
         a.fire_at_ex(
             ObjectId(99),
             frame as f32 / 30.0,
             false,
-            faerie,
             frame,
             &mut logic.combat_system,
             &mut logic.attack_events,
@@ -935,20 +936,21 @@ fn fire_at_ex_faerie_fire_speeds_reload() {
         )
     }
     let plain = armed_attacker(&mut logic);
-    let faerie = armed_attacker(&mut logic);
-    // First shot at frame 0; without faerie the 1.0s reload (30 frames) is not
-    // over at 0.7s (frame 21).
-    assert!(shoot(&mut logic, plain, false, 0));
-    assert!(!shoot(&mut logic, plain, false, 21));
-    // With faerie ROF 150% the delay is 1.0s / 1.5 = 20 frames: not ready at
-    // frame 19, ready at frame 21.
-    assert!(shoot(&mut logic, faerie, true, 0));
-    assert!(!shoot(&mut logic, faerie, true, 19));
-    assert!(
-        shoot(&mut logic, faerie, true, 21),
-        "TARGET_FAERIE_FIRE should ready at ~0.667s reload"
-    );
-    assert!((FAERIE_FIRE_ROF_MULTIPLIER - 1.5).abs() < 0.001);
+    let painted_victim_shooter = armed_attacker(&mut logic);
+    // 1.0s reload (30 frames): a shot at frame 0 is not over at frame 21 or
+    // even frame 29 for either shooter; victim FAERIE_FIRE status is never
+    // consulted pre-shot, so both sequences stay frame-identical.
+    assert!(shoot(&mut logic, plain, 0));
+    assert!(shoot(&mut logic, painted_victim_shooter, 0));
+    for frame in [19, 21, 29] {
+        assert!(!shoot(&mut logic, plain, frame));
+        assert!(
+            !shoot(&mut logic, painted_victim_shooter, frame),
+            "victim faerie status must not hasten readiness at frame {frame}"
+        );
+    }
+    assert!(shoot(&mut logic, plain, 30));
+    assert!(shoot(&mut logic, painted_victim_shooter, 30));
 }
 
 #[test]

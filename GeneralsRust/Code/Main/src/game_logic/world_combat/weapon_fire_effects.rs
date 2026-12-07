@@ -305,7 +305,6 @@ End
                 target,
                 1.0,
                 false,
-                false,
                 30,
                 Vec3::ZERO,
                 &mut world.combat_system.fire_sound_loop_events,

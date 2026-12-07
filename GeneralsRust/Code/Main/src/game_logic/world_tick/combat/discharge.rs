@@ -31,9 +31,25 @@ impl GameLogic {
             target_location,
             ..
         } = input;
-        let target_has_faerie_fire = target_id
+        // FiringTracker.cpp:66-81 runs for every victim shot, template or not:
+        // the attacker's TARGET_FAERIE_FIRE condition is set or cleared only
+        // after the shot, from the victim's paint state. C++ then restarts the
+        // in-flight wait with the new rate in the same frame
+        // (Weapon::onWeaponBonusChange), so the cadence projection below
+        // observes the post-shot condition.
+        let victim_painted = target_id
             .and_then(|id| self.objects.get(&id))
             .is_some_and(|target| target.is_faerie_fire());
+        let flip = self
+            .objects
+            .get(&attacker_id)
+            .is_some_and(|attacker| attacker.weapon_bonus_target_faerie_fire != victim_painted);
+        if flip {
+            if let Some(attacker) = self.objects.get_mut(&attacker_id) {
+                attacker.weapon_bonus_target_faerie_fire = victim_painted;
+            }
+            self.notify_owned_weapon_bonus_change(attacker_id);
+        }
         let possible_next_shot_frame =
             self.objects
                 .get(&attacker_id)
@@ -42,7 +58,6 @@ impl GameLogic {
                     attacker.possible_next_shot_frame_for_slot_with_owned_rof(
                         slot,
                         self.frame,
-                        target_has_faerie_fire,
                         &rates,
                     )
                 });

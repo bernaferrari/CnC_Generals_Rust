@@ -518,8 +518,6 @@ impl Object {
         }
     }
 
-    /// Weapon ready with optional TARGET_FAERIE_FIRE ROF residual (150%).
-
     /// C++ ObjectRepulsorHelper::update residual — clear temporary REPULSOR.
     ///
     /// `repulsor_until_frame` stores remaining frames (countdown), not an absolute
@@ -539,17 +537,14 @@ impl Object {
         }
     }
 
+    /// Time-based readiness probe. RATE_OF_FIRE bonuses — including the
+    /// attacker's TARGET_FAERIE_FIRE condition — enter through the reload
+    /// interval inputs, never through victim status (FiringTracker.cpp:66-81).
     pub fn weapon_ready_vs_target(
         weapon: &Weapon,
         current_time: f32,
-        target_has_faerie_fire: bool,
     ) -> bool {
-        crate::game_logic::host_avenger::weapon_ready_vs_faerie(
-            weapon.last_fire_time,
-            weapon.reload_time,
-            current_time,
-            target_has_faerie_fire,
-        )
+        current_time - weapon.last_fire_time >= weapon.reload_time
     }
 
     /// Read this slot's admitted template with the receiving session's rate.
@@ -557,7 +552,6 @@ impl Object {
         &self,
         slot: u8,
         frame: u32,
-        target_has_faerie_fire: bool,
         rof: f32,
     ) -> bool {
         let Some(weapon) = self.weapon_slot(slot) else {
@@ -570,21 +564,17 @@ impl Object {
             );
         }
         let current_time = frame as f32 / 30.0;
-        let base = self.live_reload_interval(weapon, self.weapon_name_for_slot(slot), rof);
-        let effective = crate::game_logic::host_avenger::effective_reload_vs_target(
-            base,
-            target_has_faerie_fire,
-        );
+        let effective = self.live_reload_interval(weapon, self.weapon_name_for_slot(slot), rof);
         current_time - weapon.last_fire_time >= effective
     }
 
-    /// Ready check with this slot's admitted SOLO set and target FAERIE_FIRE ROF.
+    /// Ready check with this slot's admitted SOLO set. The SOLO rate already
+    /// carries the attacker's TARGET_FAERIE_FIRE condition when present.
     pub(crate) fn weapon_ready_vs_target_bonused_for_slot_with_solo_set(
         &self,
         slot: u8,
         weapon: &Weapon,
         current_time: f32,
-        target_has_faerie_fire: bool,
         solo_set: &generals_sim::weapon::WeaponBonusSet,
     ) -> bool {
         if weapon.frame_clock_active {
@@ -593,29 +583,21 @@ impl Object {
         let rof = self
             .weapon_bonus_fields_for_slot_with_solo_set(slot, solo_set)
             .2;
-        let base = (weapon.reload_time / rof).max(0.0);
-        let effective = crate::game_logic::host_avenger::effective_reload_vs_target(
-            base,
-            target_has_faerie_fire,
-        );
+        let effective = (weapon.reload_time / rof).max(0.0);
         current_time - weapon.last_fire_time >= effective
     }
 
-    /// Ready check with attacker WeaponBonus RATE_OF_FIRE + target FAERIE_FIRE ROF.
+    /// Ready check with attacker WeaponBonus RATE_OF_FIRE. The bonus fields
+    /// already carry the attacker's TARGET_FAERIE_FIRE condition when present.
     pub fn weapon_ready_vs_target_bonused(
         &self,
         weapon: &Weapon,
         current_time: f32,
-        target_has_faerie_fire: bool,
     ) -> bool {
         if weapon.frame_clock_active {
             return (current_time * 30.0).round() as u32 >= weapon.next_fire_frame;
         }
-        let base = self.effective_weapon_reload(weapon.reload_time);
-        let effective = crate::game_logic::host_avenger::effective_reload_vs_target(
-            base,
-            target_has_faerie_fire,
-        );
+        let effective = self.effective_weapon_reload(weapon.reload_time);
         current_time - weapon.last_fire_time >= effective
     }
 

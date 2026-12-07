@@ -38,12 +38,10 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> CombatShotResult {
         let attacker_id = input.attacker_id;
-        let (victim_infantry, victim_faerie) = self
+        let victim_infantry = self
             .objects
             .get(&target_id)
-            .map_or((false, false), |victim| {
-                (victim.is_kind_of(KindOf::Infantry), victim.is_faerie_fire())
-            });
+            .is_some_and(|victim| victim.is_kind_of(KindOf::Infantry));
         let projectile_team_id = self
             .objects
             .get(&attacker_id)
@@ -65,7 +63,6 @@ impl GameLogic {
                 target_id,
                 input.current_time,
                 victim_infantry,
-                victim_faerie,
                 self.frame,
                 origin,
                 &mut self.combat_system.fire_sound_loop_events,
@@ -140,7 +137,6 @@ impl GameLogic {
                 slot,
                 target_location,
                 input.current_time,
-                false,
                 false,
                 self.frame,
                 origin,
@@ -262,7 +258,7 @@ impl GameLogic {
         let rule = object.selected_native_weapon_rule(slot);
         let Some(rule) = rule else {
             let next = object.possible_next_shot_frame_for_slot_with_solo_set(
-                slot, self.frame, faerie, &self.solo_weapon_bonus_set,
+                slot, self.frame, &self.solo_weapon_bonus_set,
             );
             object.record_shot_at_target_with_optional_solo_set(
                 target, self.frame, next, Some(&self.solo_weapon_bonus_set), None, None,

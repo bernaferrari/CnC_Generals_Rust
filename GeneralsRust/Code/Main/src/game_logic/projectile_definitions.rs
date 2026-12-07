@@ -525,7 +525,6 @@ mod tests {
                 target,
                 frame as f32 * (1.0 / generals_game_domain::primitives::LOGICFRAMES_PER_SECOND as f32),
                 false,
-                false,
                 frame,
                 Vec3::ZERO,
                 &mut owner.combat_system.fire_sound_loop_events,

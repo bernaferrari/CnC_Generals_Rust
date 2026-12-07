@@ -239,7 +239,6 @@ impl Object {
             target_id,
             current_time,
             false,
-            false,
             logic_frame,
             combat,
             attack_events,
@@ -248,13 +247,11 @@ impl Object {
     }
 
     /// Fire at target with KindOf-aware scatter residual.
-    /// `target_has_faerie_fire`: C++ TARGET_FAERIE_FIRE WeaponBonus ROF residual.
     pub fn fire_at_ex(
         &mut self,
         target_id: ObjectId,
         current_time: f32,
         target_is_infantry: bool,
-        target_has_faerie_fire: bool,
         logic_frame: u32,
         combat: &mut super::combat::CombatSystem,
         attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
@@ -264,7 +261,6 @@ impl Object {
             target_id,
             current_time,
             target_is_infantry,
-            target_has_faerie_fire,
             logic_frame,
             combat,
             attack_events,
@@ -292,7 +288,6 @@ impl Object {
         target_id: ObjectId,
         current_time: f32,
         target_is_infantry: bool,
-        target_has_faerie_fire: bool,
         logic_frame: u32,
         combat: &mut super::combat::CombatSystem,
         attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
@@ -306,7 +301,6 @@ impl Object {
             target_id,
             current_time,
             target_is_infantry,
-            target_has_faerie_fire,
             logic_frame,
             &mut combat.fire_sound_loop_events,
             attack_events,
@@ -327,7 +321,6 @@ impl Object {
         target_id: ObjectId,
         current_time: f32,
         target_is_infantry: bool,
-        target_has_faerie_fire: bool,
         logic_frame: u32,
         muzzle_origin: Vec3,
         sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
@@ -340,7 +333,6 @@ impl Object {
             target_id,
             current_time,
             target_is_infantry,
-            target_has_faerie_fire,
             logic_frame,
             muzzle_origin,
             sound_events,
@@ -358,7 +350,6 @@ impl Object {
         target_id: ObjectId,
         current_time: f32,
         target_is_infantry: bool,
-        target_has_faerie_fire: bool,
         logic_frame: u32,
         muzzle_origin: Vec3,
         sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
@@ -380,7 +371,6 @@ impl Object {
             ShotVictim::Object(target_id),
             current_time,
             target_is_infantry,
-            target_has_faerie_fire,
             logic_frame,
             sound_events,
             attack_events,
@@ -403,7 +393,6 @@ impl Object {
         target_id: ObjectId,
         current_time: f32,
         target_is_infantry: bool,
-        target_has_faerie_fire: bool,
         logic_frame: u32,
         muzzle_origin: Vec3,
         sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
@@ -432,7 +421,6 @@ impl Object {
             ShotVictim::Object(target_id),
             current_time,
             target_is_infantry,
-            target_has_faerie_fire,
             logic_frame,
             sound_events,
             attack_events,
@@ -456,7 +444,6 @@ impl Object {
         target_position: Vec3,
         current_time: f32,
         target_is_infantry: bool,
-        target_has_faerie_fire: bool,
         logic_frame: u32,
         muzzle_origin: Vec3,
         sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
@@ -484,7 +471,6 @@ impl Object {
             ShotVictim::Position(target_position),
             current_time,
             target_is_infantry,
-            target_has_faerie_fire,
             logic_frame,
             sound_events,
             attack_events,
@@ -504,7 +490,6 @@ impl Object {
         target: ObjectId,
         time: f32,
         infantry: bool,
-        faerie: bool,
         frame: u32,
         sound: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
         attacks: &mut crate::game_logic::host_attack_log::AttackEvents,
@@ -515,7 +500,6 @@ impl Object {
             target,
             time,
             infantry,
-            faerie,
             frame,
             sound,
             attacks,
@@ -531,7 +515,6 @@ impl Object {
         target: ObjectId,
         time: f32,
         infantry: bool,
-        faerie: bool,
         frame: u32,
         sound: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
         attacks: &mut crate::game_logic::host_attack_log::AttackEvents,
@@ -548,7 +531,6 @@ impl Object {
             ShotVictim::Object(target),
             time,
             infantry,
-            faerie,
             frame,
             sound,
             attacks,
@@ -571,7 +553,6 @@ impl Object {
         target: ObjectId,
         time: f32,
         infantry: bool,
-        faerie: bool,
         frame: u32,
         sound: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
         attacks: &mut crate::game_logic::host_attack_log::AttackEvents,
@@ -593,7 +574,6 @@ impl Object {
             ShotVictim::Object(target),
             time,
             infantry,
-            faerie,
             frame,
             sound,
             attacks,
@@ -613,7 +593,6 @@ impl Object {
         target_id: ObjectId,
         current_time: f32,
         target_is_infantry: bool,
-        target_has_faerie_fire: bool,
         logic_frame: u32,
         sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
         attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
@@ -625,7 +604,6 @@ impl Object {
             ShotVictim::Object(target_id),
             current_time,
             target_is_infantry,
-            target_has_faerie_fire,
             logic_frame,
             sound_events,
             attack_events,
@@ -646,7 +624,6 @@ impl Object {
         victim: ShotVictim,
         current_time: f32,
         target_is_infantry: bool,
-        target_has_faerie_fire: bool,
         logic_frame: u32,
         sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
         attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
@@ -708,7 +685,10 @@ impl Object {
         // excluded from autonomous selection (retail Comanche rocket pods
         // declare `AutoChooseSources = TERTIARY NONE`).
         let slot = if let WeaponShotRoute::Passive { slot, .. } = route {
-            let mut rof = owned_rof
+            // C++ FiringTracker.cpp:66-81: TARGET_FAERIE_FIRE is an attacker
+            // WeaponBonusCondition set only after the first shot at a painted
+            // victim; the rate read here already carries it when present.
+            let rof = owned_rof
                 .map(|rates| rates[slot as usize])
                 .unwrap_or_else(|| {
                     solo_set.map_or_else(
@@ -716,9 +696,6 @@ impl Object {
                         |set| self.weapon_bonus_fields_with_solo_set(set).2,
                     )
                 });
-            if target_has_faerie_fire {
-                rof *= crate::game_logic::host_avenger::FAERIE_FIRE_ROF_MULTIPLIER;
-            }
             if !self.selected_weapon_ready_at_frame(slot, current_time, logic_frame, rof) {
                 return None;
             }
@@ -730,14 +707,7 @@ impl Object {
                     |set| self.weapon_bonus_fields_with_solo_set(set).2,
                 ); 3]
             });
-            let rof = |slot: usize| {
-                rates[slot]
-                    * if target_has_faerie_fire {
-                        crate::game_logic::host_avenger::FAERIE_FIRE_ROF_MULTIPLIER
-                    } else {
-                        1.0
-                    }
-            };
+            let rof = |slot: usize| rates[slot];
             let primary_ready =
                 self.selected_weapon_ready_at_frame(0, current_time, logic_frame, rof(0));
             let secondary_ready =
@@ -900,12 +870,7 @@ impl Object {
                 || self.weapon_bonus_fields().2,
                 |set| self.weapon_bonus_fields_with_solo_set(set).2,
             )
-            })
-            * if owned_rof.is_none() && target_has_faerie_fire {
-            crate::game_logic::host_avenger::FAERIE_FIRE_ROF_MULTIPLIER
-            } else {
-                1.0
-            };
+            });
         let fire_weapon_name = self.weapon_name_for_slot(slot).map(str::to_owned);
         let name = fire_weapon_name.as_deref();
         // C++ WeaponTemplate keeps each of these references per veterancy
@@ -1340,7 +1305,6 @@ impl Object {
                 .possible_next_shot_frame_for_slot_with_optional_solo_set(
                     slot,
                     logic_frame,
-                    false,
                     solo_set,
                     owned_rof,
             );

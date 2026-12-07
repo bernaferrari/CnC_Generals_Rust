@@ -215,17 +215,13 @@ impl GameLogic {
             };
             let current_time = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
 
-            // TARGET_FAERIE_FIRE residual: painted targets grant 150% ROF readiness.
-            let target_has_faerie = attacker
-                .target
-                .and_then(|tid| self.objects.get(&tid))
-                .map(|t| t.is_faerie_fire())
-                .unwrap_or(false);
-
+            // TARGET_FAERIE_FIRE is an attacker WeaponBonusCondition set by
+            // FiringTracker after the first shot at a painted victim
+            // (FiringTracker.cpp:66-81); the owned rates already carry it.
             let rates = self.receiving_weapon_rates_of_fire(attacker);
             let ready = |slot: u8| {
                 attacker.weapon_ready_vs_target_with_owned_rof(
-                    slot, self.frame, target_has_faerie, rates[usize::from(slot)],
+                    slot, self.frame, rates[usize::from(slot)],
                 )
             };
             let any_ready = if let Some(policy) = attacker.selected_weapon_choice() {

@@ -1902,7 +1902,7 @@ fn frenzy_replacement_restarts_a_fired_weapon_in_each_receiving_world() {
         logic.frame = 30;
         let actor = logic.host_object(shooter).unwrap();
         let victim = logic.host_object(target).unwrap();
-        assert!(actor.weapon_ready_vs_target_with_owned_rof(0, logic.frame, false, 1.0), "fixture weapon must be ready");
+        assert!(actor.weapon_ready_vs_target_with_owned_rof(0, logic.frame, 1.0), "fixture weapon must be ready");
         assert_eq!(actor.select_combat_weapon_slot(victim, 1.0), Some(0), "fixture must select primary");
         let health = victim.health.current;
         logic.update_combat(&[shooter, target], 1.0 / 30.0).unwrap();
@@ -1949,8 +1949,8 @@ fn frenzy_replacement_restarts_a_fired_weapon_in_each_receiving_world() {
         // Expiry is itself a synchronous condition change, not merely a
         // dropped multiplier on the old shot's deadline.
         assert_eq!(weapon.next_fire_frame, expiry + 60);
-        assert!(!unit.weapon_ready_vs_target_with_owned_rof(0, expiry + 59, false, 1.0));
-        assert!(unit.weapon_ready_vs_target_with_owned_rof(0, expiry + 60, false, 1.0));
+        assert!(!unit.weapon_ready_vs_target_with_owned_rof(0, expiry + 59, 1.0));
+        assert!(unit.weapon_ready_vs_target_with_owned_rof(0, expiry + 60, 1.0));
     }
 }
 

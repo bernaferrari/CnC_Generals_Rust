@@ -22,7 +22,7 @@ pub use super::host_aurora_bomb::{
     aurora_bomb_weapon, is_aurora_aircraft_template,
 };
 pub use super::host_avenger::{
-    AVENGER_AIR_LASER, AVENGER_TARGET_DESIGNATOR, FAERIE_FIRE_ROF_MULTIPLIER, HostAvengerRegistry,
+    AVENGER_AIR_LASER, AVENGER_TARGET_DESIGNATOR, HostAvengerRegistry,
     is_avenger_template,
 };
 pub use super::host_base_defense::{

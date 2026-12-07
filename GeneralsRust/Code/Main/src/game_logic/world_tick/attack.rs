@@ -2389,11 +2389,10 @@ impl GameLogic {
             return Ok(AttackFireResult::Continue);
         }
 
-        let (victim_infantry, victim_faerie) = self
+        let victim_infantry = self
             .objects
             .get(&victim_id)
-            .map(|v| (v.is_kind_of(KindOf::Infantry), v.is_faerie_fire()))
-            .unwrap_or((false, false));
+            .is_some_and(|v| v.is_kind_of(KindOf::Infantry));
 
         let projectile_team_id = self
             .objects
@@ -2438,12 +2437,10 @@ impl GameLogic {
             let Some(u) = self.objects.get_mut(&unit_id) else {
                 return Ok(AttackFireResult::Failure);
             };
-            // TARGET_FAERIE_FIRE ROF residual when victim is painted.
             u.prepare_autonomous_weapon_shot_with_operation_and_solo_set(
                 victim_id,
                 current_time,
                 victim_infantry,
-                victim_faerie,
                 self.frame,
                 &mut self.combat_system.fire_sound_loop_events,
                 &mut self.attack_events,

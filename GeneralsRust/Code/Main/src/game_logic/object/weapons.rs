@@ -1029,21 +1029,18 @@ impl Object {
         current_time: f32,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> Option<u8> {
-        let target_faerie = target.is_faerie_fire();
         let primary_valid = self.leftover_choose_best_slot_valid(0, target);
         let secondary_valid = self.leftover_choose_best_slot_valid(1, target);
         let primary_ok = self.leftover_choose_best_slot_ready_with_optional_solo_set(
             0,
             target,
             current_time,
-            target_faerie,
             solo_set,
         );
         let secondary_ok = self.leftover_choose_best_slot_ready_with_optional_solo_set(
             1,
             target,
             current_time,
-            target_faerie,
             solo_set,
         );
 
@@ -1053,13 +1050,12 @@ impl Object {
             // handles an explicit selected/locked manual weapon only.
             let tertiary_ok = self.tertiary_weapon.as_ref().is_some_and(|w| {
                 solo_set.map_or_else(
-                    || self.weapon_ready_vs_target_bonused(w, current_time, target_faerie),
+                    || self.weapon_ready_vs_target_bonused(w, current_time),
                     |set| {
                         self.weapon_ready_vs_target_bonused_for_slot_with_solo_set(
                             2,
                             w,
                             current_time,
-                            target_faerie,
                             set,
                         )
                     },
@@ -1099,13 +1095,12 @@ impl Object {
             // Explicit secondary (flashbang / TOW) even if AutoChoose is NONE.
             let secondary_explicit = self.secondary_weapon.as_ref().is_some_and(|w| {
                 solo_set.map_or_else(
-                    || self.weapon_ready_vs_target_bonused(w, current_time, target_faerie),
+                    || self.weapon_ready_vs_target_bonused(w, current_time),
                     |set| {
                         self.weapon_ready_vs_target_bonused_for_slot_with_solo_set(
                             1,
                             w,
                             current_time,
-                            target_faerie,
                             set,
                         )
                     },
@@ -1292,13 +1287,11 @@ impl Object {
         slot: u8,
         target: &Object,
         current_time: f32,
-        target_faerie: bool,
     ) -> bool {
         self.leftover_choose_best_slot_ready_with_optional_solo_set(
             slot,
             target,
             current_time,
-            target_faerie,
             None,
         )
     }
@@ -1308,7 +1301,6 @@ impl Object {
         slot: u8,
         target: &Object,
         current_time: f32,
-        target_faerie: bool,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> bool {
         if !self.leftover_choose_best_slot_valid(slot, target) {
@@ -1318,13 +1310,12 @@ impl Object {
             return false;
         };
         let status_ready = solo_set.map_or_else(
-            || self.weapon_ready_vs_target_bonused(weapon, current_time, target_faerie),
+            || self.weapon_ready_vs_target_bonused(weapon, current_time),
             |set| {
                 self.weapon_ready_vs_target_bonused_for_slot_with_solo_set(
                     slot,
                     weapon,
                     current_time,
-                    target_faerie,
                     set,
                 )
             },
@@ -2089,12 +2080,10 @@ impl Object {
         &self,
         slot: u8,
         frame: u32,
-        target_has_faerie_fire: bool,
     ) -> u32 {
         self.possible_next_shot_frame_for_slot_with_optional_solo_set(
             slot,
             frame,
-            target_has_faerie_fire,
             None,
             None,
         )
@@ -2104,13 +2093,11 @@ impl Object {
         &self,
         slot: u8,
         frame: u32,
-        target_has_faerie_fire: bool,
         solo_set: &generals_sim::weapon::WeaponBonusSet,
     ) -> u32 {
         self.possible_next_shot_frame_for_slot_with_optional_solo_set(
             slot,
             frame,
-            target_has_faerie_fire,
             Some(solo_set),
             None,
         )
@@ -2120,23 +2107,24 @@ impl Object {
         &self,
         slot: u8,
         frame: u32,
-        target_has_faerie_fire: bool,
         rates: &[f32; 3],
     ) -> u32 {
         self.possible_next_shot_frame_for_slot_with_optional_solo_set(
             slot,
             frame,
-            target_has_faerie_fire,
             None,
             Some(rates),
         )
     }
 
+    /// C++ cadence projection. The RATE_OF_FIRE input already carries the
+    /// attacker's TARGET_FAERIE_FIRE WeaponBonusCondition when FiringTracker
+    /// set it after an earlier shot (FiringTracker.cpp:66-81); victim status
+    /// is never read here.
     pub(super) fn possible_next_shot_frame_for_slot_with_optional_solo_set(
         &self,
         slot: u8,
         frame: u32,
-        target_has_faerie_fire: bool,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
         owned_rof: Option<&[f32; 3]>,
     ) -> u32 {
@@ -2147,20 +2135,17 @@ impl Object {
             return weapon.next_fire_frame;
         }
         let delay = self.weapon_slot(slot).map_or(0.0, |weapon| {
-            crate::game_logic::host_avenger::effective_reload_vs_target(
-                self.live_reload_interval(
-                    weapon,
-                    self.weapon_name_for_slot(slot),
-                    owned_rof
-                        .map(|rates| rates[slot as usize])
-                        .unwrap_or_else(|| {
-                            solo_set.map_or_else(
-                                || self.weapon_bonus_fields().2,
-                                |set| self.weapon_bonus_fields_with_solo_set(set).2,
-                            )
-                        }),
-                ),
-                target_has_faerie_fire,
+            self.live_reload_interval(
+                weapon,
+                self.weapon_name_for_slot(slot),
+                owned_rof
+                    .map(|rates| rates[slot as usize])
+                    .unwrap_or_else(|| {
+                        solo_set.map_or_else(
+                            || self.weapon_bonus_fields().2,
+                            |set| self.weapon_bonus_fields_with_solo_set(set).2,
+                        )
+                    }),
             )
         });
         frame.wrapping_add((delay * 30.0).ceil() as u32)

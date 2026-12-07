@@ -315,7 +315,7 @@ fn accepted_missile_uses_launcher_pose_and_velocity_at_delivery() {
     let (mut world, source, target) = world();
     let (_, shot) = world.objects.get_mut(&source).unwrap()
         .prepare_passive_weapon_shot(
-            0, target, 10.0, false, false, 100,
+            0, target, 10.0, false, 100,
             Vec3::new(100.0, 30.0, 100.0),
             &mut world.combat_system.fire_sound_loop_events,
             &mut world.attack_events,
@@ -347,7 +347,7 @@ fn missing_draw_launch_still_rotates_by_the_selected_turret() {
     carrier.turret_ai.turret_angle_deg = 90.0;
     carrier.turret_ai.turret_pitch_deg = 30.0;
     let (_, shot) = carrier.prepare_passive_weapon_shot(
-        0, target, 10.0, false, false, 100,
+        0, target, 10.0, false, 100,
         Vec3::new(100.0, 30.0, 100.0),
         &mut world.combat_system.fire_sound_loop_events,
         &mut world.attack_events,
