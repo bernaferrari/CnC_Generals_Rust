@@ -392,12 +392,27 @@ impl GameLogic {
             // C++ PreAttackType residual: wind-up before first discharge of
             // shot / attack / clip. Shared Object helpers match fire_at.
             {
-                let pre_blocked = if let Some(attacker) = self.objects.get_mut(&attacker_id) {
-                    // Mirror Object::fire_at pre-attack gate without spawning.
-                    let pre_delay = attacker
+                // C++ Weapon::getPreAttackDelay (Weapon.cpp:2820-2838) composes
+                // the attacker WeaponBonus and getPreAttackDelay(bonus)
+                // (Weapon.cpp:501-504) scales the wind-up by its PRE_ATTACK
+                // field, truncating to whole logic frames. Computed before the
+                // mutable borrow; matches attack.rs:784-808.
+                let pre_delay = if let Some(attacker) = self.objects.get(&attacker_id) {
+                    let base = attacker
                         .weapon_slot(slot)
                         .map(|w| w.pre_attack_delay.max(0.0))
                         .unwrap_or(0.0);
+                    let bonus = self.receiving_weapon_bonus_fields_for_slot(attacker, slot).3;
+                    attacker
+                        .selected_native_weapon_rule(slot)
+                        .map_or(base * bonus, |rule| {
+                            ((rule.pre_attack_delay.max(0) as f32 * bonus) as u32) as f32 / 30.0
+                        })
+                } else {
+                    0.0
+                };
+                let pre_blocked = if let Some(attacker) = self.objects.get_mut(&attacker_id) {
+                    // Mirror Object::fire_at pre-attack gate without spawning.
                     let prefire = {
                         attacker.selected_native_weapon_rule(slot).map(|rule| {
                             use generals_sim::weapon::WeaponPrefireType;
