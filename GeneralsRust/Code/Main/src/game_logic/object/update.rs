@@ -170,21 +170,23 @@ impl Object {
         }
 
         let was_ready = self.special_power_ready;
-        // C++ SpecialPowerModule::getReadyFrame residual: while isDisabled (or
-        // pauseCountdown), availableOnFrame slides with the logic frame — countdown
-        // does not advance. SharedNSync player timers are separate and keep ticking.
-        let freeze_special_power = self.is_disabled();
+        // C++ SpecialPowerModule readiness is `(m_pausedCount==0) && (frame >=
+        // m_availableOnFrame)` — an absolute frame comparison. Disabled states
+        // (EMP/underpower/hacking/subdual) refuse EXECUTION (kept in
+        // is_special_power_ready) but do NOT slide the recharge deadline; the
+        // countdown advances regardless. Only explicit pauseCountdown() — the
+        // per-timer `paused` refcount — freezes a timer.
         // Under SPECIAL_POWER_AUTHORITY+shadow, GameWorld sole-ticks countdown;
         // host only refreshes ready aggregate after writeback (Wave 618 ready-log).
 
-        if dt > 0.0 && !freeze_special_power {
+        if dt > 0.0 {
             for (remaining, paused) in self.authored_special_power_timers.values_mut() {
                 if *paused == 0 {
                     *remaining = (*remaining - dt).max(0.0);
                 }
             }
         }
-        if dt > 0.0 && !freeze_special_power && !self.special_power_cooldowns.is_empty() {
+        if dt > 0.0 && !self.special_power_cooldowns.is_empty() {
             let paused: Vec<_> = self
                 .special_power_cooldowns
                 .keys()
@@ -198,7 +200,7 @@ impl Object {
             }
         }
         // Legacy single-timer residual (older paths / saves).
-        if dt > 0.0 && !freeze_special_power && self.special_power_cooldown_remaining > 0.0 {
+        if dt > 0.0 && self.special_power_cooldown_remaining > 0.0 {
             self.special_power_cooldown_remaining =
                 (self.special_power_cooldown_remaining - dt).max(0.0);
         }
