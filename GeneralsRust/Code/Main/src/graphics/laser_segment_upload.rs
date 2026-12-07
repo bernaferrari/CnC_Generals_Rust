@@ -188,9 +188,6 @@ fn f32_slice_to_bytes(floats: &[f32]) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::game_logic::ObjectId;
-    use crate::game_logic::host_base_defense::{
-        PATRIOT_LASER_SEGMENTS, make_patriot_assist_lasers,
-    };
 
     #[test]
     fn cpp_scene_line_freezes_height_once_and_reaches_actual_vertex_upload() {
@@ -224,6 +221,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(position, [13.0, 47.0, 29.0]);
         assert_eq!(upload.vertex_count(), 2);
+        assert_eq!(upload.vertex_bytes.len(), LASER_BYTES_PER_SEGMENT);
     }
 
     #[test]
@@ -265,55 +263,5 @@ mod tests {
         let pack = LaserSegmentUpload::pack_beams_streams_and_scene_lines(&[], &streams, &[]);
         // Two live spans (1-2 and 8-9); hole-adjacent segments are skipped.
         assert_eq!(pack.vertex_count(), 4);
-    }
-    #[test]
-    fn packs_line3d_segments_with_expected_byte_layout() {
-        let beam = PresentationLaserBeam::from_host_laser(
-            &make_patriot_assist_lasers(
-                ObjectId(1),
-                ObjectId(2),
-                ObjectId(3),
-                (0.0, 0.0, 0.0),
-                (50.0, 0.0, 0.0),
-                (100.0, 0.0, 0.0),
-                0,
-            )[0],
-            0,
-            0.0,
-        );
-        let pack = LaserSegmentUpload::pack_beams_streams_and_scene_lines(&[beam], &[], &[]);
-        assert_eq!(
-            pack.vertex_count(),
-            PATRIOT_LASER_SEGMENTS * LASER_VERTS_PER_SEGMENT as u32
-        );
-        assert_eq!(
-            pack.vertex_bytes.len(),
-            (PATRIOT_LASER_SEGMENTS as usize) * LASER_BYTES_PER_SEGMENT
-        );
-        // First vertex position should be near start (ground skim may raise Z).
-        let x0 = f32::from_le_bytes(pack.vertex_bytes[0..4].try_into().unwrap());
-        assert!(x0.abs() < 1.0, "start X residual: {x0}");
-    }
-
-    #[test]
-    fn packs_presentation_beams_from_assist_lasers() {
-        let beams_host = make_patriot_assist_lasers(
-            ObjectId(1),
-            ObjectId(2),
-            ObjectId(3),
-            (0.0, 0.0, 5.0),
-            (50.0, 0.0, 5.0),
-            (100.0, 0.0, 5.0),
-            0,
-        );
-        let beams: Vec<PresentationLaserBeam> = beams_host
-            .iter()
-            .enumerate()
-            .map(|(i, l)| PresentationLaserBeam::from_host_laser(l, i as u32, 0.0))
-            .collect();
-        assert_eq!(beams.len(), 2);
-        assert_eq!(beams[0].segments.len(), PATRIOT_LASER_SEGMENTS as usize);
-        let pack = LaserSegmentUpload::pack_beams_streams_and_scene_lines(&beams, &[], &[]);
-        assert_eq!(pack.vertex_count(), PATRIOT_LASER_SEGMENTS * 4);
     }
 }

@@ -74,33 +74,13 @@ impl LaserExecution for ClientLaserPhase<'_, '_> {
     }
 }
 
-impl GameClient {
-    /// Actual authored template factory through the same receiving Drawable arena.
-    pub fn create_owned_ray(
-        &mut self,
-        template: &ThingTemplate,
-        start: glam::Vec3,
-        end: glam::Vec3,
-    ) -> GameClientResult<DrawableId> {
-        self.drawables.create_owned_ray(template, start, end)
-    }
-
-    /// Actual authored tracer factory through the same receiving Drawable arena.
-    pub fn create_owned_tracer(
-        &mut self,
-        template: &ThingTemplate,
-        request: &crate::fx_list::FxTracerRequest<'_>,
-    ) -> GameClientResult<DrawableId> {
-        self.drawables.create_owned_tracer(template, request)
-    }
-
+impl drawable_world::DrawableState {
     fn with_owned_laser<T>(
         &mut self,
         id: DrawableId,
         operation: impl FnOnce(&mut LaserUpdateModule) -> Result<T, String>,
     ) -> GameClientResult<T> {
         let drawable = self
-            .drawables
             .drawable_map
             .get_mut(&id)
             .ok_or(GameClientError::DrawableNotFound(id))?;
@@ -133,7 +113,7 @@ impl GameClient {
                 continue;
             };
             let client_id = DrawableId(tracked);
-            let Some(drawable) = self.drawables.drawable_map.get(&client_id) else {
+            let Some(drawable) = self.drawable_map.get(&client_id) else {
                 continue;
             };
             let position = drawable.get_position();
@@ -141,7 +121,6 @@ impl GameClient {
             // host XYZ and apply_frozen_direct_presentation_poses rotates Y).
             // Authored Core/client FX drawables remain original C++ Z-up.
             let host_projection = self
-                .drawables
                 .presentation_direct_drawable_bindings
                 .contains_key(&client_id);
             let to_cpp = |x, y, z| {
@@ -177,6 +156,126 @@ impl GameClient {
             );
         }
         Ok(observations)
+    }
+
+}
+
+impl NativeDrawableOwner<'_> {
+    /// Initialize the factory-born Drawable with the assisting unit as the
+    /// tracked parent and a fixed impact point, as in AssistedTargetingUpdate.
+    pub fn initialize_direct_assist_laser(
+        &mut self,
+        key: PresentationDirectDrawableBindingKey,
+        parent: LaserObjectObservation,
+        end: glam::Vec3,
+        frame: u32,
+        random: &mut RandomState,
+    ) -> Result<bool, String> {
+        if self.binding_key(key.host_epoch, key.object_id) != Some(key)
+            || !self.drawables.owned_laser_order.contains(&key.drawable_id)
+        {
+            return Ok(false);
+        }
+        let id = key.drawable_id;
+        let mut services = ClientLaserServices {
+            frame,
+            particles: self.particles,
+            random,
+            effectively_dead: &|_| Ok(false),
+        };
+        let observations = self.drawables
+            .laser_observations(id, &services, Some((parent.drawable, None, "")))
+            .map_err(|err| err.to_string())?;
+        let mut phase = ClientLaserPhase {
+            services: &mut services,
+            observations,
+            owner: id.0,
+            final_position: None,
+            destroy: false,
+        };
+        self.drawables.with_owned_laser(id, |module| {
+            module.update_mut().init_laser_with_services(
+                Some(parent), None, None, Some(&end), String::new(), 0, &mut phase,
+            )
+        }).map_err(|err| err.to_string())?;
+        if let Some(position) = phase.final_position {
+            self.drawables.drawable_map
+                .get_mut(&id)
+                .ok_or_else(|| GameClientError::DrawableNotFound(id).to_string())?
+                .set_position(crate::drawable::Vector3::new(position.x, position.z, position.y));
+        }
+        Ok(!phase.destroy)
+    }
+
+    /// Direct assistance lasers retain their real LaserUpdate state after
+    /// restore. Follow the parent from this client's latest projected poses.
+    pub fn advance_direct_assist_lasers(
+        &mut self,
+        frame: u32,
+        random: &mut RandomState,
+    ) -> Result<(), String> {
+        let mut services = ClientLaserServices {
+            frame,
+            particles: self.particles,
+            random,
+            effectively_dead: &|_| Ok(false),
+        };
+        let drawables = &mut self.drawables;
+        for index in 0..drawables.owned_laser_order.len() {
+            let id = drawables.owned_laser_order[index];
+            if !drawables.presentation_direct_drawable_bindings.contains_key(&id) {
+                continue;
+            }
+            let follows_parent = drawables.with_owned_laser(id, |module| {
+                let (parent, target, bone) = module.tracked_drawables();
+                Ok(parent.is_some() && target.is_none() && bone.is_empty())
+            }).map_err(|err| err.to_string())?;
+            if !follows_parent {
+                continue;
+            }
+            let observations = drawables.laser_observations(id, &services, None)
+                .map_err(|err| err.to_string())?;
+            let mut phase = ClientLaserPhase {
+                services: &mut services,
+                observations,
+                owner: id.0,
+                final_position: None,
+                destroy: false,
+            };
+            drawables.with_owned_laser(id, |module| {
+                module.update_mut().client_update_with_services(&mut phase)
+            }).map_err(|err| err.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+impl GameClient {
+    /// Actual authored template factory through the same receiving Drawable arena.
+    pub fn create_owned_ray(
+        &mut self,
+        template: &ThingTemplate,
+        start: glam::Vec3,
+        end: glam::Vec3,
+    ) -> GameClientResult<DrawableId> {
+        self.drawables.create_owned_ray(template, start, end)
+    }
+
+    /// Actual authored tracer factory through the same receiving Drawable arena.
+    pub fn create_owned_tracer(
+        &mut self,
+        template: &ThingTemplate,
+        request: &crate::fx_list::FxTracerRequest<'_>,
+    ) -> GameClientResult<DrawableId> {
+        self.drawables.create_owned_tracer(template, request)
+    }
+
+    fn with_owned_laser<T>(
+        &mut self,
+        id: DrawableId,
+        operation: impl FnOnce(&mut LaserUpdateModule) -> Result<T, String>,
+    ) -> GameClientResult<T> {
+        self.drawables.with_owned_laser(id, operation)
     }
 
     fn finish_laser_phase(
@@ -219,7 +318,7 @@ impl GameClient {
     ) -> GameClientResult<()> {
         // Initial observations come from the explicit simulation owner, while
         // attachment pose rereads remain tied to this receiving client.
-        let observations = self.laser_observations(
+        let observations = self.drawables.laser_observations(
             id,
             services,
             Some((
@@ -254,7 +353,7 @@ impl GameClient {
         id: DrawableId,
         services: &mut ClientLaserServices<'_>,
     ) -> GameClientResult<()> {
-        let observations = self.laser_observations(id, services, None)?;
+        let observations = self.drawables.laser_observations(id, services, None)?;
         let mut phase = ClientLaserPhase {
             services,
             observations,

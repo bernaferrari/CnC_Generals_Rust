@@ -150,35 +150,14 @@ pub struct PresentationLaserBeam {
     pub soft_edge: Option<PresentationLaserSoftEdge>,
 }
 
-/// Assist laser kind frozen for presentation (mirrors host residual enum).
+/// Laser kind frozen for presentation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PresentationLaserKind {
-    FromAssisted,
-    ToTarget,
-    /// Weapon.ini LaserName combat residual (not Patriot assist pair).
+    /// Weapon.ini LaserName combat residual.
     WeaponLaser,
 }
 
-impl PresentationLaserKind {
-    pub fn from_host(kind: PatriotAssistLaserKind) -> Self {
-        match kind {
-            PatriotAssistLaserKind::FromAssisted => Self::FromAssisted,
-            PatriotAssistLaserKind::ToTarget => Self::ToTarget,
-        }
-    }
-}
-
 impl PresentationLaserBeam {
-    /// Build from host residual laser + ground height (Line3D skim residual).
-    pub fn from_host_laser(
-        laser: &ResidualPatriotAssistLaser,
-        beam_index: u32,
-        ground_height: f32,
-    ) -> Self {
-        Self::from_host_laser_with_terrain(laser, beam_index, ground_height, false)
-    }
-
-    /// Build from host residual laser with terrain-sample honesty flag.
     /// Build from Weapon.ini LaserName residual beam.
     pub fn from_weapon_laser(
         laser: &crate::game_logic::host_weapon_laser::ResidualWeaponLaser,
@@ -223,50 +202,6 @@ impl PresentationLaserBeam {
             texture_name: laser.laser_name.clone(),
             laser_bone_name: laser.laser_bone_name.clone(),
             inner_color: (1.0, 0.2, 0.2, 1.0),
-            segments,
-            ground_height,
-            ground_height_from_terrain,
-            soft_edge: None,
-        }
-    }
-
-    pub fn from_host_laser_with_terrain(
-        laser: &ResidualPatriotAssistLaser,
-        beam_index: u32,
-        ground_height: f32,
-        ground_height_from_terrain: bool,
-    ) -> Self {
-        let host_segs = build_patriot_laser_line3d_segments(
-            (laser.from_x, laser.from_y, laser.from_z),
-            (laser.to_x, laser.to_y, laser.to_z),
-            laser.arc_height(),
-            laser.scroll_offset,
-            ground_height,
-        );
-        let segments = host_segs
-            .into_iter()
-            .map(|s| PresentationLaserSegment {
-                start: s.start,
-                end: s.end,
-                width: s.width,
-                tile_factor: s.tile_factor,
-                scroll_offset: s.scroll_offset,
-            })
-            .collect();
-        Self {
-            beam_index,
-            kind: PresentationLaserKind::from_host(laser.kind),
-            from_id: laser.from_id,
-            to_id: laser.to_id,
-            from: (laser.from_x, laser.from_y, laser.from_z),
-            to: (laser.to_x, laser.to_y, laser.to_z),
-            arc_mid: (laser.arc_mid_x, laser.arc_mid_y, laser.arc_mid_z),
-            scroll_offset: laser.scroll_offset,
-            expires_frame: laser.expires_frame,
-            template_name: PATRIOT_BINARY_DATA_STREAM.to_string(),
-            texture_name: PATRIOT_LASER_TEXTURE.to_string(),
-            laser_bone_name: String::new(),
-            inner_color: PATRIOT_LASER_INNER_COLOR,
             segments,
             ground_height,
             ground_height_from_terrain,

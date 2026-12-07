@@ -8,10 +8,6 @@
 //!
 
 use crate::fow_rendering::{FOWRenderingBridge, ObjectVisibility, PresentationFowGrid};
-use crate::game_logic::host_base_defense::{
-    PATRIOT_BINARY_DATA_STREAM, PATRIOT_LASER_INNER_COLOR, PATRIOT_LASER_TEXTURE,
-    PatriotAssistLaserKind, ResidualPatriotAssistLaser, build_patriot_laser_line3d_segments,
-};
 use crate::game_logic::{
     CombatParticleKind, CombatParticleSystemEntry, DockKind, GameLogic, KindOf, ObjectId, Team,
 };

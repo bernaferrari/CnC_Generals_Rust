@@ -1413,6 +1413,70 @@ mod semantic_admission_tests {
         );
     }
     #[test]
+    fn direct_assist_laser_follows_parent_but_keeps_its_original_end() {
+        crate::test_support::ensure_ambient_host();
+        let (mut factory, parent_plan) = content(2.0);
+        let source = "Draw = W3DLaserDraw BeamTag\nInnerBeamWidth = 4\nEnd\nClientUpdate = LaserUpdate LaserTag\nEnd\nEnd";
+        let lines = source.lines().collect::<Vec<_>>();
+        let fields = ObjectIniFields::capture_body(&lines, 0).0;
+        let laser_plan = ThingTemplate::new()
+            .admit_named_receiving_module_source(
+                "AssistLaser",
+                &fields,
+                INILoadType::Overwrite,
+                ReceivingTemplateKind::Object,
+                &mut factory,
+            )
+            .unwrap();
+        let mut client = GameClient::new().unwrap();
+        let mut parent = entry(42, parent_plan);
+        parent.position = [10.0, 14.0, 18.0];
+        let mut laser = entry(77, Arc::new(laser_plan));
+        laser.template_name = "AssistLaser".into();
+        let mut owner = client.borrow_native_drawable_owner();
+        let mut admit = |source| {
+            owner.admit_semantic_drawable_with_content(
+                source,
+                NativeDrawableBirthContext { loading_map: false, in_load_game: false },
+                10,
+                &mut factory,
+                policy(),
+                &mut NativeParticleRetirementService,
+                |_| Ok(()),
+            ).unwrap()
+        };
+        let parent = admit(parent);
+        let laser = admit(laser);
+        let fixed_end = glam::Vec3::new(80.0, 28.0, 24.0);
+        let mut random = game_engine::common::random_value::RandomState::default();
+        assert!(owner.initialize_direct_assist_laser(
+            laser,
+            gamelogic::object::update::laser_update::LaserObjectObservation {
+                position: glam::Vec3::new(10.0, 18.0, 14.0),
+                drawable: Some(parent.drawable_id.0),
+                visible_to_local_player: true,
+            },
+            fixed_end,
+            10,
+            &mut random,
+        ).unwrap());
+
+        let geometry = |client: &mut GameClient| {
+            let lines = client.owned_laser_geometry(laser.drawable_id, &|_| Ok(1.0), &mut |_, _| None)
+                .unwrap();
+            let point = |position: game_engine::common::system::geometry::Coord3D| {
+                glam::Vec3::new(position.x, position.y, position.z)
+            };
+            (point(lines.first().unwrap().start), point(lines.last().unwrap().end))
+        };
+        assert_eq!(geometry(&mut client), (glam::Vec3::new(10.0, 18.0, 14.0), fixed_end));
+        client.drawables.drawable_map.get_mut(&parent.drawable_id).unwrap()
+            .set_position(crate::drawable::Vector3::new(20.0, 15.0, 19.0));
+        client.borrow_native_drawable_owner().advance_direct_assist_lasers(11, &mut random).unwrap();
+        assert_eq!(geometry(&mut client), (glam::Vec3::new(20.0, 19.0, 15.0), fixed_end));
+    }
+
+    #[test]
     fn detached_cpu_owner_admits_without_client_or_gpu_and_rejects_duplicate_binding() {
         crate::test_support::ensure_ambient_host();
         let (mut catalog, plan) = content(2.0);

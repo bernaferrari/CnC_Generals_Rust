@@ -479,7 +479,6 @@ impl GameLogic {
             patriot_assist_residual_requests: 0,
             patriot_assist_residual_fires: 0,
             patriot_assist_residual_accepts: 0,
-            patriot_assist_lasers: Vec::new(),
             weapon_lasers: Vec::new(),
             weapon_laser_beams_spawned: 0,
             projectile_streams:
@@ -1255,7 +1254,6 @@ impl GameLogic {
         self.patriot_assist_residual_requests = 0;
         self.patriot_assist_residual_fires = 0;
         self.patriot_assist_residual_accepts = 0;
-        self.patriot_assist_lasers.clear();
         self.pending_patriot_assists.clear();
         self.stealth_detector_rate_scans = 0;
         // Restart this match's selected stream. Another world's setup or a

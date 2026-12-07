@@ -391,6 +391,27 @@ impl NativeViewEffects for NativeRendererViewEffects<'_> {
             .filter(|&key| self.poses.matches_object_drawable_binding(identity, key))
     }
 
+    fn initialize_assist_laser(
+        &mut self,
+        seed: crate::game_logic::NativeAssistLaser,
+        random: &mut game_engine::common::random_value::RandomState,
+    ) -> Result<bool, String> {
+        use gamelogic::object::update::laser_update::LaserObjectObservation;
+
+        let Some(key) = self.current_drawable_binding(&seed.owner) else {
+            return Ok(false);
+        };
+        let cpp = |pos: glam::Vec3| glam::Vec3::new(pos.x, pos.z, pos.y);
+        let parent = LaserObjectObservation {
+            position: cpp(seed.parent_position),
+            drawable: self.current_drawable_binding(&seed.parent).map(|key| key.drawable_id.0),
+            visible_to_local_player: seed.visible,
+        };
+        self.drawables.initialize_direct_assist_laser(
+            key, parent, cpp(seed.fixed_end), seed.frame, random,
+        )
+    }
+
     fn apply_drawable_ambient(
         &mut self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,

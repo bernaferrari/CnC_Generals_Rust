@@ -1525,62 +1525,6 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
     assert_eq!(snap.world_anims().len(), 1);
 }
 
-/// Residual: presentation freezes assist laser Line3D segments for SegLine pack.
-#[test]
-fn presentation_frame_freezes_laser_line3d_segments() {
-    use crate::game_logic::host_base_defense::{
-        PATRIOT_LASER_SEGMENTS, make_patriot_assist_lasers,
-    };
-
-    let mut logic = GameLogic::new();
-    let cfg = golden_skirmish_config("LaserPres");
-    logic.admit_object_ini_sources(std::iter::empty()).expect("fixture Object content admitted before NewGame");
-    crate::skirmish_config::lobby_definition_tests::start_slot_skirmish(&mut logic, &cfg).expect("config");
-
-    // Empty lasers when host has none.
-    let empty = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(!empty.has_active_lasers());
-    assert_eq!(empty.laser_segment_count(), 0);
-
-    // Inject residual assist lasers via public host slice mutation path:
-    // push through make + internal list via active endpoint track simulation.
-    let beams = make_patriot_assist_lasers(
-        ObjectId(1),
-        ObjectId(2),
-        ObjectId(3),
-        (0.0, 0.0, 5.0),
-        (30.0, 0.0, 5.0),
-        (60.0, 0.0, 5.0),
-        logic.get_frame(),
-    );
-    logic.push_residual_patriot_assist_lasers_for_presentation(beams);
-
-    let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(
-        snap.has_active_lasers(),
-        "presentation must freeze active assist lasers"
-    );
-    assert_eq!(snap.laser_beams.len(), 2);
-    assert_eq!(
-        snap.laser_segment_count(),
-        PATRIOT_LASER_SEGMENTS as usize * 2
-    );
-    assert_eq!(
-        snap.laser_beams[0].segments.len(),
-        PATRIOT_LASER_SEGMENTS as usize
-    );
-    assert_eq!(
-        snap.laser_beams[0].template_name,
-        crate::game_logic::host_base_defense::PATRIOT_BINARY_DATA_STREAM
-    );
-    // Snapshot stays frozen after host clears lasers.
-    let frozen_count = snap.laser_segment_count();
-    logic.clear_residual_patriot_assist_lasers_for_presentation();
-    assert_eq!(snap.laser_segment_count(), frozen_count);
-    let after = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(!after.has_active_lasers());
-}
-
 #[test]
 fn projectile_render_input_from_tank_shell() {
     let mut p = PresentationProjectile {

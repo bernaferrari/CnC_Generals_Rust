@@ -72,17 +72,7 @@ impl GameLogic {
             }
         }
 
-        // AssistedTargeting residual: advance pending Patriot assist clips after
-        // primary fire this combat pass (AssistingClipSize / DelayBetweenShots).
-        // Wave 824: under coupled shadow, pending patriot assists sole-tick after GW writeback.
-        {
-            self.update_pending_patriot_assists_with_effects(effects);
-        }
-        // BinaryDataStream laser residual: expire DeletionUpdate lifetime beams.
-        // Wave 823: under coupled shadow, patriot assist lasers sole-tick after GW writeback.
-        {
-            self.update_patriot_assist_lasers();
-        }
+        self.update_pending_patriot_assists_with_effects(effects);
         // Weapon.ini LaserName residual lifetime / scroll.
         crate::game_logic::host_weapon_laser::update_weapon_lasers(
             &mut self.weapon_lasers,

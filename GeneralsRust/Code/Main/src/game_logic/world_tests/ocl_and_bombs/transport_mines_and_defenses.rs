@@ -2501,7 +2501,6 @@ fn patriot_residual_aa_secondary_auto_fires() {
 fn patriot_assisted_targeting_request_assist_range_residual() {
     use crate::game_logic::host_base_defense::{
         PATRIOT_ASSIST_DAMAGE, PATRIOT_ASSISTING_CLIP_SIZE, PATRIOT_REQUEST_ASSIST_RANGE,
-        PatriotAssistLaserKind,
     };
     // C++ assistance uses equivalent templates, the actual requester's
     // WeaponTemplate range, and the assistant's AssistedTargetingUpdate.
@@ -2573,18 +2572,6 @@ fn patriot_assisted_targeting_request_assist_range_residual() {
         Some((crate::game_logic::WeaponLockType::LockedTemporarily, 1)),
         "accepted assistant must TEMP-lock AssistingWeaponSlot = SECONDARY"
     );
-    let beams = game_logic.active_patriot_assist_lasers();
-    assert!(beams.iter().any(|beam| {
-        beam.kind == PatriotAssistLaserKind::FromAssisted
-            && beam.from_id == requester_id
-            && beam.to_id == assistant_id
-    }));
-    assert!(beams.iter().any(|beam| {
-        beam.kind == PatriotAssistLaserKind::ToTarget
-            && beam.from_id == assistant_id
-            && beam.to_id == enemy_id
-    }));
-
     // Run the complete owned AI / missile / impact phases, not just the
     // assist queue. Weapon.cpp delivers damage when each projectile detonates.
     for _ in 0..(PATRIOT_ASSISTING_CLIP_SIZE * 30) {

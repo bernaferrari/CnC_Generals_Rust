@@ -331,6 +331,13 @@ impl CnCGameEngine {
                 self.presentation_or_boot_time_frozen() || self.game_paused,
             )?;
         }
+        #[cfg(feature = "game_client")]
+        if decision.update_views && !deferred {
+            let frame = self.game_client.get_frame();
+            self.game_client.borrow_native_drawable_owner().advance_direct_assist_lasers(
+                frame, &mut self.game_logic.session_view.client_random,
+            )?;
+        }
         // Command intake has finished. Only this admitted view operation may
         // advance scripted camera axes, follow, shake and terrain-height ease.
         let recalc_camera = self.advance_native_camera_view(decision, camera_scroll)?;

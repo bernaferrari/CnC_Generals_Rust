@@ -276,7 +276,9 @@ impl GameLogic {
                 .get(&defense_id)
                 .is_some_and(|object| object.weapon_lock_type == WeaponLockType::LockedTemporarily);
             if is_patriot && !assisting {
-                self.process_patriot_assist_request(defense_id, target_id, slot);
+                self.process_patriot_assist_request_with_effects(
+                    defense_id, target_id, slot, presentation_effects,
+                )?;
             }
             if self.fire_owned_passive_weapon_with_effects(
                 defense_id,
@@ -364,9 +366,11 @@ impl GameLogic {
         // before the shot is delivered, so a killing shot still recruits helpers.
         // AssistedTargetingUpdate residual: RequestAssistRange → neighboring
         // equivalent Patriots fire AssistingClipSize assist-weapon shots +
-        // BinaryDataStream LaserFromAssisted / LaserToTarget residual beams.
+        // authored feedback lasers.
         if is_patriot && !temp_locked_assisting {
-            self.process_patriot_assist_request(defense_id, target_id, slot);
+            self.process_patriot_assist_request_with_effects(
+                defense_id, target_id, slot, presentation_effects,
+            )?;
         }
 
         let mut destroyed = false;
@@ -591,42 +595,54 @@ impl GameLogic {
     }
 
     /// Ask only the firing object's controller's equivalent batteries.
+    #[cfg(test)]
     pub(in super::super) fn process_patriot_assist_request(
         &mut self,
         requester_id: ObjectId,
         victim_id: ObjectId,
         slot: u8,
     ) {
+        self.process_patriot_assist_request_with_effects(
+            requester_id, victim_id, slot, &mut Default::default(),
+        ).unwrap();
+    }
+
+    fn process_patriot_assist_request_with_effects(
+        &mut self,
+        requester_id: ObjectId,
+        victim_id: ObjectId,
+        slot: u8,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_base_defense::{
-            PendingPatriotAssist, is_patriot_free_to_assist, make_patriot_assist_lasers,
+            PendingPatriotAssist, is_patriot_free_to_assist,
         };
 
         let Some(requester) = self.objects.get(&requester_id) else {
-            return;
+            return Ok(());
         };
         let Some(controller) = self.player_owner_for_host_object(requester) else {
-            return;
+            return Ok(());
         };
         let Some(rule) = requester.borrow_selected_native_weapon_rule(slot) else {
-            return;
+            return Ok(());
         };
         let request_range = rule.get_request_assist_range();
         let requester_template = requester.template_name.clone();
         let requester_pos = requester.get_position();
 
-        let Some(victim) = self.objects.get(&victim_id) else {
-            return;
-        };
+        if !self.objects.contains_key(&victim_id) {
+            return Ok(());
+        }
         // C++ Weapon::processRequestAssistance (Weapon.cpp:2896-2910) receives
         // the victim pointer from privateFireWeapon and does not re-check its
         // body/aliveness before scanning assistants. A still-registered dying
         // victim therefore recruits exactly like a live one.
-        let victim_pos = victim.get_position();
 
         // C++ Weapon.cpp:2477-2478 tests floating-point nonzero, not `> 0`:
         // a signed nonzero range still requests assistance and is squared below.
         if !generals_sim::weapon::requests_assistance(request_range, true) {
-            return;
+            return Ok(());
         }
 
         self.patriot_assist_residual_requests =
@@ -678,10 +694,10 @@ impl GameLogic {
                 }
                 // C++ makeAssistanceRequest (Weapon.cpp:2865-2893) has no
                 // assistant-to-victim range check.
-                Some((id, obj.template_name.clone(), assistant_pos, assist))
+                Some((id, obj.template_name.clone(), assist))
             })
             .collect();
-        for (assistant_id, assistant_template, assistant_pos, assist) in candidates {
+        for (assistant_id, assistant_template, assist) in candidates {
             // C++ re-assistAttack -> aiAttackObject(victim, clip) retargets and
             // resets max shots (AIUpdate.cpp:3417): replace, never stack.
             self.pending_patriot_assists
@@ -700,156 +716,145 @@ impl GameLogic {
             ));
             self.patriot_assist_residual_accepts =
                 self.patriot_assist_residual_accepts.saturating_add(1);
-            // BinaryDataStream laser residual: LaserFromAssisted + LaserToTarget
-            // (retail makeFeedbackLaser pair; DeletionUpdate 600ms lifetime).
-            // Fail-closed: not full W3DLaserDraw texture/arc GPU draw
-            // (endpoint track + draw-param honesty residual closed 2026-07-13).
-            let beams = make_patriot_assist_lasers(
-                requester_id,
-                assistant_id,
-                victim_id,
-                (requester_pos.x, requester_pos.y, requester_pos.z),
-                (assistant_pos.x, assistant_pos.y, assistant_pos.z),
-                (victim_pos.x, victim_pos.y, victim_pos.z),
-                self.frame,
-            );
-            self.patriot_assist_lasers.extend(beams);
+            // The original creates the feedback before the incoming shot
+            // can kill the victim or another request can replace the order.
+            self.spawn_assist_feedback(assistant_id, requester_id, victim_id, effects)?;
         }
+        Ok(())
     }
 
-    /// Advance residual Patriot BinaryDataStream lasers:
-    /// - LaserUpdate endpoint track residual (parent/target positions)
-    /// - W3DLaserDraw ScrollRate residual
-    /// - DeletionUpdate lifetime expiry
-
-    pub(in super::super) fn update_patriot_assist_lasers(&mut self) {
-        use crate::game_logic::host_base_defense::{
-            expire_patriot_assist_lasers, track_patriot_assist_laser_endpoints,
+    fn spawn_assist_feedback(
+        &mut self,
+        assistant_id: ObjectId,
+        requester_id: ObjectId,
+        victim_id: ObjectId,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let Some(assistant) = self.objects.get(&assistant_id).filter(|object| object.has_ai_update_interface()) else {
+            return Ok(());
         };
-
-        // Snapshot live positions for LaserUpdate residual (avoid borrow conflicts).
-        let positions: Vec<(ObjectId, f32, f32, f32, bool)> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| {
-                let p = obj.get_position();
-                (*id, p.x, p.y, p.z, obj.is_alive())
-            })
-            .collect();
-        let lookup = |id: ObjectId| {
-            positions
-                .iter()
-                .find(|(oid, _, _, _, _)| *oid == id)
-                .map(|(_, x, y, z, alive)| (*x, *y, *z, *alive))
+        let Some(controller) = self.player_owner_for_host_object(assistant) else {
+            return Ok(());
         };
-        track_patriot_assist_laser_endpoints(&mut self.patriot_assist_lasers, lookup);
-        expire_patriot_assist_lasers(&mut self.patriot_assist_lasers, self.frame);
+        // AssistedTargetingUpdate::update and loadPostProcess both resolve
+        // LaserFromAssisted for both links.
+        let Some(name) = assistant.get_template()
+            .authored_module_data::<generals_sim::weapon::AssistedTargetingUpdateModuleData>(
+                "AssistedTargetingUpdate",
+            )
+            .map(|assist| assist.laser_from_assisted_name.as_str().to_owned())
+        else {
+            return Ok(());
+        };
+        let Some(template) = self.receiving_module_content.as_ref()
+            .and_then(|content| content.admitted_template(&name))
+        else {
+            return Ok(());
+        };
+        let has_laser = template.client_update_modules().iter()
+            .any(|module| module.name.as_str() == "LaserUpdate");
+        let (Some(requester), Some(victim)) = (
+            self.objects.get(&requester_id),
+            self.objects.get(&victim_id),
+        ) else {
+            return Ok(());
+        };
+        let assistant_pos = assistant.get_position();
+        let pairs = [
+            (requester.get_position(), assistant_pos),
+            (assistant_pos, victim.get_position()),
+        ];
+        #[cfg(feature = "game_client")]
+        let parent = self.live_draw_playback_identity(assistant);
+
+        for (from, end) in pairs {
+            let Some(id) = self.create_projectile_for_controller_with_effects(
+                &name, controller, from, effects,
+            )? else {
+                continue;
+            };
+            if !has_laser {
+                self.destroy_object_with_effects(id, effects)?;
+                continue;
+            }
+            #[cfg(feature = "game_client")]
+            if let Some(view) = effects.view.as_deref_mut() {
+                if let Some(laser) = self.objects.get(&id) {
+                    let seed = crate::game_logic::NativeAssistLaser {
+                        owner: self.live_draw_playback_identity(laser),
+                        parent: parent.clone(),
+                        parent_position: assistant_pos,
+                        fixed_end: end,
+                        visible: !self.host_fx_object_is_shrouded(assistant_id.0),
+                        frame: self.frame,
+                    };
+                    match view.initialize_assist_laser(seed, &mut self.session_view.client_random) {
+                        Ok(true) => {}
+                        Ok(false) => self.destroy_object_with_effects(id, effects)?,
+                        Err(error) => {
+                            self.destroy_object_with_effects(id, effects)?;
+                            return Err(generals_sim::GameLogicError::ModuleError(error));
+                        }
+                    }
+                }
+            }
+            #[cfg(not(feature = "game_client"))]
+            let _ = end;
+        }
+        Ok(())
     }
 
-    /// Advance pending Patriot AssistedTargeting residual clips.
-    ///
-    /// Fires one assist-weapon shot per DelayBetweenShots (**8** frames) until
-    /// AssistingClipSize (**4**) is exhausted or victim dies / leaves range.
-
+    /// Issue the queued assist command through the weapon-owning AI.
+    #[cfg(test)]
     pub(in super::super) fn update_pending_patriot_assists(&mut self) {
         self.update_pending_patriot_assists_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
+        );
     }
 
     pub(in super::super) fn update_pending_patriot_assists_with_effects(
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        use crate::game_logic::host_base_defense::{
-            LAZR_PATRIOT_FIRE_AUDIO, PATRIOT_ASSIST_DELAY_FRAMES, PATRIOT_FIRE_AUDIO,
-        };
-
-        if self.pending_patriot_assists.is_empty() {
-            return;
-        }
-
         let frame = self.frame;
-        let mut keep: Vec<crate::game_logic::host_base_defense::PendingPatriotAssist> = Vec::new();
-        // Drain current pending so we can mutate objects freely.
         let pending = std::mem::take(&mut self.pending_patriot_assists);
-
-        for mut clip in pending {
+        for clip in pending {
             if clip.shots_remaining == 0 {
                 continue;
             }
-            // Drop if assistant / victim gone.
             let Some(assistant) = self.objects.get(&clip.assistant_id) else {
                 continue;
             };
             if !assistant.is_alive() || !assistant.can_attack() {
                 continue;
             }
-            let assistant_team = assistant.team;
-            let assistant_pos = assistant.get_position();
-            let assistant_template = assistant.template_name.clone();
-            let is_laser =
-                crate::game_logic::host_base_defense::authors_laser_patriot_weapon_set(assistant);
-            let is_supw =
-                crate::game_logic::host_base_defense::is_supw_patriot_template(&assistant_template);
-
-            let Some(victim) = self.objects.get(&clip.victim_id) else {
-                continue;
-            };
-            if !victim.is_alive() {
+            if !self.objects.get(&clip.victim_id).is_some_and(Object::is_alive) {
                 continue;
             }
-            let victim_pos = victim.get_position();
-            let victim_birth = std::sync::Arc::downgrade(&victim.visual_draw_identity_token);
-            let assistant_birth = self
-                .objects
-                .get(&clip.assistant_id)
-                .map(|assistant| std::sync::Arc::downgrade(&assistant.visual_draw_identity_token));
-            // C++ assistAttack has no assistant-to-victim range gate; the
-            // attack machine owns range (hq-2qedt.24).
-            let _ = (assistant_pos, victim_pos);
-
             if frame < clip.next_shot_frame {
-                keep.push(clip);
+                self.pending_patriot_assists.push(clip);
                 continue;
             }
 
-            // C++ AssistedTargetingUpdate::assistAttack (AssistedTargetingUpdate.cpp:74-75):
-            //   me->setWeaponLock(m_weaponSlot, LOCKED_TEMPORARILY);
-            //   me->getAI()->aiAttackObject(victim, m_clipSize, CMD_FROM_AI);
-            // The clip is fired by the real weapon lifecycle, not an HP loop.
-            let _ = (
-                is_laser,
-                is_supw,
-                victim_birth,
-                assistant_birth,
-                PATRIOT_ASSIST_DELAY_FRAMES,
-                LAZR_PATRIOT_FIRE_AUDIO,
-                PATRIOT_FIRE_AUDIO,
-            );
-            if let Some(asst) = self.objects.get_mut(&clip.assistant_id) {
-                asst.set_weapon_lock(
+            // AssistedTargetingUpdate::assistAttack locks the slot and orders
+            // the AI to attack with its configured maximum shot count.
+            if let Some(assistant) = self.objects.get_mut(&clip.assistant_id) {
+                assistant.set_weapon_lock(
                     clip.weapon_slot,
                     crate::game_logic::WeaponLockType::LockedTemporarily,
                 );
             }
-            let attacked = self
-                .private_attack_object_with_effects(
-                    clip.assistant_id,
-                    clip.victim_id,
-                    clip.shots_remaining as i32,
-                    presentation_effects,
-                )
-                .unwrap_or(false);
+            let attacked = self.private_attack_object_with_effects(
+                clip.assistant_id,
+                clip.victim_id,
+                clip.shots_remaining as i32,
+                presentation_effects,
+            ).unwrap_or(false);
             if attacked {
-                // Assist fires are counted at fire commit
-                // (Object::assist_clip_fire_commits), not per assist command.
                 self.base_defense_residual_fires =
                     self.base_defense_residual_fires.saturating_add(1);
             }
         }
-
-        self.pending_patriot_assists = keep;
     }
 
     /// Residual honesty counter: base-defense auto-fire residual shots.

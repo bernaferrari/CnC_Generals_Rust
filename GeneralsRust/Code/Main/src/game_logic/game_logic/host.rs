@@ -943,9 +943,6 @@ pub struct GameLogic {
     pub(super) patriot_assist_residual_fires: u32,
     /// AssistedTargetingUpdate residual: assistants that accepted a request.
     pub(super) patriot_assist_residual_accepts: u32,
-    /// Active residual BinaryDataStream assist lasers (DeletionUpdate lifetime).
-    pub(crate) patriot_assist_lasers:
-        Vec<crate::game_logic::host_base_defense::ResidualPatriotAssistLaser>,
     /// Weapon.ini LaserName residual beams (combat fire → presentation freeze).
     pub(super) weapon_lasers: Vec<crate::game_logic::host_weapon_laser::ResidualWeaponLaser>,
     /// Honesty: Weapon.ini LaserName SpecialObject Things spawned.

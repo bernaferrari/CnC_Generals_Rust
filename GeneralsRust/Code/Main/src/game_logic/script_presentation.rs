@@ -258,6 +258,16 @@ pub(crate) struct NativeDetonationFx {
     pub condition_bits: Option<u128>,
 }
 
+#[cfg(feature = "game_client")]
+pub(crate) struct NativeAssistLaser {
+    pub owner: LiveDrawPlaybackIdentity,
+    pub parent: LiveDrawPlaybackIdentity,
+    pub parent_position: glam::Vec3,
+    pub fixed_end: glam::Vec3,
+    pub visible: bool,
+    pub frame: u32,
+}
+
 pub(crate) trait NativeViewEffects {
     fn has_current_drawable(&self, _identity: &LiveDrawPlaybackIdentity) -> bool {
         false
@@ -269,6 +279,15 @@ pub(crate) trait NativeViewEffects {
         _identity: &LiveDrawPlaybackIdentity,
     ) -> Option<game_client::core::PresentationDirectDrawableBindingKey> {
         None
+    }
+
+    #[cfg(feature = "game_client")]
+    fn initialize_assist_laser(
+        &mut self,
+        _seed: NativeAssistLaser,
+        _random: &mut game_engine::common::random_value::RandomState,
+    ) -> Result<bool, String> {
+        Ok(true)
     }
 
     #[cfg(feature = "game_client")]

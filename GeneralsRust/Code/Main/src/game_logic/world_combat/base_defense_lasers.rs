@@ -391,12 +391,6 @@ impl GameLogic {
         self.patriot_assist_residual_accepts
     }
 
-    pub fn active_patriot_assist_lasers(
-        &self,
-    ) -> &[crate::game_logic::host_base_defense::ResidualPatriotAssistLaser] {
-        &self.patriot_assist_lasers
-    }
-
     /// Weapon.ini LaserName residual beams still live at the current frame.
 
     /// C++ ProjectileStreamUpdate presentation residual.
@@ -439,25 +433,6 @@ impl GameLogic {
     pub fn clear_residual_weapon_lasers_for_presentation(&mut self) {
         self.weapon_lasers.clear();
         self.weapon_laser_beams_spawned = 0;
-    }
-
-    /// Presentation / shell residual: inject host assist lasers for snapshot tests.
-    ///
-    /// Production combat still owns laser spawn via AssistedTargetingUpdate residual.
-    /// This is a host-testable entry so PresentationFrame can freeze Line3D segments
-    /// without requiring a full Patriot assist combat sequence.
-    pub fn push_residual_patriot_assist_lasers_for_presentation(
-        &mut self,
-        lasers: impl IntoIterator<
-            Item = crate::game_logic::host_base_defense::ResidualPatriotAssistLaser,
-        >,
-    ) {
-        self.patriot_assist_lasers.extend(lasers);
-    }
-
-    /// Clear residual assist lasers (presentation dual-tick freeze test helper).
-    pub fn clear_residual_patriot_assist_lasers_for_presentation(&mut self) {
-        self.patriot_assist_lasers.clear();
     }
 
     /// Presentation residual inject: record host floating cash text for dual-tick freeze tests.

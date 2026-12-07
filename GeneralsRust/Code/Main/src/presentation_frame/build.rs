@@ -1652,22 +1652,9 @@ impl PresentationFrame {
             .map(PresentationParticleSystem::from_combat_entry)
             .collect();
 
-        // W3DLaserDraw residual: freeze active assist lasers + Line3D segments.
-        // Ground height residual: sample map height when available, else default-0.
         let logic_frame = logic.get_frame();
-        let mut laser_beams: Vec<PresentationLaserBeam> = logic
-            .active_patriot_assist_lasers()
-            .iter()
-            .filter(|l| l.is_active_at(logic_frame))
-            .enumerate()
-            .map(|(i, l)| {
-                let mid = Vec3::new(l.arc_mid_x, l.arc_mid_y, l.arc_mid_z);
-                let (gh, from_terrain) = sample_presentation_ground_height(logic, mid);
-                PresentationLaserBeam::from_host_laser_with_terrain(l, i as u32, gh, from_terrain)
-            })
-            .collect();
+        let mut laser_beams = Vec::new();
         // Weapon.ini LaserName residual beams (combat fire path).
-        let base_idx = laser_beams.len() as u32;
         for (i, l) in logic
             .active_weapon_lasers()
             .iter()
@@ -1682,7 +1669,7 @@ impl PresentationFrame {
             let (gh, from_terrain) = sample_presentation_ground_height(logic, mid);
             laser_beams.push(PresentationLaserBeam::from_weapon_laser(
                 l,
-                base_idx + i as u32,
+                i as u32,
                 gh,
                 from_terrain,
             ));

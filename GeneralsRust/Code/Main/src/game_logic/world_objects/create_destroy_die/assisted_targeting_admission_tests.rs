@@ -378,3 +378,104 @@ fn authored_assist_rebinds_after_restore_to_the_receiving_same_id_world() {
     assert_eq!(receiver.host_object(id).unwrap().assisted_targeting(), Some(second));
     assert_eq!(source.host_object(id).unwrap().assisted_targeting(), Some(first));
 }
+
+const FEEDBACK: &str = "ReceivingAssistFeedback";
+
+fn fire_assist_request_with_laser_source(laser_source: bool) -> (GameLogic, String) {
+    use generals_sim::weapon::WeaponDefinition;
+
+    const DEFENSE: &str = "AmericaPatriotBattery";
+    let mut source = patriot(concat!(
+        "  WeaponSet\n Conditions = NONE\n Weapon = PRIMARY FeedbackRequestWeapon\n",
+        " Weapon = SECONDARY FeedbackAssistWeapon\n End\n",
+        " Behavior = AIUpdateInterface AssistAI\n End\n",
+        " Behavior = AssistedTargetingUpdate AssistTag\n AssistingClipSize = 2\n",
+        " AssistingWeaponSlot = SECONDARY\n LaserFromAssisted = ReceivingAssistFeedback\n",
+        " LaserToTarget = UnusedAlternateFeedback\n End\n",
+    ));
+    source.push_str("
+Object ReceivingAssistFeedback
+  KindOf = IMMOBILE UNATTACKABLE
+  Body = ImmortalBody BodyTag
+    MaxHealth = 1
+    InitialHealth = 1
+  End
+  Draw = W3DLaserDraw BeamTag
+  End
+  ClientUpdate = LaserUpdate LaserTag
+  End
+  Behavior = DeletionUpdate DeleteTag
+    MinLifetime = 1000
+    MaxLifetime = 1000
+  End
+End
+");
+    if !laser_source {
+        source = source.replace(" LaserFromAssisted = ReceivingAssistFeedback\n", "")
+            .replace("LaserToTarget = UnusedAlternateFeedback", "LaserToTarget = ReceivingAssistFeedback");
+    }
+    let mut w = world(&source);
+    let mut request = WeaponDefinition::new("FeedbackRequestWeapon".into());
+    request.request_assist_range = 100.0;
+    request.attack_range = 200.0;
+    request.primary_damage = 10.0;
+    let mut assist = WeaponDefinition::new("FeedbackAssistWeapon".into());
+    assist.attack_range = 200.0;
+    assist.primary_damage = 10.0;
+    w.admit_receiving_weapon_snapshot(vec![(request.name.clone(), request), (assist.name.clone(), assist)]).unwrap();
+
+    let requester = w.create_object_for_player(DEFENSE, 0, Vec3::new(10.0, 0.0, 0.0)).unwrap();
+    let helper = w.create_object_for_player(DEFENSE, 0, Vec3::new(40.0, 0.0, 0.0)).unwrap();
+    let victim = w.create_object_for_player("AuthoredVictim", 1, Vec3::new(80.0, 0.0, 0.0)).unwrap();
+    w.frame = 100;
+    let weapon = w.objects.get_mut(&helper).unwrap().weapon.as_mut().unwrap();
+    weapon.last_fire_time = -10.0;
+    weapon.next_fire_frame = 0;
+
+    w.process_patriot_assist_request(requester, victim, 0);
+    assert_eq!(w.pending_patriot_assists.len(), 1);
+    (w, source)
+}
+
+#[test]
+fn accepted_assist_spawns_the_receiving_laser_objects() {
+    use crate::save_load::snapshot::SnapshotBuilder;
+
+    let (w, source) = fire_assist_request_with_laser_source(true);
+    let mut lasers: Vec<_> = w.objects.registered_values()
+        .filter(|object| object.template_name == FEEDBACK)
+        .map(|laser| (laser.id, laser.get_position(), laser.owner_player_id))
+        .collect();
+    lasers.sort_by_key(|(id, _, _)| *id);
+    assert_eq!(lasers.len(), 2, "both beams use the authored LaserFromAssisted template");
+    assert_eq!(lasers[0].1, Vec3::new(10.0, 0.0, 0.0));
+    assert_eq!(lasers[1].1, Vec3::new(40.0, 0.0, 0.0));
+    assert!(lasers.iter().all(|laser| laser.2 == Some(0)));
+
+    let builder = SnapshotBuilder::new();
+    let archive = generals_save::encode(&builder.create_world_snapshot(&w).unwrap()).unwrap();
+    let snapshot = generals_save::decode(&archive).unwrap();
+    let mut receiver = world(&source);
+    builder.restore_from_snapshot(&snapshot, &mut receiver).unwrap();
+    for (id, position, owner) in &lasers {
+        let laser = receiver.host_object(*id).unwrap();
+        assert_eq!(laser.get_position(), *position);
+        assert_eq!(laser.owner_player_id, *owner);
+        assert_eq!(laser.template_name, FEEDBACK);
+    }
+
+    for (frame, destroyed) in [(129, false), (130, true)] {
+        receiver.frame = frame;
+        for &(id, _, _) in &lasers {
+            receiver.tick_native_lifecycle(id).unwrap();
+            assert_eq!(receiver.host_object(id).unwrap().status.destroyed, destroyed);
+        }
+    }
+
+}
+
+#[test]
+fn accepted_assist_ignores_laser_to_target_without_laser_from_assisted() {
+    let (world, _) = fire_assist_request_with_laser_source(false);
+    assert!(!world.objects.registered_values().any(|object| object.template_name == FEEDBACK));
+}
