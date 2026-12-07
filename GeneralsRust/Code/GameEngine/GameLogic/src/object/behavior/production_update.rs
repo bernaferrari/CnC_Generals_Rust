@@ -283,8 +283,19 @@ impl ProductionUpdateInterface for ProductionUpdate {
     ) -> Result<(), String> {
         let template = crate::helpers::TheThingFactory::find_template(&template_name)
             .ok_or_else(|| format!("Missing template: {}", template_name))?;
-        let build_time = template.calc_time_to_build(None).max(1) as UnsignedInt;
-        let cost = template.calc_cost_to_build(None);
+        // C++ quotes production through the owning player; a playerless quote is
+        // cost 0 in ThingTemplate::calcCostToBuild, so resolve the controlling
+        // player here instead of silently skipping discounts/handicap.
+        let player = crate::helpers::TheGameLogic::find_object_by_id(self.object_id)
+            .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id))
+            .and_then(|obj| obj.read().ok())
+            .and_then(|guard| guard.get_controlling_player());
+        let player_guard = player.as_ref().and_then(|p| p.read().ok());
+        let player_ref = player_guard
+            .as_ref()
+            .map(|g| &**g as &dyn std::any::Any);
+        let build_time = template.calc_time_to_build(player_ref).max(1) as UnsignedInt;
+        let cost = template.calc_cost_to_build(player_ref);
         let entry = ProductionQueueEntry {
             template_name,
             build_time,

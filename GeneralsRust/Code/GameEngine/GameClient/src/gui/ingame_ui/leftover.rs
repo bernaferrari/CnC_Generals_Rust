@@ -574,6 +574,13 @@ impl InGameUI {
             return false;
         };
 
+        // C++ InGameUI.cpp:1450-1466 passes the pending place source object as
+        // builderObject so CLEAR_PATH tests the quick path from that builder.
+        let placement_builder_id = if self.pending_place_icon_source != 0 {
+            Some(self.pending_place_icon_source)
+        } else {
+            None
+        };
         if let Some(port) = self.bound_placement_port() {
             return port
                 .validate_placement(
@@ -581,6 +588,7 @@ impl InGameUI {
                     &preview.template_name,
                     preview.rotation,
                     self.player_id as ObjectID,
+                    placement_builder_id,
                 )
                 .is_ok();
         }
@@ -590,6 +598,7 @@ impl InGameUI {
                 &preview.template_name,
                 preview.rotation,
                 self.player_id as ObjectID,
+                placement_builder_id,
             )
             .is_ok()
     }

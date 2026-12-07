@@ -92,12 +92,21 @@ impl InGameUI {
                 let placement_port = self.bound_placement_port();
                 if let Some(preview) = self.placement_preview.as_mut() {
                     preview.position = Vec3::new(world_pos.x, world_pos.y, world_pos.z);
+                    // C++ InGameUI.cpp:1450-1466 passes the pending place source
+                    // object as builderObject so CLEAR_PATH tests the quick path
+                    // from that builder.
+                    let placement_builder_id = if self.pending_place_icon_source != 0 {
+                        Some(self.pending_place_icon_source)
+                    } else {
+                        None
+                    };
                     preview.is_legal = if let Some(port) = placement_port {
                         port.validate_placement(
                             &world_pos,
                             &preview.template_name,
                             preview.rotation,
                             self.player_id as ObjectID,
+                            placement_builder_id,
                         )
                         .is_ok()
                     } else {
@@ -107,6 +116,7 @@ impl InGameUI {
                                 &preview.template_name,
                                 preview.rotation,
                                 self.player_id as ObjectID,
+                                placement_builder_id,
                             )
                             .is_ok()
                     };

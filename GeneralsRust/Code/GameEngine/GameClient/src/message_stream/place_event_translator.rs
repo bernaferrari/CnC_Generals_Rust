@@ -233,14 +233,22 @@ impl PlaceEventTranslator {
 
         let player_id = builder_guard.get_controlling_player_id().unwrap_or(0);
         let logic_world = LogicCoord3D::new(world.x, world.y, world.z);
+        let placement_builder_id = if builder_id != 0 { Some(builder_id) } else { None };
         let validation = if let Some(port) = placement_port.as_ref() {
-            port.validate_placement(&logic_world, template_name.as_str(), angle, player_id)
+            port.validate_placement(
+                &logic_world,
+                template_name.as_str(),
+                angle,
+                player_id,
+                placement_builder_id,
+            )
         } else {
             FoundationValidator::new_strict().validate_placement(
                 &logic_world,
                 template_name.as_str(),
                 angle,
                 player_id,
+                placement_builder_id,
             )
         };
         if let Err(err) = validation {

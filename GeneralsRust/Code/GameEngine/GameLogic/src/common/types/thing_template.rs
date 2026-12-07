@@ -248,8 +248,11 @@ pub trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
     /// Uses player modifiers when a Player is supplied.
     fn calc_cost_to_build(&self, player: Option<&dyn std::any::Any>) -> Int {
         let base_cost = self.get_build_cost();
+        // C++ ThingTemplate.cpp:1506-1509 `if (!player) return 0;` — a playerless
+        // quote is zero, not the sticker price; callers must pass the player to
+        // see faction/KindOf/handicap modifiers.
         let Some(player) = player.and_then(|p| p.downcast_ref::<crate::player::Player>()) else {
-            return base_cost;
+            return 0;
         };
 
         let mut mods =
@@ -307,7 +310,14 @@ pub trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
             generals_sim::production::build_cost::BuildCostCalculator::with_modifiers(
                 global_mods,
             );
-        calc.calc_time_to_build(base_time, &mods, None) as Int
+        // C++ ThingTemplate.cpp:1557-1572 multiple-factory speed-up: count the
+        // build facility template for rally-point production instead of the
+        // previous unconditional `None` context.
+        let facility_context = crate::helpers::TheThingFactory::build_facility_context_for(
+            self.get_name().as_str(),
+            player,
+        );
+        calc.calc_time_to_build(base_time, &mods, facility_context.as_ref()) as Int
     }
 
     /// Optional rubble height for structures (0 = use default).

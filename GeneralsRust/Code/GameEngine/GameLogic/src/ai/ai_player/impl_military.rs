@@ -683,6 +683,7 @@ impl AIPlayer {
                 "PatriotMissileBattery",
                 0.0,
                 self.player_id as ObjectID,
+                None,
             )
             .is_ok()
         {

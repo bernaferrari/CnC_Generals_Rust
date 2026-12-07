@@ -61,7 +61,7 @@ impl AIPlayer {
             LocalLegalToBuildOptions::NO_ENEMY_OBJECT_OVERLAP,
         );
         if enemy_only
-            .validate_placement(&pos, template_name, angle, self.player_id as ObjectID)
+            .validate_placement(&pos, template_name, angle, self.player_id as ObjectID, Some(dozer_id))
             .is_err()
         {
             return Ok(None);
@@ -76,7 +76,7 @@ impl AIPlayer {
         let player_id = self.player_id as ObjectID;
         let legal_at = |p: &Coord3D| {
             validator
-                .validate_placement(p, template_name, angle, player_id)
+                .validate_placement(p, template_name, angle, player_id, Some(dozer_id))
                 .is_ok()
         };
         let is_skirmish = self.is_skirmish_ai_player();
@@ -157,7 +157,7 @@ impl AIPlayer {
             } else {
                 // C++ final fallback: NO_ENEMY_OBJECT_OVERLAP only, at the seed.
                 legal = enemy_only
-                    .validate_placement(&pos, template_name, angle, player_id)
+                    .validate_placement(&pos, template_name, angle, player_id, Some(dozer_id))
                     .is_ok();
             }
         }

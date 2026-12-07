@@ -163,9 +163,17 @@ impl ClientPlacementPort {
         template_name: &str,
         angle: f32,
         player_id: ObjectID,
+        builder_id: Option<ObjectID>,
     ) -> Result<(), String> {
         crate::object::production::construction::FoundationValidator::new_strict()
-            .validate_placement_in_world(&self.stores, position, template_name, angle, player_id)
+            .validate_placement_in_world(
+                &self.stores,
+                position,
+                template_name,
+                angle,
+                player_id,
+                builder_id,
+            )
     }
 }
 

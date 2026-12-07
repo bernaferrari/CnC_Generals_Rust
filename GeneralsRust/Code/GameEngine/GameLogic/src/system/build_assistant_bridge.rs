@@ -183,13 +183,13 @@ impl BuildAssistantBackend for GameLogicBuildAssistantBackend {
         template_name: &str,
         angle: f32,
         _options: LocalLegalToBuildOptions,
-        _builder_id: Option<ObjectID>,
+        builder_id: Option<ObjectID>,
         player_id: Option<u32>,
     ) -> LegalBuildCode {
         let validator = FoundationValidator::from_build_options(_options);
         let logic_pos = LogicCoord3D::new(world_pos.x, world_pos.y, world_pos.z);
         let owner = player_id.unwrap_or(0);
-        match validator.validate_placement(&logic_pos, template_name, angle, owner) {
+        match validator.validate_placement(&logic_pos, template_name, angle, owner, builder_id) {
             Ok(()) => LegalBuildCode::Ok,
             Err(err) => {
                 let msg = err.to_ascii_lowercase();

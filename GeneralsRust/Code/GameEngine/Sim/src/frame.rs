@@ -58,6 +58,10 @@ pub trait FrameWorld {
     fn update_match_ai(&mut self) -> GameLogicResult<()>;
     fn dispatch_ai_orders(&mut self, after_reset: bool);
     fn update_production(&mut self, step_seconds: f32) -> GameLogicResult<()>;
+    /// C++ `TheBuildAssistant->UPDATE()` (GameLogic.cpp:3746-3751): sale
+    /// completion runs after the object/production updates and after
+    /// `TheAI->UPDATE()`, never in the pre-object recurring phase.
+    fn update_sale_completion(&mut self) -> GameLogicResult<()>;
     fn update_economy(&mut self, step_seconds: f32) -> GameLogicResult<()>;
     fn update_partition(&mut self) -> GameLogicResult<()>;
     fn retire_objects(&mut self) -> GameLogicResult<()>;
@@ -137,6 +141,10 @@ impl LogicFrame {
         world.update_production(self.step_seconds)?;
         world.update_match_ai()?;
         world.dispatch_ai_orders(after_reset);
+        // C++ GameLogic.cpp:3746-3751 — TheBuildAssistant->UPDATE() completes
+        // sales after production and AI, so a sold power plant's bonus removal
+        // becomes visible at the same frame point as C++ (before partition).
+        world.update_sale_completion()?;
         world.update_economy(self.step_seconds)?;
         world.update_partition()?;
         world.retire_objects()?;

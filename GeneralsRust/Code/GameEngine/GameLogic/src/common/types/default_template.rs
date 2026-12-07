@@ -553,8 +553,11 @@ impl ThingTemplate for DefaultThingTemplate {
     }
 
     fn calc_cost_to_build(&self, player: Option<&dyn std::any::Any>) -> Int {
+        // C++ ThingTemplate.cpp:1506-1509 `if (!player) return 0;` — a playerless
+        // quote is zero, not the sticker price; callers must pass the player to
+        // see faction/KindOf/handicap modifiers.
         let Some(player) = player.and_then(|p| p.downcast_ref::<crate::player::Player>()) else {
-            return self.get_build_cost();
+            return 0;
         };
 
         let mut mods =
@@ -599,7 +602,14 @@ impl ThingTemplate for DefaultThingTemplate {
             generals_sim::production::build_cost::BuildCostCalculator::with_modifiers(
                 global_mods,
             );
-        calc.calc_time_to_build(self.get_build_time(), &mods, None) as Int
+        // C++ ThingTemplate.cpp:1557-1572 multiple-factory speed-up: count the
+        // build facility template for rally-point production instead of the
+        // previous unconditional `None` context.
+        let facility_context = crate::helpers::TheThingFactory::build_facility_context_for(
+            self.get_name().as_str(),
+            player,
+        );
+        calc.calc_time_to_build(self.get_build_time(), &mods, facility_context.as_ref()) as Int
     }
 
     fn get_build_time(&self) -> Real {

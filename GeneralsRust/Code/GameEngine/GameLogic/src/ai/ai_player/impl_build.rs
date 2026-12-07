@@ -454,7 +454,7 @@ impl AIPlayer {
         let seed_validator =
             FoundationValidator::from_build_options(LocalLegalToBuildOptions::NO_OBJECT_OVERLAP);
         if seed_validator
-            .validate_placement(location, template_name, angle, self.player_id as ObjectID)
+            .validate_placement(location, template_name, angle, self.player_id as ObjectID, None)
             .is_ok()
         {
             // C++ keeps seed when NO_OBJECT_OVERLAP already passes.
@@ -481,6 +481,7 @@ impl AIPlayer {
                         template_name,
                         angle,
                         self.player_id as ObjectID,
+                        None,
                     )
                     .is_ok()
                 {
@@ -493,6 +494,7 @@ impl AIPlayer {
                         template_name,
                         angle,
                         self.player_id as ObjectID,
+                        None,
                     )
                     .is_ok()
                 {
@@ -511,6 +513,7 @@ impl AIPlayer {
                         template_name,
                         angle,
                         self.player_id as ObjectID,
+                        None,
                     )
                     .is_ok()
                 {
@@ -523,6 +526,7 @@ impl AIPlayer {
                         template_name,
                         angle,
                         self.player_id as ObjectID,
+                        None,
                     )
                     .is_ok()
                 {
@@ -1068,7 +1072,7 @@ impl AIPlayer {
         let mut new_pos = *location;
 
         let initial_ok = seed_validator
-            .validate_placement(location, template_name, angle, self.player_id as ObjectID)
+            .validate_placement(location, template_name, angle, self.player_id as ObjectID, None)
             .is_ok();
         if !initial_ok {
             log::debug!(
@@ -1088,7 +1092,7 @@ impl AIPlayer {
                             &first,
                             template_name,
                             angle,
-                            self.player_id as ObjectID,
+                            self.player_id as ObjectID, None,
                         )
                         .is_ok()
                     {
@@ -1103,7 +1107,7 @@ impl AIPlayer {
                             &second,
                             template_name,
                             angle,
-                            self.player_id as ObjectID,
+                            self.player_id as ObjectID, None,
                         )
                         .is_ok();
                     if valid {
@@ -1123,7 +1127,7 @@ impl AIPlayer {
                             &first,
                             template_name,
                             angle,
-                            self.player_id as ObjectID,
+                            self.player_id as ObjectID, None,
                         )
                         .is_ok()
                     {
@@ -1137,7 +1141,7 @@ impl AIPlayer {
                             &second,
                             template_name,
                             angle,
-                            self.player_id as ObjectID,
+                            self.player_id as ObjectID, None,
                         )
                         .is_ok();
                     if valid {

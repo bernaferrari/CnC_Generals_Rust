@@ -22,7 +22,6 @@ pub enum UpdatePhase {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RecurringUpdate {
     Construction,
-    SellList,
     DozerBoredRepair,
     RebuildHoles,
     Movement,
@@ -31,9 +30,8 @@ pub enum RecurringUpdate {
 }
 
 impl RecurringUpdate {
-    pub const ALL: [RecurringUpdate; 6] = [
+    pub const ALL: [RecurringUpdate; 5] = [
         RecurringUpdate::Construction,
-        RecurringUpdate::SellList,
         RecurringUpdate::DozerBoredRepair,
         RecurringUpdate::RebuildHoles,
         RecurringUpdate::Movement,
@@ -43,7 +41,6 @@ impl RecurringUpdate {
     fn phase(self) -> UpdatePhase {
         match self {
             RecurringUpdate::Construction
-            | RecurringUpdate::SellList
             | RecurringUpdate::DozerBoredRepair
             | RecurringUpdate::RebuildHoles => UpdatePhase::Initial,
             RecurringUpdate::Movement => UpdatePhase::Normal,
@@ -239,15 +236,15 @@ mod tests {
     fn final_heap_entry_preserves_the_next_frames_tied_callback_order() {
         use RecurringUpdate::{
             Construction as C, DozerBoredRepair as B, FrameBoundary as F, Movement as M,
-            RebuildHoles as R, SellList as S,
+            RebuildHoles as R,
         };
 
         let mut heap = RecurringUpdates::new();
         for (frame, expected) in [
-            (1, [C, S, R, B, M, F]),
-            (2, [B, C, S, R, M, F]),
-            (3, [C, B, R, S, M, F]),
-            (4, [C, S, R, B, M, F]),
+            (1, [C, R, B, M, F]),
+            (2, [B, C, R, M, F]),
+            (3, [C, B, R, M, F]),
+            (4, [C, R, B, M, F]),
         ] {
             assert_eq!(run_due(&mut heap, frame), expected);
         }
@@ -258,11 +255,11 @@ mod tests {
         let mut heap = RecurringUpdates::new();
         heap.wake(RecurringUpdate::FrameBoundary, 0, 50);
         let current = heap.next_due(1).unwrap();
-        assert_eq!(heap.len(), 6, "current receiver remains indexed");
+        assert_eq!(heap.len(), 5, "current receiver remains indexed");
         assert!(heap.wake(RecurringUpdate::FrameBoundary, 1, 1));
         assert!(heap.finish(current, 1, UPDATE_SLEEP_NONE));
         assert!(run_due(&mut heap, 1).contains(&RecurringUpdate::FrameBoundary));
-        assert_eq!(heap.len(), 6);
+        assert_eq!(heap.len(), 5);
     }
 
     #[test]
@@ -271,7 +268,7 @@ mod tests {
         let current = heap.next_due(1).unwrap();
         assert!(heap.erase(current.kind));
         assert!(!heap.finish(current, 1, 1));
-        assert_eq!(heap.len(), 5);
+        assert_eq!(heap.len(), 4);
         heap.register(current.kind, 1);
         // Finish only an actual selected current receiver.
         let current = heap.next_due(1).unwrap();
@@ -305,7 +302,7 @@ mod tests {
     #[test]
     fn registration_during_callback_finishes_original_then_rebalances_root() {
         let mut heap = RecurringUpdates::new();
-        assert_eq!(run_due(&mut heap, 1).len(), 6);
+        assert_eq!(run_due(&mut heap, 1).len(), 5);
         let current = heap.next_due(20).unwrap();
         // The newly registered earlier receiver becomes root during update.
         heap.register(RecurringUpdate::Movement, 1);
@@ -318,7 +315,7 @@ mod tests {
         assert_eq!(heap.heap.index_of(current.kind), Some(original_index));
         assert_eq!(heap.heap.get(current.kind).unwrap().priority >> 2, 21);
         assert_eq!(heap.next_due(20).unwrap().kind, RecurringUpdate::Movement);
-        assert_eq!(heap.len(), 6);
+        assert_eq!(heap.len(), 5);
     }
 
     #[test]

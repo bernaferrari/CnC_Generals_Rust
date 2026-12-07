@@ -446,7 +446,7 @@ impl AISkirmishPlayer {
                     | LocalLegalToBuildOptions::NO_OBJECT_OVERLAP,
             );
             if validator
-                .validate_placement(&build_pos, thing_name, place_angle, player_id)
+                .validate_placement(&build_pos, thing_name, place_angle, player_id, None)
                 .is_err()
             {
                 continue;

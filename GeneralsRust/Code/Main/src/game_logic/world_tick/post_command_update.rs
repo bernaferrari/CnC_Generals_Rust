@@ -115,6 +115,12 @@ impl FrameWorld for LiveFrame<'_, '_> {
         self.logic.run_frame_production(dt, &mut self.effects)
     }
 
+    fn update_sale_completion(&mut self) -> GameLogicResult<()> {
+        // C++ TheBuildAssistant->UPDATE() runs every frame in this position.
+        self.logic.update_sell_list_with_effects(&mut self.effects);
+        Ok(())
+    }
+
     fn update_economy(&mut self, dt: f32) -> GameLogicResult<()> {
         self.logic.run_frame_economy(dt, &mut self.effects)
     }
@@ -164,9 +170,6 @@ impl GameLogic {
         match update {
             RecurringUpdate::Construction => {
                 self.update_construction_with_effects(object_ids, dt, ui);
-            }
-            RecurringUpdate::SellList => {
-                self.update_sell_list_with_effects(ui);
             }
             RecurringUpdate::DozerBoredRepair => {
                 self.update_dozer_bored_repair();

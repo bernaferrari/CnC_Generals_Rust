@@ -258,6 +258,7 @@ impl BuildPlacementMode {
             &self.template_name,
             self.angle,
             self.player_id,
+            None,
         ) {
             return match reason.as_str() {
                 "Location outside playable area" | "Location on bridge" => {

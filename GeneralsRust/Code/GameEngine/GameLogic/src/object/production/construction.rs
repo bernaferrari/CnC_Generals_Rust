@@ -175,9 +175,17 @@ impl FoundationValidator {
         template_name: &str,
         angle: f32,
         player_id: ObjectID,
+        builder_id: Option<ObjectID>,
     ) -> Result<(), String> {
         let world = crate::system::engine_stores::active_services();
-        self.validate_placement_in_world(&world, position, template_name, angle, player_id)
+        self.validate_placement_in_world(
+            &world,
+            position,
+            template_name,
+            angle,
+            player_id,
+            builder_id,
+        )
     }
 
     /// Validate a foundation placement against one receiving logic world.
@@ -198,6 +206,7 @@ impl FoundationValidator {
         template_name: &str,
         angle: f32,
         player_id: ObjectID,
+        builder_id: Option<ObjectID>,
     ) -> Result<(), String> {
         // Approximate BuildAssistant::isLocationLegalToBuild with available systems.
         let terrain_guard = world.terrain().try_read().ok();
@@ -250,6 +259,23 @@ impl FoundationValidator {
                         }
                     };
 
+                    // C++ BuildAssistant.cpp:472-523 checkSampleBuildLocation also
+                    // rejects pathfind CELL_WATER/CELL_CLIFF/CELL_IMPASSABLE (or a
+                    // missing cell) at LAYER_GROUND and the
+                    // m_MinDistFromEdgeOfMapForBuild margin inside the terrain
+                    // extent. Resolve the world pathfinder once for all samples.
+                    let sample_pathfinder = exact_world_pathfinder(world);
+                    let sample_pf_guard = sample_pathfinder
+                        .as_ref()
+                        .and_then(|pf| pf.read().ok());
+                    let map_region = terrain.get_extent();
+                    let edge_margin = world
+                        .common()
+                        .system
+                        .runtime_global_data
+                        .read_arc()
+                        .min_dist_from_edge_of_map_for_build;
+
                     let sample = |sample_x: f32, sample_y: f32, hi_z: &mut f32, lo_z: &mut f32| {
                         if placement_highest_layer(terrain, &Coord3D::new(sample_x, sample_y, 0.0))
                             != PathfindLayerEnum::Ground
@@ -261,6 +287,36 @@ impl FoundationValidator {
                         }
                         if terrain.is_cliff_cell(sample_x, sample_y) {
                             return Err("Location on cliff".to_string());
+                        }
+                        if let Some(pf) = sample_pf_guard.as_ref() {
+                            let cell_pos = Coord3D::new(sample_x, sample_y, 0.0);
+                            let cell_type = pf.get_cell_type_at_layer(
+                                &cell_pos,
+                                generals_sim::pathfinding::PathfindLayerEnum::Ground,
+                            );
+                            match cell_type {
+                                None => {
+                                    return Err(
+                                        "Location outside pathfinding grid".to_string()
+                                    );
+                                }
+                                Some(
+                                    generals_sim::pathfinding::PathfindCellType::Water
+                                    | generals_sim::pathfinding::PathfindCellType::Cliff
+                                    | generals_sim::pathfinding::PathfindCellType::Impassable,
+                                ) => {
+                                    return Err("Location on impassable terrain".to_string());
+                                }
+                                _ => {}
+                            }
+                        }
+                        if edge_margin > 0.0
+                            && (sample_x < map_region.lo.x + edge_margin
+                                || sample_x > map_region.hi.x - edge_margin
+                                || sample_y < map_region.lo.y + edge_margin
+                                || sample_y > map_region.hi.y - edge_margin)
+                        {
+                            return Err("Location too close to map edge".to_string());
                         }
                         let z = terrain.get_ground_height(sample_x, sample_y, None);
                         *hi_z = hi_z.max(z);
@@ -334,14 +390,27 @@ impl FoundationValidator {
         }
 
         // 2. Clear Path Check
+        // C++ BuildAssistant.cpp:975-990: evaluated only when a non-immobile
+        // builder object exists; a builder without an AI interface can never
+        // move there, and the test is whether a quick path exists FROM THE
+        // BUILDER to the site — not whether the destination cell is clear.
         if self.check_clear_path {
-            if let Some(pathfinder) = exact_world_pathfinder(world) {
-                if let Ok(pf) = pathfinder.read() {
-                    let layer = terrain
-                        .map(|terrain| placement_highest_layer(terrain, position))
-                        .unwrap_or(PathfindLayerEnum::Ground);
-                    if !pf.is_cell_clear_at(position, layer) {
-                        return Err("Build location not passable".to_string());
+            // C++ `builderObject && !builderObject->isKindOf(KINDOF_IMMOBILE)`:
+            // a null/unresolvable or immobile builder skips the check entirely.
+            if let Some(builder_id) = builder_id {
+                let builder = world.object_registry().get_object(builder_id);
+                if let Some(builder_arc) = builder {
+                    if let Ok(builder_guard) = builder_arc.read() {
+                        if !builder_guard.is_kind_of(crate::common::KindOf::Immobile) {
+                            // C++: no AI interface means it can never move there.
+                            let path_available = builder_guard
+                                .get_ai()
+                                .and_then(|ai| ai.lock().ok().map(|g| g.is_quick_path_available(position)))
+                                .unwrap_or(false);
+                            if !path_available {
+                                return Err("No clear path to build location".to_string());
+                            }
+                        }
                     }
                 }
             }
@@ -1021,6 +1090,7 @@ mod tests {
                 "TestStructure",
                 0.0,
                 INVALID_OBJECT_ID,
+                None,
             )
             .expect_err("C++ rejects off-map builds before option-specific checks");
 
@@ -1165,7 +1235,7 @@ mod tests {
             check_shroud_revealed: false,
         };
         let owner_result = crate::system::engine_stores::with_world_services(&foreign, || {
-            validator.validate_placement_in_world(&owner, &position, "MissingTemplate", 0.0, 0)
+            validator.validate_placement_in_world(&owner, &position, "MissingTemplate", 0.0, 0, None)
         });
         assert_eq!(
             owner_result.expect_err("owner world marks player 1 an enemy"),
@@ -1173,7 +1243,7 @@ mod tests {
         );
         assert!(
             validator
-                .validate_placement_in_world(&foreign, &position, "MissingTemplate", 0.0, 0)
+                .validate_placement_in_world(&foreign, &position, "MissingTemplate", 0.0, 0, None)
                 .is_ok(),
             "the same object ID in the foreign world has no enemy relationship"
         );
@@ -1210,13 +1280,13 @@ mod tests {
         crate::system::engine_stores::with_world_services(&foreign, || {
             assert!(
                 validator
-                    .validate_placement_in_world(&owner, &position, "MissingTemplate", 0.0, 1)
+                    .validate_placement_in_world(&owner, &position, "MissingTemplate", 0.0, 1, None)
                     .is_ok(),
                 "owner player 1 sees the position even while foreign is active"
             );
             assert_eq!(
                 validator
-                    .validate_placement_in_world(&foreign, &position, "MissingTemplate", 0.0, 1)
+                    .validate_placement_in_world(&foreign, &position, "MissingTemplate", 0.0, 1, None)
                     .expect_err("foreign player 1 remains shrouded"),
                 "Location not visible"
             );
