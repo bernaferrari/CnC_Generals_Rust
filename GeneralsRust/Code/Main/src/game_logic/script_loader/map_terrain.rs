@@ -12,13 +12,6 @@ pub fn parse_heightmap_data(map_name: &str) -> LoaderResult<Option<HeightMapData
 }
 
 
-/// Read the map's authored width, height and border without copying samples.
-pub fn parse_heightmap_dimensions_from_chunky(
-    chunky: &ChunkyMap,
-) -> LoaderResult<Option<(i32, i32, i32)>> {
-    Ok(generals_map::read_heightmap_dimensions(chunky)?)
-}
-
 pub fn parse_heightmap_data_from_chunky(chunky: &ChunkyMap) -> LoaderResult<Option<HeightMapData>> {
     Ok(generals_map::decode_heightmap(chunky)?)
 }
@@ -333,8 +326,10 @@ pub fn parse_runtime_polygon_triggers_from_chunky(
 
 /// Parse the map's logical world bounds.
 ///
-/// C++ `W3DTerrainLogic::getExtent` is zero-origin and spans the heightmap's
-/// playable area. `WaypointsList` holds waypoint links, never world bounds.
+/// C++ `W3DTerrainLogic::getExtent` (W3DTerrainLogic.cpp:176-194) is zero-origin
+/// and spans `m_boundaries[m_activeBoundary] * MAP_XY_FACTOR`; the active boundary
+/// at load is index 0 (W3DTerrainLogic.cpp:137-138). `WaypointsList` holds
+/// waypoint links, never world bounds.
 pub fn parse_world_bounds(map_name: &str) -> LoaderResult<Option<(Coord3D, Coord3D)>> {
     let Some(chunky) = load_chunky_map(map_name)? else {
         return Ok(None);
@@ -345,9 +340,14 @@ pub fn parse_world_bounds(map_name: &str) -> LoaderResult<Option<(Coord3D, Coord
 pub fn parse_world_bounds_from_chunky(
     chunky: &ChunkyMap,
 ) -> LoaderResult<Option<(Coord3D, Coord3D)>> {
-    if let Some((width, height, border_size)) = parse_heightmap_dimensions_from_chunky(chunky)? {
-        let playable_w = (width - 2 * border_size).max(1) as f32;
-        let playable_h = (height - 2 * border_size).max(1) as f32;
+    if let Some((_width, _height, _border_size, boundaries)) =
+        generals_map::read_heightmap_boundaries(chunky)?
+    {
+        // C++ active boundary 0 at load; the v<4 fallback in read_heightmap_boundaries
+        // is the width - 2*border playable rectangle.
+        let (boundary_x, boundary_y) = boundaries.first().copied().unwrap_or((0, 0));
+        let playable_w = boundary_x.max(1) as f32;
+        let playable_h = boundary_y.max(1) as f32;
         let max = Coord3D::new(playable_w * MAP_XY_FACTOR, 0.0, playable_h * MAP_XY_FACTOR);
         return Ok(Some((Coord3D::new(0.0, 0.0, 0.0), max)));
     }

@@ -82,7 +82,13 @@ impl GameLogic {
         position: Vec3,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<MapObjectBirth>> {
-        let template = placed.template.as_str();
+        // GameLogic.cpp:640-656 handleNameChange — legacy map-object names are
+        // remapped before the template lookup so older maps spawn the intended unit.
+        let template = match placed.template.as_str() {
+            "AmericaTankLeopard" => "AmericaTankCrusader",
+            "AmericaVehicleHumVee" => "AmericaVehicleHumvee",
+            other => other,
+        };
         // Original prop/decorative/template misses do not run validateTeam.
         // Keep the existing map skip policy before any owned Team effects.
         if Self::should_skip_map_object_template(template)

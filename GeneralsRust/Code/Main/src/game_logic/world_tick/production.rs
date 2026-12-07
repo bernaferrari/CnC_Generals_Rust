@@ -1840,27 +1840,9 @@ impl GameLogic {
             }
             self.ensure_ai_faction_templates(player.team);
             for (i, unit_name) in unit_names.iter().enumerate() {
-                // Skip if this exact starting unit template already exists for the team.
-                let already = self.objects.registered_values().any(|o| {
-                    o.owner_player_id == Some(pid)
-                        && o.is_alive()
-                        && o.template_name.eq_ignore_ascii_case(unit_name)
-                });
-                // For builders/workers: also treat any mobile constructor as present.
-                let is_builder = unit_name.to_ascii_lowercase().contains("dozer")
-                    || unit_name.to_ascii_lowercase().contains("worker");
-                let has_builder = is_builder
-                    && self.objects.registered_values().any(|o| {
-                        o.owner_player_id == Some(pid)
-                            && o.is_alive()
-                            && o.is_mobile()
-                            && (o.can_construct()
-                                || o.template_name.to_ascii_lowercase().contains("dozer")
-                                || o.template_name.to_ascii_lowercase().contains("worker"))
-                    });
-                if already || has_builder {
-                    continue;
-                }
+                // GameLogic.cpp:568-592 — every non-empty StartingUnitN is created
+                // unconditionally; there is no existence check against pre-placed
+                // units or other builders, so duplicates are preserved like C++.
 
                 // GameLogic.cpp578: every successive starting-unit placement
                 // queries after the previous birth's dirty partition phase.

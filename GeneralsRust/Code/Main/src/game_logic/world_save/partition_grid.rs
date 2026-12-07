@@ -75,6 +75,15 @@ impl GameLogic {
                 .write()
                 .map_err(|_| "receiving terrain owner is poisoned")?
                 .restore_active_boundary_from_snapshot(boundary);
+            // TerrainLogic::setActiveBoundary moves TheTerrainLogic extent with
+            // the boundary, so every consumer of world bounds (camera clamping,
+            // off-map checks, flight edges) follows the new active rectangle.
+            if let Some(extent) = target_extent {
+                self.world_min = Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y);
+                self.world_max = Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y);
+                self.world_width = (extent.hi.x - extent.lo.x).max(1.0);
+                self.world_height = (extent.hi.y - extent.lo.y).max(1.0);
+            }
             self.partition_manager.release_ghost_partition_links();
             let ids = self.objects.ordered_ids().to_vec();
             for id in &ids {
@@ -212,18 +221,25 @@ impl GameLogic {
     /// Prepare the saved boundary's grid after preflight and before shroud xfer.
     pub(crate) fn prepare_saved_partition_boundary(&mut self, boundary: i32) -> Result<(), String> {
         let terrain = self.world_services.terrain().clone();
-        {
+        let extent = {
             let mut terrain = terrain
                 .write()
                 .map_err(|_| "receiving terrain owner is poisoned")?;
             if !terrain.has_height_map() || terrain.get_active_boundary() == boundary {
                 return Ok(());
             }
-            terrain
+            let extent = terrain
                 .extent_for_saved_boundary(boundary)
                 .ok_or("saved terrain boundary does not exist")?;
             terrain.restore_active_boundary_from_snapshot(boundary);
-        }
+            extent
+        };
+        // TerrainLogic::xfer re-selects the saved boundary through
+        // setActiveBoundary, so world bounds follow the restored rectangle.
+        self.world_min = Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y);
+        self.world_max = Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y);
+        self.world_width = (extent.hi.x - extent.lo.x).max(1.0);
+        self.world_height = (extent.hi.y - extent.lo.y).max(1.0);
         self.initialize_receiving_partition_grid()
     }
     /// The active terrain boundary is distinct from the full map or path grid.

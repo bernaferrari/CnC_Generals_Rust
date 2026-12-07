@@ -34,6 +34,29 @@ pub fn read_heightmap_dimensions(chunky: &ChunkyMap) -> DecodeResult<Option<(i32
     Ok(Some(read_dimensions(version, &mut reader)?))
 }
 
+/// Read dimensions and the authored boundary list without copying height samples.
+/// WorldHeightMap.cpp:878-886 — v4+ carries the list; older chunks fall back to
+/// the single `width - 2*border` playable rectangle.
+pub fn read_heightmap_boundaries(
+    chunky: &ChunkyMap,
+) -> DecodeResult<Option<(i32, i32, i32, Vec<(i32, i32)>)>> {
+    let Some((version, mut reader)) = heightmap_reader(chunky)? else {
+        return Ok(None);
+    };
+    let (width, height, border_size) = read_dimensions(version, &mut reader)?;
+    let boundaries = if version >= 4 {
+        let count = reader.read_i32()?.max(0) as usize;
+        let mut boundaries = Vec::with_capacity(count.max(1));
+        for _ in 0..count {
+            boundaries.push((reader.read_i32()?, reader.read_i32()?));
+        }
+        boundaries
+    } else {
+        vec![(width - 2 * border_size, height - 2 * border_size)]
+    };
+    Ok(Some((width, height, border_size, boundaries)))
+}
+
 /// Decode height samples with the native world boundary defaults.
 pub fn decode_heightmap(chunky: &ChunkyMap) -> DecodeResult<Option<HeightMapData>> {
     let Some((version, mut reader)) = heightmap_reader(chunky)? else {
