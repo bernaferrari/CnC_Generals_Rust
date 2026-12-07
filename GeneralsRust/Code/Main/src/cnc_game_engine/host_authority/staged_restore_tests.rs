@@ -1521,16 +1521,18 @@ End
 }
 
 /// C++ `GameStateMap::xfer` moves the exact object-ID counter early in
-/// the load (GameStateMap.cpp:372-383) so a post-load creation can never
-/// alias the ID of an object destroyed before the save.  No retail map
-/// needed: the allocator contract lives in the snapshot round trip.
+/// the load (GameStateMap.cpp:372-383), but `GameLogic::loadPostProcess`
+/// then rewinds it to the maximum still-live Object plus one
+/// (GameLogic.cpp:5001-5011). The ID of an object destroyed before the
+/// save is therefore recycled by post-load creation. No retail map needed:
+/// the allocator contract lives in the snapshot round trip.
 #[test]
-fn restored_object_allocator_never_reuses_a_dead_object_id() {
+fn restored_object_allocator_rewinds_and_reuses_a_dead_object_id() {
     // Core compatibility script globals remain process-owned; each fixture
     // runs independently while the parent harness stays parallel.
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
-        "restored_object_allocator_never_reuses_a_dead_object_id",
+        "restored_object_allocator_rewinds_and_reuses_a_dead_object_id",
         || {
             let mut source = GameLogic::new();
             let mut ranger = crate::game_logic::ThingTemplate::new("USARanger");
@@ -1596,12 +1598,12 @@ fn restored_object_allocator_never_reuses_a_dead_object_id() {
 
             assert_eq!(
                 restore_and_create(&snapshot),
-                saved_next,
-                "post-load creation must continue the saved allocator"
+                dead_id.0,
+                "post-load creation must reuse the highest dead object's rewound id"
             );
-            assert_ne!(
-                saved_next, dead_id.0,
-                "post-load creation must never alias the destroyed object's id"
+            assert!(
+                dead_id.0 < saved_next,
+                "the regression fixture must prove the counter moved backward"
             );
         },
     );

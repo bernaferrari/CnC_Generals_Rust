@@ -60,6 +60,22 @@ impl GameLogic {
         self.object_ids = generals_sim::object::ObjectIds::from_next(next_object_id);
     }
 
+    /// C++ `GameLogic::loadPostProcess` rewinds the xferred high-water
+    /// counter to the first ID after the maximum linked live Object. Objects
+    /// created as load side effects can have their IDs overwritten by file
+    /// data, and IDs of Objects already dead before the save become available
+    /// to post-load allocation again. An empty roster leaves `INVALID_ID`
+    /// (zero), which the allocator skips before issuing ID one.
+    pub fn rewind_object_id_counter_after_load(&mut self) {
+        let next = self
+            .objects
+            .ordered_ids()
+            .iter()
+            .max()
+            .map_or(ObjectId(0), |id| ObjectId(id.0.wrapping_add(1)));
+        self.object_ids = generals_sim::object::ObjectIds::from_next(next);
+    }
+
     /// C++ TheAI::getNextFormationID residual.
     pub fn alloc_formation_id(&mut self) -> u32 {
         let id = self.next_formation_id;

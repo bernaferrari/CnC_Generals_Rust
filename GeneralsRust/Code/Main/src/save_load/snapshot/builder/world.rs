@@ -1209,6 +1209,11 @@ impl SnapshotBuilder {
                 object.model_condition_bits = saved.lifecycle.weapon_set.drawable_model_conditions;
             }
         }
+        // GameLogic.cpp:5001-5011 runs in loadPostProcess after object load:
+        // discard the xferred high-water counter and recompute it from the
+        // linked live Object list so post-load creation follows continuous-session IDs.
+        game_logic.rewind_object_id_counter_after_load();
+
         log::info!("World restoration complete");
         Ok(())
     }
