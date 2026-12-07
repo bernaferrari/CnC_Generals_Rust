@@ -129,9 +129,12 @@ impl GameLogic {
         }
 
         // C++ OCL SUPERWEAPON_GPSScrambler → GPSScrambler_InvisibleMarker residual.
+        // The invoker object threads the exact controlling player into the
+        // CreateObject nugget ownership (ObjectCreationList.cpp:1302-1305).
         let marker_id = self.spawn_gps_scrambler_marker_with_effects(
             caster_team,
             location,
+            caster_id,
             presentation_effects,
         );
 

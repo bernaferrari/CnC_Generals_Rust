@@ -92,8 +92,28 @@ impl GameLogic {
         use crate::game_logic::host_mines::{HostMineData, HostMineKind, demo_trap_profile};
 
         self.ensure_residual_mine_template(template_name, HostMineKind::DemoTrap);
-        let id =
-            self.create_object_with_script_effects(template_name, team, position, None, effects)?;
+        // C++ SpecialAbilityUpdate.cpp:1628 createSpecialObject uses
+        // `getObject()->getTeam()` — the demo trap joins the EXACT team of
+        // the planter object, so with two same-faction players the owner is
+        // the producer's exact controlling player, never a first-faction-match
+        // lookup. Unresolved/ownerless producers keep the legacy team-only
+        // fallback (residual producer chain links can legitimately be gone).
+        let source_owner_player_id = producer.and_then(|pid| {
+            let source = self.objects.get(&pid)?;
+            if source.owner_player_id.is_some() {
+                self.player_owner_for_host_object(source)
+            } else {
+                None
+            }
+        });
+        let id = self.create_object_for_owner_or_team_with_effects(
+            template_name,
+            team,
+            source_owner_player_id,
+            position,
+            None,
+            effects,
+        )?;
         // Bound DemoTrapUpdate templates keep the factory-admitted runtime:
         // C++ createObject + setProducer only — no residual profile, weapon
         // strip, KindOf add, stealth grant, or invented place audio.
@@ -750,9 +770,29 @@ impl GameLogic {
             return None;
         }
         self.ensure_residual_mine_template(template_name, kind);
-        let id = self.create_object_with_script_effects(
+        // C++ GenerateMinefieldBehavior.cpp:229/291/319/384 placeMines uses
+        // `obj->getControllingPlayer()->getDefaultTeam()` and
+        // SpecialAbilityUpdate.cpp:1628 createSpecialObject uses
+        // `getObject()->getTeam()` — both join the new mine/charge to the
+        // EXACT team of the generating object, so with two same-faction
+        // players the owner is the producer's exact controlling player, never
+        // a first-faction-match lookup. Residual divergence note: the C++
+        // behavior-bearing object is alive at generation time, but this chain
+        // passes a producer link (invoker/transport) that can legitimately be
+        // gone or ownerless, so unresolved producers keep the legacy team-only
+        // fallback instead of failing closed.
+        let source_owner_player_id = producer.and_then(|pid| {
+            let source = self.objects.get(&pid)?;
+            if source.owner_player_id.is_some() {
+                self.player_owner_for_host_object(source)
+            } else {
+                None
+            }
+        });
+        let id = self.create_object_for_owner_or_team_with_effects(
             template_name,
             team,
+            source_owner_player_id,
             position,
             interpreter,
             effects,

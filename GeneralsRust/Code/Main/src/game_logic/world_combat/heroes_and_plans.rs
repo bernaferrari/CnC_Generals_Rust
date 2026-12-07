@@ -1602,10 +1602,13 @@ impl GameLogic {
         );
 
         // C++ SUPERWEAPON_Frenzy* OCL Frenzy_InvisibleMarker + DeletionUpdate residual.
+        // The invoker object threads the exact controlling player into the
+        // CreateObject nugget ownership (ObjectCreationList.cpp:1302-1305).
         let _ = self.spawn_frenzy_invisible_marker_with_effects(
             caster_team,
             location,
             level,
+            caster_id,
             presentation_effects,
         );
 
@@ -2741,11 +2744,14 @@ impl GameLogic {
         );
 
         // C++ OCL RepairVehiclesInArea_InvisibleMarker + DeletionUpdate 0 residual.
-        // Marker team is visual/faction identity; heal filter used player relationship.
+        // The invoker object threads the exact controlling player into the
+        // CreateObject nugget ownership (ObjectCreationList.cpp:1302-1305);
+        // the heal filter above separately used player relationship.
         let _ = self.spawn_emergency_repair_marker_with_effects(
             caster_team,
             location,
             level,
+            caster_id,
             presentation_effects,
         );
 

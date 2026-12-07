@@ -359,3 +359,229 @@ fn carpet_bomb_transport_and_payload_join_the_invokers_exact_controlling_player(
         "payload joins the controlling player's DEFAULT team"
     );
 }
+
+// ---------------------------------------------------------------------------
+// CreateObject-nugget residual ownership regression tests.
+//
+// C++ citations — GeneralsMD/Code/GameEngine/Source/GameLogic/Object/ObjectCreationList.cpp,
+// `GenericObjectCreationNugget::reallyCreate` (the CreateObject nugget behind
+// SUPERWEAPON_Frenzy*, SUPERWEAPON_GPSScrambler, SUPERWEAPON_EmergencyRepair*
+// and OCL_EMPPulseEffectSpheroids):
+// - lines 1302-1305: `if( sourceObj && sourceObj->getControllingPlayer() )
+//   debrisOwner = sourceObj->getControllingPlayer()->getDefaultTeam();`
+// - line 1345: `TheThingFactory->newObject( objectININame, debrisOwner );`
+// OCLSpecialPower.cpp:163-185 fires those OCLs with the invoker as primary, so
+// the created object joins the invoker's EXACT controlling player's default
+// Team — never a faction-label lookup once two same-faction players share a
+// skirmish.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn emp_pulse_spheroid_joins_the_producers_exact_controlling_player() {
+    let mut world = GameLogic::new();
+    add_two_china_players(&mut world);
+    add_command_center_template(&mut world, "ChinaCommandCenter");
+    assert!(
+        world.unique_player_id_for_team(Team::China).is_none(),
+        "fixture premise: two same-faction players defeat faction-label ownership"
+    );
+    // The producer (invoker) belongs to the NON-FIRST same-faction player.
+    let cc_id = world
+        .create_object_for_player("ChinaCommandCenter", 1, Vec3::new(0.0, 0.0, 0.0))
+        .expect("command center");
+    assert_eq!(world.objects[&cc_id].owner_player_id, Some(1));
+
+    let spheroid_id = world
+        .spawn_emp_pulse_spheroid(Vec3::new(100.0, 0.0, 100.0), cc_id)
+        .expect("EMP pulse spheroid");
+    let spheroid = world.host_object(spheroid_id).expect("spheroid object");
+    // C++ ObjectCreationList.cpp:1302-1305/1345 — the spheroid owner is the
+    // source object's exact controlling player (player 1), never player 0 and
+    // never ownerless.
+    assert_eq!(
+        spheroid.owner_player_id,
+        Some(1),
+        "EMP spheroid must be controlled by the producer's exact player"
+    );
+    assert_eq!(spheroid.team, Team::China, "faction label is unchanged");
+    assert_eq!(
+        spheroid.team_instance_name, "teamPlayerBravo",
+        "spheroid joins the controlling player's DEFAULT team"
+    );
+}
+
+#[test]
+fn frenzy_marker_joins_the_invokers_exact_controlling_player() {
+    let mut world = GameLogic::new();
+    add_two_china_players(&mut world);
+    add_command_center_template(&mut world, "ChinaCommandCenter");
+    assert!(world.unique_player_id_for_team(Team::China).is_none());
+    let cc_id = world
+        .create_object_for_player("ChinaCommandCenter", 1, Vec3::new(0.0, 0.0, 0.0))
+        .expect("command center");
+
+    let marker_id = world
+        .spawn_frenzy_invisible_marker(
+            Team::China,
+            Vec3::new(100.0, 0.0, 100.0),
+            crate::game_logic::host_frenzy::HostFrenzyLevel::One,
+            Some(cc_id),
+        )
+        .expect("frenzy invisible marker");
+    let marker = world.host_object(marker_id).expect("marker object");
+    // C++ ObjectCreationList.cpp:1302-1305/1345 with OCLSpecialPower.cpp:163-185 —
+    // the invoker is the nugget primary, so the marker owner is the invoker's
+    // exact controlling player (player 1), never player 0 and never ownerless.
+    assert_eq!(
+        marker.owner_player_id,
+        Some(1),
+        "frenzy marker must be controlled by the invoker's exact player"
+    );
+    assert_eq!(marker.team, Team::China, "faction label is unchanged");
+    assert_eq!(
+        marker.team_instance_name, "teamPlayerBravo",
+        "marker joins the controlling player's DEFAULT team"
+    );
+}
+
+#[test]
+fn frenzy_marker_with_no_invoker_object_keeps_legacy_team_only_fallback() {
+    let mut world = GameLogic::new();
+    add_two_china_players(&mut world);
+    // Script/test convenience path with no C++ analog: caster_id None must not
+    // fail closed — byte-identical legacy creation (the faction-label lookup
+    // finds no unique player with two same-faction players, so the marker is
+    // ownerless exactly as before the fix).
+    let marker_id = world
+        .spawn_frenzy_invisible_marker(
+            Team::China,
+            Vec3::new(100.0, 0.0, 100.0),
+            crate::game_logic::host_frenzy::HostFrenzyLevel::One,
+            None,
+        )
+        .expect("legacy fallback still creates the marker");
+    let marker = world.host_object(marker_id).expect("marker object");
+    assert_eq!(
+        marker.owner_player_id, None,
+        "no invoker means no exact owner"
+    );
+    assert_eq!(marker.team, Team::China, "faction label is unchanged");
+}
+
+#[test]
+fn frenzy_marker_with_missing_invoker_object_creates_nothing() {
+    let mut world = GameLogic::new();
+    add_two_china_players(&mut world);
+    add_command_center_template(&mut world, "ChinaCommandCenter");
+    let cc_id = world
+        .create_object_for_player("ChinaCommandCenter", 1, Vec3::new(0.0, 0.0, 0.0))
+        .expect("command center");
+    // Remove the invoker object entirely: a present-but-missing source matches
+    // the landed deliver-payload rule (C++ ObjectCreationList.cpp:258-262 —
+    // no primary object means nothing is created).
+    world.destroy_object(cc_id).unwrap();
+    world.process_destroy_list();
+    assert!(world.host_object(cc_id).is_none());
+    assert!(
+        world
+            .spawn_frenzy_invisible_marker(
+                Team::China,
+                Vec3::new(100.0, 0.0, 100.0),
+                crate::game_logic::host_frenzy::HostFrenzyLevel::One,
+                Some(cc_id),
+            )
+            .is_none(),
+        "missing invoker object must create no marker"
+    );
+}
+
+#[test]
+fn gps_scrambler_marker_joins_the_invokers_exact_controlling_player() {
+    let mut world = GameLogic::new();
+    add_two_china_players(&mut world);
+    add_command_center_template(&mut world, "ChinaCommandCenter");
+    assert!(world.unique_player_id_for_team(Team::China).is_none());
+    let cc_id = world
+        .create_object_for_player("ChinaCommandCenter", 1, Vec3::new(0.0, 0.0, 0.0))
+        .expect("command center");
+
+    let marker_id = world
+        .spawn_gps_scrambler_marker(Team::China, Vec3::new(100.0, 0.0, 100.0), Some(cc_id))
+        .expect("gps scrambler invisible marker");
+    let marker = world.host_object(marker_id).expect("marker object");
+    // C++ ObjectCreationList.cpp:1302-1305/1345 with OCLSpecialPower.cpp:163-185.
+    assert_eq!(
+        marker.owner_player_id,
+        Some(1),
+        "gps scrambler marker must be controlled by the invoker's exact player"
+    );
+    assert_eq!(marker.team, Team::China, "faction label is unchanged");
+    assert_eq!(
+        marker.team_instance_name, "teamPlayerBravo",
+        "marker joins the controlling player's DEFAULT team"
+    );
+}
+
+#[test]
+fn emergency_repair_marker_joins_the_invokers_exact_controlling_player() {
+    let mut world = GameLogic::new();
+    add_two_china_players(&mut world);
+    add_command_center_template(&mut world, "ChinaCommandCenter");
+    assert!(world.unique_player_id_for_team(Team::China).is_none());
+    let cc_id = world
+        .create_object_for_player("ChinaCommandCenter", 1, Vec3::new(0.0, 0.0, 0.0))
+        .expect("command center");
+
+    let marker_id = world
+        .spawn_emergency_repair_marker(
+            Team::China,
+            Vec3::new(100.0, 0.0, 100.0),
+            crate::game_logic::host_emergency_repair::HostEmergencyRepairLevel::One,
+            Some(cc_id),
+        )
+        .expect("emergency repair invisible marker");
+    let marker = world.host_object(marker_id).expect("marker object");
+    // C++ ObjectCreationList.cpp:1302-1305/1345 with OCLSpecialPower.cpp:163-185.
+    assert_eq!(
+        marker.owner_player_id,
+        Some(1),
+        "emergency repair marker must be controlled by the invoker's exact player"
+    );
+    assert_eq!(marker.team, Team::China, "faction label is unchanged");
+    assert_eq!(
+        marker.team_instance_name, "teamPlayerBravo",
+        "marker joins the controlling player's DEFAULT team"
+    );
+}
+
+// C++ GenerateMinefieldBehavior.cpp:229/291/319/384 — placeMines joins each
+// mine to `obj->getControllingPlayer()->getDefaultTeam()`; with two
+// same-faction players that is the exact controlling player, not the first
+// faction match.
+#[test]
+fn land_mine_joins_the_producers_exact_controlling_player() {
+    let mut world = GameLogic::new();
+    add_two_china_players(&mut world);
+    add_command_center_template(&mut world, "ChinaCommandCenter");
+    assert!(world.unique_player_id_for_team(Team::China).is_none());
+    // The producer (generating object) belongs to the NON-FIRST same-faction player.
+    let cc_id = world
+        .create_object_for_player("ChinaCommandCenter", 1, Vec3::new(0.0, 0.0, 0.0))
+        .expect("command center");
+    assert_eq!(world.objects[&cc_id].owner_player_id, Some(1));
+
+    let mine_id = world
+        .place_land_mine(Team::China, Vec3::new(50.0, 0.0, 50.0), Some(cc_id))
+        .expect("land mine");
+    let mine = world.host_object(mine_id).expect("mine object");
+    assert_eq!(
+        mine.owner_player_id,
+        Some(1),
+        "land mine must be controlled by the producer's exact player"
+    );
+    assert_eq!(mine.team, Team::China, "faction label is unchanged");
+    assert_eq!(
+        mine.team_instance_name, "teamPlayerBravo",
+        "mine joins the controlling player's DEFAULT team"
+    );
+}

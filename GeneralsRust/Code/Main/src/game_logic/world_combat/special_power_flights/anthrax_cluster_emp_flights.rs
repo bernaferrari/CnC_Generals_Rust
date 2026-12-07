@@ -560,11 +560,24 @@ impl GameLogic {
         };
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        let team = self
-            .objects
-            .get(&producer)
-            .map(|o| o.team)
-            .unwrap_or(Team::Neutral);
+        // C++ ObjectCreationList.cpp:1302-1305 (GenericObjectCreationNugget::
+        // reallyCreate): OCL_EMPPulseEffectSpheroids is a CreateObject nugget,
+        // so the spheroid owner is the source object's EXACT controlling
+        // player (`getControllingPlayer()->getDefaultTeam()`), never a
+        // faction-label lookup (ambiguous with two same-faction players). A
+        // missing source object creates nothing, matching the landed
+        // deliver-payload siblings, and a dangling controller fails closed.
+        // An ownerless source keeps the legacy team-only fallback: retail
+        // producers always have a controlling player.
+        let (team, source_owner_player_id) = {
+            let source = self.objects.get(&producer)?;
+            let owner_player_id = if source.owner_player_id.is_some() {
+                Some(self.player_owner_for_host_object(source)?)
+            } else {
+                None
+            };
+            (source.team, owner_player_id)
+        };
         if !self.templates.contains_key(EMP_PULSE_EFFECT_SPHEROID) {
             let mut t = ThingTemplate::new(EMP_PULSE_EFFECT_SPHEROID);
             t.add_kind_of(KindOf::Immobile)
@@ -573,9 +586,12 @@ impl GameLogic {
             self.templates
                 .insert(EMP_PULSE_EFFECT_SPHEROID.to_string(), t);
         }
-        let sid = self.create_object_with_script_effects(
+        // C++ ObjectCreationList.cpp:1345: `newObject(tmpl, debrisOwner)` —
+        // the spheroid joins the controlling player's default Team.
+        let sid = self.create_object_for_owner_or_team_with_effects(
             EMP_PULSE_EFFECT_SPHEROID,
             team,
+            source_owner_player_id,
             position,
             None,
             presentation_effects,
@@ -620,11 +636,23 @@ impl GameLogic {
         use crate::game_logic::host_emp_pulse::EMP_SPHEROID_LIFETIME_FRAMES;
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        let team = self
-            .objects
-            .get(&producer)
-            .map(|o| o.team)
-            .unwrap_or(Team::Neutral);
+        // C++ ObjectCreationList.cpp:1302-1305 (GenericObjectCreationNugget::
+        // reallyCreate): the ProjectileDetonationOCL CreateObject nugget owns
+        // the spheroid through the source object's EXACT controlling player
+        // (`getControllingPlayer()->getDefaultTeam()`), never a faction-label
+        // lookup (ambiguous with two same-faction players). A missing source
+        // object creates nothing, matching the landed deliver-payload
+        // siblings, and a dangling controller fails closed. An ownerless
+        // source keeps the legacy team-only fallback.
+        let (team, source_owner_player_id) = {
+            let source = self.objects.get(&producer)?;
+            let owner_player_id = if source.owner_player_id.is_some() {
+                Some(self.player_owner_for_host_object(source)?)
+            } else {
+                None
+            };
+            (source.team, owner_player_id)
+        };
         if !self.templates.contains_key(EMP_PATRIOT_EFFECT_SPHEROID) {
             let mut t = ThingTemplate::new(EMP_PATRIOT_EFFECT_SPHEROID);
             t.add_kind_of(KindOf::Immobile)
@@ -633,9 +661,12 @@ impl GameLogic {
             self.templates
                 .insert(EMP_PATRIOT_EFFECT_SPHEROID.to_string(), t);
         }
-        let sid = self.create_object_with_script_effects(
+        // C++ ObjectCreationList.cpp:1345: `newObject(tmpl, debrisOwner)` —
+        // the spheroid joins the controlling player's default Team.
+        let sid = self.create_object_for_owner_or_team_with_effects(
             EMP_PATRIOT_EFFECT_SPHEROID,
             team,
+            source_owner_player_id,
             position,
             None,
             presentation_effects,
@@ -1071,11 +1102,13 @@ impl GameLogic {
         team: Team,
         position: Vec3,
         level: crate::game_logic::host_frenzy::HostFrenzyLevel,
+        caster_id: Option<ObjectId>,
     ) -> Option<ObjectId> {
         self.spawn_frenzy_invisible_marker_with_effects(
             team,
             position,
             level,
+            caster_id,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
     }
@@ -1085,10 +1118,33 @@ impl GameLogic {
         team: Team,
         position: Vec3,
         level: crate::game_logic::host_frenzy::HostFrenzyLevel,
+        caster_id: Option<ObjectId>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         use crate::game_logic::{KindOf, ThingTemplate};
 
+        // C++ ObjectCreationList.cpp:1302-1305 (GenericObjectCreationNugget::
+        // reallyCreate): SUPERWEAPON_Frenzy* is a CreateObject nugget fired
+        // by OCLSpecialPower with the invoker as primary
+        // (OCLSpecialPower.cpp:163-185), so the marker owner is the invoker's
+        // EXACT controlling player (`getControllingPlayer()->getDefaultTeam()`),
+        // never a faction-label lookup (ambiguous with two same-faction
+        // players). A present-but-missing invoker object creates nothing and
+        // a dangling controller fails closed, matching the landed
+        // deliver-payload siblings. No invoker object at all (script/test
+        // convenience paths with no C++ analog) or an ownerless invoker keeps
+        // the legacy team-only fallback byte-identical.
+        let source_owner_player_id = match caster_id {
+            Some(cid) => {
+                let source = self.objects.get(&cid)?;
+                if source.owner_player_id.is_some() {
+                    Some(self.player_owner_for_host_object(source)?)
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
         let tmpl = level.marker_template();
         if !self.templates.contains_key(tmpl) {
             let mut t = ThingTemplate::new(tmpl);
@@ -1097,9 +1153,12 @@ impl GameLogic {
                 .set_cost(0, 0);
             self.templates.insert(tmpl.to_string(), t);
         }
-        let mid = self.create_object_with_script_effects(
+        // C++ ObjectCreationList.cpp:1345: `newObject(tmpl, debrisOwner)` —
+        // the marker joins the controlling player's default Team.
+        let mid = self.create_object_for_owner_or_team_with_effects(
             tmpl,
             team,
+            source_owner_player_id,
             position,
             None,
             presentation_effects,

@@ -102,6 +102,7 @@ fn frenzy_deletion_update_preserves_marker_hp_and_emits_no_damage() {
             Team::China,
             Vec3::ZERO,
             crate::game_logic::host_frenzy::HostFrenzyLevel::One,
+            None,
         )
         .unwrap();
     let hp = world.host_object(id).unwrap().health.current;
