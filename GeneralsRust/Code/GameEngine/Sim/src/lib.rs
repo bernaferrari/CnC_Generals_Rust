@@ -3,6 +3,7 @@
 #![cfg_attr(not(test), deny(dead_code, clippy::unwrap_used))]
 
 pub mod a10_delivery;
+pub mod a10_flight;
 pub mod aircraft_producer;
 pub mod ai_economy;
 pub mod ai_placement;

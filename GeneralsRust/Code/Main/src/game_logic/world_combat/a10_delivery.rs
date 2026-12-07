@@ -1,15 +1,7 @@
 //! DeliverPayloadAIUpdate delivery → dive callbacks → parent movement.
-//! Host transport/weapon math remains the existing residual, not a second simulation.
+//! Sim owns flight state. The receiving world dispatches effects and installs movement.
 use super::*;
 use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
-
-/// Facts admitted by one dive phase; the actor itself stays in its owner.
-struct A10DiveContinuation {
-    previous_state: u8,
-    admitted_state: u8,
-    cue: Option<(String, Vec3)>,
-    strafe: Option<Vec3>,
-}
 
 impl GameLogic {
     pub(crate) fn update_a10_strike_flights_with_effects(
@@ -17,9 +9,7 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::combat::DamageType;
-        use crate::game_logic::host_a10_strike_flight::{
-            A10_START_DIVE_SOUND, A10_VULCAN_DELAY_FRAMES, tick_a10_dive,
-        };
+        const START_DIVE_SOUND: &str = "StartDive";
         use crate::game_logic::special_power_strikes::{
             A10_MISSILE_PRIMARY_DAMAGE, A10_MISSILE_PRIMARY_RADIUS, A10_PAYLOAD_TEMPLATE,
             A10_VULCAN_PRIMARY_DAMAGE, A10_VULCAN_PRIMARY_RADIUS,
@@ -70,13 +60,7 @@ impl GameLogic {
                 let object = self.objects.get_mut(&id).unwrap();
                 let position = object.get_position();
                 let data = object.a10_strike_transport.as_mut().unwrap();
-                if data.visible_payload_attempt_due(self.frame)
-                    && data.is_close_enough_to_target(position)
-                {
-                    data.begin_visible_payload_interval(self.frame)
-                } else {
-                    0
-                }
+                data.begin_visible_payload_interval(self.frame, position)
             };
             for _ in 0..attempts {
                 let Some(owner) =
@@ -87,7 +71,7 @@ impl GameLogic {
                             object
                                 .a10_strike_transport
                                 .as_ref()
-                                .filter(|data| data.missiles_remaining != 0)
+                                .filter(|data| data.missiles_remaining() != 0)
                                 .map(|_| object.owner_player_id)
                         })
                 else {
@@ -114,8 +98,7 @@ impl GameLogic {
                     // its current transform and target AFTER that callback.
                     let facts = self.objects.get(&id).filter(|o| same_actor(o))
                         .and_then(|object| object.a10_strike_transport.as_ref().map(|data| {
-                            let slot = crate::game_logic::host_a10_strike_flight::A10_NUM_BONES
-                                .saturating_sub(data.missiles_remaining).saturating_add(1);
+                            let slot = data.next_payload_bone();
                             let drop = crate::game_logic::host_a10_strike_drop_log::a10_weapon_a_world_pos(
                                 object.get_position(), object.get_orientation(), slot);
                             (drop, data.target, object.movement.velocity, object.get_orientation())
@@ -167,7 +150,7 @@ impl GameLogic {
                     break;
                 };
                 data.complete_visible_payload_attempt();
-                let exhausted = data.missiles_remaining == 0;
+                let exhausted = data.missiles_remaining() == 0;
                 if exhausted {
                     self.a10_strike_flight_reg
                         .note_transport_payload_exhausted(delivery, id);
@@ -176,7 +159,7 @@ impl GameLogic {
 
             // Bounded borrowed dive phase. No movement is published before
             // its cue/weapon callbacks. Keep only owned continuation facts.
-            let Some(dive) = self
+            let Some((dive, cue)) = self
                 .objects
                 .get_mut(&id)
                 .filter(|o| same_actor(o))
@@ -188,38 +171,18 @@ impl GameLogic {
                         .template
                         .receiving_client_template
                         .as_ref()
-                        .and_then(|template| template.per_unit_sound_event(A10_START_DIVE_SOUND))
+                        .and_then(|template| template.per_unit_sound_event(START_DIVE_SOUND))
                         .filter(|name| !name.is_empty())
                         .map(str::to_owned);
                     let data = object.a10_strike_transport.as_mut()?;
-                    let previous = data.dive_state;
-                    let dive =
-                        tick_a10_dive(&mut data.dive_state, position, data.target, velocity, 22.0);
-                    let cue = dive
-                        .start_dive
-                        .then_some(cue)
-                        .flatten()
-                        .map(|cue| (cue, position));
-                    let strafe = if dive.should_strafe
-                        && self.frame.saturating_sub(data.last_vulcan_frame)
-                            >= A10_VULCAN_DELAY_FRAMES
-                    {
-                        data.last_vulcan_frame = self.frame;
-                        Some(dive.strafe_point)
-                    } else {
-                        None
-                    };
-                    Some(A10DiveContinuation {
-                        previous_state: previous,
-                        admitted_state: data.dive_state,
-                        cue,
-                        strafe,
-                    })
+                    let dive = data.advance_dive(self.frame, position, velocity);
+                    let cue = cue.filter(|_| dive.start_dive).map(|cue| (cue, position));
+                    Some((dive, cue))
                 })
             else {
                 continue;
             };
-            if let Some((cue, position)) = dive.cue {
+            if let Some((cue, position)) = cue {
                 self.queue_audio_event(
                     crate::game_logic::AudioEventRequest::new(&cue)
                         .with_position(position)
@@ -259,22 +222,7 @@ impl GameLogic {
                     let position = object.get_position();
                     let current_velocity = object.movement.velocity;
                     let data = object.a10_strike_transport.as_mut()?;
-                    let mut vertical_state = if data.dive_state == dive.admitted_state {
-                        dive.previous_state
-                    } else {
-                        data.dive_state
-                    };
-                    let vertical = tick_a10_dive(
-                        &mut vertical_state,
-                        position,
-                        data.target,
-                        current_velocity,
-                        22.0,
-                    );
-                    let (mut next, mut velocity, at_exit) = data.tick_transport(position);
-                    next.y = vertical.new_y;
-                    velocity.y = next.y - position.y;
-                    Some((next, velocity, at_exit))
+                    Some(data.advance_after_dive(dive, position, current_velocity))
                 });
             let Some((next, velocity, at_exit)) = transport_step else {
                 continue;
@@ -399,7 +347,7 @@ impl GameLogic {
                         && object
                             .a10_strike_transport
                             .as_ref()
-                            .is_some_and(|data| data.missiles_remaining != 0)
+                            .is_some_and(|data| data.missiles_remaining() != 0)
                 });
                 if !capable {
                     self.a10_strike_flight_reg

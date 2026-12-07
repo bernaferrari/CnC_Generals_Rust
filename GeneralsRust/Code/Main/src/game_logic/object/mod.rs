@@ -1378,7 +1378,7 @@ pub struct Object {
     /// C++ AmericaJetA10Thunderbolt transport residual.
     #[serde(default)]
     pub a10_strike_transport:
-        Option<crate::game_logic::host_a10_strike_flight::HostA10StrikeFlightData>,
+        Option<generals_sim::a10_flight::A10Flight>,
     /// C++ Leaflet AmericaJetB52 transport residual target.
     #[serde(default)]
     pub leaflet_transport_target: Option<glam::Vec3>,

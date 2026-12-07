@@ -1,6 +1,6 @@
 //! Actual receiving factory and callback boundaries; no Core registry or TLS fixtures.
 use super::*;
-use crate::game_logic::host_a10_strike_flight::{A10_DIVE_DIVING, A10_DIVE_PREDIVE, tick_a10_dive};
+use generals_sim::a10_flight::A10DivePhase;
 use crate::game_logic::special_power_strikes::{
     A10_PAYLOAD_TEMPLATE, A10_TRANSPORT, A10StrikeScienceTier,
 };
@@ -75,8 +75,8 @@ fn enter_dive(world: &mut GameLogic, jet: ObjectId) -> Vec3 {
             .a10_strike_transport
             .as_ref()
             .unwrap()
-            .dive_state,
-        A10_DIVE_PREDIVE
+            .dive_phase(),
+        A10DivePhase::Predive
     );
     for _ in 0..180 {
         let before = world.host_object(jet).unwrap().get_position();
@@ -88,8 +88,8 @@ fn enter_dive(world: &mut GameLogic, jet: ObjectId) -> Vec3 {
             .a10_strike_transport
             .as_ref()
             .unwrap()
-            .dive_state
-            != A10_DIVE_PREDIVE
+            .dive_phase()
+            != A10DivePhase::Predive
         {
             assert_eq!(
                 world
@@ -98,8 +98,8 @@ fn enter_dive(world: &mut GameLogic, jet: ObjectId) -> Vec3 {
                     .a10_strike_transport
                     .as_ref()
                     .unwrap()
-                    .dive_state,
-                A10_DIVE_DIVING
+                    .dive_phase(),
+                A10DivePhase::Diving
             );
             return before;
         }
@@ -249,20 +249,15 @@ fn earlier_actual_flight_lethal_damage_prevents_later_flight_movement_in_same_up
     assert_eq!((jet, later), (peer_jet, peer_later));
     enter_dive(&mut owner, jet);
     let actor = owner.host_object(jet).unwrap();
-    let data = actor.a10_strike_transport.as_ref().unwrap();
-    let mut state = data.dive_state;
-    let tick = tick_a10_dive(
-        &mut state,
-        actor.get_position(),
-        data.target,
-        actor.movement.velocity,
-        22.,
-    );
-    assert!(tick.should_strafe);
+    let mut flight = actor.a10_strike_transport.as_ref().unwrap().clone();
+    let strafe_point = flight
+        .advance_dive(owner.frame + 1, actor.get_position(), actor.movement.velocity)
+        .strafe
+        .expect("flight can strafe on the next update");
     {
         let (actor, fixture_partition_actor) = owner.host_object_and_partition_mut(later).unwrap();
         actor.set_position_with_partition_owner(
-            tick.strafe_point,
+            strafe_point,
             0,
             &mut Default::default(),
             fixture_partition_actor,
@@ -287,7 +282,7 @@ fn earlier_actual_flight_lethal_damage_prevents_later_flight_movement_in_same_up
         .a10_strike_transport
         .as_ref()
         .unwrap()
-        .missiles_remaining;
+        .missiles_remaining();
     owner.frame += 1;
     owner.update_a10_strike_flights();
     let dead = owner.host_object(later).unwrap();
@@ -302,11 +297,11 @@ fn earlier_actual_flight_lethal_damage_prevents_later_flight_movement_in_same_up
     );
     assert_eq!(
         dead.get_position(),
-        tick.strafe_point,
+        strafe_point,
         "a dead later source must not already have moved in a previous batch"
     );
     if let Some(data) = dead.a10_strike_transport.as_ref() {
-        assert_eq!(data.missiles_remaining, prior_drop_count);
+        assert_eq!(data.missiles_remaining(), prior_drop_count);
     }
     assert_eq!(
         peer.host_object(peer_later).unwrap().get_position(),
@@ -348,7 +343,7 @@ fn actual_visible_payload_uses_pre_movement_bones_and_explicit_receiving_control
             .a10_strike_transport
             .as_ref()
             .unwrap()
-            .missiles_remaining,
+            .missiles_remaining(),
         4
     );
 }
@@ -366,7 +361,7 @@ fn actual_payload_intervals_wait_through_n_plus_fifteen_and_fire_at_sixteen_acro
                 .a10_strike_transport
                 .as_ref()
                 .unwrap()
-                .missiles_remaining,
+                .missiles_remaining(),
             4
         );
         for elapsed in 1..=15 {
@@ -379,7 +374,7 @@ fn actual_payload_intervals_wait_through_n_plus_fifteen_and_fire_at_sixteen_acro
                     .a10_strike_transport
                     .as_ref()
                     .unwrap()
-                    .missiles_remaining,
+                    .missiles_remaining(),
                 4,
                 "no delivery through N+15 (N={first}, elapsed={elapsed})"
             );
@@ -393,7 +388,7 @@ fn actual_payload_intervals_wait_through_n_plus_fifteen_and_fire_at_sixteen_acro
                 .a10_strike_transport
                 .as_ref()
                 .unwrap()
-                .missiles_remaining,
+                .missiles_remaining(),
             2
         );
     }
@@ -632,7 +627,7 @@ fn actual_file_writer_preserves_a10_n_plus_fifteen_then_sixteen_future() {
             .a10_strike_transport
             .as_ref()
             .unwrap()
-            .missiles_remaining,
+            .missiles_remaining(),
         4
     );
     let dir = tempfile::TempDir::new().unwrap();
@@ -677,7 +672,7 @@ fn actual_file_writer_preserves_a10_n_plus_fifteen_then_sixteen_future() {
             .a10_strike_transport
             .as_ref()
             .unwrap()
-            .missiles_remaining,
+            .missiles_remaining(),
         4
     );
     for world in [&mut source, &mut restored] {
@@ -690,7 +685,7 @@ fn actual_file_writer_preserves_a10_n_plus_fifteen_then_sixteen_future() {
                 .a10_strike_transport
                 .as_ref()
                 .unwrap()
-                .missiles_remaining,
+                .missiles_remaining(),
             2
         );
     }
@@ -698,18 +693,7 @@ fn actual_file_writer_preserves_a10_n_plus_fifteen_then_sixteen_future() {
     let loaded = restored.host_object(jet).unwrap();
     assert_eq!(actual.get_position(), loaded.get_position());
     assert_eq!(actual.movement.velocity, loaded.movement.velocity);
-    assert_eq!(
-        actual
-            .a10_strike_transport
-            .as_ref()
-            .unwrap()
-            .next_drop_frame,
-        loaded
-            .a10_strike_transport
-            .as_ref()
-            .unwrap()
-            .next_drop_frame
-    );
+    assert_eq!(actual.a10_strike_transport, loaded.a10_strike_transport);
     assert_eq!(
         source
             .special_power_strikes
@@ -889,7 +873,7 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
             .a10_strike_transport
             .as_ref()
             .unwrap()
-            .missiles_remaining,
+            .missiles_remaining(),
         2
     );
     assert_eq!(
@@ -933,7 +917,7 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
             .a10_strike_transport
             .as_ref()
             .unwrap()
-            .missiles_remaining,
+            .missiles_remaining(),
         2
     );
 
@@ -949,7 +933,7 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
                 .a10_strike_transport
                 .as_ref()
                 .unwrap()
-                .next_drop_frame,
+                .next_drop_frame(),
             first + 32,
             "{owner}: absolute next-attempt deadline"
         );
@@ -975,7 +959,7 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
                 .a10_strike_transport
                 .as_ref()
                 .unwrap()
-                .missiles_remaining,
+                .missiles_remaining(),
             0,
             "{owner}: third actual payload interval"
         );
@@ -1300,7 +1284,7 @@ fn actual_same_id_same_role_replacement_is_not_a_historical_delivery_transport()
         .a10_strike_transport
         .as_ref()
         .unwrap()
-        .missiles_remaining;
+        .missiles_remaining();
     world.frame = 20;
     world.update_a10_strike_flights();
     assert_eq!(world.host_object(jet).unwrap().get_position(), pose);
@@ -1311,7 +1295,7 @@ fn actual_same_id_same_role_replacement_is_not_a_historical_delivery_transport()
             .a10_strike_transport
             .as_ref()
             .unwrap()
-            .missiles_remaining,
+            .missiles_remaining(),
         before_remaining
     );
     assert_eq!(world.a10_strike_flight_reg.missiles_dropped, missiles);

@@ -12,8 +12,6 @@ use super::VeterancyLevel;
 use super::Weapon;
 use super::combat;
 
-#[path = "host_a10_strike_flight.rs"]
-pub mod host_a10_strike_flight;
 
 #[path = "host_anthrax_bomb_flight.rs"]
 pub mod host_anthrax_bomb_flight;

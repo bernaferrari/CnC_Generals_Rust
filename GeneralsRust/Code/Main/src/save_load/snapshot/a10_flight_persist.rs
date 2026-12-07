@@ -1,6 +1,5 @@
-//! Versioned Main-owned A10 delivery registry continuation.
-//! Actor and projectile bincode layouts remain unchanged; durable ObjectId
-//! bindings are stored in the typed flight record.
+//! A-10 formation delivery and lighting continuation.
+//! Each aircraft stores its own flight state on its object record.
 use crate::game_logic::special_power_strikes::{
     HostSpecialPowerStrike, HostStrikePhase, HostSuperweaponKind,
 };
@@ -378,7 +377,7 @@ fn validate_registry(
             || row.missiles_scheduled > (row.transport_ids.len() as u32).saturating_mul(6)
             || row.payload_attempts_consumed
                 > (row.transport_ids.len() as u32)
-                    .saturating_mul(crate::game_logic::host_a10_strike_flight::A10_NUM_BONES)
+                    .saturating_mul(generals_sim::special_power_strikes::A10_VISIBLE_NUM_BONES)
             || row
                 .active_transports
                 .iter()
@@ -444,8 +443,7 @@ fn validate_registry(
                 let active = row.active_transports.contains(transport);
                 if !active
                     && !object.status.destroyed
-                    && residual.transport_alive
-                    && residual.missiles_remaining > 0
+                    && residual.missiles_remaining() > 0
                 {
                     return Err(corrupted(
                         "A10 transport with remaining payload is absent from active set",

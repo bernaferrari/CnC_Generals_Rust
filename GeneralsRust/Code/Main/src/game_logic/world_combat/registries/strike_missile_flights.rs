@@ -930,7 +930,7 @@ impl GameLogic {
         strike_id: Option<u32>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        use crate::game_logic::host_a10_strike_flight::HostA10StrikeFlightData;
+        use generals_sim::a10_flight::A10Flight;
         use crate::game_logic::special_power_strikes::{
             A10_FORMATIONION_SPACING, A10_STRIKE_SPECIAL_POWER, A10_TRANSPORT,
         };
@@ -1016,7 +1016,7 @@ impl GameLogic {
             let Some(generation) = self.objects.get(&tid).map(|object| object.visual_object_generation)
             else { break };
             let epoch = self.visual_world_epoch;
-            let mut data = HostA10StrikeFlightData::start_with_exit(launch, aim, exit, tier);
+            let mut data = A10Flight::new(launch, aim, exit);
             data.move_to = move_to;
             data.map_min = self.world_min;
             data.map_max = self.world_max;

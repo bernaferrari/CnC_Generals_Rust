@@ -1,43 +1,39 @@
-//! Host A10 Thunderbolt DeliverPayload residual (jet + missiles).
-//!
-//! C++: `SUPERWEAPON_A10ThunderboltMissileStrike1/2/3` DeliverPayload
-//! Transport=`AmericaJetA10Thunderbolt`, Payload=`A10ThunderboltMissile`,
-//! FormationSize 1/2/3, FormationSpacing 35, DropDelay 500ms,
-//! VisibleItemsDroppedPerInterval 2, VisibleNumBones 6.
-//!
-//! Residual playability slice:
-//! - Spawn jet transport residual toward target
-//! - Schedule missile drops along formation line with DropDelay stagger
-//! - Missiles dive and apply A10ThunderboltMissileWeapon residual
-//!
-//! Fail-closed: not full AmericaJetA10 pathfinder / preferred-height locomotor.
-
+//! A-10 route, dive and visible payload continuation from DeliverPayloadAIUpdate.
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::game_logic::host_deliver_payload::is_close_enough_to_target_squared_residual;
-use crate::game_logic::special_power_strikes::{
-    A10_DELIVERY_DISTANCE, A10_DIVE_END_DISTANCE, A10_DIVE_START_DISTANCE,
-    A10_FORMATIONION_SPACING, A10_MISSILE_PRIMARY_DAMAGE, A10_MISSILE_PRIMARY_RADIUS,
-    A10_PAYLOAD_TEMPLATE, A10_PRE_OPEN_DISTANCE, A10_TRANSPORT, A10StrikeScienceTier,
+use crate::delivery_flight::{
+    head_off_map_exit_point_residual, is_close_enough_to_target_squared_residual,
+    is_off_map_residual,
+};
+use crate::special_power_strikes::{
+    A10_DELIVERY_DISTANCE, A10_DIVE_END_DISTANCE, A10_DIVE_START_DISTANCE, A10_DROP_DELAY_FRAMES,
+    A10_PRE_OPEN_DISTANCE, A10_VISIBLE_ITEMS_DROPPED_PER_INTERVAL, A10_VISIBLE_NUM_BONES,
 };
 
-/// C++ DeliverPayloadAIUpdate `DIVESTATE_PREDIVE`.
-pub const A10_DIVE_PREDIVE: u8 = 0;
-/// C++ DeliverPayloadAIUpdate `DIVESTATE_DIVING`.
-pub const A10_DIVE_DIVING: u8 = 1;
-/// C++ DeliverPayloadAIUpdate `DIVESTATE_POSTDIVE`.
-pub const A10_DIVE_POSTDIVE: u8 = 2;
-/// Host residual preferred-height cruise (precise-Z off).
-pub const A10_CRUISE_HEIGHT: f32 = 140.0;
-/// C++ `ThingTemplate::getPerUnitSound("StartDive")`.
-pub const A10_START_DIVE_SOUND: &str = "StartDive";
-/// C++ A10ThunderboltVulcan DelayBetweenShots 60ms → 2 frames @ 30 FPS.
-pub const A10_VULCAN_DELAY_FRAMES: u32 = 2;
+const A10_CRUISE_HEIGHT: f32 = 140.0;
+const A10_FLIGHT_SPEED: f32 = 22.0;
+const A10_VULCAN_DELAY_FRAMES: u32 = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum A10DivePhase {
+    Predive,
+    Diving,
+    Postdive,
+}
+
+/// Carry the admitted dive phase across audio and weapon callbacks.
+#[derive(Debug, Clone, Copy)]
+pub struct A10DiveContinuation {
+    previous: A10DivePhase,
+    admitted: A10DivePhase,
+    pub start_dive: bool,
+    pub strafe: Option<Vec3>,
+}
 
 /// One tick of C++ DeliverPayloadAIUpdate dive + StrafingWeaponSlot (cpp:155-220).
 #[derive(Debug, Clone, Copy)]
-pub struct A10DiveTick {
+struct A10DiveTick {
     pub new_y: f32,
     pub start_dive: bool,
     pub should_strafe: bool,
@@ -47,8 +43,8 @@ pub struct A10DiveTick {
 /// Live Y-up residual of leftover `DeliverPayloadAIUpdate::update_dive_logic`.
 /// C++ `velocity.z` (up) is `vel.y` here. PREDIVE uses 2D start 500; DIVING
 /// ends on 3D 300; vulcan fires while diving and `vel.y < 5`.
-pub fn tick_a10_dive(
-    dive_state: &mut u8,
+fn tick_a10_dive(
+    dive_state: &mut A10DivePhase,
     pos: Vec3,
     target: Vec3,
     vel: Vec3,
@@ -60,7 +56,7 @@ pub fn tick_a10_dive(
         should_strafe: false,
         strafe_point: Vec3::new(target.x, 0.0, target.z),
     };
-    if *dive_state == A10_DIVE_POSTDIVE {
+    if *dive_state == A10DivePhase::Postdive {
         if pos.y < A10_CRUISE_HEIGHT {
             out.new_y = (pos.y + speed).min(A10_CRUISE_HEIGHT);
         } else {
@@ -72,17 +68,17 @@ pub fn tick_a10_dive(
     let dz = pos.z - target.z;
     let dy = pos.y - target.y;
     let dist2_sq = dx * dx + dz * dz;
-    if *dive_state == A10_DIVE_PREDIVE {
+    if *dive_state == A10DivePhase::Predive {
         out.new_y = pos.y.max(A10_CRUISE_HEIGHT);
         if dist2_sq <= A10_DIVE_START_DISTANCE * A10_DIVE_START_DISTANCE {
-            *dive_state = A10_DIVE_DIVING;
+            *dive_state = A10DivePhase::Diving;
             out.start_dive = true;
         }
         return out;
     }
     let dist3_sq = dist2_sq + dy * dy;
     if dist3_sq <= A10_DIVE_END_DISTANCE * A10_DIVE_END_DISTANCE {
-        *dive_state = A10_DIVE_POSTDIVE;
+        *dive_state = A10DivePhase::Postdive;
     } else {
         let dist3 = dist3_sq.sqrt();
         if dist3 > 1e-4 {
@@ -109,43 +105,23 @@ pub fn tick_a10_dive(
     out
 }
 
-/// Retail DropDelay residual (ms) for A10 payload sets.
-pub const A10_DROP_DELAY_MS: u32 = 500;
-/// DropDelay frames @ 30 FPS.
-pub const A10_DROP_DELAY_FRAMES: u32 = 15;
-/// Retail VisibleItemsDroppedPerInterval residual.
-pub const A10_ITEMS_PER_DROP: u32 = 2;
-/// Retail VisibleNumBones residual (max missiles per jet).
-pub const A10_NUM_BONES: u32 = 6;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HostA10StrikeFlightData {
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct A10Flight {
     pub target: Vec3,
     pub launch: Vec3,
-    #[serde(default)]
     pub exit: Vec3,
-    pub tier: A10StrikeScienceTier,
-    pub transport_alive: bool,
-    #[serde(default)]
-    pub passed_target: bool,
-    #[serde(default)]
-    pub last_vulcan_frame: u32,
+    passed_target: bool,
+    last_vulcan_frame: u32,
     /// C++ DeliverPayloadAIUpdate `m_diveState`.
-    #[serde(default)]
-    pub dive_state: u8,
+    dive_state: A10DivePhase,
     /// C++ DeliverPayload visible bones still to drop (VisibleNumBones 6).
-    #[serde(default)]
-    pub missiles_remaining: u32,
+    missiles_remaining: u32,
     /// Next frame a visible-payload pair may drop (DropDelay 15).
-    #[serde(default)]
-    pub next_drop_frame: u32,
+    next_drop_frame: u32,
     /// Previous 2D dist² for inbound DeliverPayload::isCloseEnoughToTarget.
-    #[serde(default = "host_a10_prev_dist_sq_default")]
     pub prev_dist_sq: f32,
     /// Map extent for C++ `isOffMap` / HeadOffMap HUGE_DIST (world_min/max).
-    #[serde(default)]
     pub map_min: Vec3,
-    #[serde(default)]
     pub map_max: Vec3,
     /// DeliverPayloadAIUpdate holds course and weapon target separately.
     pub move_to: Vec3,
@@ -154,31 +130,16 @@ pub struct HostA10StrikeFlightData {
     pub delay_until: Option<u32>,
 }
 
-fn host_a10_prev_dist_sq_default() -> f32 {
-    f32::MAX
-}
-
-impl HostA10StrikeFlightData {
-    pub fn start(launch: Vec3, target: Vec3, tier: A10StrikeScienceTier) -> Self {
-        Self::start_with_exit(launch, target, Vec3::ZERO, tier)
-    }
-
-    pub fn start_with_exit(
-        launch: Vec3,
-        target: Vec3,
-        exit: Vec3,
-        tier: A10StrikeScienceTier,
-    ) -> Self {
+impl A10Flight {
+    pub fn new(launch: Vec3, target: Vec3, exit: Vec3) -> Self {
         Self {
             target,
             launch,
             exit,
-            tier,
-            transport_alive: true,
             passed_target: false,
             last_vulcan_frame: 0,
-            dive_state: A10_DIVE_PREDIVE,
-            missiles_remaining: A10_NUM_BONES,
+            dive_state: A10DivePhase::Predive,
+            missiles_remaining: A10_VISIBLE_NUM_BONES,
             next_drop_frame: 0,
             prev_dist_sq: f32::MAX,
             map_min: Vec3::ZERO,
@@ -190,16 +151,29 @@ impl HostA10StrikeFlightData {
         }
     }
 
+    pub fn dive_phase(&self) -> A10DivePhase {
+        self.dive_state
+    }
+
+    pub fn missiles_remaining(&self) -> u32 {
+        self.missiles_remaining
+    }
+
+    pub fn next_drop_frame(&self) -> u32 {
+        self.next_drop_frame
+    }
+
+    pub fn next_payload_bone(&self) -> u32 {
+        A10_VISIBLE_NUM_BONES.saturating_sub(self.missiles_remaining) + 1
+    }
+
     fn map_extent_ok(&self) -> bool {
         self.map_max.x > self.map_min.x && self.map_max.z > self.map_min.z
     }
 
     /// C++ HeadOffMapState: after the target, dest is HUGE_DIST ahead.
     /// Returns (new_pos, vel, off_map / CLEAN_UP).
-    pub fn tick_transport(&mut self, pos: Vec3) -> (Vec3, Vec3, bool) {
-        use crate::game_logic::host_deliver_payload::{
-            head_off_map_exit_point_residual, is_off_map_residual,
-        };
+    fn tick_transport(&mut self, pos: Vec3) -> (Vec3, Vec3, bool) {
         let hx = self.move_to.x - self.launch.x;
         let hz = self.move_to.z - self.launch.z;
         if !self.passed_target {
@@ -233,11 +207,10 @@ impl HostA10StrikeFlightData {
         let dx = dest.x - pos.x;
         let dz = dest.z - pos.z;
         let dist = (dx * dx + dz * dz).sqrt();
-        let speed = 22.0_f32;
         let mut new_pos = pos;
-        new_pos.y = new_pos.y.max(140.0);
+        new_pos.y = new_pos.y.max(A10_CRUISE_HEIGHT);
         let vel = if dist >= 1.0 {
-            let step = speed.min(dist);
+            let step = A10_FLIGHT_SPEED.min(dist);
             new_pos.x += dx / dist * step;
             new_pos.z += dz / dist * step;
             new_pos - pos
@@ -263,7 +236,7 @@ impl HostA10StrikeFlightData {
 
     /// C++ `DeliverPayloadAIUpdate::isCloseEnoughToTarget` (DeliveryDistance 450,
     /// PreOpenDistance 0): inbound expands the allowed band to the sum.
-    pub fn is_close_enough_to_target(&mut self, pos: Vec3) -> bool {
+    fn is_close_enough_to_target(&mut self, pos: Vec3) -> bool {
         let dx = pos.x - self.target.x;
         let dz = pos.z - self.target.z;
         let current = dx * dx + dz * dz;
@@ -281,49 +254,94 @@ impl HostA10StrikeFlightData {
     /// A delivery at N with a 15-frame delay is next attempted at N+16.
     /// The initial six-item/zero-deadline state is the only unscheduled state;
     /// a later wrapped zero is a real absolute deadline.
-    pub(crate) fn visible_payload_attempt_due(&self, now: u32) -> bool {
+    fn visible_payload_attempt_due(&self, now: u32) -> bool {
         self.missiles_remaining != 0
-            && ((self.missiles_remaining == A10_NUM_BONES && self.next_drop_frame == 0)
+            && ((self.missiles_remaining == A10_VISIBLE_NUM_BONES && self.next_drop_frame == 0)
                 || now.wrapping_sub(self.next_drop_frame) < (1_u32 << 31))
     }
 
     /// Admit an interval without advancing delivered-item observations across
     /// synchronous constructors. Call complete only after each attempt returns.
-    pub(crate) fn begin_visible_payload_interval(&mut self, now: u32) -> u32 {
-        if !self.visible_payload_attempt_due(now) {
+    pub fn begin_visible_payload_interval(&mut self, now: u32, position: Vec3) -> u32 {
+        if !self.visible_payload_attempt_due(now) || !self.is_close_enough_to_target(position) {
             return 0;
         }
         self.next_drop_frame = now.wrapping_add(A10_DROP_DELAY_FRAMES + 1);
-        self.missiles_remaining.min(A10_ITEMS_PER_DROP)
+        self.missiles_remaining
+            .min(A10_VISIBLE_ITEMS_DROPPED_PER_INTERVAL)
     }
 
-    pub(crate) fn complete_visible_payload_attempt(&mut self) {
+    pub fn complete_visible_payload_attempt(&mut self) {
         self.missiles_remaining = self.missiles_remaining.saturating_sub(1);
     }
 
-    /// Value-level adapter retained for existing non-callback consumers.
-    pub fn take_visible_payload_drops(&mut self, now: u32) -> u32 {
-        let attempts = self.begin_visible_payload_interval(now);
-        for _ in 0..attempts {
-            self.complete_visible_payload_attempt();
+    pub fn advance_dive(
+        &mut self,
+        frame: u32,
+        position: Vec3,
+        velocity: Vec3,
+    ) -> A10DiveContinuation {
+        let previous = self.dive_state;
+        let tick = tick_a10_dive(
+            &mut self.dive_state,
+            position,
+            self.target,
+            velocity,
+            A10_FLIGHT_SPEED,
+        );
+        let can_strafe = tick.should_strafe
+            && frame.saturating_sub(self.last_vulcan_frame) >= A10_VULCAN_DELAY_FRAMES;
+        if can_strafe {
+            self.last_vulcan_frame = frame;
         }
-        attempts
+        A10DiveContinuation {
+            previous,
+            admitted: self.dive_state,
+            start_dive: tick.start_dive,
+            strafe: can_strafe.then_some(tick.strafe_point),
+        }
+    }
+
+    /// Re-evaluate height on the receiving actor's pose after its callbacks.
+    /// Only the first phase advances the canonical dive state.
+    pub fn advance_after_dive(
+        &mut self,
+        dive: A10DiveContinuation,
+        position: Vec3,
+        current_velocity: Vec3,
+    ) -> (Vec3, Vec3, bool) {
+        let mut phase = if self.dive_state == dive.admitted {
+            dive.previous
+        } else {
+            self.dive_state
+        };
+        let vertical = tick_a10_dive(
+            &mut phase,
+            position,
+            self.target,
+            current_velocity,
+            A10_FLIGHT_SPEED,
+        );
+        let (mut next, mut velocity, at_exit) = self.tick_transport(position);
+        next.y = vertical.new_y;
+        velocity.y = next.y - position.y;
+        (next, velocity, at_exit)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::ObjectId;
-    use generals_sim::a10_delivery::A10DeliveryRegistry;
+    use crate::a10_delivery::{A10DeliveryRegistry, A10StrikeScienceTier};
+    use generals_game_domain::ObjectId;
 
     #[test]
     fn close_enough_matches_cpp_delivery_distance() {
         // C++ DeliverPayloadAIUpdate.cpp:348-368 — 2D DeliveryDistance 450.
-        let mut data = HostA10StrikeFlightData::start(
+        let mut data = A10Flight::new(
             Vec3::new(0.0, 160.0, 0.0),
             Vec3::new(1000.0, 0.0, 0.0),
-            A10StrikeScienceTier::Level1,
+            Vec3::ZERO,
         );
         assert!(
             !data.is_close_enough_to_target(Vec3::new(0.0, 160.0, 0.0)),
@@ -338,11 +356,19 @@ mod tests {
             !data.is_close_enough_to_target(Vec3::new(550.0, 160.0, 0.0)),
             "exactly 450wu is outside the strict C++ band"
         );
-        assert_eq!(data.take_visible_payload_drops(0), 2);
-        assert_eq!(data.take_visible_payload_drops(1), 0);
-        assert_eq!(data.take_visible_payload_drops(A10_DROP_DELAY_FRAMES), 0);
+        let position = Vec3::new(600.0, 160.0, 0.0);
+        assert_eq!(data.begin_visible_payload_interval(0, position), 2);
+        assert_eq!(data.missiles_remaining, A10_VISIBLE_NUM_BONES);
+        for _ in 0..2 {
+            data.complete_visible_payload_attempt();
+        }
+        assert_eq!(data.begin_visible_payload_interval(1, position), 0);
         assert_eq!(
-            data.take_visible_payload_drops(A10_DROP_DELAY_FRAMES + 1),
+            data.begin_visible_payload_interval(A10_DROP_DELAY_FRAMES, position),
+            0
+        );
+        assert_eq!(
+            data.begin_visible_payload_interval(A10_DROP_DELAY_FRAMES + 1, position),
             2
         );
     }
@@ -350,11 +376,10 @@ mod tests {
     #[test]
     fn head_off_map_flies_past_target_then_destroys() {
         // C++ HeadOffMapState + CleanUpState: fly HUGE_DIST, destroy when isOffMap.
-        let mut data = HostA10StrikeFlightData::start_with_exit(
+        let mut data = A10Flight::new(
             Vec3::new(0.0, 160.0, 0.0),
             Vec3::new(100.0, 0.0, 0.0),
             Vec3::ZERO,
-            A10StrikeScienceTier::Level1,
         );
         data.map_min = Vec3::new(0.0, 0.0, 0.0);
         data.map_max = Vec3::new(200.0, 0.0, 200.0);
@@ -399,8 +424,7 @@ mod tests {
         assert!(!registry.delivery_is_final(delivery));
 
         let bytes = bincode_legacy::serialize(&registry).unwrap();
-        let mut restored: A10DeliveryRegistry =
-            bincode_legacy::deserialize(&bytes).unwrap();
+        let mut restored: A10DeliveryRegistry = bincode_legacy::deserialize(&bytes).unwrap();
         assert_eq!(
             restored.delivery_for_transport(ObjectId(20)),
             Some(delivery)
