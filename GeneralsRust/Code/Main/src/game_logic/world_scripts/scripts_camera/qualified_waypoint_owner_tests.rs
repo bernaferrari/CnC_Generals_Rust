@@ -126,11 +126,12 @@ fn team_waypoint_orders_choose_owned_path_and_preserve_or_clear_formation() {
         issue(&mut owner, team, &order);
         let object = owner.host_object(unit).unwrap();
         assert_eq!(object.formation_id, if flag == 0 { 0 } else { 19 });
-        let destination = if flag == 0 {
-            Vec3::new(80.0, 0.0, 90.0)
-        } else {
-            Vec3::new(84.0, 0.0, 96.0)
-        };
+        // C++ AIFollowWaypointPathState::onEnter (AIStates.cpp:3988-4007)
+        // derives as-team offsets as current position minus the live group
+        // center, never the stored formation slot. This single-unit team's
+        // center is the unit itself, so the offset is zero either way; the
+        // formation identity alone is preserved (id stays 19) or cleared.
+        let destination = Vec3::new(80.0, 0.0, 90.0);
         if kind == ScriptActionType::TeamFollowWaypointsExact {
             // Exact installs the authored path immediately; ordinary Follow
             // queues its pathfinding request at the original request phase.
