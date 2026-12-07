@@ -886,7 +886,7 @@ impl GameLogic {
                 let Some(radius) = self
                     .objects
                     .get(&id)
-                    .map(|object| object.geometry_info.major_radius)
+                    .map(|object| object.geometry_info().major_radius)
                 else {
                     continue;
                 };
@@ -989,7 +989,7 @@ impl GameLogic {
                 }
                 let Some(radius) = self
                     .host_object(current_transport)
-                    .map(|transport| transport.geometry_info.major_radius)
+                    .map(|transport| transport.geometry_info().major_radius)
                 else {
                     continue;
                 };
