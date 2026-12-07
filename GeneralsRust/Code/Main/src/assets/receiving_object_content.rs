@@ -183,6 +183,18 @@ impl ReceivingObjectContent {
             .admit_action_definitions(std::sync::Arc::new(definitions));
         Ok(())
     }
+    /// Adopt an action catalog assembled elsewhere from this admission's exact
+    /// base definitions. The startup command lane applies the same
+    /// Default/retail CommandButton-then-CommandSet order onto a clone of the
+    /// same post-SpecialPower catalog, so the adopted end state matches the
+    /// per-source serial admissions exactly.
+    pub(crate) fn admit_action_catalog(
+        &mut self,
+        definitions: game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
+    ) {
+        self.modules
+            .admit_action_definitions(std::sync::Arc::new(definitions));
+    }
     pub(crate) fn module_content(&self) -> &ReceivingModuleContent {
         &self.modules
     }

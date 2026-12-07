@@ -1165,7 +1165,7 @@ impl CnCGameEngine {
             Self::spawn_startup_map_load(
                 Arc::clone(&application_assets),
                 super::startup_definition_source::StartupSimulationRules::capture(&game_logic),
-                receiving_object_sources,
+                Arc::new(receiving_object_sources),
                 start_in_menu,
                 map_to_load,
                 startup_map_requested_from_cli,

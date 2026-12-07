@@ -1260,7 +1260,7 @@ impl CnCGameEngine {
     pub(super) fn spawn_startup_map_load(
         application_assets: Arc<std::sync::Mutex<crate::assets::manager::AssetManager>>,
         mut simulation_rules: super::startup_definition_source::StartupSimulationRules,
-        receiving_object_sources: super::object_ini_boot::ObjectSourceSnapshot,
+        receiving_object_sources: Arc<super::object_ini_boot::ObjectSourceSnapshot>,
         start_in_menu: bool,
         map_to_load: Option<String>,
         map_requested_from_cli: bool,
@@ -1301,7 +1301,7 @@ impl CnCGameEngine {
                     let replay_startup_requested = replay_to_load.is_some();
                     Self::emit_startup_load_progress(&sender, 0.14, "Startup archives ready");
 
-                    let extract_ini_text_from_archives = |virtual_path: &str| -> std::result::Result<Option<String>, String> {
+                    let extract_uncaptured_ini_text = |virtual_path: &str| -> std::result::Result<Option<String>, String> {
                         if let Some(text) = Self::read_startup_ini_from_disk(virtual_path) {
                             return Ok(Some(text));
                         }
@@ -1309,6 +1309,73 @@ impl CnCGameEngine {
                             &application_assets,
                             virtual_path,
                         )
+                    };
+
+                    // Capture every startup catalog and CRC input once. The serial
+                    // chain used to extract each text lazily and then re-extract it
+                    // for the init-table CRC; the immutable bundle serves both.
+                    let input_capture_timer = super::boot::BootStageTimer::start("worker.input_capture");
+                    let startup_input_paths = super::startup_ini_inputs::startup_ini_input_paths({
+                        let language = game_engine::common::ini::ini_webpage_url::get_registry_language();
+                        format!("Data/{}/CommandMap.ini", language.as_str())
+                    });
+                    let startup_inputs = Arc::new(
+                        super::startup_ini_inputs::StartupIniInputs::capture(
+                            &startup_input_paths,
+                            &extract_uncaptured_ini_text,
+                        ),
+                    );
+                    input_capture_timer.finish();
+
+                    // The init-table CRC consumes only immutable texts: overlap it
+                    // with the catalog chain and join at the original publish point.
+                    // The lane keeps the crate-source preference and the exact
+                    // loose-file-first then archive fallback for uncaptured paths.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let ini_crc_lane = {
+                        let crc_inputs = Arc::clone(&startup_inputs);
+                        let crc_object_sources = Arc::clone(&receiving_object_sources);
+                        let crc_assets = Arc::clone(&application_assets);
+                        std::thread::spawn(move || {
+                            let mut read_error = None;
+                            let crc = super::ini_crc_boot::calculate_game_engine_ini_crc_with_object_sources(
+                                |path| {
+                                    if let Some((_, text)) = crc_object_sources
+                                        .crate_sources()
+                                        .iter()
+                                        .find(|(source, _)| source == path)
+                                    {
+                                        return Some(text.clone());
+                                    }
+                                    let extracted = if let Some(entry) = crc_inputs.lookup(path) {
+                                        entry
+                                    } else if let Some(text) = Self::read_startup_ini_from_disk(path) {
+                                        Ok(Some(text))
+                                    } else {
+                                        super::startup_definition_source::read_optional_text(
+                                            &crc_assets,
+                                            path,
+                                        )
+                                    };
+                                    match extracted {
+                                        Ok(text) => text,
+                                        Err(error) => {
+                                            read_error.get_or_insert(error);
+                                            None
+                                        }
+                                    }
+                                },
+                                crc_object_sources.sources(),
+                            );
+                            (crc, read_error)
+                        })
+                    };
+
+                    let extract_ini_text_from_archives = |virtual_path: &str| -> std::result::Result<Option<String>, String> {
+                        if let Some(entry) = startup_inputs.lookup(virtual_path) {
+                            return entry;
+                        }
+                        extract_uncaptured_ini_text(virtual_path)
                     };
 
                     // C++ parity: force eager initialization of the lazy stores/managers that
@@ -1662,6 +1729,167 @@ impl CnCGameEngine {
                     // System.ini is already in this list; no synthetic tracer replay.
                     // SpecialPower is admitted before Objects (GameEngine.cpp443),
                     // while command buttons/sets are admitted later below.
+                    // The command catalog lane clones the post-SpecialPower action
+                    // definitions and applies the same Default/retail CommandButton
+                    // then CommandSet order the serial chain admits after Object
+                    // admission. Neither the typed nor the legacy command parses
+                    // allocate shared name keys nor touch Object-admission stores,
+                    // so the lane safely overlaps Object admission; its catalog is
+                    // only committed at the original sequence point below. The
+                    // CommandMap lane writes only the disjoint meta-map store.
+                    // Both lanes rebind the exact worker service owners: TLS does
+                    // not cross threads, and generic INI parsing reads ambient
+                    // registries. wasm32 keeps the original serial path below.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let command_catalog_lane = {
+                        let lane_inputs = Arc::clone(&startup_inputs);
+                        let lane_assets = Arc::clone(&application_assets);
+                        let lane_sciences = std::sync::Arc::clone(&science_names);
+                        let lane_common = game_engine::common::common_services::try_common_services();
+                        let lane_world = Arc::clone(&prepare_world);
+                        let lane_main = crate::main_services::try_main_services();
+                        let mut lane_actions = startup_actions.clone();
+                        std::thread::spawn(move || {
+                            let lane_work = move || -> std::result::Result<(
+                                game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
+                                bool,
+                                bool,
+                            ), String> {
+                                let extract = |virtual_path: &str| -> std::result::Result<Option<String>, String> {
+                                    if let Some(entry) = lane_inputs.lookup(virtual_path) {
+                                        return entry;
+                                    }
+                                    if let Some(text) = Self::read_startup_ini_from_disk(virtual_path) {
+                                        return Ok(Some(text));
+                                    }
+                                    super::startup_definition_source::read_optional_text(
+                                        &lane_assets,
+                                        virtual_path,
+                                    )
+                                };
+                                let button_timer = super::boot::BootStageTimer::start("worker.command_button_lane_parse");
+                                let mut command_buttons_parsed = false;
+                                for button_path in [
+                                    "Data/INI/Default/CommandButton.ini",
+                                    "Data/INI/CommandButton.ini",
+                                ] {
+                                    if let Some(content) = extract(button_path)? {
+                                        if let Err(err) = lane_actions.apply_source_with_load_type(
+                                            &content,
+                                            &lane_sciences,
+                                            game_engine::common::ini::INILoadType::Overwrite,
+                                        ) {
+                                            return Err(format!("Failed admitting receiving CommandButton.ini '{button_path}': {err}"));
+                                        }
+                                        let mut ini = game_engine::common::ini::INI::new();
+                                        ini.set_receiving_science_names(std::sync::Arc::clone(&lane_sciences));
+                                        match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
+                                            Ok(()) => {
+                                                command_buttons_parsed = true;
+                                                info!("Loaded command button definitions from {}", button_path);
+                                            }
+                                            Err(err) => {
+                                                return Err(format!("Failed parsing CommandButton.ini '{button_path}': {err}"));
+                                            }
+                                        }
+                                    }
+                                }
+                                button_timer.finish();
+                                let set_timer = super::boot::BootStageTimer::start("worker.command_set_lane_parse");
+                                let mut command_sets_parsed = false;
+                                if command_buttons_parsed {
+                                    for set_path in ["Data/INI/Default/CommandSet.ini", "Data/INI/CommandSet.ini"] {
+                                        if let Some(content) = extract(set_path)? {
+                                            if let Err(err) = lane_actions.apply_source_with_load_type(
+                                                &content,
+                                                &lane_sciences,
+                                                game_engine::common::ini::INILoadType::Overwrite,
+                                            ) {
+                                                return Err(format!("Failed admitting receiving CommandSet.ini '{set_path}': {err}"));
+                                            }
+                                            let mut ini = game_engine::common::ini::INI::new();
+                                            match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
+                                                Ok(()) => {
+                                                    command_sets_parsed = true;
+                                                    info!("Loaded command set definitions from {}", set_path);
+                                                }
+                                                Err(err) => {
+                                                    return Err(format!("Failed parsing CommandSet.ini '{set_path}': {err}"));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                set_timer.finish();
+                                Ok((lane_actions, command_buttons_parsed, command_sets_parsed))
+                            };
+                            let _common_scope = lane_common.map(
+                                game_engine::common::common_services::CommonServicesScope::from_services,
+                            );
+                            gamelogic::system::engine_stores::with_world_services(&lane_world, || {
+                                if let Some(services) = lane_main.as_ref() {
+                                    crate::main_services::with_main_services(services, lane_work)
+                                } else {
+                                    lane_work()
+                                }
+                            })
+                        })
+                    };
+
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let command_map_lane = {
+                        let lane_inputs = Arc::clone(&startup_inputs);
+                        let lane_assets = Arc::clone(&application_assets);
+                        let lane_common = game_engine::common::common_services::try_common_services();
+                        let lane_world = Arc::clone(&prepare_world);
+                        let lane_main = crate::main_services::try_main_services();
+                        std::thread::spawn(move || {
+                            let lane_work = move || -> std::result::Result<Vec<String>, String> {
+                                let extract = |virtual_path: &str| -> std::result::Result<Option<String>, String> {
+                                    if let Some(entry) = lane_inputs.lookup(virtual_path) {
+                                        return entry;
+                                    }
+                                    if let Some(text) = Self::read_startup_ini_from_disk(virtual_path) {
+                                        return Ok(Some(text));
+                                    }
+                                    super::startup_definition_source::read_optional_text(
+                                        &lane_assets,
+                                        virtual_path,
+                                    )
+                                };
+                                let map_timer = super::boot::BootStageTimer::start("worker.command_map_lane_parse");
+                                // C++ loads "Data\{language}\CommandMap.ini" then
+                                // "Data\INI\CommandMap.ini" in this exact order.
+                                let mut command_map_sources = Vec::new();
+                                game_engine::common::ini::ini_command_map::init_meta_map();
+                                let language = game_engine::common::ini::ini_webpage_url::get_registry_language();
+                                let lang_path = format!("Data/{}/CommandMap.ini", language.as_str());
+                                for cmd_path in &[lang_path.as_str(), "Data/INI/CommandMap.ini", "Data/INI/CommandMapDebug.ini", "Data/INI/CommandMapDemo.ini"] {
+                                    if let Some(content) = extract(cmd_path)? {
+                                        let mut ini = game_engine::common::ini::INI::new();
+                                        match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
+                                            Ok(()) => info!("Loaded command map from {}", cmd_path),
+                                            Err(err) => warn!("Failed parsing CommandMap.ini '{}': {}", cmd_path, err),
+                                        }
+                                        command_map_sources.push(content);
+                                    }
+                                }
+                                map_timer.finish();
+                                Ok(command_map_sources)
+                            };
+                            let _common_scope = lane_common.map(
+                                game_engine::common::common_services::CommonServicesScope::from_services,
+                            );
+                            gamelogic::system::engine_stores::with_world_services(&lane_world, || {
+                                if let Some(services) = lane_main.as_ref() {
+                                    crate::main_services::with_main_services(services, lane_work)
+                                } else {
+                                    lane_work()
+                                }
+                            })
+                        })
+                    };
+
                     let object_admission_timer = super::boot::BootStageTimer::start("worker.object_admission");
                     let mut receiving_module_content=receiving_object_sources.admit_with_catalogs(science_names,std::sync::Arc::new(startup_actions))?;
                     let total_loaded = receiving_module_content.module_content().admitted_templates().count();
@@ -1671,26 +1899,39 @@ impl CnCGameEngine {
 
                     {
                         let crc_timer = super::boot::BootStageTimer::start("worker.ini_crc");
-                        let mut read_error = None;
-                        let crc = super::ini_crc_boot::calculate_game_engine_ini_crc_with_object_sources(
-                            |path| {
-                                if let Some((_, text)) = receiving_object_sources
-                                    .crate_sources()
-                                    .iter()
-                                    .find(|(source, _)| source == path)
-                                {
-                                    return Some(text.clone());
-                                }
-                                match extract_ini_text_from_archives(path) {
-                                    Ok(text) => text,
-                                    Err(error) => {
-                                        read_error.get_or_insert(error);
-                                        None
+                        // The lane started right after input capture; the join
+                        // preserves the original publish sequence point and fatal
+                        // extraction-error propagation. wasm32 keeps the original
+                        // serial computation at this point.
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let (crc, read_error) = match ini_crc_lane.join() {
+                            Ok(joined) => joined,
+                            Err(payload) => std::panic::resume_unwind(payload),
+                        };
+                        #[cfg(target_arch = "wasm32")]
+                        let (crc, read_error) = {
+                            let mut read_error = None;
+                            let crc = super::ini_crc_boot::calculate_game_engine_ini_crc_with_object_sources(
+                                |path| {
+                                    if let Some((_, text)) = receiving_object_sources
+                                        .crate_sources()
+                                        .iter()
+                                        .find(|(source, _)| source == path)
+                                    {
+                                        return Some(text.clone());
                                     }
-                                }
-                            },
-                            receiving_object_sources.sources(),
-                        );
+                                    match extract_ini_text_from_archives(path) {
+                                        Ok(text) => text,
+                                        Err(error) => {
+                                            read_error.get_or_insert(error);
+                                            None
+                                        }
+                                    }
+                                },
+                                receiving_object_sources.sources(),
+                            );
+                            (crc, read_error)
+                        };
                         if let Some(error) = read_error {
                             return Err(error);
                         }
@@ -1705,53 +1946,69 @@ impl CnCGameEngine {
                     // field is the authoritative producible template identity.
                     // Load it after Object INI so the GameLogic bridge can retain
                     // typed thing-template references instead of name heuristics.
-                    let command_button_timer = super::boot::BootStageTimer::start("worker.command_button_admission");
-                    let mut command_buttons_parsed = false;
-                    for button_path in [
-                        "Data/INI/Default/CommandButton.ini",
-                        "Data/INI/CommandButton.ini",
-                    ] {
-                        if let Some(content) = extract_ini_text_from_archives(button_path)? {
-                            if let Err(err) = receiving_module_content.admit_command_source(&content) {
-                                return Err(format!("Failed admitting receiving CommandButton.ini '{button_path}': {err}"));
-                            }
-                            let mut ini = game_engine::common::ini::INI::new();
-                            ini.set_receiving_science_names(receiving_module_content.module_content().science_facts());
-                            match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                Ok(()) => {
-                                    command_buttons_parsed = true;
-                                    info!("Loaded command button definitions from {}", button_path);
-                                }
-                                Err(err) => {
-                                    return Err(format!("Failed parsing CommandButton.ini '{button_path}': {err}"));
-                                }
-                            }
-                        }
-                    }
-                    command_button_timer.finish();
-
-                    let command_set_timer = super::boot::BootStageTimer::start("worker.command_set_admission");
-                    let mut command_sets_parsed = false;
-                    if command_buttons_parsed {
-                        for set_path in ["Data/INI/Default/CommandSet.ini", "Data/INI/CommandSet.ini"] {
-                            if let Some(content) = extract_ini_text_from_archives(set_path)? {
+                    // The lane did the parse work beside Object admission; this join
+                    // is the original post-Object sequence point. Committing the
+                    // lane-built catalog reproduces the exact final state of the
+                    // per-source serial admissions, and lane errors surface exactly
+                    // where the serial chain raised them. wasm32 keeps the serial
+                    // admission path inline.
+                    let command_commit_timer = super::boot::BootStageTimer::start("worker.command_catalog_commit");
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let (command_buttons_parsed, command_sets_parsed) = {
+                        let (action_catalog, buttons_parsed, sets_parsed) = match command_catalog_lane.join() {
+                            Ok(joined) => joined?,
+                            Err(payload) => std::panic::resume_unwind(payload),
+                        };
+                        receiving_module_content.admit_action_catalog(action_catalog);
+                        (buttons_parsed, sets_parsed)
+                    };
+                    #[cfg(target_arch = "wasm32")]
+                    let (command_buttons_parsed, command_sets_parsed) = {
+                        let mut command_buttons_parsed = false;
+                        for button_path in [
+                            "Data/INI/Default/CommandButton.ini",
+                            "Data/INI/CommandButton.ini",
+                        ] {
+                            if let Some(content) = extract_ini_text_from_archives(button_path)? {
                                 if let Err(err) = receiving_module_content.admit_command_source(&content) {
-                                    return Err(format!("Failed admitting receiving CommandSet.ini '{set_path}': {err}"));
+                                    return Err(format!("Failed admitting receiving CommandButton.ini '{button_path}': {err}"));
                                 }
                                 let mut ini = game_engine::common::ini::INI::new();
+                                ini.set_receiving_science_names(receiving_module_content.module_content().science_facts());
                                 match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
                                     Ok(()) => {
-                                        command_sets_parsed = true;
-                                        info!("Loaded command set definitions from {}", set_path);
+                                        command_buttons_parsed = true;
+                                        info!("Loaded command button definitions from {}", button_path);
                                     }
                                     Err(err) => {
-                                        return Err(format!("Failed parsing CommandSet.ini '{set_path}': {err}"));
+                                        return Err(format!("Failed parsing CommandButton.ini '{button_path}': {err}"));
                                     }
                                 }
                             }
                         }
-                    }
-                    command_set_timer.finish();
+                        let mut command_sets_parsed = false;
+                        if command_buttons_parsed {
+                            for set_path in ["Data/INI/Default/CommandSet.ini", "Data/INI/CommandSet.ini"] {
+                                if let Some(content) = extract_ini_text_from_archives(set_path)? {
+                                    if let Err(err) = receiving_module_content.admit_command_source(&content) {
+                                        return Err(format!("Failed admitting receiving CommandSet.ini '{set_path}': {err}"));
+                                    }
+                                    let mut ini = game_engine::common::ini::INI::new();
+                                    match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
+                                        Ok(()) => {
+                                            command_sets_parsed = true;
+                                            info!("Loaded command set definitions from {}", set_path);
+                                        }
+                                        Err(err) => {
+                                            return Err(format!("Failed parsing CommandSet.ini '{set_path}': {err}"));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        (command_buttons_parsed, command_sets_parsed)
+                    };
+                    command_commit_timer.finish();
 
                     let control_bar_bridge_timer = super::boot::BootStageTimer::start("worker.control_bar_bridge_refresh");
                     if command_buttons_parsed && command_sets_parsed {
@@ -1776,22 +2033,31 @@ impl CnCGameEngine {
                     // C++ parity: GameEngine.cpp:500-501 — load CommandMap.ini (language-specific + fallback).
                     // C++ loads "Data\{language}\CommandMap.ini" then "Data\INI\CommandMap.ini".
                     let command_map_timer = super::boot::BootStageTimer::start("worker.command_map_parse");
-                    let mut command_map_sources = Vec::new();
-                    game_engine::common::ini::ini_command_map::init_meta_map();
-                    {
-                        let language = game_engine::common::ini::ini_webpage_url::get_registry_language();
-                        let lang_path = format!("Data/{}/CommandMap.ini", language.as_str());
-                        for cmd_path in &[lang_path.as_str(), "Data/INI/CommandMap.ini", "Data/INI/CommandMapDebug.ini", "Data/INI/CommandMapDemo.ini"] {
-                            if let Some(content) = extract_ini_text_from_archives(cmd_path)? {
-                                let mut ini = game_engine::common::ini::INI::new();
-                                match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                    Ok(()) => info!("Loaded command map from {}", cmd_path),
-                                    Err(err) => warn!("Failed parsing CommandMap.ini '{}': {}", cmd_path, err),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let command_map_sources = match command_map_lane.join() {
+                        Ok(joined) => joined?,
+                        Err(payload) => std::panic::resume_unwind(payload),
+                    };
+                    #[cfg(target_arch = "wasm32")]
+                    let command_map_sources = {
+                        let mut command_map_sources = Vec::new();
+                        game_engine::common::ini::ini_command_map::init_meta_map();
+                        {
+                            let language = game_engine::common::ini::ini_webpage_url::get_registry_language();
+                            let lang_path = format!("Data/{}/CommandMap.ini", language.as_str());
+                            for cmd_path in &[lang_path.as_str(), "Data/INI/CommandMap.ini", "Data/INI/CommandMapDebug.ini", "Data/INI/CommandMapDemo.ini"] {
+                                if let Some(content) = extract_ini_text_from_archives(cmd_path)? {
+                                    let mut ini = game_engine::common::ini::INI::new();
+                                    match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
+                                        Ok(()) => info!("Loaded command map from {}", cmd_path),
+                                        Err(err) => warn!("Failed parsing CommandMap.ini '{}': {}", cmd_path, err),
+                                    }
+                                    command_map_sources.push(content);
                                 }
-                                command_map_sources.push(content);
                             }
                         }
-                    }
+                        command_map_sources
+                    };
                     command_map_timer.finish();
 
                     worker_stop_if_abandoned()?;

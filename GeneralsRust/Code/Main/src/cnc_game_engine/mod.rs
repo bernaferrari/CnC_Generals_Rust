@@ -112,6 +112,7 @@ mod minimap_bridge;
 mod mouse;
 mod startup_definition_source;
 mod startup_ini_content;
+mod startup_ini_inputs;
 mod startup_worker_owner;
 #[cfg(feature = "game_client")]
 mod translation_audio_phase;
