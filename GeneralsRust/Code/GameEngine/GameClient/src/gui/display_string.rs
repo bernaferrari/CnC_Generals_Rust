@@ -633,7 +633,9 @@ impl DisplayString {
             } else {
                 format!("{} {}", current, word)
             };
-            if font.measure_text(&candidate) > wrap_width && !current.is_empty() {
+            // C++ render2dsentence.cpp:783 wraps when line_width + word_width >= WrapWidth:
+            // an exact-fit word moves to the next line rather than staying.
+            if font.measure_text(&candidate) >= wrap_width && !current.is_empty() {
                 let width = font.measure_text(&current);
                 *max_width = (*max_width).max(width);
                 lines.push(current);
