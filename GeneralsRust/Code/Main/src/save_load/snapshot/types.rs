@@ -254,7 +254,7 @@ pub struct WorldSnapshot {
     /// Shared CaveIndex trackers. This is the Rust host continuation, not
     /// the positional C++ `CaveSystem::xfer` v1 wire representation.
     #[serde(default)]
-    pub cave_system: crate::game_logic::HostCaveSystem,
+    pub cave_system: generals_sim::cave::CaveSystem,
 
     /// C++ `Player::m_tunnelSystem` TunnelTracker communal pool.
     #[serde(default)]
@@ -599,7 +599,7 @@ impl Default for WorldSnapshot {
             object_triggers: Vec::new(),
             is_scoring_enabled: true,
             limit_superweapons: false,
-            cave_system: crate::game_logic::HostCaveSystem::new(),
+            cave_system: generals_sim::cave::CaveSystem::new(),
             tunnel_network: crate::game_logic::HostTunnelNetworkRegistry::new(),
             airfield_parking: AirfieldParkingWorldSnapshot::default(),
             world_runtime: super::world_runtime_persist::WorldRuntimeSnapshot::default(),

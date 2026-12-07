@@ -2,22 +2,15 @@
 use super::*;
 
 fn validate_cave_tracker(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
-    for (id, object) in &snapshot.objects {
-        if let Some(ModuleSnapshot::CaveContain { cave_index, .. }) =
-            object.modules.get("CaveContain")
-        {
-            if snapshot
-                .cave_system
-                .index_of(*id)
-                .is_some_and(|registered| registered != *cave_index)
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "CaveContain index disagrees with its registered tracker".into(),
-                ));
+    snapshot
+        .cave_system
+        .validate_registered_indices(snapshot.objects.iter().filter_map(|(id, object)| {
+            match object.modules.get("CaveContain") {
+                Some(ModuleSnapshot::CaveContain(payload)) => Some((*id, payload.cave_index)),
+                _ => None,
             }
-        }
-    }
-    Ok(())
+        }))
+        .map_err(SaveLoadError::Corrupted)
 }
 
 fn validate_flight_decks(snapshot: &WorldSnapshot, world: &GameLogic) -> SaveLoadResult<()> {
@@ -307,7 +300,9 @@ impl SnapshotBuilder {
             player_template_bindings: self.snapshot_player_template_bindings(game_logic)?,
             shroud,
             object_sightings,
-            railroad_cars: super::super::world_lifecycle::capture_railroad_cars(game_logic),
+            railroad_cars: game_logic.railroad.capture_continuations_in_order(
+                game_logic.host_objects().registered_values().map(|object| object.id),
+            ),
             camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
             object_instance_guards: self.snapshot_object_instance_guards(game_logic),
             overcharge_active: self.snapshot_overcharge_active(game_logic),
@@ -642,9 +637,11 @@ impl SnapshotBuilder {
 
         let body_rules_candidate =
             super::super::body_rules_persist::prepare_from_snapshot(snapshot)?;
-        super::super::world_lifecycle::preflight_railroad_owners(&snapshot.railroad_cars, |id| {
-            snapshot.objects.contains_key(&id)
-        })?;
+        generals_sim::railroad::HostRailroadRegistry::validate_continuations(
+            &snapshot.railroad_cars,
+            |id| snapshot.objects.contains_key(&id),
+        )
+        .map_err(SaveLoadError::Corrupted)?;
         for (owner, object) in &snapshot.objects {
             let Some(physics) = &object.lifecycle.components.physics else {
                 return Err(SaveLoadError::Corrupted(

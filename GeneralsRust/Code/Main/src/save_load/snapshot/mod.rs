@@ -151,6 +151,8 @@ mod types;
 mod w3d_ghost_save;
 #[cfg(test)]
 mod test_snapshot_defaults;
+#[cfg(test)]
+mod railroad_cave_wire_bytes_tests;
 
 #[cfg(test)]
 mod lifecycle_save_file;

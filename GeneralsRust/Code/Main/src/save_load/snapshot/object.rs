@@ -411,10 +411,7 @@ pub enum ModuleSnapshot {
     OpenContainDoor(u32),
     /// CaveContain's per-object state; original Team identity uses the
     /// existing validated original-Team snapshot capsule.
-    CaveContain {
-        needs_build_complete: bool,
-        cave_index: i32,
-    },
+    CaveContain(generals_sim::cave::CaveContainSnapshot),
     QueueExit(crate::game_logic::buildings::ProductionExitRuntimeState),
     /// Authoritative Object transform, in column-major order. Older records
     /// without this capsule retain their historical position/yaw restore.

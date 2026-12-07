@@ -1253,7 +1253,7 @@ impl GameLogic {
     /// against its installed objects, never an ambient compatibility world.
     pub fn restore_cave_system(
         &mut self,
-        system: crate::game_logic::HostCaveSystem,
+        system: generals_sim::cave::CaveSystem,
     ) -> Result<(), String> {
         self.install_saved_cave_system(system);
         self.finish_cave_system_postload()
@@ -1261,37 +1261,27 @@ impl GameLogic {
 
     pub(crate) fn install_saved_cave_system(
         &mut self,
-        mut system: crate::game_logic::HostCaveSystem,
+        system: generals_sim::cave::CaveSystem,
     ) {
         for object in self.objects.registered_values_mut() {
             if let Some(index) = system.index_of(object.id) {
                 object.cave_index = index;
             }
         }
-        system.set_capacity(self.cave_system.capacity());
-        self.cave_system = system;
+        self.cave_system.restore_from(system);
     }
 
     pub(crate) fn finish_cave_system_postload(&mut self) -> Result<(), String> {
-        let mut networks: Vec<_> = self.cave_system.networks().collect();
-        networks.sort_by_key(|(index, _)| *index);
-        let mut passengers = Vec::new();
-        for (_, network) in networks {
-            for &id in &network.contained {
-                if self.objects.get(&id).is_none() {
-                    return Err(format!("cave tracker postload object {} missing", id.0));
-                }
-                passengers.push(id);
-            }
-        }
-        for id in passengers {
+        self.cave_system
+            .validate_postload_objects(|id| self.objects.get(&id).is_some())?;
+        for id in self.cave_system.postload_passengers_in_index_order() {
             self.restore_cave_passenger_world_membership(id);
         }
         Ok(())
     }
 
     /// Mutable CaveSystem for snapshot tests / restore helpers.
-    pub fn cave_system_residual_mut(&mut self) -> &mut crate::game_logic::HostCaveSystem {
+    pub fn cave_system_residual_mut(&mut self) -> &mut generals_sim::cave::CaveSystem {
         &mut self.cave_system
     }
 

@@ -154,7 +154,7 @@ impl GameLogic {
         &mut self,
         entrance: ObjectId,
         rider: ObjectId,
-        cave_capture: Option<(i32, crate::game_logic::host_cave_system::CaveCaptureEvent)>,
+        cave_capture: Option<(i32, generals_sim::cave::CaveCaptureEvent)>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let Some((entrance_birth, rider_birth)) = self
@@ -193,11 +193,11 @@ impl GameLogic {
     pub(in crate::game_logic) fn apply_cave_capture_event_with_effects(
         &mut self,
         index: i32,
-        event: crate::game_logic::host_cave_system::CaveCaptureEvent,
+        event: generals_sim::cave::CaveCaptureEvent,
         entrance: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_cave_system::CaveCaptureEvent;
+        use generals_sim::cave::CaveCaptureEvent;
         match event {
             CaveCaptureEvent::None => {}
             CaveCaptureEvent::FirstOccupant(_) => {
@@ -365,7 +365,7 @@ impl GameLogic {
         Ok(true)
     }
 
-    pub fn cave_system_residual(&self) -> &crate::game_logic::host_cave_system::HostCaveSystem {
+    pub fn cave_system_residual(&self) -> &generals_sim::cave::CaveSystem {
         &self.cave_system
     }
 

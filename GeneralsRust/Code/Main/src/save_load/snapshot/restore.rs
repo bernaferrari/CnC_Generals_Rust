@@ -307,11 +307,11 @@ impl SnapshotBuilder {
                 ));
             }
             if object.modules.iter().any(|(key, value)| {
-                matches!(value, ModuleSnapshot::CaveContain { .. }) && key != "CaveContain"
+                matches!(value, ModuleSnapshot::CaveContain(_)) && key != "CaveContain"
             }) || object
                 .modules
                 .get("CaveContain")
-                .is_some_and(|value| !matches!(value, ModuleSnapshot::CaveContain { .. }))
+                .is_some_and(|value| !matches!(value, ModuleSnapshot::CaveContain(_)))
             {
                 return Err(SaveLoadError::Corrupted(
                     "Invalid CaveContain module owner".into(),
@@ -924,17 +924,14 @@ impl SnapshotBuilder {
                     }
                     object.containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(*countdown);
                 }
-                ModuleSnapshot::CaveContain {
-                    needs_build_complete,
-                    cave_index,
-                } => {
+                ModuleSnapshot::CaveContain(payload) => {
                     if !object.get_template().contain_module.kind.is_cave_contain() {
                         return Err(SaveLoadError::Corrupted(
                             "CaveContain state has no receiving cave".into(),
                         ));
                     }
-                    object.cave_needs_build_complete = *needs_build_complete;
-                    object.cave_index = *cave_index;
+                    object.cave_needs_build_complete = payload.needs_build_complete;
+                    object.cave_index = payload.cave_index;
                 }
                 ModuleSnapshot::BaseAi(_) | ModuleSnapshot::FollowPath(_) => {}
                 ModuleSnapshot::ObjectTransform(_) => {}

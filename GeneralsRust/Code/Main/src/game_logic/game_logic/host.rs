@@ -413,7 +413,7 @@ pub struct GameLogic {
     pub(crate) tunnel_network: crate::game_logic::host_tunnel_network::HostTunnelNetworkRegistry,
 
     /// C++ CaveSystem + CaveContain shared CaveIndex tracker.
-    pub(super) cave_system: crate::game_logic::host_cave_system::HostCaveSystem,
+    pub(super) cave_system: generals_sim::cave::CaveSystem,
     pub(crate) railroad: crate::game_logic::host_railroad::HostRailroadRegistry,
     pub(crate) railed_waypoints: Vec<crate::game_logic::host_railroad::HostWaypointSnap>,
 

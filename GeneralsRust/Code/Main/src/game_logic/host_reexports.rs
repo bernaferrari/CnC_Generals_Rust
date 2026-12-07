@@ -300,7 +300,6 @@ pub use generals_sim::bridge_behavior::{
     BRIDGE_SCAFFOLD_TEMPLATE, BRIDGE_SPLAT_DAMAGE, HostBridgeBehaviorRegistry,
     is_bridge_or_tower_template, is_bridge_span_template,
 };
-pub use super::host_cave_system::HostCaveSystem;
 pub use super::host_red_guard::{
     REDGUARD_DAMAGE, REDGUARD_MACHINE_GUN, REDGUARD_RANGE, is_red_guard_template, red_guard_weapon,
     is_red_guard_weapon_name, should_apply_bayonet_residual,

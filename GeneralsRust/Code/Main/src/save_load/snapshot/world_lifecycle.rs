@@ -1,39 +1,8 @@
 //! World lifecycle records and receiving-world identity fixups.
 
-use crate::game_logic::{GameLogic, HostRailroadCar, ObjectId};
+use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use super::WorldSnapshot;
-
-pub(super) fn capture_railroad_cars(game_logic: &GameLogic) -> Vec<HostRailroadCar> {
-    game_logic.host_objects().registered_values()
-        .filter_map(|object| game_logic.railroad.get(object.id))
-        .map(HostRailroadCar::capture_continuation)
-        .collect()
-}
-
-/// Reject a missing or duplicate car before committing any receiving state.
-pub(super) fn preflight_railroad_owners(
-    cars: &[HostRailroadCar],
-    mut contains_object: impl FnMut(ObjectId) -> bool,
-) -> SaveLoadResult<()> {
-    let mut seen = std::collections::HashSet::new();
-    for car in cars {
-        let id = car.object_id;
-        if id.0 == 0 || !contains_object(id) || !seen.insert(id) {
-            return Err(SaveLoadError::Corrupted(format!(
-                "invalid railroad continuation owner {}", id.0
-            )));
-        }
-        if !(0..=generals_sim::railroad::RAILROAD_UNHITCH_FRAMES + 1).contains(&car.unpulled_updates)
-            || car.puller_distance.is_some_and(|distance| !distance.is_finite())
-        {
-            return Err(SaveLoadError::Corrupted(format!(
-                "invalid railroad pull continuation for object {}", id.0
-            )));
-        }
-    }
-    Ok(())
-}
 
 pub(crate) fn apply_world_lifecycle(
     snapshot: &WorldSnapshot,
@@ -54,13 +23,14 @@ pub(crate) fn apply_world_lifecycle(
             candidates.push((*id, candidate));
         }
     }
-    preflight_railroad_owners(&snapshot.railroad_cars, |id| {
-        game_logic.host_objects().lookup(&id).is_some()
-    })?;
-    let mut railroad = crate::game_logic::host_railroad::HostRailroadRegistry::default();
-    for car in &snapshot.railroad_cars {
-        railroad.restore_car(car.clone());
-    }
+    generals_sim::railroad::HostRailroadRegistry::validate_continuations(
+        &snapshot.railroad_cars,
+        |id| game_logic.host_objects().lookup(&id).is_some(),
+    )
+    .map_err(SaveLoadError::Corrupted)?;
+    let railroad = generals_sim::railroad::HostRailroadRegistry::from_car_continuations(
+        &snapshot.railroad_cars,
+    );
     super::spawn_behavior_persist::restore(&snapshot.objects, game_logic, &mut candidates)?;
     validate_overlord_containment_candidates(game_logic, &candidates)?;
     let restored: Vec<_> = candidates.iter().map(|(id, _)| *id).collect();
@@ -340,7 +310,9 @@ mod tests {
         owner.objects.insert(ObjectId(7), object);
         owner.restore_railroad_car(car);
         let saved = WorldSnapshot {
-            railroad_cars: capture_railroad_cars(&owner),
+            railroad_cars: owner.railroad.capture_continuations_in_order(
+                owner.host_objects().registered_values().map(|object| object.id),
+            ),
             ..WorldSnapshot::default()
         };
         apply_world_lifecycle(&saved, &mut owner).unwrap();

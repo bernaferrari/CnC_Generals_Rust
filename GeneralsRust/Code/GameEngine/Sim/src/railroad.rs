@@ -920,6 +920,57 @@ impl HostRailroadRegistry {
         self.cars.insert(car.object_id, car);
     }
 
+    /// Capture continuations in the caller's object-registration order.
+    /// Objects without railroad state have no continuation, matching the
+    /// object-order scan C++ performs through RailroadBehavior instances.
+    pub fn capture_continuations_in_order(
+        &self,
+        object_ids: impl IntoIterator<Item = ObjectId>,
+    ) -> Vec<HostRailroadCar> {
+        object_ids
+            .into_iter()
+            .filter_map(|id| self.get(id))
+            .map(HostRailroadCar::capture_continuation)
+            .collect()
+    }
+
+    /// Reject malformed owners and pull continuations before any receiving
+    /// railroad state is replaced. Error strings are save-format compatibility
+    /// behavior and must not be softened or reordered.
+    pub fn validate_continuations(
+        cars: &[HostRailroadCar],
+        mut contains_object: impl FnMut(ObjectId) -> bool,
+    ) -> Result<(), String> {
+        let mut seen = std::collections::HashSet::new();
+        for car in cars {
+            let id = car.object_id;
+            if id.0 == 0 || !contains_object(id) || !seen.insert(id) {
+                return Err(format!("invalid railroad continuation owner {}", id.0));
+            }
+            if !(0..=RAILROAD_UNHITCH_FRAMES + 1).contains(&car.unpulled_updates)
+                || car
+                    .puller_distance
+                    .is_some_and(|distance| !distance.is_finite())
+            {
+                return Err(format!(
+                    "invalid railroad pull continuation for object {}",
+                    id.0
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Rebuild a registry from validated continuations. `restore_car` keeps
+    /// the C++ xfer rule that no running-audio handle survives save/load.
+    pub fn from_car_continuations(cars: &[HostRailroadCar]) -> Self {
+        let mut registry = Self::default();
+        for car in cars {
+            registry.restore_car(car.clone());
+        }
+        registry
+    }
+
     pub fn drain_audio(
         &mut self,
         order: impl Iterator<Item = ObjectId>,
@@ -1021,5 +1072,103 @@ mod pose_tests {
                 "{yaw} vs {expected_yaw}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod serde_tests {
+    use super::*;
+
+    #[test]
+    fn railroad_capture_preserves_input_order_and_omits_unregistered_ids() {
+        let mut registry = HostRailroadRegistry::default();
+        let mut first = HostRailroadCar::new_locomotive(ObjectId(9));
+        first.track_distance = 19.5;
+        first.held = true;
+        let mut second = HostRailroadCar::new_carriage(ObjectId(4));
+        second.track_distance = 7.25;
+        second.unpulled_updates = 2;
+        registry.restore_car(first);
+        registry.restore_car(second);
+
+        let captured =
+            registry.capture_continuations_in_order([ObjectId(4), ObjectId(999), ObjectId(9)]);
+
+        assert_eq!(
+            captured.iter().map(|car| car.object_id).collect::<Vec<_>>(),
+            vec![ObjectId(4), ObjectId(9)]
+        );
+        assert_eq!(captured[0].track_distance, 7.25);
+        assert_eq!(captured[0].unpulled_updates, 2);
+        assert_eq!(captured[1].track_distance, 19.5);
+        assert!(captured[1].held);
+    }
+
+    #[test]
+    fn railroad_validate_rejects_missing_zero_and_duplicate_owners() {
+        let valid = HostRailroadCar::new_locomotive(ObjectId(7));
+        assert!(
+            HostRailroadRegistry::validate_continuations(&[valid.clone()], |id| id == ObjectId(7))
+                .is_ok()
+        );
+
+        let zero = HostRailroadCar::new_locomotive(ObjectId(0));
+        assert_eq!(
+            HostRailroadRegistry::validate_continuations(&[zero], |_| true).unwrap_err(),
+            "invalid railroad continuation owner 0"
+        );
+        assert_eq!(
+            HostRailroadRegistry::validate_continuations(&[valid.clone()], |_| false).unwrap_err(),
+            "invalid railroad continuation owner 7"
+        );
+        assert_eq!(
+            HostRailroadRegistry::validate_continuations(&[valid.clone(), valid], |id| id
+                == ObjectId(7),)
+            .unwrap_err(),
+            "invalid railroad continuation owner 7"
+        );
+    }
+
+    #[test]
+    fn railroad_validate_rejects_invalid_pull_continuations() {
+        let mut invalid_count = HostRailroadCar::new_locomotive(ObjectId(7));
+        invalid_count.unpulled_updates = -1;
+        let mut overflow_count = invalid_count.clone();
+        overflow_count.unpulled_updates = RAILROAD_UNHITCH_FRAMES + 2;
+        let mut infinite = HostRailroadCar::new_locomotive(ObjectId(7));
+        infinite.puller_distance = Some(f32::INFINITY);
+        let mut nan = HostRailroadCar::new_locomotive(ObjectId(7));
+        nan.puller_distance = Some(f32::NAN);
+
+        for invalid in [invalid_count, overflow_count, infinite, nan] {
+            assert_eq!(
+                HostRailroadRegistry::validate_continuations(&[invalid], |_| true).unwrap_err(),
+                "invalid railroad pull continuation for object 7"
+            );
+        }
+
+        let mut boundary = HostRailroadCar::new_locomotive(ObjectId(7));
+        boundary.unpulled_updates = RAILROAD_UNHITCH_FRAMES + 1;
+        boundary.puller_distance = Some(55.5);
+        assert!(HostRailroadRegistry::validate_continuations(&[boundary], |_| true).is_ok());
+    }
+
+    #[test]
+    fn railroad_rebuild_preserves_continuation_and_resets_running_audio() {
+        let mut car = HostRailroadCar::new_locomotive(ObjectId(7));
+        car.conductor_state = HostConductorState::WaitAtStation;
+        car.track_distance = 55.0;
+        car.wait_at_station_timer = 12;
+        car.held = true;
+        car.running_sound_playing = true;
+
+        let registry = HostRailroadRegistry::from_car_continuations(&[car]);
+        let restored = registry.get(ObjectId(7)).unwrap();
+
+        assert_eq!(restored.conductor_state, HostConductorState::WaitAtStation);
+        assert_eq!(restored.track_distance, 55.0);
+        assert_eq!(restored.wait_at_station_timer, 12);
+        assert!(restored.held);
+        assert!(!restored.running_sound_playing);
     }
 }

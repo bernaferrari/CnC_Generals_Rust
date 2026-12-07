@@ -243,7 +243,7 @@ impl GameLogic {
             upgrade_die_reg: crate::game_logic::host_upgrade_die::HostUpgradeDieRegistry::new(),
             tunnel_network: crate::game_logic::host_tunnel_network::HostTunnelNetworkRegistry::new(
             ),
-            cave_system: crate::game_logic::host_cave_system::HostCaveSystem::new(),
+            cave_system: generals_sim::cave::CaveSystem::new(),
             railroad: crate::game_logic::host_railroad::HostRailroadRegistry::default(),
             railed_waypoints: Vec::new(),
             bridge_behavior:

@@ -48,6 +48,14 @@ pub enum CaveCaptureEvent {
     LastEmpty,
 }
 
+/// Per-object CaveContain wire payload. Field order is positional bincode
+/// compatibility across the Main snapshot boundary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaveContainSnapshot {
+    pub needs_build_complete: bool,
+    pub cave_index: i32,
+}
+
 /// Shared contain state for one CaveIndex.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CaveNetwork {
@@ -95,6 +103,15 @@ impl CaveSystem {
 
     pub fn capacity(&self) -> i32 {
         self.capacity.unwrap_or(UNADMITTED_GAMEDATA_CAPACITY)
+    }
+
+    /// Replace this tracker with saved state while preserving the receiving
+    /// world's effective session capacity. Capacity is session definition,
+    /// never serialized mutable tracker state.
+    pub fn restore_from(&mut self, other: Self) {
+        let capacity = self.capacity();
+        *self = other;
+        self.set_capacity(capacity);
     }
 
     pub fn index_of(&self, cave: ObjectId) -> Option<i32> {
@@ -296,5 +313,253 @@ impl CaveSystem {
             net.entry_cave.clear();
             net.controlling_team = None;
         }
+    }
+
+    /// Saved passengers in sorted CaveIndex order, preserving each network's
+    /// insertion order. XferLoad postprocessing consumes this owned ordering
+    /// before mutating object/world membership.
+    pub fn postload_passengers_in_index_order(&self) -> Vec<ObjectId> {
+        let mut networks: Vec<_> = self.networks.iter().collect();
+        networks.sort_by_key(|(index, _)| *index);
+        networks
+            .into_iter()
+            .flat_map(|(_, network)| network.contained.iter().copied())
+            .collect()
+    }
+
+    /// Validate every saved postload passenger before Main mutates object,
+    /// partition, AI-group, pathfinder, or drawable membership.
+    pub fn validate_postload_objects(
+        &self,
+        mut contains_object: impl FnMut(ObjectId) -> bool,
+    ) -> Result<(), String> {
+        for id in self.postload_passengers_in_index_order() {
+            if !contains_object(id) {
+                return Err(format!("cave tracker postload object {} missing", id.0));
+            }
+        }
+        Ok(())
+    }
+
+    /// Validate registered CaveContain indices in the caller's object order.
+    /// An unregistered object is legal; a registered mismatch is corrupt.
+    pub fn validate_registered_indices(
+        &self,
+        entries: impl IntoIterator<Item = (ObjectId, i32)>,
+    ) -> Result<(), String> {
+        for (object_id, cave_index) in entries {
+            if self
+                .index_of(object_id)
+                .is_some_and(|registered| registered != cave_index)
+            {
+                return Err("CaveContain index disagrees with its registered tracker".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_cave_maps_are_ordered_without_reordering_tracker_lists() {
+        fn populated(reverse: bool) -> CaveSystem {
+            let mut system = CaveSystem::new();
+            let indices: Vec<i32> = if reverse {
+                (0..32).rev().collect()
+            } else {
+                (0..32).collect()
+            };
+            for index in indices {
+                let first = ObjectId(100 + index as u32 * 2);
+                let second = ObjectId(first.0 + 1);
+                system.register_cave(second, index * 2);
+                system.register_cave(first, index * 2);
+                assert!(
+                    system
+                        .record_enter(index * 2, ObjectId(1000 + index as u32), second, Team::USA)
+                        .0
+                );
+                assert!(
+                    system
+                        .record_enter(index * 2, ObjectId(2000 + index as u32), first, Team::USA)
+                        .0
+                );
+            }
+            system
+        }
+
+        let first = populated(false);
+        let second = populated(true);
+        let bytes = bincode_legacy::serialize(&first).unwrap();
+        assert_eq!(bytes, bincode_legacy::serialize(&second).unwrap());
+        let mut restored: CaveSystem = bincode_legacy::deserialize(&bytes).unwrap();
+        assert_eq!(
+            restored.cave_ids_for_index(0),
+            vec![ObjectId(101), ObjectId(100)]
+        );
+        assert_eq!(
+            restored.contained_for_index(0),
+            vec![ObjectId(1000), ObjectId(2000)]
+        );
+        assert!(restored.network(1).is_none());
+        let outcome = restored.on_cave_destroyed(ObjectId(101));
+        assert_eq!(outcome.remapped_to, Some(ObjectId(100)));
+        assert_eq!(
+            restored.record_exit(0, ObjectId(1000), ObjectId(100)).0,
+            Some(ObjectId(100))
+        );
+    }
+
+    #[test]
+    fn first_occupant_captures_and_last_empty_uncaptures() {
+        // C++ CaveContain.cpp:254-336 recalcApparentControllingPlayer.
+        let mut sys = CaveSystem::new();
+        let a = ObjectId(1);
+        let b = ObjectId(2);
+        let u = ObjectId(10);
+        sys.register_cave(a, 3);
+        sys.register_cave(b, 3);
+        let (ok, ev) = sys.record_enter(3, u, a, Team::USA);
+        assert!(ok);
+        assert_eq!(ev, CaveCaptureEvent::FirstOccupant(Team::USA));
+        assert_eq!(sys.network(3).unwrap().controlling_team, Some(Team::USA));
+        let (_, ev) = sys.record_exit(3, u, b);
+        assert_eq!(ev, CaveCaptureEvent::LastEmpty);
+        assert!(sys.network(3).unwrap().controlling_team.is_none());
+    }
+
+    #[test]
+    fn same_index_shares_inventory_and_set_cave_index_switches_empty() {
+        // C++ CaveContain.cpp:43-47,236-249; ScriptActions.cpp:5063 SET_CAVE_INDEX.
+        let mut sys = CaveSystem::new();
+        let a = ObjectId(1);
+        let b = ObjectId(2);
+        let u = ObjectId(10);
+        sys.register_cave(a, 0);
+        sys.register_cave(b, 0);
+        assert!(sys.record_enter(0, u, a, Team::GLA).0);
+        assert!(sys.is_in_network(0, u));
+        assert!(!sys.try_set_cave_index(b, 1));
+        assert!(!sys.try_set_cave_index(a, 0));
+        let _ = sys.record_exit(0, u, b);
+        assert!(sys.try_set_cave_index(a, 0));
+        assert_eq!(sys.cave_ids_for_index(0), vec![b, a]);
+        assert!(sys.try_set_cave_index(b, 1));
+        assert_eq!(sys.index_of(b), Some(1));
+        assert_eq!(sys.index_switches, 2);
+    }
+
+    #[test]
+    fn last_cave_destroy_caves_in() {
+        // C++ CaveContain.cpp:197-211 + TunnelTracker.cpp:187-220.
+        let mut sys = CaveSystem::new();
+        let a = ObjectId(1);
+        let b = ObjectId(2);
+        let u = ObjectId(10);
+        sys.register_cave(a, 0);
+        sys.register_cave(b, 0);
+        assert!(sys.record_enter(0, u, a, Team::USA).0);
+        let keep = sys.on_cave_destroyed(a);
+        assert!(!keep.cave_in);
+        assert_eq!(keep.remapped_to, Some(b));
+        let last = sys.on_cave_destroyed(b);
+        assert!(last.cave_in);
+        assert_eq!(last.cave_in_units, vec![u]);
+        assert_eq!(sys.contained_for_index(0), vec![u]);
+        assert_eq!(sys.exits, 0);
+        sys.finish_cave_in(0);
+        assert!(sys.contained_for_index(0).is_empty());
+        assert_eq!(sys.exits, 0);
+        assert_eq!(sys.cave_ins, 1);
+        assert_eq!(sys.cave_in_kills, 1);
+    }
+
+    #[test]
+    fn restore_from_preserves_receiving_capacity() {
+        let mut receiving = CaveSystem::new();
+        receiving.set_capacity(2);
+        let mut incoming = CaveSystem::new();
+        incoming.set_capacity(9);
+        incoming.register_cave(ObjectId(20), 5);
+        assert!(
+            incoming
+                .record_enter(5, ObjectId(30), ObjectId(20), Team::USA)
+                .0
+        );
+
+        receiving.restore_from(incoming);
+
+        assert_eq!(receiving.capacity(), 2);
+        assert_eq!(receiving.cave_ids_for_index(5), vec![ObjectId(20)]);
+        assert_eq!(receiving.contained_for_index(5), vec![ObjectId(30)]);
+    }
+
+    #[test]
+    fn postload_passengers_are_sorted_by_index_without_sorting_network_lists() {
+        let mut system = CaveSystem::new();
+        system.register_cave(ObjectId(20), 7);
+        system.register_cave(ObjectId(10), -2);
+        assert!(
+            system
+                .record_enter(7, ObjectId(130), ObjectId(20), Team::USA)
+                .0
+        );
+        assert!(
+            system
+                .record_enter(7, ObjectId(120), ObjectId(20), Team::USA)
+                .0
+        );
+        assert!(
+            system
+                .record_enter(-2, ObjectId(140), ObjectId(10), Team::USA)
+                .0
+        );
+
+        assert_eq!(
+            system.postload_passengers_in_index_order(),
+            vec![ObjectId(140), ObjectId(130), ObjectId(120)]
+        );
+    }
+
+    #[test]
+    fn validate_postload_objects_preserves_missing_object_error() {
+        let mut system = CaveSystem::new();
+        system.register_cave(ObjectId(20), 5);
+        assert!(
+            system
+                .record_enter(5, ObjectId(30), ObjectId(20), Team::USA)
+                .0
+        );
+
+        assert!(
+            system
+                .validate_postload_objects(|id| id == ObjectId(30))
+                .is_ok()
+        );
+        assert_eq!(
+            system.validate_postload_objects(|_| false).unwrap_err(),
+            "cave tracker postload object 30 missing"
+        );
+    }
+
+    #[test]
+    fn validate_registered_indices_rejects_only_registered_mismatches() {
+        let mut system = CaveSystem::new();
+        system.register_cave(ObjectId(20), 5);
+
+        assert!(
+            system
+                .validate_registered_indices([(ObjectId(20), 5), (ObjectId(21), 8)])
+                .is_ok()
+        );
+        assert_eq!(
+            system
+                .validate_registered_indices([(ObjectId(20), 8)])
+                .unwrap_err(),
+            "CaveContain index disagrees with its registered tracker"
+        );
     }
 }

@@ -1365,6 +1365,8 @@ mod tests {
         let saved_speed = before.speed;
         let saved_dist = before.track_distance;
         let saved_state = before.conductor_state;
+        let saved_track = before.track.clone();
+        logic.set_railroad_held(id, true);
 
         use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot, apply_world_lifecycle};
         let bytes = SnapshotBuilder::new()
@@ -1383,6 +1385,8 @@ mod tests {
         assert!((after.speed - saved_speed).abs() < 1e-5);
         assert!((after.track_distance - saved_dist).abs() < 1e-5);
         assert!(after.track_data_loaded);
+        assert!(after.held);
+        assert_eq!(after.track, saved_track);
     }
 
     /// C++ FindPosByPathDistance station edge → APPLY_BRAKES → WAIT_AT_STATION.
