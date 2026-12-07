@@ -1708,9 +1708,21 @@ impl GameLogic {
                 )
             };
 
-            // --- Starting building (C++ placeStartingStructures) ---
+            // --- Starting building (C++ placeNetworkBuildingsForPlayer) ---
+            // GameLogic.cpp:524-553: the starting building is placed at
+            // Player_N_Start unconditionally for every occupied slot; objects
+            // the map pre-placed for the player (scouts, bunkers, outposts)
+            // never suppress the yard. This spawner can run twice within one
+            // map load, so the only skip is the player already owning the
+            // starting building template itself.
+            let owns_starting_building = !starting_building.is_empty()
+                && self.objects.registered_values().any(|o| {
+                    o.owner_player_id == Some(pid)
+                        && o.is_alive()
+                        && o.template_name.eq_ignore_ascii_case(starting_building.as_str())
+                });
             let mut base = self.player_base_position(pid);
-            if base.is_none() {
+            if !owns_starting_building {
                 // Wave 831/832: place at Player_N_Start when map has no faction army.
                 let building = starting_building.as_str();
                 let mut pos_opt: Option<Vec3> = None;
