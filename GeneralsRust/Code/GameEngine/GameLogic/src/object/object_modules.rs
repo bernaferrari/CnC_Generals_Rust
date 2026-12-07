@@ -1392,10 +1392,17 @@ impl Object {
                     })
                     .unwrap_or(crate::common::types::VeterancyLevel::Regular)
             };
+            // C++ ExperienceTracker.cpp:82-95 seeds XP from the owner
+            // template's ExperienceRequired. Read the table off the
+            // already-borrowed object (the tracker's ambient owner lookup
+            // would re-lock this object while we hold its write lock).
+            let required: [i32; 4] = std::array::from_fn(|level| {
+                guard.get_template().get_experience_required(level)
+            });
             if let Some((old_level, new_level)) = guard
                 .with_experience_tracker_mut(|tracker_guard| {
                     tracker_guard
-                        .set_veterancy_level(production_level)
+                        .set_veterancy_level_with_requirements(production_level, &required)
                         .map(|old_level| (old_level, tracker_guard.get_veterancy_level()))
                 })
                 .flatten()

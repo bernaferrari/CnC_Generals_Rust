@@ -275,6 +275,13 @@ impl Object {
         }
 
         if let Some(veterancy) = get_int(crate::common::well_known_keys::key_object_veterancy()) {
+            // C++ ExperienceTracker.cpp:82-95 seeds XP from the owner
+            // template's ExperienceRequired. Read the table off self before
+            // borrowing the tracker (its ambient owner lookup would re-lock
+            // this object while the write lock is held).
+            let required: [i32; 4] = std::array::from_fn(|level| {
+                self.get_template().get_experience_required(level)
+            });
             let applied = self.with_experience_tracker_mut(|guard| {
                 if guard.is_trainable() {
                     let level = match veterancy.clamp(0, 3) {
@@ -283,7 +290,7 @@ impl Object {
                         2 => VeterancyLevel::Elite,
                         _ => VeterancyLevel::Heroic,
                     };
-                    let _ = guard.set_veterancy_level(level);
+                    let _ = guard.set_veterancy_level_with_requirements(level, &required);
                     true
                 } else {
                     false

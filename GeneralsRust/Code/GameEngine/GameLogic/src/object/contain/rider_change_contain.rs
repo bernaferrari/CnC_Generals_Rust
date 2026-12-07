@@ -1084,7 +1084,17 @@ mod tests {
         );
         let mut rider_tracker = Box::new(crate::common::ExperienceTracker::new(97021));
         let mut bike_tracker = Box::new(crate::common::ExperienceTracker::new(97022));
-        rider_tracker.set_veterancy_level(crate::common::VeterancyLevel::Veteran);
+        let rider_required: [i32; 4] = std::array::from_fn(|level| {
+            rider
+                .read()
+                .expect("rider read")
+                .get_template()
+                .get_experience_required(level)
+        });
+        rider_tracker.set_veterancy_level_with_requirements(
+            crate::common::VeterancyLevel::Veteran,
+            &rider_required,
+        );
         rider.write().expect("rider write").experience_tracker = Some(rider_tracker);
         bike.write().expect("bike write").experience_tracker = Some(bike_tracker);
 
@@ -1129,7 +1139,17 @@ mod tests {
         reset_players();
         let object = owned_object("NontrainableExperienceReset", 97023, 0);
         let mut tracker = Box::new(crate::common::ExperienceTracker::new(97023));
-        tracker.set_veterancy_level(crate::common::VeterancyLevel::Veteran);
+        let object_required: [i32; 4] = std::array::from_fn(|level| {
+            object
+                .read()
+                .expect("object read")
+                .get_template()
+                .get_experience_required(level)
+        });
+        tracker.set_veterancy_level_with_requirements(
+            crate::common::VeterancyLevel::Veteran,
+            &object_required,
+        );
         object.write().expect("object write").experience_tracker = Some(tracker);
 
         assert!(

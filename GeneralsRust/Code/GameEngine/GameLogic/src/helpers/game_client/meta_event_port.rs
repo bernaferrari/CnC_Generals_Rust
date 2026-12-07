@@ -201,6 +201,14 @@ impl<'a> ClientMetaEventPort<'a> {
                 .stores
                 .object_registry()
                 .with_object_mut(object_id, |object| {
+                    // C++ ExperienceTracker.cpp:82-95 seeds XP from the owner
+                    // template's ExperienceRequired. Read the table off the
+                    // already-borrowed object (the tracker's ambient owner
+                    // lookup would re-lock this object while we hold its
+                    // write lock).
+                    let required: [i32; 4] = std::array::from_fn(|level| {
+                        object.get_template().get_experience_required(level)
+                    });
                     let promoted = object.with_experience_tracker_mut(|tracker| {
                         if !tracker.is_trainable() {
                             return None;
@@ -208,7 +216,7 @@ impl<'a> ClientMetaEventPort<'a> {
                         let old_level = tracker.get_veterancy_level();
                         let new_level = old_level.saturating_add_levels(delta);
                         tracker
-                            .set_veterancy_level(new_level)
+                            .set_veterancy_level_with_requirements(new_level, &required)
                             .map(|_| (old_level, new_level))
                     });
                     let Some((old_level, new_level)) = promoted.flatten() else {

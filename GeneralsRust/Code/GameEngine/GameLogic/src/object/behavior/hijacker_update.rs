@@ -398,14 +398,22 @@ mod tests {
         let mut target_tracker = Box::new(ExperienceTracker::new(9305));
         hijacker.write().unwrap().experience_tracker = Some(hijacker_tracker);
         target.write().unwrap().experience_tracker = Some(target_tracker);
-        hijacker
-            .write()
-            .unwrap()
-            .with_experience_tracker_mut(|t| t.set_veterancy_level(VeterancyLevel::Veteran));
-        target
-            .write()
-            .unwrap()
-            .with_experience_tracker_mut(|t| t.set_veterancy_level(VeterancyLevel::Elite));
+        {
+            let mut guard = hijacker.write().unwrap();
+            let required: [i32; 4] =
+                std::array::from_fn(|level| guard.get_template().get_experience_required(level));
+            guard.with_experience_tracker_mut(|t| {
+                t.set_veterancy_level_with_requirements(VeterancyLevel::Veteran, &required)
+            });
+        }
+        {
+            let mut guard = target.write().unwrap();
+            let required: [i32; 4] =
+                std::array::from_fn(|level| guard.get_template().get_experience_required(level));
+            guard.with_experience_tracker_mut(|t| {
+                t.set_veterancy_level_with_requirements(VeterancyLevel::Elite, &required)
+            });
+        }
         OBJECT_REGISTRY.register_object(9304, &hijacker);
         OBJECT_REGISTRY.register_object(9305, &target);
 

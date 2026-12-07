@@ -524,10 +524,18 @@ impl LegacyGenericObjectCreation for GenericObjectCreationNugget {
             if let Some(src) = source_obj {
                 drop(obj_read);
                 if let Ok(mut obj_write) = obj.write() {
+                    // C++ ExperienceTracker.cpp:82-95 seeds XP from the owner
+                    // template's ExperienceRequired. Read the table off the
+                    // already-borrowed object (the tracker's ambient owner
+                    // lookup would re-lock this object while we hold its
+                    // write lock).
+                    let required: [i32; 4] = std::array::from_fn(|level| {
+                        obj_write.get_template().get_experience_required(level)
+                    });
                     let inherited = obj_write.with_experience_tracker_mut(|tracker_guard| {
                         if tracker_guard.is_trainable() {
                             let level = src.get_veterancy_level();
-                            tracker_guard.set_veterancy_level(level);
+                            tracker_guard.set_veterancy_level_with_requirements(level, &required);
                             true
                         } else {
                             false
@@ -2362,9 +2370,12 @@ End
         nugget.inherit_veterancy = true;
         let mut source = Object::new_test(70_100, 100.0);
         source.attach_experience_tracker_for_test(true);
+        let required_100: [i32; 4] = std::array::from_fn(|level| {
+            source.get_template().get_experience_required(level)
+        });
         source
             .with_experience_tracker_mut(|tracker| {
-                tracker.set_veterancy_level(VeterancyLevel::Elite);
+                tracker.set_veterancy_level_with_requirements(VeterancyLevel::Elite, &required_100);
             })
             .expect("source must carry the attached tracker");
         source.set_name(AsciiString::from("NamedPilot"));
@@ -2396,9 +2407,12 @@ End
         nugget.inherit_veterancy = true;
         let mut source = Object::new_test(70_101, 100.0);
         source.attach_experience_tracker_for_test(true);
+        let required_101: [i32; 4] = std::array::from_fn(|level| {
+            source.get_template().get_experience_required(level)
+        });
         source
             .with_experience_tracker_mut(|tracker| {
-                tracker.set_veterancy_level(VeterancyLevel::Elite);
+                tracker.set_veterancy_level_with_requirements(VeterancyLevel::Elite, &required_101);
             })
             .expect("source must carry the attached tracker");
         source.set_name(AsciiString::from("NamedPilot"));
