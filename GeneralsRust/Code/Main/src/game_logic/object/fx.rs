@@ -303,7 +303,7 @@ impl crate::game_logic::GameLogic {
         random: &game_engine::common::random_value::SessionRandom,
         damage_fx: &game_engine::common::ini::ini_damage_fx::DamageFXStore,
         player: Option<u32>,
-        services: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+        services: &gamelogic::system::engine_stores::WorldServices,
     ) {
         match effect {
             BodyStateFx::ArmorDamage {
@@ -312,17 +312,10 @@ impl crate::game_logic::GameLogic {
                 frame,
             } => {
                 let is_shrouded = Self::host_fx_visibility_for(player, services.shroud(), object.id.0);
-                gamelogic::system::engine_stores::with_world_services(services, || {
-                    crate::game_logic::host_transition_damage_fx::dispatch_owned_armor_damage_fx(
-                        object,
-                        damage_type,
-                        actual_damage,
-                        frame,
-                        source,
-                        damage_fx,
-                        is_shrouded,
-                    );
-                });
+                crate::game_logic::host_transition_damage_fx::dispatch_owned_armor_damage_fx(
+                    object, damage_type, actual_damage, frame, source, damage_fx,
+                    is_shrouded, services,
+                );
             }
             BodyStateFx::BoneStateChange {
                 new_state, frame, ..
@@ -339,13 +332,10 @@ impl crate::game_logic::GameLogic {
             BodyStateFx::FlammableIgnition { frame } => {
                 Object::complete_flammable_ignition(object, frame, audio, random)
             }
-            BodyStateFx::ObjectPhase { name, at_object: true } => {
-                gamelogic::system::engine_stores::with_world_services(services, || {
-                    crate::game_logic::host_fx_list_dispatch::publish_host_fx_object_from_receiver(
-                        object, player, services.shroud(),
-                    );
-                    let _ = crate::game_logic::dispatch_fx_list_at_object(&name, object.id.0, None);
-                });
+            BodyStateFx::ObjectPhase { name, at_object } => {
+                crate::game_logic::host_fx_list_dispatch::dispatch_object_phase_on(
+                    &name, object, at_object, player, services,
+                );
             }
             effect => Object::standalone_body_fx(object, effect, source),
         }

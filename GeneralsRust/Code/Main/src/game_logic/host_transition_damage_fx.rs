@@ -881,6 +881,7 @@ pub(crate) fn dispatch_owned_armor_damage_fx(
     source: Option<&HostDamageFxVictim>,
     store: &game_engine::common::ini::ini_damage_fx::DamageFXStore,
     is_shrouded: bool,
+    services: &gamelogic::system::engine_stores::WorldServices,
 ) -> Option<String> {
     dispatch_armor_damage_fx_with_store(
         obj,
@@ -889,7 +890,14 @@ pub(crate) fn dispatch_owned_armor_damage_fx(
         now,
         source,
         store,
-        &mut |object, name, source| dispatch_armor_fx_at_object(object, name, source, is_shrouded),
+        &mut |object, name, source| {
+            gamelogic::helpers::set_host_fx_object_pose_on(services, armor_fx_pose(object, is_shrouded));
+            // Common still owns the standalone FXList runtime, its fallback
+            // nugget walker and audio manager. Bind just that catalog here.
+            game_engine::common::common_services::with_common_services(services.common(), || {
+                execute_selected_armor_fx(object, name, source);
+            });
+        },
     )
 }
 
@@ -900,29 +908,33 @@ fn dispatch_standalone_armor_fx(
 ) {
     let is_shrouded =
         crate::game_logic::host_fx_list_dispatch::host_object_is_shrouded_for_local(obj.id.0);
-    dispatch_armor_fx_at_object(obj, name, source, is_shrouded);
+    gamelogic::helpers::set_host_fx_object_pose(armor_fx_pose(obj, is_shrouded));
+    execute_selected_armor_fx(obj, name, source);
 }
 
-fn dispatch_armor_fx_at_object(
-    obj: &mut crate::game_logic::Object,
-    name: &str,
-    source: Option<&HostDamageFxVictim>,
+fn armor_fx_pose(
+    obj: &crate::game_logic::Object,
     is_shrouded: bool,
-) {
-    // Standalone compatibility retains its registered Common runtime
-    // and fallback, but neither definition guard spans this callback.
-    crate::game_logic::host_fx_list_dispatch::publish_host_fx_object_with_visibility(
+) -> generals_presentation::fx::HostFxObjectPose {
+    crate::game_logic::host_fx_list_dispatch::host_fx_object_pose(
         obj.id.0,
         obj.get_position(),
         obj.get_orientation(),
-        obj.owner_player_id.map(|p| p as i32).unwrap_or(-1),
+        obj.owner_player_id.map(|player| player as i32).unwrap_or(-1),
         crate::game_logic::host_supply_gather::host_bounding_circle_radius(
             (*obj.geometry_info()).authored,
             (*obj.geometry_info()).bounding_circle_radius(),
             obj.thing().geometry.radius.max(obj.selection_radius),
         ),
         is_shrouded,
-    );
+    )
+}
+
+fn execute_selected_armor_fx(
+    obj: &crate::game_logic::Object,
+    name: &str,
+    source: Option<&HostDamageFxVictim>,
+) {
     let victim = snapshot_damage_fx_source(obj);
     game_engine::common::ini::ini_damage_fx::DamageFX::execute_selected_fx_list(
         name,

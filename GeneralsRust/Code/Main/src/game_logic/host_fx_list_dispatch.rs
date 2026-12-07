@@ -121,6 +121,41 @@ pub fn dispatch_fx_list_at_object(name: &str, primary_id: u32, secondary_id: Opt
     gamelogic::helpers::get_fx_list_manager().is_some()
 }
 
+/// Dispatch a phase effect through the receiving world's registered runner.
+pub(in crate::game_logic) fn dispatch_object_phase_on(
+    name: &str,
+    object: &crate::game_logic::Object,
+    at_object: bool,
+    viewer: Option<u32>,
+    services: &gamelogic::system::engine_stores::WorldServices,
+) {
+    let name = strip_fx_list_prefix(name);
+    if at_object {
+        gamelogic::helpers::set_host_fx_object_pose_on(
+            services,
+            standalone_host_fx_pose(object, viewer, services.shroud()),
+        );
+    }
+    if is_none_fx_list(name) {
+        return;
+    }
+    let Some(manager) = gamelogic::helpers::fx_list_manager_on(services) else {
+        return;
+    };
+    // The registered legacy runner still consults Common for its name keys
+    // and audio. Its world/pose port is already bound at registration.
+    game_engine::common::common_services::with_common_services(services.common(), || {
+        let key = game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(name);
+        if at_object {
+            manager.do_fx_obj_with_source(key, object.id.0, None);
+        } else {
+            let position = host_to_leftover_coord(object.get_position());
+            let position = generals_game_domain::primitives::Coord3D::new(position.x, position.y, position.z);
+            manager.do_fx_pos_ex(key, &position, None, 0.0, None, 0.0);
+        }
+    });
+}
+
 /// Publish a live host object's leftover-space pose for `doFXObj`.
 ///
 /// Production never fills leftover `OBJECT_REGISTRY`. GameClient leftover
@@ -174,18 +209,23 @@ pub(crate) fn publish_host_fx_object_from_receiver(
     viewer: Option<u32>,
     shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
 ) {
-    publish_host_fx_object_with_visibility(
+    gamelogic::helpers::set_host_fx_object_pose(standalone_host_fx_pose(object, viewer, shroud));
+}
+
+fn standalone_host_fx_pose(
+    object: &crate::game_logic::Object,
+    viewer: Option<u32>,
+    shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
+) -> HostFxObjectPose {
+    host_fx_object_pose(
         object.id.0,
         object.get_position(),
         object.get_orientation(),
-        object
-            .owner_player_id
-            .map(|player| player as i32)
-            .unwrap_or(-1),
-        // Match the existing standalone Topple adapter's pose publication.
+        object.owner_player_id.map(|player| player as i32).unwrap_or(-1),
+        // Match the standalone Topple adapter's bounding radius.
         0.0,
         crate::game_logic::GameLogic::host_fx_visibility_for(viewer, shroud, object.id.0),
-    );
+    )
 }
 
 fn publish_host_fx_object_pose(
@@ -206,7 +246,7 @@ fn publish_host_fx_object_pose(
     ));
 }
 
-fn host_fx_object_pose(
+pub(super) fn host_fx_object_pose(
     id: u32,
     pos: Vec3,
     orientation: f32,

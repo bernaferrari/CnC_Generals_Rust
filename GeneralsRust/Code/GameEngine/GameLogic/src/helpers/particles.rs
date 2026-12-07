@@ -39,6 +39,13 @@ pub fn register_fx_list_manager_for_active_world(
 
 pub fn get_fx_list_manager() -> Option<Arc<dyn FXListManagerInterface>> {
     let services = crate::system::engine_stores::try_active_services()?;
+    fx_list_manager_on(&services)
+}
+
+/// Read the FX manager bound to the receiving world without publishing it.
+pub fn fx_list_manager_on(
+    services: &crate::system::engine_stores::WorldServices,
+) -> Option<Arc<dyn FXListManagerInterface>> {
     services
         .fx_list_manager()
         .lock()
