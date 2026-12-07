@@ -393,3 +393,67 @@ fn no_view_armor_fx_dispatches_without_publishing_the_world() {
         },
     );
 }
+
+#[test]
+fn no_view_armor_fx_queues_visible_sound_in_the_receiving_session() {
+    use crate::game_logic::{GameLogic, SessionAudio, object::BodyStateFx};
+    use game_engine::common::ini::ini_fx_list::{FXList, FXNugget};
+    use generals_sim::object::ObjectShroudStatus;
+
+    isolated(
+        "no_view_armor_fx_queues_visible_sound_in_the_receiving_session",
+        || {
+            let owner = GameLogic::new();
+            let peer = GameLogic::new();
+            let (mut victim, damage_fx) = owner.with_own_services(|| {
+                (body(), ini_damage_fx::get_damage_fx_store().unwrap().clone())
+            });
+            let initial_position = glam::Vec3::new(40.0, 5.0, 25.0);
+            victim.set_position(initial_position);
+            victim.owner_player_id = Some(2);
+            for (world, sound) in [(&owner, "ReceivingDamage"), (&peer, "PeerDamage")] {
+                let mut fx = FXList::new("FX_ArmorCommitMajor".into());
+                fx.add_nugget(FXNugget::Sound { name: "NoSound".into() });
+                fx.add_nugget(FXNugget::Sound { name: sound.into() });
+                world.world_services.common().ini.fx_list.write().add_fx_list(fx);
+            }
+            let mut audio = SessionAudio::default();
+            let random = game_engine::common::random_value::SessionRandom::default();
+            peer.with_own_services(|| {
+                for (frame, shroud) in [
+                    (100, ObjectShroudStatus::Clear),
+                    (130, ObjectShroudStatus::Fogged),
+                ] {
+                    owner.world_services.shroud().lock().unwrap()
+                        .set_host_object_shroud_status(1, victim.id.0, shroud);
+                    GameLogic::execute_body_state_fx_without_view(
+                        &mut victim,
+                        BodyStateFx::ArmorDamage {
+                            damage_type: DamageType::Explosive,
+                            actual_damage: 10.0,
+                            frame,
+                        },
+                        None,
+                        &mut audio,
+                        &random,
+                        &damage_fx,
+                        Some(1),
+                        &owner.world_services,
+                    );
+                    victim.set_position(glam::Vec3::new(1.0, 2.0, 3.0));
+                    victim.owner_player_id = Some(3);
+                }
+            });
+            let requests = audio.drain_requests();
+            assert_eq!(requests.len(), 1);
+            assert_eq!(requests[0].event_type, "ReceivingDamage");
+            assert_eq!(requests[0].position, Some(initial_position));
+            assert_eq!(requests[0].player_index, Some(2));
+            assert_eq!(requests[0].object_id, None);
+            assert!(requests[0].script_audio_policy.is_some());
+            assert_eq!(victim.next_damage_fx_time, 160);
+            assert!(owner.world_services.common().system.the_audio.lock().unwrap().is_none());
+            assert!(peer.world_services.common().system.the_audio.lock().unwrap().is_none());
+        },
+    );
+}

@@ -314,7 +314,7 @@ impl crate::game_logic::GameLogic {
                 let is_shrouded = Self::host_fx_visibility_for(player, services.shroud(), object.id.0);
                 crate::game_logic::host_transition_damage_fx::dispatch_owned_armor_damage_fx(
                     object, damage_type, actual_damage, frame, source, damage_fx,
-                    is_shrouded, services,
+                    is_shrouded, services, audio,
                 );
             }
             BodyStateFx::BoneStateChange {

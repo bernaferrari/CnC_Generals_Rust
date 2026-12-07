@@ -225,6 +225,22 @@ impl DamageFX {
         source: Option<&dyn Object>,
         victim: Option<&dyn Object>,
     ) {
+        Self::execute_selected_fx_list_with_sound(services, fx_list_name, source, victim, &mut |name, target| {
+            // Only standalone admission still needs the legacy audio manager.
+            with_common_services(services, || Self::play_sound_nugget(name, target));
+        });
+    }
+
+    /// Run the receiving catalog and emit fallback sounds at their authored
+    /// nugget positions in the walk. A registered runtime that handles the
+    /// list owns playback and bypasses the fallback callback.
+    pub fn execute_selected_fx_list_with_sound(
+        services: &CommonServices,
+        fx_list_name: &str,
+        source: Option<&dyn Object>,
+        victim: Option<&dyn Object>,
+        emit_sound: &mut dyn FnMut(&str, Option<u32>),
+    ) {
         // C++ DamageFX.cpp:73 calls FXList::doFXObj with victim, then source.
         let victim_id = victim.map(|obj| obj.get_id());
         let source_id = source.map(|obj| obj.get_id());
@@ -251,7 +267,7 @@ impl DamageFX {
         }
 
         for nugget in &fx_list.nuggets {
-            Self::dispatch_nugget(services, nugget, source, victim);
+            Self::dispatch_nugget(services, nugget, source, victim, emit_sound);
         }
     }
 
@@ -260,10 +276,11 @@ impl DamageFX {
     /// the nested FXList at each bone. Returns false when no bone runtime is
     /// registered or the victim exposes no bones (caller falls back).
     fn execute_fx_list_at_bones(
-        services: &Arc<CommonServices>,
+        services: &CommonServices,
         nested: &str,
         bone_name: &str,
         victim: Option<&dyn Object>,
+        emit_sound: &mut dyn FnMut(&str, Option<u32>),
     ) -> bool {
         if bone_name.is_empty() {
             return false;
@@ -283,7 +300,7 @@ impl DamageFX {
                 FX_LIST_AT_BONE_POS_MAX_BONE_POINTS,
             );
             for _ in bones {
-                Self::execute_selected_fx_list_on(services, nested, None, Some(victim));
+                Self::execute_selected_fx_list_with_sound(services, nested, None, Some(victim), emit_sound);
                 any = true;
             }
         }
@@ -291,19 +308,19 @@ impl DamageFX {
     }
 
     fn dispatch_nugget(
-        services: &Arc<CommonServices>,
+        services: &CommonServices,
         nugget: &FXNugget,
         source: Option<&dyn Object>,
         victim: Option<&dyn Object>,
+        emit_sound: &mut dyn FnMut(&str, Option<u32>),
     ) {
         record_dispatched_fx_nugget_on(services, nugget.dispatched_kind());
         match nugget {
             FXNugget::Sound { name } => {
-                // The legacy audio manager still reads its resolvers and
-                // playback hooks from the Common audio context during submission.
-                with_common_services(services, || {
-                    Self::play_sound_nugget(name.as_str(), source, victim);
-                });
+                let name = name.as_str();
+                if !name.is_empty() && !name.eq_ignore_ascii_case("NoSound") {
+                    emit_sound(name, victim.or(source).map(Object::get_id));
+                }
             }
             FXNugget::FXListAtBonePos {
                 fx_name, bone_name, ..
@@ -315,7 +332,9 @@ impl DamageFX {
                     // C++ doFxAtBones only runs the nested list per bone point
                     // found on the drawable; no drawable / no bones runs nothing
                     // (no body-center substitute).
-                    let _ = Self::execute_fx_list_at_bones(services, nested, bone_name.as_str(), victim);
+                    let _ = Self::execute_fx_list_at_bones(
+                        services, nested, bone_name.as_str(), victim, emit_sound,
+                    );
                 }
             }
             FXNugget::Tracer { .. }
@@ -333,18 +352,10 @@ impl DamageFX {
         }
     }
 
-    fn play_sound_nugget(
-        sound_name: &str,
-        source: Option<&dyn Object>,
-        victim: Option<&dyn Object>,
-    ) {
-        if sound_name.is_empty() || sound_name.eq_ignore_ascii_case("NoSound") {
-            return;
-        }
-
+    fn play_sound_nugget(sound_name: &str, target: Option<u32>) {
         let mut event = AudioEventRts::with_event_name(sound_name);
-        if let Some(target) = victim.or(source) {
-            event.set_object_id(target.get_id());
+        if let Some(target) = target {
+            event.set_object_id(target);
         }
 
         let manager = get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
