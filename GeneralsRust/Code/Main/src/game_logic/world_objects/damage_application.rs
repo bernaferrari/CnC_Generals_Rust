@@ -2009,6 +2009,7 @@ impl GameLogic {
             &mut self.object_ids,
             placement,
             &self.logic_random,
+            Some(self.world_services.terrain()),
         );
         let ready = match accepted {
             Some(MaterializedWeaponShot::ImmediateDamage(damage)) => Some(damage),

@@ -482,6 +482,9 @@ pub(in crate::game_logic) fn drain_pending_projectiles_with_partition(
             object_ids,
             ProjectilePlacement::StandaloneFlight,
             random,
+            // Detached drain fixtures own no terrain height map; the
+            // victim-cache fallback inside materialization applies.
+            None,
         ) {
             combat.defer_projectileless_shot(immediate);
         }
@@ -505,6 +508,27 @@ pub(in crate::game_logic) enum MaterializedWeaponShot {
     PlaceProjectile(Vec3),
 }
 
+/// C++ Weapon.cpp scatter height resample at the scattered x/z. The random
+/// ScatterRadius roll reads `getLayerHeight` on the victim layer
+/// (Weapon.cpp:985-995) and the ScatterTarget pick reads `getGroundHeight`
+/// (Weapon.cpp:2602-2605, identical to `getLayerHeight` with LAYER_GROUND),
+/// both unconditionally, so a miss fires into the ground at the scattered
+/// location instead of keeping the victim/click elevation. Detached fixtures
+/// without an admitted height map have no terrain to resample.
+fn scatter_terrain_height(
+    terrain: Option<&std::sync::Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>>,
+    x: f32,
+    z: f32,
+    layer: generals_sim::pathfinding::PathfindLayerEnum,
+) -> Option<f32> {
+    let owner = terrain?;
+    let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+    if !terrain.has_height_map() {
+        return None;
+    }
+    Some(terrain.get_layer_height(x, z, layer, None, true))
+}
+
 /// Materialize exactly one already accepted shot in its receiving match.
 /// This does not read, drain, or rearrange that match's previously queued shots.
 /// The ordinary queued phase and synchronous passive-fire route share this body.
@@ -524,6 +548,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
     object_ids: &mut generals_sim::object::ObjectIds,
     placement: ProjectilePlacement,
     random: &game_engine::common::random_value::SessionRandom,
+    terrain: Option<&std::sync::Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>>,
 ) -> Option<MaterializedWeaponShot> {
     let mut countermeasures = countermeasures;
     // Accepted records retain their captured lifecycle. Otherwise resolve only
@@ -639,7 +664,21 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
         // a position, Z snapped to ground. Host Y is up.
         target_pos.x += table_offset.x;
         target_pos.z += table_offset.y;
-        if let Some(target) = p.target_id.and_then(|tid| objects.lookup(&tid)) {
+        // C++ Weapon.cpp:2602-2605 unconditionally resamples the ground
+        // height at the scattered x/z (`getGroundHeight`); a coordinate or
+        // force-fire victim has no object whose cache could substitute.
+        // `getLayerHeight` with LAYER_GROUND is the same ground read.
+        let resampled = scatter_terrain_height(
+            terrain,
+            target_pos.x,
+            target_pos.z,
+            generals_sim::pathfinding::PathfindLayerEnum::Ground,
+        );
+        if let Some(height) = resampled {
+            target_pos.y = height;
+        } else if let Some(target) = p.target_id.and_then(|tid| objects.lookup(&tid)) {
+            // Detached fixture fallback: no admitted height map, so the
+            // victim's cached terrain height is the only terrain evidence.
             if target.ground_height_from_terrain {
                 target_pos.y = target.ground_height;
             }
@@ -664,9 +703,26 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
             crate::game_logic::weapon_bootstrap::scatter_aim_offset_logic(p.scatter_radius, random);
         rolled_radius = radius;
         target_pos += offset;
-        // C++ snaps Z to the victim pathfind layer so a miss hits dirt,
-        // not a far point past the volume. Host Y is up.
-        if let Some(target) = p.target_id.and_then(|tid| objects.lookup(&tid)) {
+        // C++ Weapon.cpp:985-995 unconditionally snaps Z to the victim
+        // pathfind layer height resampled at the scattered x/z, so a miss
+        // hits dirt there — including on a bridge deck — instead of keeping
+        // the victim/click elevation. Host Y is up.
+        let scatter_layer = p
+            .target_id
+            .and_then(|tid| objects.lookup(&tid))
+            .map(|target| {
+                generals_sim::pathfinding::PathfindLayerEnum::from_u32(
+                    target.pathfind_layer as u32,
+                )
+            })
+            .unwrap_or(generals_sim::pathfinding::PathfindLayerEnum::Ground);
+        let resampled =
+            scatter_terrain_height(terrain, target_pos.x, target_pos.z, scatter_layer);
+        if let Some(height) = resampled {
+            target_pos.y = height;
+        } else if let Some(target) = p.target_id.and_then(|tid| objects.lookup(&tid)) {
+            // Detached fixture fallback: no admitted height map, so the
+            // victim's cached terrain height is the only terrain evidence.
             if target.ground_height_from_terrain {
                 target_pos.y = target.ground_height;
             }
