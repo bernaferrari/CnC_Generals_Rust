@@ -25,15 +25,28 @@ pub struct FxViewServices<'a> {
 pub(super) fn with_tactical_fx_view_services<R>(
     run: impl FnOnce(&mut FxViewServices<'_>) -> R,
 ) -> R {
-    // Ownerless Core entrypoint: shake draws use a private stream.
+    with_world_tactical_fx_view_services(None, run)
+}
+
+/// Retained tactical effects borrow rules and the positional audio dispatcher
+/// from the bound world without publishing Common for the list.
+pub(super) fn with_world_tactical_fx_view_services<R>(
+    world: Option<&Arc<WorldServices>>,
+    run: impl FnOnce(&mut FxViewServices<'_>) -> R,
+) -> R {
+    // The retained tactical adapter has no receiving presentation stream.
     let mut shake_random = game_engine::common::random_value::RandomState::default();
     let mut shake = |position: &Coord3D, kind| {
         with_tactical_view(|view| {
-            view.shake(
-                &ViewPoint3::new(position.x, position.y, position.z),
-                kind,
-                &mut shake_random,
-            );
+            let point = ViewPoint3::new(position.x, position.y, position.z);
+            if let Some(world) = world {
+                let rules = world.common().system.runtime_global_data.read();
+                view.shake_with_services(&point, kind, &rules, &mut |lo, hi| {
+                    shake_random.next_real(lo, hi)
+                });
+            } else {
+                view.shake(&point, kind, &mut shake_random);
+            }
         });
     };
     let mut find_list = |name: &str| crate::fx_list::with_fx_list_store(|s| s.find_fx_list(name));
@@ -43,12 +56,32 @@ pub(super) fn with_tactical_fx_view_services<R>(
     let mut add_scorch = |position, radius, kind| {
         crate::terrain::scorch_mesh::add_terrain_scorch(position, radius, kind);
     };
-    // Ownerless Core entrypoint: no receiving FxClientState is reachable, so
-    // light pulses go to a discarded scene and FX audio is not played.
+    // This adapter has no receiving FxClientState, so light pulses use a
+    // temporary scene.
     let client_random = std::cell::RefCell::new(game_engine::common::random_value::RandomState::default());
     let mut ephemeral = DisplayLightScene::default();
     let mut create_light_pulse = |pulse: DisplayLightPulse| ephemeral.create_pulse(pulse);
-    let mut play_fx_audio = |_name: &str, _position: Option<MessageCoord3D>| false;
+    let mut play_fx_audio = |name: &str, position: Option<MessageCoord3D>| {
+        let Some(world) = world else { return false };
+        if !name.is_empty() {
+            let dispatch = world
+                .common()
+                .system
+                .gameplay_audio_dispatch
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .clone();
+            if let Some(dispatch) = dispatch {
+                if let Some(p) = position {
+                    dispatch.play_positional_sound(name, p.x, p.y, p.z);
+                } else {
+                    dispatch.play_2d_sound(name);
+                }
+            }
+        }
+        // The bound world's decision is final even without an audio backend.
+        true
+    };
     let mut position_visible = |_: Option<&Coord3D>| false;
     run(&mut FxViewServices {
         add_scorch: &mut add_scorch,
@@ -60,21 +93,6 @@ pub(super) fn with_tactical_fx_view_services<R>(
         play_fx_audio: &mut play_fx_audio,
         client_random: &client_random,
     })
-}
-
-/// Legacy tactical callbacks still use Common for audio and fallback
-/// nuggets. Scope only execution, after callers resolve the receiving inputs.
-pub(super) fn with_world_tactical_fx_view_services<R>(
-    world: Option<&Arc<WorldServices>>,
-    run: impl FnOnce(&mut FxViewServices<'_>) -> R,
-) -> R {
-    if let Some(world) = world {
-        game_engine::common::common_services::with_common_services(world.common(), || {
-            with_tactical_fx_view_services(run)
-        })
-    } else {
-        with_tactical_fx_view_services(run)
-    }
 }
 
 impl FXList {

@@ -289,6 +289,15 @@ impl game_engine::common::ini::FxListObjRuntime for DamageFxListRuntime {
     }
 }
 
+/// Retained component APIs still discover Common during object audio and
+/// particle creation. Limit that loan to the operation that needs it.
+fn with_legacy_fx_common<R>(world: Option<&Arc<WorldServices>>, run: impl FnOnce() -> R) -> R {
+    match world {
+        Some(world) => game_engine::common::common_services::with_common_services(world.common(), run),
+        None => run(),
+    }
+}
+
 fn object_fx_port(
     world: Option<&Arc<WorldServices>>,
 ) -> Option<gamelogic::helpers::ClientObjectFxPort> {
@@ -1470,6 +1479,26 @@ impl FXNugget for SoundFXNugget {
         );
     }
 
+    fn do_fx_obj_with_view_in_world(
+        &self,
+        primary: Option<&Object>,
+        secondary: Option<&Object>,
+        _view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        with_legacy_fx_common(world, || self.do_fx_obj(primary, secondary));
+    }
+
+    fn do_fx_obj_host_with_view_in_world(
+        &self,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
+        _view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        with_legacy_fx_common(world, || self.do_fx_obj_host(primary, secondary));
+    }
+
     fn sound_name(&self) -> Option<&str> {
         if self.sound_name.is_empty() {
             None
@@ -2268,6 +2297,41 @@ impl FXNugget for ParticleSystemWrapper {
         view: &mut FxViewServices<'_>,
     ) {
         self.run_fx_obj_host(primary, secondary, &mut view.client_random.borrow_mut());
+    }
+
+    fn do_fx_pos_with_view_in_world(
+        &self,
+        primary: Option<&Coord3D>,
+        matrix: Option<&Matrix3D>,
+        speed: f32,
+        secondary: Option<&Coord3D>,
+        radius: f32,
+        view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        with_legacy_fx_common(world, || {
+            self.do_fx_pos_with_view(primary, matrix, speed, secondary, radius, view);
+        });
+    }
+
+    fn do_fx_obj_with_view_in_world(
+        &self,
+        primary: Option<&Object>,
+        secondary: Option<&Object>,
+        view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        with_legacy_fx_common(world, || self.do_fx_obj_with_view(primary, secondary, view));
+    }
+
+    fn do_fx_obj_host_with_view_in_world(
+        &self,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
+        view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        with_legacy_fx_common(world, || self.do_fx_obj_host_with_view(primary, secondary, view));
     }
 }
 

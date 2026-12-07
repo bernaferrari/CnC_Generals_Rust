@@ -274,3 +274,85 @@ fn terrain_scorch_host_nugget_uses_receiving_callback_at_authored_list_position(
     );
     assert_eq!(b.marks(), peer);
 }
+
+#[test]
+fn world_bound_positional_sound_uses_receiving_dispatch_without_publishing_common() {
+    use game_engine::common::audio::gameplay_audio_dispatch::GameplayAudioDispatch;
+    use game_engine::common::common_services::{
+        CommonServices, try_common_services, with_common_services,
+    };
+
+    struct Dispatch {
+        ambient: std::sync::Weak<CommonServices>,
+        events: Mutex<Vec<(String, Option<[f32; 3]>)>>,
+    }
+    impl Dispatch {
+        fn record(&self, name: &str, position: Option<[f32; 3]>) {
+            assert!(self.ambient.ptr_eq(&Arc::downgrade(&try_common_services().expect("peer"))));
+            self.events.lock().unwrap().push((name.into(), position));
+        }
+    }
+    impl GameplayAudioDispatch for Dispatch {
+        fn play_positional_sound(&self, name: &str, x: f32, y: f32, z: f32) {
+            self.record(name, Some([x, y, z]));
+        }
+        fn play_2d_sound(&self, name: &str) {
+            self.record(name, None);
+        }
+    }
+
+    let owner = gamelogic::system::engine_stores::new_world_services();
+    let peer = Arc::new(CommonServices::new());
+    let dispatch = || Arc::new(Dispatch {
+        ambient: Arc::downgrade(&peer),
+        events: Mutex::default(),
+    });
+    let owner_dispatch = dispatch();
+    let peer_dispatch = dispatch();
+    *owner.common().system.gameplay_audio_dispatch.lock().unwrap() = Some(owner_dispatch.clone());
+    *peer.system.gameplay_audio_dispatch.lock().unwrap() = Some(peer_dispatch.clone());
+
+    let mut definition =
+        game_engine::common::ini::ini_fx_list::FXList::new("FX_ReceivingTacticalSound".into());
+    definition.add_nugget(game_engine::common::ini::ini_fx_list::FXNugget::Sound {
+        name: "OwnerSound".into(),
+    });
+    let fx = FXList::from_definition(&definition);
+    let position = Coord3D::new(100., 110., 3.);
+    owner.players().write().unwrap().set_local_player_index(1);
+    let shroud = owner.shroud_control();
+    shroud.init_grid(500., 500.).unwrap();
+    shroud.reveal(&position, 75., 0b10).unwrap();
+    let visibility = owner.shroud_visibility();
+
+    with_common_services(&peer, || {
+        for cell in [position, Coord3D::new(400., 410., 3.)] {
+            fx.do_fx_pos_with_visibility_in_world(
+                Some(&cell),
+                None,
+                0.,
+                None,
+                0.,
+                &visibility,
+                Some(&owner),
+            );
+        }
+        with_world_tactical_fx_view_services(Some(&owner), |view| {
+            fx.do_fx_pos_visible_with_view(None, None, 0., None, 0., view);
+        });
+    });
+    assert_eq!(
+        *owner_dispatch.events.lock().unwrap(),
+        vec![
+            ("OwnerSound".into(), Some([100., 110., 3.])),
+            ("OwnerSound".into(), None),
+        ]
+    );
+    *owner.common().system.gameplay_audio_dispatch.lock().unwrap() = None;
+    with_common_services(&peer, || {
+        with_world_tactical_fx_view_services(Some(&owner), |view| {
+            fx.do_fx_pos_visible_with_view(None, None, 0., None, 0., view);
+        });
+    });
+    assert!(peer_dispatch.events.lock().unwrap().is_empty());
+}
