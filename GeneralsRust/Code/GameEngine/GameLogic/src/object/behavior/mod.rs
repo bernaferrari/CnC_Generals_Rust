@@ -232,7 +232,6 @@ pub use minefield_behavior::{
 // Special Ability module exports
 pub use assisted_targeting_update::{
     AssistedTargetingUpdate, AssistedTargetingUpdateFactory, AssistedTargetingUpdateModule,
-    AssistedTargetingUpdateModuleData,
 };
 pub use auto_deposit_update::{
     AutoDepositUpdate, AutoDepositUpdateFactory, AutoDepositUpdateModule,

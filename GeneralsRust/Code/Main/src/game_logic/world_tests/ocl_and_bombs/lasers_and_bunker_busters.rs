@@ -51,7 +51,7 @@ fn patriot_assist_binary_data_stream_laser_residual() {
     }
     for id in [requester_id, assistant_id] {
         if let Some(p) = game_logic.host_object_mut(id) {
-            p.assisted_targeting =
+            p.fixture_assisted_targeting =
                 Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
             if let Some(w) = p.weapon.as_mut() {
                 w.last_fire_time = -10.0;
@@ -260,7 +260,7 @@ fn lazr_patriot_assist_equivalent_family_residual() {
     }
     for id in [lazr_a, lazr_b, stock] {
         if let Some(p) = game_logic.host_object_mut(id) {
-            p.assisted_targeting =
+            p.fixture_assisted_targeting =
                 Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
             if let Some(w) = p.weapon.as_mut() {
                 w.last_fire_time = -10.0;

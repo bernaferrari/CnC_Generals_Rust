@@ -2226,14 +2226,6 @@ impl GameLogic {
                 }
             }
 
-            // C++ AssistedTargetingUpdate.cpp:74–75 uses the authored clip
-            // and slot. Capture the immutable configuration at object birth.
-            object.assisted_targeting = object
-                .get_template()
-                .authored_module_data::<gamelogic::object::behavior::AssistedTargetingUpdateModuleData>(
-                    "AssistedTargetingUpdate",
-                )
-                .map(|data| data.targeting);
             // Typed admission: a captured Object's declared mine module selects
             // and parameterizes the runtime (MinefieldBehavior.cpp:59-112 /
             // DemoTrapUpdate.cpp:46-87 / StickyBombUpdate.cpp:29-42 only

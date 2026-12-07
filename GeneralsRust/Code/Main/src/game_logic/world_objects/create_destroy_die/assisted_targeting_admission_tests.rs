@@ -41,7 +41,7 @@ fn authored_assist_module_binds_clip_and_slot() {
     ));
     let id = w.create_object_for_player("AmericaPatriotBattery", 0, Vec3::ZERO).unwrap();
     assert_eq!(
-        w.host_object(id).unwrap().assisted_targeting,
+        w.host_object(id).unwrap().assisted_targeting(),
         Some(AssistedTargeting { clip_size: 2, weapon_slot: 1 })
     );
 }
@@ -51,7 +51,7 @@ fn authored_assist_module_defaults_match_cpp() {
     let mut w = world(&patriot("Behavior = AssistedTargetingUpdate AssistTag\nEnd\n"));
     let id = w.create_object_for_player("AmericaPatriotBattery", 0, Vec3::ZERO).unwrap();
     assert_eq!(
-        w.host_object(id).unwrap().assisted_targeting,
+        w.host_object(id).unwrap().assisted_targeting(),
         Some(AssistedTargeting { clip_size: 1, weapon_slot: 0 })
     );
 }
@@ -60,7 +60,7 @@ fn authored_assist_module_defaults_match_cpp() {
 fn patriot_name_without_assist_module_stays_unbound() {
     let mut w = world(&patriot(""));
     let id = w.create_object_for_player("AmericaPatriotBattery", 0, Vec3::ZERO).unwrap();
-    assert!(w.host_object(id).unwrap().assisted_targeting.is_none());
+    assert!(w.host_object(id).unwrap().assisted_targeting().is_none());
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn pending_assist_clip_comes_from_bound_module_not_retail_four() {
         "Behavior = AssistedTargetingUpdate AssistTag\n AssistingClipSize = 2\n AssistingWeaponSlot = SECONDARY\nEnd\n",
     ));
     let id = w.create_object_for_player("AmericaPatriotBattery", 0, Vec3::ZERO).unwrap();
-    let assist = w.host_object(id).unwrap().assisted_targeting.expect("bound");
+    let assist = w.host_object(id).unwrap().assisted_targeting().expect("bound");
     let pending = crate::game_logic::host_base_defense::PendingPatriotAssist::new(
         id, id, id, 1, "AmericaPatriotBattery", assist, false,
     );
@@ -94,7 +94,7 @@ fn negative_authored_assist_clip_is_handed_to_ai_as_signed_budget() {
         let o = w.objects.get_mut(&id).unwrap();
         crate::fixture_content::arm_with_slot_stats(o, [Some(Weapon { damage: 10.0, range: 200.0, ..Weapon::default() }), Some(Weapon { damage: 30.0, range: 200.0, ..Weapon::default() }), None]);
     }
-    let assist = w.host_object(id).unwrap().assisted_targeting.expect("bound");
+    let assist = w.host_object(id).unwrap().assisted_targeting().expect("bound");
     assert_eq!(assist.clip_size as i32, -3);
     w.frame = 1;
     w.pending_patriot_assists.push(
@@ -126,7 +126,7 @@ fn pending_assist_locks_authored_slot_and_attacks_with_clip() {
         let o = w.objects.get_mut(&id).unwrap();
         crate::fixture_content::arm_with_slot_stats(o, [Some(Weapon { damage: 10.0, range: 200.0, ..Weapon::default() }), Some(Weapon { damage: 30.0, range: 200.0, ..Weapon::default() }), None]);
     }
-    let assist = w.host_object(id).unwrap().assisted_targeting.expect("bound");
+    let assist = w.host_object(id).unwrap().assisted_targeting().expect("bound");
     let hp_before = w.host_object(victim).unwrap().health.current;
     w.frame = 1;
     w.pending_patriot_assists.push(
@@ -188,7 +188,7 @@ fn pending_assist_issues_attack_even_when_victim_beyond_assist_weapon_range() {
         let o = w.objects.get_mut(&id).unwrap();
         crate::fixture_content::arm_with_slot_stats(o, [Some(Weapon { damage: 10.0, range: 200.0, ..Weapon::default() }), Some(Weapon { damage: 25.0, range: 450.0, ..Weapon::default() }), None]);
     }
-    let assist = w.host_object(id).unwrap().assisted_targeting.expect("bound");
+    let assist = w.host_object(id).unwrap().assisted_targeting().expect("bound");
     w.frame = 1;
     w.pending_patriot_assists.push(
         crate::game_logic::host_base_defense::PendingPatriotAssist::new(
@@ -344,4 +344,37 @@ fn assist_uses_the_fired_rule_and_only_recruits_the_exact_controller() {
     w.objects.get_mut(&requester).unwrap().owner_player_id = None;
     w.process_patriot_assist_request(requester, victim, 0);
     assert!(w.pending_patriot_assists.is_empty());
+}
+
+#[test]
+fn authored_assist_rebinds_after_restore_to_the_receiving_same_id_world() {
+    use crate::save_load::snapshot::SnapshotBuilder;
+
+    const NAME: &str = "AmericaPatriotBattery";
+    let mut source = world(&patriot(
+        "Behavior = AssistedTargetingUpdate AssistTag\n\
+         AssistingClipSize = 2\nAssistingWeaponSlot = SECONDARY\nEnd\n",
+    ));
+    let id = source.create_object_for_player(NAME, 0, Vec3::ZERO).unwrap();
+    let first = AssistedTargeting { clip_size: 2, weapon_slot: 1 };
+    assert_eq!(source.host_object(id).unwrap().assisted_targeting(), Some(first));
+
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let encoded = generals_save::encode(&snapshot).unwrap();
+    let snapshot = generals_save::decode(&encoded).unwrap();
+
+    let mut receiver = world(&patriot(
+        "Behavior = AssistedTargetingUpdate AssistTag\n\
+         AssistingClipSize = 7\nAssistingWeaponSlot = TERTIARY\nEnd\n",
+    ));
+    let receiver_id = receiver.create_object_for_player(NAME, 0, Vec3::ZERO).unwrap();
+    let second = AssistedTargeting { clip_size: 7, weapon_slot: 2 };
+    assert_eq!(id, receiver_id);
+    assert_eq!(receiver.host_object(id).unwrap().assisted_targeting(), Some(second));
+
+    builder.restore_from_snapshot(&snapshot, &mut receiver).unwrap();
+
+    assert_eq!(receiver.host_object(id).unwrap().assisted_targeting(), Some(second));
+    assert_eq!(source.host_object(id).unwrap().assisted_targeting(), Some(first));
 }

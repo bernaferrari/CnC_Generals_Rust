@@ -19,13 +19,12 @@ use generals_sim::object::animation_steering::AnimationSteeringUpdateModuleData;
 use generals_sim::object::float_update::FloatUpdateModuleData;
 use generals_sim::object::prone_update::ProneUpdateModuleData;
 use generals_sim::stealth_detector::StealthDetectorUpdateModuleData;
+use generals_sim::weapon::AssistedTargetingUpdateModuleData;
 
 use crate::common::{AsciiString, Coord3D, INVALID_ID, ObjectID, TheGameLogic};
 use crate::modules::{BehaviorModuleInterface, ContainModuleInterface};
 use crate::object::behavior::animation_steering_update::AnimationSteeringUpdate;
-use crate::object::behavior::assisted_targeting_update::{
-    AssistedTargetingUpdate, AssistedTargetingUpdateModuleData,
-};
+use crate::object::behavior::assisted_targeting_update::AssistedTargetingUpdate;
 use crate::object::behavior::auto_deposit_update::{
     AutoDepositUpdate, AutoDepositUpdateModuleData,
 };

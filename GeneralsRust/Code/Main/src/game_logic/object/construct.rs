@@ -806,7 +806,8 @@ impl Object {
             special_power_override_destination: None,
             special_power_override_type: None,
             mine_data: None,
-            assisted_targeting: None,
+            #[cfg(test)]
+            fixture_assisted_targeting: None,
             detector: Default::default(),
             innate_stealth: false,
             stealth_update: Default::default(),
@@ -1494,7 +1495,8 @@ impl Object {
             special_power_override_destination: None,
             special_power_override_type: None,
             mine_data: None,
-            assisted_targeting: None,
+            #[cfg(test)]
+            fixture_assisted_targeting: None,
             detector: Default::default(),
             innate_stealth: false,
             stealth_update: Default::default(),

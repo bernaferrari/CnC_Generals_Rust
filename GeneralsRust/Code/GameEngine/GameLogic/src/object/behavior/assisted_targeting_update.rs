@@ -5,17 +5,16 @@
 //! Rust conversion: 2025
 
 use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
-use crate::common::{AsciiString, ModuleData, ObjectID, ThingTemplate, UnsignedInt};
+use crate::common::{AsciiString, ObjectID, ThingTemplate, UnsignedInt};
 use crate::helpers::{TheGameLogic, TheThingFactory};
 use crate::modules::{
     AssistedTargetingUpdateInterface, BehaviorModuleInterface, UpdateModuleInterface,
     UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::{OBJECT_REGISTRY, Object as GameObject};
 use crate::weapon::{WeaponLockType, WeaponSlotType, WeaponStatus};
-use generals_sim::weapon::AssistedTargeting;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use generals_sim::weapon::AssistedTargetingUpdateModuleData;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
@@ -25,33 +24,6 @@ use std::sync::{Arc, RwLock, Weak};
 #[inline]
 fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
-}
-
-#[derive(Clone, Debug)]
-pub struct AssistedTargetingUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub targeting: AssistedTargeting,
-    pub laser_from_assisted_name: AsciiString,
-    pub laser_to_target_name: AsciiString,
-}
-
-impl Default for AssistedTargetingUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            targeting: AssistedTargeting::default(),
-            laser_from_assisted_name: AsciiString::new(),
-            laser_to_target_name: AsciiString::new(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(AssistedTargetingUpdateModuleData, base);
-
-impl AssistedTargetingUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, ASSISTED_TARGETING_UPDATE_FIELDS)
-    }
 }
 
 pub struct AssistedTargetingUpdate {
@@ -377,87 +349,11 @@ impl AssistedTargetingUpdateFactory {
     }
 }
 
-fn parse_clip_size(
-    _ini: &mut INI,
-    data: &mut AssistedTargetingUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    data.targeting.clip_size = tokens[0].parse::<i32>().map_err(|_| INIError::InvalidData)? as u32;
-    Ok(())
-}
-
-fn parse_weapon_slot(
-    _ini: &mut INI,
-    data: &mut AssistedTargetingUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    // C++ INI::parseLookupList uses exactly the names in
-    // TheWeaponSlotTypeNamesLookupList (WeaponSet.h:42-48):
-    // PRIMARY/SECONDARY/TERTIARY. The *_WEAPON spellings are enum identifiers,
-    // not authored INI tokens, and are invalid data.
-    let slot = match tokens[0].to_ascii_uppercase().as_str() {
-        "PRIMARY" => WeaponSlotType::Primary,
-        "SECONDARY" => WeaponSlotType::Secondary,
-        "TERTIARY" => WeaponSlotType::Tertiary,
-        _ => return Err(INIError::InvalidData),
-    };
-    data.targeting.weapon_slot = slot as u8;
-    Ok(())
-}
-
-fn parse_laser_from_assisted(
-    _ini: &mut INI,
-    data: &mut AssistedTargetingUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    data.laser_from_assisted_name = AsciiString::from(tokens[0]);
-    Ok(())
-}
-
-fn parse_laser_to_target(
-    _ini: &mut INI,
-    data: &mut AssistedTargetingUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    data.laser_to_target_name = AsciiString::from(tokens[0]);
-    Ok(())
-}
-
-const ASSISTED_TARGETING_UPDATE_FIELDS: &[FieldParse<AssistedTargetingUpdateModuleData>] = &[
-    FieldParse {
-        token: "AssistingClipSize",
-        parse: parse_clip_size,
-    },
-    FieldParse {
-        token: "AssistingWeaponSlot",
-        parse: parse_weapon_slot,
-    },
-    FieldParse {
-        token: "LaserFromAssisted",
-        parse: parse_laser_from_assisted,
-    },
-    FieldParse {
-        token: "LaserToTarget",
-        parse: parse_laser_to_target,
-    },
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::object::Object;
+    use generals_sim::weapon::AssistedTargeting;
     use crate::weapon::{WeaponTemplate, WeaponTemplateSet};
 
     #[test]
@@ -506,20 +402,6 @@ mod tests {
         assert!(
             !assisted.is_free_to_assist(),
             "retired owner cannot bind to the same-ID peer"
-        );
-    }
-
-    #[test]
-    fn assisting_weapon_slot_parse_accepts_exact_ini_names_only() {
-        let mut ini = INI::new();
-        let mut data = AssistedTargetingUpdateModuleData::default();
-        parse_weapon_slot(&mut ini, &mut data, &["secondary"]).unwrap();
-        assert_eq!(data.targeting.weapon_slot, WeaponSlotType::Secondary as u8);
-        parse_weapon_slot(&mut ini, &mut data, &["TERTIARY"]).unwrap();
-        assert_eq!(data.targeting.weapon_slot, WeaponSlotType::Tertiary as u8);
-        assert!(
-            parse_weapon_slot(&mut ini, &mut data, &["SECONDARY_WEAPON"]).is_err(),
-            "C++ parseLookupList recognizes only PRIMARY/SECONDARY/TERTIARY"
         );
     }
 

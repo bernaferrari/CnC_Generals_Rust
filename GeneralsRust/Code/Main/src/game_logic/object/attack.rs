@@ -41,6 +41,20 @@ impl ShotVictim {
 }
 
 impl Object {
+    /// Immutable AssistedTargetingUpdate data follows the receiving template
+    /// through both birth and restore, including map overrides.
+    pub(crate) fn assisted_targeting(&self) -> Option<generals_sim::weapon::AssistedTargeting> {
+        #[cfg(test)]
+        if let Some(fixture) = self.fixture_assisted_targeting {
+            return Some(fixture);
+        }
+        self.get_template()
+            .authored_module_data::<generals_sim::weapon::AssistedTargetingUpdateModuleData>(
+                "AssistedTargetingUpdate",
+            )
+            .map(|data| data.targeting)
+    }
+
     /// Freeze Weapon::calcProjectileLaunchPosition while the selected barrel,
     /// logical Draw state and turret pose still belong to this shot.
     pub(in crate::game_logic) fn projectile_launch_transform(
@@ -1343,7 +1357,7 @@ impl Object {
         // committed while TEMP-locked on the AssistingWeaponSlot.
         if self.weapon_lock_type == WeaponLockType::LockedTemporarily
             && self
-                .assisted_targeting
+                .assisted_targeting()
                 .is_some_and(|assist| assist.weapon_slot == slot)
         {
             self.assist_clip_fire_commits = self.assist_clip_fire_commits.saturating_add(1);

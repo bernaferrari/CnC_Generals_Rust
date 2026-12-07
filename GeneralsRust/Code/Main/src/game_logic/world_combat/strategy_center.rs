@@ -660,7 +660,7 @@ impl GameLogic {
                 }
                 // C++ Weapon::processRequestAssistance: only Objects with an
                 // AssistedTargetingUpdate module can assist.
-                let assist = obj.assisted_targeting?;
+                let assist = obj.assisted_targeting()?;
                 // C++ isFreeToAssist (AssistedTargetingUpdate.cpp:61-70) only checks
                 // isAbleToAttack + READY_TO_FIRE: no already-assisting gate.
                 let weapon_ready = obj.selected_weapon_slot()

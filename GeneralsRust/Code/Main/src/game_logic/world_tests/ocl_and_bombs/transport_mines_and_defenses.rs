@@ -2881,7 +2881,7 @@ fn patriot_assist_clip_counts_exactly_four_fire_commits_via_update() {
         .create_object("USA_Patriot", Team::USA, Vec3::new(190.0, 0.0, 0.0))
         .expect("assistant");
     for id in [assistant_id] {
-        game_logic.host_object_mut(id).unwrap().assisted_targeting =
+        game_logic.host_object_mut(id).unwrap().fixture_assisted_targeting =
             Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
     }
     let enemy_id = game_logic
@@ -2976,7 +2976,7 @@ fn patriot_assist_request_ignores_helper_victim_range_and_already_assisting() {
         .expect("busy helper");
     let victim_far = PATRIOT_REQUEST_ASSIST_RANGE * 0.5 + 600.0;
     for id in [far_helper, busy_helper] {
-        game_logic.host_object_mut(id).unwrap().assisted_targeting =
+        game_logic.host_object_mut(id).unwrap().fixture_assisted_targeting =
             Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
     }
     let enemy_id = game_logic
@@ -2996,7 +2996,7 @@ fn patriot_assist_request_ignores_helper_victim_range_and_already_assisting() {
     let assist = game_logic
         .host_object(busy_helper)
         .unwrap()
-        .assisted_targeting
+        .assisted_targeting()
         .expect("assist module");
     game_logic.pending_patriot_assists.push(PendingPatriotAssist::new(
         busy_helper,
@@ -3072,7 +3072,7 @@ fn signed_negative_request_assist_range_recruits_within_squared_radius_residual(
         .expect("victim");
     for id in [requester, near_helper, far_helper] {
         let object = game_logic.host_object_mut(id).unwrap();
-        object.assisted_targeting = Some(RETAIL_PATRIOT_ASSIST);
+        object.fixture_assisted_targeting = Some(RETAIL_PATRIOT_ASSIST);
         for slot in 0..3u8 {
             if let Some(weapon) = object.weapon_slot_mut(slot) {
                 weapon.last_fire_time = -10.0;
@@ -3145,7 +3145,7 @@ fn assist_scan_does_not_recheck_victim_aliveness_residual() {
         .expect("victim");
     for id in [requester, helper] {
         let object = game_logic.host_object_mut(id).unwrap();
-        object.assisted_targeting = Some(RETAIL_PATRIOT_ASSIST);
+        object.fixture_assisted_targeting = Some(RETAIL_PATRIOT_ASSIST);
         for slot in 0..3u8 {
             if let Some(weapon) = object.weapon_slot_mut(slot) {
                 weapon.last_fire_time = -10.0;
@@ -3211,7 +3211,7 @@ fn patriot_re_ask_replaces_pending_assist_and_resets_clip() {
         .create_object("USA_Patriot", Team::USA, Vec3::new(0.0, 0.0, 50.0))
         .expect("helper");
     for id in [helper] {
-        game_logic.host_object_mut(id).unwrap().assisted_targeting =
+        game_logic.host_object_mut(id).unwrap().fixture_assisted_targeting =
             Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
     }
     let old_victim = game_logic
@@ -3234,7 +3234,7 @@ fn patriot_re_ask_replaces_pending_assist_and_resets_clip() {
     let assist = game_logic
         .host_object(helper)
         .unwrap()
-        .assisted_targeting
+        .assisted_targeting()
         .expect("assist module");
     // Mid-clip: one shot left on the old victim.
     let mut mid = PendingPatriotAssist::new(helper, old_victim, old_requester, 0, "USA_Patriot", assist, false);
@@ -3296,7 +3296,7 @@ fn patriot_assist_laser_family_keys_on_authored_weapon_not_template_name() {
             let o = game_logic.host_object_mut(id).unwrap();
             // Programmatic templates do not carry an admitted Behavior block.
             // Install the authored module explicitly rather than deriving it from the name.
-            o.assisted_targeting = Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
+            o.fixture_assisted_targeting = Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
             for slot in 0..3u8 {
                 if let Some(w) = o.weapon_slot_mut(slot) {
                     w.last_fire_time = -10.0;
@@ -3311,10 +3311,10 @@ fn patriot_assist_laser_family_keys_on_authored_weapon_not_template_name() {
         // the request range of the primary simply because that value is zero.
         game_logic.process_patriot_assist_request(requester, enemy, 1);
         assert!(game_logic.pending_patriot_assists.is_empty(), "{name}: assist weapon cannot recruit");
-        game_logic.host_object_mut(helper).unwrap().assisted_targeting = None;
+        game_logic.host_object_mut(helper).unwrap().fixture_assisted_targeting = None;
         game_logic.process_patriot_assist_request(requester, enemy, 0);
         assert!(game_logic.pending_patriot_assists.is_empty(), "{name}: helper without module cannot assist");
-        game_logic.host_object_mut(helper).unwrap().assisted_targeting =
+        game_logic.host_object_mut(helper).unwrap().fixture_assisted_targeting =
             Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
         game_logic.process_patriot_assist_request(requester, enemy, 0);
         let clip = game_logic

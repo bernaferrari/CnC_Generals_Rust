@@ -1611,10 +1611,10 @@ pub struct Object {
     #[serde(default)]
     pub jet_slow_death: Option<crate::game_logic::host_jet_slow_death::HostJetSlowDeathData>,
     pub mine_data: Option<crate::game_logic::host_mines::HostMineData>,
-    /// C++ AssistedTargetingUpdate module data (AssistingClipSize / AssistingWeaponSlot).
-    #[serde(default)]
-    pub assisted_targeting:
-        Option<generals_sim::weapon::AssistedTargeting>,
+    /// Programmatically constructed weapon fixtures have no receiving INI.
+    #[cfg(test)]
+    #[serde(skip)]
+    pub(crate) fixture_assisted_targeting: Option<generals_sim::weapon::AssistedTargeting>,
 
     /// StealthDetectorUpdate configuration and current scan deadline.
     #[serde(default)]
