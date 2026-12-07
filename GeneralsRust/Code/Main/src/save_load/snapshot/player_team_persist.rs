@@ -36,6 +36,48 @@ pub(crate) struct HostSideIdentityPersist {
     pub start_position: i32,
 }
 
+/// C++ `BattlePlanBonuses` block of `Player::xfer` (Player.cpp:4497-4503),
+/// fields in xfer order: armorScalar, sightRangeScalar, bombardment,
+/// holdTheLine, searchAndDestroy, validKindOf, invalidKindOf.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct BattlePlanBonusesPersist {
+    pub armor_scalar: f32,
+    pub sight_range_scalar: f32,
+    pub bombardment: i32,
+    pub hold_the_line: i32,
+    pub search_and_destroy: i32,
+    pub valid_kind_of: u128,
+    pub invalid_kind_of: u128,
+}
+
+impl From<generals_sim::battle_plan::BattlePlanBonuses> for BattlePlanBonusesPersist {
+    fn from(bonus: generals_sim::battle_plan::BattlePlanBonuses) -> Self {
+        Self {
+            armor_scalar: bonus.armor_scalar,
+            sight_range_scalar: bonus.sight_range_scalar,
+            bombardment: bonus.bombardment,
+            hold_the_line: bonus.hold_the_line,
+            search_and_destroy: bonus.search_and_destroy,
+            valid_kind_of: bonus.valid_kind_of,
+            invalid_kind_of: bonus.invalid_kind_of,
+        }
+    }
+}
+
+impl From<BattlePlanBonusesPersist> for generals_sim::battle_plan::BattlePlanBonuses {
+    fn from(persist: BattlePlanBonusesPersist) -> Self {
+        Self {
+            armor_scalar: persist.armor_scalar,
+            sight_range_scalar: persist.sight_range_scalar,
+            bombardment: persist.bombardment,
+            hold_the_line: persist.hold_the_line,
+            search_and_destroy: persist.search_and_destroy,
+            valid_kind_of: persist.valid_kind_of,
+            invalid_kind_of: persist.invalid_kind_of,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerRuntimePersist {
     pub player_id: u32,
@@ -56,6 +98,15 @@ pub struct PlayerRuntimePersist {
     pub radar_disabled: bool,
     pub cash_bounty_percent: f32,
     pub kind_of_changes: Vec<KindOfChangePersist>,
+    /// C++ Player::xfer battlePlanBonus presence bool + m_battlePlanBonuses
+    /// block; None encodes the absent bool (Player.cpp:4481-4503).
+    pub battle_plan_bonuses: Option<BattlePlanBonusesPersist>,
+    /// C++ m_bombardBattlePlans / m_holdTheLineBattlePlans /
+    /// m_searchAndDestroyBattlePlans, xfer'd in this order right after the
+    /// bonus block and before m_unitsShouldHunt (Player.cpp:4505-4507).
+    pub bombard_battle_plans: i32,
+    pub hold_the_line_battle_plans: i32,
+    pub search_and_destroy_battle_plans: i32,
     pub units_should_hunt: bool,
     pub current_selection: Vec<u32>,
     /// C++ Player::m_squads, each slot retaining its ordered ObjectID list.
@@ -91,6 +142,10 @@ impl Default for PlayerRuntimePersist {
             radar_disabled: false,
             cash_bounty_percent: 0.0,
             kind_of_changes: Vec::new(),
+            battle_plan_bonuses: None,
+            bombard_battle_plans: 0,
+            hold_the_line_battle_plans: 0,
+            search_and_destroy_battle_plans: 0,
             units_should_hunt: false,
             current_selection: Vec::new(),
             hotkey_squads: vec![Vec::new(); 10],
@@ -240,6 +295,9 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
         )),
         ..Default::default()
     };
+    // The battle-plan counters live only on the legacy PlayerList entries
+    // keyed by the same index as the host player id.
+    let engine_roster = game_logic.world_services.players().read().ok();
     for (id, player) in game_logic.get_players() {
         let mut slot = PlayerRuntimePersist {
             player_id: *id,
@@ -314,6 +372,19 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
             .map(|squad| squad.iter().map(|id| id.0).collect())
             .collect();
         slot.did_preorder = player.did_preorder;
+        if let Some(engine_player) = engine_roster
+            .as_ref()
+            .and_then(|roster| roster.get_player(*id as gamelogic::player::PlayerIndex))
+        {
+            if let Ok(guard) = engine_player.read() {
+                let (bombard, hold_the_line, search_and_destroy, bonuses) =
+                    guard.battle_plan_persist_state();
+                slot.bombard_battle_plans = bombard;
+                slot.hold_the_line_battle_plans = hold_the_line;
+                slot.search_and_destroy_battle_plans = search_and_destroy;
+                slot.battle_plan_bonuses = bonuses.map(BattlePlanBonusesPersist::from);
+            }
+        }
         persist.players.push(slot);
     }
     persist
@@ -503,6 +574,24 @@ pub(super) fn apply_player_to_live(game_logic: &mut GameLogic, persist: &PlayerR
             }
         })
         .collect();
+
+    // Player.cpp:4481-4507 — the counters and bonus block live only on the
+    // legacy PlayerList entry sharing this host id. Xfer moves the numbers
+    // alone; object scalars re-apply through the normal object restore paths.
+    if let Ok(roster) = game_logic.world_services.players().read() {
+        if let Some(engine_player) =
+            roster.get_player(persist.player_id as gamelogic::player::PlayerIndex)
+        {
+            if let Ok(mut guard) = engine_player.write() {
+                guard.restore_battle_plan_persist_state(
+                    persist.bombard_battle_plans,
+                    persist.hold_the_line_battle_plans,
+                    persist.search_and_destroy_battle_plans,
+                    persist.battle_plan_bonuses.map(generals_sim::battle_plan::BattlePlanBonuses::from),
+                );
+            }
+        }
+    }
 }
 
 fn validate_team_factory_restore(
@@ -1125,5 +1214,65 @@ mod tests {
         let restored = restored.read().expect("restored team");
         assert!(restored.is_active());
         assert_eq!(restored.get_state().to_string(), "SourceState");
+    }
+
+    #[test]
+    fn battle_plan_counters_and_bonuses_round_trip_through_players_chunk() {
+        use std::sync::{Arc, RwLock};
+
+        let bonuses = generals_sim::battle_plan::BattlePlanBonuses {
+            armor_scalar: 1.5,
+            sight_range_scalar: 1.25,
+            bombardment: 1,
+            hold_the_line: 0,
+            search_and_destroy: 1,
+            valid_kind_of: 0x12,
+            invalid_kind_of: 0x34,
+        };
+
+        let mut source = GameLogic::new();
+        source.add_player(Player::new(1, Team::USA, "USA", true));
+        let engine = Arc::new(RwLock::new(gamelogic::player::Player::new(1)));
+        engine
+            .write()
+            .unwrap()
+            .restore_battle_plan_persist_state(2, 1, 3, Some(bonuses));
+        source
+            .world_services
+            .players()
+            .write()
+            .unwrap()
+            .add_player(engine);
+
+        let chunks = stamp_from_live(&source).expect("capture owner");
+        let bytes = bincode_legacy::serialize(&chunks).unwrap();
+        let decoded: PlayerTeamChunks = bincode_legacy::deserialize(&bytes).unwrap();
+        let parsed = decoded.players.clone().expect("players chunk");
+        assert_eq!(parsed.players[0].bombard_battle_plans, 2);
+        assert_eq!(parsed.players[0].hold_the_line_battle_plans, 1);
+        assert_eq!(parsed.players[0].search_and_destroy_battle_plans, 3);
+        assert_eq!(
+            parsed.players[0].battle_plan_bonuses,
+            Some(BattlePlanBonusesPersist::from(bonuses))
+        );
+
+        let mut loaded = GameLogic::new();
+        loaded.add_player(Player::new(1, Team::USA, "USA", true));
+        loaded
+            .world_services
+            .players()
+            .write()
+            .unwrap()
+            .add_player(Arc::new(RwLock::new(gamelogic::player::Player::new(1))));
+        apply_pending(&mut loaded, &decoded).expect("restore owned chunks");
+
+        let roster = loaded.world_services.players().read().unwrap();
+        let engine = roster.get_player(1).expect("engine player");
+        let guard = engine.read().unwrap();
+        let (bombard, hold_the_line, search_and_destroy, restored) =
+            guard.battle_plan_persist_state();
+        assert_eq!((bombard, hold_the_line, search_and_destroy), (2, 1, 3));
+        assert_eq!(guard.get_num_battle_plans_active(), 6);
+        assert_eq!(restored, Some(bonuses));
     }
 }

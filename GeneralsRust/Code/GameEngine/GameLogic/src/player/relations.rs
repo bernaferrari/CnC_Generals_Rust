@@ -310,6 +310,33 @@ impl Player {
             + self.search_and_destroy_battle_plans
     }
 
+    /// Persist-facing read of the live battle-plan counters and the
+    /// accumulated bonus block (C++ Player::xfer save side, Player.cpp:4481-4507).
+    pub fn battle_plan_persist_state(&self) -> (Int, Int, Int, Option<BattlePlanBonuses>) {
+        (
+            self.bombard_battle_plans,
+            self.hold_the_line_battle_plans,
+            self.search_and_destroy_battle_plans,
+            self.battle_plan_bonuses,
+        )
+    }
+
+    /// Restore the xfer'd battle-plan state (Player.cpp:4481-4507). Xfer moves
+    /// the numbers only; object-level scalars are re-applied from these
+    /// counters by the object restore/transfer paths.
+    pub fn restore_battle_plan_persist_state(
+        &mut self,
+        bombard: Int,
+        hold_the_line: Int,
+        search_and_destroy: Int,
+        bonuses: Option<BattlePlanBonuses>,
+    ) {
+        self.bombard_battle_plans = bombard;
+        self.hold_the_line_battle_plans = hold_the_line;
+        self.search_and_destroy_battle_plans = search_and_destroy;
+        self.battle_plan_bonuses = bonuses;
+    }
+
     pub(super) fn local_apply_battle_plan_bonuses_to_object(
         &self,
         obj: &mut Object,
