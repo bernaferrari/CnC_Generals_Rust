@@ -68,6 +68,74 @@ fn advance_until_beam(game: &mut GameLogic) {
     panic!("production fixed-step update did not resolve the queued Particle Cannon");
 }
 
+#[cfg(not(feature = "game_client"))]
+#[test]
+fn clientless_particle_beam_uses_receiving_launch_and_ground_hit_sounds() {
+    use game_engine::common::ini::ini_fx_list::{FXList, FXNugget, get_fx_list_store_mut};
+    use generals_sim::special_power_strikes::{PARTICLE_BEAM_LAUNCH_FX, PARTICLE_GROUND_HIT_FX};
+
+    let (mut owner, source) = world(90, 240, "100ms");
+    let (peer, peer_source) = world(90, 240, "100ms");
+    assert_eq!(source, peer_source);
+    assert!(owner.select_local_player(Some(0)));
+    for (world, launch, ground) in [
+        (&owner, "OwnerBeamLaunch", "OwnerBeamGround"),
+        (&peer, "PeerBeamLaunch", "PeerBeamGround"),
+    ] {
+        world.with_own_services(|| {
+            let mut catalog = get_fx_list_store_mut();
+            for (fx, sound) in [(PARTICLE_BEAM_LAUNCH_FX, launch), (PARTICLE_GROUND_HIT_FX, ground)] {
+                let mut list = FXList::new(fx.into());
+                list.add_nugget(FXNugget::Sound { name: sound.into() });
+                catalog.add_fx_list(list);
+            }
+        });
+    }
+    owner.with_own_services(|| {
+        let services = gamelogic::system::engine_stores::try_active_services().unwrap();
+        let shroud = services.shroud_control();
+        shroud.init_grid(500., 500.).unwrap();
+        shroud.reveal(&Vec3::new(80., 80., 0.), 160., 1).unwrap();
+    });
+
+    let target = Vec3::new(64., 0., 64.);
+    owner
+        .queue_special_power_strike(&SpecialPowerType::ParticleCannon, source, target)
+        .expect("queued cannon strike");
+    peer.with_own_services(|| {
+        advance_until_beam(&mut owner);
+        for _ in 0..180 {
+            if owner.special_power_strikes().beam_fields()[0].scorch_marks_made != 0 {
+                return;
+            }
+            owner.update();
+        }
+        panic!("the live cannon never reached its first ground hit");
+    });
+    let beam = &owner.special_power_strikes().beam_fields()[0];
+    let (source_position, scorch_position) = (beam.source_position, beam.last_scorch_position);
+    let requests = owner.queued_audio_events.drain_requests();
+    let sounds = requests
+        .iter()
+        .filter(|request| request.event_type.starts_with("OwnerBeam"))
+        .map(|request| (request.event_type.as_str(), request.position, request.player_index))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        sounds.first(),
+        Some(&("OwnerBeamLaunch", Some(source_position), None)),
+    );
+    assert_eq!(
+        sounds.last(),
+        Some(&("OwnerBeamGround", Some(scorch_position), None)),
+    );
+    assert!(
+        !requests
+            .iter()
+            .any(|request| request.event_type.starts_with("PeerBeam"))
+    );
+    assert!(peer.queued_audio_events.is_empty());
+}
+
 fn drive_one_step(game: &mut GameLogic, beam_id: u32) -> f32 {
     let frame = game.get_frame();
     assert!(game.special_power_strikes_mut().set_beam_override_destination(

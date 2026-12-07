@@ -2376,6 +2376,37 @@ impl GameLogic {
         }
     }
 
+    #[cfg(not(feature = "game_client"))]
+    fn with_clientless_uplink_effects(
+        &mut self,
+        run: impl FnOnce(
+            &mut generals_sim::special_power_strikes::HostSpecialPowerStrikeRegistry,
+            &mut dyn generals_sim::special_power_strikes::ParticleUplinkEffects,
+        ),
+    ) {
+        use crate::game_logic::host_fx_list_dispatch::{DetachedFxSource, queue_detached_fx};
+        use generals_sim::special_power_strikes::DispatchOnlyUplinkEffects;
+
+        let viewer = self.local_player_id();
+        let shroud = self.world_services.shroud();
+        let catalog = &self.world_services.common().ini.fx_list;
+        let audio = &mut self.queued_audio_events;
+        let mut dispatch = |name: &str, position, _, _, _, _| {
+            queue_detached_fx(
+                name,
+                DetachedFxSource::Position(position),
+                viewer,
+                shroud,
+                catalog,
+                audio,
+            )
+        };
+        run(
+            &mut self.special_power_strikes,
+            &mut DispatchOnlyUplinkEffects(&mut dispatch),
+        );
+    }
+
     /// Tick residual Particle Uplink continuous beam fields after charge residual.
     /// Manual drive + WidthGrow grow/hold/decay + outer-node honesty residual closed.
     /// Intensity schedule (CHARGING/PREPARING/ALMOST_READY/POSTFIRE/PACKING) +
@@ -2396,7 +2427,10 @@ impl GameLogic {
         if self.special_power_strikes.beam_fields().is_empty() {
             self.apply_pending_special_power_overrides();
             // Queued Particle Cannon charge audio and SCUD pre-attack still run.
-            self.special_power_strikes.advance_particle_intensity_schedule(frame);
+            self.special_power_strikes.advance_particle_intensity_schedule_with_dispatch(
+                frame,
+                &mut |_, _, _, _, _, _| false,
+            );
             self.drain_puc_loop_audio();
             return Ok(());
         }
@@ -2428,13 +2462,14 @@ impl GameLogic {
                     &fx_operation_environment,
                     self.world_services.terrain(),
                     &self.logic_random,
-                    |view| receiver.advance_particle_intensity_schedule_with_view(fx_arg_0, view),
+                    |view| receiver.advance_particle_intensity_schedule_with_effects(fx_arg_0, view),
                 )
             }
             #[cfg(not(feature = "game_client"))]
             {
-                self.special_power_strikes
-                    .advance_particle_intensity_schedule(fx_arg_0)
+                self.with_clientless_uplink_effects(|registry, effects| {
+                    registry.advance_particle_intensity_schedule_with_effects(fx_arg_0, effects);
+                });
             }
         };
         self.drain_puc_loop_audio();
@@ -2459,12 +2494,14 @@ impl GameLogic {
                     &fx_operation_environment,
                     self.world_services.terrain(),
                     &self.logic_random,
-                    |view| receiver.bind_beam_source_axes_with_view(fx_arg_0, view),
+                    |view| receiver.bind_beam_source_axes_with_effects(fx_arg_0, view),
                 )
             }
             #[cfg(not(feature = "game_client"))]
             {
-                self.special_power_strikes.bind_beam_source_axes(fx_arg_0)
+                self.with_clientless_uplink_effects(|registry, effects| {
+                    registry.bind_beam_source_axes_with_effects(fx_arg_0, effects);
+                });
             }
         };
 
@@ -2511,23 +2548,19 @@ impl GameLogic {
             );
             #[cfg(not(feature = "game_client"))]
             {
-                let applied = crate::game_logic::special_power_strikes::apply_particle_beam_scorch_and_ground_hit_fx_with_terrain(
-                    event.position,
-                    event.scorch_radius,
-                    &mut effects.terrain,
-                    &mut self.session_view.client_random,
-                    &mut |name, pos, secondary, speed, radius, matrix| {
-                        crate::game_logic::dispatch_fx_list_at_pos_oriented(
-                            name, pos, secondary, speed, radius, matrix,
-                        )
-                    },
-                );
-                if !applied {
-                    log::warn!(
-                        "Particle Uplink scorch at {:?} has no receiving terrain owner; GroundHitFX was still dispatched",
-                        event.position
+                use generals_sim::special_power_strikes::PARTICLE_GROUND_HIT_FX;
+
+                if let Some(terrain) = effects.terrain.as_mut() {
+                    let position = event.position;
+                    // The C++ Scorch_1 through Scorch_4 ordinals.
+                    let scorch = self.session_view.client_random.next_int(0, 3);
+                    terrain.add_scorch(
+                        [position.x, position.z, position.y],
+                        event.scorch_radius,
+                        scorch,
                     );
                 }
+                self.dispatch_fx_list_at_host_position(PARTICLE_GROUND_HIT_FX, event.position);
             }
         }
         if !scorch_events.is_empty() {
