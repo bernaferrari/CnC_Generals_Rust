@@ -1604,7 +1604,7 @@ impl GameLogic {
         if waypoints.is_empty() {
             return;
         }
-        let mut movers: Vec<(ObjectId, glam::Vec3, glam::Vec2)> = Vec::new();
+        let mut movers: Vec<(ObjectId, glam::Vec3)> = Vec::new();
         for &unit_id in units {
             let Some(unit) = self.host_object(unit_id) else {
                 continue;
@@ -1617,32 +1617,23 @@ impl GameLogic {
             {
                 continue;
             }
-            movers.push((unit_id, unit.get_position(), unit.formation_offset));
+            movers.push((unit_id, unit.get_position()));
         }
         if movers.is_empty() {
             return;
         }
         let (mut cx, mut cz) = (0.0f32, 0.0f32);
-        for (_, pos, _) in &movers {
+        for (_, pos) in &movers {
             cx += pos.x;
             cz += pos.z;
         }
         let n = movers.len() as f32;
         cx /= n;
         cz /= n;
-        let fid0 = self
-            .host_object(movers[0].0)
-            .map(|o| o.formation_id)
-            .unwrap_or(0);
-        let use_formation = as_team
-            && fid0 != 0
-            && movers.iter().all(|(id, _, _)| {
-                self.host_object(*id)
-                    .map(|o| o.formation_id == fid0)
-                    .unwrap_or(false)
-            });
-
-        for (unit_id, pos, form_off) in movers {
+        // C++ AIFollowWaypointPathState::onEnter (AIStates.cpp:3988-4007):
+        // as-team offsets are always the unit's current position minus the
+        // live group center, never a stored formation slot.
+        for (unit_id, pos) in movers {
             if self.unit_refuses_ai_orders(unit_id) {
                 continue;
             }
@@ -1653,11 +1644,7 @@ impl GameLogic {
                 continue;
             }
             let offset = if as_team {
-                if use_formation {
-                    form_off
-                } else {
-                    glam::Vec2::new(pos.x - cx, pos.z - cz)
-                }
+                glam::Vec2::new(pos.x - cx, pos.z - cz)
             } else {
                 glam::Vec2::ZERO
             };
@@ -1700,14 +1687,26 @@ impl GameLogic {
     }
 
     /// C++ AIGroup::friend_moveFormationToPos issues aiFollowPath with the
-    /// trimmed shared spine. Preserve the existing formation by letting the
-    /// receiving path owner apply each member's stored formation offset.
+    /// trimmed shared spine. Preserve the existing formation by shifting the
+    /// shared path by the member's stored formation offset here; the scripted
+    /// as-team installer itself never applies formation slots.
     pub(in crate::game_logic) fn host_script_issue_group_follow_path(
         &mut self,
         unit: ObjectId,
         path: &[glam::Vec3],
     ) {
-        self.host_script_issue_follow_waypoint_path(&[unit], path, false, true, None, None);
+        let form_off = self
+            .host_object(unit)
+            .map(|o| o.formation_offset)
+            .unwrap_or(glam::Vec2::ZERO);
+        let shifted: Vec<glam::Vec3> = if form_off == glam::Vec2::ZERO {
+            path.to_vec()
+        } else {
+            path.iter()
+                .map(|wp| glam::Vec3::new(wp.x + form_off.x, wp.y, wp.z + form_off.y))
+                .collect()
+        };
+        self.host_script_issue_follow_waypoint_path(&[unit], &shifted, false, true, None, None);
     }
 
     pub(super) fn host_script_area_center(&self, area_name: &str) -> Option<glam::Vec3> {
