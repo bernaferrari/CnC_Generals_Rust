@@ -1816,11 +1816,6 @@ impl AIAttackPursueTargetState {
         if !view_blocked
             && weapon.is_within_attack_range_for_objects(&owner_guard, Some(&victim_guard), None)
         {
-            owner_guard.ai_pending_turret_objects.push((
-                turret,
-                Some(victim_id),
-                self.force_attacking,
-            ));
             self.is_initial_approach = false;
 
             let mut desired_speed = victim_guard
@@ -1847,6 +1842,12 @@ impl AIAttackPursueTargetState {
             {
                 desired_speed = FAST_AS_POSSIBLE;
             }
+            // Mutations after the immutable `weapon` borrow's last use (NLL).
+            owner_guard.ai_pending_turret_objects.push((
+                turret,
+                Some(victim_id),
+                self.force_attacking,
+            ));
             owner_guard.ai_pending_desired_speed = Some(desired_speed.max(0.0));
         } else {
             owner_guard.ai_pending_desired_speed = Some(FAST_AS_POSSIBLE);
