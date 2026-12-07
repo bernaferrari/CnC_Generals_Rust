@@ -2225,13 +2225,35 @@ impl GameLogic {
                             while delta < -std::f32::consts::PI {
                                 delta += std::f32::consts::TAU;
                             }
+                            // C++ moveTowardsPositionTreads rotates the pivot FIRST
+                            // (Locomotor.cpp:1164): relAngle is measured from the turn
+                            // pivot and the tight-turn dx/dy are sampled from the
+                            // POST-rotation center. Legs and climbers keep center-based
+                            // pre-rotation facts (Locomotor.cpp:1612-1631, 1753-1767).
+                            // Zero TurnPivotOffset (or braking) never moves the center
+                            // and measures from the center, so those units keep the
+                            // existing facts bit-for-bit.
+                            let pivot_moves_center =
+                                matches!(obj.loco_appearance, LocomotorAppearance::Treads)
+                                    && obj.turn_pivot_offset != 0.0
+                                    && !obj.is_braking;
+                            let (scaled_delta, scaled_dist) = if pivot_moves_center {
+                                let max_turn = obj.effective_turn_rate() * dt;
+                                let (rel_angle, post_center) =
+                                    obj.plan_treads_rotate_first_facts(flat_target, max_turn);
+                                let dx = post_center.x - flat_target.x;
+                                let dz = post_center.y - flat_target.z;
+                                (rel_angle, (dx * dx + dz * dz).sqrt())
+                            } else {
+                                (delta, dist)
+                            };
                             // C++ moveTowardsPositionTreads/Legs/Climb angleCoeff
                             // (Locomotor.cpp:1170-1180, 1638-1646, 1760-1767).
                             speed = generals_sim::object::locomotor_motion::evaluate_turn_scaled_speed(
                                 obj.loco_appearance,
                                 speed,
-                                delta,
-                                dist,
+                                scaled_delta,
+                                scaled_dist,
                                 obj.forward_speed_2d(),
                             );
                             let wheeled = matches!(

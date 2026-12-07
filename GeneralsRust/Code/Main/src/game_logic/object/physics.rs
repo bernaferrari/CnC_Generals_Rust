@@ -569,6 +569,30 @@ impl Object {
         self.physics_turning = plan.turning;
         (plan.turning, plan.relative)
     }
+    /// C++ moveTowardsPositionTreads rotate-first facts (Locomotor.cpp:1164-1180):
+    /// the pivot rotation runs BEFORE the speed modulation, so relAngle is
+    /// measured from the turn pivot and dx/dy are sampled from the POST-rotation
+    /// center. Returns (pivot-measured relAngle, post-rotation center XZ) for the
+    /// rotation this frame's `max_turn_rate` would apply, without moving the object.
+    /// With zero TurnPivotOffset (or while braking) the center never moves and the
+    /// angle is center-measured, exactly the C++ zero-offset arm.
+    pub(crate) fn plan_treads_rotate_first_facts(
+        &self,
+        goal: glam::Vec3,
+        max_turn_rate: f32,
+    ) -> (f32, glam::Vec2) {
+        let plan = self.plan_loco_pivot(goal, max_turn_rate);
+        let center = match plan.transform {
+            // The product matrix translation is the rotated center: after
+            // set_transform_matrix, get_position reads this same w_axis XZ.
+            Some(transform) => glam::Vec2::new(transform.w_axis.x, transform.w_axis.z),
+            None => {
+                let pos = self.get_position();
+                glam::Vec2::new(pos.x, pos.z)
+            }
+        };
+        (plan.relative, center)
+    }
     fn plan_loco_pivot(&self, goal: glam::Vec3, max_turn_rate: f32) -> PivotTurn {
         let angle = self.get_orientation();
         let mut offset = self.turn_pivot_offset;
