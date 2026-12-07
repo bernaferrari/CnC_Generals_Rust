@@ -370,10 +370,6 @@ fn dozer_structure_repair_residual_walk_into_range_recovers_hp() {
         let (structure, health_events) = game_logic
             .host_object_and_health_events_mut(structure_id)
             .expect("structure");
-        // This regression is about the selected dozer's Repair order.  Disable
-        // the independent BaseRegenerateUpdate fixture module so autonomous
-        // structure regeneration cannot masquerade as an in-range repair tick.
-        structure.base_regenerate = None;
         let _ = structure.take_damage(300.0, 0, health_events);
     }
     let before = game_logic

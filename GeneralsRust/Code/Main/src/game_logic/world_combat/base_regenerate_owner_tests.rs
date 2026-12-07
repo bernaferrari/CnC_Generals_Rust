@@ -6,9 +6,12 @@ fn world(frame: u32) -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     world.add_player(Player::new(0, Team::USA, "RegenOwner", true));
     world.frame = frame;
-    let mut template = ThingTemplate::new("AmericaCommandCenter");
-    template.add_kind_of(KindOf::Structure).set_health(1000.0);
-    world.templates.insert(template.name.clone(), template);
+    world
+        .admit_object_ini_sources([(
+            "base-regen-owner.ini".into(),
+            "Object AmericaCommandCenter\nKindOf = STRUCTURE SELECTABLE\nBody = ActiveBody BodyTag\nMaxHealth = 1000\nInitialHealth = 1000\nEnd\nBehavior = BaseRegenerateUpdate RegenTag\nEnd\nEnd\n".into(),
+        )])
+        .unwrap();
     let id = world
         .create_object_for_player("AmericaCommandCenter", 0, Vec3::ZERO)
         .unwrap();

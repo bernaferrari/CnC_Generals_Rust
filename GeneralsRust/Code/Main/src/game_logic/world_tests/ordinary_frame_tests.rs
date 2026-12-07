@@ -12,11 +12,12 @@ fn owned_frame(logic: &mut GameLogic) {
 #[test]
 fn base_regeneration_self_repairs_and_publishes_health() {
     let mut logic = GameLogic::new();
-    let mut tpl = ThingTemplate::new("AmericaCommandCenter");
-    tpl.add_kind_of(KindOf::Structure).set_health(1000.0);
     logic
-        .templates
-        .insert("AmericaCommandCenter".to_string(), tpl);
+        .admit_object_ini_sources([(
+            "base-regen-frame.ini".into(),
+            "Object AmericaCommandCenter\nKindOf = STRUCTURE SELECTABLE\nBody = ActiveBody BodyTag\nMaxHealth = 1000\nInitialHealth = 1000\nEnd\nBehavior = BaseRegenerateUpdate RegenTag\nEnd\nEnd\n".into(),
+        )])
+        .unwrap();
     let id = logic
         .create_object("AmericaCommandCenter", Team::USA, glam::Vec3::ZERO)
         .expect("cc");

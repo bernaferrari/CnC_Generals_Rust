@@ -2745,17 +2745,17 @@ fn enemy_near_wall_sets_model_condition_on_scan() {
 
 #[test]
 fn base_regenerate_structure_heals_after_delay() {
-    use crate::game_logic::KindOf;
     use crate::game_logic::host_base_regenerate::{
         BASE_REGEN_DELAY_FRAMES, BASE_REGEN_HEAL_RATE_FRAMES,
     };
 
     let mut logic = GameLogic::new();
-    let mut tpl = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
-    tpl.add_kind_of(KindOf::Structure).set_health(1000.0);
     logic
-        .templates
-        .insert("AmericaCommandCenter".to_string(), tpl);
+        .admit_object_ini_sources([(
+            "base-regen-mobs.ini".into(),
+            "Object AmericaCommandCenter\nKindOf = STRUCTURE SELECTABLE\nBody = ActiveBody BodyTag\nMaxHealth = 1000\nInitialHealth = 1000\nEnd\nBehavior = BaseRegenerateUpdate RegenTag\nEnd\nEnd\n".into(),
+        )])
+        .unwrap();
     let id = logic
         .create_object("AmericaCommandCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("cc");

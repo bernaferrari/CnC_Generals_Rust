@@ -11,7 +11,9 @@
 //! - `BaseRegenHealthPercentPerSecond = 0.3%` → **0.003** of max health / second
 //! - `BaseRegenDelay = 3000` ms → **90** frames
 //!
-//! Module is attached to faction / tech structures with empty INI body.
+//! Module is attached only where the template authors `Behavior = BaseRegenerateUpdate`
+//! with an empty INI body (ModuleFactory admission); there is no KindOf or
+//! template-name fallback.
 //!
 //! Fail-closed: not full DamageModule onHealing / underpowered disable mask
 //! integration beyond allowing heal while underpowered / GlobalData runtime override.
@@ -67,14 +69,6 @@ impl HostBaseRegenerateData {
         Self::default()
     }
 
-    pub fn for_structure_template(template_name: &str, is_structure: bool) -> Option<Self> {
-        if is_structure || is_base_regenerate_template(template_name) {
-            Some(Self::new())
-        } else {
-            None
-        }
-    }
-
     /// C++ onDamage: non-healing damage → sleep BaseRegenDelay.
     pub fn on_damage(&mut self, current_frame: u32, is_healing_damage: bool) {
         if !self.active || is_healing_damage {
@@ -126,26 +120,6 @@ impl HostBaseRegenerateData {
         }
         base_regen_heal_amount(max_health).max(0.0)
     }
-}
-
-/// Explicit template peels that always get the module even if KindOf missing in tests.
-pub fn is_base_regenerate_template(name: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    n.contains("commandcenter")
-        || n.contains("warfactory")
-        || n.contains("barracks")
-        || n.contains("supplycenter")
-        || n.contains("powerplant")
-        || n.contains("airfield")
-        || n.contains("strategycenter")
-        || n.contains("techhospital")
-        || n.contains("techoil")
-        || n.contains("techartillery")
-        || n.contains("techrepair")
-        || n.contains("stargate")
-        || n.contains("scudstorm")
-        || n.contains("particlecannon")
-        || n.contains("nuclearmissile")
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

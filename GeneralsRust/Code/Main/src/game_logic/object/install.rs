@@ -777,18 +777,18 @@ impl Object {
         self.status.attacking = false;
     }
 
+    /// C++ ModuleFactory constructs BaseRegenerateUpdate only when the
+    /// template authors the module (empty INI body); no KindOf or name peel.
     pub fn install_base_regenerate_if_needed(&mut self) {
         if self.base_regenerate.is_some() {
             return;
         }
-        let is_structure = self.is_kind_of(crate::game_logic::KindOf::Structure);
-        if let Some(data) =
-            crate::game_logic::host_base_regenerate::HostBaseRegenerateData::for_structure_template(
-                &self.template_name,
-                is_structure,
-            )
+        if self
+            .get_template()
+            .authors_behavior_module("BaseRegenerateUpdate")
         {
-            self.base_regenerate = Some(data);
+            self.base_regenerate =
+                Some(crate::game_logic::host_base_regenerate::HostBaseRegenerateData::new());
         }
     }
 
