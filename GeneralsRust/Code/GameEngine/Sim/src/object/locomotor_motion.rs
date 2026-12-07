@@ -56,9 +56,11 @@ pub fn evaluate_far_braking_clear(on_path_dist: f32, max_speed: f32, braking: f3
     on_path_dist > PATHFIND_CELL_SIZE_F && on_path_dist > dist_to_stop
 }
 
-/// C++ moveTowardsPositionLegs downhill-only refusal (Locomotor.cpp:1596-1598).
+/// C++ moveTowardsPositionLegs downhill-only refusal (Locomotor.cpp:1596-1598):
+/// strict `position.z < goalPos.z` with no epsilon. A constant offset is not
+/// hysteresis and only lets downhill-only infantry creep uphill on shallow segments.
 pub fn evaluate_downhill_only_blocks(downhill_only: bool, current_y: f32, goal_y: f32) -> bool {
-    downhill_only && current_y < goal_y - 0.05
+    downhill_only && current_y < goal_y
 }
 
 /// Mutable CLIMBING/MOVING_BACKWARDS continuation from
@@ -520,8 +522,12 @@ mod tests {
 
     #[test]
     fn downhill_only_blocks_only_uphill_legs_goal() {
+        // Strict C++ comparison (Locomotor.cpp:1596-1598): any positive uphill
+        // difference blocks, no epsilon.
         assert!(evaluate_downhill_only_blocks(true, 4.0, 5.0));
-        assert!(!evaluate_downhill_only_blocks(true, 5.0, 5.04));
+        assert!(evaluate_downhill_only_blocks(true, 5.0, 5.04));
+        assert!(!evaluate_downhill_only_blocks(true, 5.04, 5.0));
+        assert!(!evaluate_downhill_only_blocks(true, 5.0, 5.0));
         assert!(!evaluate_downhill_only_blocks(false, 0.0, 100.0));
     }
 
