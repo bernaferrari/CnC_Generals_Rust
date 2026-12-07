@@ -142,16 +142,28 @@ fn retail_shell_patrol_helicopters_keep_their_hulls_upright() {
     let mut frozen_visuals = HostPhysicsVisualState::default();
     let mut suspension = HashMap::<ObjectId, PhysicsVisualLocoState>::new();
     let mut rng = ScriptedClientRng::ints(Vec::new());
-    for _ in 0..3700 {
+    let templates = [
+        "AirF_AmericaVehicleChinook",
+        "AmericaVehicleChinook",
+        "AmericaVehicleComanche",
+        "ChinaVehicleHelix",
+    ];
+    let mut sampled_templates = HashMap::<&str, std::collections::HashSet<ObjectId>>::new();
+    let mut minimum_world_up = 1.0_f32;
+    let mut sample_count = 0;
+    for _ in 0..7400 {
         world.with_own_services_mut(GameLogic::update);
         let frozen = frozen_visuals.freeze(HostPhysicsVisualState::capture(&world));
         for (id, helicopter) in world.host_objects().registered() {
-            let template = helicopter.get_template().name.as_str();
-            if !helicopter.is_alive()
-                || !matches!(template, "AirF_AmericaVehicleChinook" | "AmericaVehicleComanche")
-            {
+            if !helicopter.is_alive() {
                 continue;
             }
+            let Some(template) = templates
+                .into_iter()
+                .find(|name| *name == helicopter.get_template().name)
+            else {
+                continue;
+            };
             let Some(visual) = frozen.objects.get(id) else {
                 continue;
             };
@@ -168,6 +180,9 @@ fn retail_shell_patrol_helicopters_keep_their_hulls_upright() {
             )
             .expect("retail patrol hover transform");
             let hull = helicopter.get_transform_matrix() * glam_yup_physics_visual_local(bank);
+            sampled_templates.entry(template).or_default().insert(*id);
+            minimum_world_up = minimum_world_up.min(hull.y_axis.y);
+            sample_count += 1;
             assert!(
                 hull.y_axis.y > 0.0,
                 "{template} {id:?} inverted at shell tick {}: world up {}",
@@ -176,7 +191,14 @@ fn retail_shell_patrol_helicopters_keep_their_hulls_upright() {
             );
         }
     }
-    assert_eq!(suspension.len(), 5, "three Chinooks and two Comanches flew the patrol");
+    assert_eq!(sampled_templates["AirF_AmericaVehicleChinook"].len(), 3);
+    assert_eq!(sampled_templates["AmericaVehicleComanche"].len(), 2);
+    assert_eq!(sampled_templates["ChinaVehicleHelix"].len(), 1);
+    assert!(sampled_templates["AmericaVehicleChinook"].len() >= 3);
+    eprintln!(
+        "Checked {sample_count} hull poses through tick 7400. Maximum tilt was {:.2} degrees.",
+        minimum_world_up.acos().to_degrees(),
+    );
 }
 
 #[test]
