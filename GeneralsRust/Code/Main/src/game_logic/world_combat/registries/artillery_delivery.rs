@@ -763,13 +763,16 @@ impl GameLogic {
         }) else {
             return Ok(None);
         };
-        if !self.unit_command_exit_via_open_contain_with_effects(passenger, carrier, effects) {
-            return Ok(None);
-        }
+        // DeliverPayloadAIUpdate reads the item position immediately after
+        // queueing aiExit, before the exit state has moved it through the
+        // door.  Contained reinforcement items still share the carrier pose.
         let Some(mut position) = self.objects.get(&passenger).map(|object| object.get_position())
         else {
             return Ok(None);
         };
+        if !self.unit_command_exit_via_open_contain_with_effects(passenger, carrier, effects) {
+            return Ok(None);
+        }
         if variance.x > 0.0 {
             position.x += self.logic_random.next_real(-variance.x, variance.x);
         }

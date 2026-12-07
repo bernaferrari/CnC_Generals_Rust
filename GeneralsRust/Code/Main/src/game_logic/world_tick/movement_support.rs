@@ -3485,10 +3485,11 @@ impl GameLogic {
             }
         }
         for (id, and_exit, activate_team) in evac_now {
+            let evacuated = self.evacuate_container_now_with_effects(id, and_exit, effects);
             if activate_team {
-                // AIMoveAndEvacuateState::update activates the team as soon as
-                // movement completes and evacuation is ordered, before rider
-                // exit delays or stream bookkeeping can finish.
+                // AIMoveAndEvacuateState::update activates the team after its
+                // aiEvacuate call issues the rider-exit orders; the exits
+                // themselves still complete asynchronously.
                 self.activate_leftover_team_for_host_object_with_effects(id, effects);
                 if let Some(object) = self.objects.get_mut(&id) {
                     object.unit_ai_runtime.update_transport_movement(|movement| {
@@ -3496,7 +3497,7 @@ impl GameLogic {
                     });
                 }
             }
-            self.evacuate_container_now_with_effects(id, and_exit, effects)?;
+            evacuated?;
         }
         Ok(())
     }

@@ -2782,10 +2782,13 @@ impl GameLogic {
             }
 
 
-            if initial_team.is_none_or(|(_, _, activate)| activate) {
-                self.admit_team_for_host_object_with_effects_checked(id, interpreter, true, ui)?;
-                self.verify_factory_birth(id, birth)?;
-            }
+            // The exact-team flag controls activation, not membership: C++
+            // ThingFactory::newObject links the object into its receiving team
+            // in the constructor even when that team must remain inactive
+            // while reinforcement assembly continues.
+            let activate = initial_team.is_none_or(|(_, _, activate)| activate);
+            self.admit_team_for_host_object_with_effects_checked(id, interpreter, activate, ui)?;
+            self.verify_factory_birth(id, birth)?;
 
             // The starting-placement caller and ReplaceObjectUpgrade each
             // own their Player notification. Preserve ordinary scoring and

@@ -833,11 +833,6 @@ impl GameLogic {
                 interpreter,
                 ui,
             ) {
-                // Exact-team construction deliberately skips admission for an
-                // inactive reinforcement.  Add the member now without
-                // activating the team, matching ThingFactory::newObject's
-                // constructor-time roster insertion.
-                self.admit_team_for_host_object_with_effects(id, interpreter, false, ui);
                 primary_transport = Some(id);
                 if let Some(object) = self.objects.get_mut(&id) {
                     object.set_orientation_with_partition_owner(0.0, &mut self.partition_manager);
@@ -868,8 +863,9 @@ impl GameLogic {
         for (thing, count) in units {
             let mut pos = row_origin;
             let mut row_radius = 0.0f32;
-            let mut spawned_any = false;
+            let mut last_spawned = false;
             for index in 0..count {
+                last_spawned = false;
                 let Some(id) = self.create_object_on_exact_script_team_with_effects(
                     &thing,
                     controller,
@@ -882,7 +878,6 @@ impl GameLogic {
                 ) else {
                     continue;
                 };
-                self.admit_team_for_host_object_with_effects(id, interpreter, false, ui);
                 let Some(radius) = self
                     .objects
                     .get(&id)
@@ -904,9 +899,9 @@ impl GameLogic {
                     object.set_orientation_with_partition_owner(0.0, &mut self.partition_manager);
                 }
                 row_radius = radius;
-                spawned_any = true;
+                last_spawned = true;
             }
-            if spawned_any {
+            if last_spawned {
                 row_origin.z = pos.z + 2.0 * row_radius;
             }
         }
@@ -934,7 +929,7 @@ impl GameLogic {
                     continue;
                 };
                 if object.is_kind_of(crate::game_logic::KindOf::Transport) {
-                    let capacity = object.transport_capacity();
+                    let capacity = object.max_transport;
                     if object.can_contain() && capacity > 0 {
                         transport_spaces.push((member, capacity.min(u32::MAX as usize) as u32));
                     }
@@ -1007,12 +1002,6 @@ impl GameLogic {
                         interpreter,
                         ui,
                     ) {
-                        self.admit_team_for_host_object_with_effects(
-                            new_transport,
-                            interpreter,
-                            false,
-                            ui,
-                        );
                         current_transport = new_transport;
                         transport_count += 1;
                         if let Some(object) = self.objects.get_mut(&new_transport) {
@@ -1036,12 +1025,6 @@ impl GameLogic {
                         interpreter,
                         ui,
                     ) {
-                        self.admit_team_for_host_object_with_effects(
-                            container,
-                            interpreter,
-                            false,
-                            ui,
-                        );
                         if self.parachute_can_contain(container, id) {
                             match self.attach_parachute_rider_owned(container, id, ui) {
                                 Ok(true) => payload = container,
@@ -1092,9 +1075,6 @@ impl GameLogic {
                     continue;
                 };
                 if is_transport {
-                    if !has_ai {
-                        continue;
-                    }
                     if has_deliver_payload {
                         self.start_reinforcement_deliver_payload_with_effects(
                             id,
@@ -1102,7 +1082,7 @@ impl GameLogic {
                             deliver_payload_data.as_ref(),
                             ui,
                         );
-                    } else {
+                    } else if has_ai {
                         let _ = self.apply_unit_locomotor_set(id, "normal");
                         let mut executor = crate::command_executor::CommandExecutor::new_with_effects(
                             self,
@@ -1193,7 +1173,7 @@ impl GameLogic {
         if !check_capacity {
             return true;
         }
-        let capacity = container.transport_capacity();
+        let capacity = container.max_transport;
         if capacity == 0 {
             return false;
         }
@@ -1311,7 +1291,7 @@ impl GameLogic {
         flight.start_authored_delivery(
             data.map_or(0, |data| data.door_delay),
             data.map_or(0, |data| data.drop_delay),
-            data.map_or(1, |data| data.max_number_attempts),
+            data.map_or(0, |data| data.max_number_attempts),
         );
         if wing_physics {
             flight.enable_wing_physics();
@@ -1323,7 +1303,10 @@ impl GameLogic {
             self.issue_artillery_aircraft_move(id, destination);
         }
         let radius = data.map_or(0.0, |data| data.delivery_decal_radius);
-        if radius > 0.0 {
+        let has_decal_texture = data.is_some_and(|data| {
+            !data.delivery_decal_template.texture_name.is_empty()
+        });
+        if radius > 0.0 && has_decal_texture {
             let _ = self.create_delivery_radius_decal_with_effects(id, destination, radius, effects);
         }
     }
