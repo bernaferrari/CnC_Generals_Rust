@@ -161,7 +161,11 @@ impl CnCGameEngine {
                 .unwrap_or(1)
                 .clamp(0, 9);
             // Wave 216: selection identity via presentation-first ui_selected_ids.
-            let selected = self.ui_selected_ids(self.current_player_id);
+            // C++ SelectionXlat.cpp:1051-1058 stores team members in client
+            // drawable-list creation order, not selection order; ascending
+            // ObjectId is creation order (monotonic allocation).
+            let mut selected = self.ui_selected_ids(self.current_player_id);
+            selected.sort_by_key(|id| id.0);
             if selected.is_empty() {
                 self.runtime_host_last_gameplay_cmd =
                     "control_group_assign_fail_no_selection".into();

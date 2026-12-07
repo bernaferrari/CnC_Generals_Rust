@@ -1181,23 +1181,30 @@ impl SelectionTranslator {
         if group < 10 {
             debug!("Creating control group {}", group);
 
-            // Assign selected items to a group
-            // Matches C++ SelectionXlat.cpp:1045-1056
+            // Assign selected items to a group.
+            // C++ SelectionXlat.cpp:1051-1058 iterates the client drawable
+            // linked list in creation order — not selection order — keeping
+            // only drawables that are selected and locally controlled, so
+            // recall ordering, double-tap camera target, and command source
+            // scanning match across peers.
             let drawables = self.collect_drawables(ui);
-            let selected: Vec<_> = self
+            let mut selected: Vec<_> = drawables
+                .iter()
+                .filter(|d| d.is_local_controlled && self.current_selection.contains(&d.object_id))
+                .map(|d| d.object_id)
+                .collect();
+            // Harness residual: the fallback registries are filtered pick
+            // lists rather than the full C++ drawable list, so selected ids
+            // with no drawable entry keep their prior inclusion — ordered
+            // deterministically by ascending id (creation order).
+            let mut leftovers: Vec<_> = self
                 .current_selection
                 .iter()
                 .copied()
-                .filter(|object_id| {
-                    // C++ only adds locally-controlled objects (drawables can be selected even if not
-                    // locally controlled in edge cases, but squads are local-player hotkeys).
-                    drawables
-                        .iter()
-                        .find(|d| d.object_id == *object_id)
-                        .map(|d| d.is_local_controlled)
-                        .unwrap_or(true)
-                })
+                .filter(|id| !drawables.iter().any(|d| d.object_id == *id))
                 .collect();
+            leftovers.sort_unstable();
+            selected.extend(leftovers);
             // C++ Player::processCreateTeamGameMessage evicts each object from every other squad.
             for (index, members) in self.control_groups.iter_mut().enumerate() {
                 if index == group as usize {

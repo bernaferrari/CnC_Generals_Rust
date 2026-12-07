@@ -21,21 +21,24 @@ impl CnCGameEngine {
     }
 
     /// C++ `SelectionXlat.cpp:1051` CREATE_TEAM keeps only `isLocallyControlled()`.
+    /// C++ SelectionXlat.cpp:1051-1058 iterates the client drawable linked list
+    /// in creation order — not selection order — so recall ordering, double-tap
+    /// camera target, and command source scanning match across peers.
+    /// `frame.objects` is sorted by ascending ObjectId, which is creation order.
     fn locally_controlled_selected_ids(&self) -> Vec<ObjectId> {
-        if self.last_presentation_frame.is_none() {
+        let ids = self.ui_selected_ids(self.current_player_id);
+        if ids.is_empty() {
             return Vec::new();
         }
-        let ids = self.ui_selected_ids(self.current_player_id);
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return Vec::new();
         };
-        ids.into_iter()
-            .filter(|id| {
-                frame
-                    .objects
-                    .iter()
-                    .any(|object| object.id == *id && frame.is_owned_by_local(object))
-            })
+        let selected: std::collections::HashSet<ObjectId> = ids.into_iter().collect();
+        frame
+            .objects
+            .iter()
+            .filter(|object| selected.contains(&object.id) && frame.is_owned_by_local(object))
+            .map(|object| object.id)
             .collect()
     }
 
