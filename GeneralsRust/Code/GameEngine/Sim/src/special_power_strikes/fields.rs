@@ -903,7 +903,11 @@ impl HostParticleBeamField {
     pub fn begin_abort_decay(&mut self, now: u32) {
         if self.live_decay_start_frame() > now {
             self.start_decay_frame = now;
-            self.expires_frame = now.saturating_add(PARTICLE_WIDTH_GROW_FRAMES);
+            // C++: orbitalDecayStart = startDecay + beamTravelFrames;
+            // orbitalDeathFrame = + widthGrowFrames (ParticleUplinkCannonUpdate.cpp:418-419).
+            self.expires_frame = now
+                .saturating_add(PARTICLE_BEAM_TRAVEL_FRAMES)
+                .saturating_add(PARTICLE_WIDTH_GROW_FRAMES);
         }
     }
 
@@ -911,15 +915,14 @@ impl HostParticleBeamField {
     ///
     /// Pulses run across the full orbital lifetime (TotalFiringTime + WidthGrow
     /// decay tail), matching C++ `now <= orbitalDeathFrame`. They stop once
-    /// TotalDamagePulses is reached, or immediately after an early abort
-    /// (`start_decay_frame = now` from disable/EMP).
+    /// TotalDamagePulses is reached. An early abort (`start_decay_frame = now`
+    /// from disable/EMP) does NOT block pulses: C++ keeps pulsing while the
+    /// beam drawable exists (ParticleUplinkCannonUpdate.cpp:477), rescheduled
+    /// against the shrunken orbital death frame.
     pub fn is_due_tick(&self, current_frame: u32) -> bool {
-        let aborted_early = self.start_decay_frame != 0
-            && self.start_decay_frame < particle_decay_start_frame(self.spawn_frame);
         !self.is_expired(current_frame)
             && self.pulses_made < PARTICLE_BEAM_TOTAL_PULSES
             && current_frame >= self.next_tick_frame
-            && !aborted_early
     }
 
     /// True when a scorch mark residual is due (and marks remain).
