@@ -52,15 +52,15 @@ fn failure(error: &generals_sim::GameLogicError) {
 }
 #[test]
 fn spawn_point_occupant_generation_rejects_reused_id_and_foreign_world() {
-    fn owner() -> (GameLogic, ObjectId, ObjectId) {
+    fn owner(bone_prefix: &str) -> (GameLogic, ObjectId, ObjectId) {
         // The saved m_spawnIDs roster belongs to an authored SpawnBehavior
         // (SpawnBehavior::xfer); a KindOf-only template has no such module.
         let mut world = GameLogic::new();
-        world.admit_object_ini_sources([("generation-hive.ini".to_owned(), r#"
+        world.admit_object_ini_sources([("generation-hive.ini".to_owned(), format!(r#"
 Object GenerationHive
  KindOf = STRUCTURE SPAWNS_ARE_THE_WEAPONS
  Behavior = SpawnPointProductionExitUpdate Exit
-  SpawnPointBoneName = SpawnPoint
+  SpawnPointBoneName = {bone_prefix}
  End
  Behavior = SpawnBehavior Spawn
   SpawnNumber = 1
@@ -70,7 +70,7 @@ End
 Object GenerationChild
  KindOf = INFANTRY
 End
-"#.to_owned())]).unwrap();
+"#))]).unwrap();
         let parent = world.templates["GenerationHive"].clone();
         let parent = world.add_object(Object::new(parent, ObjectId(701), Team::GLA));
         let child_template = world.templates["GenerationChild"].clone();
@@ -79,8 +79,18 @@ End
         world.host_object_mut(parent).unwrap().spawn_behavior.restore_spawn_point_occupants(vec![Some((child, generation))]);
         (world, parent, child)
     }
-    let (mut world, parent, child) = owner();
-    let (mut peer, peer_parent, peer_child) = owner();
+    let (mut world, parent, child) = owner("SpawnPoint");
+    let (mut peer, peer_parent, peer_child) = owner("PeerDock");
+    assert_eq!(
+        authored_template_spawn_point_bone_name(world.host_object(parent).unwrap().get_template())
+            .as_deref(),
+        Some("SpawnPoint"),
+    );
+    assert_eq!(
+        authored_template_spawn_point_bone_name(peer.host_object(peer_parent).unwrap().get_template())
+            .as_deref(),
+        Some("PeerDock"),
+    );
     assert_eq!((parent, child), (peer_parent, peer_child));
     let bones = [(Vec3::new(9.0, 0.0, 0.0), 0.0)];
     world.host_object_mut(parent).unwrap().spawn_point_world_poses = Some(bones.to_vec());

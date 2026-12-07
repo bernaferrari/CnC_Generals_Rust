@@ -39,7 +39,7 @@ impl GameLogic {
         match owner.get_template().rally_point_exit_owner() {
             RallyPointExitOwner::OtherBehavior => {
                 let module = owner.get_template().receiving_client_template.as_ref()?.behavior_modules().iter().find(|module|
-                    module.name.as_str().eq_ignore_ascii_case("SpawnPointProductionExitUpdate")
+                    module.name.as_str().eq_ignore_ascii_case(SPAWN_POINT_PRODUCTION_EXIT_MODULE)
                         || module.name.as_str().eq_ignore_ascii_case("FlightDeckBehavior"))?;
                 if module.name.as_str().eq_ignore_ascii_case("FlightDeckBehavior") {
                     // FlightDeckBehavior::reserveDoorForExit always reserves DOOR_1.

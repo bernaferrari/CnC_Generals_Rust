@@ -36,6 +36,7 @@ pub mod proximity_updates;
 mod roster;
 pub mod slow_death;
 pub mod spawn_behavior;
+pub mod spawn_point_production_exit;
 pub mod stealth_update;
 mod vision_spies;
 pub use vision_spies::VisionSpies;

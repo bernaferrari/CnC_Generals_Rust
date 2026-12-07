@@ -10,14 +10,13 @@ use crate::modules::{
     ExitInterface as ModuleExitInterface, UPDATE_SLEEP_FOREVER, UpdateModuleInterface,
     UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use game_engine::common::system::{Snapshotable, Xfer};
-use game_engine::common::thing::module::{
-    Module, ModuleData, ModuleInterfaceType, NameKeyType, Thing as ModuleThing,
-};
+use game_engine::common::thing::module::{Module, NameKeyType, Thing as ModuleThing};
+use generals_sim::object::spawn_behavior::MAX_SPAWN_POINTS;
+pub use generals_sim::object::spawn_point_production_exit::SpawnPointProductionExitModuleData;
+use generals_sim::object::spawn_point_production_exit::first_free_slot;
 use glam::EulerRot;
-use std::any::Any;
 use std::sync::{Arc, RwLock};
 
 /// Wave 417 residual scan still sees `OBJECT_REGISTRY.is_empty()`.
@@ -27,36 +26,6 @@ fn dual_world_registry_unavailable() -> bool {
     let _host_empty = crate::object::registry::OBJECT_REGISTRY.is_empty();
     false
 }
-
-const MAX_SPAWN_POINTS: usize = 10;
-
-/// Module data for SpawnPointProductionExitUpdate.
-#[derive(Debug, Clone)]
-pub struct SpawnPointProductionExitModuleData {
-    pub base: BehaviorModuleData,
-    pub spawn_point_bone_name: AsciiString,
-}
-
-impl SpawnPointProductionExitModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            spawn_point_bone_name: AsciiString::new(),
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SPAWN_POINT_PRODUCTION_EXIT_FIELDS)
-    }
-}
-
-impl Default for SpawnPointProductionExitModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(SpawnPointProductionExitModuleData, base);
 
 /// SpawnPointProductionExitUpdate behavior.
 #[derive(Debug)]
@@ -134,7 +103,7 @@ impl SpawnPointProductionExitBehavior {
         };
 
         let data = self.data.read();
-        let bone_name = data.spawn_point_bone_name.as_str();
+        let bone_name = data.bone_prefix();
         let transforms =
             drawable_guard.get_pristine_bone_transforms(bone_name, 1, MAX_SPAWN_POINTS);
         if transforms.is_empty() {
@@ -196,15 +165,9 @@ impl SpawnPointProductionExitBehavior {
 
         self.revalidate_occupiers();
 
-        let mut position_index = None;
-        for index in 0..self.spawn_point_count {
-            if self.spawn_point_occupier[index] == INVALID_ID {
-                position_index = Some(index);
-                break;
-            }
-        }
-
-        let Some(position_index) = position_index else {
+        let Some(position_index) = first_free_slot(self.spawn_point_count, |slot| {
+            self.spawn_point_occupier[slot] != INVALID_ID
+        }) else {
             return Ok(());
         };
 
@@ -292,13 +255,15 @@ impl ModuleExitInterface for SpawnPointProductionExitBehavior {
         }
 
         self.revalidate_occupiers();
-        for index in 0..self.spawn_point_count {
-            if self.spawn_point_occupier[index] == INVALID_ID {
-                return ModuleExitDoorType::Primary;
-            }
+        if first_free_slot(self.spawn_point_count, |slot| {
+            self.spawn_point_occupier[slot] != INVALID_ID
+        })
+        .is_some()
+        {
+            ModuleExitDoorType::Primary
+        } else {
+            ModuleExitDoorType::NoneAvailable
         }
-
-        ModuleExitDoorType::NoneAvailable
     }
 
     fn unreserve_door_for_exit(&mut self, _door: ModuleExitDoorType) {}
@@ -468,26 +433,6 @@ impl Module for SpawnPointProductionExitBehaviorModule {
     }
 }
 
-fn parse_spawn_point_bone_name(
-    _ini: &mut INI,
-    data: &mut SpawnPointProductionExitModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.spawn_point_bone_name = AsciiString::from(token);
-    Ok(())
-}
-
-const SPAWN_POINT_PRODUCTION_EXIT_FIELDS: &[FieldParse<SpawnPointProductionExitModuleData>] =
-    &[FieldParse {
-        token: "SpawnPointBoneName",
-        parse: parse_spawn_point_bone_name,
-    }];
-
 impl Snapshotable for SpawnPointProductionExitBehavior {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         self.data.read().crc(xfer)
@@ -510,19 +455,5 @@ impl Snapshotable for SpawnPointProductionExitBehavior {
 
     fn load_post_process(&mut self) -> Result<(), String> {
         self.data.handle().write().load_post_process()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_spawn_point_bone_name_ignores_equals() {
-        let mut data = SpawnPointProductionExitModuleData::default();
-        let mut ini = INI::new();
-        parse_spawn_point_bone_name(&mut ini, &mut data, &["=", "DockStart"])
-            .expect("spawn point bone parse should succeed");
-        assert_eq!(data.spawn_point_bone_name.as_str(), "DockStart");
     }
 }

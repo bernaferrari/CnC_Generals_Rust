@@ -3,6 +3,10 @@
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
 use generals_sim::object::spawn_behavior::{MAX_SPAWN_POINTS, SpawnBehaviorDefinition};
+use generals_sim::object::spawn_point_production_exit::{
+    MODULE_NAME as SPAWN_POINT_PRODUCTION_EXIT_MODULE,
+    SpawnPointProductionExitModuleData, first_free_slot,
+};
 use glam::Mat4;
 
 pub(crate) struct CheckedFactoryError {
@@ -52,27 +56,11 @@ fn reset_continuous_fire_state(object: &mut Object) {
     object.continuous_fire_coast_until_frame = 0;
 }
 
-/// The actual Object's admitted `SpawnPointProductionExitUpdate` data.
-fn authored_spawn_point_bone_name(parent: &Object) -> Option<String> {
-    authored_template_spawn_point_bone_name(parent.get_template())
-}
-
-/// The template's admitted `SpawnPointProductionExitUpdate` bone prefix.
+/// The template's admitted SpawnPointProductionExitUpdate bone prefix.
 fn authored_template_spawn_point_bone_name(template: &ThingTemplate) -> Option<String> {
-    use gamelogic::object::behavior::spawn_point_production_exit_behavior::SpawnPointProductionExitModuleData;
-
-    if let Some(receiving) = &template.receiving_client_template {
-        let module = receiving.behavior_modules().iter().find(|entry| {
-            entry
-                .name
-                .as_str()
-                .eq_ignore_ascii_case("SpawnPointProductionExitUpdate")
-        })?;
-        let guard = module.data.read();
-        let data = guard.downcast_ref::<SpawnPointProductionExitModuleData>()?;
-        return Some(data.spawn_point_bone_name.as_str().to_owned());
-    }
-    None
+    SpawnPointProductionExitModuleData::authored_bone_prefix(
+        template.receiving_client_template.as_ref()?.behavior_modules(),
+    )
 }
 
 /// Resolve pristine source-local C++ Z-up bone transforms from this world's
@@ -135,7 +123,7 @@ fn collect_world_spawn_point_bones(
     if !parent.has_drawable {
         return None;
     }
-    let prefix = authored_spawn_point_bone_name(parent)?;
+    let prefix = authored_template_spawn_point_bone_name(parent.get_template())?;
     match world.query_pristine_world_bone_poses(
         parent, assets, &prefix, 1, MAX_SPAWN_POINTS, 0, 0,
     ) {
@@ -661,15 +649,13 @@ impl GameLogic {
     ) -> Option<(Vec3, f32, Option<u8>)> {
         let parent = self.host_object(parent_id)?;
         let layer = parent.pathfind_layer;
-        for (slot, &(world, yaw)) in bones.iter().enumerate() {
-            let occupied = parent.spawn_behavior.spawn_point_occupants().get(slot).and_then(Option::as_ref)
+        let slot = first_free_slot(bones.len(), |slot| {
+            parent.spawn_behavior.spawn_point_occupants().get(slot).and_then(Option::as_ref)
                 .is_some_and(|(id, generation)| *generation != 0
-                    && self.host_object(*id).is_some_and(|object| object.visual_object_generation == *generation));
-            if !occupied {
-                return Some((self.snap_spawn_point_to_terrain(world, layer), yaw, Some(slot as u8)));
-            }
-        }
-        None
+                    && self.host_object(*id).is_some_and(|object| object.visual_object_generation == *generation))
+        })?;
+        let (world, yaw) = bones[slot];
+        Some((self.snap_spawn_point_to_terrain(world, layer), yaw, Some(slot as u8)))
     }
     /// C++ revalidateOccupiers runs during reservation, not during exit.
     fn revalidate_spawn_point_occupiers(&mut self, parent_id: ObjectId) {
