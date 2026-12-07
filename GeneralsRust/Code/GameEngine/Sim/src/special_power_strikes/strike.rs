@@ -18,11 +18,7 @@ pub struct HostSpecialPowerStrike {
     pub id: u32,
     pub kind: HostSuperweaponKind,
     /// Exact per-cannon module data captured from the receiving source Object.
-    #[serde(default)]
-    pub manual_drive_settings: ParticleManualDriveSettings,
-    /// Authored SwathOfDeathDistance/Amplitude from the source module.
-    #[serde(default)]
-    pub swath_settings: ParticleSwathSettings,
+    pub uplink_settings: ParticleUplinkSettings,
     pub source_object: ObjectId,
     pub source_team: Team,
     pub target_position: Vec3,

@@ -14,7 +14,6 @@ use generals_sim::special_power_strikes::{
     particle_outer_node_bone_position,
     PARTICLE_OUTER_EFFECT_NUM_BONES,
 };
-use generals_sim::damage::{CombatDamage, DeathOutcome as HostDeathType};
 use crate::game_logic::ObjectId;
 use glam::Vec3;
 
@@ -320,81 +319,6 @@ pub fn spawn_particle_outer_node_flares(
     }
     #[cfg(not(feature = "game_client"))]
     let _ = (source, building_origin, particle_owner);
-}
-
-/// C++ `ParticleUplinkCannonUpdate` pulse DamageInfo types.
-///
-/// Prefer leftover `ParticleUplinkCannonUpdateModuleData` (INI-authored).
-/// Residual fallback is retail PARTICLE_BEAM / LASERED, not UNRESISTABLE.
-pub fn particle_beam_authored_types(
-    source_template: Option<&str>,
-) -> (
-    CombatDamage,
-    HostDeathType,
-) {
-    if let Some(name) = source_template {
-        if let Some(pair) = leftover_puc_authored_types(name) {
-            return pair;
-        }
-    }
-    (
-        CombatDamage::ParticleBeam,
-        HostDeathType::Lasered,
-    )
-}
-
-fn leftover_puc_authored_types(
-    template_name: &str,
-) -> Option<(
-    CombatDamage,
-    HostDeathType,
-)> {
-    use std::str::FromStr;
-    let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
-    let factory = guard.as_ref()?;
-    let tmpl = factory.find_effective_template(template_name)?;
-    for entry in tmpl.get_behavior_module_info().iter() {
-        if !entry
-            .name
-            .as_str()
-            .eq_ignore_ascii_case("ParticleUplinkCannonUpdate")
-        {
-            continue;
-        }
-        let data = entry.data.read();
-        let ini_damage = data.get_ini_field("DamageType")
-            .and_then(|raw| generals_sim::damage::DamageType::from_str(raw.trim()).ok())
-            .map(CombatDamage::from_store);
-        let ini_death = data.get_ini_field("DeathType")
-            .map(|raw| parse_puc_death_type(raw.trim()));
-        if let Some(damage) = ini_damage {
-            return Some((
-                damage,
-                ini_death.unwrap_or(HostDeathType::Lasered),
-            ));
-        }
-        if let Some(data) = data
-            .downcast_ref::<gamelogic::object::behavior::ParticleUplinkCannonUpdateModuleData>(
-        ) {
-            return Some((
-                CombatDamage::from_store(data.damage_type),
-                HostDeathType::from_store(data.death_type),
-            ));
-        }
-    }
-    None
-}
-
-fn parse_puc_death_type(token: &str) -> HostDeathType {
-    match token.to_ascii_uppercase().as_str() {
-        "LASERED" => HostDeathType::Lasered,
-        "BURNED" => HostDeathType::Burned,
-        "EXPLODED" => HostDeathType::Exploded,
-        "NORMAL" => HostDeathType::Normal,
-        "NONE" => HostDeathType::None,
-        "DETONATED" => HostDeathType::Detonated,
-        _ => HostDeathType::Lasered,
-    }
 }
 
 #[cfg(feature = "game_client")]

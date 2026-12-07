@@ -402,34 +402,32 @@ impl ReceivingClientTemplate {
         Ok(())
     }
 
-    pub(crate) fn particle_manual_drive_settings(
+    fn particle_uplink_settings(
         &self,
-    ) -> Result<Option<crate::game_logic::special_power_strikes::ParticleManualDriveSettings>, ()>
-    {
-        Ok(self.definition.behavior_modules().iter().find_map(|entry| {
-            let guard = entry.data.read();
-            let data = guard.downcast_ref::<gamelogic::object::behavior::ParticleUplinkCannonUpdateModuleData>()?;
-            Some(crate::game_logic::special_power_strikes::ParticleManualDriveSettings {
-                manual_driving_speed: data.manual_driving_speed,
-                manual_fast_driving_speed: data.manual_fast_driving_speed,
-                double_click_to_fast_drive_delay: data.double_click_to_fast_drive_delay,
-            })
-        }))
-    }
+    ) -> Option<generals_sim::special_power_strikes::ParticleUplinkSettings> {
+        use gamelogic::object::behavior::ParticleUplinkCannonUpdateModuleData;
+        use generals_sim::damage::{CombatDamage, DeathOutcome};
+        use generals_sim::special_power_strikes::{
+            ParticleManualDriveSettings, ParticleSwathSettings, ParticleUplinkSettings,
+        };
 
-    /// C++ ParticleUplinkCannonUpdate.cpp:112-113 SwathOfDeathDistance/Amplitude
-    /// from this exact authored module data.
-    pub(crate) fn particle_swath_settings(
-        &self,
-    ) -> Result<Option<crate::game_logic::special_power_strikes::ParticleSwathSettings>, ()> {
-        Ok(self.definition.behavior_modules().iter().find_map(|entry| {
+        self.definition.behavior_modules().iter().find_map(|entry| {
             let guard = entry.data.read();
-            let data = guard.downcast_ref::<gamelogic::object::behavior::ParticleUplinkCannonUpdateModuleData>()?;
-            Some(crate::game_logic::special_power_strikes::ParticleSwathSettings {
-                swath_of_death_distance: data.swath_of_death_distance,
-                swath_of_death_amplitude: data.swath_of_death_amplitude,
+            let data = guard.downcast_ref::<ParticleUplinkCannonUpdateModuleData>()?;
+            Some(ParticleUplinkSettings {
+                manual_drive: ParticleManualDriveSettings {
+                    manual_driving_speed: data.manual_driving_speed,
+                    manual_fast_driving_speed: data.manual_fast_driving_speed,
+                    double_click_to_fast_drive_delay: data.double_click_to_fast_drive_delay,
+                },
+                swath: ParticleSwathSettings {
+                    swath_of_death_distance: data.swath_of_death_distance,
+                    swath_of_death_amplitude: data.swath_of_death_amplitude,
+                },
+                damage_type: CombatDamage::from_store(data.damage_type),
+                death_type: DeathOutcome::from_store(data.death_type),
             })
-        }))
+        })
     }
 
     pub(crate) fn has_behavior_module(&self, name: &str) -> bool {
@@ -1678,22 +1676,12 @@ impl ThingTemplate {
             .and_then(|template| template.sticky_bomb_offset_z)
     }
 
-    pub(crate) fn particle_manual_drive_settings(
+    pub(crate) fn particle_uplink_settings(
         &self,
-    ) -> Result<Option<crate::game_logic::special_power_strikes::ParticleManualDriveSettings>, ()>
-    {
-        self.receiving_client_template.as_ref().map_or(
-            Ok(None),
-            ReceivingClientTemplate::particle_manual_drive_settings,
-        )
-    }
-
-    pub(crate) fn particle_swath_settings(
-        &self,
-    ) -> Result<Option<crate::game_logic::special_power_strikes::ParticleSwathSettings>, ()> {
+    ) -> Option<generals_sim::special_power_strikes::ParticleUplinkSettings> {
         self.receiving_client_template
             .as_ref()
-            .map_or(Ok(None), ReceivingClientTemplate::particle_swath_settings)
+            .and_then(ReceivingClientTemplate::particle_uplink_settings)
     }
 
     /// Whether QueueProductionExitUpdate runs before SpawnBehavior in the

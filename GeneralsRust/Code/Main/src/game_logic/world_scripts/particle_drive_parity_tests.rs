@@ -309,7 +309,7 @@ fn encoded_particle_swath_continues_with_captured_settings() {
         let field = &mut source.special_power_strikes.beam_fields[0];
         field.manual_target_mode = false;
         field.scripted_waypoint_mode = false;
-        field.swath_settings = settings;
+        field.uplink_settings.swath = settings;
         next(&mut source);
         source.process_destroy_list();
         let builder = SnapshotBuilder::new();
@@ -318,7 +318,7 @@ fn encoded_particle_swath_continues_with_captured_settings() {
         let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
         let mut restored = world(Vec3::new(3., 12., 4.), 10);
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
-        assert_eq!(restored.special_power_strikes.beam_fields()[0].swath_settings, settings);
+        assert_eq!(restored.special_power_strikes.beam_fields()[0].uplink_settings.swath, settings);
         for _ in 0..3 {
             next(&mut source);
             next(&mut restored);
@@ -581,7 +581,7 @@ fn authored_swath_fires_damages_and_survives_save_without_peer_leak() {
             ] {
                 let a = &original.special_power_strikes.beam_fields()[0];
                 let b = &restored.special_power_strikes.beam_fields()[0];
-                assert_eq!(a.swath_settings, b.swath_settings);
+                assert_eq!(a.uplink_settings.swath, b.uplink_settings.swath);
                 assert_eq!(a.current_target_position, b.current_target_position);
                 assert_eq!(a.last_swath_position, b.last_swath_position);
                 assert_eq!(original.objects[&victim].health.current, restored.objects[&victim].health.current);
@@ -686,11 +686,11 @@ fn retail_particle_swath_production_matches_original() {
             world.update_special_power_strikes().unwrap();
             assert_eq!(world.special_power_strikes.beam_fields().len(), 1);
         }
-        let settings = retail.special_power_strikes.beam_fields()[0].swath_settings;
+        let settings = retail.special_power_strikes.beam_fields()[0].uplink_settings.swath;
         assert_eq!((settings.swath_of_death_distance, settings.swath_of_death_amplitude), (200., 50.));
         assert_eq!(
-            (peer.special_power_strikes.beam_fields()[0].swath_settings.swath_of_death_distance,
-             peer.special_power_strikes.beam_fields()[0].swath_settings.swath_of_death_amplitude),
+            (peer.special_power_strikes.beam_fields()[0].uplink_settings.swath.swath_of_death_distance,
+             peer.special_power_strikes.beam_fields()[0].uplink_settings.swath.swath_of_death_amplitude),
             (80., 10.)
         );
 

@@ -67,38 +67,15 @@ impl GameLogic {
             .get(&source_object)
             .map(|o| o.team)
             .unwrap_or(Team::Neutral);
-        // C++ reads these values from this exact source Object's update-module
-        // data. The admitted template identity is retained by that Object;
-        // copy the typed settings now so delayed strikes and independent live
-        // beams do not depend on the source Object remaining alive.
-        let particle_manual_drive_settings = if kind == HostSuperweaponKind::ParticleCannon {
-            let captured = self
-                .objects
+        // C++ ParticleUplinkCannonUpdate uses the firing object's module data.
+        // The queued strike and its beam retain those rules after source retirement.
+        let uplink_settings = if kind == HostSuperweaponKind::ParticleCannon {
+            self.objects
                 .get(&source_object)
-                .map(|object| object.get_template().particle_manual_drive_settings())
-                .transpose();
-            let Ok(captured) = captured else {
-                // The exact admitted Object advertised this module but did
-                // not retain its typed data. Refuse this power instead of
-                // silently substituting unrelated compatibility defaults.
-                return None;
-            };
-            Some(captured.flatten().unwrap_or_default())
+                .and_then(|object| object.get_template().particle_uplink_settings())
+                .unwrap_or_default()
         } else {
-            None
-        };
-        let particle_swath_settings = if kind == HostSuperweaponKind::ParticleCannon {
-            let captured = self
-                .objects
-                .get(&source_object)
-                .map(|object| object.get_template().particle_swath_settings())
-                .transpose();
-            let Ok(captured) = captured else {
-                return None;
-            };
-            Some(captured.flatten().unwrap_or_default())
-        } else {
-            None
+            Default::default()
         };
         let frame = self.frame;
         // C++ OCLSpecialPower::findOCL: getObject()->getControllingPlayer()->hasScience.
@@ -153,15 +130,10 @@ impl GameLogic {
             },
             kind == HostSuperweaponKind::ArtilleryBarrage,
         );
-        if let Some(settings) = particle_manual_drive_settings {
-            if let Some(strike) = self.special_power_strikes.get_mut(id) {
-                strike.manual_drive_settings = settings;
-            }
-        }
-        if let Some(settings) = particle_swath_settings {
-            if let Some(strike) = self.special_power_strikes.get_mut(id) {
-                strike.swath_settings = settings;
-            }
+        if kind == HostSuperweaponKind::ParticleCannon
+            && let Some(strike) = self.special_power_strikes.get_mut(id)
+        {
+            strike.uplink_settings = uplink_settings;
         }
         // C++ ParticleUplinkCannonUpdate.cpp:260-268: !COMMAND_FIRED_BY_SCRIPT
         // arms m_manualTargetMode so the live beam holds the click.
@@ -2606,15 +2578,6 @@ impl GameLogic {
             let mut applications = 0_u32;
             let mut destroyed = 0_u32;
             let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
-            let source_template = self
-                .objects
-                .get(&plan.source_object)
-                .map(|o| o.template_name.clone());
-            let (damage_type, death_type) =
-                crate::game_logic::special_power_strikes::particle_beam_authored_types(
-                    source_template.as_deref(),
-                );
-
             for hit in &plan.hits {
                 if let Some(target) = self.objects.get_mut(&hit.target_id) {
                     if !target.is_alive() {
@@ -2623,13 +2586,12 @@ impl GameLogic {
                     // C++ ParticleUplinkCannonUpdate.cpp:633-634 module DamageType/DeathType.
                     let killed = {
                         let owned_victim_id = target.id;
-                        let owned_damage_type = damage_type;
                         self.apply_residual_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(plan.source_object),
-                            owned_damage_type,
-                            death_type,
+                            plan.damage_type,
+                            plan.death_type,
                             None,
                             effects,
                         )?

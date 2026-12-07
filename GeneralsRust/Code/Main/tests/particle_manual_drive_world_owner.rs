@@ -9,11 +9,21 @@ use glam::Vec3;
 const SOURCE: &str = "ParticleSettingsSource";
 
 fn world(speed: u32, fast: u32, delay: &str) -> (GameLogic, ObjectId) {
+    world_with_cannon_fields(speed, fast, delay, "", "")
+}
+
+fn world_with_cannon_fields(
+    speed: u32,
+    fast: u32,
+    delay: &str,
+    fields: &str,
+    extra_objects: &str,
+) -> (GameLogic, ObjectId) {
     let mut game = GameLogic::new();
     game.admit_object_ini_sources([(
         "ParticleSettings.ini".into(),
         format!(
-            "Object {SOURCE}\n KindOf = STRUCTURE SELECTABLE SCORE\n Body = ActiveBody Body\n MaxHealth = 1000\n InitialHealth = 1000\n End\n Behavior = ParticleUplinkCannonUpdate Puc\n  ManualDrivingSpeed = {speed}\n  ManualFastDrivingSpeed = {fast}\n  DoubleClickToFastDriveDelay = {delay}\n End\nEnd\n"
+            "Object {SOURCE}\n KindOf = STRUCTURE SELECTABLE SCORE\n Body = ActiveBody Body\n MaxHealth = 1000\n InitialHealth = 1000\n End\n Behavior = ParticleUplinkCannonUpdate Puc\n  ManualDrivingSpeed = {speed}\n  ManualFastDrivingSpeed = {fast}\n  DoubleClickToFastDriveDelay = {delay}\n{fields} End\nEnd\n{extra_objects}"
         ),
     )])
     .expect("typed ParticleUplinkCannonUpdate module admitted");
@@ -30,9 +40,9 @@ fn assert_strike(game: &GameLogic, strike_id: u32, speed: f32, fast: f32, delay:
         .special_power_strikes()
         .get(strike_id)
         .expect("queued cannon strike");
-    assert_eq!(strike.manual_drive_settings.manual_driving_speed, speed);
-    assert_eq!(strike.manual_drive_settings.manual_fast_driving_speed, fast);
-    assert_eq!(strike.manual_drive_settings.double_click_to_fast_drive_delay, delay);
+    assert_eq!(strike.uplink_settings.manual_drive.manual_driving_speed, speed);
+    assert_eq!(strike.uplink_settings.manual_drive.manual_fast_driving_speed, fast);
+    assert_eq!(strike.uplink_settings.manual_drive.double_click_to_fast_drive_delay, delay);
 }
 
 fn queue(game: &mut GameLogic, source: ObjectId) -> u32 {
@@ -66,6 +76,69 @@ fn advance_until_beam(game: &mut GameLogic) {
         }
     }
     panic!("production fixed-step update did not resolve the queued Particle Cannon");
+}
+
+#[test]
+fn particle_pulse_uses_firing_cannon_rules_after_queued_and_active_restore() {
+    use generals_sim::armor::ArmorDefinitions;
+    use generals_sim::damage::{CombatDamage, DeathOutcome};
+    use std::sync::Arc;
+
+    fn arena(fields: &str) -> (GameLogic, ObjectId) {
+        let (mut world, source) = world_with_cannon_fields(
+            90,
+            240,
+            "100ms",
+            fields,
+            "Object BeamWitness\n KindOf = STRUCTURE\n Body = ActiveBody Body\n MaxHealth = 1000\n InitialHealth = 1000\n End\n ArmorSet\n Conditions = None\n Armor = BeamWitnessArmor\n End\nEnd\n",
+        );
+        let armor = ArmorDefinitions::load_from_str(
+            "Armor BeamWitnessArmor\n Armor = PARTICLE_BEAM 0%\n Armor = FLAME 100%\nEnd\n",
+        )
+        .unwrap();
+        world.admit_armor_definitions(Arc::new(armor));
+        (world, source)
+    }
+
+    let (mut firing, cannon) = arena(" DamageType = FLAME\n DeathType = POISONED\n");
+    let target = Vec3::new(64., 0., 64.);
+    let victim = firing
+        .create_object_for_player("BeamWitness", 0, target)
+        .unwrap();
+    firing
+        .queue_special_power_strike(&SpecialPowerType::ParticleCannon, cannon, target)
+        .unwrap();
+
+    let builder = SnapshotBuilder::new();
+    let queued = builder.create_world_snapshot(&firing).unwrap();
+    let (mut receiving, other_cannon) = arena(" DamageType = PARTICLE_BEAM\n DeathType = LASERED\n");
+    assert_eq!(other_cannon, cannon);
+    builder
+        .restore_from_snapshot(&bincode_roundtrip(&queued), &mut receiving)
+        .unwrap();
+    advance_until_beam(&mut receiving);
+    assert_eq!(receiving.host_object(victim).unwrap().health.current, 965.);
+
+    receiving.destroy_object(cannon).unwrap();
+    receiving.process_destroy_list_if_needed();
+    assert!(receiving.host_object(cannon).is_none());
+    let active = builder.create_world_snapshot(&receiving).unwrap();
+    let (mut resumed, _) = arena(" DamageType = PARTICLE_BEAM\n DeathType = LASERED\n");
+    builder
+        .restore_from_snapshot(&bincode_roundtrip(&active), &mut resumed)
+        .unwrap();
+    let beam = &resumed.special_power_strikes().beam_fields()[0];
+    assert_eq!(beam.uplink_settings.damage_type, CombatDamage::Flame);
+    assert_eq!(beam.uplink_settings.death_type, DeathOutcome::Poisoned);
+    let previous_pulses = beam.pulses_made;
+    for _ in 0..8 {
+        resumed.update();
+        if resumed.special_power_strikes().beam_fields()[0].pulses_made > previous_pulses {
+            assert_eq!(resumed.host_object(victim).unwrap().health.current, 930.);
+            return;
+        }
+    }
+    panic!("restored beam did not pulse after source retirement");
 }
 
 #[cfg(not(feature = "game_client"))]
@@ -218,11 +291,11 @@ fn authored_settings_are_instance_owned_and_survive_queued_and_active_save_paths
     let first_beam = first.special_power_strikes().beam_fields()[0].id;
     let peer_beam = peer.special_power_strikes().beam_fields()[0].id;
     assert_eq!(
-        first.special_power_strikes().beam_fields()[0].manual_drive_settings.manual_driving_speed,
+        first.special_power_strikes().beam_fields()[0].uplink_settings.manual_drive.manual_driving_speed,
         90.0
     );
     assert_eq!(
-        peer.special_power_strikes().beam_fields()[0].manual_drive_settings.manual_driving_speed,
+        peer.special_power_strikes().beam_fields()[0].uplink_settings.manual_drive.manual_driving_speed,
         180.0
     );
 
@@ -248,7 +321,7 @@ fn authored_settings_are_instance_owned_and_survive_queued_and_active_save_paths
     assert_eq!(drive_one_step(&mut first, first_beam), drive_one_step(&mut active_bincode_world, first_beam));
     assert_eq!(drive_one_step(&mut first, first_beam), drive_one_step(&mut active_direct_world, first_beam));
 
-    assert_eq!(peer.special_power_strikes().beam_fields()[0].manual_drive_settings.double_click_to_fast_drive_delay, 6);
+    assert_eq!(peer.special_power_strikes().beam_fields()[0].uplink_settings.manual_drive.double_click_to_fast_drive_delay, 6);
 }
 
 #[test]

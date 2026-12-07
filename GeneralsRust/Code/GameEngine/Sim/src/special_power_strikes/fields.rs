@@ -566,11 +566,7 @@ pub struct HostParticleBeamField {
     pub parent_strike_id: u32,
     /// Settings captured by the source ParticleUplinkCannonUpdate at queue
     /// time. The beam retains them after its source is destroyed.
-    #[serde(default)]
-    pub manual_drive_settings: ParticleManualDriveSettings,
-    /// Authored SwathOfDeathDistance/Amplitude from the source module.
-    #[serde(default)]
-    pub swath_settings: ParticleSwathSettings,
+    pub uplink_settings: ParticleUplinkSettings,
     /// Last residual SwathOfDeath epicenter used for a damage pulse.
     #[serde(default)]
     pub last_swath_position: Vec3,
@@ -1047,6 +1043,8 @@ pub struct HostParticleBeamTickPlan {
     pub source_object: ObjectId,
     pub source_team: Team,
     pub position: Vec3,
+    pub damage_type: crate::damage::CombatDamage,
+    pub death_type: crate::damage::DeathOutcome,
     pub hits: Vec<HostParticleBeamDamageHit>,
     /// Residual WidthGrow damage radius used for this pulse.
     pub damage_radius: f32,

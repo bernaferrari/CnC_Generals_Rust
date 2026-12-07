@@ -1,5 +1,6 @@
 //! Particle Uplink status, intensity, beam, remnant, and client residual helpers.
 use super::types::*;
+use crate::damage::{CombatDamage, DeathOutcome};
 // --- Particle Uplink continuous beam residual (ParticleUplinkCannonUpdate) ---
 
 /// Retail `ParticleUplinkCannonUpdate` TotalFiringTime = 3500 ms → 105 frames @ 30 FPS.
@@ -172,6 +173,26 @@ impl Default for ParticleSwathSettings {
         Self {
             swath_of_death_distance: 0.0,
             swath_of_death_amplitude: 0.0,
+        }
+    }
+}
+
+/// Authored steering and pulse rules captured when the cannon fires.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ParticleUplinkSettings {
+    pub manual_drive: ParticleManualDriveSettings,
+    pub swath: ParticleSwathSettings,
+    pub damage_type: CombatDamage,
+    pub death_type: DeathOutcome,
+}
+
+impl Default for ParticleUplinkSettings {
+    fn default() -> Self {
+        Self {
+            manual_drive: ParticleManualDriveSettings::default(),
+            swath: ParticleSwathSettings::default(),
+            damage_type: CombatDamage::ParticleBeam,
+            death_type: DeathOutcome::Lasered,
         }
     }
 }

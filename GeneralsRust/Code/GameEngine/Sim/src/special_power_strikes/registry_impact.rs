@@ -337,8 +337,7 @@ impl HostSpecialPowerStrikeRegistry {
             Vec3,
             u32,
             bool,
-            ParticleManualDriveSettings,
-            ParticleSwathSettings,
+            ParticleUplinkSettings,
         )> = None;
         if let Some(strike) = self.strikes.get_mut(&strike_id) {
             if strike.phase == HostStrikePhase::Queued {
@@ -615,8 +614,7 @@ impl HostSpecialPowerStrikeRegistry {
                             strike.target_position,
                             strike.impact_frame,
                             strike.manual_beam_hold,
-                            strike.manual_drive_settings,
-                            strike.swath_settings,
+                            strike.uplink_settings,
                         ));
                     }
                 }
@@ -663,19 +661,17 @@ impl HostSpecialPowerStrikeRegistry {
             pos,
             impact_frame,
             manual_hold,
-            manual_drive_settings,
-            swath_settings,
+            uplink_settings,
         )) = spawn_beam
         {
-            let beam_id = self.spawn_beam_field_with_drive_and_swath(
+            let beam_id = self.spawn_beam_field_with_settings(
                 source,
                 team,
                 pos,
                 impact_frame,
                 strike_id,
                 manual_hold,
-                manual_drive_settings,
-                swath_settings,
+                uplink_settings,
             );
             if let Some(strike) = self.strikes.get(&strike_id) {
                 if strike.scripted_waypoint_mode {

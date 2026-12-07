@@ -862,8 +862,7 @@ impl HostSpecialPowerStrikeRegistry {
         let mut strike = HostSpecialPowerStrike {
             id,
             kind,
-            manual_drive_settings: ParticleManualDriveSettings::default(),
-            swath_settings: ParticleSwathSettings::default(),
+            uplink_settings: ParticleUplinkSettings::default(),
             source_object,
             source_team,
             target_position,

@@ -210,7 +210,7 @@ fn swath_retarget_uses_latest_live_frame_and_encoded_frame_is_not_replayed() {
     let random = game_engine::common::random_value::SessionRandom::default();
     let mut registry = HostSpecialPowerStrikeRegistry::new();
     let id = registry.spawn_beam_field(ObjectId(1), Team::USA, Vec3::new(120., 91., 110.), 10, 0);
-    registry.beam_fields[0].swath_settings = ParticleSwathSettings {
+    registry.beam_fields[0].uplink_settings.swath = ParticleSwathSettings {
         swath_of_death_distance: 200.0,
         swath_of_death_amplitude: 50.0,
     };
@@ -258,7 +258,7 @@ fn authored_swath_settings_change_beam_epicenter() {
 
     let mut retail = HostSpecialPowerStrikeRegistry::new();
     retail.spawn_beam_field(ObjectId(1), Team::USA, click, birth, 0);
-    retail.beam_fields[0].swath_settings = ParticleSwathSettings {
+    retail.beam_fields[0].uplink_settings.swath = ParticleSwathSettings {
         swath_of_death_distance: 200.0,
         swath_of_death_amplitude: 50.0,
     };
@@ -267,17 +267,19 @@ fn authored_swath_settings_change_beam_epicenter() {
     let retail_pos = retail.beam_fields()[0].current_target_position;
 
     let mut authored = HostSpecialPowerStrikeRegistry::new();
-    authored.spawn_beam_field_with_drive_and_swath(
+    authored.spawn_beam_field_with_settings(
         ObjectId(1),
         Team::USA,
         click,
         birth,
         0,
         false,
-        ParticleManualDriveSettings::default(),
-        ParticleSwathSettings {
-            swath_of_death_distance: 250.0,
-            swath_of_death_amplitude: 150.0,
+        ParticleUplinkSettings {
+            swath: ParticleSwathSettings {
+                swath_of_death_distance: 250.0,
+                swath_of_death_amplitude: 150.0,
+            },
+            ..Default::default()
         },
     );
     authored.beam_fields[0].bind_source_axis(building);
@@ -296,7 +298,7 @@ fn authored_swath_settings_change_beam_epicenter() {
         "INI 250/150 swath must move the epicenter off the retail 200/50 residual"
     );
     assert_eq!(
-        authored.beam_fields()[0].swath_settings,
+        authored.beam_fields()[0].uplink_settings.swath,
         ParticleSwathSettings {
             swath_of_death_distance: 250.0,
             swath_of_death_amplitude: 150.0,
@@ -339,11 +341,11 @@ fn production_strike_carries_authored_swath_settings_per_source() {
     for (world, distance, amplitude) in [(&mut worlds[0], 250., 150.)] {
         let source = world.create_object("AuthoredPUC", Team::USA, Vec3::ZERO).unwrap();
         let id = world.queue_special_power_strike(&power, source, Vec3::new(100., 0., 100.)).unwrap();
-        let settings = world.special_power_strikes.get(id).unwrap().swath_settings;
+        let settings = world.special_power_strikes.get(id).unwrap().uplink_settings.swath;
         assert_eq!((settings.swath_of_death_distance, settings.swath_of_death_amplitude), (distance, amplitude));
     }
     let source = worlds[1].create_object("AuthoredPUC", Team::USA, Vec3::ZERO).unwrap();
     let id = worlds[1].queue_special_power_strike(&power, source, Vec3::new(100., 0., 100.)).unwrap();
-    let settings = worlds[1].special_power_strikes.get(id).unwrap().swath_settings;
+    let settings = worlds[1].special_power_strikes.get(id).unwrap().uplink_settings.swath;
     assert_eq!((settings.swath_of_death_distance, settings.swath_of_death_amplitude), (200., 50.));
 }

@@ -23,11 +23,11 @@ impl HostSpecialPowerStrikeRegistry {
             }
             if field.manual_target_mode || field.scripted_waypoint_mode {
                 let fast = field.scripted_waypoint_mode
-                    || field.manual_drive_settings.is_fast_drive(
+                    || field.uplink_settings.manual_drive.is_fast_drive(
                         field.last_driving_click_frame,
                         field.second_last_driving_click_frame,
                     );
-                let mut step = field.manual_drive_settings.speed_per_frame(fast);
+                let mut step = field.uplink_settings.manual_drive.speed_per_frame(fast);
                 let dx = field.override_destination.x - field.current_target_position.x;
                 let dz = field.override_destination.z - field.current_target_position.z;
                 let dy = field.override_destination.y - field.current_target_position.y;
@@ -65,8 +65,8 @@ impl HostSpecialPowerStrikeRegistry {
                     current_frame,
                     field.spawn_frame,
                     field.expires_frame,
-                    field.swath_settings.swath_of_death_distance,
-                    field.swath_settings.swath_of_death_amplitude,
+                    field.uplink_settings.swath.swath_of_death_distance,
+                    field.uplink_settings.swath.swath_of_death_amplitude,
                 );
             }
             field.current_target_position.y = terrain.geometry.height_map.get_ground_height(

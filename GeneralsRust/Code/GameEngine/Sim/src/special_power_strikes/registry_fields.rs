@@ -1108,18 +1108,18 @@ impl HostSpecialPowerStrikeRegistry {
         parent_strike_id: u32,
         manual_target_mode: bool,
     ) -> u32 {
-        self.spawn_beam_field_with_manual_settings(
+        self.spawn_beam_field_with_settings(
             source_object,
             source_team,
             position,
             spawn_frame,
             parent_strike_id,
             manual_target_mode,
-            ParticleManualDriveSettings::default(),
+            ParticleUplinkSettings::default(),
         )
     }
 
-    pub fn spawn_beam_field_with_manual_settings(
+    pub fn spawn_beam_field_with_settings(
         &mut self,
         source_object: ObjectId,
         source_team: Team,
@@ -1127,30 +1127,7 @@ impl HostSpecialPowerStrikeRegistry {
         spawn_frame: u32,
         parent_strike_id: u32,
         manual_target_mode: bool,
-        manual_drive_settings: ParticleManualDriveSettings,
-    ) -> u32 {
-        self.spawn_beam_field_with_drive_and_swath(
-            source_object,
-            source_team,
-            position,
-            spawn_frame,
-            parent_strike_id,
-            manual_target_mode,
-            manual_drive_settings,
-            ParticleSwathSettings::default(),
-        )
-    }
-
-    pub fn spawn_beam_field_with_drive_and_swath(
-        &mut self,
-        source_object: ObjectId,
-        source_team: Team,
-        position: Vec3,
-        spawn_frame: u32,
-        parent_strike_id: u32,
-        manual_target_mode: bool,
-        manual_drive_settings: ParticleManualDriveSettings,
-        swath_settings: ParticleSwathSettings,
+        uplink_settings: ParticleUplinkSettings,
     ) -> u32 {
         let id = self.next_beam_id;
         self.next_beam_id = self.next_beam_id.saturating_add(1).max(1);
@@ -1174,8 +1151,7 @@ impl HostSpecialPowerStrikeRegistry {
             damage_applications: 0,
             objects_destroyed: 0,
             parent_strike_id,
-            manual_drive_settings,
-            swath_settings,
+            uplink_settings,
             last_swath_position: position,
             max_swath_offset: 0.0,
             swath_applications: 0,
@@ -1559,6 +1535,8 @@ impl HostSpecialPowerStrikeRegistry {
                 source_object: field.source_object,
                 source_team: field.source_team,
                 position: epicenter,
+                damage_type: field.uplink_settings.damage_type,
+                death_type: field.uplink_settings.death_type,
                 hits,
                 damage_radius,
                 width_scalar,

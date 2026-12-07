@@ -84,23 +84,23 @@ pub struct SpecialPowerStrikeRegistrySnapshot {
 impl SpecialPowerStrikeRegistrySnapshot {
     pub(super) fn validate_particle_settings(&self) -> crate::save_load::SaveLoadResult<()> {
         use crate::game_logic::special_power_strikes::{
-            HostSuperweaponKind, ParticleManualDriveSettings, ParticleSwathSettings,
+            HostSuperweaponKind, ParticleUplinkSettings,
         };
         use crate::save_load::SaveLoadError;
         use std::collections::HashSet;
 
-        fn finite(manual: ParticleManualDriveSettings, swath: ParticleSwathSettings) -> bool {
-            manual.manual_driving_speed.is_finite()
-                && manual.manual_fast_driving_speed.is_finite()
-                && swath.swath_of_death_distance.is_finite()
-                && swath.swath_of_death_amplitude.is_finite()
+        fn finite(settings: ParticleUplinkSettings) -> bool {
+            settings.manual_drive.manual_driving_speed.is_finite()
+                && settings.manual_drive.manual_fast_driving_speed.is_finite()
+                && settings.swath.swath_of_death_distance.is_finite()
+                && settings.swath.swath_of_death_amplitude.is_finite()
         }
 
         let mut strikes = HashSet::with_capacity(self.strikes.len());
         for strike in &self.strikes {
             if !strikes.insert(strike.id)
                 || (strike.kind == HostSuperweaponKind::ParticleCannon
-                    && !finite(strike.manual_drive_settings, strike.swath_settings))
+                    && !finite(strike.uplink_settings))
             {
                 return Err(SaveLoadError::Corrupted(
                     "invalid strike identity or Particle Cannon settings".into(),
@@ -109,7 +109,7 @@ impl SpecialPowerStrikeRegistrySnapshot {
         }
         let mut beams = HashSet::with_capacity(self.beam_fields.len());
         for beam in &self.beam_fields {
-            if !beams.insert(beam.id) || !finite(beam.manual_drive_settings, beam.swath_settings) {
+            if !beams.insert(beam.id) || !finite(beam.uplink_settings) {
                 return Err(SaveLoadError::Corrupted(
                     "invalid beam identity or Particle Cannon settings".into(),
                 ));

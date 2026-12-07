@@ -309,7 +309,7 @@ fn particle_cannon_impact_spawns_beam_and_ticks_damage() {
     // The live host stamps authored SwathOfDeathDistance/Amplitude from the
     // source object's ParticleUplinkCannonUpdate module data; admit the same
     // retail values here.
-    reg.get_mut(id).unwrap().swath_settings = ParticleSwathSettings {
+    reg.get_mut(id).unwrap().uplink_settings.swath = ParticleSwathSettings {
         swath_of_death_distance: PARTICLE_SWATH_OF_DEATH_DISTANCE,
         swath_of_death_amplitude: PARTICLE_SWATH_OF_DEATH_AMPLITUDE,
     };
@@ -449,7 +449,7 @@ fn particle_uplink_swath_of_death() {
         click,
         0,
     );
-    reg.get_mut(id).unwrap().swath_settings = ParticleSwathSettings {
+    reg.get_mut(id).unwrap().uplink_settings.swath = ParticleSwathSettings {
         swath_of_death_distance: PARTICLE_SWATH_OF_DEATH_DISTANCE,
         swath_of_death_amplitude: PARTICLE_SWATH_OF_DEATH_AMPLITUDE,
     };
@@ -507,7 +507,7 @@ fn particle_cannon_owner_disable_starts_decay_and_stops_pulses() {
     let target = Vec3::ZERO;
     let spawn = 10;
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, target, spawn, 1);
-    reg.beam_fields[0].swath_settings = ParticleSwathSettings {
+    reg.beam_fields[0].uplink_settings.swath = ParticleSwathSettings {
         swath_of_death_distance: PARTICLE_SWATH_OF_DEATH_DISTANCE,
         swath_of_death_amplitude: PARTICLE_SWATH_OF_DEATH_AMPLITUDE,
     };
