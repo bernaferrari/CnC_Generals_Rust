@@ -18,12 +18,15 @@ impl AIPlayer {
         &self,
         factory: ObjectId,
         unit: &Object,
+        matches_template: impl Fn(&str, &str) -> bool,
     ) -> Option<Delivery> {
         for (queue, team) in self.team_queue.iter().enumerate() {
             for (order, work) in team.work_orders.iter().enumerate() {
+                // C++ AIPlayer.cpp:1024-1075 matches ThingTemplate::isEquivalentTo,
+                // so a produced BuildVariation of the ordered template counts.
                 if work.factory_id != Some(factory)
                     || work.num_completed >= work.num_required
-                    || !unit.template_name.eq_ignore_ascii_case(&work.template_name)
+                    || !matches_template(&work.template_name, &unit.template_name)
                 {
                     continue;
                 }
@@ -251,7 +254,14 @@ impl GameLogic {
         let Some(ai) = self.ai_manager.ai_players.get(&owner) else {
             return Ok(());
         };
-        let delivery = ai.prepare_delivery(factory_id, unit);
+        let templates = &self.templates;
+        let delivery = ai.prepare_delivery(factory_id, unit, |work_name, unit_name| {
+            unit_name.eq_ignore_ascii_case(work_name)
+                || match (templates.get(work_name), templates.get(unit_name)) {
+                    (Some(ordered), Some(produced)) => ordered.is_equivalent_to(produced),
+                    _ => false,
+                }
+        });
         let dozer = unit.is_kind_of(KindOf::Dozer);
         let collector = unit.is_resource_collector();
         let unit_position = unit.get_position();

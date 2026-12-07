@@ -675,3 +675,83 @@ fn produced_collector_visits_saved_build_list_in_order_without_touching_peer() {
         [0, 0, 1, -1],
     );
 }
+
+#[test]
+fn produced_build_variation_completes_base_template_work_order() {
+    // C++ AIPlayer.cpp:1007-1075 matches work orders through
+    // ThingTemplate::isEquivalentTo (ThingTemplate.cpp:1480-1496): a produced
+    // BuildVariation counts against an order written for the base template.
+    let base = "AmericaVehicleBaseTank";
+    let variation = "AmericaVehicleBaseTankAlt";
+    let mut world = GameLogic::new();
+    let mut player = Player::new(1, Team::USA, "Production AI", false);
+    player.resources.supplies = 10_000;
+    world.add_player(player);
+    world
+        .admit_object_ini_sources([(
+            "production-callback-variation.ini".to_string(),
+            format!(
+                "Object {base}\nKindOf = SELECTABLE INFANTRY\nBuildVariations = {variation}\nBody = ActiveBody ModuleTag_Body\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AIUpdateInterface ModuleTag_AI\nEnd\nEnd\nObject {variation}\nKindOf = SELECTABLE INFANTRY\nBody = ActiveBody ModuleTag_Body\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AIUpdateInterface ModuleTag_AI\nEnd\nEnd\nObject DeliveryFactory\nKindOf = STRUCTURE FS_BARRACKS\nEnd\n"
+            ),
+        )])
+        .expect("authored production output admits");
+    assert!(
+        world.templates[base]
+            .build_variations
+            .iter()
+            .any(|name| name == variation),
+        "authored BuildVariations reach the host template"
+    );
+    for name in [base, variation] {
+        let mut unit = world.templates[name].clone();
+        unit.add_kind_of(KindOf::Attackable);
+        unit.lock_weapon_slot = Some(0);
+        unit.locomotor_name = Some("BasicHumanLocomotor".into());
+        world.templates.insert(unit.name.clone(), unit);
+    }
+    let mut factory_template = world.templates["DeliveryFactory"].clone();
+    factory_template
+        .add_kind_of(KindOf::Structure)
+        .add_kind_of(KindOf::FSBarracks);
+    world
+        .templates
+        .insert(factory_template.name.clone(), factory_template);
+    let factory = world
+        .create_object_for_player("DeliveryFactory", 1, Vec3::ZERO)
+        .unwrap();
+    world
+        .ai_manager
+        .add_ai_player(1, Team::USA, AIDifficulty::Medium);
+    world
+        .ai_manager
+        .ai_players
+        .get_mut(&1)
+        .unwrap()
+        .team_queue
+        .push_back(AITeamQueue::new(
+            "VariationTeam".into(),
+            vec![queued_order(base, factory, 1)],
+            false,
+            0,
+        ));
+
+    let unit = spawn_finished_output(&mut world, factory, variation);
+    assert_eq!(
+        world.host_object(unit).unwrap().template_name,
+        variation,
+        "spawned output keeps the variation template identity"
+    );
+    assert_eq!(
+        world
+            .host_apply_production_spawn_ready_completions()
+            .expect("spawn-ready completion"),
+        1
+    );
+    let order = &world.ai_manager.ai_players[&1].team_queue[0].work_orders[0];
+    assert_eq!(
+        order.num_completed, 1,
+        "build variation delivery completes the base-template work order"
+    );
+    assert_eq!(order.queued_count, 0);
+    assert_eq!(order.observed_unit_ids, vec![unit]);
+}
