@@ -14,15 +14,14 @@ use game_engine::common::thing::module::{
 #[cfg(test)]
 use game_engine::common::thing::module_factory::register_module_override;
 use log::warn;
-use generals_sim::fire_spread::FireSpreadUpdateModuleData;
+use generals_sim::fire_spread::{FireSpreadUpdateModuleData, FlammableUpdateModuleData};
+use generals_sim::object::animation_steering::AnimationSteeringUpdateModuleData;
+use generals_sim::object::float_update::FloatUpdateModuleData;
+use generals_sim::object::prone_update::ProneUpdateModuleData;
 
-use crate::common::{
-    AsciiString, Coord3D, INVALID_ID, ModuleData as LegacyModuleData, ObjectID, TheGameLogic,
-};
+use crate::common::{AsciiString, Coord3D, INVALID_ID, ObjectID, TheGameLogic};
 use crate::modules::{BehaviorModuleInterface, ContainModuleInterface};
-use crate::object::behavior::animation_steering_update::{
-    AnimationSteeringUpdate, AnimationSteeringUpdateModuleData,
-};
+use crate::object::behavior::animation_steering_update::AnimationSteeringUpdate;
 use crate::object::behavior::assisted_targeting_update::{
     AssistedTargetingUpdate, AssistedTargetingUpdateModuleData,
 };
@@ -96,11 +95,11 @@ use crate::object::behavior::fire_weapon_when_dead_behavior::{
 use crate::object::behavior::firestorm_dynamic_geometry_info_update::{
     FirestormDynamicGeometryInfoUpdate, FirestormDynamicGeometryInfoUpdateModuleData,
 };
-use crate::object::behavior::flammable_update::{FlammableUpdate, FlammableUpdateModuleData};
+use crate::object::behavior::flammable_update::FlammableUpdate;
 use crate::object::behavior::flight_deck_behavior::{
     FlightDeckBehavior, FlightDeckBehaviorModule, FlightDeckBehaviorModuleData,
 };
-use crate::object::behavior::float_update::{FloatUpdate, FloatUpdateModuleData};
+use crate::object::behavior::float_update::FloatUpdate;
 use crate::object::behavior::generate_minefield_behavior::{
     GenerateMinefieldBehavior, GenerateMinefieldBehaviorModuleData,
 };
@@ -163,9 +162,7 @@ use crate::object::behavior::poisoned_behavior::{
     PoisonedBehavior, PoisonedBehaviorModule, PoisonedBehaviorModuleData,
 };
 use crate::object::behavior::power_plant_update::{PowerPlantUpdate, PowerPlantUpdateModuleData};
-use crate::object::behavior::prone_update::{
-    ProneUpdate, ProneUpdateModule, ProneUpdateModuleData,
-};
+use crate::object::behavior::prone_update::{ProneUpdate, ProneUpdateModule};
 
 use crate::object::behavior::projectile_stream_update::{
     projectile_stream_update_data_factory, projectile_stream_update_module_factory,

@@ -136,7 +136,7 @@ mod tests {
     fn find_flammable_update_requires_currently_ignitable_module() {
         let normal_object = Arc::new(RwLock::new(Object::new_test(9103, 100.0)));
         let normal_data = ModuleDataHandle::new(
-            crate::object::behavior::flammable_update::FlammableUpdateModuleData::default(),
+            generals_sim::fire_spread::FlammableUpdateModuleData::default(),
         );
         let normal_flammable = crate::object::behavior::flammable_update::FlammableUpdate::new_with_module_data(
             Arc::clone(&normal_object),
@@ -155,7 +155,7 @@ mod tests {
 
         let aflame_object = Arc::new(RwLock::new(Object::new_test(9104, 100.0)));
         let aflame_data = ModuleDataHandle::new(
-            crate::object::behavior::flammable_update::FlammableUpdateModuleData::default(),
+            generals_sim::fire_spread::FlammableUpdateModuleData::default(),
         );
         let mut aflame_flammable = crate::object::behavior::flammable_update::FlammableUpdate::new_with_module_data(
             Arc::clone(&aflame_object),
@@ -216,7 +216,7 @@ mod tests {
     #[test]
     fn module_update_proxy_dispatches_active_animation_steering_update() {
         let engine_data = ModuleDataHandle::new(
-            crate::object::behavior::animation_steering_update::AnimationSteeringUpdateModuleData {
+            generals_sim::object::animation_steering::AnimationSteeringUpdateModuleData {
                 transition_frames: 3,
                 ..Default::default()
             },

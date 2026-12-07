@@ -7,60 +7,18 @@
 
 use crate::common::xfer::XferExt;
 use crate::common::{
-    AsciiString, ModelConditionFlags, ModuleData, ObjectStatusMaskType, Real, UnsignedInt,
-    XferVersion,
+    AsciiString, ModelConditionFlags, ObjectStatusMaskType, UnsignedInt, XferVersion,
 };
 use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::{Snapshotable, Xfer};
-use game_engine::common::thing::module::{
-    Module, ModuleData as EngineModuleData, NameKeyType, ProneControlInterface,
-};
+use game_engine::common::thing::module::{Module, NameKeyType, ProneControlInterface};
 use std::sync::{Arc, RwLock, Weak};
-
-#[derive(Clone, Debug)]
-pub struct ProneUpdateModuleData {
-    pub base: BehaviorModuleData,
-    /// Conversion from damage dealt to number of frames we cower
-    pub damage_to_frames_ratio: Real,
-}
-
-impl Default for ProneUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            damage_to_frames_ratio: 1.0,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(ProneUpdateModuleData, base);
-
-impl ProneUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, PRONE_UPDATE_FIELDS)
-    }
-}
-
-fn parse_damage_to_frames_ratio(
-    _ini: &mut INI,
-    data: &mut ProneUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.damage_to_frames_ratio = INI::parse_real(token)?;
-    Ok(())
-}
-
-const PRONE_UPDATE_FIELDS: &[FieldParse<ProneUpdateModuleData>] = &[FieldParse {
-    token: "DamageToFramesRatio",
-    parse: parse_damage_to_frames_ratio,
-}];
+use generals_sim::object::prone_update::ProneUpdateModuleData;
 
 /// ProneUpdate module - Makes units go prone when damaged
 pub struct ProneUpdate {

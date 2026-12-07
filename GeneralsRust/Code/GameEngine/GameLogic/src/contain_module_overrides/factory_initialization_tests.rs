@@ -2,7 +2,8 @@
 //! Rust constructor must not become a successful empty replacement behavior.
 use super::*;
 use crate::common::ThingTemplate;
-use crate::object::behavior::flammable_update::{FlammableUpdate, FlammableUpdateModuleData};
+use crate::object::behavior::flammable_update::FlammableUpdate;
+use generals_sim::fire_spread::FlammableUpdateModuleData;
 use game_engine::common::thing::module::{BaseModuleData, ModuleInterfaceType};
 use game_engine::common::thing::module_factory::ModuleFactory;
 

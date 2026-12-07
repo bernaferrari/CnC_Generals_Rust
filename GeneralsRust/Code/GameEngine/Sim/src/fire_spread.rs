@@ -49,6 +49,166 @@ pub const TREE_MAX_SPREAD_DELAY_FRAMES: u32 = 60;
 pub const TREE_SPREAD_TRY_RANGE: f32 = 50.0;
 pub const TREE_OCL_EMBERS: &str = "OCL_BurningEmbers";
 
+/// Module data for FlammableUpdate.
+/// Matches C++ FlammableUpdate.cpp.
+#[derive(Clone, Debug)]
+pub struct FlammableUpdateModuleData {
+    pub module_tag_name_key: NameKeyType,
+    /// Delay before object becomes "burned" (permanent state)
+    pub burned_delay: generals_game_domain::primitives::UnsignedInt,
+    /// Duration of aflame state
+    pub aflame_duration: generals_game_domain::primitives::UnsignedInt,
+    /// Delay between aflame damage ticks
+    pub aflame_damage_delay: generals_game_domain::primitives::UnsignedInt,
+    /// Damage dealt per aflame tick
+    pub aflame_damage_amount: generals_game_domain::primitives::Real,
+    /// Damage threshold to catch fire
+    pub flame_damage_limit: generals_game_domain::primitives::Real,
+    /// Time before flame damage threshold resets
+    pub flame_damage_expiration_delay: generals_game_domain::primitives::UnsignedInt,
+    /// C++ data includes this; audio playback is still handled by the sound runtime layer.
+    pub burning_sound_name: game_engine::common::ascii_string::AsciiString,
+}
+
+impl Default for FlammableUpdateModuleData {
+    fn default() -> Self {
+        Self {
+            module_tag_name_key: 0,
+            burned_delay: 0,
+            aflame_duration: 0,
+            aflame_damage_delay: 0,
+            aflame_damage_amount: 0.0,
+            flame_damage_limit: 20.0,
+            flame_damage_expiration_delay: 60, // 2 seconds at 30 FPS
+            burning_sound_name: game_engine::common::ascii_string::AsciiString::new(),
+        }
+    }
+}
+
+impl ModuleData for FlammableUpdateModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}
+
+impl Snapshotable for FlammableUpdateModuleData {
+    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn xfer(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn load_post_process(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+impl FlammableUpdateModuleData {
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, FLAMMABLE_UPDATE_FIELDS)
+    }
+}
+
+fn parse_flammable_duration_field(
+    _ini: &mut INI,
+    setter: &mut dyn FnMut(generals_game_domain::primitives::UnsignedInt),
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    setter(INI::parse_duration_unsigned_int(flammable_required_value(tokens)?)?);
+    Ok(())
+}
+
+fn parse_flammable_real_field(
+    _ini: &mut INI,
+    setter: &mut dyn FnMut(generals_game_domain::primitives::Real),
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    setter(INI::parse_real(flammable_required_value(tokens)?)?);
+    Ok(())
+}
+
+fn parse_flammable_int_as_real_field(
+    _ini: &mut INI,
+    setter: &mut dyn FnMut(generals_game_domain::primitives::Real),
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    setter(INI::parse_int(flammable_required_value(tokens)?)? as generals_game_domain::primitives::Real);
+    Ok(())
+}
+
+fn parse_flammable_ascii_field(
+    _ini: &mut INI,
+    setter: &mut dyn FnMut(game_engine::common::ascii_string::AsciiString),
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let value = INI::parse_ascii_string(flammable_required_value(tokens)?)?;
+    setter(game_engine::common::ascii_string::AsciiString::from(value.as_str()));
+    Ok(())
+}
+
+fn flammable_required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
+    match tokens {
+        ["=", value, ..] => Ok(*value),
+        [value, ..] if *value != "=" => Ok(*value),
+        _ => Err(INIError::InvalidData),
+    }
+}
+
+const FLAMMABLE_UPDATE_FIELDS: &[FieldParse<FlammableUpdateModuleData>] = &[
+    FieldParse {
+        token: "BurnedDelay",
+        parse: |ini, data, tokens| {
+            parse_flammable_duration_field(ini, &mut |v| data.burned_delay = v, tokens)
+        },
+    },
+    FieldParse {
+        token: "AflameDuration",
+        parse: |ini, data, tokens| {
+            parse_flammable_duration_field(ini, &mut |v| data.aflame_duration = v, tokens)
+        },
+    },
+    FieldParse {
+        token: "AflameDamageDelay",
+        parse: |ini, data, tokens| {
+            parse_flammable_duration_field(ini, &mut |v| data.aflame_damage_delay = v, tokens)
+        },
+    },
+    FieldParse {
+        token: "AflameDamageAmount",
+        parse: |ini, data, tokens| {
+            parse_flammable_int_as_real_field(ini, &mut |v| data.aflame_damage_amount = v, tokens)
+        },
+    },
+    FieldParse {
+        token: "BurningSoundName",
+        parse: |ini, data, tokens| {
+            parse_flammable_ascii_field(ini, &mut |v| data.burning_sound_name = v, tokens)
+        },
+    },
+    FieldParse {
+        token: "FlameDamageLimit",
+        parse: |ini, data, tokens| {
+            parse_flammable_real_field(ini, &mut |v| data.flame_damage_limit = v, tokens)
+        },
+    },
+    FieldParse {
+        token: "FlameDamageExpiration",
+        parse: |ini, data, tokens| {
+            parse_flammable_duration_field(ini, &mut |v| data.flame_damage_expiration_delay = v, tokens)
+        },
+    },
+];
+
 /// Module data for FireSpreadUpdate
 /// Matches C++ FireSpreadUpdate.cpp
 #[derive(Debug, Clone)]
@@ -736,5 +896,86 @@ mod tests {
                 "one draw per delay"
             );
         }
+    }
+
+    #[test]
+    fn flammable_field_parsers_use_cpp_ini_token_handling() {
+        let mut ini = INI::new();
+        let mut data = FlammableUpdateModuleData::default();
+
+        parse_flammable_duration_field(&mut ini, &mut |v| data.burned_delay = v, &["=", "1000ms"]).unwrap();
+        parse_flammable_duration_field(&mut ini, &mut |v| data.aflame_duration = v, &["=", "2s"]).unwrap();
+        parse_flammable_duration_field(
+            &mut ini,
+            &mut |v| data.aflame_damage_delay = v,
+            &["=", "500ms"],
+        )
+        .unwrap();
+        parse_flammable_int_as_real_field(
+            &mut ini,
+            &mut |v| data.aflame_damage_amount = v,
+            &["=", "7"],
+        )
+        .unwrap();
+        parse_flammable_ascii_field(
+            &mut ini,
+            &mut |v| data.burning_sound_name = v,
+            &["=", "FireLoop"],
+        )
+        .unwrap();
+        parse_flammable_real_field(
+            &mut ini,
+            &mut |v| data.flame_damage_limit = v,
+            &["=", "42.5"],
+        )
+        .unwrap();
+        parse_flammable_duration_field(
+            &mut ini,
+            &mut |v| data.flame_damage_expiration_delay = v,
+            &["=", "3s"],
+        )
+        .unwrap();
+
+        assert_eq!(
+            data.burned_delay,
+            INI::parse_duration_unsigned_int("1000ms").unwrap()
+        );
+        assert_eq!(
+            data.aflame_duration,
+            INI::parse_duration_unsigned_int("2s").unwrap()
+        );
+        assert_eq!(
+            data.aflame_damage_delay,
+            INI::parse_duration_unsigned_int("500ms").unwrap()
+        );
+        assert_eq!(data.aflame_damage_amount, 7.0);
+        assert_eq!(data.burning_sound_name.as_str(), "FireLoop");
+        assert_eq!(data.flame_damage_limit, 42.5);
+        assert_eq!(
+            data.flame_damage_expiration_delay,
+            INI::parse_duration_unsigned_int("3s").unwrap()
+        );
+    }
+
+    #[test]
+    fn flammable_field_parsers_reject_missing_values() {
+        let mut ini = INI::new();
+        let mut duration = 0;
+        let mut real = 0.0;
+        let mut text = game_engine::common::ascii_string::AsciiString::new();
+
+        let duration_err =
+            parse_flammable_duration_field(&mut ini, &mut |v| duration = v, &["="]).unwrap_err();
+        let real_err = parse_flammable_real_field(&mut ini, &mut |v| real = v, &["="]).unwrap_err();
+        let int_err = parse_flammable_int_as_real_field(&mut ini, &mut |v| real = v, &["="]).unwrap_err();
+        let ascii_err = parse_flammable_ascii_field(&mut ini, &mut |v| text = v, &["="]).unwrap_err();
+
+        assert!(matches!(duration_err, INIError::InvalidData));
+        assert!(matches!(real_err, INIError::InvalidData));
+        assert!(matches!(int_err, INIError::InvalidData));
+        assert!(matches!(ascii_err, INIError::InvalidData));
+        assert_eq!(duration, 0);
+        assert_eq!(real, 0.0);
+        assert_eq!(text.as_str(), "");
     }
 }

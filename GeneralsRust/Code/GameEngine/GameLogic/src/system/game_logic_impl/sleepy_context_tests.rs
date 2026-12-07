@@ -672,11 +672,9 @@ fn fire_spread_scheduled_ignition_uses_the_already_borrowed_scheduler() {
     // deadlock the old ambient route outright.
     use crate::common::AsciiString;
     use crate::contain_module_overrides::ActiveBehaviorModule;
-    use crate::object::behavior::flammable_update::{
-        FlammableUpdate, FlammableUpdateModuleData,
-    };
+    use crate::object::behavior::flammable_update::FlammableUpdate;
+    use generals_sim::fire_spread::{FireSpreadUpdateModuleData, FlammableUpdateModuleData};
     use crate::object::update::fire_spread_update::{FireSpreadUpdate, FireSpreadUpdateModule};
-    use generals_sim::fire_spread::FireSpreadUpdateModuleData;
     use game_engine::common::thing::module::ModuleDataHandle;
 
     let stores = crate::system::engine_stores::new_for_world();

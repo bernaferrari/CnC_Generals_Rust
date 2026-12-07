@@ -1,8 +1,9 @@
 //! Receiving Object state for the authored AnimationSteeringUpdate behavior.
 
 use crate::game_logic::ThingTemplate;
-use gamelogic::object::behavior::AnimationSteeringUpdateModuleData;
-use generals_sim::object::animation_steering::{AnimationSteering, SteeringAnimation};
+use generals_sim::object::animation_steering::{
+    AnimationSteering, AnimationSteeringUpdateModuleData, SteeringAnimation,
+};
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]

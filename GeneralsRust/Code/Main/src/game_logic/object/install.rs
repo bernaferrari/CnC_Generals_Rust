@@ -603,8 +603,7 @@ impl Object {
     }
 
     pub(in crate::game_logic) fn install_authored_float_update(&mut self) {
-        use gamelogic::object::behavior::FloatUpdateModuleData;
-        use generals_sim::object::float_update::FloatUpdateState;
+        use generals_sim::object::float_update::{FloatUpdateModuleData, FloatUpdateState};
 
         let state = self
             .get_template()
@@ -614,8 +613,7 @@ impl Object {
     }
 
     pub(in crate::game_logic) fn install_authored_prone_update(&mut self) {
-        use gamelogic::object::behavior::ProneUpdateModuleData;
-        use generals_sim::object::prone_update::ProneUpdateState;
+        use generals_sim::object::prone_update::{ProneUpdateModuleData, ProneUpdateState};
 
         self.prone_update = self
             .get_template()

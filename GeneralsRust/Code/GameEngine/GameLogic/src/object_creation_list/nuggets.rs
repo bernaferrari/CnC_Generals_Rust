@@ -1126,9 +1126,8 @@ mod tests {
     use crate::common::types::DefaultThingTemplate;
     use crate::common::*;
     use crate::modules::{ContainModuleInterface, PhysicsBehavior};
-    use crate::object::behavior::{
-        FloatUpdate, FloatUpdateModuleData, LifetimeUpdate, LifetimeUpdateModuleData,
-    };
+    use crate::object::behavior::{FloatUpdate, LifetimeUpdate, LifetimeUpdateModuleData};
+    use generals_sim::object::float_update::FloatUpdateModuleData;
     use crate::object::draw::W3DDebrisDraw;
     use crate::object::drawable::{Drawable, DrawableExt, DrawableType};
     use crate::object_creation_list::store::{

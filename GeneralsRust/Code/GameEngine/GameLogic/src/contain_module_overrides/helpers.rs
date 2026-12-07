@@ -207,7 +207,7 @@ pub(super) fn active_behavior_module<TBehavior, TData>(
 ) -> Box<dyn Module>
 where
     TBehavior: BehaviorModuleInterface + Snapshotable + 'static,
-    TData: ModuleData + LegacyModuleData + Clone + 'static,
+    TData: ModuleData + 'static,
 {
     if !module_data.read().as_any().is::<TData>() {
         return failed_initialization_module(

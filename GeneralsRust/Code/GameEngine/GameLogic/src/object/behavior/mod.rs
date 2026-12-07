@@ -256,7 +256,7 @@ pub use fire_weapon_when_damaged_behavior_new::{
     FireWeaponWhenDamagedBehavior, FireWeaponWhenDamagedBehaviorFactory,
     FireWeaponWhenDamagedBehaviorModule, FireWeaponWhenDamagedBehaviorModuleData,
 };
-pub use flammable_update::{FlammableUpdate, FlammableUpdateFactory, FlammableUpdateModuleData};
+pub use flammable_update::{FlammableUpdate, FlammableUpdateFactory};
 pub use hijacker_update::{HijackerUpdate, HijackerUpdateFactory, HijackerUpdateModuleData};
 pub use physics_update::{
     PhysicsBehaviorFactory, PhysicsBehaviorModuleData, PhysicsBehaviorUpdate,
@@ -271,9 +271,7 @@ pub use special_power_update_module::*;
 pub use update_module::*;
 
 // Horde/Formation module exports
-pub use animation_steering_update::{
-    AnimationSteeringUpdate, AnimationSteeringUpdateFactory, AnimationSteeringUpdateModuleData,
-};
+pub use animation_steering_update::{AnimationSteeringUpdate, AnimationSteeringUpdateFactory};
 pub use battle_plan_update::{
     BattlePlanUpdate, BattlePlanUpdateFactory, BattlePlanUpdateModuleData,
 };
@@ -341,7 +339,7 @@ pub use firestorm_dynamic_geometry_info_update::{
     FirestormDynamicGeometryInfoUpdate, FirestormDynamicGeometryInfoUpdateFactory,
     FirestormDynamicGeometryInfoUpdateModuleData, MAX_FIRESTORM_SYSTEMS,
 };
-pub use float_update::{FloatUpdate, FloatUpdateFactory, FloatUpdateModule, FloatUpdateModuleData};
+pub use float_update::{FloatUpdate, FloatUpdateFactory, FloatUpdateModule};
 pub use laser_update::{LaserUpdate, LaserUpdateFactory, LaserUpdateModule, LaserUpdateModuleData};
 pub use leaflet_drop_behavior::{
     LeafletDropBehavior, LeafletDropBehaviorFactory, LeafletDropBehaviorModuleData,
@@ -362,9 +360,7 @@ pub use projectile_stream_update::{
     ProjectileStreamUpdate, ProjectileStreamUpdateFactory, ProjectileStreamUpdateModule,
     ProjectileStreamUpdateModuleData,
 };
-pub use prone_update::{
-    ProneUpdate, ProneUpdateFactory, ProneUpdateInterface, ProneUpdateModule, ProneUpdateModuleData,
-};
+pub use prone_update::{ProneUpdate, ProneUpdateFactory, ProneUpdateInterface, ProneUpdateModule};
 pub use radius_decal_update::{
     RadiusDecalUpdate, RadiusDecalUpdateFactory, RadiusDecalUpdateInterface,
     RadiusDecalUpdateModuleData,

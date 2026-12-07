@@ -5,65 +5,22 @@
 //! Rust conversion: 2025
 
 use crate::common::xfer::XferExt;
-use crate::common::{AsciiString, Bool, ModuleData, ObjectID, Real, UnsignedInt, XferVersion};
+use crate::common::{AsciiString, Bool, ObjectID, UnsignedInt, XferVersion};
 use crate::helpers::TheGameLogic;
 use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::drawable::DrawableArcExt;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::{Snapshotable, Xfer};
-use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
-use generals_sim::object::float_update::{rocked_instance_z_up, sway_angles};
+use game_engine::common::thing::module::{Module, NameKeyType};
+use generals_sim::object::float_update::{
+    FloatUpdateModuleData, rocked_instance_z_up, sway_angles,
+};
 use std::sync::{Arc, RwLock, Weak};
 
-#[derive(Clone, Debug)]
-pub struct FloatUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub enabled: Bool,
-}
-
-impl Default for FloatUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            enabled: false,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(FloatUpdateModuleData, base);
-
-impl FloatUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, FLOAT_UPDATE_FIELDS)
-    }
-}
-
-fn parse_enabled(
-    _ini: &mut INI,
-    data: &mut FloatUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.enabled = INI::parse_bool(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    match tokens {
-        ["=", value, ..] => Ok(*value),
-        [value, ..] if *value != "=" => Ok(*value),
-        _ => Err(INIError::InvalidData),
-    }
-}
-
-const FLOAT_UPDATE_FIELDS: &[FieldParse<FloatUpdateModuleData>] = &[FieldParse {
-    token: "Enabled",
-    parse: parse_enabled,
-}];
 
 pub struct FloatUpdate {
     object_id: ObjectID,
@@ -274,23 +231,4 @@ mod tests {
         assert!(!data.enabled);
     }
 
-    #[test]
-    fn enabled_parser_uses_cpp_ini_token_handling() {
-        let mut ini = INI::new();
-        let mut data = FloatUpdateModuleData::default();
-
-        parse_enabled(&mut ini, &mut data, &["=", "yes"]).unwrap();
-
-        assert!(data.enabled);
-    }
-
-    #[test]
-    fn enabled_parser_rejects_missing_value() {
-        let mut ini = INI::new();
-        let mut data = FloatUpdateModuleData::default();
-
-        let err = parse_enabled(&mut ini, &mut data, &["="]).unwrap_err();
-
-        assert!(matches!(err, INIError::InvalidData));
-    }
 }

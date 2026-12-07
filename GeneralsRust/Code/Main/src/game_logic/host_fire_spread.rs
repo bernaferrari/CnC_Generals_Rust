@@ -8,8 +8,7 @@ pub use generals_sim::fire_spread::*;
 pub(crate) fn fire_spread_from_authored(
     template: &crate::game_logic::ThingTemplate,
 ) -> Option<HostFireSpreadData> {
-    use gamelogic::object::behavior::flammable_update::FlammableUpdateModuleData;
-    use generals_sim::fire_spread::FireSpreadUpdateModuleData;
+    use generals_sim::fire_spread::{FireSpreadUpdateModuleData, FlammableUpdateModuleData};
     let flame = template.authored_module_data::<FlammableUpdateModuleData>("FlammableUpdate")?;
     let spread = template.authored_module_data::<FireSpreadUpdateModuleData>("FireSpreadUpdate");
     Some(HostFireSpreadData {

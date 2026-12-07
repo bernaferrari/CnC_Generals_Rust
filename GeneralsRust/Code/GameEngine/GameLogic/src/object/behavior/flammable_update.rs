@@ -4,15 +4,15 @@
 //! Author: EA Pacific (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::{AsciiString, Bool, ModuleData, ObjectID, Real, UnsignedInt, XferVersion};
+use crate::common::{AsciiString, Bool, ObjectID, Real, UnsignedInt, XferVersion};
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::Module;
 use std::sync::{Arc, RwLock, Weak};
+use generals_sim::fire_spread::FlammableUpdateModuleData;
 
 /// Flammability status types - matches C++ FlammabilityStatusType
 #[repr(i32)]
@@ -23,137 +23,6 @@ pub enum FlammabilityStatus {
     Burned,
 }
 
-#[derive(Clone, Debug)]
-pub struct FlammableUpdateModuleData {
-    pub base: BehaviorModuleData,
-    /// Delay before object becomes "burned" (permanent state)
-    pub burned_delay: UnsignedInt,
-    /// Duration of aflame state
-    pub aflame_duration: UnsignedInt,
-    /// Delay between aflame damage ticks
-    pub aflame_damage_delay: UnsignedInt,
-    /// Damage dealt per aflame tick
-    pub aflame_damage_amount: Real,
-    /// Damage threshold to catch fire
-    pub flame_damage_limit: Real,
-    /// Time before flame damage threshold resets
-    pub flame_damage_expiration_delay: UnsignedInt,
-    /// C++ data includes this; audio playback is still handled by the sound runtime layer.
-    pub burning_sound_name: AsciiString,
-}
-
-impl Default for FlammableUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            burned_delay: 0,
-            aflame_duration: 0,
-            aflame_damage_delay: 0,
-            aflame_damage_amount: 0.0,
-            flame_damage_limit: 20.0,
-            flame_damage_expiration_delay: 60, // 2 seconds at 30 FPS
-            burning_sound_name: AsciiString::new(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(FlammableUpdateModuleData, base);
-
-impl FlammableUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, FLAMMABLE_UPDATE_FIELDS)
-    }
-}
-
-fn parse_duration_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    setter(INI::parse_duration_unsigned_int(required_value(tokens)?)?);
-    Ok(())
-}
-
-fn parse_real_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Real),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    setter(INI::parse_real(required_value(tokens)?)?);
-    Ok(())
-}
-
-fn parse_int_as_real_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Real),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    setter(INI::parse_int(required_value(tokens)?)? as Real);
-    Ok(())
-}
-
-fn parse_ascii_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(AsciiString),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = INI::parse_ascii_string(required_value(tokens)?)?;
-    setter(AsciiString::from(value.as_str()));
-    Ok(())
-}
-
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    match tokens {
-        ["=", value, ..] => Ok(*value),
-        [value, ..] if *value != "=" => Ok(*value),
-        _ => Err(INIError::InvalidData),
-    }
-}
-
-const FLAMMABLE_UPDATE_FIELDS: &[FieldParse<FlammableUpdateModuleData>] = &[
-    FieldParse {
-        token: "BurnedDelay",
-        parse: |ini, data, tokens| {
-            parse_duration_field(ini, &mut |v| data.burned_delay = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "AflameDuration",
-        parse: |ini, data, tokens| {
-            parse_duration_field(ini, &mut |v| data.aflame_duration = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "AflameDamageDelay",
-        parse: |ini, data, tokens| {
-            parse_duration_field(ini, &mut |v| data.aflame_damage_delay = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "AflameDamageAmount",
-        parse: |ini, data, tokens| {
-            parse_int_as_real_field(ini, &mut |v| data.aflame_damage_amount = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "BurningSoundName",
-        parse: |ini, data, tokens| {
-            parse_ascii_field(ini, &mut |v| data.burning_sound_name = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "FlameDamageLimit",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.flame_damage_limit = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "FlameDamageExpiration",
-        parse: |ini, data, tokens| {
-            parse_duration_field(ini, &mut |v| data.flame_damage_expiration_delay = v, tokens)
-        },
-    },
-];
 
 pub struct FlammableUpdate {
     /// C++ TheAudio of the engine this Object was born into.
@@ -910,86 +779,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn field_parsers_use_cpp_ini_token_handling() {
-        let mut ini = INI::new();
-        let mut data = FlammableUpdateModuleData::default();
-
-        parse_duration_field(&mut ini, &mut |v| data.burned_delay = v, &["=", "1000ms"]).unwrap();
-        parse_duration_field(&mut ini, &mut |v| data.aflame_duration = v, &["=", "2s"]).unwrap();
-        parse_duration_field(
-            &mut ini,
-            &mut |v| data.aflame_damage_delay = v,
-            &["=", "500ms"],
-        )
-        .unwrap();
-        parse_int_as_real_field(
-            &mut ini,
-            &mut |v| data.aflame_damage_amount = v,
-            &["=", "7"],
-        )
-        .unwrap();
-        parse_ascii_field(
-            &mut ini,
-            &mut |v| data.burning_sound_name = v,
-            &["=", "FireLoop"],
-        )
-        .unwrap();
-        parse_real_field(
-            &mut ini,
-            &mut |v| data.flame_damage_limit = v,
-            &["=", "42.5"],
-        )
-        .unwrap();
-        parse_duration_field(
-            &mut ini,
-            &mut |v| data.flame_damage_expiration_delay = v,
-            &["=", "3s"],
-        )
-        .unwrap();
-
-        assert_eq!(
-            data.burned_delay,
-            INI::parse_duration_unsigned_int("1000ms").unwrap()
-        );
-        assert_eq!(
-            data.aflame_duration,
-            INI::parse_duration_unsigned_int("2s").unwrap()
-        );
-        assert_eq!(
-            data.aflame_damage_delay,
-            INI::parse_duration_unsigned_int("500ms").unwrap()
-        );
-        assert_eq!(data.aflame_damage_amount, 7.0);
-        assert_eq!(data.burning_sound_name.as_str(), "FireLoop");
-        assert_eq!(data.flame_damage_limit, 42.5);
-        assert_eq!(
-            data.flame_damage_expiration_delay,
-            INI::parse_duration_unsigned_int("3s").unwrap()
-        );
-    }
-
-    #[test]
-    fn field_parsers_reject_missing_values() {
-        let mut ini = INI::new();
-        let mut duration = 0;
-        let mut real = 0.0;
-        let mut text = AsciiString::new();
-
-        let duration_err =
-            parse_duration_field(&mut ini, &mut |v| duration = v, &["="]).unwrap_err();
-        let real_err = parse_real_field(&mut ini, &mut |v| real = v, &["="]).unwrap_err();
-        let int_err = parse_int_as_real_field(&mut ini, &mut |v| real = v, &["="]).unwrap_err();
-        let ascii_err = parse_ascii_field(&mut ini, &mut |v| text = v, &["="]).unwrap_err();
-
-        assert!(matches!(duration_err, INIError::InvalidData));
-        assert!(matches!(real_err, INIError::InvalidData));
-        assert!(matches!(int_err, INIError::InvalidData));
-        assert!(matches!(ascii_err, INIError::InvalidData));
-        assert_eq!(duration, 0);
-        assert_eq!(real, 0.0);
-        assert_eq!(text.as_str(), "");
-    }
 
     fn ignition_fixture(
         id: ObjectID,

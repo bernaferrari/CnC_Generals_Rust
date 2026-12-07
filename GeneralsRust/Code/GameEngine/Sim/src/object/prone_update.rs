@@ -1,6 +1,76 @@
 //! ProneUpdate.cpp damage-to-frames conversion and countdown.
 
+use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::system::{Snapshotable, Xfer};
+use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use generals_game_domain::primitives::Real;
 use serde::{Deserialize, Serialize};
+
+/// Module data for ProneUpdate.
+#[derive(Clone, Debug)]
+pub struct ProneUpdateModuleData {
+    pub module_tag_name_key: NameKeyType,
+    /// Conversion from damage dealt to number of frames we cower
+    pub damage_to_frames_ratio: Real,
+}
+
+impl Default for ProneUpdateModuleData {
+    fn default() -> Self {
+        Self {
+            module_tag_name_key: 0,
+            damage_to_frames_ratio: 1.0,
+        }
+    }
+}
+
+impl ModuleData for ProneUpdateModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}
+
+impl Snapshotable for ProneUpdateModuleData {
+    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn xfer(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn load_post_process(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+impl ProneUpdateModuleData {
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, PRONE_UPDATE_FIELDS)
+    }
+}
+
+fn parse_damage_to_frames_ratio(
+    _ini: &mut INI,
+    data: &mut ProneUpdateModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.damage_to_frames_ratio = INI::parse_real(token)?;
+    Ok(())
+}
+
+const PRONE_UPDATE_FIELDS: &[FieldParse<ProneUpdateModuleData>] = &[FieldParse {
+    token: "DamageToFramesRatio",
+    parse: parse_damage_to_frames_ratio,
+}];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProneUpdateState {

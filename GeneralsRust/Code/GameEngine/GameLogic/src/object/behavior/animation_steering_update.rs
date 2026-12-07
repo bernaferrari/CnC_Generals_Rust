@@ -1,60 +1,17 @@
 //! AnimationSteeringUpdate - Steers animation based on movement
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
-use crate::common::{ModelConditionFlags, ModuleData, ObjectID, UnsignedInt};
+use crate::common::{ModelConditionFlags, ObjectID, UnsignedInt};
 use crate::helpers::TheGameLogic;
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use game_engine::common::system::{Snapshotable, Xfer};
 use generals_sim::object::animation_steering::{
-    AnimationSteering, PhysicsTurningType, SteeringAnimation,
+    AnimationSteering, AnimationSteeringUpdateModuleData, PhysicsTurningType, SteeringAnimation,
 };
 use std::sync::{Arc, RwLock, Weak};
 
-#[derive(Clone, Debug)]
-pub struct AnimationSteeringUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub transition_frames: UnsignedInt,
-}
-
-impl Default for AnimationSteeringUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            transition_frames: 0,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(AnimationSteeringUpdateModuleData, base);
-
-impl AnimationSteeringUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, ANIMATION_STEERING_UPDATE_FIELDS)
-    }
-}
-
-fn parse_min_transition_time(
-    _ini: &mut INI,
-    data: &mut AnimationSteeringUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.transition_frames = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-const ANIMATION_STEERING_UPDATE_FIELDS: &[FieldParse<AnimationSteeringUpdateModuleData>] =
-    &[FieldParse {
-        token: "MinTransitionTime",
-        parse: parse_min_transition_time,
-    }];
 
 pub struct AnimationSteeringUpdate {
     object_id: ObjectID,
