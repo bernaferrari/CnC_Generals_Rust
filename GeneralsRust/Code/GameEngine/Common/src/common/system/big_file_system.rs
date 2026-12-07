@@ -220,6 +220,93 @@ impl Default for BigFile {
     }
 }
 
+/// Read `buf` completely at absolute `offset` without using or mutating the
+/// shared file offset. Cloned `File` handles share one open file description
+/// on Unix, so seek-based concurrent reads race on the offset; positional
+/// reads never touch it and are race-free on any number of cloned handles.
+#[cfg(unix)]
+fn read_positional_exact(file: &File, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+    use std::os::unix::fs::FileExt;
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        let count = file.read_at(&mut buf[filled..], offset + filled as u64)?;
+        if count == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "BIG entry read reached end of archive",
+            ));
+        }
+        filled += count;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn read_positional_exact(file: &File, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+    use std::os::windows::fs::FileExt;
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        let count = file.seek_read(&mut buf[filled..], offset + filled as u64)?;
+        if count == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "BIG entry read reached end of archive",
+            ));
+        }
+        filled += count;
+    }
+    Ok(())
+}
+#[cfg(not(any(unix, windows)))]
+fn read_positional_exact(_file: &File, _offset: u64, _buf: &mut [u8]) -> io::Result<()> {
+    // Positional reads serve the concurrent snapshot path, which the wasm32
+    // serial boot never uses; memory-backed archives never reach this branch.
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "positional archive reads are unsupported on this target",
+    ))
+}
+
+
+/// Extract one archive entry through positional reads only, then decompress
+/// exactly as the seek-based extraction does, including the legacy fallback
+/// that returns the raw bytes when decompression fails.
+fn extract_entry_positional(
+    reader: &BigFileReader,
+    entry: &BigFileEntry,
+    compression_engine: &CompressionEngine,
+) -> Result<Vec<u8>, io::Error> {
+    let mut data = vec![0u8; entry.size as usize];
+    match reader {
+        BigFileReader::Disk(file) => {
+            read_positional_exact(file, entry.offset as u64, &mut data)?;
+        }
+        BigFileReader::Memory(cursor) => {
+            let bytes = cursor.get_ref();
+            let start = entry.offset as usize;
+            let end = start + entry.size as usize;
+            if end > bytes.len() {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "BIG entry exceeds archive length",
+                ));
+            }
+            data.copy_from_slice(&bytes[start..end]);
+        }
+    }
+    if entry.is_compressed && entry.compression_type != CompressionType::None {
+        match compression_engine.decompress(&data, entry.compression_type, None) {
+            Ok(decompressed) => Ok(decompressed),
+            Err(e) => {
+                warn!("Failed to decompress {}: {}", entry.filename, e);
+                Ok(data)
+            }
+        }
+    } else {
+        Ok(data)
+    }
+}
+
 impl BigFile {
     /// Create a new BIG file instance
     pub fn new() -> Self {
@@ -525,6 +612,19 @@ impl BigFile {
                 "BIG file not open",
             ))
         }
+    }
+
+    /// Extract one entry through positional reads only. Unlike the seek-based
+    /// extraction, concurrent calls never race: cloned disk handles share one
+    /// open file description, and positional reads never touch its offset.
+    /// The returned bytes and the decompression failure fallback are exactly
+    /// the ones the seek-based extraction produces.
+    pub fn extract_file_data_positional(&self, entry: &BigFileEntry) -> Result<Vec<u8>, io::Error> {
+        let reader = self
+            .file
+            .as_ref()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "BIG file not open"))?;
+        extract_entry_positional(reader, entry, &self.compression_engine)
     }
 
     /// Find file entry by filename
@@ -1081,6 +1181,9 @@ pub struct BigFileSystem {
     // Build this view on demand so mounting-only and point lookup paths stay cheap.
     ordered_paths: OnceLock<Box<[Arc<str>]>>,
     load_counter: u64,
+    // Bumped on every mount/unmount mutation of the precedence index so a
+    // `BigArchiveReadSnapshot` can detect that its captured view went stale.
+    generation: u64,
 }
 
 impl Default for BigFileSystem {
@@ -1106,6 +1209,7 @@ impl BigFileSystem {
             file_index: HashMap::new(),
             ordered_paths: OnceLock::new(),
             load_counter: 0,
+            generation: 0,
         }
     }
 
@@ -1357,6 +1461,8 @@ impl BigFileSystem {
     }
 
     fn update_file_index(&mut self, first_new: usize, replaced: bool) {
+        self.generation = self.generation.wrapping_add(1);
+
         let (previous, added) = self.archives.split_at(first_new);
         // Replacements can uncover an older entry. A wrapped load counter can
         // also reorder precedence. Only pure appends can keep the old index.
@@ -1381,6 +1487,7 @@ impl BigFileSystem {
     fn rebuild_file_index(&mut self) {
         self.ordered_paths.take();
         self.file_index.clear();
+        self.generation = self.generation.wrapping_add(1);
 
         let mut ordered: Vec<(usize, u64)> = self
             .archives
@@ -1519,6 +1626,43 @@ impl BigFileSystem {
         self.archive_lookup.clear();
         self.file_index.clear();
         self.ordered_paths.take();
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Current mount generation. A snapshot captured at one generation must
+    /// not be trusted after the precedence index mutates: late mounts, such
+    /// as map archives, can change which archive owns a virtual path.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Capture an immutable concurrent read view of the mounted archive set.
+    /// The snapshot copies the precedence-resolved index and entry metadata
+    /// and clones every archive reader; reads through it use positional IO
+    /// only, so any number of workers may extract entries in parallel without
+    /// the owning lock and without racing the seek-based serial path.
+    pub fn read_snapshot(&self) -> BigArchiveReadSnapshot {
+        let readers = self
+            .archives
+            .iter()
+            .map(|archive| archive.big_file.clone_reader().ok())
+            .collect();
+        let mut index = HashMap::with_capacity(self.file_index.len());
+        for (canonical, locator) in &self.file_index {
+            if let Some(entry) = self
+                .archives
+                .get(locator.archive_index)
+                .and_then(|archive| archive.big_file.entries().get(locator.entry_index))
+            {
+                index.insert(Arc::clone(canonical), (locator.archive_index, entry.clone()));
+            }
+        }
+        BigArchiveReadSnapshot {
+            generation: self.generation,
+            readers,
+            index,
+            compression_engine: CompressionEngine::new(),
+        }
     }
 
     /// Close materialized file handles associated with loaded archives without unmounting them.
@@ -1723,11 +1867,67 @@ impl BigFileSystem {
     }
 }
 
+/// Immutable concurrent read view over the mounted BIG archive set. Captured
+/// by [`BigFileSystem::read_snapshot`]; validated against late mounts through
+/// the generation counter. Precedence replication is exact: the index is
+/// copied from the same precedence-resolved file index the serial path
+/// consults, not rebuilt with parallel rules.
+pub struct BigArchiveReadSnapshot {
+    generation: u64,
+    readers: Vec<Option<BigFileReader>>,
+    index: HashMap<Arc<str>, (usize, BigFileEntry)>,
+    compression_engine: CompressionEngine,
+}
+
+impl BigArchiveReadSnapshot {
+    /// Mount generation this snapshot was captured at.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Whether the owning file system still has the exact mount state this
+    /// snapshot captured. A false result means precedence may have changed
+    /// and the snapshot must be recaptured before further use.
+    pub fn is_current_for(&self, system: &BigFileSystem) -> bool {
+        self.generation == system.generation()
+    }
+
+    /// Whether the captured precedence index contains the virtual path.
+    pub fn contains(&self, filename: &str) -> bool {
+        let canonical = filename.replace('\\', "/").to_lowercase();
+        self.index.contains_key(canonical.as_str())
+    }
+
+    /// Read and decompress one archived file by virtual path. Returns `None`
+    /// when no mounted archive owns the path, mirroring the serial absence
+    /// semantics; read and decompression failures surface as errors exactly
+    /// as the seek-based extraction reports them.
+    pub fn read_file(&self, filename: &str) -> io::Result<Option<Vec<u8>>> {
+        let canonical = filename.replace('\\', "/").to_lowercase();
+        let Some((archive_slot, entry)) = self.index.get(canonical.as_str()) else {
+            return Ok(None);
+        };
+        let reader = self
+            .readers
+            .get(*archive_slot)
+            .and_then(|reader| reader.as_ref())
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotConnected, "BIG archive handle unavailable in snapshot")
+            })?;
+        extract_entry_positional(reader, entry, &self.compression_engine).map(Some)
+    }
+}
+
 /// File-system backend that surfaces BIG archives through the general `FileSystem` API.
 pub struct BigArchiveBackend {
     big_system: BigFileSystem,
     search_paths: Vec<PathBuf>,
     mounted_search_paths: usize,
+    // Lazily captured concurrent read view, invalidated purely by the mount
+    // generation. The owning facade mutex already serializes access, so a
+    // plain cell is race-free here; readers clone the Arc and never touch
+    // this backend again.
+    snapshot_cache: Option<(u64, Arc<BigArchiveReadSnapshot>)>,
 }
 
 impl BigArchiveBackend {
@@ -1736,7 +1936,24 @@ impl BigArchiveBackend {
             big_system: BigFileSystem::new(),
             search_paths: Vec::new(),
             mounted_search_paths: 0,
+            snapshot_cache: None,
         }
+    }
+
+    /// Clone the generation-validated concurrent read snapshot. Late mounts
+    /// bump the mount generation, so a stale cache entry can never survive:
+    /// precedence the serial path would observe is exactly what readers
+    /// through the returned snapshot observe.
+    pub fn archive_read_snapshot(&mut self) -> Arc<BigArchiveReadSnapshot> {
+        let generation = self.big_system.generation();
+        if let Some((cached_generation, snapshot)) = &self.snapshot_cache {
+            if *cached_generation == generation {
+                return Arc::clone(snapshot);
+            }
+        }
+        let snapshot = Arc::new(self.big_system.read_snapshot());
+        self.snapshot_cache = Some((generation, Arc::clone(&snapshot)));
+        snapshot
     }
 
     pub fn add_search_path<P: AsRef<Path>>(&mut self, path: P) {
@@ -2273,5 +2490,168 @@ mod tests {
                 .unwrap();
             assert_eq!(content, expected);
         }
+    }
+
+    fn create_multi_entry_big_file(path: &str, entries: &[(&str, Vec<u8>)]) -> Result<(), io::Error> {
+        // Same mixed-endian layout create_test_big_file produces: LE magic
+        // header fields for size, BE table fields the parser expects.
+        let mut table_len = 0usize;
+        for (name, _) in entries {
+            table_len += 8 + name.len() + 1;
+        }
+        let data_start = 16 + table_len;
+        let mut offsets = Vec::new();
+        let mut cursor = data_start;
+        for (_, bytes) in entries {
+            offsets.push(cursor);
+            cursor += bytes.len();
+        }
+
+        let mut file = fs::File::create(path)?;
+        file.write_all(BIG_FILE_IDENTIFIER)?;
+        file.write_all(&(cursor as u32).to_le_bytes())?;
+        file.write_all(&(entries.len() as u32).to_be_bytes())?;
+        file.write_all(&(data_start as u32).to_be_bytes())?;
+        for ((name, bytes), offset) in entries.iter().zip(offsets.iter()) {
+            let _ = bytes;
+            file.write_all(&(*offset as u32).to_be_bytes())?;
+            file.write_all(&(entries.iter().find(|(n, _)| n == name).unwrap().1.len() as u32).to_be_bytes())?;
+            file.write_all(name.as_bytes())?;
+            file.write_all(&[0u8])?;
+        }
+        for (_, bytes) in entries {
+            file.write_all(bytes)?;
+        }
+        Ok(())
+    }
+
+    fn read_serial(system: &mut BigFileSystem, virtual_path: &str) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        system
+            .open_file(virtual_path, 0)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    }
+
+    #[test]
+    fn read_snapshot_matches_serial_extraction_bytes_for_disk_and_memory() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("multi.big");
+        let entries: Vec<(&str, Vec<u8>)> = vec![
+            ("alpha.txt", b"alpha-bytes".to_vec()),
+            ("nested/beta.txt", b"beta".repeat(2048)),
+            ("gamma.txt", vec![7u8; 50_000]),
+        ];
+        create_multi_entry_big_file(path.to_str().unwrap(), &entries).unwrap();
+
+        let mut disk = BigFileSystem::new();
+        disk.open_archive_file(&path).unwrap();
+        let snapshot = disk.read_snapshot();
+        assert!(snapshot.is_current_for(&disk));
+        for (name, expected) in &entries {
+            assert_eq!(&read_serial(&mut disk, name), expected, "serial {name}");
+            assert_eq!(
+                snapshot.read_file(name).unwrap().as_deref(),
+                Some(expected.as_slice()),
+                "snapshot {name}"
+            );
+        }
+        assert!(snapshot.read_file("absent.txt").unwrap().is_none());
+        assert!(snapshot.contains("ALPHA.TXT"));
+        assert!(!snapshot.contains("absent.txt"));
+
+        let bytes: Arc<[u8]> = std::fs::read(&path).unwrap().into();
+        let mut memory = BigFileSystem::new();
+        memory.mount_archive_bytes("multi.big", bytes).unwrap();
+        let memory_snapshot = memory.read_snapshot();
+        for (name, expected) in &entries {
+            assert_eq!(
+                memory_snapshot.read_file(name).unwrap().as_deref(),
+                Some(expected.as_slice()),
+                "memory snapshot {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn read_snapshot_replicates_override_precedence_and_detects_late_mounts() {
+        let folder = tempfile::tempdir().unwrap();
+        let first = folder.path().join("first.big");
+        let last = folder.path().join("last.big");
+        create_test_big_file(first.to_str().unwrap()).unwrap();
+        create_test_big_file(last.to_str().unwrap()).unwrap();
+        let mut rewrite = fs::OpenOptions::new().write(true).open(&last).unwrap();
+        rewrite.seek(SeekFrom::Start(50)).unwrap();
+        rewrite.write_all(b"Last Loaded").unwrap();
+        drop(rewrite);
+
+        for (overwrite, expected) in [(false, b"Hello World".to_vec()), (true, b"Last Loaded".to_vec())] {
+            let mut system = BigFileSystem::new();
+            system
+                .load_big_files_from_directory(folder.path().to_str().unwrap(), "*.big", overwrite)
+                .unwrap();
+            let serial = read_serial(&mut system, "test.txt");
+            assert_eq!(serial, expected);
+            let snapshot = system.read_snapshot();
+            assert_eq!(snapshot.read_file("test.txt").unwrap().as_deref(), Some(expected.as_slice()));
+
+            // A late mount invalidates the captured view exactly once.
+            assert!(snapshot.is_current_for(&system));
+            let extra = folder.path().join("extra.big");
+            create_test_big_file(extra.to_str().unwrap()).unwrap();
+            system.open_archive_file(&extra).unwrap();
+            assert!(!snapshot.is_current_for(&system));
+            let recaptured = system.read_snapshot();
+            assert!(recaptured.is_current_for(&system));
+            std::fs::remove_file(&extra).unwrap();
+        }
+    }
+
+    #[test]
+    fn read_snapshot_concurrent_reads_match_serial_bytes() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("concurrent.big");
+        let entries: Vec<(String, Vec<u8>)> = (0..6)
+            .map(|index| {
+                let mut bytes = vec![0u8; 96 * 1024];
+                for (byte_index, byte) in bytes.iter_mut().enumerate() {
+                    *byte = (index as u8).wrapping_mul(31).wrapping_add(byte_index as u8);
+                }
+                (format!("entry{index}.bin"), bytes)
+            })
+            .collect();
+        let borrowed: Vec<(&str, Vec<u8>)> = entries
+            .iter()
+            .map(|(name, bytes)| (name.as_str(), bytes.clone()))
+            .collect();
+        create_multi_entry_big_file(path.to_str().unwrap(), &borrowed).unwrap();
+
+        let mut system = BigFileSystem::new();
+        system.open_archive_file(&path).unwrap();
+        let expected: Vec<Vec<u8>> = entries.iter().map(|(name, _)| read_serial(&mut system, name)).collect();
+        let snapshot = system.read_snapshot();
+
+        // Cloned disk handles share one open file description on Unix; only
+        // positional reads keep this fan-out race-free. Every thread hammers
+        // every entry so seeks would corrupt most reads if any crept back in.
+        std::thread::scope(|scope| {
+            for worker in 0..8 {
+                let snapshot = &snapshot;
+                let entries = &entries;
+                let expected = &expected;
+                scope.spawn(move || {
+                    for round in 0..120 {
+                        for (index, (name, _)) in entries.iter().enumerate() {
+                            if (index + round + worker) % 2 == 0 {
+                                let bytes = snapshot.read_file(name).unwrap().unwrap();
+                                assert_eq!(bytes, expected[index], "worker {worker} round {round} {name}");
+                            }
+                        }
+                    }
+                });
+            }
+        });
     }
 }

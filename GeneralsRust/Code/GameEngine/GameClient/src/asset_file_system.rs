@@ -6,6 +6,23 @@ use game_engine::common::system::file_system::get_file_system;
 pub(crate) fn read_game_fs_bytes(virtual_path: &str) -> Option<Vec<u8>> {
     ensure_game_fs_backends();
     let file_system = get_file_system();
+    // Select a concurrent snapshot only when the backend that would win the
+    // serial `open_file` walk serves this path from a BIG archive. That probe
+    // includes LocalFileSystem's nested loose-file-then-application-archive
+    // decision, so loose overrides keep the exact serial path below. Archive
+    // reads then extract through generation-validated positional IO outside
+    // the filesystem lock instead of serializing extraction inside `open_file`.
+    let archive_snapshot = {
+        let mut fs = file_system.lock().ok()?;
+        fs.archive_read_snapshot_for_file(virtual_path)
+    };
+    if let Some(snapshot) = archive_snapshot {
+        if let Ok(Some(bytes)) = snapshot.read_file(virtual_path) {
+            return Some(bytes);
+        }
+        // A snapshot miss or read error falls through to the exact serial
+        // path, whose error behavior is the observable contract.
+    }
     let mut file = {
         let mut fs = file_system.lock().ok()?;
         fs.open_file(

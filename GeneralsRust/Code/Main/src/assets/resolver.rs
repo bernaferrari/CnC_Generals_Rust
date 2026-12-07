@@ -119,6 +119,16 @@ impl LiveAssetResolver {
     }
 }
 
+fn read_case_insensitive_dir_index(search_dir: &Path) -> Option<HashMap<String, PathBuf>> {
+    let mut index = HashMap::new();
+    for entry in std::fs::read_dir(search_dir).ok()? {
+        let entry = entry.ok()?;
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        index.entry(name).or_insert_with(|| entry.path());
+    }
+    Some(index)
+}
+
 #[cfg(not(target_os = "macos"))]
 fn resolver_case_insensitive_dir_index(search_dir: &Path) -> Option<HashMap<String, PathBuf>> {
     let key = search_dir.to_string_lossy().to_ascii_lowercase();
@@ -132,12 +142,7 @@ fn resolver_case_insensitive_dir_index(search_dir: &Path) -> Option<HashMap<Stri
             return Some(hit.clone());
         }
     }
-    let mut index = HashMap::new();
-    for entry in std::fs::read_dir(search_dir).ok()? {
-        let entry = entry.ok()?;
-        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        index.entry(name).or_insert_with(|| entry.path());
-    }
+    let index = read_case_insensitive_dir_index(search_dir)?;
     let mut guard = services
         .resolver_dir_index
         .lock()
@@ -149,7 +154,10 @@ fn resolver_case_insensitive_dir_index(search_dir: &Path) -> Option<HashMap<Stri
     Some(index)
 }
 
-fn resolve_existing_path_case_insensitive(path: &Path) -> Option<PathBuf> {
+fn resolve_existing_path_case_insensitive_with_index(
+    path: &Path,
+    mut dir_index: impl FnMut(&Path) -> Option<HashMap<String, PathBuf>>,
+) -> Option<PathBuf> {
     if path.exists() {
         return Some(path.to_path_buf());
     }
@@ -158,6 +166,7 @@ fn resolve_existing_path_case_insensitive(path: &Path) -> Option<PathBuf> {
     // walk dominated Lone Eagle/ShellMap spawn under load (opendir/stat).
     #[cfg(target_os = "macos")]
     {
+        let _ = &mut dir_index;
         return None;
     }
     #[cfg(not(target_os = "macos"))]
@@ -185,13 +194,35 @@ fn resolve_existing_path_case_insensitive(path: &Path) -> Option<PathBuf> {
                         continue;
                     }
                     let part_key = part.to_string_lossy().to_ascii_lowercase();
-                    let index = resolver_case_insensitive_dir_index(search_dir)?;
+                    let index = dir_index(search_dir)?;
                     resolved = index.get(&part_key)?.clone();
                 }
             }
         }
         resolved.exists().then_some(resolved)
     }
+}
+
+fn resolve_existing_path_case_insensitive(path: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        resolve_existing_path_case_insensitive_with_index(path, |_| None)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        resolve_existing_path_case_insensitive_with_index(
+            path,
+            resolver_case_insensitive_dir_index,
+        )
+    }
+}
+
+/// Case-insensitive existing-file resolution without the process-service
+/// directory cache. Concurrent owner snapshots use this on worker threads,
+/// where `main_services()` is not bound; the walk itself stays identical.
+pub(crate) fn resolve_existing_file_case_insensitive_uncached(path: &Path) -> Option<PathBuf> {
+    resolve_existing_path_case_insensitive_with_index(path, read_case_insensitive_dir_index)
+        .filter(|resolved| resolved.is_file())
 }
 
 pub(crate) fn default_asset_roots() -> Vec<PathBuf> {

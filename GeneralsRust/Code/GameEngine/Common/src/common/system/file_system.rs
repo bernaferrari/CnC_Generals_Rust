@@ -239,6 +239,46 @@ impl FileSystem {
             .find_map(|backend| backend.open_mounted_file(filename, access))
     }
 
+    /// Clone a generation-validated concurrent archive snapshot only when the
+    /// backend that would win `open_file` precedence for this path serves it
+    /// from a BIG archive. The probe walks backends in the exact serial order:
+    /// a loose/local or otherwise non-archive winner returns `None`, as does a
+    /// true miss, so callers conservatively keep the existing serial path and
+    /// its error behavior unless archive ownership is certain.
+    pub fn archive_read_snapshot_for_file(
+        &mut self,
+        filename: &str,
+    ) -> Option<Arc<crate::common::system::big_file_system::BigArchiveReadSnapshot>> {
+        use crate::common::system::big_file_system::BigArchiveBackend;
+        use crate::common::system::local_file_system::{
+            LocalArchiveReadProbe, LocalFileSystem,
+        };
+
+        for backend in &mut self.backends {
+            if backend.as_any().is::<LocalFileSystem>() {
+                let local = Self::downcast_backend_mut::<LocalFileSystem>(backend.as_mut())
+                    .expect("backend type mismatch during local downcast");
+                match local.archive_read_snapshot_if_serving_read(filename) {
+                    LocalArchiveReadProbe::Loose => return None,
+                    LocalArchiveReadProbe::Archive(snapshot) => return Some(snapshot),
+                    LocalArchiveReadProbe::Missing => continue,
+                }
+            }
+            if backend.as_any().is::<BigArchiveBackend>() {
+                let big = Self::downcast_backend_mut::<BigArchiveBackend>(backend.as_mut())
+                    .expect("backend type mismatch during BIG downcast");
+                if big.does_file_exist(filename) {
+                    return Some(big.archive_read_snapshot());
+                }
+                continue;
+            }
+            if backend.does_file_exist(filename) {
+                return None;
+            }
+        }
+        None
+    }
+
     /// C++ `FileSystem::areMusicFilesOnCD`.
     ///
     /// Walks `TheCDManager` drive roots for `genseczh.big`, plus any discovered
@@ -667,6 +707,97 @@ mod tests {
         file.write_all(b"Hello World")?;
 
         Ok(())
+    }
+
+    fn create_named_single_file_big(
+        path: &std::path::Path,
+        virtual_path: &str,
+        data: &[u8],
+    ) -> Result<(), std::io::Error> {
+        let mut file = fs::File::create(path)?;
+        let data_offset = 16 + 8 + virtual_path.len() + 1;
+        let archive_size = data_offset + data.len();
+        file.write_all(b"BIGF")?;
+        file.write_all(&(archive_size as u32).to_le_bytes())?;
+        file.write_all(&1u32.to_be_bytes())?;
+        file.write_all(&(data_offset as u32).to_be_bytes())?;
+        file.write_all(&(data_offset as u32).to_be_bytes())?;
+        file.write_all(&(data.len() as u32).to_be_bytes())?;
+        file.write_all(virtual_path.as_bytes())?;
+        file.write_all(&[0])?;
+        file.write_all(data)?;
+        Ok(())
+    }
+
+    #[test]
+    fn archive_snapshot_probe_preserves_loose_then_local_archive_precedence() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let root = temp_dir.path();
+        let virtual_name = "zz-local-archive-snapshot-probe.bin";
+        create_named_single_file_big(&root.join("owner.big"), virtual_name, b"archive bytes")
+            .unwrap();
+
+        let application = crate::common::common_services::ApplicationChannels::new();
+        let mut local = crate::common::system::local_file_system::LocalFileSystem::new();
+        local.bind_archives(&application);
+        local.add_search_path(root);
+        let mut fs = FileSystem::new();
+        fs.register_backend(Box::new(local));
+        fs.init().unwrap();
+
+        let snapshot = fs
+            .archive_read_snapshot_for_file(virtual_name)
+            .expect("local backend archive fallback should expose its snapshot");
+        assert_eq!(
+            snapshot.read_file(virtual_name).unwrap().as_deref(),
+            Some(&b"archive bytes"[..])
+        );
+
+        fs::write(root.join(virtual_name), b"loose bytes").unwrap();
+        assert!(
+            fs.archive_read_snapshot_for_file(virtual_name).is_none(),
+            "an openable loose winner must keep the exact serial read path"
+        );
+        let mut file = fs
+            .open_file(virtual_name, FileAccess::READ.combine(FileAccess::BINARY))
+            .expect("loose probe file");
+        assert_eq!(file.read_entire_and_close().unwrap(), b"loose bytes");
+    }
+
+    #[test]
+    fn archive_snapshot_probe_reaches_big_backend_after_local_archive_miss() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let loose_root = temp_dir.path().join("loose");
+        let archive_root = temp_dir.path().join("archives");
+        fs::create_dir_all(&loose_root).unwrap();
+        fs::create_dir_all(&archive_root).unwrap();
+        let virtual_name = "zz-big-backend-snapshot-probe.bin";
+        create_named_single_file_big(
+            &archive_root.join("owner.big"),
+            virtual_name,
+            b"big backend bytes",
+        )
+        .unwrap();
+
+        let application = crate::common::common_services::ApplicationChannels::new();
+        let mut local = crate::common::system::local_file_system::LocalFileSystem::new();
+        local.bind_archives(&application);
+        local.add_search_path(&loose_root);
+        let mut big = BigArchiveBackend::new();
+        big.add_search_path(&archive_root);
+        let mut fs = FileSystem::new();
+        fs.register_backend(Box::new(local));
+        fs.register_backend(Box::new(big));
+        fs.init().unwrap();
+
+        let snapshot = fs
+            .archive_read_snapshot_for_file(virtual_name)
+            .expect("BIG backend winner should expose its snapshot");
+        assert_eq!(
+            snapshot.read_file(virtual_name).unwrap().as_deref(),
+            Some(&b"big backend bytes"[..])
+        );
+        assert!(fs.archive_read_snapshot_for_file("absent.bin").is_none());
     }
 
     #[test]

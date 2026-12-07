@@ -15,6 +15,7 @@ use crate::common::owned_lock::OwnedMutexGuard;
 
 use crate::common::ascii_string::AsciiString;
 use crate::common::system::{
+    big_file_system::BigArchiveReadSnapshot,
     file::{File, FileAccess},
     file_system::{FileInfo, FileSystemBackend, FilenameList},
     local_file::LocalFile,
@@ -73,6 +74,16 @@ pub struct LocalFileSystem {
     /// Whether the file system has been initialized
     initialized: bool,
     archives: Option<Arc<parking_lot::Mutex<ArchiveFileSystem>>>,
+}
+
+/// Which input owner would serve one read through the local backend. The
+/// backend has two nested sources — loose files first, then this application's
+/// archive index — so the filesystem facade needs this tri-state probe to
+/// preserve exact backend precedence before it chooses a concurrent snapshot.
+pub(crate) enum LocalArchiveReadProbe {
+    Loose,
+    Archive(Arc<BigArchiveReadSnapshot>),
+    Missing,
 }
 
 impl LocalFileSystem {
@@ -150,6 +161,29 @@ impl LocalFileSystem {
             Some(index) => Some(index.lock_arc()),
             None => super::archive_file_system::get_archive_file_system(),
         }
+    }
+
+    /// Probe the exact ownership decision `open_file` makes for a read, then
+    /// expose a generation-validated archive snapshot only when the nested
+    /// application archive index is the owner. Loose files are opened and
+    /// immediately dropped here because openability (not mere existence) is
+    /// what lets them win in the serial path; callers that receive `Loose`
+    /// must use the normal serial read so no bytes or errors are duplicated.
+    pub(crate) fn archive_read_snapshot_if_serving_read(
+        &mut self,
+        filename: &str,
+    ) -> LocalArchiveReadProbe {
+        let access = FileAccess::READ.combine(FileAccess::BINARY);
+        if self.open_local_file(filename, access, true).is_some() {
+            return LocalArchiveReadProbe::Loose;
+        }
+        let Some(mut archive) = self.archive_index() else {
+            return LocalArchiveReadProbe::Missing;
+        };
+        if !archive.does_file_exist(filename) {
+            return LocalArchiveReadProbe::Missing;
+        }
+        LocalArchiveReadProbe::Archive(archive.archive_read_snapshot())
     }
 
     /// Add a search path for file lookups

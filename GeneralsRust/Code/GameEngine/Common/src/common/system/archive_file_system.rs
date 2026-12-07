@@ -11,11 +11,11 @@
 
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::common::ascii_string::AsciiString;
 use crate::common::system::archive_file::{ArchiveFileTrait, FileInfo};
-use crate::common::system::big_file_system::BigFileSystem;
+use crate::common::system::big_file_system::{BigArchiveReadSnapshot, BigFileSystem};
 use crate::common::system::file_system::FilenameList;
 
 /// Canonical music archive filename used by the original engine.
@@ -25,6 +25,10 @@ pub const MUSIC_BIG: &str = "Music.big";
 pub struct ArchiveFileSystem {
     big_system: BigFileSystem,
     search_paths: Vec<PathBuf>,
+    // Generation-validated concurrent read view. The owning archive system is
+    // behind an instance mutex, so caching one Arc here is race-free; mount
+    // generation changes invalidate it before any new caller can clone it.
+    snapshot_cache: Option<(u64, Arc<BigArchiveReadSnapshot>)>,
 }
 
 impl Default for ArchiveFileSystem {
@@ -39,6 +43,7 @@ impl ArchiveFileSystem {
         Self {
             big_system: BigFileSystem::new(),
             search_paths: Vec::new(),
+            snapshot_cache: None,
         }
     }
 
@@ -111,6 +116,29 @@ impl ArchiveFileSystem {
         access: i32,
     ) -> Result<Box<dyn Read + Send>, io::Error> {
         self.big_system.open_file(filename, access)
+    }
+
+    /// Current mount generation for cheap snapshot-validity checks. Callers
+    /// comparing generations must still treat any root-list mutation as
+    /// invalidating owner-level snapshots.
+    pub fn mount_generation(&self) -> u64 {
+        self.big_system.generation()
+    }
+
+    /// Clone the generation-validated concurrent read snapshot for the mounted
+    /// BIG set. The snapshot copies precedence metadata and clones independent
+    /// archive handles; callers may then read in parallel without holding this
+    /// archive owner's mutex or racing its seek-based serial extraction path.
+    pub fn archive_read_snapshot(&mut self) -> Arc<BigArchiveReadSnapshot> {
+        let generation = self.big_system.generation();
+        if let Some((cached_generation, snapshot)) = &self.snapshot_cache {
+            if *cached_generation == generation {
+                return Arc::clone(snapshot);
+            }
+        }
+        let snapshot = Arc::new(self.big_system.read_snapshot());
+        self.snapshot_cache = Some((generation, Arc::clone(&snapshot)));
+        snapshot
     }
 
     /// Retrieve file metadata for the specified virtual filename.

@@ -10,6 +10,7 @@ use super::resolver::LiveAssetResolver;
 use anyhow::{Context as _, Result, anyhow};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::system::archive_file_system as core;
+use game_engine::common::system::big_file_system::BigArchiveReadSnapshot;
 use log::{info, warn};
 use std::collections::HashMap;
 use std::io::Read;
@@ -71,6 +72,98 @@ pub struct ArchiveFileSystem {
     /// `(name, byte len)` keys of the application-supplied images mounted by
     /// the last `init_with_images`, in mount order.
     init_image_keys: Vec<(String, usize)>,
+}
+
+fn local_file_candidates(roots: &[PathBuf], filename: &str) -> Vec<PathBuf> {
+    let relative = PathBuf::from(filename.replace('\\', "/"));
+    if relative.is_absolute() {
+        vec![relative]
+    } else {
+        roots.iter().map(|root| root.join(&relative)).collect()
+    }
+}
+
+fn resolve_local_file_with_resolver(
+    resolver: &LiveAssetResolver,
+    filename: &str,
+) -> Option<PathBuf> {
+    let candidates = local_file_candidates(resolver.roots(), filename);
+    // Match Common's existing loose-INI authority policy: automatically
+    // discovered truncated extracts/BIG directory slices cannot shadow an
+    // intact archive member. Continue through later roots, not just archive.
+    candidates.iter().find_map(|candidate| {
+        resolver
+            .first_existing_file_candidate(std::slice::from_ref(candidate))
+            .filter(|path| game_engine::common::system::install_layout::ini_loose_override_is_authoritative(path))
+    })
+}
+
+fn resolve_local_file_uncached(roots: &[PathBuf], filename: &str) -> Option<PathBuf> {
+    let candidates = local_file_candidates(roots, filename);
+    candidates.iter().find_map(|candidate| {
+        super::resolver::resolve_existing_file_case_insensitive_uncached(candidate)
+            .filter(|path| game_engine::common::system::install_layout::ini_loose_override_is_authoritative(path))
+    })
+}
+
+/// Concurrent read view of one high-level archive owner. It carries an
+/// immutable copy of the owner's ordered local/extracted roots plus a
+/// generation-validated BIG snapshot, so worker threads can reproduce
+/// `open_file_sync` byte selection without holding the owner's mutex. Loose
+/// bytes are still read at access time exactly as in the serial path.
+/// Recapture after mount/root mutation.
+#[derive(Clone)]
+pub struct ArchiveReadSnapshot {
+    archive: Arc<BigArchiveReadSnapshot>,
+    local_roots: Vec<PathBuf>,
+}
+
+impl ArchiveReadSnapshot {
+    /// BIG mount generation captured by this owner-level read view.
+    pub(crate) fn archive_generation(&self) -> u64 {
+        self.archive.generation()
+    }
+
+    /// Ordered local/extracted roots captured by this owner-level read view.
+    pub(crate) fn local_search_roots(&self) -> &[PathBuf] {
+        &self.local_roots
+    }
+
+    /// Read one virtual file with the same loose-file-first selection as
+    /// [`ArchiveFileSystem::open_file_sync`]. A loose open failure falls through
+    /// to the archive exactly as the serial path does; a read failure after a
+    /// successful loose open remains an error.
+    pub fn read_file(&self, filename: &str) -> Result<Option<Vec<u8>>> {
+        if let Some(path) = resolve_local_file_uncached(&self.local_roots, filename) {
+            if let Ok(mut file) = std::fs::File::open(&path) {
+                let mut data = Vec::new();
+                file.read_to_end(&mut data).map_err(|e| {
+                    anyhow!("Failed to read local asset file '{}': {e}", path.display())
+                })?;
+                return Ok(Some(data));
+            }
+        }
+        self.archive.read_file(filename).map_err(anyhow::Error::from)
+    }
+
+    /// Read one virtual definition source with the same selection contract as
+    /// [`ArchiveFileSystem::read_optional_definition_source`]: a selected loose
+    /// file is authoritative even when its read fails, while archive absence is
+    /// a miss rather than an error.
+    pub(crate) fn read_optional_definition_source(
+        &self,
+        filename: &str,
+    ) -> Result<Option<Vec<u8>>> {
+        if let Some(path) = resolve_local_file_uncached(&self.local_roots, filename) {
+            return std::fs::read(&path).map(Some).map_err(|error| {
+                anyhow!(
+                    "Failed to read selected definition source '{}': {error}",
+                    path.display()
+                )
+            });
+        }
+        self.archive.read_file(filename).map_err(anyhow::Error::from)
+    }
 }
 
 fn is_non_install_workspace_dir(dir: &Path) -> bool {
@@ -389,27 +482,15 @@ impl ArchiveFileSystem {
         self.live_asset_resolver.roots()
     }
 
+    /// Current BIG mount generation for owner-level snapshot validation.
+    pub(crate) fn archive_mount_generation(&self) -> u64 {
+        self.core.mount_generation()
+    }
+
     /// Resolve a local/extracted file with Windows-style case-insensitive path
     /// matching. This is the local side of C++ FileSystem::openFile dispatch.
     pub fn resolve_local_file(&self, filename: &str) -> Option<PathBuf> {
-        let relative = PathBuf::from(filename.replace('\\', "/"));
-        let candidates = if relative.is_absolute() {
-            vec![relative]
-        } else {
-            self.live_asset_resolver
-                .roots()
-                .iter()
-                .map(|root| root.join(&relative))
-                .collect()
-        };
-        // Match Common's existing loose-INI authority policy: automatically
-        // discovered truncated extracts/BIG directory slices cannot shadow an
-        // intact archive member. Continue through later roots, not just archive.
-        candidates.iter().find_map(|candidate| {
-            self.live_asset_resolver
-                .first_existing_file_candidate(std::slice::from_ref(candidate))
-                .filter(|path| game_engine::common::system::install_layout::ini_loose_override_is_authoritative(path))
-        })
+        resolve_local_file_with_resolver(&self.live_asset_resolver, filename)
     }
 
     pub fn find_filesystem_w3d(&mut self, model_key: &str) -> Option<PathBuf> {
@@ -586,6 +667,25 @@ impl ArchiveFileSystem {
         self.core
             .open_file(filename, 0)
             .map_err(anyhow::Error::from)
+    }
+
+    /// Clone the archive-only concurrent read snapshot for this owner. Local
+    /// and extracted override resolution intentionally stays outside the
+    /// snapshot: callers must apply `resolve_local_file` first, exactly as the
+    /// serial open path does, then use this immutable BIG view for parallel
+    /// reads. Late archive mounts invalidate the cached view by generation.
+    pub fn archive_read_snapshot(&mut self) -> Arc<BigArchiveReadSnapshot> {
+        self.core.archive_read_snapshot()
+    }
+
+    /// Capture a full concurrent read view of this owner: ordered loose roots
+    /// plus the generation-validated BIG snapshot. The root/archive membership
+    /// capture is immutable; callers that mutate mounts or roots must recapture.
+    pub fn concurrent_read_snapshot(&mut self) -> ArchiveReadSnapshot {
+        ArchiveReadSnapshot {
+            archive: self.archive_read_snapshot(),
+            local_roots: self.live_asset_resolver.roots().to_vec(),
+        }
     }
 
     /// Check whether a virtual file exists.
@@ -1483,6 +1583,75 @@ mod tests {
         archive_system.init().unwrap();
         let result = archive_system.open_reader("does/not/exist.txt");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn archive_read_snapshot_matches_serial_bytes_and_invalidates_after_late_mount() {
+        let root = tempfile::tempdir().unwrap();
+        let virtual_path = "Art/W3D/OwnedSnapshotProbe.w3d";
+        let first_big = root.path().join("first.big");
+        let second_big = root.path().join("second.big");
+        create_single_file_big(&first_big, virtual_path, b"first archive").unwrap();
+        create_single_file_big(&second_big, virtual_path, b"second archive").unwrap();
+
+        let mut files = ArchiveFileSystem::new();
+        files.set_local_search_roots(Vec::new());
+        files.load_big_file(&first_big).unwrap();
+        assert_eq!(files.open_file_sync(virtual_path).unwrap(), b"first archive");
+
+        let snapshot = files.archive_read_snapshot();
+        assert!(std::sync::Arc::ptr_eq(&snapshot, &files.archive_read_snapshot()));
+        assert_eq!(
+            snapshot.read_file(virtual_path).unwrap().as_deref(),
+            Some(&b"first archive"[..])
+        );
+
+        files.load_big_file(&second_big).unwrap();
+        assert_eq!(files.open_file_sync(virtual_path).unwrap(), b"second archive");
+        let recaptured = files.archive_read_snapshot();
+        assert!(!std::sync::Arc::ptr_eq(&snapshot, &recaptured));
+        assert_eq!(
+            recaptured.read_file(virtual_path).unwrap().as_deref(),
+            Some(&b"second archive"[..])
+        );
+    }
+
+    #[test]
+    fn concurrent_read_snapshot_preserves_loose_override_before_archive() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<ArchiveReadSnapshot>();
+
+        let root = tempfile::tempdir().unwrap();
+        let virtual_path = "OwnedConcurrentSnapshotProbe.bin";
+        create_single_file_big(
+            &root.path().join("owner.big"),
+            virtual_path,
+            b"archive bytes",
+        )
+        .unwrap();
+
+        let mut files = ArchiveFileSystem::new();
+        files.set_local_search_roots([root.path().to_path_buf()]);
+        files.load_big_file(root.path().join("owner.big")).unwrap();
+        let snapshot = files.concurrent_read_snapshot();
+        assert_eq!(
+            snapshot.read_file(virtual_path).unwrap().as_deref(),
+            Some(&b"archive bytes"[..])
+        );
+
+        let worker_snapshot = snapshot.clone();
+        let worker_bytes = std::thread::spawn(move || {
+            worker_snapshot.read_file(virtual_path).unwrap()
+        })
+        .join()
+        .unwrap();
+        assert_eq!(worker_bytes.as_deref(), Some(&b"archive bytes"[..]));
+
+        std::fs::write(root.path().join(virtual_path), b"loose bytes").unwrap();
+        assert_eq!(
+            snapshot.read_file(virtual_path).unwrap().as_deref(),
+            Some(&b"loose bytes"[..])
+        );
     }
 
     #[test]
