@@ -1207,6 +1207,16 @@ impl GameWindow {
         &self.inst_data
     }
 
+    /// C++ GadgetCheckLikeButtonSetVisualCheck (GadgetPushButton.cpp:474-502):
+    /// set or clear the pushed/selected visual state of a check-like button.
+    /// This is ONLY visual — no button-selected messages are sent. The control
+    /// bar re-applies it every frame from command availability, so the bit must
+    /// live on the window instance data where the W3D push-button draw keys
+    /// `Cameo_push` off `WIN_STATE_SELECTED`.
+    pub fn set_check_like_visual_check(&mut self, checked: bool) {
+        self.inst_data.state.set(WindowState::SELECTED, checked);
+    }
+
     pub fn set_video_buffer(&mut self, buffer: Option<VideoBufferHandle>) {
         self.inst_data.video_buffer = buffer;
     }

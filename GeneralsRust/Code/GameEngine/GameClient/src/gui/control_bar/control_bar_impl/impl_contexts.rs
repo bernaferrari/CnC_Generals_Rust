@@ -117,7 +117,14 @@ impl ControlBar {
                     continue;
                 }
                 if let Some(state) = self.button_states.get(&button.command_name) {
-                    let _ = win.borrow_mut().enable(state.enabled);
+                    let mut window = win.borrow_mut();
+                    let _ = window.enable(state.enabled);
+                    // C++ ControlBarMultiSelect.cpp:366-369: check-like buttons
+                    // get GadgetCheckLikeButtonSetVisualCheck(win, availability
+                    // == COMMAND_ACTIVE) — the pushed cameo while active.
+                    if (button.options & CommandOption::CheckLike as u32) != 0 {
+                        window.set_check_like_visual_check(state.check_like_active);
+                    }
                 }
             }
         })(receiving_manager);

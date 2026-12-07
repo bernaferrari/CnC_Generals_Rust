@@ -934,7 +934,12 @@ impl ControlBar {
                         let _ = window.enable(true);
                     }
                 }
+                // C++ ControlBarCommand.cpp:866-879: for CHECK_LIKE commands
+                // keep the push button "pushed"/"unpushed" from the current
+                // running status, re-applied every frame.
+                // GadgetCheckLikeButtonSetVisualCheck(win, availability == COMMAND_ACTIVE).
                 if (options & CommandOption::CheckLike as u32) != 0 {
+                    window.set_check_like_visual_check(*availability == CommandAvailability::Active);
                     if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
                         window.widget_mut()
                     {
