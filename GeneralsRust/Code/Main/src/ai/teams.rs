@@ -1793,14 +1793,10 @@ impl AIPlayer {
             order.num_completed = 1;
             order.observed_unit_ids.push(unit_id);
             self.assign_host_unit_to_leftover_team(game_logic, unit_id, Some(inst_id), &team_name);
-            let _ = game_logic.host_object_mut(unit_id);
-            if let Some(obj) = game_logic.objects.get_mut(&unit_id) {
-                obj.set_ai_state(
-                    AIState::Idle,
-                    game_logic.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut game_logic.queued_audio_events),
-                );
-            }
+            // C++ AIPlayer.cpp:1614-1617 `ai->aiIdle(CMD_FROM_AI)`: full
+            // AI-source idle (machine clear, CMD_FROM_AI stamp, passenger
+            // recursion), not a bare AIState::Idle assignment.
+            let _ = game_logic.unit_command_ai_idle_owned(unit_id);
         }
         let ordinary = self.ordinary_timing.is_some();
         // AIPlayer.cpp:1618–1620 attempts ordinary reinforcement before
@@ -2147,19 +2143,14 @@ impl AIPlayer {
                 order.observed_unit_ids.push(unit_id);
             }
             self.assign_host_unit_to_leftover_team(game_logic, unit_id, dest_id, &dest_name);
+            // C++ AIPlayer.cpp:2670-2675 `aiMoveToPosition(&home, CMD_FROM_AI)`
+            // / `aiIdle(CMD_FROM_AI)`. The AI-source move enters a temporary
+            // move state without clearing a non-idle machine (AIUpdate.cpp:2864-2888);
+            // the player path would stamp CMD_FROM_PLAYER and clear the machine.
             if has_home {
-                let _ = game_logic.unit_command_move_to(unit_id, home);
+                game_logic.unit_command_ai_move_to(unit_id, home);
             } else {
-                let _ = game_logic.host_object_mut(unit_id);
-                if let Some(obj) = game_logic.objects.get_mut(&unit_id) {
-                    obj.set_ai_state(
-                        AIState::Idle,
-                        game_logic.frame,
-                        &mut crate::game_logic::ObjectAudio::queue(
-                            &mut game_logic.queued_audio_events,
-                        ),
-                    );
-                }
+                let _ = game_logic.unit_command_ai_idle_owned(unit_id);
             }
         }
     }
