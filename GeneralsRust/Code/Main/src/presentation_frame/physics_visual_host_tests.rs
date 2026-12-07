@@ -124,6 +124,62 @@ fn hover_draw_uses_cpp_per_frame_velocity() {
 }
 
 #[test]
+#[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
+fn retail_shell_patrol_helicopters_keep_their_hulls_upright() {
+    use crate::game_logic::{GameLogic, GameMode};
+    use crate::parallel_harness::RetailWorldDefinitions;
+    use game_client::physics_visual::{
+        ScriptedClientRng, calc_physics_visual_xform, glam_yup_physics_visual_local,
+    };
+
+    let definitions = RetailWorldDefinitions::load_for_verification().expect("retail definitions");
+    let mut world = definitions.boot_skirmish_world().expect("retail world");
+    world.with_own_services_mut(|world| {
+        world.start_new_game(GameMode::Shell).expect("start shell");
+        assert!(world.load_map("Maps/ShellMapMD/ShellMapMD.map"));
+    });
+
+    let mut frozen_visuals = HostPhysicsVisualState::default();
+    let mut suspension = HashMap::<ObjectId, PhysicsVisualLocoState>::new();
+    let mut rng = ScriptedClientRng::ints(Vec::new());
+    for _ in 0..3700 {
+        world.with_own_services_mut(GameLogic::update);
+        let frozen = frozen_visuals.freeze(HostPhysicsVisualState::capture(&world));
+        for (id, helicopter) in world.host_objects().registered() {
+            let template = helicopter.get_template().name.as_str();
+            if !helicopter.is_alive()
+                || !matches!(template, "AirF_AmericaVehicleChinook" | "AmericaVehicleComanche")
+            {
+                continue;
+            }
+            let Some(visual) = frozen.objects.get(id) else {
+                continue;
+            };
+            let facts = visual.facts;
+            if frozen.frozen || !facts.show_client_physics || facts.object_disabled_held {
+                continue;
+            }
+            let bank = calc_physics_visual_xform(
+                facts.appearance,
+                suspension.entry(*id).or_default(),
+                &facts.params,
+                &facts.body,
+                &mut rng,
+            )
+            .expect("retail patrol hover transform");
+            let hull = helicopter.get_transform_matrix() * glam_yup_physics_visual_local(bank);
+            assert!(
+                hull.y_axis.y > 0.0,
+                "{template} {id:?} inverted at shell tick {}: world up {}",
+                world.get_current_frame(),
+                hull.y_axis.y,
+            );
+        }
+    }
+    assert_eq!(suspension.len(), 5, "three Chinooks and two Comanches flew the patrol");
+}
+
+#[test]
 fn native_shell_hover_advances_once_even_when_the_tick_is_republished() {
     use crate::game_logic::{GameLogic, GameMode, LocomotorAppearance};
     use crate::presentation_frame::PresentationFrame;
