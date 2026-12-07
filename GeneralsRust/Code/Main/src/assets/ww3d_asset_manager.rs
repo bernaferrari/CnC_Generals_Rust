@@ -2189,15 +2189,20 @@ End
             )
             .unwrap_or_else(|| panic!("missing {name}"))
         };
-        let classes = |definition: &ObjectDefinition| {
+        fn classes(definition: &ObjectDefinition) -> Vec<&str> {
             definition
                 .behavior_modules
                 .iter()
                 .map(|module| module.class_name.as_str())
-                .collect::<Vec<_>>()
-        };
+                .collect()
+        }
+        let bare_copy = resolve("BareCopy");
+        let body_only = resolve("BodyOnly");
+        let structure_update = resolve("StructureUpdate");
+        let vehicle_update = resolve("VehicleUpdate");
+        let vehicle_late_trainable = resolve("VehicleLateTrainable");
         assert_eq!(
-            classes(&resolve("BareCopy")),
+            classes(&bare_copy),
             [
                 "InactiveBody",
                 "DestroyDie",
@@ -2206,7 +2211,7 @@ End
             ]
         );
         assert_eq!(
-            classes(&resolve("BodyOnly")),
+            classes(&body_only),
             [
                 "DestroyDie",
                 "AutoHealBehavior",
@@ -2215,11 +2220,11 @@ End
             ]
         );
         assert_eq!(
-            classes(&resolve("StructureUpdate")),
+            classes(&structure_update),
             ["InactiveBody", "DestroyDie", "LifetimeUpdate"]
         );
         assert_eq!(
-            classes(&resolve("VehicleUpdate")),
+            classes(&vehicle_update),
             [
                 "InactiveBody",
                 "DestroyDie",
@@ -2229,7 +2234,7 @@ End
             ]
         );
         assert_eq!(
-            classes(&resolve("VehicleLateTrainable")),
+            classes(&vehicle_late_trainable),
             [
                 "InactiveBody",
                 "DestroyDie",

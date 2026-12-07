@@ -156,18 +156,16 @@ impl Observer {
 }
 // Read actual native Sound-nugget submissions in admission order. This checks
 // queued audio names, not hardware playback or the obsolete Common dispatch log.
-fn take_dispatched_fx_nuggets() -> Vec<DispatchedFxNugget> {
-    let Some(manager) = game_engine::common::audio::game_audio::get_global_audio_manager() else {
-        return Vec::new();
-    };
-    let mut manager = manager.lock().unwrap();
-    let sounds = manager
-        .pending_play_events()
-        .filter(|event| event.get_event_name().starts_with("Sound_SplashCompletion"))
-        .map(|event| DispatchedFxNugget::Sound(event.get_event_name().to_owned()))
-        .collect();
-    manager.remove_all_audio_requests();
-    sounds
+fn take_dispatched_fx_nuggets(world: &mut GameLogic) -> Vec<DispatchedFxNugget> {
+    world
+        .queued_audio_events
+        .drain_requests()
+        .into_iter()
+        .filter(|event| {
+            event.resolved_sound_event && event.event_type.starts_with("Sound_SplashCompletion")
+        })
+        .map(|event| DispatchedFxNugget::Sound(event.event_type))
+        .collect()
 }
 
 fn object(
@@ -448,7 +446,7 @@ End
         shroud.reveal_map_for_player_permanently(0).unwrap();
     }
     let observer = Observer(receiver);
-    assert!(take_dispatched_fx_nuggets().is_empty());
+    assert!(take_dispatched_fx_nuggets(&mut world).is_empty());
     (world, observer)
 }
 
@@ -482,6 +480,7 @@ fn victim(world: &mut GameLogic, name: &str) -> ObjectId {
     admit(world, name, 1, Vec3::new(30.0, 0.0, 0.0))
 }
 fn assert_fx(
+    world: &mut GameLogic,
     observer: &Observer,
     victim: ObjectId,
     source: Option<ObjectId>,
@@ -497,7 +496,7 @@ fn assert_fx(
         }]
     );
     assert_eq!(
-        take_dispatched_fx_nuggets(),
+        take_dispatched_fx_nuggets(world),
         [DispatchedFxNugget::Sound(format!("Sound_{rows}_{level}"))]
     );
 }
@@ -513,7 +512,7 @@ fn promotion(kind: Splash) {
     );
     assert!(!world.objects[&target].is_alive());
     assert!(world.objects[&target].kill_experience_awarded);
-    assert_fx(&fx, target, Some(source), "SplashCompletionRows", "VETERAN");
+    assert_fx(&mut world, &fx, target, Some(source), "SplashCompletionRows", "VETERAN");
     assert_eq!(world.objects[&target].last_damage_timestamp, Some(100));
     assert_eq!(world.objects[&target].next_damage_fx_time, 115);
 }
@@ -536,11 +535,11 @@ fn two_victims(kind: Splash) {
         assert_eq!(world.objects[&id].next_damage_fx_time, deadline);
         assert!(world.objects[&id].kill_experience_awarded);
     }
-    assert_eq!(take_dispatched_fx_nuggets().len(), 2);
+    assert_eq!(take_dispatched_fx_nuggets(&mut world).len(), 2);
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 0);
     assert_eq!(world.objects[&source].experience.current, 20.0);
     assert!(fx.take().is_empty());
-    assert!(take_dispatched_fx_nuggets().is_empty());
+    assert!(take_dispatched_fx_nuggets(&mut world).is_empty());
 }
 fn nested(kind: Splash) {
     let (mut world, fx) = install();
@@ -576,7 +575,7 @@ fn nested(kind: Splash) {
     );
     assert_eq!(world.objects[&secondary].next_damage_fx_time, 115);
     assert_eq!(world.objects[&outer].next_damage_fx_time, 115);
-    assert_eq!(take_dispatched_fx_nuggets().len(), 2);
+    assert_eq!(take_dispatched_fx_nuggets(&mut world).len(), 2);
 }
 fn target_update(kind: Splash) {
     let mut _attack_output = crate::game_logic::host_attack_log::AttackEvents::default();
@@ -635,7 +634,7 @@ fn controls(kind: Splash) {
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 1);
     assert_eq!(world.objects[&target].health.current, 50.0);
     assert_eq!(world.objects[&source].experience.current, 0.0);
-    assert_fx(&fx, target, Some(source), "SplashCompletionRows", "REGULAR");
+    assert_fx(&mut world, &fx, target, Some(source), "SplashCompletionRows", "REGULAR");
     assert_eq!(world.objects[&target].next_damage_fx_time, 103);
     let sink = admit(
         &mut world,
@@ -652,7 +651,7 @@ fn controls(kind: Splash) {
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 1);
     assert_eq!(world.objects[&sink].experience.current, 10.0);
     assert_eq!(world.objects[&source].experience.current, 0.0);
-    assert_fx(&fx, target, Some(source), "SplashCompletionRows", "REGULAR");
+    assert_fx(&mut world, &fx, target, Some(source), "SplashCompletionRows", "REGULAR");
     assert_eq!(world.objects[&target].next_damage_fx_time, 107);
 }
 
@@ -689,7 +688,7 @@ fn nested_kills_next_candidate(kind: Splash) {
         1
     );
     assert_eq!(calls.last().unwrap().source, Some(source.0));
-    assert_eq!(take_dispatched_fx_nuggets().len(), 3);
+    assert_eq!(take_dispatched_fx_nuggets(&mut world).len(), 3);
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 0);
     assert_eq!(world.objects[&source].experience.current, 10.0);
     assert!(fx.take().is_empty());
@@ -699,7 +698,7 @@ fn missing_source(kind: Splash) {
     let missing = ObjectId(98765);
     let target = victim(&mut world, "SplashCompletionImmediate");
     assert_eq!(kind.apply(&mut world, missing, Team::USA, ObjectId(0)), 1);
-    assert_fx(&fx, target, None, "SplashCompletionRows", "REGULAR");
+    assert_fx(&mut world, &fx, target, None, "SplashCompletionRows", "REGULAR");
     assert_eq!(world.objects[&target].next_damage_fx_time, 103);
     assert_eq!(world.objects[&target].last_damage_source, Some(missing));
     world.process_destroy_list();
@@ -729,7 +728,7 @@ fn current_controller(kind: Splash) {
     let target = victim(&mut world, "SplashCompletionImmediate");
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 1);
     assert_eq!(world.objects[&source].experience.current, 10.0);
-    assert_fx(&fx, target, Some(source), "SplashCompletionRows", "VETERAN");
+    assert_fx(&mut world, &fx, target, Some(source), "SplashCompletionRows", "VETERAN");
     world.process_destroy_list();
     assert_eq!(
         world.get_player(2).unwrap().statistics.units_destroyed(),
