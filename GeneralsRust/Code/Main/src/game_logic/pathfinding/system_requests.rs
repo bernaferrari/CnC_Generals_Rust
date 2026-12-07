@@ -686,32 +686,8 @@ impl PathfindingSystem {
 
         let (exact_path, examined) = {
             let grid = &self.grid;
-            let seeker = self.seeker_player;
             let seeker_inf = self.seeker_is_infantry;
             let ignore_cells_for_extra = ignore_cells.as_ref();
-            let extra = move |c: GridCoord, layer: PathfindLayerEnum| {
-                let pos = GridPos::new(c.x, c.y);
-                // C++ validMovementPosition returns immediately when this
-                // cell contains the ignored structure (AIPathfind.cpp:4836-38),
-                // before object-occupancy checks. The A* extra-cost callback
-                // runs before its passability callback, so it must honor the
-                // same exact ground-footprint exception instead of rejecting
-                // the victim's UNIT_PRESENT/GOAL bits first. Elevated layers
-                // have their own occupancy and do not inherit ground ignores.
-                if ignore_cells_for_extra.is_some_and(|cells| cells.contains(&c))
-                    && grid.path_cell_on_layer(pos, layer).0 == PathfindLayerEnum::Ground
-                {
-                    return 0;
-                }
-                // One cell of C++ checkForMovement as examineNeighboringCells
-                // consumes it (AIPathfind.cpp:6241-6291): enemyFixed rejects,
-                // allyMoving near the start and allyFixedCount add cost.
-                match grid.occupancy_cost_on_layer(pos, seeker_inf, Some(start), layer) {
-                    None => u32::MAX / 8,
-                    Some(cost) => (cost * 10.0).round() as u32,
-                }
-            };
-            let extra_ref = &extra;
             let line_footprint = seeker_id.and_then(|id| {
                 let mover = objects.lookup(&id)?;
                 let (radius, center_in_cell) = PathfindingGrid::radius_and_center(
@@ -726,6 +702,39 @@ impl PathfindingSystem {
                     is_infantry: seeker_inf,
                 })
             });
+            let footprint = line_footprint.as_ref();
+            let extra = move |c: GridCoord, layer: PathfindLayerEnum| {
+                let pos = GridPos::new(c.x, c.y);
+                // C++ validMovementPosition returns immediately when this
+                // cell contains the ignored structure (AIPathfind.cpp:4836-38),
+                // before object-occupancy checks. The A* extra-cost callback
+                // runs before its passability callback, so it must honor the
+                // same exact ground-footprint exception instead of rejecting
+                // the victim's UNIT_PRESENT/GOAL bits first. Elevated layers
+                // have their own occupancy and do not inherit ground ignores.
+                if ignore_cells_for_extra.is_some_and(|cells| cells.contains(&c))
+                    && grid.path_cell_on_layer(pos, layer).0 == PathfindLayerEnum::Ground
+                {
+                    return 0;
+                }
+                // C++ examineNeighboringCells runs checkForMovement over the
+                // mover's full footprint (AIPathfind.cpp:4990-5075, 6238-6248):
+                // enemyFixed rejects, allyMoving within 10 cells of the start
+                // and any allyFixedCount each add 3*COST_DIAGONAL, fixed
+                // infantry admits infantry, and crushable enemies are free.
+                if let Some(fp) = footprint {
+                    return match fp.cost(grid, pos, layer) {
+                        None => u32::MAX / 8,
+                        Some(cost) => cost as u32,
+                    };
+                }
+                // The seeker object is gone: fall back to the one-cell scan.
+                match grid.occupancy_cost_on_layer(pos, seeker_inf, Some(start), layer) {
+                    None => u32::MAX / 8,
+                    Some(cost) => (cost * 10.0).round() as u32,
+                }
+            };
+            let extra_ref = &extra;
             let line_ok = |c: GridCoord, from_layer: PathfindLayerEnum| {
                 line_footprint.as_ref().is_none_or(|footprint| {
                     footprint.line_seed_clear(&self.grid, GridPos::new(c.x, c.y), from_layer)

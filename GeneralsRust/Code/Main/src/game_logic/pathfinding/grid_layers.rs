@@ -948,21 +948,21 @@ impl PathfindingGrid {
             .collect();
 
         if destroyed {
-            // C++ classifyCells m_destroyed: every layer cell BRIDGE_IMPASSABLE,
-            // drop ground connect (AIPathfind.cpp:3504-3519).
+            // C++ classifyCells m_destroyed: EVERY allocated layer cell becomes
+            // BRIDGE_IMPASSABLE and ground connect drops (AIPathfind.cpp:3504-3519).
+            // The C++ layer is a full rectangular allocation, so cells that never
+            // classified onto the bridge must be filled explicitly — a missing
+            // entry would resolve through to the ground map instead of blocking.
             self.disconnect_ground_from_layer(layer_id);
-            for value in cells.values_mut() {
-                *value = (PathfindCellType::BridgeImpassable, 0);
-            }
-        }
-        if layer_id == LAYER_WALL_ID {
-            if destroyed {
-                for y in lo.y..=hi.y {
-                    for x in lo.x..=hi.x {
+            for y in lo.y.min(hi.y)..=lo.y.max(hi.y) {
+                for x in lo.x.min(hi.x)..=lo.x.max(hi.x) {
+                    if self.is_valid_pos(GridPos::new(x, y)) {
                         cells.insert((x, y), (PathfindCellType::BridgeImpassable, 0));
                     }
                 }
             }
+        }
+        if layer_id == LAYER_WALL_ID {
             self.wall_classified_as_bridge = true;
         }
 
