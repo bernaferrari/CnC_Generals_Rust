@@ -177,7 +177,6 @@ impl GameLogic {
                         hijack_guard,
                         polygon.as_ref().map(|(_, _, t)| t),
                     ) {
-                        self.set_host_team_common_target(object_id, Some(enemy_id));
                         if enter_guard {
                             if self.try_guard_enter_or_hijack_with_effects(
                                 object_id,
