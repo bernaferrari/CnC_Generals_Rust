@@ -76,7 +76,7 @@ End
         let child_template = world.templates["GenerationChild"].clone();
         let child = world.add_object(Object::new(child_template, ObjectId(702), Team::GLA));
         let generation = world.host_object(child).unwrap().visual_object_generation;
-        world.host_object_mut(parent).unwrap().spawn_behavior.restore_spawn_point_occupants(vec![Some((child, generation))]);
+        world.host_object_mut(parent).unwrap().spawn_behavior.spawn_point_exit.restore(vec![Some((child, generation))]);
         (world, parent, child)
     }
     let (mut world, parent, child) = owner("SpawnPoint");
@@ -93,15 +93,18 @@ End
     );
     assert_eq!((parent, child), (peer_parent, peer_child));
     let bones = [(Vec3::new(9.0, 0.0, 0.0), 0.0)];
-    world.host_object_mut(parent).unwrap().spawn_point_world_poses = Some(bones.to_vec());
+    world.host_object_mut(parent).unwrap().spawn_behavior.spawn_point_exit.initialize(bones.to_vec());
+    peer.host_object_mut(peer_parent).unwrap().spawn_behavior.spawn_point_exit.initialize(bones.to_vec());
     let parent_generation = world.host_object(parent).unwrap().visual_object_generation;
     let temporarily_removed = world.objects.remove(&parent).unwrap();
     assert!(world.host_object(parent).is_none());
     assert!(world.objects.insert(parent, temporarily_removed).is_none());
     assert_eq!(world.host_object(parent).unwrap().visual_object_generation, parent_generation);
-    assert_eq!(world.host_object(parent).unwrap().spawn_point_world_poses.as_deref(), Some(&bones[..]));
-    assert!(world.reserve_spawn_point_exit(parent, &bones).is_none());
-    assert!(peer.reserve_spawn_point_exit(peer_parent, &bones).is_none());
+    assert_eq!(world.host_object(parent).unwrap().spawn_behavior.spawn_point_exit.poses(), Some(&bones[..]));
+    assert!(!world.reserve_spawn_point_exit(parent));
+    assert!(!peer.reserve_spawn_point_exit(peer_parent));
+    let source_exit = world.host_object(parent).unwrap().spawn_behavior.spawn_point_exit.clone();
+    assert!(source_exit.first_free().is_none());
     let old_generation = world.host_object(child).unwrap().visual_object_generation;
     world.destroy_object(child).unwrap();
     world.process_destroy_list();
@@ -109,8 +112,8 @@ End
     let child_template = world.templates["GenerationChild"].clone();
     world.try_add_object(Object::new(child_template, child, Team::GLA)).unwrap();
     assert_ne!(world.host_object(child).unwrap().visual_object_generation, old_generation);
-    assert_eq!(world.reserve_spawn_point_exit(parent, &bones).unwrap().2, Some(0));
-    assert!(peer.reserve_spawn_point_exit(peer_parent, &bones).is_none());
+    assert!(world.reserve_spawn_point_exit(parent));
+    assert!(!peer.reserve_spawn_point_exit(peer_parent));
     // A foreign producer clone has the same numeric parent/child IDs and may
     // carry a coincidentally equal generation. New admission must discard both
     // its foreign cached geometry and its source-world occupant leases.
@@ -119,17 +122,19 @@ End
     // source world's cached geometry, occupant leases and generation.
     let source = world.host_object(parent).unwrap();
     let mut foreign = Object::new(peer.templates["GenerationHive"].clone(), parent, Team::GLA);
-    foreign.spawn_point_world_poses = source.spawn_point_world_poses.clone();
-    foreign.spawn_behavior.restore_spawn_point_occupants(source.spawn_behavior.spawn_point_occupants().to_vec());
+    foreign.spawn_behavior.spawn_point_exit = source_exit;
     foreign.visual_object_generation = source.visual_object_generation;
-    assert!(foreign.spawn_point_world_poses.is_some() && !foreign.spawn_behavior.spawn_point_occupants().is_empty());
+    assert_eq!(foreign.spawn_behavior.spawn_point_exit.poses(), Some(&bones[..]));
+    assert_eq!(foreign.spawn_behavior.spawn_point_exit.occupants(), &[Some((child, old_generation))]);
     peer.destroy_object(peer_parent).unwrap();
     peer.process_destroy_list();
     peer.try_add_object(foreign).unwrap();
     let admitted = peer.host_object(peer_parent).unwrap();
-    assert!(admitted.spawn_point_world_poses.is_none());
-    assert!(admitted.spawn_behavior.spawn_point_occupants().is_empty());
-    assert_eq!(peer.reserve_spawn_point_exit(peer_parent, &bones).unwrap().2, Some(0));
+    assert!(admitted.spawn_behavior.spawn_point_exit.poses().is_none());
+    assert!(admitted.spawn_behavior.spawn_point_exit.occupants().is_empty());
+    assert!(!peer.reserve_spawn_point_exit(peer_parent));
+    peer.host_object_mut(peer_parent).unwrap().spawn_behavior.spawn_point_exit.initialize(bones.to_vec());
+    assert!(peer.reserve_spawn_point_exit(peer_parent));
     assert!(peer.host_object(peer_child).is_some());
     let tail = crate::save_load::SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
     let roster = tail.objects[&parent].spawn_behavior.as_deref().unwrap();

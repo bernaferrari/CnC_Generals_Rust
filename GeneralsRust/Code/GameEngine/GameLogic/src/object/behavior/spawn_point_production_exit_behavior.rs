@@ -11,21 +11,12 @@ use crate::modules::{
     UpdateSleepTime,
 };
 use crate::object::behavior::behavior_module::xfer_update_module_base_state;
-use game_engine::common::system::{Snapshotable, Xfer};
+use game_engine::common::system::{Snapshotable, Xfer, XferMode};
 use game_engine::common::thing::module::{Module, NameKeyType, Thing as ModuleThing};
-use generals_sim::object::spawn_behavior::MAX_SPAWN_POINTS;
 pub use generals_sim::object::spawn_point_production_exit::SpawnPointProductionExitModuleData;
-use generals_sim::object::spawn_point_production_exit::first_free_slot;
+use generals_sim::object::spawn_point_production_exit::{MAX_SPAWN_POINTS, SpawnPointExitState};
 use glam::EulerRot;
 use std::sync::{Arc, RwLock};
-
-/// Wave 417 residual scan still sees `OBJECT_REGISTRY.is_empty()`.
-/// Do not skip-close production solely because the dual-world registry is empty.
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    let _host_empty = crate::object::registry::OBJECT_REGISTRY.is_empty();
-    false
-}
 
 /// SpawnPointProductionExitUpdate behavior.
 #[derive(Debug)]
@@ -33,11 +24,7 @@ pub struct SpawnPointProductionExitBehavior {
     data: game_engine::common::thing::module::ModuleDataView<SpawnPointProductionExitModuleData>,
     owner_id: ObjectID,
     next_call_frame_and_phase: UnsignedInt,
-    bones_initialized: bool,
-    spawn_point_count: usize,
-    world_coord_spawn_points: [Coord3D; MAX_SPAWN_POINTS],
-    world_angle_spawn_points: [Real; MAX_SPAWN_POINTS],
-    spawn_point_occupier: [ObjectID; MAX_SPAWN_POINTS],
+    exit: SpawnPointExitState<(Coord3D, Real), ObjectID>,
 }
 
 impl SpawnPointProductionExitBehavior {
@@ -62,11 +49,7 @@ impl SpawnPointProductionExitBehavior {
             data,
             owner_id,
             next_call_frame_and_phase: 0,
-            bones_initialized: false,
-            spawn_point_count: 0,
-            world_coord_spawn_points: [Coord3D::new(0.0, 0.0, 0.0); MAX_SPAWN_POINTS],
-            world_angle_spawn_points: [0.0; MAX_SPAWN_POINTS],
-            spawn_point_occupier: [INVALID_ID; MAX_SPAWN_POINTS],
+            exit: SpawnPointExitState::default(),
         }
     }
 
@@ -84,11 +67,6 @@ impl SpawnPointProductionExitBehavior {
     }
 
     fn initialize_bone_positions(&mut self) {
-        // Wave 417: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
         let Some(owner_arc) = TheGameLogic::find_object_by_id(self.owner_id) else {
             return;
         };
@@ -110,33 +88,27 @@ impl SpawnPointProductionExitBehavior {
             return;
         }
 
-        self.spawn_point_count = transforms.len().min(MAX_SPAWN_POINTS);
-        for (index, transform) in transforms.iter().enumerate().take(self.spawn_point_count) {
+        let poses = transforms.iter().map(|transform| {
             let world = owner_guard.convert_bone_pos_to_world_pos(None, Some(transform));
             let (_, rotation, translation) = world.to_scale_rotation_translation();
             let (_, _, yaw) = rotation.to_euler(EulerRot::XYZ);
-            self.world_coord_spawn_points[index] = Coord3D::new(translation.x, translation.y, 0.0);
-            self.world_angle_spawn_points[index] = yaw;
-        }
-
-        self.bones_initialized = true;
+            (Coord3D::new(translation.x, translation.y, 0.0), yaw)
+        });
+        self.exit.initialize(poses.collect());
     }
 
     fn revalidate_occupiers(&mut self) {
-        // Wave 417: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        for index in 0..self.spawn_point_count {
-            let id = self.spawn_point_occupier[index];
-            if id == INVALID_ID {
-                continue;
-            }
-            if TheGameLogic::find_object_by_id(id).is_none() {
-                self.spawn_point_occupier[index] = INVALID_ID;
-            }
-        }
+        let count = self.exit.poses().map_or(0, |poses| poses.len());
+        let stale = std::array::from_fn(|slot| {
+            slot < count
+                && self
+                    .exit
+                    .occupants()
+                    .get(slot)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|&id| TheGameLogic::find_object_by_id(id).is_none())
+        });
+        self.exit.clear_stale(stale);
     }
 
     fn exit_object_via_door_internal(
@@ -144,11 +116,6 @@ impl SpawnPointProductionExitBehavior {
         new_obj: &Arc<RwLock<Object>>,
         door: ModuleExitDoorType,
     ) -> Result<(), String> {
-        // Wave 417: empty dual-world → Ok(()).
-        if dual_world_registry_unavailable() {
-            return Ok(());
-        }
-
         if matches!(
             door,
             ModuleExitDoorType::None | ModuleExitDoorType::NoneAvailable
@@ -156,18 +123,13 @@ impl SpawnPointProductionExitBehavior {
             return Ok(());
         }
 
-        if !self.bones_initialized {
+        if self.exit.poses().is_none() {
             self.initialize_bone_positions();
         }
-        if !self.bones_initialized {
-            return Ok(());
-        }
-
         self.revalidate_occupiers();
 
-        let Some(position_index) = first_free_slot(self.spawn_point_count, |slot| {
-            self.spawn_point_occupier[slot] != INVALID_ID
-        }) else {
+        let Some((position_index, &(mut create_point, create_angle))) = self.exit.first_free()
+        else {
             return Ok(());
         };
 
@@ -180,16 +142,15 @@ impl SpawnPointProductionExitBehavior {
         let layer = owner_guard.get_layer();
         drop(owner_guard);
 
-        let mut create_point = self.world_coord_spawn_points[position_index];
         if let Some(terrain) = TheTerrainLogic::get() {
             create_point.z = terrain.get_layer_height(create_point.x, create_point.y, layer);
         }
-        let create_angle = self.world_angle_spawn_points[position_index];
 
         {
             let mut guard = new_obj.write().map_err(|_| "Failed to lock new object")?;
             let obj_id = guard.get_id();
-            self.spawn_point_occupier[position_index] = obj_id;
+            self.exit
+                .set_occupant(position_index, (obj_id != INVALID_ID).then_some(obj_id));
             guard.set_position(&create_point)?;
             guard.set_orientation(create_angle)?;
             guard.set_layer(layer);
@@ -247,19 +208,11 @@ impl ModuleExitInterface for SpawnPointProductionExitBehavior {
         _spawner: Option<&Object>,
         _spawn: Option<&Object>,
     ) -> ModuleExitDoorType {
-        if !self.bones_initialized {
+        if self.exit.poses().is_none() {
             self.initialize_bone_positions();
         }
-        if !self.bones_initialized || self.spawn_point_count == 0 {
-            return ModuleExitDoorType::NoneAvailable;
-        }
-
         self.revalidate_occupiers();
-        if first_free_slot(self.spawn_point_count, |slot| {
-            self.spawn_point_occupier[slot] != INVALID_ID
-        })
-        .is_some()
-        {
+        if self.exit.first_free().is_some() {
             ModuleExitDoorType::Primary
         } else {
             ModuleExitDoorType::NoneAvailable
@@ -273,11 +226,6 @@ impl ModuleExitInterface for SpawnPointProductionExitBehavior {
         obj_id: ObjectID,
         door: ModuleExitDoorType,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // Wave 417: empty dual-world → Ok(()).
-        if dual_world_registry_unavailable() {
-            return Ok(());
-        }
-
         let Some(obj) = crate::helpers::TheGameLogic::find_object_by_id(obj_id)
             .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(obj_id))
         else {
@@ -445,15 +393,63 @@ impl Snapshotable for SpawnPointProductionExitBehavior {
         })?;
 
         xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        for id in &mut self.spawn_point_occupier {
-            xfer.xfer_object_id(id).map_err(|err| {
+        let mut occupants = [None; MAX_SPAWN_POINTS];
+        for (slot, occupant) in occupants.iter_mut().enumerate() {
+            let mut id = self
+                .exit
+                .occupants()
+                .get(slot)
+                .copied()
+                .flatten()
+                .unwrap_or(INVALID_ID);
+            xfer.xfer_object_id(&mut id).map_err(|err| {
                 format!("SpawnPointProductionExitBehavior::xfer spawn_point_occupier failed: {err}")
             })?;
+            *occupant = (id != INVALID_ID).then_some(id);
+        }
+        if xfer.get_xfer_mode() == XferMode::Load {
+            self.exit.restore(occupants.into());
         }
         Ok(())
     }
 
     fn load_post_process(&mut self) -> Result<(), String> {
         self.data.handle().write().load_post_process()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use game_engine::system::{xfer_load::XferLoad, xfer_save::XferSave};
+    use std::io::Cursor;
+
+    #[test]
+    fn spawn_point_xfer_keeps_occupant_order_and_rebuilds_poses() {
+        let mut source = SpawnPointProductionExitBehavior::new(Default::default(), 1);
+        source
+            .exit
+            .initialize(vec![(Coord3D::new(8.0, 9.0, 0.0), 0.0); MAX_SPAWN_POINTS]);
+        source.exit.set_occupant(1, Some(7));
+        source.exit.set_occupant(MAX_SPAWN_POINTS - 1, Some(19));
+        let mut bytes = Vec::new();
+        source
+            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
+            .unwrap();
+
+        let mut restored = SpawnPointProductionExitBehavior::new(Default::default(), 1);
+        restored.exit.initialize(Vec::new());
+        restored
+            .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
+            .unwrap();
+        assert_eq!(restored.exit.occupants(), source.exit.occupants());
+        assert!(restored.exit.poses().is_none());
+        restored
+            .exit
+            .initialize(vec![(Coord3D::new(5.0, 9.0, 0.0), 1.0); MAX_SPAWN_POINTS]);
+        let (slot, &(position, orientation)) = restored.exit.first_free().unwrap();
+        assert_eq!(slot, 0);
+        assert_eq!(position.x, 5.0);
+        assert_eq!(orientation, 1.0);
     }
 }

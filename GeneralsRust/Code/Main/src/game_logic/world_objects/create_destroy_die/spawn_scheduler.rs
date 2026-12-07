@@ -45,13 +45,8 @@ impl GameLogic {
                     // FlightDeckBehavior::reserveDoorForExit always reserves DOOR_1.
                     return Some((SpawnExit::FlightDeck, true));
                 }
-                let available = if self.ensure_spawn_point_poses(owner_id, effects.pristine_bones).is_some() {
-                    self.revalidate_spawn_point_occupiers(owner_id);
-                    self.host_object(owner_id).and_then(|owner| owner.spawn_point_world_poses.as_deref())
-                        .and_then(|bones| self.reserve_spawn_point_exit(owner_id, bones)).is_some()
-                } else {
-                    false
-                };
+                let available = self.ensure_spawn_point_poses(owner_id, effects.pristine_bones).is_some()
+                    && self.reserve_spawn_point_exit(owner_id);
                 Some((SpawnExit::SpawnPoint, available))
             }
             RallyPointExitOwner::Production => {
@@ -92,9 +87,8 @@ impl GameLogic {
                 // scans again after newObject/onUnitCreated can reenter.
                 if self.ensure_spawn_point_poses(exit_owner, effects.pristine_bones).is_none() { return Ok(false); }
                 let Some(owner) = self.host_object(exit_owner) else { return Ok(false) };
-                let Some(bones) = owner.spawn_point_world_poses.as_deref() else { return Ok(false) };
-                let Some((slot, &(position, orientation))) = bones.iter().enumerate()
-                    .find(|(slot, _)| owner.spawn_behavior.spawn_point_occupants().get(*slot).and_then(Option::as_ref).is_none())
+                let Some((slot, &(position, orientation))) =
+                    owner.spawn_behavior.spawn_point_exit.first_free()
                 else { return Ok(false) };
                 let layer = owner_layer;
                 let Some(child) = self.host_object(child_id) else { return Ok(false) };

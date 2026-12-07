@@ -981,8 +981,8 @@ End
             ..Default::default()
         },
     ).unwrap();
-    assert!(missing.host_object(missing_site).unwrap().spawn_point_world_poses.as_ref().unwrap().is_empty());
-    assert!(missing.host_object(missing_site).unwrap().spawn_behavior.spawn_point_occupants().is_empty());
+    assert!(missing.host_object(missing_site).unwrap().spawn_behavior.spawn_point_exit.poses().unwrap().is_empty());
+    assert!(missing.host_object(missing_site).unwrap().spawn_behavior.spawn_point_exit.occupants().is_empty());
     assert!(!missing.host_object(missing_site).unwrap().spawn_behavior.schedule.replacement_times().is_empty());
     // C++ composes the complete Object transform with each pristine matrix.
     // A +90° host Y rotation sends local +X toward world -Z; adding +90°
@@ -1024,7 +1024,7 @@ End
             },
         ).unwrap();
         let slot = if case > 0 { 1 } else { 0 };
-        let (child_id, _) = transformed.host_object(owner).unwrap().spawn_behavior.spawn_point_occupants()[slot].unwrap();
+        let (child_id, _) = transformed.host_object(owner).unwrap().spawn_behavior.spawn_point_exit.occupants()[slot].unwrap();
         let child = transformed.host_object(child_id).unwrap();
         assert!((child.get_position().x - expected.x).abs() < 0.001);
         assert!((child.get_position().z - expected.z).abs() < 0.001);
@@ -1115,9 +1115,9 @@ End
     saves.load_game("spawn_pose", &mut loaded).unwrap();
     let restored_site = loaded.host_object(site_id).unwrap();
     assert_eq!(restored_site.spawn_behavior.schedule.frames_to_wait, 15);
-    assert!(restored_site.spawn_point_world_poses.is_none());
-    assert_eq!(restored_site.spawn_behavior.spawn_point_occupants().iter().flatten().count(), 3);
-    for (id, generation) in restored_site.spawn_behavior.spawn_point_occupants().iter().flatten() {
+    assert!(restored_site.spawn_behavior.spawn_point_exit.poses().is_none());
+    assert_eq!(restored_site.spawn_behavior.spawn_point_exit.occupants().iter().flatten().count(), 3);
+    for (id, generation) in restored_site.spawn_behavior.spawn_point_exit.occupants().iter().flatten() {
         assert_ne!(*generation, 0);
         assert_eq!(*generation, loaded.host_object(*id).unwrap().visual_object_generation,
             "saved door identity is rebound to the receiving object's admission");

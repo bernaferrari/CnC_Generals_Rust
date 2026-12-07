@@ -252,13 +252,9 @@ impl GameLogic {
         object.visual_draw_identity_token = std::sync::Arc::new(());
         // Roster birth generations are local to their admitting world. A clone
         // cannot carry them into a new lifetime, even when IDs and generations
-        // happen to coincide. Snapshot restoration rebinds the saved roster
-        // after all objects have been admitted.
+        // happen to coincide. Discard cached poses too. Snapshot restoration
+        // rebinds the saved roster after all objects have been admitted.
         object.spawn_behavior.clear_admission_identities();
-        // A newly admitted lifetime must not inherit another producer's
-        // cached world poses or its receiving world's door occupants. Snapshot
-        // restoration rebinds occupants after all saved objects are admitted.
-        object.spawn_point_world_poses = None;
         object.partition_namespace = Default::default();
         let idle_bits = object
             .thing()

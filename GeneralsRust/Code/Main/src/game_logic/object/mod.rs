@@ -279,10 +279,6 @@ pub struct Object {
     /// Team ownership
     pub team: Team,
 
-    /// Lazily initialized world-space SpawnPoint poses; C++ reconstructs these
-    /// from the receiving Drawable after loading rather than serializing them.
-    #[serde(skip, default)]
-    pub(crate) spawn_point_world_poses: Option<Vec<(Vec3, f32)>>,
     /// Saved through the SpawnBehavior roster continuation.
     #[serde(skip)]
     pub(crate) spawn_behavior: generals_sim::object::spawn_behavior::SpawnBehaviorState,

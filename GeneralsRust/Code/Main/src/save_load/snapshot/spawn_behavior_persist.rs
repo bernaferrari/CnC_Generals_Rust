@@ -3,9 +3,8 @@
 use super::ObjectSnapshot;
 use crate::game_logic::{GameLogic, Object, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use generals_sim::object::spawn_behavior::{
-    MAX_SPAWN_POINTS, SpawnBehaviorContinuation, SpawnBehaviorState,
-};
+use generals_sim::object::spawn_behavior::{SpawnBehaviorContinuation, SpawnBehaviorState};
+use generals_sim::object::spawn_point_production_exit::MAX_SPAWN_POINTS;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -55,7 +54,8 @@ pub(super) fn capture(
         runtime: object.spawn_behavior.capture_continuation(),
         door_state: object
             .spawn_behavior
-            .spawn_point_occupants()
+            .spawn_point_exit
+            .occupants()
             .iter()
             .map(|entry| {
                 entry.as_ref().and_then(|(id, generation)| {
@@ -322,8 +322,8 @@ pub(super) fn restore(
         candidate.spawn_behavior.restore_children(children);
         candidate
             .spawn_behavior
-            .restore_spawn_point_occupants(occupants);
-        candidate.spawn_point_world_poses = None;
+            .spawn_point_exit
+            .restore(occupants);
     }
     Ok(())
 }

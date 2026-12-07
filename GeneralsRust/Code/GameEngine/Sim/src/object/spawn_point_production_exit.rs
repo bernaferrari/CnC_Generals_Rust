@@ -70,12 +70,67 @@ impl Snapshotable for SpawnPointProductionExitModuleData {
     }
 }
 
-/// C++ checks the occupied slots in bone order for reservation and placement.
-pub fn first_free_slot(
-    bone_count: usize,
-    mut is_occupied: impl FnMut(usize) -> bool,
-) -> Option<usize> {
-    (0..bone_count).find(|&slot| !is_occupied(slot))
+/// C++ MAX_SPAWN_POINTS, from SpawnPointProductionExitUpdate.h.
+pub const MAX_SPAWN_POINTS: usize = 10;
+
+/// Runtime slots for one admitted producer. Only occupancy is saved. A new
+/// admission starts without poses and resolves them against its own Drawable.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpawnPointExitState<Pose, Occupant> {
+    poses: Option<Vec<Pose>>,
+    occupants: Vec<Option<Occupant>>,
+}
+
+impl<Pose, Occupant> Default for SpawnPointExitState<Pose, Occupant> {
+    fn default() -> Self {
+        Self {
+            poses: None,
+            occupants: Vec::new(),
+        }
+    }
+}
+
+impl<Pose, Occupant> SpawnPointExitState<Pose, Occupant> {
+    pub fn poses(&self) -> Option<&[Pose]> {
+        self.poses.as_deref()
+    }
+
+    pub fn initialize(&mut self, mut poses: Vec<Pose>) {
+        poses.truncate(MAX_SPAWN_POINTS);
+        self.poses = Some(poses);
+    }
+
+    /// Reserve reports availability. Exit looks again in the same order after
+    /// birth callbacks, without treating any recorded occupant as vacant.
+    pub fn first_free(&self) -> Option<(usize, &Pose)> {
+        self.poses()?
+            .iter()
+            .enumerate()
+            .find(|(slot, _)| self.occupants.get(*slot).is_none_or(Option::is_none))
+    }
+
+    pub fn occupants(&self) -> &[Option<Occupant>] {
+        &self.occupants
+    }
+
+    pub fn set_occupant(&mut self, slot: usize, occupant: Option<Occupant>) {
+        self.occupants.resize_with(MAX_SPAWN_POINTS, || None);
+        self.occupants[slot] = occupant;
+    }
+
+    pub fn clear_stale(&mut self, stale: [bool; MAX_SPAWN_POINTS]) {
+        for (occupant, is_stale) in self.occupants.iter_mut().zip(stale) {
+            if is_stale {
+                *occupant = None;
+            }
+        }
+    }
+
+    /// Restore bound occupant IDs and resolve poses lazily in the new world.
+    pub fn restore(&mut self, occupants: Vec<Option<Occupant>>) {
+        self.poses = None;
+        self.occupants = occupants;
+    }
 }
 
 fn parse_spawn_point_bone_name(

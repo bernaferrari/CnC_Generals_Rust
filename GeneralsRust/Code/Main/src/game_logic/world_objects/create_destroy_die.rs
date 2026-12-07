@@ -2,10 +2,10 @@
 //! create/destroy, mark_object_for_destruction, die, dam. Child of `world_objects` (itself a child of `game_logic.rs`).
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
-use generals_sim::object::spawn_behavior::{MAX_SPAWN_POINTS, SpawnBehaviorDefinition};
+use generals_sim::object::spawn_behavior::SpawnBehaviorDefinition;
 use generals_sim::object::spawn_point_production_exit::{
-    MODULE_NAME as SPAWN_POINT_PRODUCTION_EXIT_MODULE,
-    SpawnPointProductionExitModuleData, first_free_slot,
+    MAX_SPAWN_POINTS, MODULE_NAME as SPAWN_POINT_PRODUCTION_EXIT_MODULE,
+    SpawnPointProductionExitModuleData,
 };
 use glam::Mat4;
 
@@ -226,11 +226,14 @@ impl GameLogic {
         assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
     ) -> Option<()> {
         let parent = self.host_object(parent_id)?;
-        if parent.spawn_point_world_poses.is_some() {
+        if parent.spawn_behavior.spawn_point_exit.poses().is_some() {
             return Some(());
         }
         let poses = collect_world_spawn_point_bones(self, parent, assets)?;
-        self.host_object_mut(parent_id)?.spawn_point_world_poses = Some(poses);
+        self.host_object_mut(parent_id)?
+            .spawn_behavior
+            .spawn_point_exit
+            .initialize(poses);
         Some(())
     }
 
@@ -640,34 +643,24 @@ impl GameLogic {
         pos
     }
 
-    /// C++ `reserveDoorForExit` (`SpawnPointProductionExitUpdate.cpp:92-108`):
-    /// first unoccupied bone, or `DOOR_NONE_AVAILABLE` when every slot is taken.
-    fn reserve_spawn_point_exit(
-        &self,
-        parent_id: ObjectId,
-        bones: &[(Vec3, f32)],
-    ) -> Option<(Vec3, f32, Option<u8>)> {
-        let parent = self.host_object(parent_id)?;
-        let layer = parent.pathfind_layer;
-        let slot = first_free_slot(bones.len(), |slot| {
-            parent.spawn_behavior.spawn_point_occupants().get(slot).and_then(Option::as_ref)
-                .is_some_and(|(id, generation)| *generation != 0
-                    && self.host_object(*id).is_some_and(|object| object.visual_object_generation == *generation))
-        })?;
-        let (world, yaw) = bones[slot];
-        Some((self.snap_spawn_point_to_terrain(world, layer), yaw, Some(slot as u8)))
-    }
-    /// C++ revalidateOccupiers runs during reservation, not during exit.
-    fn revalidate_spawn_point_occupiers(&mut self, parent_id: ObjectId) {
-        let Some(parent) = self.host_object(parent_id) else { return };
-        let stale: [bool; MAX_SPAWN_POINTS] = std::array::from_fn(|slot| {
-            parent.spawn_behavior.spawn_point_occupants().get(slot).and_then(Option::as_ref)
-                .is_some_and(|(id, generation)| *generation == 0
-                    || !self.host_object(*id).is_some_and(|object| object.visual_object_generation == *generation))
+    /// C++ revalidates the occupants during reservation, before reporting availability.
+    fn reserve_spawn_point_exit(&mut self, parent_id: ObjectId) -> bool {
+        let Some(parent) = self.host_object(parent_id) else {
+            return false;
+        };
+        let occupants = parent.spawn_behavior.spawn_point_exit.occupants();
+        let stale = std::array::from_fn(|slot| {
+            occupants.get(slot).and_then(Option::as_ref).is_some_and(|&(id, generation)| {
+                generation == 0 || !self.host_object(id)
+                    .is_some_and(|object| object.visual_object_generation == generation)
+            })
         });
-        if let Some(parent) = self.host_object_mut(parent_id) {
-            parent.spawn_behavior.clear_stale_spawn_points(stale);
-        }
+        let Some(parent) = self.host_object_mut(parent_id) else {
+            return false;
+        };
+        let exit = &mut parent.spawn_behavior.spawn_point_exit;
+        exit.clear_stale(stale);
+        exit.first_free().is_some()
     }
 
     /// C++ `SpawnBehavior::onDie` / `onDelete` SpawnedRequireSpawner kill.

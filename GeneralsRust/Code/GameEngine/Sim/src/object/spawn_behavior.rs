@@ -1,7 +1,9 @@
 //! Per-producer continuation for the SpawnBehavior module.
 
+use super::spawn_point_production_exit::SpawnPointExitState;
 use crate::object_death::ObjectDeathDieMux;
 use generals_game_domain::ObjectId;
+use glam::Vec3;
 
 /// Authored SpawnBehavior fields read by the simulation after template admission.
 /// The definition is shared by producers of the same template; each producer
@@ -41,9 +43,6 @@ impl SpawnBehaviorDefinition {
         )
     }
 }
-
-/// C++ `MAX_SPAWN_POINTS` (SpawnPointProductionExitUpdate.h).
-pub const MAX_SPAWN_POINTS: usize = 10;
 
 /// A child born into this producer's roster. Generation zero denotes a stale
 /// saved ID and cannot match a newly admitted object.
@@ -175,12 +174,12 @@ impl SpawnBehaviorSchedule {
 
 /// Runtime state of one native producer. The receiving world resolves template
 /// names and supplies the admission generations that identify its own children.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct SpawnBehaviorState {
     pub template_name: String,
     pub schedule: SpawnBehaviorSchedule,
     children: Vec<SpawnBehaviorChild>,
-    spawn_point_occupants: Vec<Option<(ObjectId, u64)>>,
+    pub spawn_point_exit: SpawnPointExitState<(Vec3, f32), (ObjectId, u64)>,
 }
 
 impl SpawnBehaviorState {
@@ -257,13 +256,9 @@ impl SpawnBehaviorState {
         &self.children
     }
 
-    pub fn spawn_point_occupants(&self) -> &[Option<(ObjectId, u64)>] {
-        &self.spawn_point_occupants
-    }
-
     pub fn occupy_spawn_point(&mut self, slot: usize, child: ObjectId, birth: u64) {
-        self.spawn_point_occupants.resize(MAX_SPAWN_POINTS, None);
-        self.spawn_point_occupants[slot] = Some((child, birth));
+        self.spawn_point_exit
+            .set_occupant(slot, Some((child, birth)));
         if let Some(entry) = self
             .children
             .iter_mut()
@@ -273,22 +268,10 @@ impl SpawnBehaviorState {
         }
     }
 
-    pub fn clear_stale_spawn_points(&mut self, stale: [bool; MAX_SPAWN_POINTS]) {
-        for (occupant, is_stale) in self.spawn_point_occupants.iter_mut().zip(stale) {
-            if is_stale {
-                *occupant = None;
-            }
-        }
-    }
-
-    pub fn restore_spawn_point_occupants(&mut self, occupants: Vec<Option<(ObjectId, u64)>>) {
-        self.spawn_point_occupants = occupants;
-    }
-
-    /// A fresh admission cannot inherit another lifetime's child identities.
+    /// A fresh admission cannot inherit another lifetime's child identities or poses.
     pub fn clear_admission_identities(&mut self) {
         self.children.clear();
-        self.spawn_point_occupants.clear();
+        self.spawn_point_exit = SpawnPointExitState::default();
     }
 
     pub fn capture_continuation(&self) -> SpawnBehaviorContinuation {
@@ -327,7 +310,7 @@ impl SpawnBehaviorState {
                 initial_burst_remaining: authored_initial_burst,
             },
             children: Vec::new(),
-            spawn_point_occupants: Vec::new(),
+            spawn_point_exit: SpawnPointExitState::default(),
         }
     }
 }
