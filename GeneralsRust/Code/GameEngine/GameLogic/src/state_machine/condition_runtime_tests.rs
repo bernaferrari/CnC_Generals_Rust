@@ -42,8 +42,13 @@ fn transition(
 }
 fn machine(transitions: &[StateConditionInfo]) -> StateMachine {
     let mut machine = StateMachine::new(None::<Weak<RwLock<Object>>>, "native-conditions");
-    // Success without a success destination admits state 1 without evaluating
-    // its Continue/sleep predicates during onEnter.
+    // Success without a success destination re-enters through the machine
+    // default state (C++ StateMachine.cpp:122 unconditional internalSetState,
+    // :551-559 INVALID -> default) until the depth-20 recursion guard
+    // (:98-104 checkfortransitionsnum) stops the chain with STATE_FAILURE.
+    // The machine still rests in state 1 and, because the enter status is
+    // never Continue, the transition probes stay unevaluated — the setup
+    // these tests need.
     machine.define_state(
         1,
         Box::new(FixedState::new(
@@ -68,7 +73,7 @@ fn machine(transitions: &[StateConditionInfo]) -> StateMachine {
             None,
         );
     }
-    assert_eq!(machine.set_current_state(1), StateReturnType::Success);
+    assert_eq!(machine.set_current_state(1), StateReturnType::Failure);
     machine
 }
 fn evaluate(machine: &mut StateMachine, status: StateReturnType) -> StateReturnType {

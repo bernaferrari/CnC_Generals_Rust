@@ -569,7 +569,11 @@ mod tests {
 
         fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
             self.entered = true;
-            Ok(StateReturnType::Success)
+            // Typical C++ states return STATE_CONTINUE from onEnter; returning
+            // SUCCESS here with no wired success destination would re-enter
+            // through the default state until the depth-20 guard
+            // (StateMachine.cpp:98-104,122,551-559) reports STATE_FAILURE.
+            Ok(StateReturnType::Continue)
         }
 
         fn cpp_on_update(&mut self) -> Result<StateReturnType, String> {
@@ -600,13 +604,13 @@ mod tests {
         );
 
         let result = machine.set_current_state(1);
-        assert!(matches!(result, StateReturnType::Success));
+        assert!(matches!(result, StateReturnType::Continue));
         assert!(machine.is_in_idle_state());
 
         let update = machine.update();
         assert!(matches!(update, StateReturnType::Continue));
 
         let result = machine.set_current_state(1);
-        assert!(matches!(result, StateReturnType::Success));
+        assert!(matches!(result, StateReturnType::Continue));
     }
 }
