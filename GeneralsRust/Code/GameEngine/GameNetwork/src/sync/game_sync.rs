@@ -526,11 +526,19 @@ impl GameSynchronizer {
         }
 
         // Extract commands for this frame.
-        let commands = self
+        let mut commands = self
             .lock_core()
             .command_buffer
             .take_frame_commands(target_frame);
         let command_count = commands.len();
+
+        // C++ `NetCommandList::addMessage` (NetCommandList.cpp:104-311)
+        // insert-sorts every incoming command by (net command type, player id,
+        // getSortNumber()) and `Network::RelayCommandsToCommandList`
+        // (Network.cpp:566-577) dispatches that sorted list.  The sync layer
+        // must execute the identical canonical order on every machine or
+        // lockstep desyncs result when packets arrive in different orders.
+        canonical_command_sort(&mut commands);
 
         // Execute through the dispatch handler.
         let state_crc = dispatch.on_frame_commands(target_frame, &commands);
@@ -692,6 +700,42 @@ impl GameSynchronizer {
 }
 
 // ---------------------------------------------------------------------------
+// Canonical command ordering
+// ---------------------------------------------------------------------------
+
+/// Sort a frame's commands into the C++ canonical execution order.
+///
+/// C++ `NetCommandList::addMessage` insert-sorts by the triple
+/// (net command type, player id, `getSortNumber()`), where the sort number is
+/// the per-player monotonically increasing command id (`NetCommandMsg::m_id`).
+///
+/// The sync layer only ever dispatches game commands (the bridge drops all
+/// non-game command types before they reach the synchronizer), so the
+/// command-type key is constant here and the ordering reduces to:
+///
+/// 1. `player_id` — ascending, exactly as in C++.
+/// 2. payload bytes — lexicographic.  The sync wire format does not carry the
+///    per-player command id that C++ uses as the sort number; the payload is
+///    the only deterministic, content-derived key that is identical on every
+///    machine regardless of packet arrival order, which is the property the
+///    C++ sort exists to guarantee.
+///
+/// The sort is stable, so commands that compare fully equal (same player,
+/// byte-identical payload) keep their relative arrival order.  That case is
+/// unobservable in practice: two such commands are indistinguishable to the
+/// game logic, so any permutation of them produces the same execution.  (In
+/// C++ the tie cannot meaningfully occur either: same type + player + id is
+/// a duplicate filtered by `isEqualCommandMsg`, and where it slips through
+/// the insert scan places the newcomer *before* the existing equal entry.)
+pub fn canonical_command_sort(commands: &mut [NetCommand]) {
+    commands.sort_by(|a, b| {
+        a.player_id
+            .cmp(&b.player_id)
+            .then_with(|| a.data.cmp(&b.data))
+    });
+}
+
+// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
@@ -835,5 +879,86 @@ mod tests {
         // Clamped to min.
         sync.adjust_runahead(0).await;
         assert_eq!(sync.lock_core().command_buffer.runahead(), 2);
+    }
+
+    /// Records the exact command order the synchronizer dispatches.
+    struct RecordingDispatch {
+        order: Vec<(u8, Vec<u8>)>,
+    }
+
+    impl FrameDispatch for RecordingDispatch {
+        fn on_frame_commands(&mut self, _frame: u32, commands: &[NetCommand]) -> u32 {
+            self.order = commands
+                .iter()
+                .map(|c| (c.player_id, c.data.clone()))
+                .collect();
+            0
+        }
+    }
+
+    /// Two identical command sets inserted in different packet-arrival orders
+    /// must execute in the same canonical order on both machines.
+    ///
+    /// Mirrors C++ `NetCommandList::addMessage` insert-sorting every command
+    /// before `Network::RelayCommandsToCommandList` dispatches the sorted
+    /// list: canonical order is ascending player id, with the per-player tie
+    /// broken deterministically by payload bytes (the sync wire format has no
+    /// command id, C++ uses `NetCommandMsg::m_id` as the sort number).
+    #[tokio::test]
+    async fn test_execution_order_independent_of_packet_arrival_order() {
+        // The same set of real sync-layer commands for frame 0.  Includes
+        // multiple commands from the same player so the intra-player tiebreak
+        // is exercised, plus a third player to check cross-player ordering.
+        let set = vec![
+            NetCommand::new(2, 0, vec![0xAA]),
+            NetCommand::new(0, 0, vec![0x02]),
+            NetCommand::new(0, 0, vec![0x01]),
+            NetCommand::new(1, 0, vec![0xBB]),
+            NetCommand::new(2, 0, vec![0x09]),
+            NetCommand::new(1, 0, vec![0xBA]),
+        ];
+        // Same commands, reverse packet-arrival order.
+        let mut set_reversed = set.clone();
+        set_reversed.reverse();
+
+        async fn run_one(commands: Vec<NetCommand>) -> Vec<(u8, Vec<u8>)> {
+            let sync = GameSynchronizer::new(test_config());
+            sync.set_num_players(3);
+            sync.state.store(SyncState::Running);
+            for cmd in commands {
+                sync.receive_remote_command(cmd).await.unwrap();
+            }
+            let mut dispatch = RecordingDispatch { order: Vec::new() };
+            let result = sync.tick(&mut dispatch).await.unwrap();
+            assert!(result.is_some(), "frame 0 should have been dispatched");
+            // The tick must also return the commands in the same sorted order
+            // that was passed to the dispatch handler.
+            let (_, returned) = result.unwrap();
+            let returned_order: Vec<(u8, Vec<u8>)> = returned
+                .iter()
+                .map(|c| (c.player_id, c.data.clone()))
+                .collect();
+            assert_eq!(returned_order, dispatch.order);
+            dispatch.order
+        }
+
+        let order_a = run_one(set).await;
+        let order_b = run_one(set_reversed).await;
+
+        // Core determinism property: identical execution order on both
+        // machines despite opposite packet-arrival order.
+        assert_eq!(order_a, order_b);
+
+        // And the order is the canonical one: ascending player id, ties
+        // within a player broken by ascending payload bytes.
+        let expected = vec![
+            (0u8, vec![0x01u8]),
+            (0u8, vec![0x02u8]),
+            (1u8, vec![0xBAu8]),
+            (1u8, vec![0xBBu8]),
+            (2u8, vec![0x09u8]),
+            (2u8, vec![0xAAu8]),
+        ];
+        assert_eq!(order_a, expected);
     }
 }
