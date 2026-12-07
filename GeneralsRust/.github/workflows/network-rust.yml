@@ -1,0 +1,54 @@
+name: Network Feature CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  check-network:
+    name: Check network feature
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Primary coverage: generals_main lib with the network feature enabled.
+          # NOTE: `cargo check -p game_network --no-default-features` currently fails
+          # inside game_network itself (92 errors, feature-gated imports); add it to
+          # this matrix once that crate's minimal configuration compiles.
+          - name: generals_main-network
+            check: cargo check -p generals_main --lib --features network
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: stable
+
+    - name: Install Linux dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y pkg-config libx11-dev libxi-dev libxrandr-dev \
+          libasound2-dev libpulse-dev libudev-dev libvulkan-dev
+
+    - name: Cache dependencies
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          target
+        key: ${{ runner.os }}-network-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+    - name: Check (${{ matrix.name }})
+      run: ${{ matrix.check }}

@@ -224,7 +224,7 @@ pub struct NetworkInterface {
     lan_api: Mutex<Option<LanApi>>,
 }
 
-fn set_active_network_interface(interface: Arc<RwLock<NetworkInterface>>) {
+fn set_active_network_interface(interface: Arc<StdRwLock<NetworkInterface>>) {
     let services = crate::main_services::main_services();
     *services
         .network
@@ -256,7 +256,7 @@ pub fn active_session_frame_data_ready() -> Option<bool> {
         .clone()?;
     let handle = Handle::try_current().ok()?;
     Some(handle.block_on(async {
-        let net_guard = interface.read().await;
+        let net_guard = interface.read().unwrap_or_else(|p| p.into_inner());
         net_guard.is_ready_for_commands().await
     }))
 }
@@ -305,6 +305,7 @@ impl NetworkInterface {
             enable_compression: true,
             enable_encryption: true,
             debug_mode: cfg!(debug_assertions),
+            protocol: TransportProtocol::Udp,
             nat: real_net::NatConfig::default(),
             firewall: real_net::FirewallConfig::default(),
         };
@@ -687,11 +688,11 @@ impl NetworkInterface {
 }
 
 /// Initialize network - returns wrapped NetworkInterface
-pub fn init_network() -> NetworkResult<Arc<RwLock<NetworkInterface>>> {
+pub fn init_network() -> NetworkResult<Arc<StdRwLock<NetworkInterface>>> {
     // Return a future that will be resolved by the caller
     // This is a synchronous function that returns an async-ready interface
     let interface = NetworkInterface::new(NetworkConfig::default())?;
-    let interface = Arc::new(RwLock::new(interface));
+    let interface = Arc::new(StdRwLock::new(interface));
     set_active_network_interface(interface.clone());
     Ok(interface)
 }
@@ -699,9 +700,9 @@ pub fn init_network() -> NetworkResult<Arc<RwLock<NetworkInterface>>> {
 /// Helper function to create network interface with proper async initialization
 pub fn create_network_interface(
     config: NetworkConfig,
-) -> NetworkResult<Arc<RwLock<NetworkInterface>>> {
+) -> NetworkResult<Arc<StdRwLock<NetworkInterface>>> {
     let interface = NetworkInterface::new(config)?;
-    let interface = Arc::new(RwLock::new(interface));
+    let interface = Arc::new(StdRwLock::new(interface));
     set_active_network_interface(interface.clone());
     Ok(interface)
 }
