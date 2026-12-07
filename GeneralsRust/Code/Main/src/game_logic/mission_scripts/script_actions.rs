@@ -122,6 +122,7 @@ impl ScriptActionHandler for MissionScriptActionHandler {
         Ok(())
     }
 
+    #[cfg(feature = "game_client")]
     fn play_sound_effect(&self, sound: &str) -> GameLogicResult<()> {
         // Live GAME_SHELL installs this handler (initialize_scripts), not
         // GameClientScriptActionHandler. C++ PLAY_SOUND_EFFECT always reaches
@@ -134,12 +135,28 @@ impl ScriptActionHandler for MissionScriptActionHandler {
         result
     }
 
+    #[cfg(feature = "game_client")]
     fn play_sound_effect_at(&self, sound: &str, x: f32, y: f32, z: f32) -> GameLogicResult<()> {
         let result = game_client::core::script_action_handler::GameClientScriptActionHandler::for_world(
             self.world.as_ref().and_then(std::sync::Weak::upgrade).as_ref(),
         )
             .play_sound_effect_at(sound, x, y, z);
         result
+    }
+
+    #[cfg(not(feature = "game_client"))]
+    fn play_sound_effect(&self, sound: &str) -> GameLogicResult<()> {
+        self.hooks.push_sound(sound.to_owned());
+        Ok(())
+    }
+
+    #[cfg(not(feature = "game_client"))]
+    fn play_sound_effect_at(&self, sound: &str, x: f32, y: f32, z: f32) -> GameLogicResult<()> {
+        self.hooks.push_sound_event(ScriptSoundEvent {
+            sound_name: sound.to_owned(),
+            position: Some(camera_coord3d_to_world(x, y, z)),
+        });
+        Ok(())
     }
 
     fn move_camera(&self, x: f32, y: f32, z: f32) -> GameLogicResult<()> {

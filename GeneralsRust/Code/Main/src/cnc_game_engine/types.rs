@@ -948,9 +948,11 @@ pub struct CnCGameEngine {
     pub(crate) loading_overlay_active: bool,
     #[cfg(feature = "game_client")]
     pub(crate) active_load_screen: Option<game_client::gui::load_screen::LoadScreenKind>,
-    /// C++ ShellGameLoadScreen first-load title/LegalHold latch for this app.
-    #[cfg(feature = "game_client")]
+    /// C++ shell layout admission latch for this app.
     pub(crate) shell_menu_active: bool, // C++ parity: Shell::push("Menus/MainMenu.wnd") / Shell::pop()
+
+    #[cfg(not(feature = "game_client"))]
+    pub(super) host_message_stream: game_engine::common::message_stream::MessageStream,
 
     // Game client — C++ parity: TheGameClient singleton, wired into Main's frame loop
     // for drawable updates and display draw. Full GameClient::update() OS-input path

@@ -362,7 +362,7 @@ impl CnCGameEngine {
                         request.map = map;
                         self.start_game_from_ui(request)?;
                         let _ = Self::take_new_game_dispatch_from_common_stream(
-                            self.game_client.message_stream_mut(),
+                            self.host_message_stream_mut(),
                         );
                         self.runtime_host_last_gameplay_cmd = start_cmd.into();
                     } else if let Some(map) = control_map.clone() {
@@ -733,16 +733,14 @@ impl CnCGameEngine {
                 }
             }
         }
-        let msg = self
-            .game_client
-            .message_stream_mut()
-            .append_message(GameMessageType::NewGame);
+        let configured_rate = self.fps_limiter.configured_rate();
+        let msg = self.host_message_stream_mut().append_message(GameMessageType::NewGame);
         msg.append_integer_argument(mode_code);
         msg.append_integer_argument(1); // DIFFICULTY_NORMAL
         msg.append_integer_argument(0); // rank points
         // Carry the launch rate into MSG_NEW_GAME. A hard-coded 30 here
         // replaced the benchmark's -fps or -nofpslimit at match admission.
-        msg.append_integer_argument(self.fps_limiter.configured_rate());
+        msg.append_integer_argument(configured_rate);
 
         // Keep the map on this queued request when an earlier Shell command
         // defers its drain.
@@ -762,7 +760,7 @@ impl CnCGameEngine {
                 self.pump_native_client_commands()?;
             }
             let _ = Self::take_new_game_dispatch_from_common_stream(
-                self.game_client.message_stream_mut(),
+                self.host_message_stream_mut(),
             );
         } else {
             warn!("Runtime host queued NewGame but drain produced no start request");

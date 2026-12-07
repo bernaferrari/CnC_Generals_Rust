@@ -18,65 +18,8 @@ const COMMAND_OPTION_ONE: u32 = 0x0000_2000;
 const COMMAND_OPTION_TWO: u32 = 0x0000_4000;
 const COMMAND_OPTION_THREE: u32 = 0x0000_8000;
 
-/// Result of reconciling C++'s single active popup with Main's independent
-/// pause owners.  A popup is allowed to release only a pause that Main marked
-/// as its own; a pre-existing pause is deliberately left untouched.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct PopupPauseTransition {
-    popup_pause_owned: bool,
-    set_paused: Option<bool>,
-}
-
-#[inline]
-fn resolve_popup_pause_transition(
-    popup_pause_owned: bool,
-    game_paused: bool,
-    active_popup_pauses: bool,
-    independent_pause_owner: bool,
-) -> PopupPauseTransition {
-    if independent_pause_owner {
-        return PopupPauseTransition {
-            popup_pause_owned: false,
-            set_paused: None,
-        };
-    }
-
-    if active_popup_pauses {
-        if popup_pause_owned {
-            return PopupPauseTransition {
-                popup_pause_owned: true,
-                set_paused: (!game_paused).then_some(true),
-            };
-        }
-
-        // A host world that was already paused has an owner Main cannot prove
-        // belongs to this popup.  Preserve it instead of claiming/releasing it
-        // on a later acknowledgement.
-        if game_paused {
-            return PopupPauseTransition {
-                popup_pause_owned: false,
-                set_paused: None,
-            };
-        }
-
-        return PopupPauseTransition {
-            popup_pause_owned: true,
-            set_paused: Some(true),
-        };
-    }
-
-    if popup_pause_owned {
-        return PopupPauseTransition {
-            popup_pause_owned: false,
-            set_paused: Some(false),
-        };
-    }
-
-    PopupPauseTransition {
-        popup_pause_owned: false,
-        set_paused: None,
-    }
-}
+#[cfg(test)]
+use super::popup_pause::{PopupPauseTransition, resolve_popup_pause_transition};
 
 #[inline]
 fn host_control_bar_request_allowed_in_state(
@@ -370,38 +313,6 @@ impl CnCGameEngine {
         if let Some(ui) = self.last_ui_state.as_mut() {
             ui.pending_popup_messages.clear();
         }
-    }
-
-    /// Keep one active presentation popup's pause separate from Main's other
-    /// pause owners.  `None` means the active popup was dismissed.
-    pub(crate) fn host_reconcile_active_popup_pause(&mut self, active_popup_pauses: Option<bool>) {
-        let transition = resolve_popup_pause_transition(
-            self.popup_host_pause_owned,
-            self.game_paused,
-            active_popup_pauses.unwrap_or(false),
-            self.host_popup_has_independent_pause_owner(),
-        );
-        self.popup_host_pause_owned = transition.popup_pause_owned;
-        if let Some(paused) = transition.set_paused {
-            self.host_set_paused(paused);
-        }
-    }
-
-    fn host_popup_has_independent_pause_owner(&self) -> bool {
-        self.quit_menu_host_active
-            || self.match_over
-            || matches!(
-                self.current_state,
-                GameState::Menu
-                    | GameState::Loading
-                    | GameState::Victory
-                    | GameState::Defeat
-                    | GameState::Exiting
-            )
-            || matches!(
-                self.ui_manager.current_screen(),
-                Some(Screen::PauseMenu | Screen::Victory)
-            )
     }
 
     /// C++ ControlBarCommandProcessing.cpp:167-178 — first SINGLE_USE click greys the strip.

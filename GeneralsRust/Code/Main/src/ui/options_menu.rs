@@ -204,7 +204,7 @@ impl ActionBtn {
 type HostWindowEventEffects<'borrow, 'receiver> =
     Option<&'borrow mut game_client::gui::game_window::WindowEventEffects<'receiver>>;
 #[cfg(not(feature = "game_client"))]
-type HostWindowEventEffects<'borrow, 'receiver> = ();
+type HostWindowEventEffects<'borrow, 'receiver> = Option<()>;
 
 #[cfg(feature = "game_client")]
 pub(crate) use game_client::gui::options_host_bridge::TerrainLodEffect;

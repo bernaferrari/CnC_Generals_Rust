@@ -390,6 +390,7 @@ pub(crate) trait NativeViewEffects {
 
     /// Mutable particles belong to this exact native presentation lifetime.
     /// Omitted only by explicitly headless/recording adapters.
+    #[cfg(feature = "game_client")]
     fn particle_systems_mut(
         &mut self,
     ) -> Option<&mut game_client::effects::particle_manager::ParticleSystemManager> {

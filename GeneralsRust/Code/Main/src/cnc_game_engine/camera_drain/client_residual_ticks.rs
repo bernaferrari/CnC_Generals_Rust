@@ -311,13 +311,13 @@ impl CnCGameEngine {
             if matches!(request.mode, GameMode::Shell) {
                 info!("Menu NewGame drain: ignore GAME_SHELL (shell map already live)");
                 Self::take_shell_new_game_messages_from_common_stream(
-                    self.game_client.message_stream_mut(),
+                    self.host_message_stream_mut(),
                 );
                 return Ok(false);
             }
             self.start_game_from_ui(request)?;
             let _ = Self::take_new_game_dispatch_from_common_stream(
-                self.game_client.message_stream_mut(),
+                self.host_message_stream_mut(),
             );
             return Ok(true);
         }
@@ -358,6 +358,7 @@ impl CnCGameEngine {
                 .map_err(anyhow::Error::msg)?;
             return Ok(());
         }
+        #[cfg(feature = "game_client")]
         if self
             .game_client
             .message_stream()
@@ -379,7 +380,7 @@ impl CnCGameEngine {
                 // release Loading → Menu (hq-akj0).
                 info!("Loading NewGame drain: ignore GAME_SHELL (shell map, not a match)");
                 Self::take_shell_new_game_messages_from_common_stream(
-                    self.game_client.message_stream_mut(),
+                    self.host_message_stream_mut(),
                 );
             } else {
                 info!(
@@ -389,7 +390,7 @@ impl CnCGameEngine {
                 self.start_game_from_ui(request)
                     .map_err(anyhow::Error::msg)?;
                 let _ = Self::take_new_game_dispatch_from_common_stream(
-                    self.game_client.message_stream_mut(),
+                    self.host_message_stream_mut(),
                 );
                 return Ok(());
             }

@@ -1143,6 +1143,7 @@ impl CnCGameEngine {
         // admission/preload and before resetting the tactical startup camera.
         // Apply the effect to this engine's receiving Recorder and UI before
         // Main's equivalent camera bootstrap below.
+        #[cfg(feature = "game_client")]
         self.initialize_receiving_replay_controls();
         let initial_rank = recorder_dispatch.map_or(0, |dispatch| dispatch.rank_points);
         self.game_logic
@@ -1475,6 +1476,7 @@ impl CnCGameEngine {
         // Art/Terrain TGA loads from TerrainZH.big (disk-only resolve → grey
         // stand-ins). Always hydrate source tiles through the mounted archive
         // after either heightmap route, matching C++ WorldHeightMap tile load.
+        #[cfg(feature = "game_client")]
         {
             let read_virtual_file = archive_snapshot_reader(archive_snapshot);
             match render_pipeline.hydrate_native_terrain_gpu_with_source_reader(
@@ -2411,6 +2413,7 @@ impl CnCGameEngine {
             self.reset_receiving_recorder_at_engine_boundary();
             // Reset is not a new-game controls creation phase. Hide only the
             // receiving existing transport before outgoing shell layouts reset.
+            #[cfg(feature = "game_client")]
             self.game_client
                 .window_manager_owner()
                 .with_manager(|manager| {

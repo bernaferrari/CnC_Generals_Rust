@@ -235,7 +235,7 @@ fn keycode_from_hotkey_char(ch: char) -> Option<KeyCode> {
 /// `TheHotKeyManager->searchHotKey(commandButton->getTextLabel())`.
 fn command_button_hotkey(
     definitions: Option<&game_engine::common::ini::command_definitions::CommandDefinitions>,
-    game_text: Option<&std::sync::RwLock<game_client::game_text::GameText>>,
+    game_text: Option<&dyn super::GameTextLookup>,
     command_name: &str,
 ) -> Option<KeyCode> {
     let button = definitions?.find_command_button(command_name)?;
@@ -244,11 +244,7 @@ fn command_button_hotkey(
         return None;
     }
     let (localized, exists) = game_text
-        .map(|text| {
-            text.write()
-                .unwrap_or_else(|error| error.into_inner())
-                .fetch_with_exists_owned(label)
-        })
+        .map(|text| text.lookup(label))
         .unwrap_or_default();
     let source = if exists { localized.as_str() } else { label };
     hotkey_char_from_ampersand(source).and_then(keycode_from_hotkey_char)
@@ -637,7 +633,7 @@ pub struct PresentationSwTimer {
 pub struct GameHUD {
     /// The owning engine's GameClient text catalog (C++ `TheGameText` of that
     /// instance), lent by the application once its client exists.
-    game_text: Option<std::sync::Arc<std::sync::RwLock<game_client::game_text::GameText>>>,
+    game_text: Option<std::sync::Arc<dyn super::GameTextLookup>>,
     /// Resource display
     resource_display: ResourceDisplay,
     /// Mini-map component
@@ -724,6 +720,7 @@ impl Default for GameHUD {
 
 impl GameHUD {
     /// Bind the owning engine's GameClient text catalog.
+    #[cfg(feature = "game_client")]
     pub(crate) fn admit_game_text(&mut self, text: std::sync::Arc<std::sync::RwLock<game_client::game_text::GameText>>) {
         self.game_text = Some(text);
     }
@@ -1340,10 +1337,7 @@ impl GameHUD {
     fn translate_label(&self, label: &str) -> String {
         match self.game_text.as_deref() {
             Some(game_text) => crate::assets::ini_parser::display_label_text(label, |key| {
-                game_text
-                    .write()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .fetch_owned(key)
+                game_text.lookup(key).0
             }),
             None => label.to_string(),
         }

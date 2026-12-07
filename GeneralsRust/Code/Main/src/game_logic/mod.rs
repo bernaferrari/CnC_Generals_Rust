@@ -63,6 +63,7 @@ pub(crate) use script_presentation::{NativeBodyVisualChange, NativeProjectedRadi
 #[cfg(feature = "game_client")]
 #[cfg(feature = "game_client")]
 pub(crate) use script_presentation::NativeAssistLaser;
+#[cfg(feature = "game_client")]
 pub(crate) use script_presentation::{NativeDetonationFx, NativeFactoryDrawableSource, NativeObjectRetirement};
 
 #[cfg(test)]

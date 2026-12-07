@@ -348,7 +348,10 @@ impl CnCGameEngine {
         // callback (creates the layout, owns pause/resume via Main's bridge).
         // The residual latch below is only the fallback for hosts without the
         // offline WND bridge (headless / non-offline states).
+        #[cfg(feature = "game_client")]
         let mut wnd_ok = self.host_toggle_retail_quit_menu()?;
+        #[cfg(not(feature = "game_client"))]
+        let wnd_ok = false;
         if !wnd_ok {
             #[cfg(feature = "game_client")]
             {

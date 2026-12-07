@@ -76,6 +76,7 @@ impl CnCGameEngine {
         // QuitMenu WND being visible. Route the host pause to that same
         // retail projection; the legacy software PauseMenu remains only as
         // the damaged-install fallback for a failed WND toggle.
+        #[cfg(feature = "game_client")]
         if self.host_toggle_retail_quit_menu()? {
             info!(
                 "Game {}",

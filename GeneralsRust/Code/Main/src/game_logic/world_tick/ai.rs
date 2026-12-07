@@ -326,6 +326,8 @@ impl GameLogic {
                     .iter()
                     .any(|&slot| object.weapon_slot(slot).is_some())
                     .then(|| self.receiving_weapon_rates_of_fire(object));
+                #[cfg(not(feature = "game_client"))]
+                let topple_viewer = self.local_player_id();
                 let Some(mut obj) = self.objects.get_mut(&object_id) else {
                     continue;
                 };
@@ -402,27 +404,11 @@ impl GameLogic {
                         // Resolve its visibility from this receiving match;
                         // the standalone Object adapter would consult Core's
                         // active shroud service instead.
-                        let shroud = self.world_services.shroud();
-                        let players = &self.players;
+                        let services = &self.world_services;
                         let mut dispatch = |name: &str, object: &Object, at_object: bool| {
-                            if at_object {
-                                let viewer = self.local_player_id();
-                                crate::game_logic::host_fx_list_dispatch::publish_host_fx_object_from_receiver(
-                                    object,
-                                    viewer,
-                                    shroud,
-                                );
-                                let _ = crate::game_logic::dispatch_fx_list_at_object(
-                                    name,
-                                    object.id.0,
-                                    None,
-                                );
-                            } else {
-                                let _ = crate::game_logic::dispatch_fx_list_at_pos(
-                                    name,
-                                    object.get_position(),
-                                );
-                            }
+                            crate::game_logic::host_fx_list_dispatch::dispatch_object_phase_on(
+                                name, object, at_object, topple_viewer, services,
+                            );
                         };
                         topple_kill = obj.tick_topple_with_fx(&mut dispatch);
                     }

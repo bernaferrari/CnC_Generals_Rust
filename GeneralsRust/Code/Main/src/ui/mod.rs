@@ -9,6 +9,19 @@
 use log::warn;
 use std::collections::HashMap;
 
+pub(super) trait GameTextLookup: std::fmt::Debug + Send + Sync {
+    fn lookup(&self, key: &str) -> (String, bool);
+}
+
+#[cfg(feature = "game_client")]
+impl GameTextLookup for std::sync::RwLock<game_client::game_text::GameText> {
+    fn lookup(&self, key: &str) -> (String, bool) {
+        self.write()
+            .unwrap_or_else(|error| error.into_inner())
+            .fetch_with_exists_owned(key)
+    }
+}
+
 pub mod audio;
 pub mod campaign_menu;
 pub mod chat_panel;

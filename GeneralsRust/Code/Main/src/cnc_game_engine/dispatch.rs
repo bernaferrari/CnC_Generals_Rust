@@ -281,12 +281,34 @@ impl CnCGameEngine {
         GameMode::Shell
     }
 
+    pub(super) fn host_message_stream(&self) -> &game_engine::common::message_stream::MessageStream {
+        #[cfg(feature = "game_client")]
+        {
+            self.game_client.message_stream()
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            &self.host_message_stream
+        }
+    }
+
+    pub(super) fn host_message_stream_mut(&mut self) -> &mut game_engine::common::message_stream::MessageStream {
+        #[cfg(feature = "game_client")]
+        {
+            self.game_client.message_stream_mut()
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            &mut self.host_message_stream
+        }
+    }
+
     /// Decode MSG_NEW_GAME from the common stream without discarding it.
     /// Host start still consumes the payload; `propagate_messages` can deliver
     /// the same message to crate GameLogic (C++ `logicMessageDispatcher`).
     pub(super) fn take_pending_new_game_start_request(&mut self) -> Option<HostStartRequest> {
         if Self::new_game_drain_waits_for_owned_launch(
-            self.game_client.message_stream().get_messages(),
+            self.host_message_stream().get_messages(),
         ) {
             // Preserve all source commands when an owned Shell launch is queued;
             // a later match start must not overtake its preceding clear.
@@ -294,7 +316,7 @@ impl CnCGameEngine {
         }
         let mut last_any = None;
         let mut last_match = None;
-        for message in self.game_client.message_stream().get_messages().iter() {
+        for message in self.host_message_stream().get_messages().iter() {
             if message.shell_map_launch().is_some() || message.skirmish_launch().is_some() {
                 // Source Shell commands must reach the ordered native command cursor;
                 // peeking NewGame here would skip an earlier ClearGameData.
@@ -454,7 +476,7 @@ impl CnCGameEngine {
         let player_id = self.local_player_id_for_ui();
         let selected = self.ui_selected_ids(player_id);
         let commands = crate::command_executor::take_leftover_dispatch_commands_from_common_stream(
-            self.game_client.message_stream_mut(),
+            self.host_message_stream_mut(),
             &selected,
         );
         for command in commands {
@@ -559,7 +581,7 @@ impl CnCGameEngine {
         ) {
             return Ok(false);
         }
-        if !Self::take_clear_game_data_from_common_stream(self.game_client.message_stream_mut()) {
+        if !Self::take_clear_game_data_from_common_stream(self.host_message_stream_mut()) {
             return Ok(false);
         }
         let show_score = self.game_logic.game_mode() != GameMode::Shell

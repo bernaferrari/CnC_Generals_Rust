@@ -834,9 +834,14 @@ impl CnCGameEngine {
         if name.is_empty() {
             return None;
         }
-        if game_client::map_util::is_map_cached_without_refresh(name)
-            || crate::game_logic::find_map_file(name).is_some()
-        {
+        let exists = |name: &str| {
+            #[cfg(feature = "game_client")]
+            if game_client::map_util::is_map_cached_without_refresh(name) {
+                return true;
+            }
+            crate::game_logic::find_map_file(name).is_some()
+        };
+        if exists(name) {
             return Some(name.to_string());
         }
         // GameData.ini uses Maps\ShellMapMD\ShellMapMD.map; the extract lives
@@ -848,10 +853,7 @@ impl CnCGameEngine {
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .trim();
-        if !leaf.is_empty()
-            && (game_client::map_util::is_map_cached_without_refresh(leaf)
-                || crate::game_logic::find_map_file(leaf).is_some())
-        {
+        if !leaf.is_empty() && exists(leaf) {
             return Some(leaf.to_string());
         }
         None
@@ -2703,6 +2705,7 @@ impl CnCGameEngine {
             );
             self.game_logic.session_view.camera.camera_pitch_radians = 0.0;
             self.game_logic.session_view.camera.camera_yaw_radians = 0.0;
+            #[cfg(feature = "game_client")]
             self.initialize_receiving_replay_controls();
             let (_, render_look) = self
                 .game_logic
@@ -2721,7 +2724,9 @@ impl CnCGameEngine {
                 render_look,
                 glam::Vec3::Y,
             );
+            #[cfg(feature = "game_client")]
             let terrain_warm_started = Instant::now();
+            #[cfg(feature = "game_client")]
             if let Err(err) = self.render_pipeline.warm_loaded_terrain(
                 &self.game_logic.session_view.camera.view_matrix,
                 &self.game_logic.session_view.camera.projection_matrix,

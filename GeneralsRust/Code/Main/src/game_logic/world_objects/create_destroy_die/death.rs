@@ -1752,7 +1752,9 @@ impl GameLogic {
             },
         );
         #[cfg(not(feature = "game_client"))]
-        let collapse_started = collapse_only != Some(false) && obj.begin_structure_collapse(frame);
+        let collapse_started = collapse_only != Some(false) && obj.begin_structure_collapse(
+            frame, &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+        );
         if collapse_started || collapse_only == Some(true) {
             return collapse_started;
         }

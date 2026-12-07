@@ -131,6 +131,7 @@ mod options_bridge;
 #[cfg(feature = "game_client")]
 mod presentation_materials;
 mod presentation_terrain_cache;
+mod popup_pause;
 #[cfg(feature = "game_client")]
 mod quit_menu_bridge;
 mod retirement_guard;

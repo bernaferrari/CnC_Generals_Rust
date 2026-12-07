@@ -2095,9 +2095,11 @@ impl CnCGameEngine {
             .admit_camera_input_defaults(self.game_logic.camera_input_rules());
         // Transaction adaptation: only the successful receiving commit may
         // update controls, after its restored/default camera is installed.
+        #[cfg(feature = "game_client")]
         self.initialize_receiving_replay_controls();
         // The receiving Recorder policy may have been replaced by this commit.
         // Application definitions remain owned by the existing admitted snapshot.
+        #[cfg(feature = "game_client")]
         self.configure_receiving_replay_menu();
         #[cfg(feature = "game_client")]
         if let Some(state) = campaign_state.as_ref() {
@@ -2206,6 +2208,7 @@ impl CnCGameEngine {
         result
     }
 
+    #[cfg(feature = "game_client")]
     pub(super) fn host_save_campaign_checkpoint(
         &mut self,
         checkpoint: game_client::gui::campaign_launch_host_bridge::CampaignCheckpoint,
@@ -2997,6 +3000,7 @@ impl CnCGameEngine {
             campaign_state.is_some_and(|state| state.is_challenge),
         )?;
         staged.begin_saved_snapshot_admission()?;
+        #[cfg(feature = "game_client")]
         if native.is_some() {
             staged.require_native_drawable_owner();
         }

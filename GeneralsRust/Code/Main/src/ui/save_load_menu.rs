@@ -49,7 +49,7 @@ pub struct SaveGameEntry {
 /// Save/Load Menu implementation
 pub struct SaveLoadMenu {
     /// The owning engine's GameClient text catalog (C++ `TheGameText`).
-    game_text: Option<std::sync::Arc<std::sync::RwLock<game_client::game_text::GameText>>>,
+    game_text: Option<std::sync::Arc<dyn super::GameTextLookup>>,
     /// Current mode (save or load)
     mode: SaveLoadMode,
     /// List of available save games
@@ -673,6 +673,7 @@ impl SaveLoadMenu {
     }
 
     /// Bind the owning engine's GameClient text catalog.
+    #[cfg(feature = "game_client")]
     pub(crate) fn admit_game_text(&mut self, text: std::sync::Arc<std::sync::RwLock<game_client::game_text::GameText>>) {
         self.game_text = Some(text);
     }
@@ -697,17 +698,14 @@ impl SaveLoadMenu {
 
     /// C++ `populateSaveGameListbox` (`GameState.cpp:1182-1191`).
     fn list_display_label(
-        game_text: Option<&std::sync::RwLock<game_client::game_text::GameText>>,
+        game_text: Option<&dyn super::GameTextLookup>,
         save: &crate::save_load::SaveGameInfo,
     ) -> String {
         if !save.description.trim().is_empty() {
             return save.description.clone();
         }
         if let Some(game_text) = game_text.filter(|_| !save.map_name.trim().is_empty()) {
-            let (text, exists) = game_text
-                .write()
-                .unwrap_or_else(|error| error.into_inner())
-                .fetch_with_exists_owned(&save.map_name);
+            let (text, exists) = game_text.lookup(&save.map_name);
             if exists && !text.is_empty() {
                 return text;
             }

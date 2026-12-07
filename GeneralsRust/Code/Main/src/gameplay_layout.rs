@@ -849,7 +849,7 @@ pub fn main_menu_wnd_honesty_with_load(attempt_window_load: bool) -> MainMenuWnd
                     .filter(|n| text.contains(*n))
                     .count();
                 let path_str = path.display().to_string();
-                let (window_loaded, window_count, load_detail) = if attempt_window_load {
+                let (window_loaded, window_count, load_detail): (bool, usize, String) = if attempt_window_load {
                     #[cfg(feature = "game_client")]
                     {
                         match try_load_main_menu_via_window_manager(&path_str) {

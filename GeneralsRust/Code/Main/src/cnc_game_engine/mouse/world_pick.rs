@@ -386,6 +386,7 @@ impl CnCGameEngine {
         enabled: bool,
     ) {
         self.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click = enabled;
+        #[cfg(feature = "game_client")]
         self.game_client
             .in_game_ui_subsystem_mut()
             .expect("receiving InGameUI initialized")
@@ -396,11 +397,14 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_consume_prevent_left_click_deselection(
         &mut self,
     ) -> bool {
+        #[cfg(feature = "game_client")]
         let leftover = self
             .game_client
             .in_game_ui_subsystem()
             .expect("receiving InGameUI initialized")
             .get_prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click();
+        #[cfg(not(feature = "game_client"))]
+        let leftover = false;
         let prevent =
             self.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click || leftover;
         if prevent {

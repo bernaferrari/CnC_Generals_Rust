@@ -186,6 +186,7 @@ impl Default for HostBoneFxDamageData {
 impl HostBoneFxDamageData {
     pub(crate) fn snapshot(&self) -> Self {
         Self {
+            #[cfg(feature = "game_client")]
             particle_owner: None,
             ..self.clone()
         }

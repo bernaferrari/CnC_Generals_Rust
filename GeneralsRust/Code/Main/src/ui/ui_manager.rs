@@ -113,7 +113,7 @@ pub enum UIEvent {
 type HostWindowEventEffects<'borrow, 'receiver> =
     Option<&'borrow mut game_client::gui::game_window::WindowEventEffects<'receiver>>;
 #[cfg(not(feature = "game_client"))]
-type HostWindowEventEffects<'borrow, 'receiver> = ();
+type HostWindowEventEffects<'borrow, 'receiver> = Option<()>;
 
 pub struct UIManager {
     /// Current UI state
@@ -164,6 +164,7 @@ pub struct UIManager {
 impl UIManager {
     /// Lend the owning engine's GameClient text catalog to the HUD and the
     /// save/load list (C++ `TheGameText` belongs to that one application).
+    #[cfg(feature = "game_client")]
     pub(crate) fn admit_game_text(&mut self, text: std::sync::Arc<std::sync::RwLock<game_client::game_text::GameText>>) {
         self.game_hud.admit_game_text(text.clone());
         self.save_load_menu.admit_game_text(text);
@@ -372,11 +373,7 @@ impl UIManager {
         button: MouseButton,
         terrain_lod: Option<&mut dyn FnMut(TerrainLodEffect)>,
     ) -> bool {
-        #[cfg(feature = "game_client")]
-        let effects = None;
-        #[cfg(not(feature = "game_client"))]
-        let effects = ();
-        self.handle_mouse_click_with_terrain_lod_and_effects(x, y, button, terrain_lod, effects)
+        self.handle_mouse_click_with_terrain_lod_and_effects(x, y, button, terrain_lod, None)
     }
 
     pub(crate) fn handle_mouse_click_with_terrain_lod_and_effects(

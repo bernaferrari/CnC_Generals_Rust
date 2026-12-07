@@ -6,7 +6,7 @@ use crate::ui::options_menu::TerrainLodEffect;
 type HostWindowEventEffects<'borrow, 'receiver> =
     Option<&'borrow mut game_client::gui::game_window::WindowEventEffects<'receiver>>;
 #[cfg(not(feature = "game_client"))]
-type HostWindowEventEffects<'borrow, 'receiver> = ();
+type HostWindowEventEffects<'borrow, 'receiver> = Option<()>;
 
 fn reset_pressed_keys_for_focus_event(
     keys: &mut HashSet<Key>,
@@ -79,14 +79,7 @@ fn route_host_ui_key(
     chat_open: bool,
     input_enabled: bool,
 ) -> bool {
-    #[cfg(feature = "game_client")]
-    {
-        route_host_ui_key_with_terrain_lod(ui, key, chat_open, input_enabled, None, None)
-    }
-    #[cfg(not(feature = "game_client"))]
-    {
-        route_host_ui_key_with_terrain_lod(ui, key, chat_open, input_enabled, None, ())
-    }
+    route_host_ui_key_with_terrain_lod(ui, key, chat_open, input_enabled, None, None)
 }
 
 fn route_host_ui_key_with_terrain_lod(
@@ -710,12 +703,10 @@ impl CnCGameEngine {
             x,
             y,
         );
+        #[cfg(not(feature = "game_client"))]
+        let live_hit_observation: Option<bool> = None;
         let live_hit_available = live_hit_observation.is_some();
         let live_hit = live_hit_observation == Some(true);
-        #[cfg(not(feature = "game_client"))]
-        let live_hit = false;
-        #[cfg(not(feature = "game_client"))]
-        let live_hit_available = false;
         let hit_wnd_widget = live_hit;
         let in_world = matches!(self.current_state, GameState::InGame | GameState::Paused);
         // A click may arrive after the camera moved without a new CursorMoved

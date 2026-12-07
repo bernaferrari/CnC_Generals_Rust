@@ -1360,8 +1360,9 @@ impl CnCGameEngine {
             active_load_screen: None,
             #[cfg(gpui_menu_native)]
             gpui_menu: None,
-            #[cfg(feature = "game_client")]
             shell_menu_active: false,
+            #[cfg(not(feature = "game_client"))]
+            host_message_stream: game_engine::common::message_stream::MessageStream::new(),
 
             #[cfg(feature = "game_client")]
             game_client,

@@ -1473,13 +1473,16 @@ pub fn tick_live_beacon_client_updates_with_effects(
                 .map(|p| p.color_rgb)
                 .unwrap_or((255, 255, 255));
             let color = generals_game_domain::primitives::Color::rgb(rgb.0, rgb.1, rgb.2);
-            let (template, tint) = {
+            #[cfg(feature = "game_client")]
+            let smoke_template = {
                 let manager = crate::game_logic::combat_particles::ParticleBindingAccess::particle_systems_mut(effects);
                 BeaconClientUpdateModule::resolve_smoke_template_with_lookup(color, |name| {
                     manager.as_deref().is_some_and(|manager| manager.find_template(name).is_some())
                 })
-            }
-            .unwrap_or_else(|| {
+            };
+            #[cfg(not(feature = "game_client"))]
+            let smoke_template = BeaconClientUpdateModule::resolve_smoke_template_with_lookup(color, |_| false);
+            let (template, tint) = smoke_template.unwrap_or_else(|| {
                 (
                     format!("BeaconSmoke{:02X}{:02X}{:02X}", rgb.0, rgb.1, rgb.2),
                     Some(color),
@@ -1497,6 +1500,7 @@ pub fn tick_live_beacon_client_updates_with_effects(
                     effects,
                 )
             {
+                #[cfg(feature = "game_client")]
                 if let Some(tint) = tint {
                     if let Some(client_id) = logic
                         .combat_particles()

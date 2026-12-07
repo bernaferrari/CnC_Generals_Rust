@@ -1112,11 +1112,14 @@ impl CnCGameEngine {
 
         let update_started = Instant::now();
         // Admit the app's presentation control into this specific session.
+        #[cfg(feature = "game_client")]
         let client_quiet = self
             .game_client
             .in_game_ui_subsystem()
             .expect("receiving InGameUI initialized")
             .is_client_quiet();
+        #[cfg(not(feature = "game_client"))]
+        let client_quiet = false;
         self.host_game_logic_mut()
             .set_radar_client_quiet(client_quiet);
         // C++ GameEngine::update (GameEngine.cpp:732-752):

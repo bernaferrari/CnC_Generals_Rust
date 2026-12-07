@@ -763,6 +763,7 @@ impl GameLogic {
             else {
                 continue;
             };
+            #[cfg(feature = "game_client")]
             if let Some(client_id) = self
                 .combat_particles
                 .get(pid)

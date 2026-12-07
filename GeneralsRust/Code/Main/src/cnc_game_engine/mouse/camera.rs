@@ -488,6 +488,7 @@ impl CnCGameEngine {
         }
         // C++ SelectionXlat.cpp:425-446 + HintSpy.cpp:26-35 — hover always
         // posts MSG_MOUSEOVER_* even when the cursor icon is unchanged.
+        #[cfg(feature = "game_client")]
         if let Err(error) = self.sync_ingame_mouseover_hint() {
             log::error!("receiving hover unavailable: {error}");
             return;
@@ -515,6 +516,7 @@ impl CnCGameEngine {
     }
 
     /// C++ HintSpy::translate MSG_MOUSEOVER_DRAWABLE_HINT / LOCATION_HINT.
+    #[cfg(feature = "game_client")]
     fn sync_ingame_mouseover_hint(&mut self) -> Result<(), String> {
         // C++ InGameUI.cpp:2462 — playback keeps SELECTING/ARROW until the
         // viewer moves the mouse (LookAtXlat hasMouseMovedRecently, 1s).
