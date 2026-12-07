@@ -761,6 +761,24 @@ impl AStarPathfinder {
             PathfindLayerEnum::Invalid => PathfindLayerEnum::Ground,
             layer => layer,
         };
+        // Requested start layer BEFORE getCell fallback resolution. Neighbor
+        // expansion on an elevated search must keep resolving neighbors
+        // against this layer even when the current node fell back to a ground
+        // cell: C++ getCell(layer, x, y) is the lookup for every neighbor, and
+        // an existing elevated cell (Clear or Obstacle) must be found as an
+        // elevated node rather than skipped in favor of the ground cell.
+        let requested_start_layer = start_layer;
+        // C++ getCell identity: the node IS the resolved cell. When the
+        // requested elevated slot is absent or CELL_IMPASSABLE, getCell
+        // returns the ground cell (AIPathfind.h:899-917), so start/dest
+        // nodes key on the resolved layer — never a phantom elevated node
+        // over a ground cell.
+        let start_layer = self
+            .resolved_layer_at(start, start_layer)
+            .unwrap_or(start_layer);
+        let dest_layer = self
+            .resolved_layer_at(goal, dest_layer)
+            .unwrap_or(dest_layer);
         let start_key: SearchKey = (start, start_layer);
         let mut best_key = start_key;
         let mut best_dist = start.diagonal_distance(&goal);
@@ -844,6 +862,23 @@ impl AStarPathfinder {
             // Matches C++ at AIPathfind.cpp:6626
             visits.get_mut(&current_key)?.closed = true;
 
+            // Layer context for neighbor lookups — C++ examineNeighboringCells
+            // probes getCell(parentCell->getLayer(), x, y). A node genuinely on
+            // an elevated layer expands on that layer. A node whose elevated
+            // slot was absent/Impassable IS the ground cell, but the search
+            // still probes the requested start layer: only missing/Impassable
+            // elevated slots fall back to ground (AIPathfind.cpp:3636-3638),
+            // while existing elevated cells — Clear AND Obstacle alike — must
+            // be found as elevated nodes. Resolving neighbors against the
+            // ground fallback layer instead would both hide existing elevated
+            // Clear cells (never re-entering the layer) and step onto elevated
+            // Obstacles whose ground cell happens to be passable.
+            let expansion_layer = if Self::is_elevated_layer(current.layer) {
+                current.layer
+            } else {
+                requested_start_layer
+            };
+
             // C++ checkChangeLayers(parent) before examineNeighboringCells.
             self.check_change_layers(
                 current.coord,
@@ -860,7 +895,7 @@ impl AStarPathfinder {
             if seed_line_to_goal && !downhill_only && !is_tunneling {
                 self.examine_cells_toward_goal_with_policy(
                     current.coord,
-                    current.layer,
+                    expansion_layer,
                     current.g_score,
                     goal,
                     surfaces,
@@ -884,7 +919,18 @@ impl AStarPathfinder {
             const FIRST_DIAGONAL: usize = 4;
             const ADJACENT: [usize; 5] = [0, 1, 2, 3, 0];
             for (i, neighbor_coord) in neighbors.iter().copied().enumerate() {
-                let neighbor_key: SearchKey = (neighbor_coord, current.layer);
+                // C++ getCell(expansionLayer, x, y) returns the ground
+                // cell when the elevated slot is absent/Impassable, and the
+                // cell pointer IS the node identity. Key on the RESOLVED layer
+                // so fallback neighbors are the single ground node — not a
+                // phantom elevated duplicate — while existing elevated cells
+                // key on their own layer (AIPathfind.cpp:6148-6156).
+                // None means off-map: C++ `if (newCell == NULL) continue`.
+                let Some(neighbor_layer) = self.resolved_layer_at(neighbor_coord, expansion_layer)
+                else {
+                    continue;
+                };
+                let neighbor_key: SearchKey = (neighbor_coord, neighbor_layer);
                 // C++ AIPathfind.cpp:6167-6180: onList = getOpen() || getClosed(); skip.
                 // Never update g / never reopen from examineNeighboringCells.
                 let Entry::Vacant(neighbor) = visits.entry(neighbor_key) else {
@@ -910,7 +956,7 @@ impl AStarPathfinder {
 
                 let naturally_passable = self.is_passable_on_layer_with_policy(
                     neighbor_coord,
-                    current.layer,
+                    expansion_layer,
                     surfaces,
                     is_crusher,
                     ignore,
@@ -919,7 +965,7 @@ impl AStarPathfinder {
                 // C++ dozerHack: KINDOF_DOZER + CELL_OBSTACLE + non-enemy obstacle.
                 let dozer_hack = if !naturally_passable && !force_ok {
                     matches!(
-                        self.get_cell_on_layer(neighbor_coord, current.layer)
+                        self.get_cell_on_layer(neighbor_coord, expansion_layer)
                             .map(|c| c.get_type()),
                         Some(PathfindCellType::Obstacle)
                     ) && dozer_obstacle_ok
@@ -954,7 +1000,7 @@ impl AStarPathfinder {
                 let mut movement_cost = self.movement_cost_with_policy(
                     current.coord,
                     neighbor_coord,
-                    current.layer,
+                    expansion_layer,
                     surfaces,
                     is_crusher,
                     ignore,
@@ -978,7 +1024,7 @@ impl AStarPathfinder {
                 }
                 // C++ examineNeighboringCells: pinched gets EXTRA COST_ORTHOGONAL
                 // on top of costSoFar's COST_DIAGONAL pinched surcharge.
-                let neighbor_cell = self.get_cell_on_layer(neighbor_coord, current.layer);
+                let neighbor_cell = self.get_cell_on_layer(neighbor_coord, expansion_layer);
                 if neighbor_cell.map(|c| c.is_pinched()).unwrap_or(false) {
                     movement_cost = movement_cost.saturating_add(COST_ORTHOGONAL);
                 }
@@ -986,7 +1032,7 @@ impl AStarPathfinder {
                 // Crusher fences and AIR already paid 100*ORTHO in movement_cost_with_ignore.
                 if let Some(cell) = neighbor_cell {
                     if cell.get_type() == PathfindCellType::Obstacle
-                        && !self.is_ignored_obstacle(neighbor_coord, current.layer, ignore)
+                        && !self.is_ignored_obstacle(neighbor_coord, expansion_layer, ignore)
                     {
                         let paid_in_cost = (naturally_passable && is_crusher)
                             || (naturally_passable && (surfaces & SURFACE_AIR) != 0);
@@ -1009,7 +1055,7 @@ impl AStarPathfinder {
                 }
                 // C++ allyFixedCount > 0 → +3*COST_DIAGONAL (and setBlockedByAlly).
                 if let Some(extra) = extra_cost {
-                    let e = extra(neighbor_coord, current.layer);
+                    let e = extra(neighbor_coord, expansion_layer);
                     if e >= u32::MAX / 8 {
                         continue; // C++ enemyFixed / clearCellForDiameter miss
                     }
@@ -1041,7 +1087,7 @@ impl AStarPathfinder {
                 // First visit only (onList already skipped). C++ 6321-6327 is unreachable
                 // after the 6177-6180 continue.
                 let ally_blocked =
-                    blocked_by_ally.is_some_and(|observe| observe(neighbor_coord, current.layer));
+                    blocked_by_ally.is_some_and(|observe| observe(neighbor_coord, expansion_layer));
                 neighbor.insert(SearchVisit::open(tentative_g, Some(current_key), ally_blocked));
 
                 // Calculate h_score and f_score
@@ -1057,7 +1103,7 @@ impl AStarPathfinder {
                 // Matches C++ at AIPathfind.cpp:6354
                 let neighbor_node = AStarNode {
                     coord: neighbor_coord,
-                    layer: current.layer,
+                    layer: neighbor_layer,
                     g_score: tentative_g,
                     f_score,
                     enqueue_order: 0,
