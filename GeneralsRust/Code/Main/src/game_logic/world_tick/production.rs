@@ -1457,10 +1457,16 @@ impl GameLogic {
             {
                 self.stealth_fighter_science.record_production_spawn();
             }
+            // Airfield outputs are placed by ParkingPlace exitObjectViaDoor:
+            // ParkInHangars=Yes jets are already docked (is_parked_at_airfield);
+            // ParkInHangars=No jets hold a reserved stall and taxi
+            // hangarInternal -> parkingSpace, so neither may be repositioned
+            // to the factory exit pose nor given the rally exit path.
             let parked_jet = self
                 .objects
                 .get(&new_id)
-                .is_some_and(|unit| unit.is_parked_at_airfield());
+                .is_some_and(|unit| unit.is_parked_at_airfield())
+                || self.aircraft_parking_stall(new_id).is_some();
 
             // Wave 739: sole-tick keeps create_object/GW exit pose; non-sole
             // applies factory exit pose residual at UnitCreatePoint (no spawn jitter).

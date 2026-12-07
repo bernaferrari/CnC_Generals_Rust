@@ -239,6 +239,7 @@ impl GameLogic {
                 }
                 JetAiTickAction::None => {}
             }
+            self.maybe_dock_produced_taxi_jet(id, effects);
         }
         for id in transfers {
             self.transfer_runway_reservation_to_next_in_line(id);
@@ -1886,29 +1887,50 @@ impl GameLogic {
         {
             return false;
         }
-        let Some(jet) = self.objects.get_mut(&jet_id) else {
-            return false;
-        };
-        jet.set_orientation_with_partition_owner(
-            info.hangar_internal_orient,
-            &mut self.partition_manager,
-        );
-        jet.set_parking_reference_with_partition_owner(
-            Some(producer_id),
-            &mut self.partition_manager,
-        );
-        jet.set_ai_state(
-            AIState::Docked,
-            self.frame,
-            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-        );
-        jet.set_status_moving(false);
-        jet.status.airborne_target = false;
-        jet.apply_taxiing_locomotor_set_for_surfaces_in(
-            taxi_surfaces,
-            self.locomotor_definitions.receiving(),
-        );
-        jet.movement.clear_path();
+        // C++ exitObjectViaDoor: for ParkInHangars=No the produced jet spawns
+        // at hangarInternal and taxies to its distinct parkingSpace through
+        // aiFollowExitProductionPath; only ParkInHangars=Yes (parkingSpace ==
+        // hangarInternal) docks immediately.
+        let taxis_to_parking = horiz_dist_sq(info.hangar_internal, info.parking_space) > 1.0;
+        {
+            let Some(jet) = self.objects.get_mut(&jet_id) else {
+                return false;
+            };
+            jet.set_orientation_with_partition_owner(
+                info.hangar_internal_orient,
+                &mut self.partition_manager,
+            );
+            if taxis_to_parking {
+                jet.status.airborne_target = false;
+                jet.apply_taxiing_locomotor_set_for_surfaces_in(
+                    taxi_surfaces,
+                    self.locomotor_definitions.receiving(),
+                );
+            } else {
+                jet.set_parking_reference_with_partition_owner(
+                    Some(producer_id),
+                    &mut self.partition_manager,
+                );
+                jet.set_ai_state(
+                    AIState::Docked,
+                    self.frame,
+                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+                );
+                jet.set_status_moving(false);
+                jet.status.airborne_target = false;
+                jet.apply_taxiing_locomotor_set_for_surfaces_in(
+                    taxi_surfaces,
+                    self.locomotor_definitions.receiving(),
+                );
+                jet.movement.clear_path();
+            }
+        }
+        if taxis_to_parking {
+            // C++ exitObjectViaDoor aiFollowExitProductionPath(exitPath =
+            // [parkingSpace], producer is ignoreObstacle). The jet docks at
+            // its stall on arrival (maybe_dock_produced_taxi_jet).
+            self.follow_exit_production_path(jet_id, &[info.parking_space], Some(producer_id));
+        }
         {}
         self.admit_object_drawable_deselection(jet_id);
         self.sync_airfield_hangar_doors(producer_id);
@@ -2909,6 +2931,67 @@ impl GameLogic {
             jet.set_status_moving(true);
         }
         true
+    }
+
+    /// Production-exit taxi completion (C++ exitObjectViaDoor residual): a
+    /// non-helipad jet produced at a ParkInHangars=No airfield taxies
+    /// hangarInternal -> parkingSpace through aiFollowExitProductionPath and
+    /// parks once it reaches its reserved stall. Takeoff/landing taxi legs
+    /// are excluded by their own state markers; only the production-exit
+    /// leg matches this predicate.
+    fn maybe_dock_produced_taxi_jet(
+        &mut self,
+        jet_id: ObjectId,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        let Some(jet) = self.objects.get(&jet_id) else {
+            return;
+        };
+        if !jet.is_alive() || !Self::is_aircraft(jet) {
+            return;
+        }
+        if Self::object_is_produced_at_helipad(jet) {
+            return;
+        }
+        if jet.status.airborne_target || jet.contained_by.is_some() {
+            return;
+        }
+        if jet.jet_ai.taxi_to_takeoff
+            || jet.jet_ai.takeoff_in_progress
+            || jet.jet_ai.landing_in_progress
+            || jet.jet_ai.rtb_landing_phase != 0
+        {
+            return;
+        }
+        let Some(af_id) = jet.producer_id else {
+            return;
+        };
+        if !self.airfield_has_reserved_space(af_id, jet_id) {
+            return;
+        }
+        if !self
+            .objects
+            .get(&af_id)
+            .is_some_and(Self::has_usable_airfield_parking_behavior)
+        {
+            return;
+        }
+        let Some(info) = self.calc_airfield_pp_info(af_id, jet_id, effects.pristine_bones) else {
+            return;
+        };
+        // ParkInHangars=Yes jets dock at placement and never reach here
+        // uncontained; a hangar==parking pose has nothing to taxi to.
+        if horiz_dist_sq(info.hangar_internal, info.parking_space) <= 1.0 {
+            return;
+        }
+        let Some(pos) = self.objects.get(&jet_id).map(|jet| jet.get_position()) else {
+            return;
+        };
+        const WAYPOINT_SQ: f32 = 12.0 * 12.0;
+        if horiz_dist_sq(pos, info.parking_space) > WAYPOINT_SQ {
+            return;
+        }
+        self.dock_jet_at_airfield_pad_with_effects(jet_id, af_id, info.parking_space, effects);
     }
 
     fn dock_jet_at_airfield_pad(

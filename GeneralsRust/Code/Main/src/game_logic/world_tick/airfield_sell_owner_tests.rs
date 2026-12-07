@@ -569,9 +569,15 @@ fn airfield_pose_callbacks_deliver_tree_fx_to_the_receiving_owner_before_parking
             peer_position
         );
         assert_eq!(world.host_object(jet).unwrap().get_position(), position);
-        if entry < 2 {
+        if entry == 0 {
             assert_eq!(world.host_object(jet).unwrap().contained_by, Some(rack));
             assert_eq!(world.host_object(jet).unwrap().ai_state(), AIState::Docked);
+        } else if entry == 1 {
+            // ParkInHangars=No (C++ exitObjectViaDoor): the produced jet spawns
+            // at hangarInternal and taxies to its parkingSpace through
+            // aiFollowExitProductionPath instead of docking in place.
+            assert_eq!(world.host_object(jet).unwrap().contained_by, None);
+            assert_ne!(world.host_object(jet).unwrap().ai_state(), AIState::Docked);
         }
         let pose = world.host_object(jet).unwrap().get_position();
         peer.reset();
