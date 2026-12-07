@@ -136,8 +136,12 @@ pub use particle_manager::{
     ObjectId as ParticleObjectId, ParticlePriorityType, ParticleShaderType, ParticleSystemId,
     ParticleSystemManager, ParticleSystemTemplate, ParticleType as CppParticleTypeEnum,
     RGBColorKeyframe, RandomKeyframe, SampleParticleRandomVariable, WindMotion,
+    initialize_particle_system_manager,
+};
+#[cfg(test)]
+pub(crate) use particle_manager::{
     get_particle_system_manager, get_particle_system_manager_mut,
-    initialize_particle_system_manager, register_particle_system_manager_bridge,
+    register_particle_system_manager_bridge,
 };
 
 pub use heat_haze::{

@@ -1,13 +1,20 @@
 use game_client_rust::effects::particle_manager::ParticleSystemManager;
 use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::common_services::{CommonServices, with_common_services};
 use game_engine::common::ini::ini_particle_sys::IniParticleSys;
 use game_engine::common::system::file_system::get_file_system;
 use game_engine::common::system::local_file_system::LocalFileSystem;
 use std::collections::HashMap;
 use std::fs;
+use std::sync::Arc;
 
 #[test]
 fn receiving_map_admission_uses_each_manager_base_and_ordered_overlays() {
+    let common = Arc::new(CommonServices::new());
+    with_common_services(&common, check_receiving_map_admission);
+}
+
+fn check_receiving_map_admission() {
     const COMMON_ONLY: &str = "Yju10gCommonOnlyParticle";
     let root = tempfile::tempdir().unwrap();
     let particle_ini = root.path().join("Data/INI/ParticleSystem.ini");
@@ -103,9 +110,4 @@ fn receiving_map_admission_uses_each_manager_base_and_ordered_overlays() {
             .system_lifetime,
         29
     );
-
-    let global = game_engine::common::ini::ini_particle_sys::get_particle_system_manager().unwrap();
-    global
-        .write()
-        .remove_template(&AsciiString::from(COMMON_ONLY));
 }

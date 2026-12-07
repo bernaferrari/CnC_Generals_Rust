@@ -1180,7 +1180,6 @@ impl GameClient {
         crate::effects::particle_manager::initialize_particle_system_manager(
             &mut self.drawables.particles,
         );
-        crate::effects::particle_manager::register_particle_system_manager_bridge();
 
         if self.subsystem_manager.decal_manager.is_none() {
             let decals = Arc::new(Mutex::new(DecalManager::default()));

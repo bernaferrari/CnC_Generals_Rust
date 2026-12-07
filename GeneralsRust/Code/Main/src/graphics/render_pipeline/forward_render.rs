@@ -24,7 +24,7 @@ struct LaserCallbackPack {
 #[cfg(feature = "game_client")]
 use super::particle_camera::ParticleCamera;
 #[cfg(feature = "game_client")]
-use game_client::effects::{ParticleRenderer, get_particle_system_manager};
+use game_client::effects::ParticleRenderer;
 #[cfg(feature = "game_client")]
 use game_client::system::smudge::get_smudge_manager;
 

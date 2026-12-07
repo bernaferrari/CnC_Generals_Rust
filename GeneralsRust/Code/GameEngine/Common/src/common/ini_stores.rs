@@ -47,7 +47,7 @@ use crate::common::rts::special_power::SpecialPowerStore as RtsSpecialPowerStore
 use crate::common::ini::ini_mouse::CursorInfo;
 use crate::common::ini::ini_object::ObjectDefinition;
 use std::collections::HashMap;
-use crate::common::ini::ini::{BlockParse, ParticleSystemLiveOverlay};
+use crate::common::ini::ini::BlockParse;
 use crate::common::ini::ini_challenge_generals::{ChallengeGenerals, ChallengeGeneralsLoadError};
 use std::sync::OnceLock;
 
@@ -95,8 +95,6 @@ pub struct IniStores {
     pub object_definitions: Arc<RwLock<HashMap<String, ObjectDefinition>>>,
     /// Runtime-registered INI block parsers (client overlays).
     pub extra_block_parsers: RwLock<Vec<BlockParse>>,
-    /// Live GameClient ParticleSystemManager overlay for map.ini blocks.
-    pub particle_system_live_overlay: RwLock<Option<ParticleSystemLiveOverlay>>,
     /// Map-cache display-name text provider (GameTextManager bridge).
     pub game_text_provider: Mutex<Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>>,
     /// Authored ChallengeMode.ini personas (C++ TheChallengeGenerals table).
@@ -147,7 +145,6 @@ impl Default for IniStores {
             cursor_info: Arc::new(ParkingRwLock::new(HashMap::new())),
             object_definitions: Arc::new(RwLock::new(HashMap::new())),
             extra_block_parsers: RwLock::new(Vec::new()),
-            particle_system_live_overlay: RwLock::new(None),
             game_text_provider: Mutex::new(None),
             challenge_generals: OnceLock::new(),
         }

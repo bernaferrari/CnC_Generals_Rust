@@ -45,7 +45,9 @@ use crate::display::view::{
 };
 use crate::effects::decals::DecalManager;
 use crate::effects::fxlist_integration::ParticleSystemFXNugget;
-use crate::effects::particle_manager::{GameClientRandomVariable, get_particle_system_manager_mut};
+use crate::effects::particle_manager::GameClientRandomVariable;
+#[cfg(test)]
+use crate::effects::particle_manager::get_particle_system_manager_mut;
 use crate::effects::ray_effect_system::create_ray_effect_by_template_in_world;
 use crate::effects::tracer_fx::spawn_tracer_drawable_like_cpp_in_world;
 use crate::message_stream::game_message::Coord3D as MessageCoord3D;
@@ -2064,6 +2066,7 @@ struct ParticleSystemWrapper {
     nugget: ParticleSystemFXNugget,
 }
 
+#[cfg(test)]
 impl ParticleSystemWrapper {
     fn run_fx_pos(
         &self,
@@ -2169,6 +2172,21 @@ impl ParticleSystemWrapper {
     }
 }
 
+#[cfg(not(test))]
+impl FXNugget for ParticleSystemWrapper {
+    // The receiving FX runtime dispatches this definition with its particle manager.
+    fn do_fx_pos(
+        &self,
+        _: Option<&Coord3D>,
+        _: Option<&Matrix3D>,
+        _: f32,
+        _: Option<&Coord3D>,
+        _: f32,
+    ) {
+    }
+}
+
+#[cfg(test)]
 impl FXNugget for ParticleSystemWrapper {
     fn do_fx_pos(
         &self,

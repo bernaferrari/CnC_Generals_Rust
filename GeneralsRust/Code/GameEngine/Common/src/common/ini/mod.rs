@@ -86,7 +86,7 @@ pub use generals_game_domain::ini::parse_decimal_integer_prefix;
 // Re-export main types from the batch 1 modules
 pub use ini::{
     FieldParse, INI, INIError, INIFieldParseProc, INILoadType, INIResult, LookupListRec,
-    ParticleSystemLiveOverlay, register_block_parser, register_particle_system_live_overlay,
+    register_block_parser,
 };
 pub use ini_ai_data::{
     AIData, AiSideBuildList, AiSideInfo, BuildListEntry, SkillSet, get_ai_data_store,

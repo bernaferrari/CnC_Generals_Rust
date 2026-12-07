@@ -11,6 +11,7 @@ use std::sync::Mutex;
 
 use gamelogic::helpers::{ClientObjectDrawPort, ClientVisualHandle};
 
+#[cfg(test)]
 use crate::effects::particle_manager::get_particle_system_manager_mut;
 
 const W3D_FRAME_LENGTH_MS: u32 = 33;
@@ -179,7 +180,8 @@ pub fn run_dual_world_cpu_phases(
     #[cfg(test)]
     phases.push(ClientDrawPhase::UpdateViews);
 
-    update_particles_after_transforms(logic_frame);
+    #[cfg(test)]
+    update_fixture_particles_after_transforms(logic_frame);
     #[cfg(test)]
     phases.push(ClientDrawPhase::ParticleUpdate);
     #[cfg(test)]
@@ -195,7 +197,8 @@ pub fn run_dual_world_cpu_phases(
     }
 }
 
-fn update_particles_after_transforms(logic_frame: u32) {
+#[cfg(test)]
+fn update_fixture_particles_after_transforms(logic_frame: u32) {
     if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
         if let Some(manager) = manager_guard.as_mut() {
             manager.update(0, logic_frame);

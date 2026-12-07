@@ -108,29 +108,6 @@ pub struct BlockParse {
     pub parse: INIBlockParse,
 }
 
-/// C++ INIParticleSys.cpp overlays `TheParticleSystemManager`. Common's
-/// own registry is not the live GameClient manager; GameClient registers
-/// this hook so map.ini / INI::load ParticleSystem blocks reach the live path.
-pub type ParticleSystemLiveOverlay =
-    fn(name: &str, properties: &HashMap<String, String>, load_type: INILoadType);
-
-pub fn register_particle_system_live_overlay(overlay: ParticleSystemLiveOverlay) {
-    let services = crate::common::common_services::common_services();
-    if let Ok(mut guard) = services.ini.particle_system_live_overlay.write() {
-        *guard = Some(overlay);
-    }
-}
-
-fn particle_system_live_overlay() -> Option<ParticleSystemLiveOverlay> {
-    let services = crate::common::common_services::common_services();
-    services
-        .ini
-        .particle_system_live_overlay
-        .read()
-        .ok()
-        .and_then(|guard| *guard)
-}
-
 /// Register an additional INI block parser at runtime (used by client-side modules).
 pub fn register_block_parser(token: &'static str, parse: INIBlockParse) -> bool {
     let services = crate::common::common_services::common_services();
@@ -732,9 +709,6 @@ fn parse_particle_system_block(ini: &mut INI) -> INIResult<()> {
         return Ok(());
     }
     // C++ INIParticleSys.cpp:24-32 — find-or-create on TheParticleSystemManager.
-    if let Some(overlay) = particle_system_live_overlay() {
-        overlay(&name, &properties, ini.get_load_type());
-    }
     let template = super::ini_particle_sys::IniParticleSys::parse_particle_system_block(
         AsciiString::from(name.as_str()),
         properties,
@@ -3427,35 +3401,24 @@ End
     }
 
     #[test]
-    fn particle_system_block_invokes_live_overlay_hook() {
+    fn particle_system_block_registers_authored_properties() {
         match crate::test_process::run_bounded(
             module_path!(),
-            "particle_system_block_invokes_live_overlay_hook",
+            "particle_system_block_registers_authored_properties",
         ) {
             crate::test_process::TestProcess::ParentVerified => return,
             crate::test_process::TestProcess::Child => {}
         }
-        // C++ INIParticleSys.cpp:24-32 overlays TheParticleSystemManager.
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        // Observation only: this exact child owns its installed fn-pointer hook.
-        struct CallbackCountSlot(AtomicUsize);
-        impl std::ops::Deref for CallbackCountSlot {
-            type Target = AtomicUsize;
-            fn deref(&self) -> &Self::Target { &self.0 }
-        }
-        static CALLBACK_COUNT: CallbackCountSlot = CallbackCountSlot(AtomicUsize::new(0));
-        fn hook(name: &str, properties: &HashMap<String, String>, _load_type: INILoadType) {
-            assert_eq!(name, "MapOverrideSmoke");
-            assert_eq!(properties.get("Priority").map(String::as_str), Some("NONE"));
-            CALLBACK_COUNT.0.fetch_add(1, Ordering::Relaxed);
-        }
-        CALLBACK_COUNT.0.store(0, Ordering::Relaxed);
-        register_particle_system_live_overlay(hook);
-        let src = "ParticleSystem MapOverrideSmoke\n  Priority = NONE\n  IsOneShot = No\nEnd\n";
+        let src = "ParticleSystem MapOverrideSmoke\n  Priority = NONE\n  IsOneShot = Yes\nEnd\n";
         let mut ini = INI::new();
         ini.with_inline_source(src, |ini| ini.parse_current_file())
             .expect("ParticleSystem NONE must parse");
-        assert_eq!(CALLBACK_COUNT.0.load(Ordering::Relaxed), 1);
+        let template = super::super::ini_particle_sys::IniParticleSys::find_template_by_name(
+            &AsciiString::from("MapOverrideSmoke"),
+        )
+        .expect("registered particle template");
+        assert_eq!(template.priority, 0);
+        assert!(template.is_one_shot);
     }
 }
 
