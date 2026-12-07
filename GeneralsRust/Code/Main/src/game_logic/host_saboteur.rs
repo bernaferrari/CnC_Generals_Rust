@@ -30,6 +30,7 @@
 
 use crate::game_logic::{GameLogic, KindOf, Object, ObjectId};
 use game_engine::common::system::kind_of::KindOfMask;
+use generals_sim::crate_pickup::power_plant_sabotage::PowerPlantSabotagePickup;
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
@@ -391,25 +392,19 @@ impl GameLogic {
         } else {
             &[]
         };
-        let target_kinds = KindOfMask::from_bits_retain(target.kind_of_cpp_mask());
-        let target_is_building = target.is_kind_of(KindOf::Structure);
-        let target_has_ai = target.has_ai_update_interface();
-        let source_above_terrain = source.is_above_terrain();
+        let pickup = PowerPlantSabotagePickup {
+            target_kinds: KindOfMask::from_bits_retain(target.kind_of_cpp_mask()),
+            target_has_ai: target.has_ai_update_interface(),
+            source_above_terrain: source.is_above_terrain(),
+            same_owner: source.owner_player_id == target.owner_player_id,
+            target_owner_is_human: target_player.map(|player| player.is_human),
+        };
         rules
             .iter()
             .filter(move |rule| {
-                let building_pickup = rule.building_pickup && target_is_building;
-                (building_pickup || (target_has_ai && !source_above_terrain))
-                    && target_kinds.contains(rule.required_kind_of)
-                    && !target_kinds.intersects(rule.forbidden_kind_of)
-                    && (!rule.forbid_owner || source.owner_player_id != target.owner_player_id)
-                    && target_player.is_none_or(|player| {
-                        (!rule.human_only || player.is_human)
-                            && rule
-                                .pickup_science
-                                .as_deref()
-                                .is_none_or(|science| player.has_unlocked_science(science))
-                    })
+                rule.allows_pickup(pickup, |science| {
+                    target_player.is_some_and(|player| player.has_unlocked_science(science))
+                })
             })
             .map(|rule| rule.duration_frames)
             .chain(legacy_duration)
@@ -572,6 +567,13 @@ Object MissionCharge
     PickupScience = SCIENCE_TargetLicense
     SabotagePowerDuration = 1000
   End
+  Behavior = SabotagePowerPlantCrateCollide SecondPowerTag
+    RequiredKindOf = +FS_POWER
+    BuildingPickup = Yes
+    HumanOnly = Yes
+    PickupScience = SCIENCE_TargetLicense
+    SabotagePowerDuration = 1500ms
+  End
 End
 Object CandidatePlant
   KindOf = STRUCTURE FS_POWER
@@ -599,21 +601,21 @@ End";
         let target = world
             .create_object_for_player("CandidatePlant", 1, glam::Vec3::X)
             .unwrap();
-        let duration = |world: &GameLogic| {
+        let durations = |world: &GameLogic| {
             world
                 .power_plant_sabotage_durations(
                     world.host_object(source).unwrap(),
                     world.host_object(target).unwrap(),
                 )
-                .next()
+                .collect::<Vec<_>>()
         };
-        assert_eq!(duration(&world), None);
+        assert!(durations(&world).is_empty());
         assert!(world.get_player_mut(0).unwrap().unlock_science(science));
-        assert_eq!(duration(&world), None);
+        assert!(durations(&world).is_empty());
         assert!(world.get_player_mut(1).unwrap().unlock_science(science));
-        assert_eq!(duration(&world), Some(30));
+        assert_eq!(durations(&world), [30, 45]);
         world.get_player_mut(1).unwrap().is_human = false;
-        assert_eq!(duration(&world), None);
+        assert!(durations(&world).is_empty());
     }
 
     #[test]

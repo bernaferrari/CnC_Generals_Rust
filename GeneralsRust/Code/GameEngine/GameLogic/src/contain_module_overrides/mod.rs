@@ -254,6 +254,7 @@ use crate::object::collide::crate_collide::heal_crate_collide::{
 use crate::object::collide::crate_collide::money_crate_collide::{
     MoneyCrateCollide, MoneyCrateCollideModuleData,
 };
+use generals_sim::crate_pickup::power_plant_sabotage::SabotagePowerPlantCrateCollideModuleData;
 use crate::object::collide::crate_collide::sabotage_command_center_crate_collide::{
     SabotageCommandCenterCrateCollide, SabotageCommandCenterCrateCollideModuleData,
 };
@@ -266,9 +267,7 @@ use crate::object::collide::crate_collide::sabotage_internet_center_crate_collid
 use crate::object::collide::crate_collide::sabotage_military_factory_crate_collide::{
     SabotageMilitaryFactoryCrateCollide, SabotageMilitaryFactoryCrateCollideModuleData,
 };
-use crate::object::collide::crate_collide::sabotage_power_plant_crate_collide::{
-    SabotagePowerPlantCrateCollide, SabotagePowerPlantCrateCollideModuleData,
-};
+use crate::object::collide::crate_collide::sabotage_power_plant_crate_collide::SabotagePowerPlantCrateCollide;
 use crate::object::collide::crate_collide::sabotage_superweapon_crate_collide::{
     SabotageSuperweaponCrateCollide, SabotageSuperweaponCrateCollideModuleData,
 };

@@ -1,7 +1,7 @@
 use game_engine::common::thing::builder_ai_data::{DozerAIUpdateModuleData, WorkerAIUpdateModuleData};
 use super::*;
 use crate::assets::AuthoredDrawModel;
-use gamelogic::object::collide::crate_collide::sabotage_power_plant_crate_collide::PowerPlantSabotageRule;
+use generals_sim::crate_pickup::power_plant_sabotage::PowerPlantSabotageRule;
 use std::sync::Arc;
 
 /// ActiveBody subclasses expose health/history; InactiveBody inherits the

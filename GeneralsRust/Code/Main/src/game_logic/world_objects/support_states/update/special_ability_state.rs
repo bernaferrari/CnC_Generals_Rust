@@ -1,3 +1,4 @@
+use generals_sim::crate_pickup::power_plant_sabotage::power_sabotage_deadline;
 use super::*;
 
 impl GameLogic {
@@ -566,7 +567,8 @@ impl GameLogic {
                                         .get(&special_target_id)
                                         .and_then(|target| self.player_owner_for_host_object(target))
                                     {
-                                        self.sabotage_player_power(owner, self.frame.wrapping_add(duration));
+                                        let deadline = power_sabotage_deadline(self.frame, duration);
+                                        self.sabotage_player_power(owner, deadline);
                                     }
                                 }
                             }

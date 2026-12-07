@@ -133,7 +133,7 @@ impl ThingTemplate {
         content: &game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
     ) -> Result<(), String> {
         use game_engine::common::system::kind_of::KindOfMask;
-        use gamelogic::object::collide::crate_collide::sabotage_power_plant_crate_collide::PowerPlantSabotageRule;
+        use generals_sim::crate_pickup::power_plant_sabotage::PowerPlantSabotageRule;
 
         let sabotage_rules =
             PowerPlantSabotageRule::from_admitted_template(plan, content.science_facts_ref())?;

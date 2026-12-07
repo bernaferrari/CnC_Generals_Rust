@@ -489,17 +489,23 @@ fn parse_max_money(
     Ok(())
 }
 
-// Both crate modules share the same parsers for their base fields.
+// Crate modules share the same parsers for their base fields.
 macro_rules! crate_fields {
     ($($token:literal => $parse:ident),+ $(,)?) => {
+        crate_fields![
+            kind_of = (parse_required_kind_of, parse_forbidden_kind_of);
+            $($token => $parse),+
+        ]
+    };
+    (kind_of = ($required:ident, $forbidden:ident); $($token:literal => $parse:ident),+ $(,)?) => {
         &[
             IniFieldParse {
                 token: "RequiredKindOf",
-                parse: |ini, data, tokens| parse_required_kind_of(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| $required(ini, &mut data.base, tokens),
             },
             IniFieldParse {
                 token: "ForbiddenKindOf",
-                parse: |ini, data, tokens| parse_forbidden_kind_of(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| $forbidden(ini, &mut data.base, tokens),
             },
             IniFieldParse {
                 token: "ForbidOwnerPlayer",
@@ -554,6 +560,8 @@ const SALVAGE_CRATE_COLLIDE_FIELDS: &[IniFieldParse<SalvageCrateCollideModuleDat
     "MinMoney" => parse_min_money,
     "MaxMoney" => parse_max_money,
 ];
+
+pub mod power_plant_sabotage;
 
 #[cfg(test)]
 mod tests {
