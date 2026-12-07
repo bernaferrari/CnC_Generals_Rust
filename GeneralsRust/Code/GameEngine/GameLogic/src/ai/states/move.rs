@@ -1776,16 +1776,16 @@ impl AIMoveToState {
                     .map(|p| p.get_velocity().length())
                     .unwrap_or(0.0);
                 let lead_distance = 0.5 * delta.length() * goal_speed / my_speed;
-                if let Some(physics) = goal_guard.get_physics() {
-                    let vel = physics.get_velocity();
-                    let vel_len = vel.length();
-                    if vel_len > 0.001 {
-                        let dir = vel / vel_len;
-                        new_goal.x += dir.x * lead_distance;
-                        new_goal.y += dir.y * lead_distance;
-                        new_goal.z += dir.z * lead_distance;
-                    }
+                // C++ AIStates.cpp:2093-2098: the lead is applied along the goal
+                // object's facing unit-direction vector (transform X axis,
+                // Thing::getUnitDirectionVector3D), not its velocity direction.
+                let mut dir = goal_guard.get_transform_matrix().x_axis.truncate();
+                if dir.length_squared() > 1e-6 {
+                    dir = dir.normalize();
                 }
+                new_goal.x += dir.x * lead_distance;
+                new_goal.y += dir.y * lead_distance;
+                new_goal.z += dir.z * lead_distance;
             }
             self.goal_position = new_goal;
             if !self.is_same_position(

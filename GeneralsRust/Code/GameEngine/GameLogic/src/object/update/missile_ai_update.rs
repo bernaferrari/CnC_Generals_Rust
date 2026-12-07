@@ -571,6 +571,17 @@ impl MissileAIUpdate {
     ) {
         self.launcher_id = launcher.unwrap_or(INVALID_ID);
         self.detonation_weapon_tmpl = detonation_weapon;
+        // C++ MissileAIUpdate.cpp:178: the warhead inherits the launcher's
+        // weapon-bonus condition flags at launch time.
+        self.extra_bonus_flags = launcher
+            .and_then(TheGameLogic::find_object_by_id)
+            .and_then(|launcher_obj| {
+                launcher_obj
+                    .read()
+                    .ok()
+                    .map(|guard| guard.get_weapon_bonus_condition())
+            })
+            .unwrap_or_else(crate::common::types::WeaponBonusConditionFlags::none);
 
         self.projectile_fire_at_object_or_position(
             victim,
@@ -604,10 +615,10 @@ impl MissileAIUpdate {
                 .and_then(|weak| weak.upgrade())
             {
                 initial_vel_to_use = weapon.get_projectile_speed();
+                // C++ MissileAIUpdate.cpp:198-211: m_maxAccel is only overridden
+                // inside the UseWeaponSpeed branch; otherwise it stays BIGNUM.
+                self.max_accel = initial_vel_to_use;
             }
-        }
-        if initial_vel_to_use > 0.0 {
-            self.max_accel = initial_vel_to_use;
         }
 
         // Calculate launch direction with Z boost for upward trajectory
@@ -628,14 +639,13 @@ impl MissileAIUpdate {
         self.is_tracking_target = false;
 
         // Set up target tracking
-        if let Some(victim_id) = victim {
-            if self.data().try_to_follow_target {
-                self.original_target_pos = *victim_pos;
-                self.is_tracking_target = true;
-                self.victim_id = victim_id;
-            }
+        if victim.is_some() && self.data().try_to_follow_target {
+            self.original_target_pos = *victim_pos;
+            self.is_tracking_target = true;
+            self.victim_id = victim.unwrap_or(INVALID_ID);
         } else {
-            // Position-only target
+            // C++ MissileAIUpdate.cpp:261-271: object victims with
+            // TryToFollowTarget = No fall back to a coordinate shot.
             self.original_target_pos = *victim_pos;
             self.victim_id = INVALID_ID;
         }
@@ -1525,11 +1535,11 @@ impl MissileAIUpdateBehavior {
 
             if let Ok(obj_guard) = projectile_arc.read() {
                 if let Some(ai) = obj_guard.get_ai_update_interface() {
-                    if let Some(victim_id) = victim {
-                        if self.update.data().try_to_follow_target {
-                            ai.ai_move_to_object(victim_id, CMD_FROM_AI);
-                        }
+                    if victim.is_some() && self.update.data().try_to_follow_target {
+                        ai.ai_move_to_object(victim.unwrap_or(INVALID_ID), CMD_FROM_AI);
                     } else {
+                        // C++ MissileAIUpdate.cpp:261-271: object victims with
+                        // TryToFollowTarget = No also fall back to a coordinate shot.
                         let mut initial_pos = *victim_pos;
                         if self.update.data().lock_distance > 0.0 {
                             initial_pos.z += APPROACH_HEIGHT;
@@ -1553,11 +1563,16 @@ impl MissileAIUpdateBehavior {
                 let launch_ai = obj_guard.get_ai_update_interface();
                 drop(obj_guard);
                 if let Some(ai) = launch_ai {
-                    if let Ok(mut ai_guard) = ai.try_lock() {
-                        ai_guard.with_cur_locomotor_mut(&mut |loco| {
-                            loco.set_max_speed(initial_vel);
-                            loco.set_max_acceleration(initial_vel);
-                        });
+                    if use_weapon_speed {
+                        // C++ MissileAIUpdate.cpp:198-211: locomotor speed and
+                        // acceleration caps are only overridden when UseWeaponSpeed
+                        // is set; otherwise the authored locomotor limits stand.
+                        if let Ok(mut ai_guard) = ai.try_lock() {
+                            ai_guard.with_cur_locomotor_mut(&mut |loco| {
+                                loco.set_max_speed(initial_vel);
+                                loco.set_max_acceleration(initial_vel);
+                            });
+                        }
                     }
                 }
                 if let Ok(mut obj_guard) = projectile_arc.write() {
