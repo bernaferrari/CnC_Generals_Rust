@@ -1332,9 +1332,12 @@ impl AudioEventRts {
                 }
                 Some(&self.position_of_audio)
             }
-            // C++ getCurrentPosition returns NULL after the owner has become
-            // dead; the first failed lookup above still returns the last pose.
-            OwnerType::Dead | OwnerType::Invalid => None,
+            // C++ getCurrentPosition (AudioEventRTS.cpp:737-740) returns
+            // &m_positionOfAudio for OT_Dead — the last observed pose — so a
+            // dead owner's sample plays to EOS and its Decay tail; only
+            // OT_INVALID yields NULL (the final fall-through).
+            OwnerType::Dead => Some(&self.position_of_audio),
+            OwnerType::Invalid => None,
         }
     }
 

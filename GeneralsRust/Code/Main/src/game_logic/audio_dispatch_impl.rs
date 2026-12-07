@@ -114,11 +114,6 @@ impl UnitVoiceSlot {
             Self::TaskComplete => "VoiceTaskComplete",
         }
     }
-
-    /// C++ `skip=true` slots take the first unit; move/attack scan to last.
-    pub fn first_unit_wins(self) -> bool {
-        !matches!(self, Self::Move | Self::Attack | Self::AttackAir)
-    }
 }
 
 #[cfg(test)]

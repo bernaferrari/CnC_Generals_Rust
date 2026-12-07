@@ -1577,7 +1577,11 @@ impl GameLogic {
         use crate::game_logic::audio_dispatch_impl::{
             resolve_receiving_unit_voice, resolve_terrorist_in_car_voice,
         };
-        let mut chosen: Option<(String, ObjectId, glam::Vec3, bool)> = None;
+        // C++ pickAndPlayUnitVoiceResponse (CommandXlat.cpp:404-412, 500-508):
+        // the base VoiceMove / VoiceAttack(Air) is adopted only `if (!soundToPlayPtr)`
+        // and skip-slots break outright, so the FIRST selected unit that resolves
+        // the picked voice supplies the event, its ObjectID (voice-stepping
+        // suppression) and the speaker position — never the last.
         for &id in unit_ids {
             let Some(obj) = self.objects.get(&id) else {
                 continue;
@@ -1589,9 +1593,7 @@ impl GameLogic {
                 continue;
             };
             chosen = Some((event, id, obj.get_position(), obj.status.is_carbomb));
-            if slot.first_unit_wins() {
-                break;
-            }
+            break;
         }
         if let Some((event, id, pos, is_carbomb)) = chosen {
             self.queue_audio_event(

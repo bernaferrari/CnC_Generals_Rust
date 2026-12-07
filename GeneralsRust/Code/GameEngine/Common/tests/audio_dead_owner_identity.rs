@@ -23,9 +23,11 @@ fn retired_audio_owner_stops_resolving_without_retiring_peer_identity() {
     second.set_receiving_object_spatial_owner(7, &peer, second_position);
     drop(owner);
 
+    // C++ getCurrentPosition (AudioEventRTS.cpp:737-740) keeps returning the
+    // last pose for OT_Dead — never NULL — so the sample finishes its Decay.
     assert_eq!(first.get_current_position().copied(), Some(first_position));
     assert!(first.is_dead());
-    assert_eq!(first.get_current_position().copied(), None);
+    assert_eq!(first.get_current_position().copied(), Some(first_position));
     assert_eq!(
         second.get_current_position().copied(),
         Some(second_position)
@@ -62,7 +64,21 @@ fn retiring_one_worlds_audio_does_not_stop_the_peer_world() {
     drop(owner);
     manager.update();
     manager.update();
-    assert_eq!(manager.active_event_count(), 1);
-    assert!(manager.active_event_portion(1001).is_none());
+    // C++ processPlayingList (MilesAudioManager.cpp:2296-2304): a dead owner's
+    // positional sample is not released — stopAudioEvent only sets m_requestStop
+    // so the portion finishes and the Decay tail plays. The peer world is untouched.
+    assert_eq!(manager.active_event_count(), 2);
+    assert!(manager.active_event_portion(1001).is_some());
+    assert!(
+        manager
+            .active_event_mut_for_test(1001)
+            .is_some_and(|event| event.get_request_stop()),
+        "dead owner must request-stop, not hard-stop"
+    );
+    assert!(
+        manager
+            .active_event_mut_for_test(1002)
+            .is_some_and(|event| !event.get_request_stop())
+    );
     assert!(manager.active_event_portion(1002).is_some());
 }

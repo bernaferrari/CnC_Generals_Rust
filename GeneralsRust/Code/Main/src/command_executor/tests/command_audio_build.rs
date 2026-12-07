@@ -1867,3 +1867,123 @@ fn command_execution_preserves_foreign_scope_during_receiving_hint() {
     assert!(driving.get_player(0).unwrap().logical_retaliation_mode_enabled);
     assert!(!peer.get_player(0).unwrap().logical_retaliation_mode_enabled);
 }
+
+#[test]
+fn group_move_and_attack_voice_come_from_first_selected_unit() {
+    // The template-voice hook is process-wide test state: run alone.
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(module_path!(), "group_move_and_attack_voice_come_from_first_selected_unit", || {
+        // C++ pickAndPlayUnitVoiceResponse (CommandXlat.cpp:404-412, 500-508):
+        // the base VoiceMove / VoiceAttack is adopted only while soundToPlayPtr
+        // is null, so the FIRST selected unit with a voice supplies the event,
+        // its ObjectID and the speaker — never the last.
+        use super::CommandExecutor;
+        use crate::command_system::CommandResult;
+        use crate::game_logic::audio_dispatch_impl::{
+            UnitVoiceSlot, clear_test_template_voices, set_test_template_voice,
+        };
+        use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate, Weapon};
+        use glam::Vec3;
+
+        clear_test_template_voices();
+        set_test_template_voice("GRP_VA", UnitVoiceSlot::Move, "TestGroupVoiceMoveA");
+        set_test_template_voice("GRP_VA", UnitVoiceSlot::Attack, "TestGroupVoiceAttackA");
+        set_test_template_voice("GRP_VB", UnitVoiceSlot::Move, "TestGroupVoiceMoveB");
+        set_test_template_voice("GRP_VB", UnitVoiceSlot::Attack, "TestGroupVoiceAttackB");
+        let mut logic = GameLogic::new();
+        for name in ["GRP_VA", "GRP_VB"] {
+            let mut tpl = ThingTemplate::new(name);
+            tpl.add_kind_of(KindOf::Infantry)
+                .add_kind_of(KindOf::Selectable)
+                .set_health(100.0);
+            logic.templates.insert(name.into(), tpl);
+        }
+        let mut target_tpl = ThingTemplate::new("GRP_TGT");
+        target_tpl
+            .add_kind_of(KindOf::Vehicle)
+            .add_kind_of(KindOf::Selectable)
+            .set_health(100.0);
+        logic.templates.insert("GRP_TGT".into(), target_tpl);
+
+        let a = logic.create_object("GRP_VA", Team::USA, Vec3::ZERO).unwrap();
+        let b = logic
+            .create_object("GRP_VB", Team::USA, Vec3::new(5.0, 0.0, 0.0))
+            .unwrap();
+        let target = logic
+            .create_object("GRP_TGT", Team::China, Vec3::new(30.0, 0.0, 0.0))
+            .unwrap();
+        for unit in [a, b] {
+            let u = logic.host_object_mut(unit).unwrap();
+            crate::fixture_content::arm_slot_with_stats(
+                u,
+                0,
+                Weapon {
+                    damage: 10.0,
+                    range: 80.0,
+                    ..Weapon::default()
+                },
+            );
+        }
+
+        logic.queued_audio_events.clear();
+        {
+            let mut exec = CommandExecutor::new(&mut logic, 0);
+            assert!(
+                exec.execute_move(&[a, b], Vec3::new(40.0, 0.0, 0.0)).unwrap()
+                    == CommandResult::Success
+            );
+        }
+        let moves: Vec<_> = logic
+            .queued_audio_events
+            .iter()
+            .filter(|e| e.event_type.starts_with("TestGroupVoiceMove"))
+            .collect();
+        assert_eq!(moves.len(), 1, "one VoiceMove per group order: {moves:?}");
+        assert_eq!(
+            moves[0].event_type, "TestGroupVoiceMoveA",
+            "first selected unit supplies the move voice"
+        );
+        assert_eq!(moves[0].object_id, Some(a));
+
+        logic.queued_audio_events.clear();
+        {
+            let mut exec = CommandExecutor::new(&mut logic, 0);
+            assert!(
+                exec.execute_move(&[b, a], Vec3::new(60.0, 0.0, 0.0)).unwrap()
+                    == CommandResult::Success
+            );
+        }
+        let moves: Vec<_> = logic
+            .queued_audio_events
+            .iter()
+            .filter(|e| e.event_type.starts_with("TestGroupVoiceMove"))
+            .collect();
+        assert_eq!(moves.len(), 1);
+        assert_eq!(
+            moves[0].event_type, "TestGroupVoiceMoveB",
+            "selection order, not template order, picks the speaker"
+        );
+        assert_eq!(moves[0].object_id, Some(b));
+
+        logic.queued_audio_events.clear();
+        {
+            let mut exec = CommandExecutor::new(&mut logic, 0);
+            assert!(
+                exec.execute_attack(&[a, b], target)
+                    .expect("valid attack fixture")
+                    == CommandResult::Success
+            );
+        }
+        let attacks: Vec<_> = logic
+            .queued_audio_events
+            .iter()
+            .filter(|e| e.event_type.starts_with("TestGroupVoiceAttack"))
+            .collect();
+        assert_eq!(attacks.len(), 1, "one VoiceAttack per group order: {attacks:?}");
+        assert_eq!(
+            attacks[0].event_type, "TestGroupVoiceAttackA",
+            "first selected unit supplies the attack voice"
+        );
+        assert_eq!(attacks[0].object_id, Some(a));
+        clear_test_template_voices();
+    });
+}

@@ -168,7 +168,9 @@ fn attack_portion_advances_to_sound_before_loop_restart() {
 #[test]
 fn dead_owner_and_min_volume_cull_playing_3d() {
     // C++ MilesAudioManager::processPlayingList (MilesAudioManager.cpp:2296-2317)
-    // stops isDead() owners and culls below m_minVolume unless ST_GLOBAL / AP_CRITICAL.
+    // stopAudioEvent only sets m_requestStop for isDead() owners — the sample
+    // plays to EOS and its Decay tail — while culling below m_minVolume unless
+    // ST_GLOBAL / AP_CRITICAL.
     let mut audio = AudioManager::new();
     audio.init();
 
@@ -177,7 +179,17 @@ fn dead_owner_and_min_volume_cull_playing_3d() {
     dead.owner_type = OwnerType::Dead;
     audio.insert_playing_event_for_test(dead);
     audio.update();
-    assert_eq!(audio.active_event_count(), 0, "dead owner must be released");
+    assert_eq!(
+        audio.active_event_count(),
+        1,
+        "dead owner must finish its portion, not be hard-released"
+    );
+    assert!(
+        audio
+            .active_event_mut_for_test(1001)
+            .is_some_and(|event| event.get_request_stop()),
+        "dead owner must request-stop so looping ends and Decay plays"
+    );
 
     let mut quiet = event_from(
         info("EngineFar", AudioType::SoundEffect, 0, ST_WORLD, 1),
@@ -192,7 +204,7 @@ fn dead_owner_and_min_volume_cull_playing_3d() {
     audio.update();
     assert_eq!(
         audio.active_event_count(),
-        0,
+        1,
         "sub-min-volume 3D must be culled"
     );
 
@@ -215,7 +227,7 @@ fn dead_owner_and_min_volume_cull_playing_3d() {
     audio.update();
     assert_eq!(
         audio.active_event_count(),
-        1,
+        2,
         "ST_GLOBAL must survive min-volume cull"
     );
 }
