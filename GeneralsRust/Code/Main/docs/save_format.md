@@ -54,6 +54,8 @@ with the object and are validated against receiving module definitions.
 A transport also saves whether its initial payload has already been created.
 Weapon and armor set selection, the active rider binding, and Drawable model
 conditions are stored directly on the object.
+Capture and charge-planting continuations stay with the actor. A riding
+hijacker reattaches to its saved vehicle after all objects have been admitted.
 
 A queued shot carries the stream name and slot resolved when the weapon
 fired. The same binding follows the projectile into flight.

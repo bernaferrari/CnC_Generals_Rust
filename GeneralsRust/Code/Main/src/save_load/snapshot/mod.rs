@@ -72,7 +72,7 @@ pub(crate) use camera_continuation::{
     read_native_camera_continuation, read_owned_session_camera, write_native_camera_continuation,
 };
 
-mod ability_hijack_persist;
+pub(crate) mod object_ability;
 mod booby_trap_persist;
 mod carpet_bomb_persist;
 mod client_drawable;

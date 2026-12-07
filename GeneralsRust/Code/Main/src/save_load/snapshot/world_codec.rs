@@ -994,8 +994,7 @@ mod tests {
     }
 
     #[test]
-    fn typed_booby_trap_and_hijack_records_round_trip() {
-        use crate::save_load::snapshot::ability_hijack_persist::AbilityHijackRecordSnapshot;
+    fn typed_booby_trap_record_round_trips() {
         use crate::game_logic::{ObjectId, Team};
         use generals_sim::combat::booby_trap::{
             BoobyTrapPlanterFrameSnapshot, BoobyTrapPlantSnapshot, BoobyTrapRecordSnapshot,
@@ -1010,13 +1009,10 @@ mod tests {
             plants_total: 1, detonations_total: 0, units_hit_total: 0, capture_triggers: 0,
             death_triggers: 0, upgrades_applied: 1, objects_spawned: 1, trapped_ids: vec![7],
         };
-        let sabl = AbilityHijackRecordSnapshot::default();
         let records = round_trip_records(|records| {
             records.booby_traps = Some(btry.clone());
-            records.ability_hijack = Some(sabl.clone());
         });
         assert_eq!(records.booby_traps, Some(btry));
-        assert_eq!(records.ability_hijack, Some(sabl));
     }
 
     #[test]

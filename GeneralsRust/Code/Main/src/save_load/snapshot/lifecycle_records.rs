@@ -1,6 +1,5 @@
 //! Typed continuations captured from one world and validated before restore.
 
-use super::ability_hijack_persist::AbilityHijackRecordSnapshot;
 use generals_sim::angry_mob::AngryMobRecordSnapshot;
 use super::auto_deposit_persist::AutoDepositRecordSnapshot;
 use super::battle_plan_persist::BattlePlanRecordSnapshot;
@@ -58,8 +57,6 @@ pub struct LifecycleRecordSnapshots {
     pub carpet_bomb: Option<CarpetBombRecordSnapshot>,
     #[serde(default)]
     pub rebuild_holes: Option<Vec<RebuildHoleRecordSnapshot>>,
-    #[serde(default)]
-    pub ability_hijack: Option<AbilityHijackRecordSnapshot>,
     /// AI orders, waypoint identities, and pathing continuation.
     #[serde(default)]
     pub ai_teams: Option<AiTeamRecordSnapshot>,
@@ -185,9 +182,6 @@ impl LifecycleRecordSnapshots {
         }
         if let Some(row) = &self.projectile_streams {
             super::projectile_stream_persist::validate_typed_payload(row)?;
-        }
-        if let Some(row) = &self.ability_hijack {
-            super::ability_hijack_persist::validate_typed_payload(row)?;
         }
         if let Some(row) = &self.deliver_payloads {
             super::deliver_payload_persist::validate_typed_payload(row)?;

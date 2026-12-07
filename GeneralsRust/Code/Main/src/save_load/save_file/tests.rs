@@ -1954,7 +1954,7 @@ fn archive_round_trip_preserves_object_weapon_sets() {
 }
 
 #[test]
-fn sabl_archive_round_trip_uses_typed_record_without_legacy_frame() {
+fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
     use crate::game_logic::host_hero_abilities::{
         LeftoverSaChannel, LeftoverSaKind, LeftoverSaPhase,
     };
@@ -2087,71 +2087,52 @@ fn sabl_archive_round_trip_uses_typed_record_without_legacy_frame() {
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
-        .lifecycle_records
-        .ability_hijack
-        .clone()
-        .expect("typed SABL record");
-    let sabl = &typed;
-    let ranger_row = sabl
-        .abilities
-        .iter()
-        .find(|row| row.object_id == ranger_id)
-        .expect("seeded ranger SABL row");
+    let ranger_row = &snapshot.objects[&ranger_id].lifecycle;
+    let ranger_ability = ranger_row.special_ability.expect("ranger ability");
     assert_eq!(
-        ranger_row.capture.expect("capture row").remaining_seconds_bits,
+        ranger_row.behaviors.capture_channel.unwrap().remaining_seconds.to_bits(),
         f32::MIN_POSITIVE.to_bits()
     );
-    assert_eq!(ranger_row.capture_flash_phase_bits, (-0.0f32).to_bits());
-    assert!(ranger_row.using_ability);
-    let burton_row = sabl
-        .abilities
-        .iter()
-        .find(|row| row.object_id == burton_id)
-        .expect("seeded burton SABL row");
+    assert_eq!(ranger_ability.capture_flash_phase.to_bits(), (-0.0f32).to_bits());
+    assert!(ranger_ability.using_ability);
+    let burton_ability = snapshot.objects[&burton_id].lifecycle.special_ability.unwrap();
     assert_eq!(
-        burton_row.charge_plant_unpack_remaining_seconds_bits,
+        burton_ability.charge_plant_unpack.map(f32::to_bits),
         Some(1.0e-42f32.to_bits())
     );
-    assert_eq!(burton_row.pending_plant_kind, Some(0));
-    assert_eq!(burton_row.pending_plant_target_id, barracks_id.0);
-    let leftover = burton_row.leftover.expect("leftover plant row");
+    assert_eq!(
+        burton_ability.pending_plant,
+        Some(crate::save_load::snapshot::object_ability::PendingPlant::Timed(barracks_id)),
+    );
+    let leftover = burton_ability.plant_channel.expect("leftover plant channel");
     assert_eq!(leftover.target_id, barracks_id);
     assert_eq!(leftover.kind, LeftoverSaKind::PlantTimed);
     assert_eq!(leftover.phase, LeftoverSaPhase::Unpacking);
-    assert_eq!(leftover.remaining_seconds_bits, 2.5f32.to_bits());
+    assert_eq!(leftover.remaining_seconds.to_bits(), 2.5f32.to_bits());
     assert!(leftover.unstealthed);
     assert_eq!(leftover.special_object_id, Some(charge_id));
     assert!(leftover.do_disable_fx_particles);
-    let hijack_row = sabl
-        .hijackers
-        .iter()
-        .find(|row| row.object_id == hijacker_id)
-        .expect("seeded hijacker SABL row");
-    assert_eq!(hijack_row.hijack_vehicle_id, vehicle_id.0);
-    assert!(hijack_row.hijacker_in_vehicle);
-    assert!(hijack_row.hijacker_update_active);
-    assert!(hijack_row.hijacker_was_airborne);
+    let hijack = snapshot.objects[&hijacker_id].lifecycle.hijacker.unwrap();
+    assert_eq!(hijack.vehicle_id, Some(vehicle_id));
+    assert!(hijack.in_vehicle);
+    assert!(hijack.update_active);
+    assert!(hijack.was_airborne);
     assert_eq!(
-        hijack_row.hijacker_eject_pos_bits,
-        Some([
-            (-0.0f32).to_bits(),
-            f32::MIN_POSITIVE.to_bits(),
-            6.0f32.to_bits(),
-        ])
+        hijack.eject_pos.map(|pos| pos.map(f32::to_bits)),
+        Some([(-0.0f32).to_bits(), f32::MIN_POSITIVE.to_bits(), 6.0f32.to_bits()]),
     );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
     let decoded = decode_versioned_archive(&archive);
     assert_eq!(
-        decoded.snapshot.lifecycle_records.ability_hijack,
-        snapshot.lifecycle_records.ability_hijack
+        decoded.snapshot.objects[&burton_id].lifecycle.special_ability,
+        Some(burton_ability)
     );
     assert_eq!(
         encode_snapshot_archive(&decoded.snapshot, &save_info),
         archive,
-        "compressed archive must re-encode to exact bits after typed SABL decode"
+        "compressed archive must preserve exact ability state"
     );
 
     let mut receiving = GameLogic::new();
@@ -2214,8 +2195,16 @@ fn sabl_archive_round_trip_uses_typed_record_without_legacy_frame() {
             .status
             .hijacked
     );
-}
 
+    let mut invalid = decoded.snapshot;
+    invalid.objects.get_mut(&ranger_id).unwrap().lifecycle.special_ability
+        .as_mut().unwrap().capture_flash_phase = f32::NAN;
+    receiving.set_current_frame(77);
+    assert!(builder.restore_from_snapshot(&invalid, &mut receiving).is_err());
+    assert_eq!(receiving.get_current_frame(), 77);
+    assert!(receiving.host_object(hijacker_id).unwrap().hijacker.in_vehicle);
+
+}
 
 #[test]
 fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {

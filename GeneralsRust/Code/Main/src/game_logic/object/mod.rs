@@ -820,7 +820,7 @@ pub struct Object {
     #[serde(default)]
     pub capture_channel: Option<CaptureChannelState>,
     /// C++ SpecialAbilityUpdate::m_captureFlashPhase, retained across orders.
-    /// The SABL save record carries it even when no capture channel is active.
+    /// The object save record carries it even when no capture channel is active.
     #[serde(skip)]
     pub(crate) capture_flash_phase: f32,
     /// Persistent C++ `SpecialAbilityUpdate` channel for

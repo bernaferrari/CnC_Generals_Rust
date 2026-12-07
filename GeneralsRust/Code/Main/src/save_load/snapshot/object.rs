@@ -158,6 +158,7 @@ impl ObjectSnapshot {
         use crate::save_load::SaveLoadError;
         self.stealth.validate()?;
         self.lifecycle.weapon_set.validate()?;
+        self.lifecycle.validate_ability_state()?;
         if self.lifecycle.native_lifecycle.as_ref().is_some_and(|runtime| !runtime.validate()) {
             return Err(SaveLoadError::Corrupted(format!(
                 "invalid lifecycle runtime for object {}", self.id

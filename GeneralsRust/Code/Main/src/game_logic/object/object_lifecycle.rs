@@ -37,6 +37,8 @@ impl Object {
                 keep_as_rubble: self.status.keep_as_rubble,
             },
             armor_set_second_life: self.armor_set_second_life,
+            special_ability: None,
+            hijacker: self.hijacker.has_persisted_state().then_some(self.hijacker),
             weapon_set: crate::save_load::snapshot::object_weapon_sets::ObjectWeaponSetSnapshot::capture(self),
             upgrades: crate::save_load::snapshot::object_upgrades::ObjectUpgradeSnapshot::capture(self),
             body_kind: self.thing().template.body_kind,

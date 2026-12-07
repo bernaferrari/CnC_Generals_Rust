@@ -203,7 +203,6 @@ impl SnapshotBuilder {
             warehouse_crippling: snapshot::warehouse_crippling_persist::capture_record(game_logic)?,
             battle_plans: snapshot::battle_plan_persist::capture_record(game_logic)?,
             booby_traps: snapshot::booby_trap_persist::capture_record(game_logic)?,
-            ability_hijack: snapshot::ability_hijack_persist::capture_record(game_logic)?,
             dock_queues: snapshot::dock_queue_persist::capture_record(game_logic)?,
             deliver_payloads: snapshot::deliver_payload_persist::capture_record(game_logic)?,
             helix_napalm: snapshot::helix_napalm_persist::capture_record(game_logic)?,
@@ -927,10 +926,17 @@ impl SnapshotBuilder {
             game_logic,
             Some(&complete_object_records),
         );
-        super::super::ability_hijack_persist::apply(
-            snapshot.lifecycle_records.ability_hijack.as_ref(),
-            game_logic,
-        )?;
+        // Restore plant requests and hidden riders after all targets exist.
+        for (&id, saved) in &snapshot.objects {
+            if let Some(ability) = saved.lifecycle.special_ability {
+                ability.apply(id, game_logic);
+            }
+        }
+        for (&id, saved) in &snapshot.objects {
+            if let Some(hijacker) = saved.lifecycle.hijacker {
+                super::super::object_ability::restore_hijacker(id, hijacker, game_logic);
+            }
+        }
         super::super::dock_queue_persist::apply(
             snapshot.lifecycle_records.dock_queues.as_ref(),
             game_logic,
