@@ -268,6 +268,9 @@ impl BuildPlacementMode {
                 }
                 "Location blocked by immobile object"
                 | "Location blocked by enemy object"
+                | "Location blocked by disabled object"
+                | "Location blocked"
+                | "Location too close to supplies"
                 | "Location blocked by object" => PlacementValidity::Blocked,
                 "Location not visible" => PlacementValidity::NotRevealed,
                 "Location blocked by stealth" => PlacementValidity::Blocked,

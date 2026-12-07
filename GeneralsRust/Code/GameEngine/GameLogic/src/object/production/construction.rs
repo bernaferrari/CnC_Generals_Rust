@@ -348,22 +348,33 @@ impl FoundationValidator {
         }
 
         // 3. Object Overlap Check
+        // C++ BuildAssistant::isLocationClearOfObjects (BuildAssistant.cpp:642-756):
+        // candidates come from iteratePotentialCollisions — objects whose shapes
+        // exactly overlap the template geometry at the placement angle
+        // (PartitionFilterWouldCollide, PartitionManager.cpp:5149-5179), including
+        // the vertical-overlap precondition inside geomCollidesWithGeom — not
+        // centers inside the template bounding circle.
         if self.check_object_overlap {
-            // Check for objects near the build site
+            let build_geom = template.as_ref().map(|t| t.get_template_geometry_info());
+            // C++ iteratePotentialCollisions (PartitionManager.cpp:3605-3627) queries
+            // bounding-sphere radius * 1.1 slop, distances measured boundary-to-boundary
+            // in 2D so the object's own extent reaches the candidate set.
             let mut radius = 20.0;
-            if let Some(template) = template.as_ref() {
-                let geom = template.get_template_geometry_info();
-                let template_radius = geom.get_bounding_circle_radius();
-                if template_radius > 0.0 {
-                    radius = template_radius;
+            if let Some(geom) = build_geom.as_ref() {
+                let sphere_radius = geom.get_bounding_sphere_radius() * 1.1;
+                if sphere_radius > 0.0 {
+                    radius = sphere_radius;
                 }
             }
             let radius = radius.max(1.0);
 
             if let Ok(partition) = world.logic_managers().partition.read() {
-                let collide_pos =
-                    crate::object::collide::Coord3D::new(position.x, position.y, position.z);
-                let nearby = partition.find_objects_in_radius(&collide_pos, radius, &[]);
+                let nearby = partition.find_objects_in_radius_dc(
+                    position,
+                    radius,
+                    &[],
+                    crate::object::collide::partition_distance::DistanceCalculationType::FromBoundingSphere2D,
+                );
                 if !nearby.is_empty() {
                     let builder_player = world.players().read().ok().and_then(|list| {
                         list.iter().find_map(|player| {
@@ -375,78 +386,238 @@ impl FoundationValidator {
                         })
                     });
 
+                    let build_geom_sim = build_geom.as_ref().map(|geom| {
+                        crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(
+                            &geom.shape,
+                        )
+                    });
+
                     for object_id in nearby {
                         enum BlockAct {
                             Continue,
                             Err(String),
                         }
                         let act = world.object_registry().with_object(object_id, |obj_guard| {
-                            if obj_guard.is_stealthed() {
-                                if self.ignore_stealthed {
-                                    return BlockAct::Continue;
+                            // PartitionFilterWouldCollide: only exact shape overlap
+                            // (xy shape test behind the vertical z gate) can block.
+                            let Some(build_geom_sim) = build_geom_sim.as_ref() else {
+                                return BlockAct::Continue;
+                            };
+                            let obj_geom_sim = crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(
+                                &obj_guard.get_geometry_info().shape,
+                            );
+                            let obj_pos = *obj_guard.get_position();
+                            let obj_angle = obj_guard.get_orientation();
+                            if !partition.geom_collides_with_geom(
+                                position,
+                                build_geom_sim,
+                                angle,
+                                &obj_pos,
+                                &obj_geom_sim,
+                                obj_angle,
+                            ) {
+                                return BlockAct::Continue;
+                            }
+
+                            // C++: builderObject->getRelationship(them), NEUTRAL
+                            // when there is no builder. Own-team objects are ALLIES.
+                            let obj_player_id = obj_guard.get_controlling_player_id();
+                            let rel = if obj_player_id.map(|id| id as ObjectID) == Some(player_id)
+                            {
+                                Relationship::Allies
+                            } else {
+                                match (builder_player.as_ref(), obj_player_id) {
+                                    (Some(builder_arc), Some(other_id)) => {
+                                        let other_player = world
+                                            .players()
+                                            .read()
+                                            .ok()
+                                            .and_then(|list| {
+                                                other_id
+                                                    .try_into()
+                                                    .ok()
+                                                    .and_then(|index| list.get_player(index).cloned())
+                                            });
+                                        match (builder_arc.read(), other_player) {
+                                            (Ok(builder_guard), Some(other_arc)) => {
+                                                match other_arc.read() {
+                                                    Ok(other_guard) => builder_guard
+                                                        .get_relationship(&other_guard),
+                                                    Err(_) => Relationship::Neutral,
+                                                }
+                                            }
+                                            _ => Relationship::Neutral,
+                                        }
+                                    }
+                                    _ => Relationship::Neutral,
                                 }
-                                if self.fail_stealthed_without_feedback {
+                            };
+
+                            // C++ BuildAssistant.cpp:664-679 IGNORE_STEALTHED:
+                            // unseen stealthed non-allies are skipped, or block
+                            // without feedback under FAIL_STEALTHED_WITHOUT_FEEDBACK.
+                            let mut feedback_with_failure = true;
+                            if self.ignore_stealthed && rel != Relationship::Allies {
+                                let stealthed = obj_guard.is_stealthed();
+                                let detected = obj_guard.is_detected();
+                                let disguised =
+                                    obj_guard.test_status(ObjectStatusTypes::Disguised);
+                                if stealthed && !detected && !disguised {
+                                    if self.fail_stealthed_without_feedback {
+                                        feedback_with_failure = false;
+                                    } else {
+                                        return BlockAct::Continue;
+                                    }
+                                }
+                            }
+
+                            let block_error = |msg: &str| {
+                                if feedback_with_failure {
+                                    BlockAct::Err(msg.to_string())
+                                } else {
+                                    BlockAct::Err("Location blocked".to_string())
+                                }
+                            };
+
+                            // C++ BuildAssistant.cpp:683-688 (patch 1.01): an allied
+                            // unit using an ability or with a busy AI cannot be
+                            // scooted out of the way, so it hard-blocks.
+                            if rel == Relationship::Allies {
+                                let using_ability =
+                                    obj_guard.test_status(ObjectStatusTypes::IsUsingAbility);
+                                let ai_busy = obj_guard
+                                    .get_ai()
+                                    .map(|ai| {
+                                        ai.try_lock().map(|guard| guard.is_busy()).unwrap_or(false)
+                                    })
+                                    .unwrap_or(false);
+                                if using_ability || ai_busy {
                                     return BlockAct::Err(
-                                        "Location blocked by stealth".to_string(),
+                                        "Location blocked by object".to_string(),
                                     );
                                 }
                             }
 
+                            // C++ BuildAssistant.cpp:692-695 + 1331-1358
+                            // isRemovableForConstruction: shrubbery, cleared-by-build
+                            // and effectively-dead objects are bulldozed at place
+                            // time, so they never block.
+                            if obj_guard.is_kind_of(KindOf::Shrubbery)
+                                || obj_guard.is_kind_of(KindOf::ClearedByBuild)
+                                || obj_guard.is_effectively_dead()
+                            {
+                                return BlockAct::Continue;
+                            }
+
+                            // C++ BuildAssistant.cpp:697-701: mines and inert things
+                            // (radiation fields, pings, projectile streams) can be
+                            // built on top of.
+                            if obj_guard.is_kind_of(KindOf::Mine) || obj_guard.is_kind_of(KindOf::Inert) {
+                                return BlockAct::Continue;
+                            }
+
+                            // C++ BuildAssistant.cpp:704-717: immobile objects block
+                            // regardless of ownership; NO_ENEMY_OBJECT_OVERLAP only
+                            // excuses non-enemy immobile objects.
                             if obj_guard.is_kind_of(KindOf::Immobile) {
-                                return BlockAct::Err(
-                                    "Location blocked by immobile object".to_string(),
-                                );
+                                if self.overlap_enemy_only
+                                    && builder_player.is_some()
+                                    && rel != Relationship::Enemies
+                                {
+                                    return BlockAct::Continue;
+                                }
+                                return block_error("Location blocked by immobile object");
                             }
 
-                            let Some(obj_player_id) = obj_guard.get_controlling_player_id() else {
-                                return BlockAct::Continue;
-                            };
-
-                            if obj_player_id as ObjectID == player_id {
-                                return BlockAct::Continue;
+                            // C++ BuildAssistant.cpp:719-732: disabled objects cannot
+                            // move out of the way, so they block whatever the team.
+                            if obj_guard.is_disabled() {
+                                return block_error("Location blocked by disabled object");
                             }
 
-                            let Some(builder_player_arc) = builder_player.as_ref() else {
-                                return BlockAct::Err(
-                                    "Location blocked by enemy object".to_string(),
-                                );
-                            };
-
-                            let Ok(builder_guard) = builder_player_arc.read() else {
-                                return BlockAct::Err(
-                                    "Location blocked by enemy object".to_string(),
-                                );
-                            };
-
-                            let Some(other_player_arc) =
-                                world.players().read().ok().and_then(|list| {
-                                    obj_player_id
-                                        .try_into()
-                                        .ok()
-                                        .and_then(|index| list.get_player(index).cloned())
-                                })
-                            else {
-                                return BlockAct::Err(
-                                    "Location blocked by enemy object".to_string(),
-                                );
-                            };
-                            let Ok(other_guard) = other_player_arc.read() else {
-                                return BlockAct::Err(
-                                    "Location blocked by enemy object".to_string(),
-                                );
-                            };
-
-                            if builder_guard.is_enemy_with_player(&other_guard) {
-                                BlockAct::Err("Location blocked by enemy object".to_string())
-                            } else if !self.overlap_enemy_only {
-                                BlockAct::Err("Location blocked by object".to_string())
-                            } else {
-                                BlockAct::Continue
+                            // C++ BuildAssistant.cpp:734-747: enemies block. Mobile
+                            // allied/neutral objects do not — moveObjectsForConstruction
+                            // shoves them aside at place time.
+                            if builder_player.is_some() && rel == Relationship::Enemies {
+                                return block_error("Location blocked by enemy object");
                             }
+
+                            BlockAct::Continue
                         });
                         match act {
                             None | Some(BlockAct::Continue) => continue,
                             Some(BlockAct::Err(msg)) => return Err(msg),
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Supply-source build border
+        // C++ BuildAssistant.cpp:944-968: CANNOT_BUILD_NEAR_SUPPLIES templates
+        // collide-test their geometry against the closest supply source's
+        // footprint expanded by m_SupplyBuildBorder.
+        if let Some(template) = template.as_ref() {
+            if template.is_kind_of(KindOf::CannotBuildNearSupplies) {
+                let border = world
+                    .common()
+                    .system
+                    .runtime_global_data
+                    .read_arc()
+                    .supply_build_border;
+                if border > 0.0 {
+                    let build_geom = template.get_template_geometry_info();
+                    let range = build_geom.get_bounding_circle_radius() + border * 2.0;
+                    if let Ok(partition) = world.logic_managers().partition.read() {
+                        let candidates = partition.find_objects_in_radius_dc(
+                            position,
+                            range,
+                            &[],
+                            crate::object::collide::partition_distance::DistanceCalculationType::FromBoundingSphere2D,
+                        );
+                        // C++ getClosestObject: only the closest supply source is tested.
+                        let mut closest: Option<(f32, ObjectID)> = None;
+                        for object_id in candidates {
+                            world.object_registry().with_object(object_id, |obj_guard| {
+                                if !obj_guard.is_kind_of(KindOf::SupplySource) {
+                                    return;
+                                }
+                                let obj_geom_sim = crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(
+                                    &obj_guard.get_geometry_info().shape,
+                                );
+                                let dist = crate::object::collide::partition_distance::distance_from_position(
+                                    position,
+                                    obj_guard.get_position(),
+                                    &obj_geom_sim,
+                                    crate::object::collide::partition_distance::DistanceCalculationType::FromBoundingSphere2D,
+                                );
+                                if closest.map(|(best, _)| dist < best).unwrap_or(true) {
+                                    closest = Some((dist, object_id));
+                                }
+                            });
+                        }
+                        if let Some((_, closest_id)) = closest {
+                            let too_close = world.object_registry().with_object(closest_id, |obj_guard| {
+                                let mut expanded_shape = obj_guard.get_geometry_info().shape;
+                                expanded_shape.expand_footprint(border);
+                                let expanded_sim = crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(
+                                    &expanded_shape,
+                                );
+                                let build_geom_sim = crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(
+                                    &build_geom.shape,
+                                );
+                                partition.geom_collides_with_geom(
+                                    position,
+                                    &build_geom_sim,
+                                    angle,
+                                    obj_guard.get_position(),
+                                    &expanded_sim,
+                                    obj_guard.get_orientation(),
+                                )
+                            });
+                            if too_close.unwrap_or(false) {
+                                return Err("Location too close to supplies".to_string());
+                            }
                         }
                     }
                 }
