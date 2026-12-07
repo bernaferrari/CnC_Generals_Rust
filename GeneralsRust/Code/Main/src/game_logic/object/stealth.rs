@@ -349,7 +349,8 @@ impl Object {
         self.status.is_firing_weapon
     }
 
-    /// C++ TAKING_DAMAGE: `lastDamageTimestamp >= now - 1` and not healing.
+    /// C++ TAKING_DAMAGE: `lastDamageTimestamp >= now - 1` and the retained
+    /// `lastDamageInfo` type is not `DAMAGE_HEALING` (StealthUpdate.cpp:299-309).
     pub fn stealth_taking_non_healing_damage(&self, now: u32) -> bool {
         let Some(ts) = self.last_damage_timestamp else {
             return false;
@@ -359,10 +360,7 @@ impl Object {
         if ts == u32::MAX || ts < now.wrapping_sub(1) {
             return false;
         }
-        match self.last_healing_timestamp {
-            Some(heal) if heal >= ts => false,
-            _ => true,
-        }
+        self.last_damage_info_type != Some(crate::game_logic::combat::DamageType::Healing)
     }
 
     /// C++ `StealthDetectorUpdate.cpp:284-290` — every detector scan (not only first-spot).
@@ -1174,18 +1172,26 @@ mod stealth_grant_tests {
     }
 
     #[test]
-    fn stealth_taking_damage_ignores_healing() {
+    fn stealth_taking_damage_uses_retained_damage_info_type() {
         let mut unit = Object::new(
             ThingTemplate::new("TestTank"),
             super::ObjectId(6),
             super::Team::USA,
         );
         unit.last_damage_timestamp = Some(10);
+        unit.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Bullet);
         assert!(unit.stealth_taking_non_healing_damage(10));
         assert!(unit.stealth_taking_non_healing_damage(11));
         assert!(!unit.stealth_taking_non_healing_damage(12));
-        unit.last_healing_timestamp = Some(10);
+        unit.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Healing);
         assert!(!unit.stealth_taking_non_healing_damage(10));
+
+        // A same-frame non-healing hit after healing keeps the healing timestamp
+        // but may replace the retained DamageInfo. C++ reads that DamageInfo type,
+        // not the healing clock.
+        unit.last_healing_timestamp = Some(10);
+        unit.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Bullet);
+        assert!(unit.stealth_taking_non_healing_damage(10));
     }
 
     #[test]
