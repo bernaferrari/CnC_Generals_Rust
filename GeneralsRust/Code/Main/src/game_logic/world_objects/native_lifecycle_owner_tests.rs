@@ -574,7 +574,13 @@ fn mounted_stock_scorpion_collects_authored_salvage_at_partition_contact() {
                     .unwrap()
                     .expect("stock authored crate");
                 let crate_object = world.host_object(id).unwrap();
-                assert!(!crate_object.status.effectively_dead);
+                // C++ ThingFactory.cpp:114-122 copies DefaultThingTemplate's
+                // `Body = InactiveBody` into every template that does not author
+                // its own Body; InactiveBody.cpp:25 sets EFFECTIVELY_DEAD in its
+                // ctor. SalvageCrate authors no Body, so a stock crate is born
+                // effectively dead (Crate.ini: "Being dead makes them not
+                // actually selectable"). CrateCollide pickup does not gate on it.
+                assert!(crate_object.status.effectively_dead);
                 assert_eq!(world.presentation_crate_flags(crate_object), (true, true));
                 id
             };

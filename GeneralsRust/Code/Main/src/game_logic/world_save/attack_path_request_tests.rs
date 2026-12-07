@@ -63,16 +63,16 @@ fn queued_attack_fallback_uses_receiver_ignore_after_snapshot() {
         ]).unwrap();
         world.start_new_game(GameMode::SinglePlayer).unwrap();
         assert!(world.load_map(map.to_str().unwrap()));
-        world.add_player(Player::new(1, Team::USA, "Owner", true));
+        world.add_player(Player::new(2, Team::USA, "Owner", true));
         world
     };
     let goal = Vec3::new(155.0, 0.0, 105.0);
     let mut worlds = [make_world(&map), make_world(&map)];
     let mut ids = Vec::new();
     for receiver in &mut worlds {
-        let attacker = receiver.create_object_for_player("RetryWalker", 1, Vec3::new(105.0, 0.0, 105.0)).unwrap();
-        let victim = receiver.create_object_for_player("RetryWalker", 1, goal).unwrap();
-        let reserving = receiver.create_object_for_player("RetryWalker", 1, Vec3::new(200.0, 0.0, 100.0)).unwrap();
+        let attacker = receiver.create_object_for_player("RetryWalker", 2, Vec3::new(105.0, 0.0, 105.0)).unwrap();
+        let victim = receiver.create_object_for_player("RetryWalker", 2, goal).unwrap();
+        let reserving = receiver.create_object_for_player("RetryWalker", 2, Vec3::new(200.0, 0.0, 100.0)).unwrap();
         // requestAttackPath retains an existing path until doPathfind; keep
         // that path in flight across the object-update/queue boundary.
         assert!(receiver.assign_unit_path_exact(attacker, Vec3::new(105.0, 0.0, 205.0), &[]));

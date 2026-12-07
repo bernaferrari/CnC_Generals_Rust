@@ -255,9 +255,9 @@ fn actual_map_game_data_thresholds_reach_same_id_factory_bodies_without_cross_wo
                 )]).unwrap()).unwrap();
                 world.start_new_game(GameMode::Shell).unwrap();
                 assert!(world.load_map(path.to_str().unwrap()));
-                world.add_player(Player::new(1, Team::USA, "Owner", true));
+                world.add_player(Player::new(2, Team::USA, "Owner", true));
                 let id = world
-                    .create_object_for_player("MapThresholdBody", 1, glam::Vec3::ZERO)
+                    .create_object_for_player("MapThresholdBody", 2, glam::Vec3::ZERO)
                     .unwrap();
                 (world, id)
             };

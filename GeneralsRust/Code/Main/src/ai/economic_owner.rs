@@ -566,25 +566,25 @@ mod tests {
                         !override_dozer_flag,
                     );
 
-                    let mut player = Player::new(1, Team::USA, "Master Builder Owner", false);
+                    let mut player = Player::new(2, Team::USA, "Master Builder Owner", false);
                     player.resources.supplies = 3_000;
                     world.add_player(player);
-                    world.add_ai_opponent(1, Team::USA, AIDifficulty::Medium);
+                    world.add_ai_opponent(2, Team::USA, AIDifficulty::Medium);
                     let position = Vec3::new(120.0, 0.0, 160.0);
                     let factory = world
-                        .create_object_for_player(FACTORY, 1, position)
+                        .create_object_for_player(FACTORY, 2, position)
                         .unwrap();
-                    let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+                    let ai = world.ai_manager.ai_players.get_mut(&2).unwrap();
                     ai.building_queue.clear();
                     ai.add_building(FACTORY, position, 0);
                     ai.building_queue[0].object_id = Some(factory);
                     assert!(world.constructor_can_build_template(factory, FIRST_DECLARED));
                     assert!(world.constructor_can_build_template(factory, LAST_DECLARED));
 
-                    world.get_player_mut(1).unwrap().set_can_build_units(false);
-                    world.admit_owned_ai_dozer(1, 1.0);
-                    world.admit_owned_ai_dozer(1, 1.0);
-                    let ai = &world.ai_manager.ai_players[&1];
+                    world.get_player_mut(2).unwrap().set_can_build_units(false);
+                    world.admit_owned_ai_dozer(2, 1.0);
+                    world.admit_owned_ai_dozer(2, 1.0);
+                    let ai = &world.ai_manager.ai_players[&2];
                     assert_eq!(ai.team_queue.len(), 1);
                     let order = &ai.team_queue[0].work_orders[0];
                     assert_eq!(order.template_name, LAST_DECLARED);
@@ -600,8 +600,8 @@ mod tests {
                         .production_queue;
                     assert_eq!(production.len(), 1);
                     assert_eq!(production[0].template_name, LAST_DECLARED);
-                    assert_eq!(world.get_player(1).unwrap().resources.supplies, 2575);
-                    assert!(!world.get_player(1).unwrap().can_build_units);
+                    assert_eq!(world.get_player(2).unwrap().resources.supplies, 2575);
+                    assert!(!world.get_player(2).unwrap().can_build_units);
 
                     world.frame += 1;
                     world.update_production(1.0 / LOGIC_FRAMES_PER_SECOND);
@@ -614,7 +614,7 @@ mod tests {
                         .production_queue;
                     assert_eq!(production.len(), 1);
                     assert_eq!(production[0].construction_frames, 1);
-                    assert_eq!(world.get_player(1).unwrap().resources.supplies, 2575);
+                    assert_eq!(world.get_player(2).unwrap().resources.supplies, 2575);
                 }
             },
         );
