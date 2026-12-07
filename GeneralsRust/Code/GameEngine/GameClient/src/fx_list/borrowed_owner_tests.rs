@@ -64,7 +64,7 @@ fn actual_bridge_uses_borrowed_owner_and_never_relocks_admitted_owner() {
     with_fx_list_store_mut(|s| s.add_fx_list(FX_NAME.into(), fx));
     let fx_id = NameKeyGenerator::name_to_key(FX_NAME) as FXListId;
     let shroud = Arc::new(Mutex::new(generals_sim::shroud::ShroudManager::new()));
-    let bridge = FXListManagerBridge::new(None, generals_sim::shroud::ShroudVisibility::new(shroud));
+    let bridge = FXListManagerBridge::new_fixture(None, generals_sim::shroud::ShroudVisibility::new(shroud));
 
     let foreign = Arc::new(RwLock::new(Object::new_raw(
         Arc::new(DefaultThingTemplate::new("FX_ForeignOwner".into())),

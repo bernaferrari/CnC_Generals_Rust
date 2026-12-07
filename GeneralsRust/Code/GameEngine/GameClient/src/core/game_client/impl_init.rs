@@ -137,7 +137,6 @@ impl GameClient {
             owned_world_animations: OwnedWorldAnimations::default(),
             receiving_ui_images: None,
             mapped_image_collection: None,
-            fx_list_store: None,
             weather_setting: None,
             snow_manager: None,
             draw_group_info: None,
@@ -431,7 +430,9 @@ impl GameClient {
             std::sync::Arc::clone(&self.drawables.tracer_ray)
                 as std::sync::Arc<dyn std::any::Any + Send + Sync>,
         );
-        crate::fx_list::register_fx_list_manager_bridge_for_world(visual_world.world_services());
+        if self.input_authority == ClientInputAuthority::StandaloneCore {
+            crate::fx_list::register_fx_list_manager_bridge_for_world(visual_world.world_services());
+        }
         crate::drawable::logic_visual_hooks::ensure_logic_draw_hooks_in(
             visual_world.world_services(),
         );
@@ -1173,7 +1174,9 @@ impl GameClient {
 
         init_fx_list_store()
             .map_err(|e| GameClientError::SubsystemError(format!("FXList init failed: {e}")))?;
-        crate::fx_list::register_fx_list_manager_bridge();
+        if self.input_authority == ClientInputAuthority::StandaloneCore {
+            crate::fx_list::register_fx_list_manager_bridge();
+        }
         crate::effects::particle_manager::initialize_particle_system_manager(
             &mut self.drawables.particles,
         );

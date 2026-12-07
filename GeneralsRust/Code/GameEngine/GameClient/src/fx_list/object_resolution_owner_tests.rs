@@ -142,7 +142,7 @@ fn receiving_world_resolves_live_objects_instead_of_foreign_active_world() {
     );
 
     let observations = install_resolution_fx(FX);
-    let manager = FXListManagerBridge::new(Some(&owner), owner.shroud_visibility());
+    let manager = FXListManagerBridge::new_fixture(Some(&owner), owner.shroud_visibility());
     let key = NameKeyGenerator::name_to_key_on(owner.common(), FX);
     // Neither the FX key nor the object IDs should resolve through the peer.
     gamelogic::system::engine_stores::with_world_services(&foreign, || {
@@ -292,8 +292,9 @@ fn receiving_world_resolves_host_poses_instead_of_foreign_active_world() {
     // resolution must still read the receiving world's publication map rather
     // than the active foreign world's map.
     gamelogic::system::engine_stores::with_world_services(&foreign, || {
-        assert!(do_named_fx_obj_in_world(
-            FX,
+        let fx = with_fx_list_store(|store| store.find_fx_list(FX)).unwrap();
+        assert!(do_resolved_fx_obj_in_world(
+            &fx,
             Some(PRIMARY_ID),
             Some(SECONDARY_ID),
             None,
@@ -350,7 +351,7 @@ fn world_registered_damage_fx_runtime_resolves_receiving_world_live_objects() {
         host_pose(SECONDARY_ID, foreign_secondary_pos),
     );
 
-    register_fx_list_manager_bridge_for_world(&owner);
+    FXListManagerBridge::new_fixture(Some(&owner), owner.shroud_visibility()).install(&owner);
     let runtime = owner
         .common()
         .system
@@ -381,4 +382,66 @@ fn world_registered_damage_fx_runtime_resolves_receiving_world_live_objects() {
         }],
         "world-registered DamageFX runtime must resolve both poses in its receiving world"
     );
+}
+
+#[test]
+fn bound_fx_manager_uses_the_receiving_authored_catalog() {
+    use game_engine::common::audio::gameplay_audio_dispatch::GameplayAudioDispatch;
+    use game_engine::common::ini::ini_fx_list::{FXList as Definition, FXNugget as Rule};
+
+    #[derive(Default)]
+    struct Sounds(Mutex<Vec<(String, [f32; 3])>>);
+    impl GameplayAudioDispatch for Sounds {
+        fn play_positional_sound(&self, name: &str, x: f32, y: f32, z: f32) {
+            self.0.lock().unwrap().push((name.into(), [x, y, z]));
+        }
+        fn play_2d_sound(&self, _: &str) {}
+    }
+
+    const NAME: &str = "FX_BoundCatalog";
+    let position = Coord3D::new(100., 125., 17.);
+    let owner = shrouded_positional_world(1, 0b10, position);
+    let peer = shrouded_positional_world(1, 0b10, position);
+    let owner_sounds = Arc::new(Sounds::default());
+    let peer_sounds = Arc::new(Sounds::default());
+    *owner.common().system.gameplay_audio_dispatch.lock().unwrap() = Some(owner_sounds.clone());
+    *peer.common().system.gameplay_audio_dispatch.lock().unwrap() = Some(peer_sounds.clone());
+
+    let install = |world: &WorldServices, sound: &str| {
+        let mut definition = Definition::new(NAME.into());
+        definition.add_nugget(Rule::Sound { name: sound.into() });
+        world.common().ini.fx_list.write().add_fx_list(definition);
+    };
+    install(&owner, "FirstOwnerSound");
+    install(&peer, "PeerSound");
+    register_fx_list_manager_bridge_for_world(&owner);
+    let manager = gamelogic::helpers::fx_list_manager_on(&owner).unwrap();
+    let key = NameKeyGenerator::name_to_key_on(owner.common(), NAME);
+    gamelogic::system::engine_stores::with_world_services(&peer, || {
+        manager.do_fx_pos(key, &position, None);
+        install(&owner, "ReplacementOwnerSound");
+        manager.do_fx_pos(key, &position, None);
+    });
+
+    assert_eq!(
+        *owner_sounds.0.lock().unwrap(),
+        vec![
+            ("FirstOwnerSound".into(), [100., 125., 17.]),
+            ("ReplacementOwnerSound".into(), [100., 125., 17.]),
+        ]
+    );
+    assert!(peer_sounds.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn native_client_binding_leaves_the_fx_bridge_to_standalone_core() {
+    let world = gamelogic::system::engine_stores::new_world_services();
+    let handle = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&world));
+    let mut client = crate::core::GameClient::new_with_input_authority(
+        crate::core::game_client::ClientInputAuthority::NativeHosted,
+    )
+    .unwrap();
+    client.bind_visual_world(handle);
+    assert!(gamelogic::helpers::fx_list_manager_on(&world).is_none());
+    assert!(world.common().system.fx_list_obj_runtime.read().unwrap().is_none());
 }

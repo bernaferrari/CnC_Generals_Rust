@@ -67,7 +67,6 @@ pub struct GameClient {
     owned_world_animations: OwnedWorldAnimations,
     receiving_ui_images: Option<crate::display::image::ImageCollection>,
     mapped_image_collection: Option<std::sync::Arc<parking_lot::RwLock<crate::display::image::ImageCollection>>>,
-    fx_list_store: Option<std::sync::Arc<std::sync::RwLock<crate::fx_list::FXListStore>>>,
     weather_setting: Option<std::sync::Arc<std::sync::RwLock<crate::snow::WeatherSetting>>>,
     snow_manager: Option<std::sync::Arc<std::sync::Mutex<crate::snow::SnowManager>>>,
     draw_group_info: Option<std::sync::Arc<std::sync::RwLock<crate::draw_group_info::DrawGroupInfo>>>,

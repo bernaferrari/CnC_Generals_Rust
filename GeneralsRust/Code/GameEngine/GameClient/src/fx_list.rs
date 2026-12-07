@@ -51,10 +51,11 @@ use crate::effects::tracer_fx::spawn_tracer_drawable_like_cpp_in_world;
 use crate::message_stream::game_message::Coord3D as MessageCoord3D;
 use crate::terrain::scorch_mesh::{add_terrain_scorch, resolve_scorch_type};
 
-#[derive(Clone)]
 struct FXListManagerBridge {
-    world: std::sync::Weak<WorldServices>,
+    world: Option<std::sync::Weak<WorldServices>>,
     shroud_visibility: generals_sim::shroud::ShroudVisibility,
+    #[cfg(test)]
+    fixture_catalog: Option<Arc<RwLock<FXListStore>>>,
 }
 
 impl FXListManagerBridge {
@@ -63,21 +64,65 @@ impl FXListManagerBridge {
         shroud_visibility: generals_sim::shroud::ShroudVisibility,
     ) -> Self {
         Self {
-            world: world.map_or_else(std::sync::Weak::new, Arc::downgrade),
+            world: world.map(Arc::downgrade),
             shroud_visibility,
+            #[cfg(test)]
+            fixture_catalog: None,
         }
+    }
+
+    #[cfg(test)]
+    fn new_fixture(
+        world: Option<&Arc<WorldServices>>,
+        shroud_visibility: generals_sim::shroud::ShroudVisibility,
+    ) -> Self {
+        let mut bridge = Self::new(world, shroud_visibility);
+        bridge.fixture_catalog = Some(fx_list_store_handle());
+        bridge
     }
 
     fn world(&self) -> Option<Arc<WorldServices>> {
-        self.world.upgrade()
+        self.world.as_ref()?.upgrade()
     }
 
-    fn name_for_key(&self, key: NameKeyType) -> Option<String> {
-        match self.world() {
+    fn find_list(&self, world: Option<&WorldServices>, name: &str) -> Option<Arc<FXList>> {
+        #[cfg(test)]
+        if let Some(catalog) = &self.fixture_catalog {
+            return catalog
+                .read()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .find_fx_list(name);
+        }
+        world.and_then(|world| find_world_fx_list(world, name))
+    }
+
+    fn find_keyed_list(&self, world: Option<&WorldServices>, key: NameKeyType) -> Option<Arc<FXList>> {
+        let name = match world {
             Some(world) => NameKeyGenerator::key_to_name_on(world.common(), key),
-            None => NameKeyGenerator::key_to_name(key),
+            #[cfg(test)]
+            None if self.world.is_none() => NameKeyGenerator::key_to_name(key),
+            None => None,
+        }?;
+        self.find_list(world, &name)
+    }
+
+    fn install(self, world: &Arc<WorldServices>) {
+        let manager = Arc::new(self);
+        gamelogic::helpers::register_fx_list_manager_on(world, manager.clone());
+        if let Ok(mut slot) = world.common().system.fx_list_obj_runtime.write() {
+            *slot = Some(manager);
         }
     }
+}
+
+fn find_world_fx_list(world: &WorldServices, name: &str) -> Option<Arc<FXList>> {
+    if name.eq_ignore_ascii_case("None") {
+        return None;
+    }
+    // Copy the current authored list before compiling or invoking callbacks.
+    // Map INI replacement is visible on the next invocation.
+    let definition = world.common().ini.fx_list.read().find_fx_list(name).cloned()?;
+    Some(Arc::new(FXList::from_definition(&definition)))
 }
 
 impl std::fmt::Debug for FXListManagerBridge {
@@ -88,36 +133,7 @@ impl std::fmt::Debug for FXListManagerBridge {
 
 impl FXListManagerInterface for FXListManagerBridge {
     fn do_fx_pos(&self, fx_list: FXListId, position: &Coord3D, matrix: Option<&glam::Mat4>) {
-        let Some(name) = self.name_for_key(fx_list as NameKeyType) else {
-            log::debug!("FXListManager: unknown FXList id {}", fx_list);
-            return;
-        };
-
-        let Some(fx) = with_fx_list_store(|s| s.find_fx_list(&name)) else {
-            log::debug!("FXListManager: FXList '{}' not found", name);
-            return;
-        };
-
-        if let Some(world) = self.world() {
-            fx.do_fx_pos_with_visibility_in_world(
-                Some(position),
-                matrix,
-                0.0,
-                None,
-                0.0,
-                &self.shroud_visibility,
-                Some(&world),
-            );
-        } else {
-            fx.do_fx_pos_with_visibility(
-                Some(position),
-                matrix,
-                0.0,
-                None,
-                0.0,
-                &self.shroud_visibility,
-            );
-        }
+        self.do_fx_pos_ex(fx_list, position, matrix, 0.0, None, 0.0);
     }
 
     fn do_fx_pos_ex(
@@ -129,67 +145,31 @@ impl FXListManagerInterface for FXListManagerBridge {
         secondary: Option<&Coord3D>,
         override_radius: f32,
     ) {
-        let Some(name) = self.name_for_key(fx_list as NameKeyType) else {
-            log::debug!("FXListManager: unknown FXList id {}", fx_list);
-            return;
-        };
-
-        let Some(fx) = with_fx_list_store(|s| s.find_fx_list(&name)) else {
-            log::debug!("FXListManager: FXList '{}' not found", name);
-            return;
-        };
-
-        if let Some(world) = self.world() {
-            fx.do_fx_pos_with_visibility_in_world(
-                Some(position),
-                matrix,
-                primary_speed,
-                secondary,
-                override_radius,
-                &self.shroud_visibility,
-                Some(&world),
-            );
-        } else {
-            fx.do_fx_pos_with_visibility(
-                Some(position),
-                matrix,
-                primary_speed,
-                secondary,
-                override_radius,
-                &self.shroud_visibility,
-            );
-        }
-    }
-
-    fn do_fx_obj(&self, fx_list: FXListId, object_id: generals_game_domain::primitives::ThingId) {
-        let Some(name) = self.name_for_key(fx_list as NameKeyType) else {
-            log::debug!("FXListManager: unknown FXList id {}", fx_list);
-            return;
-        };
         let world = self.world();
-        let _ = do_named_fx_obj_in_world(
-            &name,
-            Some(object_id),
-            None,
-            Some(&self.shroud_visibility),
+        let Some(fx) = self.find_keyed_list(world.as_deref(), fx_list) else {
+            return;
+        };
+        fx.do_fx_pos_with_visibility_in_world(
+            Some(position),
+            matrix,
+            primary_speed,
+            secondary,
+            override_radius,
+            &self.shroud_visibility,
             world.as_ref(),
         );
     }
 
+    fn do_fx_obj(&self, fx_list: FXListId, object_id: generals_game_domain::primitives::ThingId) {
+        self.do_fx_obj_with_source(fx_list, object_id, None);
+    }
+
     fn do_fx_for_object(&self, fx_list: FXListId, object: &Object) {
-        let Some(name) = self.name_for_key(fx_list as NameKeyType) else {
-            log::debug!("FXListManager: unknown FXList id {}", fx_list);
-            return;
-        };
-        let Some(fx) = with_fx_list_store(|s| s.find_fx_list(&name)) else {
-            log::debug!("FXListManager: FXList '{}' not found", name);
-            return;
-        };
-        // C++ FXList::doFXObj receives the existing Object pointer. Keep the
-        // object nugget path (visibility, attachment, bones), and release the
-        // catalog lookup guard before any nugget callback.
         let world = self.world();
-        fx.do_fx_obj_in_world(Some(object), None, world.as_ref());
+        if let Some(fx) = self.find_keyed_list(world.as_deref(), fx_list) {
+            // C++ FXList::doFXObj receives the already borrowed Object pointer.
+            fx.do_fx_obj_in_world(Some(object), None, world.as_ref());
+        }
     }
 
     fn do_fx_for_host_objects(
@@ -198,22 +178,13 @@ impl FXListManagerInterface for FXListManagerBridge {
         primary: &generals_presentation::fx::HostFxObjectPose,
         secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
-        let Some(name) = self.name_for_key(fx_list as NameKeyType) else {
-            log::debug!("FXListManager: unknown FXList id {}", fx_list);
-            return;
-        };
-        let Some(fx) = with_fx_list_store(|s| s.find_fx_list(&name)) else {
-            log::debug!("FXListManager: FXList '{}' not found", name);
-            return;
-        };
-        // C++ FXList.cpp794 checks the primary before authored nuggets.
-        // Consume the driving owner's supplied observation without looking up
-        // an unrelated Core object, published pose, or ambient viewer.
         if primary.is_shrouded {
             return;
         }
         let world = self.world();
-        fx.do_fx_obj_host_in_world(primary, secondary, world.as_ref());
+        if let Some(fx) = self.find_keyed_list(world.as_deref(), fx_list) {
+            fx.do_fx_obj_host_in_world(primary, secondary, world.as_ref());
+        }
     }
 
     fn do_fx_obj_with_source(
@@ -222,70 +193,37 @@ impl FXListManagerInterface for FXListManagerBridge {
         object_id: generals_game_domain::primitives::ThingId,
         source_id: Option<generals_game_domain::primitives::ThingId>,
     ) {
-        let Some(name) = self.name_for_key(fx_list as NameKeyType) else {
-            log::debug!("FXListManager: unknown FXList id {}", fx_list);
-            return;
-        };
         let world = self.world();
-        let _ = do_named_fx_obj_in_world(
-            &name,
-            Some(object_id),
-            source_id,
-            Some(&self.shroud_visibility),
-            world.as_ref(),
-        );
+        if let Some(fx) = self.find_keyed_list(world.as_deref(), fx_list) {
+            do_resolved_fx_obj_in_world(
+                &fx,
+                Some(object_id),
+                source_id,
+                Some(&self.shroud_visibility),
+                world.as_ref(),
+            );
+        }
     }
 }
 
-/// Register the legacy FX manager in a world explicitly admitted to this client.
-pub fn register_fx_list_manager_bridge_for_world(
-    world: &Arc<WorldServices>,
-) {
-    gamelogic::helpers::register_fx_list_manager_on(
-        world,
-        Arc::new(FXListManagerBridge::new(Some(world), world.shroud_visibility())),
-    );
-    if let Ok(mut slot) = world.common().system.fx_list_obj_runtime.write() {
-        *slot = Some(Arc::new(DamageFxListRuntime::new(Some(world))));
+impl game_engine::common::ini::FxListObjRuntime for FXListManagerBridge {
+    fn do_fx_obj(&self, name: &str, primary_id: Option<u32>, secondary_id: Option<u32>) -> bool {
+        let world = self.world();
+        let Some(fx) = self.find_list(world.as_deref(), name) else {
+            return false;
+        };
+        do_resolved_fx_obj_in_world(&fx, primary_id, secondary_id, None, world.as_ref())
     }
+}
+
+/// Register both standalone FX entrypoints on the receiving world.
+pub fn register_fx_list_manager_bridge_for_world(world: &Arc<WorldServices>) {
+    FXListManagerBridge::new(Some(world), world.shroud_visibility()).install(world);
 }
 
 pub fn register_fx_list_manager_bridge() {
-    let _ = gamelogic::helpers::register_fx_list_manager_for_active_world(|world| {
-        Arc::new(FXListManagerBridge::new(Some(world), world.shroud_visibility()))
-    });
-    game_engine::common::ini::register_fx_list_obj_runtime(Arc::new(
-        DamageFxListRuntime::new(None),
-    ));
-    // Ownerless Common hook: the receiving client's drawable bones are not
-    // reachable from a process fn pointer, so no bone positions are supplied
-    // (identical to native, where the former live slot was never registered).
-    game_engine::common::ini::ini_damage_fx::register_fx_bone_pos_runtime(
-        |_object_id, _bone_name, _start, _max_bones| Vec::new(),
-    );
-}
-
-/// Common DamageFX::doDamageFX → C++ FXList::doFXObj (FXList.cpp:794).
-struct DamageFxListRuntime {
-    world: std::sync::Weak<WorldServices>,
-}
-
-impl DamageFxListRuntime {
-    fn new(world: Option<&Arc<WorldServices>>) -> Self {
-        Self {
-            world: world.map_or_else(std::sync::Weak::new, Arc::downgrade),
-        }
-    }
-
-    fn world(&self) -> Option<Arc<WorldServices>> {
-        self.world.upgrade()
-    }
-}
-
-impl game_engine::common::ini::FxListObjRuntime for DamageFxListRuntime {
-    fn do_fx_obj(&self, name: &str, primary_id: Option<u32>, secondary_id: Option<u32>) -> bool {
-        let world = self.world();
-        do_named_fx_obj_in_world(name, primary_id, secondary_id, None, world.as_ref())
+    if let Some(world) = gamelogic::system::engine_stores::try_active_services() {
+        register_fx_list_manager_bridge_for_world(&world);
     }
 }
 
@@ -350,25 +288,26 @@ fn host_fx_obj_is_visible(
     }
 }
 
+#[cfg(test)]
 fn do_named_fx_obj(
     name: &str,
     primary_id: Option<u32>,
     secondary_id: Option<u32>,
     shroud_visibility: Option<&generals_sim::shroud::ShroudVisibility>,
 ) -> bool {
-    do_named_fx_obj_in_world(name, primary_id, secondary_id, shroud_visibility, None)
+    let Some(fx) = with_fx_list_store(|store| store.find_fx_list(name)) else {
+        return false;
+    };
+    do_resolved_fx_obj_in_world(&fx, primary_id, secondary_id, shroud_visibility, None)
 }
 
-fn do_named_fx_obj_in_world(
-    name: &str,
+fn do_resolved_fx_obj_in_world(
+    fx: &FXList,
     primary_id: Option<u32>,
     secondary_id: Option<u32>,
     shroud_visibility: Option<&generals_sim::shroud::ShroudVisibility>,
     world: Option<&Arc<WorldServices>>,
 ) -> bool {
-    let Some(fx) = with_fx_list_store(|s| s.find_fx_list(name)) else {
-        return false;
-    };
     let object_port = object_fx_port(world);
     // Preserve the legacy resolution order exactly: primary live object first,
     // secondary live object second, before either the object-form or host-pose
@@ -1257,11 +1196,12 @@ fn parse_fx_list_entry(
 }
 
 fn parse_fx_list_definition(ini: &mut INI) -> INIResult<()> {
-    let (name, definition) = parse_fx_list_entry(ini)?;
-    // Compatibility parser publishes both legacy registries.
-    let fx_list = FXList::from_definition(&definition);
+    let (_name, definition) = parse_fx_list_entry(ini)?;
+    #[cfg(test)]
+    with_fx_list_store_mut(|store| {
+        store.add_fx_list(_name, FXList::from_definition(&definition));
+    });
     game_engine::common::ini::ini_fx_list::get_fx_list_store_mut().add_fx_list(definition);
-    with_fx_list_store_mut(|s| { s.add_fx_list(name, fx_list); });
     Ok(())
 }
 

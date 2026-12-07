@@ -58,7 +58,7 @@ fn actual_bridge_consumes_host_visibility_without_selecting_ambient_world() {
     foreign_control
         .set_host_object_status(0, ID, generals_sim::object::ObjectShroudStatus::Clear)
         .unwrap();
-    let bridge = FXListManagerBridge::new(None, foreign_visibility);
+    let bridge = FXListManagerBridge::new_fixture(None, foreign_visibility);
     let mut foreign_pose = pose;
     foreign_pose.position = Coord3D::new(900.0, 901.0, 902.0);
     foreign_pose.is_shrouded = false;
