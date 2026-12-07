@@ -10,8 +10,9 @@
 //! - Impact damage residual at each drop
 //!
 //! Pending drops retain their launch faction if the launcher dies or the bomber
-//! changes faction. Exact player and Team ownership still needs pre-created
-//! contained payloads.
+//! changes faction. Exact player ownership is read from the still-alive
+//! transport at drop time; the C++ pre-created contained payload residual
+//! (owner fixed at launch, not at each drop) is not yet implemented.
 //! Release timing and positions are still synthesized, and the residual
 //! impact path is not a replacement for the authored HeightDie/death-weapon
 //! lifecycle. In particular, authored death callbacks must be integrated

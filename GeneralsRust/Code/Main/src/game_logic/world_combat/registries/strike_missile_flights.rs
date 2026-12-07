@@ -584,11 +584,25 @@ impl GameLogic {
         use crate::game_logic::host_carpet_bomb_flight::HostCarpetBombFlightData;
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        let team = self
-            .objects
-            .get(&source_id)
-            .map(|o| o.team)
-            .unwrap_or(Team::Neutral);
+        // C++ ObjectCreationList.cpp:264 (DeliverPayloadNugget::create):
+        // SUPERWEAPON_CarpetBomb / AirF_SUPERWEAPON_CarpetBomb /
+        // SUPERWEAPON_ChinaCarpetBomb are DeliverPayload nuggets, so the owner
+        // Team comes from the invoker's EXACT controlling player
+        // (`getControllingPlayer()->getDefaultTeam()`), never a faction-label
+        // lookup (ambiguous with two same-faction players). As in C++ lines
+        // 258-262 a missing primary creates nothing, and a dangling controller
+        // fails closed like the leaflet/daisy siblings. An ownerless source
+        // keeps the legacy team-only fallback: retail invokers always have a
+        // controlling player, which C++ dereferences unconditionally.
+        let (team, source_owner_player_id) = {
+            let source = self.objects.get(&source_id)?;
+            let owner_player_id = if source.owner_player_id.is_some() {
+                Some(self.player_owner_for_host_object(source)?)
+            } else {
+                None
+            };
+            (source.team, owner_player_id)
+        };
         let source_pos = self
             .objects
             .get(&source_id)
@@ -607,9 +621,12 @@ impl GameLogic {
                 .add_kind_of(KindOf::Vehicle);
             self.templates.insert(transport.to_string(), t);
         }
-        let tid = self.create_object_with_script_effects(
+        // C++ ObjectCreationList.cpp:360: the transport is created on the
+        // invoker's controlling player's default Team (`newObject(ttn, owner)`).
+        let tid = self.create_object_for_owner_or_team_with_effects(
             transport,
             team,
+            source_owner_player_id,
             edge,
             None,
             presentation_effects,
@@ -728,13 +745,25 @@ impl GameLogic {
             }
             for p in due {
                 // Preserve the launch faction, not the potentially changed
-                // transport faction. Exact player/Team identity still requires
-                // pre-created payloads and their native containment lifecycle.
+                // transport faction.
                 let team = p.faction;
+                // C++ ObjectCreationList.cpp:437 creates the payload with the
+                // same owner as the transport. `take_due_drops` only releases
+                // drops whose transport is still alive (contained payload
+                // residual), so the transport's exact controller is readable
+                // here as that owner residual.
+                let owner_player_id = self
+                    .objects
+                    .get(&ObjectId(p.transport_id))
+                    .and_then(|transport| transport.owner_player_id);
                 let drop_pos = Vec3::new(p.target.x, 80.0, p.target.z);
-                if let Some(bid) = self.create_object_with_script_effects(
+                // C++ ObjectCreationList.cpp:437: `newObject(payloadTmpl,
+                // owner)` — the bomb joins the controlling player's default
+                // Team, not a faction-label lookup.
+                if let Some(bid) = self.create_object_for_owner_or_team_with_effects(
                     CARPET_BOMB_PAYLOAD_OBJECT,
                     team,
+                    owner_player_id,
                     drop_pos,
                     None,
                     presentation_effects,
