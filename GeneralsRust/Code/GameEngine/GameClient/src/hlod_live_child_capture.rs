@@ -133,7 +133,11 @@ pub fn capture_hlod_live_child_states(
         if model.name.trim().is_empty() {
             return None;
         }
-        let object = model.object.as_deref()?;
+        let Some(object) = model.object.as_deref() else {
+            // C++ clones the live HLOD as-is: children that never instantiated
+            // are absent, while every instantiated sibling still snapshots.
+            continue;
+        };
         let mut transform = if let Some(bones) = anim_bones.as_deref() {
             child_world_from_anim_bones(model.bone_index, bones)?
         } else if animation_requested {
@@ -243,7 +247,9 @@ fn reconstruct_hlod_children_from_submission(
         if model.name.trim().is_empty() {
             return None;
         }
-        let object = model.object.as_deref()?;
+        let Some(object) = model.object.as_deref() else {
+            continue;
+        };
         let mut transform = *object.get_transform();
         if let Some(bone) = submission
             .bone_overrides
@@ -274,4 +280,75 @@ fn reconstruct_hlod_children_from_submission(
         });
     }
     Some(sub_objects)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ww3d_assets::assets::RenderObj;
+    use ww3d_assets::prototypes::{HlodLodEntry, HlodPrototype, HlodSubObject};
+
+    fn hlod_with_one_missing_child() -> (AssetManager, Box<dyn RenderObj>) {
+        let mut assets = AssetManager::new();
+        assets.add_prototype(
+            "PRESENT_CHILD".into(),
+            Box::new(MeshPrototype::new("PRESENT_CHILD".into())),
+        );
+        assets.add_prototype(
+            "GHOST_HLOD".into(),
+            Box::new(HlodPrototype {
+                name: "GHOST_HLOD".into(),
+                hierarchy_name: "MISSING_HIERARCHY".into(),
+                version: 1,
+                lods: vec![HlodLodEntry {
+                    max_screen_size: f32::MAX,
+                    models: vec![
+                        HlodSubObject {
+                            name: "PRESENT_CHILD".into(),
+                            bone_index: 0,
+                        },
+                        HlodSubObject {
+                            name: "MISSING_CHILD".into(),
+                            bone_index: 1,
+                        },
+                    ],
+                }],
+                aggregates: Vec::new(),
+                proxy_entries: Vec::new(),
+            }),
+        );
+        let object = assets.create_instance("GHOST_HLOD").expect("HLOD instance");
+        (assets, object)
+    }
+
+    #[test]
+    fn live_capture_keeps_instantiated_siblings_when_one_child_is_missing() {
+        let (assets, object) = hlod_with_one_missing_child();
+        let hlod = object
+            .as_any()
+            .downcast_ref::<HlodInstance>()
+            .expect("HLOD instance type");
+
+        let states = capture_hlod_live_child_states(hlod, &assets, &[], &[], None, 0.0)
+            .expect("partial live child capture");
+
+        assert_eq!(states.len(), 1);
+        assert_eq!(states[0].name, "PRESENT_CHILD");
+    }
+
+    #[test]
+    fn reconstruction_keeps_instantiated_siblings_when_one_child_is_missing() {
+        let (assets, object) = hlod_with_one_missing_child();
+        let hlod = object
+            .as_any()
+            .downcast_ref::<HlodInstance>()
+            .expect("HLOD instance type");
+        let submission = DrawSubmission::default();
+
+        let children = reconstruct_hlod_children_from_submission(hlod, &submission, &assets)
+            .expect("partial reconstructed child capture");
+
+        assert_eq!(children.len(), 1);
+        assert_eq!(children[0].name, "PRESENT_CHILD");
+    }
 }

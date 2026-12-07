@@ -26,6 +26,7 @@ impl ParticleSystem {
         random: &mut dyn ParticleRandomSource,
     ) -> Option<ParticleInfo> {
         let info = &self.info;
+        let particle_scale = Self::read_particle_scale_from_global_data();
 
         let mut particle_info = ParticleInfo::default();
 
@@ -36,7 +37,7 @@ impl ParticleSystem {
 
         particle_info.velocity =
             self.compute_particle_velocity_with_random(&particle_info.position, random);
-        let vel_scale = 0.5 + self.particle_scale / 2.0;
+        let vel_scale = 0.5 + particle_scale / 2.0;
         particle_info.velocity *= self.vel_coeff;
         particle_info.velocity *= vel_scale;
 
@@ -64,10 +65,10 @@ impl ParticleSystem {
         particle_info.lifetime = info.lifetime.sample_with(|lo, hi| random.real(lo, hi)) as u32;
         particle_info.size = info.start_size.sample_with(|lo, hi| random.real(lo, hi))
             * self.size_coeff
-            * self.particle_scale;
+            * particle_scale;
         particle_info.size_rate = info.size_rate.sample_with(|lo, hi| random.real(lo, hi))
             * self.size_coeff
-            * self.particle_scale;
+            * particle_scale;
         particle_info.size_rate_damping = info
             .size_rate_damping
             .sample_with(|lo, hi| random.real(lo, hi));
@@ -188,8 +189,8 @@ impl ParticleSystem {
         };
 
         // C++ parity: ParticleSys.cpp lines 1644-1646
-        // C++: newPos *= (0.5f + m_particleScale/2.0f)
-        let pos_scale = 0.5 + self.particle_scale / 2.0;
+        // C++: newPos *= (0.5f + TheGlobalData->m_particleScale/2.0f)
+        let pos_scale = 0.5 + Self::read_particle_scale_from_global_data() / 2.0;
         Vec3::from(local_pos * pos_scale)
     }
 

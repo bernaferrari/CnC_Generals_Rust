@@ -557,9 +557,6 @@ pub struct ParticleSystem {
     // Parent transform override for attached systems
     parent_transform: Option<Mat3>,
 
-    // Particle scale multiplier
-    particle_scale: f32,
-
     // Emission overrides
     emission_volume_override: Option<EmissionVolume>,
     emission_volume_type_override: Option<EmissionVolumeType>,
@@ -657,7 +654,6 @@ impl ParticleSystem {
 
             is_shrouded: false,
             parent_transform: None,
-            particle_scale: 1.0,
 
             emission_volume_override: None,
             emission_volume_type_override: None,
@@ -1005,10 +1001,6 @@ impl ParticleSystem {
         self.info().is_emit_above_ground_only
     }
 
-    pub fn update_particle_scale(&mut self) {
-        self.particle_scale = Self::read_particle_scale_from_global_data();
-    }
-
     fn apply_control_particle_origin(&mut self) {
         let Some(pos) = self.control_particle_pos else {
             return;
@@ -1020,6 +1012,8 @@ impl ParticleSystem {
         self.is_identity = false;
     }
 
+    /// C++ reads `TheGlobalData->m_particleScale` inside particle generation;
+    /// never cache it on the particle system.
     fn read_particle_scale_from_global_data() -> f32 {
         match game_engine::common::ini::ini_game_data::get_global_data() {
             Some(arc) => arc.read().particle_scale,
