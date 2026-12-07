@@ -335,10 +335,7 @@ fn draw_caption_publishes_caption_overlay() {
     let mut drawable = BasicDrawable::new(DrawableId(1));
     drawable.set_caption_text("Beacon Alpha");
 
-    drawable.draw_caption(&IRegion2D::new(
-        ICoord2D::new(10, 20),
-        ICoord2D::new(60, 40),
-    ));
+    drawable.draw_caption();
 
     assert_eq!(
         drawable.overlay_data.caption.as_deref(),
@@ -352,16 +349,10 @@ fn draw_caption_clears_stale_overlay_without_caption_text() {
     crate::test_support::ensure_ambient_host();
     let mut drawable = BasicDrawable::new(DrawableId(1));
     drawable.set_caption_text("Beacon Alpha");
-    drawable.draw_caption(&IRegion2D::new(
-        ICoord2D::new(10, 20),
-        ICoord2D::new(60, 40),
-    ));
+    drawable.draw_caption();
 
     drawable.clear_caption_text();
-    drawable.draw_caption(&IRegion2D::new(
-        ICoord2D::new(10, 20),
-        ICoord2D::new(60, 40),
-    ));
+    drawable.draw_caption();
 
     assert_eq!(drawable.overlay_data.caption, None);
 }

@@ -296,7 +296,10 @@ impl BasicDrawable {
         });
     }
 
-    pub fn draw_caption(&mut self, _health_region: &IRegion2D) {
+    /// C++ `Drawable::drawCaption` (Drawable.cpp:3737-3768) never reads the
+    /// health-bar region — it projects the drawable center independently — so
+    /// the caller invokes it unconditionally, exactly like C++.
+    pub fn draw_caption(&mut self) {
         if let Some(caption) = self.caption_text.as_ref() {
             self.overlay_data.caption = Some(caption.clone());
             self.overlay_data.caption_world =
@@ -308,15 +311,20 @@ impl BasicDrawable {
         }
     }
 
-    pub fn draw_emoticon(&mut self, _health_region: &IRegion2D) {
+    /// C++ `Drawable::drawEmoticon` (Drawable.cpp:2826-2860) is called with a
+    /// possibly-NULL region and guards internally: the emoticon draws only
+    /// when the region exists and the icon is still active; otherwise the
+    /// icon is cleared.
+    pub fn draw_emoticon(&mut self, health_region: Option<&IRegion2D>) {
         // C++ parity: Drawable.cpp drawEmoticon (lines 2826-2857)
-        if let Some(ref icon_info) = self.icon_info {
+        if let Some(icon_info) = &self.icon_info {
             let now = self.current_frame;
             if icon_info.icons.contains_key(&IconType::Emoticon) {
-                let active = icon_info
-                    .keep_till_frame
-                    .get(&IconType::Emoticon)
-                    .is_some_and(|&frame| frame >= now);
+                let active = health_region.is_some()
+                    && icon_info
+                        .keep_till_frame
+                        .get(&IconType::Emoticon)
+                        .is_some_and(|&frame| frame >= now);
                 self.overlay_data.show_emoticon = active;
                 if !active {
                     self.clear_emoticon();
@@ -922,9 +930,11 @@ impl BasicDrawable {
         }
         if let Some(health_region) = &region {
             self.draw_health_bar(health_region);
-            self.draw_emoticon(health_region);
-            self.draw_caption(health_region);
         }
+        // Drawable.cpp:2755-2758 — emoticon, caption and construct percent are
+        // invoked unconditionally with a possibly-absent health-bar region.
+        self.draw_emoticon(region.as_ref());
+        self.draw_caption();
         self.draw_construct_percent(camera);
 
         let is_dead = if group.is_none() || dual_world_registry_unavailable() {
