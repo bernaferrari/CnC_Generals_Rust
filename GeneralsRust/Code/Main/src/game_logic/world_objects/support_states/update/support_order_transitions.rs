@@ -10,6 +10,7 @@ impl GameLogic {
         team: Team,
         owner_player_id: Option<u32>,
         position: glam::Vec3,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(center_id) =
             self.preferred_or_allied_supply_center(object_id, team, owner_player_id, position)
@@ -17,7 +18,7 @@ impl GameLogic {
             return Ok(());
         };
         self.set_ai_state_decision_aware_for_ai(object_id, AIState::ReturningResources)?;
-        let _claimed = self.try_claim_dock(center_id, object_id)?;
+        let _claimed = self.try_claim_dock(center_id, object_id, effects.pristine_bones)?;
         Ok(())
     }
 

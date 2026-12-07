@@ -232,10 +232,19 @@ impl GameLogic {
 
     /// Wave 233: return-supplies order target + ReturningResources state.
     pub fn unit_command_return_supplies(&mut self, id: ObjectId, supply_center: ObjectId) -> bool {
+        self.unit_command_return_supplies_with_bones(id, supply_center, None)
+    }
+
+    pub(crate) fn unit_command_return_supplies_with_bones(
+        &mut self,
+        id: ObjectId,
+        supply_center: ObjectId,
+        assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
+    ) -> bool {
         if !self.objects.get(&supply_center).is_some_and(|dock| dock.is_alive()) {
             return false;
         }
-        self.unit_command_ai_dock_supply_center(id, supply_center)
+        self.unit_command_ai_dock_supply_center(id, supply_center, assets)
     }
 
     /// AIPlayer.cpp passes the resolved object to aiDock even if it is dying.
@@ -243,6 +252,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         supply_center: ObjectId,
+        assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
     ) -> bool {
         if self.objects.get(&supply_center).is_none() {
             return false;
@@ -273,7 +283,7 @@ impl GameLogic {
             return false;
         }
         // C++ aiDock: DockUpdate approach. Do not path at the center or ignore it.
-        let _ = self.try_claim_dock(supply_center, id);
+        let _ = self.try_claim_dock(supply_center, id, assets);
         true
     }
 
@@ -285,6 +295,15 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         warehouse: ObjectId,
+    ) -> bool {
+        self.unit_command_dock_at_supply_warehouse_with_bones(id, warehouse, None)
+    }
+
+    pub(crate) fn unit_command_dock_at_supply_warehouse_with_bones(
+        &mut self,
+        id: ObjectId,
+        warehouse: ObjectId,
+        assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
     ) -> bool {
         self.drop_jet_targeters_on_attack_exit(id);
         if !self
@@ -322,7 +341,7 @@ impl GameLogic {
         } else {
             return false;
         }
-        let _ = self.try_claim_dock(warehouse, id);
+        let _ = self.try_claim_dock(warehouse, id, assets);
         true
     }
 

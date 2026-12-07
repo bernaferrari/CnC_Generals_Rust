@@ -61,7 +61,7 @@ mod tests {
             1u128 << 15,
         );
         assert!(KindOf::ALL_KIND_OF.contains(&KindOf::LineBuild));
-        assert_eq!(KindOf::ALL_KIND_OF.last(), Some(&KindOf::RevealsEnemyPaths));
+        assert_eq!(KindOf::ALL_KIND_OF.last(), Some(&KindOf::IgnoreDockingBones));
         // Existing serde discriminants remain stable even where Xfer uses a
         // different established order (CliffJumper precedes CleanupHazard).
         for (kind, ordinal) in [

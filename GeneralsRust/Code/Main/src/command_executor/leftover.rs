@@ -286,7 +286,7 @@ impl<'a> CommandExecutor<'a> {
                 }
             });
             if slots.is_some_and(|n| n != 0) {
-                let _ = self.game_logic.try_claim_dock(target_id, unit_id);
+                let _ = self.game_logic.try_claim_dock(target_id, unit_id, self.ui.pristine_bones);
                 let pathed = self.game_logic.host_object(unit_id).is_some_and(|unit| {
                     !unit.movement.path.is_empty() || unit.movement.target_position.is_some()
                 });
@@ -418,7 +418,7 @@ impl<'a> CommandExecutor<'a> {
                 .map(|o| o.get_position())
                 .unwrap_or(pos);
             // Wave 233: return-supplies via GameLogic authority API.
-            let _ = self.game_logic.unit_command_return_supplies(unit_id, sc_id);
+            let _ = self.game_logic.unit_command_return_supplies_with_bones(unit_id, sc_id, self.ui.pristine_bones);
             if self.path_to_goal_with_state(unit_id, sc_pos, AIState::ReturningResources)? {
                 any = true;
             }

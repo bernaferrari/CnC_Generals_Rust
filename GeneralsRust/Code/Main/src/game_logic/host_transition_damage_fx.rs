@@ -621,26 +621,18 @@ pub fn parse_transition_loc_attr(raw: &str) -> HostTransitionLoc {
     }
 }
 
-/// Play positional FX for a detached Object. OCL creation is queued until a
-/// receiving GameLogic owns the object and can execute it in that match.
+/// Play positional FX for a detached Object from its authored local offset.
+/// Bone placement and OCL creation require the receiving GameLogic.
 pub(crate) fn dispatch_detached_transition_fx(
     object: &crate::game_logic::Object,
     event: &mut HostTransitionDamageFxEvent,
     mut dispatch: impl FnMut(&str, glam::Vec3),
 ) {
-    let template = object.get_template();
-    let model = template.model_name_for_conditions(object.model_condition_bits);
     let matrix = object.get_transform_matrix();
     for_each_transition_slot(event, |effect| {
         if let TransitionSlotEffect::Fx { name, loc, .. } = effect {
             let local = loc
-                .map(|loc| {
-                    leftover_to_host_local(detached_effect_pos(
-                        &loc.as_particle(),
-                        &model,
-                        template.asset_scale,
-                    ))
-                })
+                .map(|loc| leftover_to_host_local(glam::Vec3::from_array(loc.loc)))
                 .unwrap_or_default();
             dispatch(name, matrix.transform_point3(local));
         }
@@ -718,34 +710,6 @@ pub fn parse_transition_particle_attr(raw: &str) -> Option<HostTransitionParticl
 
 fn leftover_to_host_local(pos: glam::Vec3) -> glam::Vec3 {
     glam::Vec3::new(pos.x, pos.z, pos.y)
-}
-
-/// Standalone asset query for detached objects without rendering services.
-fn detached_effect_pos(particle: &HostTransitionParticle, model: &str, scale: f32) -> glam::Vec3 {
-    let loc = glam::Vec3::new(particle.loc[0], particle.loc[1], particle.loc[2]);
-    let Some(bone) = particle.bone.as_deref() else {
-        return loc;
-    };
-    if model.is_empty() {
-        return loc;
-    }
-    if !particle.random_bone {
-        return gamelogic::object::draw::lookup_pristine_bone_translation(model, scale, bone)
-            .unwrap_or(loc);
-    }
-    let mut positions = Vec::new();
-    for i in 1..=32 {
-        let name = format!("{bone}{i:02}");
-        match gamelogic::object::draw::lookup_pristine_bone_translation(model, scale, &name) {
-            Some(pos) => positions.push(pos),
-            None => break,
-        }
-    }
-    if positions.is_empty() {
-        return loc;
-    }
-    let pick = gamelogic::common::game_logic_random_value(0, positions.len() as u32 - 1) as usize;
-    positions[pick]
 }
 
 /// C++ `ActiveBody.cpp` `#define YELLOW_DAMAGE_PERCENT (0.25f)`.
@@ -1256,19 +1220,6 @@ mod tests {
     }
 
     #[test]
-    fn leftover_loc_swaps_z_up_onto_host_y_up() {
-        let p = HostTransitionParticle {
-            name: "BuildingDamageSmoke".into(),
-            bone: None,
-            loc: [1.0, 2.0, 8.0],
-            random_bone: false,
-        };
-        let local = detached_effect_pos(&p, "", 1.0);
-        assert_eq!(local, glam::Vec3::new(1.0, 2.0, 8.0));
-        assert_eq!(leftover_to_host_local(local), glam::Vec3::new(1.0, 8.0, 2.0));
-    }
-
-    #[test]
     fn leftover_fxlist_and_ocl_loc_info_is_parsed() {
         let fx = parse_transition_loc_attr("Bone:FXBone01 RandomBone:No FXList:FX_AuthoredDamaged");
         assert_eq!(fx.bone.as_deref(), Some("FXBone01"));
@@ -1279,14 +1230,14 @@ mod tests {
     }
 
     #[test]
-    fn leftover_get_local_effect_pos_used_for_fx_and_ocl() {
+    fn detached_transition_uses_authored_offset_without_draw_authority() {
         let mut d = HostTransitionDamageFxData::vehicle_residual();
         let damaged = BodyDamageType::Damaged.ordinal() as usize;
         d.fx_lists_for_state[damaged] = vec!["FX_AuthoredDamaged".into()];
         d.fx_locs_for_state[damaged] = vec![HostTransitionLoc {
-            bone: None,
+            bone: Some("DamageSmoke".into()),
             loc: [1.0, 2.0, 8.0],
-            random_bone: false,
+            random_bone: true,
         }];
         d.ocl_for_state[damaged] = vec!["OCL_AuthoredDebris".into()];
         d.ocl_locs_for_state[damaged] = vec![HostTransitionLoc {

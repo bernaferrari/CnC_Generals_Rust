@@ -610,6 +610,7 @@ pub const fn live_kind_of_cpp_mask(kind: crate::game_logic::KindOf) -> u128 {
         KindOf::ProducedAtHelipad => 0, // gameplay-only
         KindOf::EmpHardened => M::EMP_HARDENED.bits(),
         KindOf::RevealsEnemyPaths => M::REVEALS_ENEMY_PATHS.bits(),
+        KindOf::IgnoreDockingBones => 1u128 << super::host_enum_table_residual::KINDOF_IGNORE_DOCKING_BONES,
 
         KindOf::Resource | KindOf::Worker | KindOf::Harvestable => 0,
     }

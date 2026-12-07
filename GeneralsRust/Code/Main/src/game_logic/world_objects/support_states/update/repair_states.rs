@@ -410,7 +410,7 @@ impl GameLogic {
         // TimeForFullHeal. One activeDocker; rate computed once
         // from missing HP so Humvee ≠ Overlord.
         if matches!(state, AIState::SeekingRepair)
-            && !(self.try_claim_dock(support_target_id, object_id)?)
+            && !(self.try_claim_dock(support_target_id, object_id, effects.pristine_bones)?)
         {
             return Ok(());
         }

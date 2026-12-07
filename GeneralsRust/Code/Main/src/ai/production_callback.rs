@@ -223,8 +223,9 @@ impl GameLogic {
         unit_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        let assets = effects.pristine_bones;
         self.deliver_owned_ai_unit_with_dock(factory_id, unit_id, effects, |world, unit, center| {
-            world.unit_command_ai_dock_supply_center(unit, center);
+            world.unit_command_ai_dock_supply_center(unit, center, assets);
         })
     }
 

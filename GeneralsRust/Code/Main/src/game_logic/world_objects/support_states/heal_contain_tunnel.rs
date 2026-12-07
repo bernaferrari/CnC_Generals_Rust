@@ -621,6 +621,7 @@ impl GameLogic {
         owner_player_id: Option<u32>,
         position: Vec3,
         can_move: bool,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_supply_gather::{WantingDockTarget, wanting_dock_target};
         let number_boxes = self.objects.get(&object_id).map_or(0, |object| {
@@ -639,7 +640,7 @@ impl GameLogic {
                     .preferred_or_allied_supply_center(object_id, team, owner_player_id, position)
                     .is_some();
                 if has_center && can_move {
-                    self.begin_return_to_supply_center(object_id, team, owner_player_id, position)?;
+                    self.begin_return_to_supply_center(object_id, team, owner_player_id, position, effects)?;
                 } else if has_center {
                     self.set_ai_state_decision_aware_for_ai(
                         object_id,
@@ -674,7 +675,7 @@ impl GameLogic {
                     }
                     self.set_ai_state_decision_aware_for_ai(object_id, AIState::Gathering)?;
                     if warehouse {
-                        let _claimed = self.try_claim_dock(next, object_id)?;
+                        let _claimed = self.try_claim_dock(next, object_id, effects.pristine_bones)?;
                     } else if let Some(dest) = self.objects.get(&next).map(|s| s.get_position()) {
                         self.path_approach_with_state(object_id, dest, AIState::Gathering);
                     }
@@ -694,6 +695,7 @@ impl GameLogic {
         owner_player_id: Option<u32>,
         position: Vec3,
         can_move: bool,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(obj) = self.objects.get(&object_id) else {
             return Ok(());
@@ -724,7 +726,7 @@ impl GameLogic {
             obj.supply_truck_state = SupplyTruckState::Wanting;
         }
         self.arm_worker_harvest_mine_clearing(object_id);
-        self.route_supply_wanting(object_id, team, owner_player_id, position, can_move)?;
+        self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
         Ok(())
     }
 

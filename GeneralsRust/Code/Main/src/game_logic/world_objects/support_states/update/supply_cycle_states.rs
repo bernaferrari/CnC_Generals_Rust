@@ -137,7 +137,7 @@ impl GameLogic {
 
         if !source_alive {
             // C++ dock session ends → WANTING. Cargo banks first.
-            self.route_supply_wanting(object_id, team, owner_player_id, position, can_move)?;
+            self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
             return Ok(());
         }
 
@@ -157,7 +157,7 @@ impl GameLogic {
         {
             return Ok(());
         }
-        if source_is_warehouse && !(self.try_claim_dock(source_id, object_id)?) {
+        if source_is_warehouse && !(self.try_claim_dock(source_id, object_id, effects.pristine_bones)?) {
             return Ok(());
         }
 
@@ -221,7 +221,7 @@ impl GameLogic {
                     effects,
                 );
                 self.release_dock_if_holder(source_id, object_id);
-                self.route_supply_wanting(object_id, team, owner_player_id, new_pos, can_move)?;
+                self.route_supply_wanting(object_id, team, owner_player_id, new_pos, can_move, effects)?;
                 return Ok(());
             }
             let (remaining, next_carried, accepted) =
@@ -230,7 +230,7 @@ impl GameLogic {
                 );
             if !accepted {
                 self.release_dock_if_holder(source_id, object_id);
-                self.route_supply_wanting(object_id, team, owner_player_id, position, can_move)?;
+                self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
                 return Ok(());
             }
             // The warehouse was already debited when gainOneBox ran.
@@ -254,7 +254,7 @@ impl GameLogic {
             (next_carried >= metadata.max_boxes, remaining == 0)
         } else {
             if collector_metadata.is_some() {
-                self.route_supply_wanting(object_id, team, owner_player_id, position, can_move)?;
+                self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
                 return Ok(());
             }
             let taken = (100.0 * dt) as u32;
@@ -315,12 +315,12 @@ impl GameLogic {
         }
 
         if is_full {
-            self.begin_return_to_supply_center(object_id, team, owner_player_id, position)?;
+            self.begin_return_to_supply_center(object_id, team, owner_player_id, position, effects)?;
         } else if depleted && delete_when_empty && collector_metadata.is_some() {
             // The last successful action ends a DeleteWhenEmpty dock session
             // immediately. Its destruction can clear the old target before
             // another warehouse action would route the partial load home.
-            self.route_supply_wanting(object_id, team, owner_player_id, position, can_move)?;
+            self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
         }
         Ok(())
     }
@@ -347,7 +347,7 @@ impl GameLogic {
             self.preferred_or_allied_supply_center(object_id, team, owner_player_id, position);
 
         if let Some(rid) = refinery_id {
-            if !(self.try_claim_dock(rid, object_id)?) {
+            if !(self.try_claim_dock(rid, object_id, effects.pristine_bones)?) {
                 return Ok(());
             }
 
@@ -592,7 +592,7 @@ impl GameLogic {
                     });
                     // A warehouse PathTo already aims at the approach.
                     // A plain supply pile has no dock slots.
-                    if !(self.try_claim_dock(sid, object_id)?) && !warehouse {
+                    if !(self.try_claim_dock(sid, object_id, effects.pristine_bones)?) && !warehouse {
                         if let Some(dest) = self.objects.get(&sid).map(|s| s.get_position()) {
                             self.path_approach_with_state(object_id, dest, AIState::Gathering);
                         }
@@ -627,7 +627,7 @@ impl GameLogic {
                         effects,
                     )?;
                     if warehouse {
-                        let _claimed = self.try_claim_dock(next, object_id)?;
+                        let _claimed = self.try_claim_dock(next, object_id, effects.pristine_bones)?;
                     } else if let Some(dest) = self.objects.get(&next).map(|s| s.get_position()) {
                         self.path_approach_with_state(object_id, dest, AIState::Gathering);
                     }
@@ -636,7 +636,7 @@ impl GameLogic {
                 }
             } else {
                 // C++ action() FALSE → AIDock SUCCESS → WANTING.
-                self.route_supply_wanting(object_id, team, owner_player_id, position, can_move)?;
+                self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
             }
         } else if can_move {
             let _ = can_move;

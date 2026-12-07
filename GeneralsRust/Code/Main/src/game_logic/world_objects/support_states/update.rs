@@ -240,6 +240,7 @@ impl GameLogic {
                         owner_player_id,
                         position,
                         can_move,
+                        effects,
                     )?;
                 }
                 AIState::Attacking => {

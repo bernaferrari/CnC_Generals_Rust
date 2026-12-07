@@ -246,6 +246,8 @@ pub enum KindOf {
     EmpHardened,
     /// C++ KINDOF_REVEALS_ENEMY_PATHS (bit 96).
     RevealsEnemyPaths,
+    /// C++ KINDOF_IGNORE_DOCKING_BONES (bit 115), independent of a Draw model.
+    IgnoreDockingBones,
 }
 
 impl KindOf {
@@ -345,6 +347,7 @@ impl KindOf {
         KindOf::ProducedAtHelipad,
         KindOf::EmpHardened,
         KindOf::RevealsEnemyPaths,
+        KindOf::IgnoreDockingBones,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -443,6 +446,7 @@ impl KindOf {
             Self::ProducedAtHelipad => "ProducedAtHelipad",
             Self::EmpHardened => "EmpHardened",
             Self::RevealsEnemyPaths => "RevealsEnemyPaths",
+            Self::IgnoreDockingBones => "IgnoreDockingBones",
         }
     }
 
@@ -488,6 +492,7 @@ impl KindOf {
             "PRODUCED_AT_HELIPAD" | "PRODUCEDATHELIPAD" => Some(Self::ProducedAtHelipad),
             "EMP_HARDENED" | "EMPHARDENED" => Some(Self::EmpHardened),
             "REVEALS_ENEMY_PATHS" | "REVEALSENEMYPATHS" => Some(Self::RevealsEnemyPaths),
+            "IGNORE_DOCKING_BONES" | "IGNOREDOCKINGBONES" => Some(Self::IgnoreDockingBones),
 
             "DRONE" => Some(Self::Drone),
             _ => None,

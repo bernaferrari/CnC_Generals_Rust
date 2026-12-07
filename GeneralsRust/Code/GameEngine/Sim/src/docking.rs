@@ -44,6 +44,7 @@ pub struct DockApproachQueues {
 impl DockApproachQueues {
     /// C++ `DockUpdate::reserveApproachPosition` + `update` promote first arriver.
     /// Returns `PathTo` until the docker reaches its `DockWaiting` / boneless slot.
+    /// With no Draw answer, keep the cached poses, including poses restored from a save.
     #[allow(clippy::too_many_arguments)]
     pub fn tick(
         &mut self,
@@ -57,7 +58,7 @@ impl DockApproachQueues {
         docker_pos: Vec3,
         dock_pos: Vec3,
         dock_major_radius: f32,
-        waiting_bones: &[Vec3],
+        waiting_bones: Option<&[Vec3]>,
         current_frame: u32,
         crippled: bool,
         arrival: DockApproachArrival,
@@ -72,7 +73,6 @@ impl DockApproachQueues {
         let result = tick_dock_approach(
             queue,
             docker_id,
-            number_approach_positions,
             docker_alive,
             current_active,
             current_active_alive,
@@ -332,22 +332,21 @@ pub enum DockApproachArrival {
 fn tick_dock_approach(
     queue: &mut DockApproachQueue,
     docker_id: ObjectId,
-    number_approach_positions: i32,
     docker_alive: bool,
     current_active: Option<ObjectId>,
     current_active_alive: bool,
     docker_pos: Vec3,
     dock_pos: Vec3,
     dock_major_radius: f32,
-    waiting_bones: &[Vec3],
+    waiting_bones: Option<&[Vec3]>,
     current_frame: u32,
     crippled: bool,
     arrival: DockApproachArrival,
     is_alive: impl FnMut(ObjectId) -> bool,
 ) -> DockApproachTick {
     queue.evict_dead(is_alive);
-    if !waiting_bones.is_empty() {
-        queue.set_waiting_bones(waiting_bones.to_vec());
+    if let Some(bones) = waiting_bones {
+        queue.set_waiting_bones(bones.to_vec());
     }
     if !docker_alive {
         queue.cancel_docker(docker_id);
@@ -711,7 +710,7 @@ mod tests {
             bone,
             Vec3::ZERO,
             20.0,
-            &[bone],
+            Some(&[bone]),
             0,
             true,
             DockApproachArrival::AtPosition,
@@ -756,7 +755,7 @@ mod tests {
             Vec3::new(200.0, 0.0, 0.0),
             Vec3::ZERO,
             20.0,
-            &[bone],
+            Some(&[bone]),
             0,
             false,
             DockApproachArrival::AtPosition,
@@ -775,7 +774,7 @@ mod tests {
             bone,
             Vec3::ZERO,
             20.0,
-            &[bone],
+            None,
             1,
             false,
             DockApproachArrival::AtPosition,
@@ -806,7 +805,7 @@ mod tests {
                 Vec3::new(100.0, 0.0, 0.0),
                 point,
                 20.0,
-                &[point],
+                Some(&[point]),
                 0,
                 false,
                 DockApproachArrival::AtPosition,
@@ -830,7 +829,7 @@ mod tests {
             point,
             point,
             20.0,
-            &[point],
+            Some(&[point]),
             1,
             false,
             DockApproachArrival::AtPosition,
@@ -865,7 +864,7 @@ mod tests {
                 point,
                 point,
                 20.0,
-                &[point],
+                Some(&[point]),
                 10,
                 false,
                 DockApproachArrival::AtPosition,
@@ -913,7 +912,7 @@ mod tests {
                 bone_a,
                 Vec3::ZERO,
                 10.0,
-                &[bone_a, bone_b],
+                Some(&[bone_a, bone_b]),
                 0,
                 false,
                 DockApproachArrival::AtPosition,
@@ -934,7 +933,7 @@ mod tests {
                 bone_b,
                 Vec3::ZERO,
                 10.0,
-                &[bone_a, bone_b],
+                Some(&[bone_a, bone_b]),
                 10,
                 false,
                 DockApproachArrival::AtPosition,
@@ -955,7 +954,7 @@ mod tests {
                 bone_b,
                 Vec3::ZERO,
                 10.0,
-                &[bone_a, bone_b],
+                Some(&[bone_a, bone_b]),
                 10 + WAIT_FOR_CLEARANCE_FRAMES,
                 false,
                 DockApproachArrival::AtPosition,
@@ -983,7 +982,7 @@ mod tests {
             Vec3::new(100.0, 0.0, 0.0),
             Vec3::ZERO,
             20.0,
-            &[],
+            Some(&[]),
             0,
             false,
             DockApproachArrival::AtPosition,

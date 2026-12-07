@@ -254,11 +254,32 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_builder_round_trips_production_dock_queue_and_isolates_same_ids() {
+    fn snapshot_builder_round_trips_receiving_dock_bones_and_isolates_same_ids() {
+        use crate::assets::pristine_bones::{PristineBoneAssets, PristineBoneSource};
         use crate::fixture_content::{FixtureObject, admit_fixture_objects};
         use crate::game_logic::{AIState, DockKind, Team};
 
-        fn admitted_world() -> GameLogic {
+        struct WaitingBone(Option<Vec3>);
+
+        impl PristineBoneAssets for WaitingBone {
+            fn pristine_bones_for_draws(
+                &self,
+                source: &PristineBoneSource<'_>,
+                prefix: &str,
+                start: i32,
+                limit: usize,
+            ) -> Result<Vec<glam::Mat4>, String> {
+                let draws = source.drawings.native_render_draws(source.condition_bits)
+                    .expect("receiving warehouse Draw");
+                assert!(draws[0].model_key.eq_ignore_ascii_case("WarehouseArt"));
+                assert_eq!((prefix, start, limit), ("DockWaiting", 1, 9));
+                Ok(self.0.into_iter()
+                    .map(|point| glam::Mat4::from_translation(Vec3::new(point.x, point.z, point.y)))
+                    .collect())
+            }
+        }
+
+        fn admitted_world(kinds: &str) -> GameLogic {
             let mut world = GameLogic::new();
             world.force_map_loaded_for_path_test(true);
 
@@ -268,9 +289,10 @@ mod tests {
                 &mut world,
                 &[
                     FixtureObject::new("SnapshotSupplyWarehouse")
-                        .kind_of("STRUCTURE SUPPLY_SOURCE")
+                        .kind_of(kinds)
                         .health(1_000.0)
-                        .module("Behavior = SupplyWarehouseDockUpdate Dock\nEnd"),
+                        .module("Behavior = SupplyWarehouseDockUpdate Dock\nEnd")
+                        .module("Draw = W3DModelDraw Draw\n DefaultConditionState\n Model = WarehouseArt\n End\nEnd"),
                     FixtureObject::new("SnapshotSupplyTruck")
                         .kind_of("VEHICLE HARVESTER SELECTABLE")
                         .health(200.0)
@@ -280,16 +302,16 @@ mod tests {
             world
         }
 
-        fn make_world() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
-            let mut world = admitted_world();
+        fn make_world(kinds: &str, waiting_point: Vec3) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
+            let mut world = admitted_world(kinds);
             let dock = world
                 .create_object("SnapshotSupplyWarehouse", Team::USA, Vec3::ZERO)
                 .expect("warehouse");
             let active = world
-                .create_object("SnapshotSupplyTruck", Team::USA, Vec3::ZERO)
+                .create_object("SnapshotSupplyTruck", Team::USA, waiting_point)
                 .expect("active docker");
             let waiting = world
-                .create_object("SnapshotSupplyTruck", Team::USA, Vec3::ZERO)
+                .create_object("SnapshotSupplyTruck", Team::USA, waiting_point)
                 .expect("waiting docker");
             let frame = world.frame;
             for docker in [active, waiting] {
@@ -307,8 +329,13 @@ mod tests {
             (world, dock, active, waiting)
         }
 
-        let (mut source, dock, active, waiting) = make_world();
-        let (mut other, other_dock, other_active, other_waiting) = make_world();
+        let source_point = Vec3::new(23.0, 0.0, 8.0);
+        let other_point = Vec3::new(35.0, 0.0, 51.0);
+        let source_bones = WaitingBone(Some(source_point));
+        let other_bones = WaitingBone(Some(other_point));
+        let warehouse_kinds = "STRUCTURE SUPPLY_SOURCE";
+        let (mut source, dock, active, waiting) = make_world(warehouse_kinds, source_point);
+        let (mut other, other_dock, other_active, other_waiting) = make_world(warehouse_kinds, other_point);
         assert_eq!(
             (dock, active, waiting),
             (other_dock, other_active, other_waiting)
@@ -319,17 +346,17 @@ mod tests {
         // approach point, so the real queue records reached + clearance time.
         source.set_current_frame(41);
         other.set_current_frame(17);
-        assert_eq!(source.try_claim_dock(dock, active).expect("result"), true);
+        assert_eq!(source.try_claim_dock(dock, active, Some(&source_bones)).expect("result"), true);
         assert_eq!(
             other
-                .try_claim_dock(other_dock, other_active)
+                .try_claim_dock(other_dock, other_active, Some(&other_bones))
                 .expect("result"),
             true
         );
-        assert_eq!(source.try_claim_dock(dock, waiting).expect("result"), false);
+        assert_eq!(source.try_claim_dock(dock, waiting, Some(&source_bones)).expect("result"), false);
         assert_eq!(
             other
-                .try_claim_dock(other_dock, other_waiting)
+                .try_claim_dock(other_dock, other_waiting, Some(&other_bones))
                 .expect("result"),
             false
         );
@@ -343,6 +370,7 @@ mod tests {
                 .expect("production queue")
         };
         let source_queue = queue_for(&source);
+        assert_eq!(source_queue.waiting_bones, [source_point]);
         let waiting_slot = source_queue.index_of(waiting).expect("waiting reservation") as usize;
         assert!(source_queue.reached[waiting_slot]);
         assert_eq!(source_queue.wait_started.get(&waiting), Some(&41));
@@ -352,6 +380,7 @@ mod tests {
         );
 
         let other_queue_before = queue_for(&other);
+        assert_eq!(other_queue_before.waiting_bones, [other_point]);
         let other_owners_before = other_queue_before.owners.clone();
         let other_reached_before = other_queue_before.reached.clone();
         let other_wait_started_before = other_queue_before.wait_started.clone();
@@ -371,10 +400,12 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("capture");
         assert!(snapshot.lifecycle_records.dock_queues.is_some());
+        let bytes = generals_save::encode(&snapshot).expect("encode typed archive");
+        let snapshot = generals_save::decode(&bytes).expect("decode typed archive");
 
         // Authored definitions are not serialized; the loading game admits
         // the same INI before the save is applied.
-        let mut restored = admitted_world();
+        let mut restored = admitted_world(warehouse_kinds);
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
@@ -400,19 +431,25 @@ mod tests {
         assert!(restored_queue.reached[restored_slot]);
         assert_eq!(restored_queue.wait_started.get(&waiting), Some(&41));
         assert_eq!(restored_queue.number_approach_positions, 9);
-        assert_eq!(restored_queue.number_approach_position_bones, 0);
+        assert_eq!(restored_queue.number_approach_position_bones, 1);
+        assert_eq!(restored_queue.waiting_bones, [source_point]);
 
         // Exercise the restored state through the production entry point again:
         // the current active docker still blocks the waiter, and its timeout
         // age continues from the captured frame instead of restarting.
         restored.set_current_frame(42);
         assert_eq!(
-            restored.try_claim_dock(dock, waiting).expect("result"),
+            restored.try_claim_dock(dock, waiting, None).expect("result"),
             false
         );
         let continued_queue = queue_for(&restored);
         assert_eq!(continued_queue.wait_started.get(&waiting), Some(&41));
         assert!(continued_queue.reached[restored_slot]);
+
+        // A real Draw answer with no bones restores the boneless approach.
+        // An unavailable provider above preserves the save's cached point.
+        assert!(!restored.try_claim_dock(dock, waiting, Some(&WaitingBone(None))).unwrap());
+        assert!(queue_for(&restored).waiting_bones.is_empty());
 
         // Capturing/restoring A must not mutate the other world with identical
         // dock/docker IDs. Compare its full queue payload and active module
@@ -421,6 +458,7 @@ mod tests {
         let after_slot = other_queue_after
             .index_of(other_waiting)
             .expect("other reservation remains") as usize;
+        assert_eq!(other_queue_after.waiting_bones, [other_point]);
         assert_eq!(other_queue_after.owners, other_owners_before);
         assert_eq!(other_queue_after.reached, other_reached_before);
         assert_eq!(other_queue_after.wait_started, other_wait_started_before);
@@ -433,6 +471,13 @@ mod tests {
             other.host_object(other_dock).unwrap().dock_active_docker,
             Some(other_active)
         );
+
+        let (mut ignored, ignored_dock, ignored_truck, _) =
+            make_world("STRUCTURE SUPPLY_SOURCE IGNORE_DOCKING_BONES", Vec3::ZERO);
+        assert!(ignored
+            .try_claim_dock(ignored_dock, ignored_truck, Some(&source_bones))
+            .unwrap());
+        assert!(queue_for(&ignored).waiting_bones.is_empty());
     }
 
     fn sample_payload() -> DockQueueRecordSnapshot {

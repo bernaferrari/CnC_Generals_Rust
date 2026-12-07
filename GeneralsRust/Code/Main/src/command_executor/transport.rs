@@ -988,7 +988,7 @@ impl<'a> CommandExecutor<'a> {
                 crate::game_logic::DockKind::SupplyCenter => {
                     if !self
                         .game_logic
-                        .unit_command_return_supplies(unit_id, target_id)
+                        .unit_command_return_supplies_with_bones(unit_id, target_id, self.ui.pristine_bones)
                     {
                         continue;
                     }
@@ -997,7 +997,7 @@ impl<'a> CommandExecutor<'a> {
                 crate::game_logic::DockKind::SupplyWarehouse => {
                     if !self
                         .game_logic
-                        .unit_command_dock_at_supply_warehouse(unit_id, target_id)
+                        .unit_command_dock_at_supply_warehouse_with_bones(unit_id, target_id, self.ui.pristine_bones)
                     {
                         continue;
                     }

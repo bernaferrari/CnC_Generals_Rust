@@ -1,5 +1,6 @@
 //! C++ SupplyCenter/RepairDock/DockUpdate support behavior.
 use super::super::super::*;
+use crate::assets::pristine_bones::PristineBoneAssets;
 use generals_sim::docking::{DockApproachArrival, DockApproachQueue, DockApproachTick};
 
 #[derive(Clone, Copy)]
@@ -314,8 +315,13 @@ impl GameLogic {
     }
 
 
-    pub(crate) fn try_claim_dock(&mut self, dock_id: ObjectId, docker_id: ObjectId) -> generals_sim::GameLogicResult<bool> {
-        self.with_own_services_mut(|this| this.try_claim_dock_bound(dock_id, docker_id, None))
+    pub(crate) fn try_claim_dock(
+        &mut self,
+        dock_id: ObjectId,
+        docker_id: ObjectId,
+        assets: Option<&dyn PristineBoneAssets>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        self.try_claim_dock_with_waiting_source(dock_id, docker_id, assets, None)
     }
 
     pub(crate) fn try_claim_railed_dock(
@@ -324,10 +330,16 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<bool> {
         let waiting = self.railed_dock_waiting_world(dock_id, effects)
             .map_err(generals_sim::GameLogicError::Configuration)?;
-        self.with_own_services_mut(|this| this.try_claim_dock_bound(dock_id, docker_id, Some(waiting)))
+        self.try_claim_dock_with_waiting_source(dock_id, docker_id, None, Some(waiting))
     }
 
-    fn try_claim_dock_bound(&mut self, dock_id: ObjectId, docker_id: ObjectId, rail_waiting: Option<Vec<Vec3>>) -> generals_sim::GameLogicResult<bool> {
+    fn try_claim_dock_with_waiting_source(
+        &mut self,
+        dock_id: ObjectId,
+        docker_id: ObjectId,
+        assets: Option<&dyn PristineBoneAssets>,
+        rail_waiting: Option<Vec<Vec3>>,
+    ) -> generals_sim::GameLogicResult<bool> {
         self.reconcile_host_dock_cancellations_for_dock(dock_id);
         if rail_waiting.is_some() {
             let pending = self.objects.get(&dock_id)
@@ -399,7 +411,7 @@ impl GameLogic {
                     } else {
                         dock.selection_radius
                     },
-                    false,
+                    dock.is_kind_of(KindOf::IgnoreDockingBones),
                     crippled,
                     dock.thing().template.dock_number_approach_positions,
                 )
@@ -441,12 +453,20 @@ impl GameLogic {
                 )
             })
         };
-        let waiting_bones = if let Some(waiting) = rail_waiting.as_ref() {
-            waiting.clone()
+        let is_railed = rail_waiting.is_some();
+        let waiting_bones = if let Some(waiting) = rail_waiting {
+            Some(waiting)
         } else if ignore_bones || n <= 0 {
-            Vec::new()
+            Some(Vec::new())
         } else {
-            self.load_dock_waiting_bones_world(dock_id, n as usize)
+            self.optional_pristine_world_bone_positions(
+                &self.objects[&dock_id],
+                assets,
+                "DockWaiting",
+                1,
+                n as usize,
+                (0, 0),
+            )
         };
         let docker_cancel_epoch = self
             .objects
@@ -466,7 +486,7 @@ impl GameLogic {
                 docker_pos,
                 dock_pos,
                 dock_major,
-                &waiting_bones,
+                waiting_bones.as_deref(),
                 self.frame,
                 dock_crippled,
                 arrival,
@@ -498,7 +518,7 @@ impl GameLogic {
                 Ok(true)
             }
             DockApproachTick::PathTo(goal) => {
-                let goal = if rail_waiting.is_some() {
+                let goal = if is_railed {
                     self.find_owned_dock_approach_position(dock_id, docker_id, goal)?
                 } else {
                     goal
@@ -509,7 +529,7 @@ impl GameLogic {
                     .map(|o| o.ai_state().clone())
                     .unwrap_or(AIState::Idle);
                 let started = self.dock_approach_with_state(docker_id, goal, state);
-                if rail_waiting.is_some() {
+                if is_railed {
                     if let Some(docker) = self.railed_birth(docker_id) {
                         if let Some(dock) = self.objects.get_mut(&dock_id) {
                             dock.railed_dock.queue_moves.insert(docker_id, generals_sim::railed_transport::RailedQueueMove { docker, goal, started });
@@ -533,7 +553,7 @@ impl GameLogic {
         dock_id: ObjectId,
         docker_id: ObjectId,
     ) -> generals_sim::GameLogicResult<bool> {
-        self.try_claim_dock(dock_id, docker_id)
+        self.try_claim_dock(dock_id, docker_id, None)
     }
 
     #[cfg(test)]
@@ -773,41 +793,6 @@ impl GameLogic {
                 obj.model_condition_bits &= !(1u128 << moving);
             }
         }
-    }
-
-    /// Pristine `DockWaiting01..NN` in host world space.
-    fn load_dock_waiting_bones_world(&self, dock_id: ObjectId, max: usize) -> Vec<glam::Vec3> {
-        self.with_own_services(|| self.load_dock_waiting_bones_world_bound(dock_id, max))
-    }
-
-    fn load_dock_waiting_bones_world_bound(&self, dock_id: ObjectId, max: usize) -> Vec<glam::Vec3> {
-        let Some(dock) = self.objects.get(&dock_id) else {
-            return Vec::new();
-        };
-        let model = &dock
-            .thing()
-            .template
-            .model_name_for_conditions(dock.model_condition_bits);
-        let scale = dock.thing().template.asset_scale;
-        let pos = dock.get_position();
-        let yaw = dock.get_orientation();
-        let (sin, cos) = yaw.sin_cos();
-        let mut out = Vec::new();
-        for i in 1..=max.max(1) {
-            let name = format!("DockWaiting{i:02}");
-            let Some(local) =
-                gamelogic::object::draw::lookup_pristine_bone_translation(model, scale, &name)
-            else {
-                break;
-            };
-            let host_local = glam::Vec3::new(local.x, local.z, local.y);
-            out.push(glam::Vec3::new(
-                pos.x + host_local.x * cos - host_local.z * sin,
-                pos.y + host_local.y,
-                pos.z + host_local.x * sin + host_local.z * cos,
-            ));
-        }
-        out
     }
 
     fn on_dock_wait_timeout(

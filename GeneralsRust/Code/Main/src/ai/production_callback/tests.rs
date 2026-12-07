@@ -647,7 +647,7 @@ fn produced_collector_visits_saved_build_list_in_order_without_touching_peer() {
             let counts = world.ai_manager.ai_players[&1].building_queue.iter()
                 .map(|row| row.current_gatherers).collect::<Vec<_>>();
             visits.push((center, counts));
-            assert!(world.unit_command_ai_dock_supply_center(truck, center));
+            assert!(world.unit_command_ai_dock_supply_center(truck, center, None));
             assert_eq!(world.host_object(truck).unwrap().preferred_dock_id, Some(center));
         },
     ).unwrap();
