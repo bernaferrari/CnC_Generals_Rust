@@ -307,21 +307,36 @@ impl CnCGameEngine {
             return Ok(());
         }
 
-        // C++ CommandXlat.cpp:2322-2326 — DISABLE_INPUT destroys every meta
-        // except OPTIONS / CLEAR_GAME_DATA. Escape still opens QuitMenu.
+        // C++ CommandXlat.cpp:2322-2326 — DISABLE_INPUT destroys gameplay
+        // metas. OPTIONS and CLEAR_GAME_DATA remain session-control input, so
+        // both the default Escape binding and a Keyboard Options remap must
+        // still reach the quit/pause owner. While the pause itself owns the
+        // disabled bit, Rust's host-only P pause binding is likewise treated
+        // as session control for resume (never as a gameplay command).
         if !self.lookat_input_enabled() {
-            if matches!(key, Key::Named(NamedKey::Escape)) {
-                self.apply_meta_options_interrupt();
-                #[cfg(feature = "game_client")]
-                if self.host_toggle_retail_quit_menu()? {
-                    info!("Escape opened/toggled the retail QuitMenu WND");
-                } else if matches!(self.current_state, GameState::InGame) {
-                    info!("Escape QuitMenu WND unavailable - using pause fallback");
-                    self.request_state_change(GameState::Paused);
-                }
-                #[cfg(not(feature = "game_client"))]
-                if matches!(self.current_state, GameState::InGame) {
-                    self.request_state_change(GameState::Paused);
+            let options_system_input = matches!(key, Key::Named(NamedKey::Escape))
+                || self
+                    .lookup_command_map_remap(key, physical.as_ref(), false, true)
+                    .is_some_and(|name| disabled_input_command_map_is_system(&name));
+            if options_system_input {
+                self.apply_options_system_input()?;
+                return Ok(());
+            }
+
+            let gameplay_key = fallback_gameplay_key(key, physical.as_ref());
+            let resume_pause = self.game_paused
+                && matches!(
+                    &gameplay_key,
+                    Key::Character(c)
+                        if c.eq_ignore_ascii_case("p")
+                            && !ctrl_down
+                            && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+                );
+            if resume_pause {
+                if matches!(self.current_state, GameState::Paused) {
+                    self.request_state_change(GameState::InGame);
+                } else {
+                    self.toggle_pause()?;
                 }
             }
             return Ok(());
@@ -1307,23 +1322,20 @@ impl CnCGameEngine {
         self.host_push_info_message(&message);
     }
 
-    /// Consult Keyboard Options / CommandMap.ini remaps. Returns true when the
-    /// chord was consumed as a remapped meta command.
-    pub(super) fn try_dispatch_command_map_remap(
-        &mut self,
+    /// Look up the receiving CommandMap chord without dispatching it. Number
+    /// row team commands stay with the physical-number control-group path.
+    pub(super) fn lookup_command_map_remap(
+        &self,
         key: &Key,
         physical: Option<&winit::keyboard::PhysicalKey>,
         shell: bool,
         key_down: bool,
-    ) -> Result<bool, String> {
+    ) -> Option<String> {
         #[cfg(feature = "game_client")]
         {
-            let Some(code) = os_key_to_command_map_vk(key, physical) else {
-                return Ok(false);
-            };
-            // Number row is CREATE/SELECT/ADD/VIEW_TEAM (FixSelectSquad).
+            let code = os_key_to_command_map_vk(key, physical)?;
             if (0x30..=0x39).contains(&code) {
-                return Ok(false);
+                return None;
             }
             let mut mods = 0u32;
             if self.keys_pressed.contains(&Key::Named(NamedKey::Control)) {
@@ -1340,9 +1352,62 @@ impl CnCGameEngine {
             } else {
                 game_client::message_stream::meta_event::COMMAND_MAP_USABLE_GAME
             };
-            let Some(name) = game_client::message_stream::meta_event::lookup_receiving_command_map(
-                self.game_client.meta_map(), code, mods, usable, key_down,
-            ) else {
+            game_client::message_stream::meta_event::lookup_receiving_command_map(
+                self.game_client.meta_map(),
+                code,
+                mods,
+                usable,
+                key_down,
+            )
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            let _ = (key, physical, shell, key_down);
+            None
+        }
+    }
+
+    /// MSG_META_OPTIONS is the one user-visible meta CommandXlat keeps while
+    /// input is disabled. Prefer the retail QuitMenu owner; use the legacy
+    /// pause state only when that WND owner is unavailable.
+    fn apply_options_system_input(&mut self) -> Result<bool, String> {
+        self.apply_meta_options_interrupt();
+        #[cfg(feature = "game_client")]
+        if self.host_toggle_retail_quit_menu()? {
+            return Ok(true);
+        }
+        if matches!(self.current_state, GameState::Paused) {
+            self.request_state_change(GameState::InGame);
+            return Ok(true);
+        }
+        if self.game_paused {
+            // The host-only P pause can pause without entering GameState::Paused.
+            // OPTIONS still owns resume in that legacy projection.
+            self.host_set_paused(false);
+            self.ui_manager
+                .queue_event(UIEvent::ChangeScreen(Screen::GameHUD));
+            return Ok(true);
+        }
+        if matches!(self.current_state, GameState::InGame) {
+            self.request_state_change(GameState::Paused);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// Consult Keyboard Options / CommandMap.ini remaps. Returns true when the
+    /// chord was consumed as a remapped meta command.
+    pub(super) fn try_dispatch_command_map_remap(
+        &mut self,
+        key: &Key,
+        physical: Option<&winit::keyboard::PhysicalKey>,
+        shell: bool,
+        key_down: bool,
+    ) -> Result<bool, String> {
+        #[cfg(feature = "game_client")]
+        {
+            let Some(name) = self.lookup_command_map_remap(key, physical, shell, key_down)
+            else {
                 return Ok(false);
             };
             let upper = name.to_ascii_uppercase();
@@ -1722,6 +1787,16 @@ fn command_map_view_slot(prefix: &str, name: &str) -> Option<usize> {
     (1..=8).contains(&slot).then_some(slot - 1)
 }
 
+/// CommandXlat's disabled-input passthrough for keyboard-generated metas.
+/// Internal system messages (CRC/frame tick/replay camera/destroy group) never
+/// arrive here as hotkeys; they bypass this router through their host owners.
+pub(super) fn disabled_input_command_map_is_system(name: &str) -> bool {
+    matches!(
+        name.to_ascii_uppercase().as_str(),
+        "OPTIONS" | "CLEAR_GAME_DATA"
+    )
+}
+
 fn physical_gameplay_character(physical: Option<&winit::keyboard::PhysicalKey>) -> Option<char> {
     use winit::keyboard::{KeyCode, PhysicalKey};
     let Some(PhysicalKey::Code(code)) = physical else {
@@ -1876,8 +1951,19 @@ fn os_key_to_command_map_vk(
 
 #[cfg(test)]
 mod tests {
-    use super::{fallback_gameplay_key, os_key_to_command_map_vk};
+    use super::{
+        disabled_input_command_map_is_system, fallback_gameplay_key, os_key_to_command_map_vk,
+    };
     use winit::keyboard::{Key, KeyCode, PhysicalKey};
+
+    #[test]
+    fn disabled_input_passthrough_is_limited_to_system_metas() {
+        assert!(disabled_input_command_map_is_system("OPTIONS"));
+        assert!(disabled_input_command_map_is_system("clear_game_data"));
+        assert!(!disabled_input_command_map_is_system("STOP"));
+        assert!(!disabled_input_command_map_is_system("CAMERA_RESET"));
+        assert!(!disabled_input_command_map_is_system("SELECT_ALL"));
+    }
 
     #[test]
     fn os_key_maps_numpad_and_oem_punctuation_to_command_map_vks() {

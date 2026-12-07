@@ -82,6 +82,16 @@ impl CnCGameEngine {
             return;
         }
 
+        // Minimap pans/orders are normal gameplay input in C++; the WND
+        // callback returning WIN_INPUT_USED does not make them system input.
+        if !self.lookat_input_enabled() {
+            debug!(
+                "discarded {} LeftHUD minimap interactions while input is disabled",
+                interactions.len()
+            );
+            return;
+        }
+
         // Do not revive GameClient's separate radar/GameLogic state here. The
         // frozen presentation frame is the source for both the HUD radar
         // availability and the WGPU minimap that validates FOW below.

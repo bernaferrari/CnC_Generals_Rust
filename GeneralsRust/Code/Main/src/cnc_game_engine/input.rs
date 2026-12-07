@@ -72,6 +72,23 @@ fn world_mouse_action(
     }
 }
 
+/// Legacy soft-HUD events that correspond to commands/camera input rather
+/// than window-system operation. CommandXlat destroys these while InGameUI
+/// input is disabled; pause/menu/save/load/options/audio events remain system UI.
+fn ui_event_requires_gameplay_input(event: &UIEvent) -> bool {
+    matches!(
+        event,
+        UIEvent::FocusCamera(_)
+            | UIEvent::QueueUnitProduction { .. }
+            | UIEvent::CancelUnitProduction { .. }
+            | UIEvent::CancelUpgradeProduction { .. }
+            | UIEvent::IssueCommand { .. }
+            | UIEvent::BeginStructurePlacement { .. }
+            | UIEvent::PlaceStructureAt { .. }
+            | UIEvent::CancelStructurePlacement
+    )
+}
+
 /// Route host UI keys before C++-style mapped commands.
 fn route_host_ui_key(
     ui: &mut UIManager,
@@ -527,14 +544,24 @@ impl CnCGameEngine {
                             }
                             _ => {}
                         }
-                        // C++ MetaEvent walks KEY_UP so END_* camera/force metas clear.
+                        // C++ MetaEvent still walks KEY_UP. CommandXlat destroys
+                        // END_* gameplay metas while input is disabled, but an
+                        // UP-transition OPTIONS/CLEAR_GAME_DATA remap remains
+                        // session-control input.
+                        let shell = matches!(self.current_state, GameState::Menu);
+                        let disabled_system_remap = !input_enabled
+                            && self
+                                .lookup_command_map_remap(key, Some(physical_key), shell, false)
+                                .is_some_and(|name| {
+                                    super::hotkeys::disabled_input_command_map_is_system(&name)
+                                });
                         if !os_repeat
+                            && (input_enabled || disabled_system_remap)
                             && matches!(
                                 self.current_state,
                                 GameState::InGame | GameState::Paused | GameState::Menu
                             )
                         {
-                            let shell = matches!(self.current_state, GameState::Menu);
                             let _ = self.try_dispatch_command_map_remap(
                                 key,
                                 Some(physical_key),
@@ -786,11 +813,18 @@ impl CnCGameEngine {
         let mut hud_cameo_consumed = false;
         #[cfg(not(feature = "game_client"))]
         let mut terrain_lod = |_reduction| {};
+        let world_input_enabled = self.lookat_input_enabled();
+        // WindowXlat still lets pause/menu windows receive clicks while input
+        // is disabled, but gameplay HUD/control-bar clicks must not become
+        // direct Rust UI events (C++ destroys their downstream commands in
+        // CommandXlat). Keep non-HUD pause/system screens clickable.
+        let legacy_ui_click_allowed = world_input_enabled
+            || self.ui_manager.current_screen() != Some(Screen::GameHUD);
         if let Some(ui_button) = Self::to_ui_mouse_button(button) {
             if shell_active {
                 // Exclusive WND while shell is up.
             } else if in_world && !wnd_used {
-                if pressed {
+                if pressed && legacy_ui_click_allowed {
                     #[cfg(feature = "game_client")]
                     {
                         hud_cameo_consumed = self.with_receiving_menu_effects_and_ui(
@@ -867,7 +901,36 @@ impl CnCGameEngine {
             }
         }
 
-        if in_world && !wnd_used && !hud_cameo_consumed && self.lookat_input_enabled() {
+        // Re-read after WND/HUD callbacks: a pause-owning callback may have
+        // changed input enablement during this very button event.
+        let world_input_enabled = self.lookat_input_enabled();
+        // WindowXlat marks raw mouse input used while input is disabled, so
+        // SelectionXlat/LookAtXlat never observe the release. Terminate the
+        // client gesture locally without executing selection/order/camera gameplay.
+        if in_world && !world_input_enabled && !pressed {
+            match button {
+                MouseButton::Left => {
+                    if self.is_dragging
+                        || self.selection_start.is_some()
+                        || self.selection_start_screen.is_some()
+                    {
+                        self.cancel_area_select_from_control_bar();
+                    }
+                    self.lmb_context_started_physically = false;
+                }
+                MouseButton::Right => {
+                    self.stop_rmb_lookat_scroll();
+                    self.rmb_scroll_started_physically = false;
+                }
+                MouseButton::Middle => {
+                    self.is_mmb_rotating = false;
+                    self.mmb_anchor = None;
+                }
+                _ => {}
+            }
+        }
+
+        if in_world && !wnd_used && !hud_cameo_consumed && world_input_enabled {
             let targeting_active =
                 self.pending_map_command.is_some() || self.pending_structure_placement.is_some();
             let world_action =
@@ -2771,6 +2834,10 @@ impl CnCGameEngine {
         while !self.is_quitting()
             && let Some(event) = self.ui_manager.pop_event()
         {
+            if ui_event_requires_gameplay_input(&event) && !self.lookat_input_enabled() {
+                debug!("discarded gameplay UI event while input is disabled");
+                continue;
+            }
             match event {
                 UIEvent::StartGame {
                     mode,

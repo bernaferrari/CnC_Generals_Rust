@@ -1488,6 +1488,8 @@ impl CnCGameEngine {
             chat_panel: crate::ui::ChatPanel::new(),
             current_player_id: 0,
             game_paused: false,
+            pause_input_enabled_memory: true,
+            pause_mouse_visible_memory: true,
             quit_menu_host_active: false,
             popup_host_pause_owned: false,
             show_debug_info: debug_overlay,

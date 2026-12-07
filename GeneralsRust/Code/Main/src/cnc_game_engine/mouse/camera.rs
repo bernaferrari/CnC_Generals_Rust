@@ -847,16 +847,7 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn lookat_input_enabled(&self) -> bool {
-        #[cfg(feature = "game_client")]
-        {
-            // The receiving logical flag is the native UI input authority.
-            // Core's standalone UI/logic mirrors must never choose this engine.
-            self.game_logic.script_input_enabled()
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            self.game_logic.script_input_enabled()
-        }
+        self.host_effective_input_enabled()
     }
 
     fn host_camera_movement_finished(&self) -> bool {

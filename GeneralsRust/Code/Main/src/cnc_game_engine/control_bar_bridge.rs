@@ -83,12 +83,26 @@ impl CnCGameEngine {
             return;
         }
 
+        // C++ ControlBar callbacks emit normal game messages, which
+        // CommandXlat destroys while InGameUI input is disabled.  The script
+        // popup acknowledgement is modal system input and remains allowed.
+        let world_input_enabled = self.lookat_input_enabled();
+
         // C++ `ControlBar::processCommand` appends the same `MSG_*` for every
         // game mode (ControlBarCommandProcessing.cpp:161-884), so the host
         // executor drains published requests mode-agnostically. Nothing here
         // may disable the bridge or swallow a queued request: the first click
         // of a LAN/Internet session is a command like any other.
         for published in requests {
+            if !world_input_enabled
+                && !matches!(
+                    &published.request,
+                    HostControlBarRequest::DismissInGamePopupMessage { .. }
+                )
+            {
+                debug!("discarded Control Bar gameplay request while input is disabled");
+                continue;
+            }
             // A popup can own a pause while the runtime is in Paused.  Its
             // acknowledgement must reach Main, but every world-mutating
             // ControlBar action remains InGame-only.

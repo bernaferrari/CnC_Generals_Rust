@@ -1852,18 +1852,114 @@ impl CnCGameEngine {
         }
     }
 
+    /// Effective C++ `InGameUI::m_inputEnabled`. Main keeps a script-side
+    /// mirror plus the receiving client subsystem; either one being false must
+    /// close gameplay input routing.
+    pub(super) fn host_effective_input_enabled(&self) -> bool {
+        #[cfg(feature = "game_client")]
+        {
+            self.game_logic.script_input_enabled()
+                && self
+                    .game_client
+                    .in_game_ui_subsystem()
+                    .map(|ui| ui.get_input_enabled())
+                    .unwrap_or(true)
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            self.game_logic.script_input_enabled()
+        }
+    }
+
+    /// Clear Main-owned latched input modes on the enabled→disabled edge.
+    /// This is the host half of C++ InGameUI::setInputEnabled; unlike script
+    /// cinematic DisableInput it must not deselect the player's units.
+    fn host_clear_modes_for_input_disable(&mut self) {
+        self.meta_force_attack_held = false;
+        self.meta_force_move_held = false;
+        self.sticky_waypoint_mode = false;
+        self.camera_rotate_left_held = false;
+        self.camera_rotate_right_held = false;
+        self.camera_zoom_in_held = false;
+        self.camera_zoom_out_held = false;
+
+        self.is_dragging = false;
+        self.selection_start = None;
+        self.selection_start_screen = None;
+        self.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
+        self.lmb_context_started_physically = false;
+
+        // Disabled input must not leave scroll/rotate gestures latched when
+        // their button release is swallowed by the gameplay-input gate.
+        self.stop_rmb_lookat_scroll();
+        self.rmb_scroll_started_physically = false;
+        self.is_mmb_rotating = false;
+        self.mmb_anchor = None;
+    }
+
+    /// Set both Rust mirrors of the single C++ InGameUI input bit.
+    pub(super) fn host_set_input_enabled(&mut self, enabled: bool) {
+        let was_enabled = self.host_effective_input_enabled();
+        self.game_logic.set_script_input_enabled(enabled);
+        #[cfg(feature = "game_client")]
+        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+            ui.set_input_enabled(enabled);
+        }
+        if was_enabled && !enabled {
+            self.host_clear_modes_for_input_disable();
+        }
+    }
+
+    /// C++ GameLogic::setGamePaused input/mouse memory. Only a pause edge
+    /// captures memory; repeated unpause calls must not overwrite or resurrect
+    /// input that was disabled before the first pause.
+    fn host_apply_pause_input_transition(&mut self, paused: bool) {
+        if paused {
+            self.pause_input_enabled_memory = self.host_effective_input_enabled();
+            #[cfg(feature = "game_client")]
+            {
+                self.pause_mouse_visible_memory = self
+                    .game_client
+                    .input_mouse()
+                    .map(|mouse| mouse.get_visibility())
+                    .unwrap_or(true);
+                if let Some(mouse) = self.game_client.input_mouse_mut() {
+                    mouse.set_visibility(true);
+                    mouse.set_cursor(game_client::input::MouseCursor::Arrow);
+                }
+            }
+            if self.pause_input_enabled_memory {
+                self.host_set_input_enabled(false);
+            }
+            return;
+        }
+
+        #[cfg(feature = "game_client")]
+        if let Some(mouse) = self.game_client.input_mouse_mut() {
+            mouse.set_visibility(self.pause_mouse_visible_memory);
+        }
+        if self.pause_input_enabled_memory {
+            self.host_set_input_enabled(true);
+        }
+    }
+
+
     pub(super) fn host_set_paused(&mut self, paused: bool) {
         // Wave 575/601/867/892/913/933: pause residual via session-control authority.
         // Engine.game_paused and GameLogic.is_paused must stay one flag like C++
         // GameEngine.cpp:749. The residual skip only avoids rewriting the host
         // latch; the session-control op must still land or a leftover quit/load
         // pause pins logic_frame at 0 while status reports paused=false.
-        if self.game_paused != paused {
+        let pause_edge = self.game_paused != paused;
+        if pause_edge {
             self.game_paused = paused;
         }
         self.host_game_logic_mut()
             .apply_session_control_op(crate::game_logic::SessionControlOp::SetPaused { paused })
             .expect("pause session operation cannot fail");
+        if pause_edge {
+            self.host_apply_pause_input_transition(paused);
+        }
 
         // Compose freeze residual without dual-read when presentation freeze owns
         // script time (InGame). Boot path still probes live is_time_frozen once.

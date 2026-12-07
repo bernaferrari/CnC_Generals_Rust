@@ -1166,6 +1166,11 @@ pub struct CnCGameEngine {
     pub(crate) chat_panel: crate::ui::ChatPanel,
     pub(crate) current_player_id: u32,
     pub(crate) game_paused: bool,
+    /// C++ GameLogic::m_inputEnabledMemory / m_mouseVisibleMemory. They are
+    /// captured only on the false→true pause edge; an unpause may re-enable
+    /// input but must never re-enable input that scripts had already disabled.
+    pub(crate) pause_input_enabled_memory: bool,
+    pub(crate) pause_mouse_visible_memory: bool,
     /// Main has adopted a live GameClient QuitMenu WND as the active offline
     /// pause owner.  This is distinct from the legacy Rust PauseMenu state so
     /// a real ButtonReturn can resume only the pause it created.
