@@ -195,6 +195,43 @@ impl GameLogic {
         }).collect())
     }
 
+    /// Optional gameplay attachments use their caller's fallback when the
+    /// receiving Drawable or model has no usable pose for the requested bone.
+    pub(in crate::game_logic) fn optional_pristine_world_bone_positions(
+        &self,
+        parent: &Object,
+        assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
+        prefix: &str,
+        start: i32,
+        limit: usize,
+        (condition_clear, condition_set): (u128, u128),
+    ) -> Option<Vec<Vec3>> {
+        let assets = assets?;
+        match self.query_pristine_world_bone_poses(
+            parent, Some(assets), prefix, start, limit, condition_clear, condition_set,
+        ) {
+            Ok(poses) => Some(poses.into_iter().map(|(position, _)| position).collect()),
+            Err(error) => {
+                log::debug!("{}: pristine bone {prefix}: {error}", parent.template_name);
+                None
+            }
+        }
+    }
+
+    pub(in crate::game_logic) fn optional_pristine_world_bone_position(
+        &self,
+        parent: &Object,
+        assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
+        bone: &str,
+    ) -> Option<Vec3> {
+        if bone.is_empty() {
+            return None;
+        }
+        self.optional_pristine_world_bone_positions(parent, assets, bone, 0, 1, (0, 0))?
+            .into_iter()
+            .next()
+    }
+
     fn ensure_spawn_point_poses(
         &mut self,
         parent_id: ObjectId,

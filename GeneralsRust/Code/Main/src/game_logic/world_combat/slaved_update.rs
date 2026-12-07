@@ -461,7 +461,7 @@ impl GameLogic {
         data: &Data,
         state: &mut State,
         desired: Repair,
-        particle_owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         if state.repair_state == desired {
             return;
@@ -532,15 +532,15 @@ impl GameLogic {
         if sparks && !data.welding_system.is_empty() {
             let object = self.objects.get(&id).unwrap();
             let pose = object.get_position();
-            let bone = gamelogic::object::draw::lookup_pristine_bone_translation(
-                &object
-                    .thing()
-                    .template
-                    .model_name_for_conditions(object.model_condition_bits),
-                object.thing().template.asset_scale,
-                &data.welding_bone,
-            );
-            let pose = pose + bone.map_or(Vec3::ZERO, |p| Vec3::new(p.x, p.z, p.y));
+            // SlavedUpdate.cpp:611–620 adds a local pristine offset directly
+            // to the drone's position, without rotating it by the drone's yaw.
+            let local = self.query_pristine_local_bone_transforms(
+                object, presentation_effects.pristine_bones, &data.welding_bone, 0, 1, 0, 0,
+            ).ok().and_then(|bones| bones.into_iter().next());
+            let pose = pose + local.map_or(Vec3::ZERO, |bone| {
+                let translation = bone.w_axis;
+                Vec3::new(translation.x, translation.z, translation.y)
+            });
             self.combat_particles.spawn_named(
                 crate::game_logic::combat_particles::CombatParticleKind::ParticleSysBone,
                 &data.welding_system,
@@ -548,7 +548,7 @@ impl GameLogic {
                 self.frame,
                 Some(id),
                 None,
-                particle_owner,
+                presentation_effects,
             );
             let event = self.misc_audio_event("RepairSparks");
             self.queue_audio_event(AudioEventRequest::new(&event).with_position(pose));

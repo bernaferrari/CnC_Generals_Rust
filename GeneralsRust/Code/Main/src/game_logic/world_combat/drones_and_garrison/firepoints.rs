@@ -1,73 +1,14 @@
 use super::super::super::*;
+use crate::assets::pristine_bones::PristineBoneAssets;
+use crate::game_logic::host_enum_table_residual::{
+    MC_BIT_DAMAGED, MC_BIT_REALLYDAMAGED, MC_BIT_RUBBLE, garrisoned_model_bit,
+    special_damaged_model_bit,
+};
 
 pub(super) const MAX_GARRISON_FIRE_POINTS: usize = 40;
 /// C++ `HelixContain::redeployOccupants` (`HelixContain.cpp:115`) `firePos.z += 8`.
 /// Leftover `helix_contain.rs` already matches. Host Y-up maps C++ Z → Y.
 pub(super) const HELIX_OCCUPANT_FIRE_HEIGHT: f32 = 8.0;
-
-pub(super) fn cpp_bone_to_host_local(bone: glam::Vec3) -> glam::Vec3 {
-    // C++ Z-up (x, y, z) -> host Y-up (x, z, y).
-    glam::Vec3::new(bone.x, bone.z, bone.y)
-}
-
-pub(super) fn rotate_yaw_host(origin: glam::Vec3, yaw: f32, local: glam::Vec3) -> glam::Vec3 {
-    let (sin, cos) = yaw.sin_cos();
-    glam::Vec3::new(
-        origin.x + local.x * cos - local.z * sin,
-        origin.y + local.y,
-        origin.z + local.x * sin + local.z * cos,
-    )
-}
-
-pub(super) fn load_prefix_bones_for_model(
-    container: &Object,
-    model: &str,
-    prefix: &str,
-    max: usize,
-) -> Vec<glam::Vec3> {
-    let scale = container.thing().template.asset_scale;
-    let pos = container.get_position();
-    let yaw = container.get_orientation();
-    let mut out = Vec::new();
-    for i in 1..=max {
-        let name = format!("{prefix}{i:02}");
-        let Some(local) =
-            gamelogic::object::draw::lookup_pristine_bone_translation(model, scale, &name)
-        else {
-            break;
-        };
-        out.push(rotate_yaw_host(pos, yaw, cpp_bone_to_host_local(local)));
-    }
-    out
-}
-
-pub(super) fn load_prefix_bones_world(
-    container: &Object,
-    prefix: &str,
-    max: usize,
-) -> Vec<glam::Vec3> {
-    load_prefix_bones_for_model(
-        container,
-        &container
-            .thing()
-            .template
-            .model_name_for_conditions(container.model_condition_bits),
-        prefix,
-        max,
-    )
-}
-
-pub(super) fn named_bone_world(container: &Object, name: &str) -> Option<glam::Vec3> {
-    let model = &container
-        .thing()
-        .template
-        .model_name_for_conditions(container.model_condition_bits);
-    let scale = container.thing().template.asset_scale;
-    let pos = container.get_position();
-    let yaw = container.get_orientation();
-    let local = gamelogic::object::draw::lookup_pristine_bone_translation(model, scale, name)?;
-    Some(rotate_yaw_host(pos, yaw, cpp_bone_to_host_local(local)))
-}
 
 pub(super) fn garrison_condition_index(
     state: generals_sim::object::BodyDamageType,
@@ -93,97 +34,96 @@ pub(super) fn garrison_points_for_condition<'a>(
     }
 }
 
-pub(super) fn load_garrison_condition_bone_sets(
-    container: &Object,
-) -> (Vec<glam::Vec3>, Vec<glam::Vec3>, Vec<glam::Vec3>) {
-    let template = &container.thing().template;
-    if template.authored_draw_models_for_conditions(0).is_some() {
-        use crate::game_logic::host_enum_table_residual::{MC_BIT_DAMAGED, MC_BIT_REALLYDAMAGED};
-        let points = |bits| {
-            load_prefix_bones_for_model(
-                container,
-                &template.model_name_for_conditions(bits),
-                "FIREPOINT",
-                MAX_GARRISON_FIRE_POINTS,
-            )
-        };
-        return (
-            points(0),
-            points(1u128 << MC_BIT_DAMAGED),
-            points(1u128 << MC_BIT_REALLYDAMAGED),
+fn garrison_damage_bits() -> u128 {
+    (1 << MC_BIT_DAMAGED)
+        | (1 << MC_BIT_REALLYDAMAGED)
+        | (1 << MC_BIT_RUBBLE)
+        | (1 << special_damaged_model_bit())
+}
+
+impl GameLogic {
+    /// GarrisonContain.cpp:1282–1382 queries garrisoned art in each damage
+    /// state, preserving the other conditions of the receiving Drawable.
+    pub(super) fn load_garrison_condition_bone_sets(
+        &self,
+        container: &Object,
+        assets: Option<&dyn PristineBoneAssets>,
+    ) -> Option<[Vec<Vec3>; 3]> {
+        let points = |damage: u128| self.optional_pristine_world_bone_positions(
+            container,
+            assets,
+            "FIREPOINT",
+            1,
+            MAX_GARRISON_FIRE_POINTS,
+            (garrison_damage_bits(), (1u128 << garrisoned_model_bit()) | damage),
         );
+        Some([points(0)?, points(1 << MC_BIT_DAMAGED)?, points(1 << MC_BIT_REALLYDAMAGED)?])
     }
-    let base = template.get_model_name();
-    let pristine =
-        load_prefix_bones_for_model(container, base, "FIREPOINT", MAX_GARRISON_FIRE_POINTS);
-    use generals_sim::object::BodyDamageType;
 
-    let dmg_key = crate::assets::mesh_asset_resolve::model_key_with_body_damage(
-        base,
-        BodyDamageType::Damaged.ordinal(),
-        false,
-    );
-    let rd_key = crate::assets::mesh_asset_resolve::model_key_with_body_damage(
-        base,
-        BodyDamageType::ReallyDamaged.ordinal(),
-        false,
-    );
-    let damaged = if dmg_key != base {
-        load_prefix_bones_for_model(container, &dmg_key, "FIREPOINT", MAX_GARRISON_FIRE_POINTS)
-    } else {
-        Vec::new()
-    };
-    let really = if rd_key != base && rd_key != dmg_key {
-        load_prefix_bones_for_model(container, &rd_key, "FIREPOINT", MAX_GARRISON_FIRE_POINTS)
-    } else {
-        Vec::new()
-    };
-    (pristine, damaged, really)
-}
-
-pub(super) fn transport_passenger_fire_origin(
-    container: &Object,
-    passenger_index: usize,
-) -> glam::Vec3 {
-    // C++ HelixContain::redeployOccupants (HelixContain.cpp:112-123): every rider
-    // setPosition at Helix origin z += 8, not sequential FIREPOINT bones.
-    // Humvee/Chinook/Bus keep OpenContain FIREPOINT (hq-ncs1d).
-    if container.is_helix_transport {
-        let mut fire_pos = container.get_position();
-        fire_pos.y += HELIX_OCCUPANT_FIRE_HEIGHT;
-        return fire_pos;
+    /// GarrisonContain.cpp:1958–2015 shares pristine garrisoned STATION
+    /// locations across all damage states of a non-enclosing container.
+    pub(super) fn load_garrison_stations(
+        &self,
+        container: &Object,
+        assets: Option<&dyn PristineBoneAssets>,
+        max: usize,
+    ) -> Option<Vec<Vec3>> {
+        self.optional_pristine_world_bone_positions(
+            container, assets, "STATION", 1, max,
+            (garrison_damage_bits(), 1 << garrisoned_model_bit()),
+        )
     }
-    let bones = load_prefix_bones_world(container, "FIREPOINT", MAX_GARRISON_FIRE_POINTS);
-    if bones.is_empty() {
-        container.get_position()
-    } else {
-        bones[passenger_index % bones.len()]
-    }
-}
 
-pub(crate) fn open_contain_exit_path(
-    container: &Object,
-    cursor: generals_sim::containment_exit::ExitPathCursor,
-    number_exits: i32,
-) -> (glam::Vec3, glam::Vec3, generals_sim::containment_exit::ExitPathCursor) {
-    let origin = container.get_position();
-    let Some(path) = cursor.select(number_exits) else {
-        // OpenContain.cpp: a container with no paths skips the door walk.
-        return (origin, origin, cursor);
-    };
-    let yaw = container.get_orientation();
-    let geom = (*container.geometry_info());
-    let major = if geom.authored {
-        geom.major_radius.max(8.0)
-    } else {
-        20.0
-    };
-    let (sin, cos) = yaw.sin_cos();
-    let fallback_end = glam::Vec3::new(origin.x + major * cos, origin.y, origin.z + major * sin);
-    let (start_bone, end_bone) = path.bone_names();
-    let start = named_bone_world(container, &start_bone).unwrap_or(origin);
-    let end = named_bone_world(container, &end_bone).unwrap_or(fallback_end);
-    (start, end, path.next)
+    pub(super) fn transport_passenger_fire_origin(
+        &self,
+        container: &Object,
+        passenger_index: usize,
+        assets: Option<&dyn PristineBoneAssets>,
+    ) -> Vec3 {
+        let origin = container.get_position();
+        // C++ HelixContain::redeployOccupants moves every rider to hull +8 Y.
+        if container.is_helix_transport {
+            return origin + Vec3::Y * HELIX_OCCUPANT_FIRE_HEIGHT;
+        }
+        let Some(bones) = self.optional_pristine_world_bone_positions(
+            container, assets, "FIREPOINT", 1, MAX_GARRISON_FIRE_POINTS, (0, 0),
+        ) else {
+            return origin;
+        };
+        if bones.is_empty() {
+            origin
+        } else {
+            bones[passenger_index % bones.len()]
+        }
+    }
+
+    pub(in crate::game_logic) fn open_contain_exit_path(
+        &self,
+        container: &Object,
+        cursor: generals_sim::containment_exit::ExitPathCursor,
+        number_exits: i32,
+        assets: Option<&dyn PristineBoneAssets>,
+    ) -> (Vec3, Vec3, generals_sim::containment_exit::ExitPathCursor) {
+        let origin = container.get_position();
+        let Some(path) = cursor.select(number_exits) else {
+            // OpenContain.cpp: a container with no paths skips the door walk.
+            return (origin, origin, cursor);
+        };
+        let geom = *container.geometry_info();
+        let major = if geom.authored {
+            geom.major_radius.max(8.0)
+        } else {
+            20.0
+        };
+        let (sin, cos) = container.get_orientation().sin_cos();
+        let fallback_end = origin + Vec3::new(major * cos, 0.0, major * sin);
+        let (start_bone, end_bone) = path.bone_names();
+        let start = self.optional_pristine_world_bone_position(container, assets, &start_bone)
+            .unwrap_or(origin);
+        let end = self.optional_pristine_world_bone_position(container, assets, &end_bone)
+            .unwrap_or(fallback_end);
+        (start, end, path.next)
+    }
 }
 
 pub(super) fn closest_free_garrison_point(

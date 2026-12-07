@@ -305,6 +305,7 @@ impl GameLogic {
                 object_id,
                 target_id,
                 LASER_GUIDED_ATTACH_BONE,
+                presentation_effects.pristine_bones,
             )
             .unwrap_or((src_pos, tgt_pos));
         // C++ startPreparation creates LaserBeam SpecialObject immediately.

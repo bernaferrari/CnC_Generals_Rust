@@ -343,7 +343,7 @@ impl GameLogic {
 
         let team = attacker.team;
         if let Some(cid) = container_id {
-            self.ensure_garrison_bones(cid);
+            self.ensure_garrison_bones(cid, presentation_effects.pristine_bones);
         }
         let ordered_target =
             container_id.and_then(|cid| self.objects.get(&cid).and_then(|c| c.target));
@@ -793,7 +793,7 @@ impl GameLogic {
         let Some(rider) = self.objects.get(&occupant_id) else { return Ok(()) };
         let rider_birth = rider.visual_object_generation;
         let epoch = self.visual_world_epoch;
-        self.ensure_garrison_bones(container_id);
+        self.ensure_garrison_bones(container_id, presentation_effects.pristine_bones);
         self.set_owned_passenger_held(occupant_id, true, presentation_effects);
         if !self.spawn_identity_matches(container_id, container_birth, epoch)
             || !self.spawn_identity_matches(occupant_id, rider_birth, epoch)
@@ -840,7 +840,11 @@ impl GameLogic {
     }
 
     /// C++ loadGarrisonPoints / loadStationGarrisonPoints.
-    fn ensure_garrison_bones(&mut self, container_id: ObjectId) {
+    fn ensure_garrison_bones(
+        &mut self,
+        container_id: ObjectId,
+        assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
+    ) {
         let Some(container) = self.objects.get(&container_id) else {
             return;
         };
@@ -853,13 +857,11 @@ impl GameLogic {
             .as_ref()
             .is_some_and(|b| b.garrison_points_initialized);
         if !already {
-            let (pristine, damaged, really) = if enclosing {
-                load_garrison_condition_bone_sets(container)
-            } else {
-                (Vec::new(), Vec::new(), Vec::new())
-            };
-            let stations = if enclosing {
-                Vec::new()
+            let ([pristine, damaged, really], stations) = if enclosing {
+                let Some(points) = self.load_garrison_condition_bone_sets(container, assets) else {
+                    return;
+                };
+                (points, Vec::new())
             } else {
                 let max = container
                     .thing()
@@ -868,7 +870,10 @@ impl GameLogic {
                     .slots
                     .unwrap_or(MAX_GARRISON_FIRE_POINTS)
                     .min(MAX_GARRISON_FIRE_POINTS);
-                load_prefix_bones_world(container, "STATION", max)
+                let Some(stations) = self.load_garrison_stations(container, assets, max) else {
+                    return;
+                };
+                (Default::default(), stations)
             };
             if let Some(container) = self.objects.get_mut(&container_id) {
                 if let Some(bd) = container.building_data.as_mut() {
@@ -1314,7 +1319,9 @@ impl GameLogic {
         } else {
             let number_exits = container.transport_number_of_exit_paths();
             exit_count = number_exits;
-            open_contain_exit_path(container, container.exit_path_cursor, number_exits)
+            self.open_contain_exit_path(
+                container, container.exit_path_cursor, number_exits, presentation_effects.pristine_bones,
+            )
         };
         if snap_garrison_to_ground {
             let side_dump = self.objects.get(&container_id).is_some_and(|c| {

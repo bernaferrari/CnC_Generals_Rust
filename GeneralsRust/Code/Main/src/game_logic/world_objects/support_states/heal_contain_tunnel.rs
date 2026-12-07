@@ -347,8 +347,8 @@ impl GameLogic {
                     .map(|container| {
                         let n = container.transport_number_of_exit_paths();
                         let (start, end, next) =
-                            super::super::super::world_combat::open_contain_exit_path(
-                                container, container.exit_path_cursor, n,
+                            self.open_contain_exit_path(
+                                container, container.exit_path_cursor, n, effects.pristine_bones,
                             );
                         (
                             start,

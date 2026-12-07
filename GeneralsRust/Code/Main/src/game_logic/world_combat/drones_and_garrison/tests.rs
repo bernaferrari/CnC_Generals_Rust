@@ -1,8 +1,5 @@
 use super::super::super::*;
-use super::firepoints::{
-    HELIX_OCCUPANT_FIRE_HEIGHT, garrison_occupant_fire_point, open_contain_exit_path,
-    transport_passenger_fire_origin,
-};
+use super::firepoints::{HELIX_OCCUPANT_FIRE_HEIGHT, garrison_occupant_fire_point};
 use crate::game_logic::{AIState, ContainModuleKind, GameLogic, KindOf, Player, Team, ThingTemplate};
 use glam::Vec3;
 
@@ -1362,13 +1359,112 @@ fn garrison_fire_frees_firepoint_when_no_in_range_victim() {
 }
 
 #[test]
+fn containment_bones_follow_same_id_receiving_worlds_and_garrisoned_art() {
+    use crate::assets::pristine_bones::{PristineBoneAssets, PristineBoneSource};
+
+    struct Bones(f32);
+    impl PristineBoneAssets for Bones {
+        fn pristine_bones_for_draws(
+            &self,
+            source: &PristineBoneSource<'_>,
+            prefix: &str,
+            start: i32,
+            limit: usize,
+        ) -> Result<Vec<glam::Mat4>, String> {
+            let draws = source.drawings.native_render_draws(source.condition_bits).unwrap();
+            let model = draws.first().unwrap().model_key.to_ascii_lowercase();
+            let y = match prefix {
+                "FIREPOINT" => {
+                    assert_eq!(start, 1);
+                    assert_eq!(limit, 40);
+                    match model.as_str() {
+                        "occupied" => 1.0,
+                        "occupieddamaged" => 2.0,
+                        "occupiedrubble" => 3.0,
+                        // Transport fire still selects the ordinary model.
+                        "idle" => 4.0,
+                        _ => panic!("unexpected firepoint model {model}"),
+                    }
+                }
+                "ExitStart01" => 5.0,
+                "ExitEnd01" => 6.0,
+                "ATTACH" => 7.0,
+                _ => panic!("unexpected pristine bone {prefix}"),
+            };
+            Ok(vec![glam::Mat4::from_translation(Vec3::new(self.0, y, 2.0))])
+        }
+    }
+
+    let origin = Vec3::new(10.0, 5.0, 9.0);
+    let fixture = || {
+        let mut world = GameLogic::new();
+        world.admit_object_ini_sources([("containment-bones.ini".into(), r#"
+Object BoneTestBunker
+ KindOf = STRUCTURE IMMOBILE
+ Draw = W3DModelDraw Draw
+  DefaultConditionState
+   Model = Idle
+  End
+  ConditionState = GARRISONED
+   Model = Occupied
+  End
+  ConditionState = GARRISONED DAMAGED
+   Model = OccupiedDamaged
+  End
+  ConditionState = GARRISONED REALLYDAMAGED
+   Model = OccupiedRubble
+  End
+ End
+ Behavior = GarrisonContain Contain
+  ContainMax = 2
+  IsEnclosingContainer = Yes
+ End
+End
+Object BoneTestRider
+ KindOf = INFANTRY
+End
+"#.into())]).unwrap();
+        let bunker = world.create_object("BoneTestBunker", Team::USA, origin).unwrap();
+        let rider = world.create_object("BoneTestRider", Team::USA, origin).unwrap();
+        (world, bunker, rider)
+    };
+    let (mut first, bunker, rider) = fixture();
+    let (mut second, peer_bunker, peer_rider) = fixture();
+    assert_eq!((bunker, rider), (peer_bunker, peer_rider));
+
+    for (world, offset) in [(&mut first, 11.0), (&mut second, 37.0)] {
+        let bones = Bones(offset);
+        let mut effects = crate::game_logic::ScriptPresentationEffects {
+            pristine_bones: Some(&bones),
+            ..Default::default()
+        };
+        world.apply_garrison_contain_on_enter_with_effects(bunker, rider, &mut effects).unwrap();
+        let object = world.host_object(bunker).unwrap();
+        let point = |z| origin + Vec3::new(offset, 2.0, z);
+        let building = object.building_data.as_ref().unwrap();
+        assert!(building.garrison_points_initialized);
+        assert_eq!(building.garrison_fire_points, [point(1.0)]);
+        assert_eq!(building.garrison_fire_points_damaged, [point(2.0)]);
+        assert_eq!(building.garrison_fire_points_really_damaged, [point(3.0)]);
+        assert_eq!(world.transport_passenger_fire_origin(object, 0, Some(&bones)), point(4.0));
+        let (start, end, next) =
+            world.open_contain_exit_path(object, Default::default(), 2, Some(&bones));
+        assert_eq!((start, end, next.saved()), (point(5.0), point(6.0), 2));
+        let (start, _) =
+            world.special_ability_laser_endpoints_from_bone(bunker, rider, "ATTACH", Some(&bones))
+                .unwrap();
+        assert_eq!(start, point(7.0));
+    }
+}
+
+#[test]
 fn transport_fire_origin_uses_firepoint_or_hull() {
     let mut humvee = ThingTemplate::new("AmericaVehicleHumvee");
     humvee.add_kind_of(KindOf::Vehicle).set_health(240.0);
     humvee.model_name = Some("nosuchmodel".into());
     let mut obj = crate::game_logic::Object::new(humvee, crate::game_logic::ObjectId(9), Team::USA);
     obj.set_position(Vec3::new(7.0, 0.0, 3.0));
-    let origin = transport_passenger_fire_origin(&obj, 0);
+    let origin = GameLogic::new().transport_passenger_fire_origin(&obj, 0, None);
     assert!(
         (origin - obj.get_position()).length() < 0.01,
         "no FIREPOINT bones → hull center (C++ m_noFirePointsInArt)"
@@ -1387,7 +1483,7 @@ fn helix_fire_origin_is_hull_plus_eight_not_firepoint() {
         crate::game_logic::Object::new(helix, crate::game_logic::ObjectId(8), Team::China);
     obj.install_helix_transport();
     obj.set_position(Vec3::new(7.0, 10.0, 3.0));
-    let origin = transport_passenger_fire_origin(&obj, 0);
+    let origin = GameLogic::new().transport_passenger_fire_origin(&obj, 0, None);
     let expected = obj.get_position() + Vec3::new(0.0, HELIX_OCCUPANT_FIRE_HEIGHT, 0.0);
     assert!(
         (origin - expected).length() < 0.01,
@@ -1457,21 +1553,23 @@ fn open_contain_exit_path_cycles_numbered_like_cpp() {
     obj.set_position(Vec3::new(10.0, 0.0, 4.0));
     obj.set_orientation(0.0);
     let origin = obj.get_position();
-    let (s1, e1, n1) = open_contain_exit_path(&obj, Default::default(), 3);
+    let logic = GameLogic::new();
+    let (s1, e1, n1) = logic.open_contain_exit_path(&obj, Default::default(), 3, None);
     assert_eq!(n1.saved(), 2, "C++ m_whichExitPath cycles 1→2 after ExitStart01");
     assert!((s1 - origin).length() < 0.01, "missing bone → hull start");
     assert!(
         (e1 - origin).length() > 8.0,
         "missing bone → forward ExitEnd, not Idle ring: e1={e1:?}"
     );
-    let (_, _, n2) = open_contain_exit_path(&obj, n1, 3);
+    let (_, _, n2) = logic.open_contain_exit_path(&obj, n1, 3, None);
     assert_eq!(n2.saved(), 3);
-    let (_, _, n3) = open_contain_exit_path(&obj, n2, 3);
+    let (_, _, n3) = logic.open_contain_exit_path(&obj, n2, 3, None);
     assert_eq!(n3.saved(), 1);
-    let (_, e_single, next_single) = open_contain_exit_path(
+    let (_, e_single, next_single) = logic.open_contain_exit_path(
         &obj,
         generals_sim::containment_exit::ExitPathCursor::from_saved(1),
         1,
+        None,
     );
     assert_eq!(next_single.saved(), 1);
     assert!((e_single - origin).length() > 8.0);

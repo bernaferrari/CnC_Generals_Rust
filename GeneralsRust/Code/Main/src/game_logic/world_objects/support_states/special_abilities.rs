@@ -87,35 +87,6 @@ pub(super) fn clear_raising_flag_model(object: &mut Object) {
     }
 }
 
-/// C++ `getSingleLogicalBonePosition` residual: pristine attach bone, else origin.
-fn special_ability_attach_bone_world(caster: &Object, bone_name: &str) -> glam::Vec3 {
-    let origin = caster.get_position();
-    if bone_name.is_empty() {
-        return origin;
-    }
-    let model = &caster
-        .thing()
-        .template
-        .model_name_for_conditions(caster.model_condition_bits);
-    if model.is_empty() {
-        return origin;
-    }
-    let scale = caster.thing().template.asset_scale;
-    let yaw = caster.get_orientation();
-    let Some(local) =
-        gamelogic::object::draw::lookup_pristine_bone_translation(model, scale, bone_name)
-    else {
-        return origin;
-    };
-    let (sin, cos) = yaw.sin_cos();
-    let host_local = glam::Vec3::new(local.x, local.z, local.y);
-    glam::Vec3::new(
-        origin.x + host_local.x * cos - host_local.z * sin,
-        origin.y + host_local.y,
-        origin.z + host_local.x * sin + host_local.z * cos,
-    )
-}
-
 pub(super) enum LeftoverSaTick {
     Waiting,
     Trigger,
@@ -1256,7 +1227,7 @@ impl GameLogic {
         caster_id: ObjectId,
         target_id: ObjectId,
     ) -> Option<(glam::Vec3, glam::Vec3)> {
-        self.special_ability_laser_endpoints_from_bone(caster_id, target_id, "")
+        self.special_ability_laser_endpoints_from_bone(caster_id, target_id, "", None)
     }
 
     /// C++ `getSingleLogicalBonePosition` then `getCenterPosition` (origin fallback).
@@ -1265,11 +1236,13 @@ impl GameLogic {
         caster_id: ObjectId,
         target_id: ObjectId,
         attach_bone: &str,
+        assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
     ) -> Option<(glam::Vec3, glam::Vec3)> {
         let caster = self.objects.get(&caster_id)?;
         let target = self.objects.get(&target_id)?;
         let geom = &(*target.geometry_info());
-        let start = special_ability_attach_bone_world(caster, attach_bone);
+        let start = self.optional_pristine_world_bone_position(caster, assets, attach_bone)
+            .unwrap_or_else(|| caster.get_position());
         Some(
             crate::game_logic::host_weapon_laser::special_ability_laser_endpoints(
                 start,
@@ -1319,7 +1292,9 @@ impl GameLogic {
                 }
             });
         let Some((from, to)) =
-            self.special_ability_laser_endpoints_from_bone(caster_id, target_id, &bone_name)
+            self.special_ability_laser_endpoints_from_bone(
+                caster_id, target_id, &bone_name, effects.pristine_bones,
+            )
         else {
             return false;
         };

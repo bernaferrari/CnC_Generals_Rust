@@ -1,5 +1,4 @@
 use super::super::super::*;
-use super::firepoints::*;
 
 #[cfg(test)]
 #[path = "transport_tests.rs"]
@@ -73,11 +72,12 @@ impl GameLogic {
             // the TransportContain passenger roster is redeployed at +8.
             attacker.get_position()
         } else {
-            transport_passenger_fire_origin(
+            self.transport_passenger_fire_origin(
                 outer
                     .and_then(|id| self.objects.get(&id))
                     .unwrap_or(container),
                 passenger_index,
+                presentation_effects.pristine_bones,
             )
         };
         if portable_rider {

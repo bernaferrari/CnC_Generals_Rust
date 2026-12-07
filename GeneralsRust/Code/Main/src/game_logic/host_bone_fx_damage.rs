@@ -622,38 +622,6 @@ fn next_after_fire(slot: &HostBoneFxSlot, now: i32) -> i32 {
     }
 }
 
-fn cpp_bone_to_host_local(bone: glam::Vec3) -> Vec3 {
-    Vec3::new(bone.x, bone.z, bone.y)
-}
-
-fn host_local_to_cpp(local: Vec3) -> glam::Vec3 {
-    glam::Vec3::new(local.x, local.z, local.y)
-}
-
-fn rotate_yaw_host(origin: Vec3, yaw: f32, local: Vec3) -> Vec3 {
-    let (sin, cos) = yaw.sin_cos();
-    Vec3::new(
-        origin.x + local.x * cos - local.z * sin,
-        origin.y + local.y,
-        origin.z + local.x * sin + local.z * cos,
-    )
-}
-
-/// Pristine-bone local offset (C++ `resolveBoneLocations`).
-pub fn bone_local_pos(model: &str, scale: f32, bone: &str) -> Vec3 {
-    if bone.is_empty() || bone.eq_ignore_ascii_case("none") || model.is_empty() {
-        return Vec3::ZERO;
-    }
-    gamelogic::object::draw::lookup_pristine_bone_translation(model, scale, bone)
-        .map(cpp_bone_to_host_local)
-        .unwrap_or(Vec3::ZERO)
-}
-
-/// C++ `convertBonePosToWorldPos` residual.
-pub fn bone_world_pos(origin: Vec3, yaw: f32, model: &str, scale: f32, bone: &str) -> Vec3 {
-    rotate_yaw_host(origin, yaw, bone_local_pos(model, scale, bone))
-}
-
 impl crate::game_logic::GameLogic {
     pub(crate) fn update_owned_bone_fx_with_effects(
         &mut self,
