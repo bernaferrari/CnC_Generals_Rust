@@ -7,14 +7,48 @@ use super::audio_event_rts::{
 use super::game_audio::Real;
 
 /// Pre-distance slider volume (event * shift * category slider).
+///
+/// Matches C++ `MilesAudioManager::adjustPlayingVolume`, which multiplies
+/// `getVolume() * getVolumeShift()` for every sound type, streams included.
 #[must_use]
 pub fn miles_slider_volume(event: &AudioEventRts, sliders: &MilesVolumeSliders) -> f32 {
-    let mut volume = event.get_volume() * event.get_volume_shift();
-    match event
+    miles_slider_volume_impl(event, sliders, true)
+}
+
+/// Pre-distance slider volume for the initial `playAudioEvent` volume.
+///
+/// C++ `MilesAudioManager::playAudioEvent` (MilesAudioManager.cpp:670-678)
+/// sets the initial stream volume to `slider * event->getVolume()` for
+/// Music/Streaming WITHOUT `getVolumeShift()`, while samples (initFilters /
+/// initFilters3D) do use `volume * volumeShift * slider`. Later slider-change
+/// adjustments re-add the shift via `adjustPlayingVolume` — use
+/// [`miles_slider_volume`] for those.
+#[must_use]
+pub fn miles_initial_slider_volume(event: &AudioEventRts, sliders: &MilesVolumeSliders) -> f32 {
+    miles_slider_volume_impl(event, sliders, false)
+}
+
+fn miles_slider_volume_impl(
+    event: &AudioEventRts,
+    sliders: &MilesVolumeSliders,
+    adjusted: bool,
+) -> f32 {
+    let sound_type = event
         .get_audio_event_info()
         .as_deref()
-        .map(|info| info.sound_type)
-    {
+        .map(|info| info.sound_type);
+    let is_stream = matches!(
+        sound_type,
+        Some(super::audio_event_rts::AudioType::Music)
+            | Some(super::audio_event_rts::AudioType::Streaming)
+    );
+    let mut volume = event.get_volume();
+    // Streams omit volumeShift only at initial play; samples always apply it,
+    // and post-start slider adjustments apply it for every type.
+    if adjusted || !is_stream {
+        volume *= event.get_volume_shift();
+    }
+    match sound_type {
         Some(super::audio_event_rts::AudioType::Music) => volume *= sliders.music_volume,
         Some(super::audio_event_rts::AudioType::Streaming) => volume *= sliders.speech_volume,
         _ => {

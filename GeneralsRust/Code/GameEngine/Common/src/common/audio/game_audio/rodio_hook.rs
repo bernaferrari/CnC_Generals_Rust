@@ -460,7 +460,10 @@ impl RodioPlaybackHook {
         // C++ Miles getEffectiveVolume reads sliders already held by
         // AudioManager::update. Never re-lock THE_AUDIO from this hook.
         let sliders = Self::slider_observation(event);
-        let volume = miles_slider_volume(event, &sliders);
+        // Initial play volume: C++ playAudioEvent omits volumeShift for
+        // Music/Streaming streams (shift is re-added on later slider changes
+        // via adjustPlayingVolume — see set_event_volume below).
+        let volume = miles_initial_slider_volume(event, &sliders);
         let mut occlusion_gain = 1.0;
         let position = event
             .is_positional_audio()

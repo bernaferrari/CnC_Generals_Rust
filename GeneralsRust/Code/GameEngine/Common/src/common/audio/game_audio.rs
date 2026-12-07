@@ -61,7 +61,7 @@ use crate::common::audio::{
     audio_request::{AudioRequest, RequestType},
     game_music::create_music_manager,
     game_sounds::{create_sound_manager, PlayNowAudioQueries},
-    rodio_spatial::{miles_slider_volume, stereo_pan},
+    rodio_spatial::{miles_initial_slider_volume, miles_slider_volume, stereo_pan},
 };
 use crate::common::game_common::MSEC_PER_LOGICFRAME_REAL;
 use generals_game_domain::audio::AudioAffect;

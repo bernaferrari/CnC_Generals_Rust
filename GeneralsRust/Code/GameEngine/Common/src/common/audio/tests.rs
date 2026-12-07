@@ -1489,3 +1489,56 @@ impl AudioLocalityResolver for OwnerSubmissionLocality {
         }
     }
 }
+
+#[test]
+fn stream_initial_volume_omits_shift_but_adjusted_volume_includes_it() {
+    // C++ MilesAudioManager::playAudioEvent stream branch
+    // (MilesAudioManager.cpp:670-678): initial stream volume is
+    // slider * event->getVolume() with NO getVolumeShift(). Samples
+    // (initFilters/initFilters3D) and adjustPlayingVolume DO include shift.
+    use super::rodio_spatial::{miles_initial_slider_volume, miles_slider_volume};
+
+    for sound_type in [AudioType::Music, AudioType::Streaming] {
+        let mut event = AudioEventRts::with_event_name("Streamed");
+        event.set_audio_event_info(Arc::new(AudioEventInfo {
+            sound_type,
+            sound_type_field: sound_type,
+            audio_name: "Streamed".to_string(),
+            ..test_info("Streamed", sound_type, 0, 0)
+        }));
+        event.set_volume(0.8);
+        event.set_volume_shift(0.5);
+
+        let sliders = MilesVolumeSliders {
+            music_volume: 0.55,
+            speech_volume: 0.4,
+            ..MilesVolumeSliders::default()
+        };
+        let slider = if sound_type == AudioType::Music { 0.55 } else { 0.4 };
+
+        // Initial play: shift omitted → volume * slider.
+        let initial = miles_initial_slider_volume(&event, &sliders);
+        assert!(
+            (initial - 0.8 * slider).abs() < 1e-5,
+            "{sound_type:?} initial stream volume must omit volumeShift: {initial}"
+        );
+        // Slider-change adjustment: shift re-added → volume * shift * slider.
+        let adjusted = miles_slider_volume(&event, &sliders);
+        assert!(
+            (adjusted - 0.8 * 0.5 * slider).abs() < 1e-5,
+            "{sound_type:?} adjusted stream volume must include volumeShift: {adjusted}"
+        );
+    }
+
+    // Samples keep volumeShift in the initial volume, matching initFilters.
+    let mut sample = AudioEventRts::with_event_name("Boom");
+    sample.set_audio_event_info(Arc::new(test_info("Boom", AudioType::SoundEffect, 0, 0)));
+    sample.set_volume(0.8);
+    sample.set_volume_shift(0.5);
+    let sliders = MilesVolumeSliders::default();
+    let initial = miles_initial_slider_volume(&sample, &sliders);
+    assert!(
+        (initial - 0.8 * 0.5 * sliders.sound_volume).abs() < 1e-5,
+        "sample initial volume must include volumeShift: {initial}"
+    );
+}
