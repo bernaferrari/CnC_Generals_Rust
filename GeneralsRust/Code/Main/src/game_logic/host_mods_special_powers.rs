@@ -24,9 +24,6 @@ pub mod host_artillery_barrage_flight;
 #[path = "host_carpet_bomb_flight.rs"]
 pub mod host_carpet_bomb_flight;
 
-#[path = "host_cluster_mines_flight.rs"]
-pub mod host_cluster_mines_flight;
-
 #[path = "host_daisy_cutter_flight.rs"]
 pub mod host_daisy_cutter_flight;
 

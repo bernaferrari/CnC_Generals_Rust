@@ -192,9 +192,6 @@ pub const B52_LOCOMOTOR_TURN_RATE: f32 = 25.0;
 /// C++ ConsiderNewApproachState DIST_FUDGE (minReApproachDist = radius × fudge).
 pub const CONSIDER_NEW_APPROACH_DIST_FUDGE: f32 = 2.2;
 
-/// C++ HeadOffMapState extent diagonal multiplier for HUGE_DIST.
-pub const HEAD_OFF_MAP_EXTENT_FUDGE: f32 = 1.2;
-
 /// Retail OCL StartAtPreferredHeight residual honesty.
 pub const SUPPLY_DROP_START_AT_PREFERRED_HEIGHT: bool = true;
 
@@ -207,12 +204,11 @@ pub const CARGO_PLANE_EXIT_BONE: &str = "WeaponA01";
 /// Retail AmericaJetCargoPlane ExitPitchRate residual honesty (deg/sec).
 pub const CARGO_PLANE_EXIT_PITCH_RATE: f32 = 30.0;
 
-/// Residual map extent for CreateAtEdge closest-edge residual (host default when
-/// no TerrainLogic extent is available). Horizontal XZ; Y is height.
-pub const RESIDUAL_MAP_EXTENT_MIN_X: f32 = 0.0;
-pub const RESIDUAL_MAP_EXTENT_MIN_Z: f32 = 0.0;
-pub const RESIDUAL_MAP_EXTENT_MAX_X: f32 = 500.0;
-pub const RESIDUAL_MAP_EXTENT_MAX_Z: f32 = 500.0;
+pub use generals_sim::delivery_flight::{
+    HEAD_OFF_MAP_EXTENT_FUDGE, RESIDUAL_MAP_EXTENT_MAX_X, RESIDUAL_MAP_EXTENT_MAX_Z,
+    RESIDUAL_MAP_EXTENT_MIN_X, RESIDUAL_MAP_EXTENT_MIN_Z, head_off_map_exit_point_residual,
+    is_close_enough_to_target_squared_residual, is_off_map_residual,
+};
 
 // --- AmericaCrateParachute bone attach residual ---
 
@@ -484,25 +480,6 @@ pub fn is_close_enough_to_target_residual(
     current_dist <= allowed
 }
 
-/// C++ `DeliverPayloadAIUpdate::isCloseEnoughToTarget` squared-distance residual
-/// (DeliverPayloadAIUpdate.cpp:348-370): while the transport is inbound
-/// (previous dist² > current), the allowed band expands to
-/// DeliveryDistance + PreOpenDistance; the boundary is strict (C++ `>`).
-pub fn is_close_enough_to_target_squared_residual(
-    current_dist_sq: f32,
-    previous_dist_sq: f32,
-    delivery_distance: f32,
-    pre_open_distance: f32,
-) -> bool {
-    let inbound = previous_dist_sq > current_dist_sq;
-    let allowed = if inbound {
-        delivery_distance + pre_open_distance
-    } else {
-        delivery_distance
-    };
-    allowed * allowed > current_dist_sq
-}
-
 /// Advance cargo plane residual position toward target at B52 residual speed.
 pub fn tick_cargo_plane_approach(
     current: Vec3,
@@ -586,17 +563,6 @@ pub fn b52_recover_off_map_frames_residual() -> u32 {
     t.ceil() as u32
 }
 
-/// C++ `DeliverPayloadAIUpdate::isOffMap` residual (XZ vs map extent, no Z).
-pub fn is_off_map_residual(
-    pos: Vec3,
-    map_min_x: f32,
-    map_min_z: f32,
-    map_max_x: f32,
-    map_max_z: f32,
-) -> bool {
-    pos.x < map_min_x || pos.x > map_max_x || pos.z < map_min_z || pos.z > map_max_z
-}
-
 /// Default residual map extent off-map check.
 pub fn is_off_map_default_residual(pos: Vec3) -> bool {
     is_off_map_residual(
@@ -617,28 +583,6 @@ pub fn reapproach_point_residual(pos: Vec3, dir_x: f32, dir_z: f32, min_dist: f3
         (1.0, 0.0)
     };
     Vec3::new(pos.x + ux * min_dist, pos.y, pos.z + uz * min_dist)
-}
-
-/// C++ HeadOffMap HUGE_DIST exit point residual (straight ahead past map diagonal).
-pub fn head_off_map_exit_point_residual(
-    pos: Vec3,
-    dir_x: f32,
-    dir_z: f32,
-    map_min_x: f32,
-    map_min_z: f32,
-    map_max_x: f32,
-    map_max_z: f32,
-) -> Vec3 {
-    let len = (dir_x * dir_x + dir_z * dir_z).sqrt();
-    let (ux, uz) = if len > 0.001 {
-        (dir_x / len, dir_z / len)
-    } else {
-        (1.0, 0.0)
-    };
-    let dx = map_max_x - map_min_x;
-    let dz = map_max_z - map_min_z;
-    let huge = HEAD_OFF_MAP_EXTENT_FUDGE * (dx * dx + dz * dz).sqrt();
-    Vec3::new(pos.x + ux * huge, pos.y, pos.z + uz * huge)
 }
 
 /// Host residual DeliverPayloadAIUpdate flight phase presentation.

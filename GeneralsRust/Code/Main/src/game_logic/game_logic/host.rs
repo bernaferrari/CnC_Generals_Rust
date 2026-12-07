@@ -399,7 +399,7 @@ pub struct GameLogic {
         crate::game_logic::host_anthrax_bomb_flight::HostAnthraxBombFlightRegistry,
     /// C++ ClusterMines DeliverPayload residual counters.
     pub(crate) cluster_mines_flight_reg:
-        crate::game_logic::host_cluster_mines_flight::HostClusterMinesFlightRegistry,
+        generals_sim::delivery_flight::ClusterMinesFlightRegistry,
     /// C++ EMPPulse DeliverPayload residual counters.
     pub(crate) emp_pulse_flight_reg:
         crate::game_logic::host_emp_pulse_flight::HostEmpPulseFlightRegistry,

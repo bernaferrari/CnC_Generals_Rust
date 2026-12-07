@@ -1080,8 +1080,7 @@ pub const CLUSTER_MINES_DISTANCE_AROUND_OBJECT: f32 = 80.0;
 /// Retail SUPERWEAPON_ClusterMines DeliverPayload DropVariance residual (X/Y/Z).
 pub const CLUSTER_MINES_DROP_VARIANCE: (f32, f32, f32) = (20.0, 20.0, 0.0);
 
-/// Retail SUPERWEAPON_ClusterMines DeliveryDistance residual.
-pub const CLUSTER_MINES_DELIVERY_DISTANCE: f32 = 140.0;
+pub use generals_sim::delivery_flight::CLUSTER_MINES_DELIVERY_DISTANCE;
 
 /// Retail SUPERWEAPON_ClusterMines DeliveryDecalRadius residual.
 pub const CLUSTER_MINES_DELIVERY_DECAL_RADIUS: f32 = 100.0;
@@ -1118,8 +1117,6 @@ pub const CLUSTER_MINES_VIEW_OBJECT_DURATION_MS: u32 = 30_000;
 pub const CLUSTER_MINES_VIEW_OBJECT_DURATION_FRAMES: u32 = 900;
 /// Retail SuperweaponClusterMines ViewObjectRange residual.
 pub const CLUSTER_MINES_VIEW_OBJECT_RANGE: f32 = 250.0;
-/// Retail DeliverPayload DropOffset residual (X/Y/Z).
-pub const CLUSTER_MINES_DROP_OFFSET: (f32, f32, f32) = (0.0, 0.0, -2.0);
 /// Retail DeliverPayload MaxAttempts residual.
 pub const CLUSTER_MINES_MAX_ATTEMPTS: u32 = 4;
 /// Retail DeliveryDecal Texture residual.

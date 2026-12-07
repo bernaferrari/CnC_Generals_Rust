@@ -1,103 +1,86 @@
-//! Host ClusterMines DeliverPayload residual (China cargo plane + bomb).
-//!
-//! C++: `SUPERWEAPON_ClusterMines` DeliverPayload
-//! Transport=`ChinaJetCargoPlane`, Payload=`ClusterMinesBomb` ×1,
-//! DeliveryDistance **140**, DropVariance X:20 Y:20 Z:0,
-//! bomb → GenerateMinefieldBehavior NumVirtualMines **8**.
-//!
-//! Residual playability slice:
-//! - Spawn ChinaJetCargoPlane transport residual toward target
-//! - Drop ClusterMinesBomb near DeliveryDistance
-//! - Bomb falls; on ground impact places mine ring via host_mines residual
-//! - Leftover GenerateMinefieldBehavior GenerationFX at place (`do_fx_at_position`)
-
-//!
-//! Fail-closed: not full pathfinder / SmartBorder minefield matrix.
+//! Cargo delivery flight state and shared DeliverPayload approach and departure rules.
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::game_logic::host_deliver_payload::is_close_enough_to_target_squared_residual;
-use crate::game_logic::host_mines::{
-    CLUSTER_MINE_NUM_VIRTUAL, CLUSTER_MINES_BOMB_TEMPLATE, CLUSTER_MINES_DELIVERY_DISTANCE,
-    CLUSTER_MINES_DROP_OFFSET, CLUSTER_MINES_OCL_TRANSPORT,
-    CLUSTER_MINES_VIEW_OBJECT_DURATION_FRAMES, CLUSTER_MINES_VIEW_OBJECT_RANGE,
-};
+/// Retail SUPERWEAPON_ClusterMines DeliveryDistance residual.
+pub const CLUSTER_MINES_DELIVERY_DISTANCE: f32 = 140.0;
 
-/// Retail Payload residual alias.
-pub const CLUSTER_MINES_BOMB_OBJECT: &str = CLUSTER_MINES_BOMB_TEMPLATE;
-/// Retail ClusterMinesBomb `GenerationFX` residual.
-pub const CLUSTER_MINES_GENERATION_FX: &str = "WeaponFX_ClusterMineImpact";
+/// Retail DeliverPayload DropOffset residual (X/Y/Z).
+const CLUSTER_MINES_DROP_OFFSET: (f32, f32, f32) = (0.0, 0.0, -2.0);
 
-/// Retail PreOpenDistance residual: SUPERWEAPON_ClusterMines does not set
-/// PreOpenDistance (defaults 0), so the inbound band expansion of C++
-/// isCloseEnoughToTarget is the identity here.
-pub const CLUSTER_MINES_PRE_OPEN_DISTANCE: f32 = 0.0;
+/// The retail Cluster Mines transport does not specify a pre-open distance.
+const CLUSTER_MINES_PRE_OPEN_DISTANCE: f32 = 0.0;
 
-/// Leftover `GenerateMinefieldBehavior.generation_fx` on ClusterMinesBomb.
-pub fn leftover_cluster_mines_generation_fx(template_name: &str) -> Option<String> {
-    let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
-    let factory = guard.as_ref()?;
-    let tmpl = factory.find_effective_template(template_name)?;
-    for entry in tmpl.get_behavior_module_info().iter() {
-        if !entry
-            .name
-            .as_str()
-            .eq_ignore_ascii_case("GenerateMinefieldBehavior")
-        {
-            continue;
-        }
-        let data_guard = entry.data.read();
-        if let Some(data) = data_guard
-            .downcast_ref::<gamelogic::object::behavior::GenerateMinefieldBehaviorModuleData>(
-        ) {
-            let name = data
-                .generation_fx
-                .as_deref()
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            if name.is_empty() || name.eq_ignore_ascii_case("none") {
-                return None;
-            }
-            return Some(name);
-        }
-        let name = data_guard
-            .get_ini_field("GenerationFX")
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        if name.is_empty() || name.eq_ignore_ascii_case("none") {
-            return None;
-        }
-        return Some(name);
-    }
-    None
+/// C++ HeadOffMapState extent diagonal multiplier for HUGE_DIST.
+pub const HEAD_OFF_MAP_EXTENT_FUDGE: f32 = 1.2;
+
+/// Residual map extent for CreateAtEdge closest-edge residual (host default when
+/// no TerrainLogic extent is available). Horizontal XZ; Y is height.
+pub const RESIDUAL_MAP_EXTENT_MIN_X: f32 = 0.0;
+pub const RESIDUAL_MAP_EXTENT_MIN_Z: f32 = 0.0;
+pub const RESIDUAL_MAP_EXTENT_MAX_X: f32 = 500.0;
+pub const RESIDUAL_MAP_EXTENT_MAX_Z: f32 = 500.0;
+
+/// C++ `DeliverPayloadAIUpdate::isCloseEnoughToTarget` squared-distance residual
+/// (DeliverPayloadAIUpdate.cpp:348-370): while the transport is inbound
+/// (previous dist² > current), the allowed band expands to
+/// DeliveryDistance + PreOpenDistance; the boundary is strict (C++ `>`).
+pub fn is_close_enough_to_target_squared_residual(
+    current_dist_sq: f32,
+    previous_dist_sq: f32,
+    delivery_distance: f32,
+    pre_open_distance: f32,
+) -> bool {
+    let inbound = previous_dist_sq > current_dist_sq;
+    let allowed = if inbound {
+        delivery_distance + pre_open_distance
+    } else {
+        delivery_distance
+    };
+    allowed * allowed > current_dist_sq
 }
 
-/// Authored leftover GenerationFX, else retail `WeaponFX_ClusterMineImpact`.
-pub fn cluster_mines_generation_fx_name() -> String {
-    leftover_cluster_mines_generation_fx(CLUSTER_MINES_BOMB_OBJECT)
-        .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case("none"))
-        .unwrap_or_else(|| CLUSTER_MINES_GENERATION_FX.to_string())
+/// C++ `DeliverPayloadAIUpdate::isOffMap` residual (XZ vs map extent, no Z).
+pub fn is_off_map_residual(
+    pos: Vec3,
+    map_min_x: f32,
+    map_min_z: f32,
+    map_max_x: f32,
+    map_max_z: f32,
+) -> bool {
+    pos.x < map_min_x || pos.x > map_max_x || pos.z < map_min_z || pos.z > map_max_z
 }
 
-/// Leftover `play_fx` / `TheFXList::do_fx_at_position` of authored GenerationFX.
-pub fn play_cluster_mines_generation_fx(pos: Vec3) -> bool {
-    let name = cluster_mines_generation_fx_name();
-    crate::game_logic::dispatch_fx_list_at_pos(&name, pos)
+/// C++ HeadOffMap HUGE_DIST exit point residual (straight ahead past map diagonal).
+pub fn head_off_map_exit_point_residual(
+    pos: Vec3,
+    dir_x: f32,
+    dir_z: f32,
+    map_min_x: f32,
+    map_min_z: f32,
+    map_max_x: f32,
+    map_max_z: f32,
+) -> Vec3 {
+    let len = (dir_x * dir_x + dir_z * dir_z).sqrt();
+    let (ux, uz) = if len > 0.001 {
+        (dir_x / len, dir_z / len)
+    } else {
+        (1.0, 0.0)
+    };
+    let dx = map_max_x - map_min_x;
+    let dz = map_max_z - map_min_z;
+    let huge = HEAD_OFF_MAP_EXTENT_FUDGE * (dx * dx + dz * dz).sqrt();
+    Vec3::new(pos.x + ux * huge, pos.y, pos.z + uz * huge)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HostClusterMinesFlightData {
+pub struct ClusterMinesFlight {
     pub target: Vec3,
     pub launch: Vec3,
     /// C++ DeliveringState finished → HeadOffMapState.
     #[serde(default)]
     pub delivery_complete: bool,
-    /// C++ HeadOffMapState: dest is HUGE_DIST after delivery.
-    #[serde(default)]
-    pub passed_target: bool,
     /// Previous 2D dist² for C++ isCloseEnoughToTarget inbound tracking
     /// (DeliverPayloadAIUpdate.cpp:99,356-357; starts at 0 like m_previousDistanceSqr).
     #[serde(default)]
@@ -109,14 +92,20 @@ pub struct HostClusterMinesFlightData {
     pub map_max: Vec3,
 }
 
-impl HostClusterMinesFlightData {
+pub struct ClusterMinesFlightStep {
+    pub position: Vec3,
+    pub velocity: Vec3,
+    pub drop_payload: bool,
+    pub off_map: bool,
+}
+
+impl ClusterMinesFlight {
     pub fn start(launch: Vec3, target: Vec3) -> Self {
         Self {
             target,
             launch,
             delivery_complete: false,
             prev_dist_sq: 0.0,
-            passed_target: false,
             map_min: Vec3::ZERO,
             map_max: Vec3::ZERO,
         }
@@ -128,7 +117,7 @@ impl HostClusterMinesFlightData {
 
     /// C++ DeliverPayloadAIUpdate::isCloseEnoughToTarget (DeliveryDistance 140,
     /// PreOpenDistance 0): inbound expands the allowed band to the sum.
-    pub fn in_delivery_band(&mut self, pos: Vec3) -> bool {
+    fn in_delivery_band(&mut self, pos: Vec3) -> bool {
         let dx = self.target.x - pos.x;
         let dz = self.target.z - pos.z;
         let current = dx * dx + dz * dz;
@@ -142,18 +131,26 @@ impl HostClusterMinesFlightData {
         )
     }
 
+    /// Choose the drop from the entry position, then move the plane for this tick.
+    pub fn advance(&mut self, position: Vec3) -> ClusterMinesFlightStep {
+        let drop_payload = !self.delivery_complete && self.in_delivery_band(position);
+        if drop_payload {
+            self.delivery_complete = true;
+        }
+        let (position, velocity, off_map) = self.tick_transport(position);
+        ClusterMinesFlightStep {
+            position,
+            velocity,
+            drop_payload,
+            off_map,
+        }
+    }
+
     /// C++ Approach/Delivering toward moveToPos, then HeadOffMap HUGE_DIST.
     /// Returns (new_pos, vel, off_map / CLEAN_UP).
-    pub fn tick_transport(&mut self, pos: Vec3) -> (Vec3, Vec3, bool) {
-        use crate::game_logic::host_deliver_payload::{
-            RESIDUAL_MAP_EXTENT_MAX_X, RESIDUAL_MAP_EXTENT_MAX_Z, RESIDUAL_MAP_EXTENT_MIN_X,
-            RESIDUAL_MAP_EXTENT_MIN_Z, head_off_map_exit_point_residual, is_off_map_residual,
-        };
+    fn tick_transport(&mut self, pos: Vec3) -> (Vec3, Vec3, bool) {
         let hx = self.target.x - self.launch.x;
         let hz = self.target.z - self.launch.z;
-        if self.delivery_complete && !self.passed_target {
-            self.passed_target = true;
-        }
         let (min_x, min_z, max_x, max_z) = if self.map_extent_ok() {
             (
                 self.map_min.x,
@@ -204,14 +201,14 @@ pub fn cluster_mines_payload_drop_pos(plane_pos: Vec3) -> Vec3 {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HostClusterMinesFlightRegistry {
+pub struct ClusterMinesFlightRegistry {
     pub transports_spawned: u32,
     pub bombs_dropped: u32,
     pub minefields_placed: u32,
     pub mines_spawned: u32,
 }
 
-impl HostClusterMinesFlightRegistry {
+impl ClusterMinesFlightRegistry {
     pub fn new() -> Self {
         Self::default()
     }
@@ -240,14 +237,13 @@ mod tests {
 
     #[test]
     fn delivery_band_is_full_140_not_half() {
-        let mut data = HostClusterMinesFlightData::start(
-            Vec3::new(0.0, 150.0, 0.0),
-            Vec3::new(200.0, 0.0, 0.0),
-        );
+        let mut data =
+            ClusterMinesFlight::start(Vec3::new(0.0, 150.0, 0.0), Vec3::new(200.0, 0.0, 0.0));
         // C++ strict boundary: exactly DeliveryDistance is outside the band.
-        assert!(!data.in_delivery_band(Vec3::new(60.0, 150.0, 0.0)));
+        assert!(!data.advance(Vec3::new(60.0, 150.0, 0.0)).drop_payload);
         // Inbound approach inside the full 140 band.
-        assert!(data.in_delivery_band(Vec3::new(61.0, 150.0, 0.0)));
+        assert!(data.advance(Vec3::new(61.0, 150.0, 0.0)).drop_payload);
+        assert!(!data.advance(Vec3::new(62.0, 150.0, 0.0)).drop_payload);
         assert!(!data.in_delivery_band(Vec3::new(200.0 - 141.0, 150.0, 0.0)));
         let plane = Vec3::new(60.0, 150.0, 0.0);
         let drop = cluster_mines_payload_drop_pos(plane);
@@ -258,10 +254,8 @@ mod tests {
 
     #[test]
     fn head_off_map_flies_past_target_then_destroys() {
-        let mut data = HostClusterMinesFlightData::start(
-            Vec3::new(0.0, 150.0, 0.0),
-            Vec3::new(100.0, 0.0, 0.0),
-        );
+        let mut data =
+            ClusterMinesFlight::start(Vec3::new(0.0, 150.0, 0.0), Vec3::new(100.0, 0.0, 0.0));
         data.map_min = Vec3::new(0.0, 0.0, 0.0);
         data.map_max = Vec3::new(200.0, 0.0, 200.0);
         data.delivery_complete = true;
@@ -284,18 +278,5 @@ mod tests {
             left && destroyed,
             "C++ HeadOffMap+CleanUp after delivery, pos={pos:?}"
         );
-    }
-
-    #[test]
-    fn generation_fx_is_leftover_cluster_mine_impact() {
-        assert_eq!(CLUSTER_MINES_GENERATION_FX, "WeaponFX_ClusterMineImpact");
-        assert_eq!(
-            cluster_mines_generation_fx_name(),
-            "WeaponFX_ClusterMineImpact"
-        );
-        // Source wiring only: runtime placement/flight tests cover their own
-        // behavior. This does not establish original GenerationFX phase parity.
-
-        let compact = |source: &str| source.split_whitespace().collect::<String>();
     }
 }

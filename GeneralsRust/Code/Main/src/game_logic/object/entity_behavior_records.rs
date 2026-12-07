@@ -49,7 +49,7 @@ pub(crate) struct ObjectBehaviorRecords {
     pub(crate) a10_strike_transport: Option<crate::game_logic::host_a10_strike_flight::HostA10StrikeFlightData>,
     pub(crate) daisy_cutter_transport: Option<crate::game_logic::host_daisy_cutter_flight::HostDaisyCutterFlightData>,
     pub(crate) anthrax_bomb_transport: Option<crate::game_logic::host_anthrax_bomb_flight::HostAnthraxBombFlightData>,
-    pub(crate) cluster_mines_transport: Option<crate::game_logic::host_cluster_mines_flight::HostClusterMinesFlightData>,
+    pub(crate) cluster_mines_transport: Option<generals_sim::delivery_flight::ClusterMinesFlight>,
     pub(crate) emp_pulse_transport: Option<crate::game_logic::host_emp_pulse_flight::HostEmpPulseFlightData>,
     pub(crate) tensile_formation: Option<crate::game_logic::host_tensile_formation::HostTensileFormationData>,
     pub(crate) fire_spread: Option<crate::game_logic::host_fire_spread::HostFireSpreadData>,

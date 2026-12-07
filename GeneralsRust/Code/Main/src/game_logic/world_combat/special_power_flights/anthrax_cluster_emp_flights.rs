@@ -288,10 +288,8 @@ impl GameLogic {
         target: Vec3,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        use crate::game_logic::host_cluster_mines_flight::{
-            CLUSTER_MINES_BOMB_OBJECT, HostClusterMinesFlightData,
-        };
-        use crate::game_logic::host_mines::CLUSTER_MINES_OCL_TRANSPORT;
+        use crate::game_logic::host_mines::{CLUSTER_MINES_BOMB_TEMPLATE, CLUSTER_MINES_OCL_TRANSPORT};
+        use generals_sim::delivery_flight::ClusterMinesFlight;
         use crate::game_logic::{KindOf, ThingTemplate};
 
         // C++ ObjectCreationList.cpp:264 (DeliverPayloadNugget::create):
@@ -326,7 +324,7 @@ impl GameLogic {
             // Materialize the receiving definitions before the factory's map skip
             // check; a bare fallback would discard authored gameplay modules.
             if !self.ensure_host_spawn_template(CLUSTER_MINES_OCL_TRANSPORT)
-                || !self.ensure_host_spawn_template(CLUSTER_MINES_BOMB_OBJECT)
+                || !self.ensure_host_spawn_template(CLUSTER_MINES_BOMB_TEMPLATE)
             {
                 return None;
             }
@@ -339,11 +337,11 @@ impl GameLogic {
                 self.templates
                     .insert(CLUSTER_MINES_OCL_TRANSPORT.to_string(), t);
             }
-            if !self.templates.contains_key(CLUSTER_MINES_BOMB_OBJECT) {
-                let mut t = ThingTemplate::new(CLUSTER_MINES_BOMB_OBJECT);
+            if !self.templates.contains_key(CLUSTER_MINES_BOMB_TEMPLATE) {
+                let mut t = ThingTemplate::new(CLUSTER_MINES_BOMB_TEMPLATE);
                 t.set_health(50.0).add_kind_of(KindOf::Projectile);
                 self.templates
-                    .insert(CLUSTER_MINES_BOMB_OBJECT.to_string(), t);
+                    .insert(CLUSTER_MINES_BOMB_TEMPLATE.to_string(), t);
             }
         }
         // C++ ObjectCreationList.cpp:360: the transport is created on the
@@ -358,7 +356,7 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
-            let mut data = HostClusterMinesFlightData::start(edge, target);
+            let mut data = ClusterMinesFlight::start(edge, target);
             data.map_min = self.world_min;
             data.map_max = self.world_max;
             o.cluster_mines_transport = Some(data);
@@ -393,9 +391,8 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_cluster_mines_flight::{
-            CLUSTER_MINES_BOMB_OBJECT, cluster_mines_payload_drop_pos,
-        };
+        use crate::game_logic::host_mines::CLUSTER_MINES_BOMB_TEMPLATE;
+        use generals_sim::delivery_flight::cluster_mines_payload_drop_pos;
 
         let is_payload = |object: &crate::game_logic::Object| object.cluster_mines_bomb;
         let (tids, existing_payloads) =
@@ -415,38 +412,34 @@ impl GameLogic {
                 data.map_min = self.world_min;
                 data.map_max = self.world_max;
             }
-            let should_drop = !data.delivery_complete && data.in_delivery_band(pos);
-            if should_drop {
-                data.delivery_complete = true;
-            }
-            let (new_pos, vel, at_exit) = data.tick_transport(pos);
+            let step = data.advance(pos);
             let target = data.target;
             let _ = data;
-            if should_drop {
+            if step.drop_payload {
                 o.kill_delivery_radius_decal();
             }
             let _ = o;
-            if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(id, step.position, self.frame, presentation_effects) {
                 continue;
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
-            o.movement.velocity = vel;
-            if vel.length_squared() > 1e-6 {
+            o.movement.velocity = step.velocity;
+            if step.velocity.length_squared() > 1e-6 {
                 o.set_orientation_with_partition_owner(
-                    vel.z.atan2(vel.x),
+                    step.velocity.z.atan2(step.velocity.x),
                     &mut self.partition_manager,
                 );
             }
-            if should_drop {
+            if step.drop_payload {
                 let team = o.team;
                 // C++ ObjectCreationList.cpp:437 creates the payload with the
                 // same owner as the transport; its exact controller is that
                 // owner residual.
                 let owner_player_id = o.owner_player_id;
                 let producer = o.producer_id.unwrap_or(id);
-                drops.push((team, owner_player_id, target, producer, pos, vel));
+                drops.push((team, owner_player_id, target, producer, pos, step.velocity));
             }
-            if at_exit {
+            if step.off_map {
                 leave.push(id);
             }
         }
@@ -465,7 +458,7 @@ impl GameLogic {
             // the bomb joins the controlling player's default Team, not a
             // faction-label lookup.
             if let Some(bid) = self.create_object_for_owner_or_team_with_effects(
-                CLUSTER_MINES_BOMB_OBJECT,
+                CLUSTER_MINES_BOMB_TEMPLATE,
                 team,
                 owner_player_id,
                 drop_pos,

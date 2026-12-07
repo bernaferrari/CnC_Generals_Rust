@@ -236,7 +236,7 @@ impl GameLogic {
             anthrax_bomb_flight_reg:
                 crate::game_logic::host_anthrax_bomb_flight::HostAnthraxBombFlightRegistry::new(),
             cluster_mines_flight_reg:
-                crate::game_logic::host_cluster_mines_flight::HostClusterMinesFlightRegistry::new(),
+                generals_sim::delivery_flight::ClusterMinesFlightRegistry::new(),
             emp_pulse_flight_reg:
                 crate::game_logic::host_emp_pulse_flight::HostEmpPulseFlightRegistry::new(),
             command_button_hunt_reg: crate::game_logic::host_command_button_hunt::HostCommandButtonHuntRegistry::new(),

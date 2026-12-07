@@ -11,6 +11,76 @@ fn restore_test_record(record: &WorldSnapshot, world: &mut GameLogic) -> SaveLoa
 }
 
 #[test]
+fn cluster_mines_delivery_resumes_after_version_zero_roundtrip() {
+    use crate::game_logic::host_mines::CLUSTER_MINES_OCL_TRANSPORT;
+    use generals_sim::delivery_flight::ClusterMinesFlight;
+
+    let new_world = || {
+        let mut world = GameLogic::new();
+        world
+            .admit_object_ini_sources([(
+                "cluster-flight.ini".into(),
+                "Object ChinaJetCargoPlane\nKindOf = AIRCRAFT VEHICLE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nEnd\nObject ClusterMinesBomb\nKindOf = PROJECTILE\nBody = ActiveBody BodyTag\nMaxHealth = 50\nInitialHealth = 50\nEnd\nEnd\n".into(),
+            )])
+            .unwrap();
+        world.add_player(Player::new(1, Team::China, "owner", true));
+        world
+    };
+    let mut source = new_world();
+    let launch = Vec3::new(20., 150., 90.);
+    let target = Vec3::new(180., 0., 90.);
+    let plane = source
+        .create_object_for_player(CLUSTER_MINES_OCL_TRANSPORT, 1, launch)
+        .unwrap();
+    source.host_object_mut(plane).unwrap().cluster_mines_transport =
+        Some(ClusterMinesFlight::start(launch, target));
+    source.update_cluster_mines_flights().unwrap();
+    let approach = source
+        .host_object(plane)
+        .unwrap()
+        .cluster_mines_transport
+        .as_ref()
+        .unwrap();
+    assert!(!approach.delivery_complete);
+    assert!(approach.prev_dist_sq > 0.0);
+
+    let bytes = bincode_legacy::serialize(&capture_record(&source).unwrap()).unwrap();
+    let record = bincode_legacy::deserialize(&bytes).unwrap();
+    let mut restored = new_world();
+    SnapshotBuilder::new()
+        .restore_from_snapshot(&record, &mut restored)
+        .unwrap();
+
+    let observe = |world: &GameLogic| {
+        let cargo = world.host_object(plane).unwrap();
+        let flight = cargo.cluster_mines_transport.as_ref().unwrap();
+        let bombs = world
+            .host_objects()
+            .registered()
+            .filter(|(_, object)| object.cluster_mines_bomb)
+            .map(|(&id, object)| (id, object.get_position(), object.movement.velocity))
+            .collect::<Vec<_>>();
+        (
+            cargo.get_position(),
+            flight.prev_dist_sq,
+            flight.delivery_complete,
+            bombs,
+        )
+    };
+    assert_eq!(observe(&restored), observe(&source));
+    for _ in 0..5 {
+        source.frame += 1;
+        restored.frame += 1;
+        source.update_cluster_mines_flights().unwrap();
+        restored.update_cluster_mines_flights().unwrap();
+        assert_eq!(observe(&restored), observe(&source));
+    }
+    let (_, _, delivered, bombs) = observe(&restored);
+    assert!(delivered);
+    assert_eq!(bombs.len(), 1);
+}
+
+#[test]
 fn malformed_turret_state_rejects_before_replacing_receiving_objects() {
     let mut world = GameLogic::new();
     let template = crate::game_logic::ThingTemplate::new("TurretOwner");

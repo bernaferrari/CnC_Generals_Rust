@@ -30,6 +30,7 @@ pub mod crate_drop;
 pub mod crate_pickup;
 pub mod damage;
 pub mod debris;
+pub mod delivery_flight;
 pub mod docking;
 pub mod dozer;
 pub mod error;

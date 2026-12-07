@@ -1416,7 +1416,7 @@ pub struct Object {
     /// C++ ClusterMines ChinaJetCargoPlane transport residual.
     #[serde(default)]
     pub cluster_mines_transport:
-        Option<crate::game_logic::host_cluster_mines_flight::HostClusterMinesFlightData>,
+        Option<generals_sim::delivery_flight::ClusterMinesFlight>,
     /// C++ ClusterMinesBomb HeightDie residual.
     #[serde(default)]
     pub cluster_mines_bomb: bool,

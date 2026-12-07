@@ -1,71 +1,39 @@
 //! C++ ClusterMinesBomb field placement at the original accepted drop.
 use super::*;
 
+struct ClusterMinefield {
+    mine_template: String,
+    generation_fx: Option<String>,
+}
+
 impl GameLogic {
-    /// Resolve the bomb's authored GenerationFX from this session's admitted
-    /// content. The process ThingFactory is only a legacy fallback for worlds
-    /// that have not admitted a receiving catalog yet.
-    fn cluster_mines_generation_fx_name(&self) -> Option<String> {
-        use crate::game_logic::host_cluster_mines_flight::CLUSTER_MINES_BOMB_OBJECT;
+    fn cluster_minefield(&self) -> Option<ClusterMinefield> {
+        use crate::game_logic::host_mines::{CLUSTER_MINES_BOMB_TEMPLATE, CLUSTER_MINES_MINE_TEMPLATE};
 
-        let Some(content) = self.receiving_module_content.as_ref() else {
-            return Some(
-                crate::game_logic::host_cluster_mines_flight::cluster_mines_generation_fx_name(),
-            );
+        let Some(definitions) = self.receiving_object_definitions.as_ref() else {
+            // Programmatic worlds may create a minefield without authored FX.
+            return Some(ClusterMinefield {
+                mine_template: CLUSTER_MINES_MINE_TEMPLATE.to_owned(),
+                generation_fx: None,
+            });
         };
-        let template = content.admitted_template(CLUSTER_MINES_BOMB_OBJECT)?;
-        for entry in template.behavior_modules().iter() {
-            if !entry
-                .name
-                .as_str()
+        let bomb = definitions.get(CLUSTER_MINES_BOMB_TEMPLATE)?;
+        let behavior = bomb.behavior_modules.iter().find(|module| {
+            module
+                .class_name
                 .eq_ignore_ascii_case("GenerateMinefieldBehavior")
-            {
-                continue;
-            }
-            let data = entry.data.read();
-            let typed_name = data
-                .downcast_ref::<gamelogic::object::behavior::GenerateMinefieldBehaviorModuleData>()
-                .and_then(|data| data.generation_fx.as_deref());
-            let authored_name = typed_name.or_else(|| data.get_ini_field("GenerationFX"));
-            return authored_name
+        })?;
+        let name = |field| {
+            behavior
+                .attribute(field)
                 .map(str::trim)
                 .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("none"))
-                .map(ToOwned::to_owned);
-        }
-        None
-    }
-
-    /// Resolve the initial mine template selected by C++ while `m_upgraded`
-    /// is false. The cluster residual currently has no per-bomb behavior state
-    /// for the later `m_mineNameUpgraded` transition.
-    fn cluster_mines_initial_mine_template_name(&self) -> Option<String> {
-        use crate::game_logic::host_cluster_mines_flight::CLUSTER_MINES_BOMB_OBJECT;
-        use crate::game_logic::host_mines::CLUSTER_MINES_MINE_TEMPLATE;
-
-        let Some(content) = self.receiving_module_content.as_ref() else {
-            return Some(CLUSTER_MINES_MINE_TEMPLATE.to_string());
+                .map(ToOwned::to_owned)
         };
-        let template = content.admitted_template(CLUSTER_MINES_BOMB_OBJECT)?;
-        for entry in template.behavior_modules().iter() {
-            if !entry
-                .name
-                .as_str()
-                .eq_ignore_ascii_case("GenerateMinefieldBehavior")
-            {
-                continue;
-            }
-            let data = entry.data.read();
-            let typed_name = data
-                .downcast_ref::<gamelogic::object::behavior::GenerateMinefieldBehaviorModuleData>()
-                .map(|data| data.mine_name.as_str())
-                .filter(|name| !name.trim().is_empty());
-            return typed_name
-                .or_else(|| data.get_ini_field("MineName"))
-                .map(str::trim)
-                .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("none"))
-                .map(ToOwned::to_owned);
-        }
-        None
+        Some(ClusterMinefield {
+            mine_template: name("MineName")?,
+            generation_fx: name("GenerationFX"),
+        })
     }
 
     /// Cluster Mines special-power residual: SmartBorder field around the drop.
@@ -120,15 +88,15 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Vec<ObjectId> {
         use crate::game_logic::host_mines::cluster_smart_border_positions;
-        let Some(mine_template_name) = self.cluster_mines_initial_mine_template_name() else {
+        let Some(minefield) = self.cluster_minefield() else {
             return Vec::new();
         };
         // C++ placeMines returns before GenerationFX when the selected mine
         // template cannot be resolved.
         if self
-            .receiving_module_content
+            .receiving_object_definitions
             .as_ref()
-            .is_some_and(|content| content.admitted_template(&mine_template_name).is_none())
+            .is_some_and(|definitions| definitions.get(&minefield.mine_template).is_none())
         {
             return Vec::new();
         }
@@ -139,7 +107,7 @@ impl GameLogic {
                 continue;
             }
             if let Some(id) = self.place_land_mine_named_with_effects(
-                &mine_template_name,
+                &minefield.mine_template,
                 team,
                 pos,
                 producer,
@@ -159,7 +127,7 @@ impl GameLogic {
         }
         // C++ GenerateMinefieldBehavior::place_mines dispatches GenerationFX
         // only after every mine placement attempt has completed.
-        if let Some(generation_fx) = self.cluster_mines_generation_fx_name() {
+        if let Some(generation_fx) = minefield.generation_fx {
             if let Some(source_object) = source_object {
                 let _ = self.dispatch_fx_list_at_host_object_with_effects(
                     &generation_fx,
@@ -421,6 +389,45 @@ mod tests {
         );
         assert!(ids.is_empty());
         assert!(events.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn unconfigured_cluster_field_does_not_invent_generation_fx() {
+        let mut world = GameLogic::new();
+        world.clear_all_players();
+        world.add_player(crate::game_logic::Player::new(1, Team::China, "receiver", true));
+        {
+            let mut shroud = world.world_services.shroud().lock().unwrap();
+            shroud.init_shroud_grid(500., 500.);
+            shroud.reveal_map_for_player_permanently(1).unwrap();
+        }
+        let mut definition = FXList::new("WeaponFX_ClusterMineImpact".into());
+        definition.add_nugget(FXNugget::Sound {
+            name: "ClusterGenerationFxSound".into(),
+        });
+        let mut catalog = game_client::fx_list::FXListStore::new();
+        catalog.add_fx_list(
+            "WeaponFX_ClusterMineImpact".into(),
+            game_client::fx_list::FXList::from_definition(&definition),
+        );
+        world.admit_fx_catalog(catalog);
+
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let mut view = OrderedView::new(events.clone());
+        let mut audio = OrderedAudio(events.clone());
+        let mut effects = crate::game_logic::ScriptPresentationEffects {
+            view: Some(&mut view),
+            audio: Some(&mut audio),
+            ..Default::default()
+        };
+        world.place_cluster_mines_unvaried_with_effects(
+            Team::China,
+            Vec3::new(200., 0., 200.),
+            None,
+            None,
+            &mut effects,
+        );
+        assert!(events.lock().unwrap().iter().all(|event| *event == "mine"));
     }
 
     #[test]
