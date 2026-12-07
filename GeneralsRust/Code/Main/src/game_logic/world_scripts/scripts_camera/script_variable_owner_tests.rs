@@ -75,12 +75,17 @@ fn authored_random_timers_draw_from_the_receiving_world_in_order() {
         engine.get_counter("frames").unwrap().value,
         expected.next_int(3, 90)
     );
-    let random_seconds = expected.next_real(0.1, 3.0);
+    // C++ ScriptEngine.cpp:6722-6727 routes the millisecond bounds through the
+    // integer draw: 0.1/3.0 truncate to 0/3 and whole seconds come back.
+    let random_seconds = expected.next_int(0, 3) as f32;
     assert_eq!(
         engine.get_counter("seconds").unwrap().value,
         game_engine::base_type::real_to_int_ceil((random_seconds * 1000.0) * 0.03)
     );
     assert_eq!(engine.get_counter("fixed").unwrap().value, i32::MIN);
+    // The equal-bounds timer still consumes its draw: both infinities convert
+    // to the x87 integer-indefinite value, leaving a non-zero wrapping span.
+    assert_eq!(expected.next_int(i32::MIN, i32::MIN), i32::MIN);
     assert_eq!(receiving.logic_random.seed_words(), expected.seed_words());
 }
 

@@ -3,13 +3,16 @@
 use super::ScriptError;
 use super::interpreter::ScriptInterpreter;
 use super::program::{ComparisonType, Condition, ConditionType, ScriptAction, ScriptActionType};
+use game_engine::base_type::real_to_int;
 
 impl ScriptInterpreter {
     pub fn try_execute_variable_action(
         &self,
         action: &ScriptAction,
         random_int: impl FnOnce(i32, i32) -> Result<i32, ScriptError>,
-        random_real: impl FnOnce(f32, f32) -> Result<f32, ScriptError>,
+        // Unused: C++ never draws a real for variable actions. The parameter
+        // stays because external dispatchers still wire both closures.
+        _random_real: impl FnOnce(f32, f32) -> Result<f32, ScriptError>,
     ) -> Result<bool, ScriptError> {
         use ScriptActionType::*;
 
@@ -62,11 +65,15 @@ impl ScriptInterpreter {
             }
             SetRandomMsecTimer => {
                 let (name, low, high) = (name(0)?, real(1)?, real(2)?);
-                let seconds = if high <= low {
-                    high
-                } else {
-                    random_real(low, high)?
-                };
+                // C++ ScriptEngine.cpp:6722-6727 passes the Real seconds to
+                // GameLogicRandomValue — the *integer* draw of
+                // RandomValue.cpp:175-210, not the real-valued one. The bounds
+                // convert with x87 truncation toward zero (out-of-range or NaN
+                // becomes 0x80000000) and the wrapping unsigned span alone
+                // decides whether the stream is consumed: equal bounds draw,
+                // reversed bounds draw, and only a span wrapping to exactly
+                // zero returns hi before the draw.
+                let seconds = random_int(real_to_int(low), real_to_int(high))? as f32;
                 self.frame_mut()
                     .variables
                     .set_timer_millisecond_script_seconds(name, seconds)
