@@ -11,7 +11,7 @@
 //! - 'C' [2 bytes: commandID (little-endian)]
 //! - 'F' [4 bytes: frame number (little-endian)]
 //! - 'D' [variable length: command-specific data]
-//!
+//! - 'Z' [no data: repeat the previous ack/frame-info command]
 //! The tag order in C++ varies by command type, but typically follows: T, F, R, P, C, D
 
 use crate::commands::game_message::{
@@ -123,30 +123,50 @@ pub fn serialize_command_cpp_compat(cmd: &NetCommandRef) -> Vec<u8> {
     buf
 }
 
-/// Deserialize command from C++-compatible tag-based format
+/// Deserialize one command from C++-compatible tag-based format.
 ///
-/// # Format
-/// Parses tags in any order (C++ allows flexible ordering):
-/// - 'T' + command_type (1 byte)
-/// - 'R' + relay (1 byte)
-/// - 'P' + player_id (1 byte)
-/// - 'C' + command_id (2 bytes, little-endian)
-/// - 'F' + execution_frame (4 bytes, little-endian)
-/// - 'D' + command-specific data
+/// This preserves the original single-command API used by the Rust transport
+/// framing. Raw C++ packets are tag streams and may contain multiple commands
+/// (including zero-length `Z` repeats); use
+/// [`deserialize_commands_cpp_compat`] for those buffers.
 pub fn deserialize_command_cpp_compat(data: &[u8]) -> NetworkResult<NetCommandRef> {
     if data.is_empty() {
         return Err(NetworkError::deserialization("empty command data"));
     }
 
-    let mut offset = 0;
-    let mut cmd_type = NetCommandType::Unknown;
-    let mut relay = 0u8;
-    let mut player_id = 0u8;
-    let mut cmd_id = 0u16;
-    let mut frame = 0u32;
-    let mut data_offset = None;
+    let mut commands = deserialize_commands_cpp_compat(data)?;
+    match commands.len() {
+        1 => Ok(commands.remove(0)),
+        0 => Err(NetworkError::deserialization("empty command data")),
+        count => Err(NetworkError::deserialization(format!(
+            "expected one command, found {count}; use deserialize_commands_cpp_compat"
+        ))),
+    }
+}
 
-    // Parse tags - C++ allows them in any order
+/// Deserialize a complete C++ NetPacket command stream.
+///
+/// C++ command streams are stateful: `T`, `R`, `P`, `C`, and `F` update the
+/// rolling header state, `D` emits one command using that state, and `Z` emits
+/// a byte-saving repeat of the immediately preceding command. The initial
+/// state matches NetPacket::getCommandList: player 0, frame 0, command ID 1,
+/// command type 0 (AckBoth), and relay 0.
+///
+/// `Z` is valid only after an ack or frame-info command. Ack repeats increment
+/// the acknowledged command's low 16-bit wire ID with u16 wrapping and rebuild
+/// it as `Uuid::from_u128`, preserving `original_player_id`. Frame-info
+/// repeats increment the rolling frame and produce command count zero, exactly
+/// as C++ does.
+pub fn deserialize_commands_cpp_compat(data: &[u8]) -> NetworkResult<Vec<NetCommandRef>> {
+    let mut offset = 0usize;
+    let mut player_id = 0u8;
+    let mut frame = 0u32;
+    let mut rolling_command_id = 1u16;
+    let mut command_type = NetCommandType::AckBoth;
+    let mut relay = 0u8;
+    let mut last_command: Option<NetCommandRef> = None;
+    let mut commands = Vec::new();
+
     while offset < data.len() {
         let tag = data[offset];
         offset += 1;
@@ -156,7 +176,7 @@ pub fn deserialize_command_cpp_compat(data: &[u8]) -> NetworkResult<NetCommandRe
                 if offset >= data.len() {
                     return Err(NetworkError::deserialization("truncated command type"));
                 }
-                cmd_type = NetCommandType::from(data[offset]);
+                command_type = NetCommandType::from(data[offset]);
                 offset += 1;
             }
             b'R' => {
@@ -177,7 +197,7 @@ pub fn deserialize_command_cpp_compat(data: &[u8]) -> NetworkResult<NetCommandRe
                 if offset + 2 > data.len() {
                     return Err(NetworkError::deserialization("truncated command ID"));
                 }
-                cmd_id = u16::from_le_bytes([data[offset], data[offset + 1]]);
+                rolling_command_id = u16::from_le_bytes([data[offset], data[offset + 1]]);
                 offset += 2;
             }
             b'F' => {
@@ -193,9 +213,56 @@ pub fn deserialize_command_cpp_compat(data: &[u8]) -> NetworkResult<NetCommandRe
                 offset += 4;
             }
             b'D' => {
-                // Data section starts here
-                data_offset = Some(offset);
-                break;
+                let (mut payload, consumed) =
+                    parse_command_data_with_len(command_type, &data[offset..])?;
+                if consumed > data.len() - offset {
+                    return Err(NetworkError::deserialization("truncated command data"));
+                }
+                offset += consumed;
+
+                // FrameInfo's frame is header state in C++, not payload data.
+                if let CommandPayload::FrameInfo(frame_data) = &mut payload {
+                    frame_data.frame = frame;
+                }
+
+                let command = NetCommandRef {
+                    command_type,
+                    relay,
+                    player_id,
+                    id: rolling_command_id,
+                    execution_frame: frame,
+                    payload,
+                };
+
+                if command_requires_command_id(command_type) {
+                    rolling_command_id = rolling_command_id.wrapping_add(1);
+                }
+
+                last_command = Some(command.clone());
+                commands.push(command);
+            }
+            b'Z' => {
+                let Some(last) = last_command.as_ref() else {
+                    return Err(NetworkError::deserialization(
+                        "Z repeat tag has no preceding command",
+                    ));
+                };
+
+                let command = repeat_z_command(
+                    last,
+                    command_type,
+                    &mut frame,
+                    player_id,
+                    relay,
+                    rolling_command_id,
+                )?;
+
+                if command_requires_command_id(command_type) {
+                    rolling_command_id = rolling_command_id.wrapping_add(1);
+                }
+
+                last_command = Some(command.clone());
+                commands.push(command);
             }
             _ => {
                 return Err(NetworkError::deserialization(format!(
@@ -206,27 +273,94 @@ pub fn deserialize_command_cpp_compat(data: &[u8]) -> NetworkResult<NetCommandRe
         }
     }
 
-    // Parse command-specific data
-    let payload = if let Some(data_start) = data_offset {
-        parse_command_data(cmd_type, &data[data_start..])?
-    } else {
-        // Some commands have no data (e.g., KeepAlive)
-        CommandPayload::Generic(Vec::new())
+    Ok(commands)
+}
+
+/// Construct the command represented by a C++ `Z` repeat tag.
+fn repeat_z_command(
+    last: &NetCommandRef,
+    command_type: NetCommandType,
+    frame: &mut u32,
+    player_id: u8,
+    relay: u8,
+    rolling_command_id: u16,
+) -> NetworkResult<NetCommandRef> {
+    if last.command_type != command_type {
+        return Err(NetworkError::deserialization(format!(
+            "Z repeat command type mismatch: last={:?}, current={:?}",
+            last.command_type, command_type
+        )));
+    }
+
+    let payload = match command_type {
+        NetCommandType::AckBoth | NetCommandType::AckStage1 | NetCommandType::AckStage2 => {
+            let CommandPayload::Ack(last_ack) = &last.payload else {
+                return Err(NetworkError::deserialization(
+                    "Z repeat preceding ack has a non-ack payload",
+                ));
+            };
+
+            // The wire/UUID representation is the low 16 bits of the stamped
+            // UUID. C++ increments an UnsignedShort, so 0xffff wraps to zero.
+            let last_wire_id = (last_ack.command_id.as_u128() & 0xFFFF) as u16;
+            let next_wire_id = last_wire_id.wrapping_add(1);
+            CommandPayload::Ack(AckData {
+                command_id: uuid::Uuid::from_u128(next_wire_id as u128),
+                original_player_id: last_ack.original_player_id,
+            })
+        }
+        NetCommandType::FrameInfo => {
+            // C++ increments the rolling frame before attaching it to the new
+            // NetFrameCommandMsg, and repeated frame commands always carry a
+            // command count of zero.
+            *frame = (*frame).wrapping_add(1);
+            CommandPayload::FrameInfo(FrameInfoData {
+                frame: *frame,
+                command_count: 0,
+                checksum: 0,
+            })
+        }
+        _ => {
+            return Err(NetworkError::deserialization(format!(
+                "Z repeat is only valid for ack and frame-info commands, got {:?}",
+                command_type
+            )));
+        }
     };
 
-    trace!(
-        "Deserialized C++ compat command type={:?} id={} frame={}",
-        cmd_type, cmd_id, frame
-    );
-
     Ok(NetCommandRef {
-        command_type: cmd_type,
+        command_type,
         relay,
         player_id,
-        id: cmd_id,
-        execution_frame: frame,
+        id: rolling_command_id,
+        execution_frame: *frame,
         payload,
     })
+}
+
+/// NetPacket.cpp DoesCommandRequireACommandID.
+fn command_requires_command_id(command_type: NetCommandType) -> bool {
+    matches!(
+        command_type,
+        NetCommandType::GameCommand
+            | NetCommandType::FrameInfo
+            | NetCommandType::PlayerLeave
+            | NetCommandType::DestroyPlayer
+            | NetCommandType::RunAheadMetrics
+            | NetCommandType::RunAhead
+            | NetCommandType::Chat
+            | NetCommandType::DisconnectVote
+            | NetCommandType::LoadComplete
+            | NetCommandType::TimeoutStart
+            | NetCommandType::Wrapper
+            | NetCommandType::File
+            | NetCommandType::FileAnnounce
+            | NetCommandType::FileProgress
+            | NetCommandType::DisconnectPlayer
+            | NetCommandType::DisconnectFrame
+            | NetCommandType::DisconnectScreenOff
+            | NetCommandType::FrameResendRequest
+    )
 }
 
 /// Append command-specific data based on command type
@@ -247,9 +381,10 @@ fn append_command_data(cmd: &NetCommandRef, buf: &mut Vec<u8>) {
             buf.push(data.original_player_id);
         }
         (CommandPayload::FrameInfo(data), NetCommandType::FrameInfo) => {
-            // Frame: frame number (4 bytes) + CRC (4 bytes)
-            buf.extend_from_slice(&data.frame.to_le_bytes());
-            buf.extend_from_slice(&data.checksum.to_le_bytes());
+            // C++ FillBufferWithFrameCommand (NetPacket.cpp:1007-1011):
+            // command count (UnsignedShort, 2 bytes LE). Frame number lives in
+            // the command header's 'F' tag and no checksum is sent.
+            buf.extend_from_slice(&data.command_count.to_le_bytes());
         }
         (CommandPayload::PlayerLeave(data), NetCommandType::PlayerLeave) => {
             // PlayerLeave: leaving_player_id (1 byte)
@@ -451,14 +586,21 @@ fn append_file_transfer_data(data: &FileTransferData, buf: &mut Vec<u8>) {
     buf.extend_from_slice(&data.data[..len as usize]);
 }
 
-/// Parse command-specific data based on command type
-fn parse_command_data(cmd_type: NetCommandType, data: &[u8]) -> NetworkResult<CommandPayload> {
+/// Parse command-specific data and report exactly how many bytes it consumed.
+///
+/// C++ packets concatenate commands without per-command length prefixes, so
+/// the stream decoder must know each payload's encoded length in order to find
+/// the next tag. Variable-length formats used here are self-delimiting, as in
+/// the C++ readers.
+fn parse_command_data_with_len(
+    cmd_type: NetCommandType,
+    data: &[u8],
+) -> NetworkResult<(CommandPayload, usize)> {
     let mut cursor = Cursor::new(data);
 
-    match cmd_type {
+    let payload = match cmd_type {
         NetCommandType::GameCommand => {
-            let game_data = parse_game_command_data(&mut cursor)?;
-            Ok(CommandPayload::GameCommand(game_data))
+            CommandPayload::GameCommand(parse_game_command_data(&mut cursor)?)
         }
         NetCommandType::AckBoth | NetCommandType::AckStage1 | NetCommandType::AckStage2 => {
             // C++ readAckStage1/2/BothMessage (NetPacket.cpp:5327-5390):
@@ -466,92 +608,103 @@ fn parse_command_data(cmd_type: NetCommandType, data: &[u8]) -> NetworkResult<Co
             // low 16 bits of the stamped UUID, so from_u128 reconstructs the
             // exact pending-map key.
             if data.len() < 3 {
-                return Ok(CommandPayload::Ack(AckData {
-                    command_id: uuid::Uuid::nil(),
-                    original_player_id: 0,
-                }));
+                return Err(NetworkError::deserialization("truncated ack command data"));
             }
             let wire_id = u16::from_le_bytes([data[0], data[1]]);
             let original_player_id = data[2];
-            Ok(CommandPayload::Ack(AckData {
+            cursor.set_position(3);
+            CommandPayload::Ack(AckData {
                 command_id: uuid::Uuid::from_u128(wire_id as u128),
                 original_player_id,
-            }))
+            })
         }
         NetCommandType::FrameInfo => {
-            let frame_data = parse_frame_info_data(&mut cursor)?;
-            Ok(CommandPayload::FrameInfo(frame_data))
+            CommandPayload::FrameInfo(parse_frame_info_data(&mut cursor)?)
         }
         NetCommandType::PlayerLeave => {
-            let leave_data = parse_player_leave_data(&mut cursor)?;
-            Ok(CommandPayload::PlayerLeave(leave_data))
+            CommandPayload::PlayerLeave(parse_player_leave_data(&mut cursor)?)
         }
         NetCommandType::RunAheadMetrics => {
-            let metrics_data = parse_run_ahead_metrics_data(&mut cursor)?;
-            Ok(CommandPayload::RunAheadMetrics(metrics_data))
+            CommandPayload::RunAheadMetrics(parse_run_ahead_metrics_data(&mut cursor)?)
         }
-        NetCommandType::Chat => {
-            let chat_data = parse_chat_data(&mut cursor)?;
-            Ok(CommandPayload::Chat(chat_data))
-        }
+        NetCommandType::Chat => CommandPayload::Chat(parse_chat_data(&mut cursor)?),
         NetCommandType::DisconnectChat => {
-            let chat_data = parse_disconnect_chat_data(&mut cursor)?;
-            Ok(CommandPayload::Chat(chat_data))
+            CommandPayload::Chat(parse_disconnect_chat_data(&mut cursor)?)
         }
         NetCommandType::Progress => {
-            let progress_data = parse_progress_data(&mut cursor)?;
-            Ok(CommandPayload::Progress(progress_data))
+            CommandPayload::Progress(parse_progress_data(&mut cursor)?)
         }
         NetCommandType::LoadComplete => {
             // LoadComplete has NO payload (just the 'D' tag)
-            Ok(CommandPayload::KeepAlive)
+            CommandPayload::KeepAlive
         }
         NetCommandType::FileProgress => {
-            let file_progress_data = parse_file_progress_data(&mut cursor)?;
-            Ok(CommandPayload::FileProgress(file_progress_data))
+            CommandPayload::FileProgress(parse_file_progress_data(&mut cursor)?)
         }
         NetCommandType::FileAnnounce => {
-            let file_announce_data = parse_file_announcement_data(&mut cursor)?;
-            Ok(CommandPayload::FileAnnouncement(file_announce_data))
+            CommandPayload::FileAnnouncement(parse_file_announcement_data(&mut cursor)?)
         }
         NetCommandType::File => {
-            let file_transfer_data = parse_file_transfer_data(&mut cursor)?;
-            Ok(CommandPayload::FileTransfer(file_transfer_data))
+            CommandPayload::FileTransfer(parse_file_transfer_data(&mut cursor)?)
         }
         NetCommandType::DisconnectVote => {
-            let vote_data = parse_disconnect_vote_data(&mut cursor)?;
-            Ok(CommandPayload::DisconnectVote(vote_data))
+            CommandPayload::DisconnectVote(parse_disconnect_vote_data(&mut cursor)?)
         }
         NetCommandType::Wrapper => {
-            let wrapper_data = crate::commands::wrapper::WrapperCommand::deserialize(data)?;
-            Ok(CommandPayload::Wrapper(wrapper_data))
+            // WrapperCommand is length-delimited by its data_length field. Parse
+            // only that many bytes so a following tag is not absorbed into the
+            // chunk payload. In the Rust representation data_length is the
+            // final u32 of the 22-byte header.
+            if data.len() < 22 {
+                return Err(NetworkError::deserialization("truncated wrapper header"));
+            }
+            let data_length =
+                u32::from_le_bytes([data[18], data[19], data[20], data[21]]) as usize;
+            let wrapper_len = 22usize.checked_add(data_length).ok_or_else(|| {
+                NetworkError::deserialization("wrapper command length overflow")
+            })?;
+            if data.len() < wrapper_len {
+                return Err(NetworkError::deserialization("truncated wrapper payload"));
+            }
+            let wrapper_data =
+                crate::commands::wrapper::WrapperCommand::deserialize(&data[..wrapper_len])?;
+            return Ok((CommandPayload::Wrapper(wrapper_data), wrapper_len));
         }
         NetCommandType::DisconnectPlayer => {
-            let disconnect_data = parse_disconnect_player_data(&mut cursor)?;
-            Ok(CommandPayload::DisconnectPlayer(disconnect_data))
+            CommandPayload::DisconnectPlayer(parse_disconnect_player_data(&mut cursor)?)
         }
         NetCommandType::DisconnectFrame => {
-            let disconnect_data = parse_disconnect_frame_data(&mut cursor)?;
-            Ok(CommandPayload::DisconnectFrame(disconnect_data))
+            CommandPayload::DisconnectFrame(parse_disconnect_frame_data(&mut cursor)?)
         }
         NetCommandType::DisconnectScreenOff => {
-            let disconnect_data = parse_disconnect_screen_off_data(&mut cursor)?;
-            Ok(CommandPayload::DisconnectScreenOff(disconnect_data))
+            CommandPayload::DisconnectScreenOff(parse_disconnect_screen_off_data(&mut cursor)?)
         }
         NetCommandType::RunAhead => {
-            let run_ahead_data = parse_run_ahead_data(&mut cursor)?;
-            Ok(CommandPayload::RunAhead(run_ahead_data))
+            CommandPayload::RunAhead(parse_run_ahead_data(&mut cursor)?)
         }
         NetCommandType::FrameResendRequest => {
-            let resend_data = parse_frame_resend_request_data(&mut cursor)?;
-            Ok(CommandPayload::FrameResendRequest(resend_data))
+            CommandPayload::FrameResendRequest(parse_frame_resend_request_data(&mut cursor)?)
         }
-        NetCommandType::KeepAlive => Ok(CommandPayload::KeepAlive),
+        NetCommandType::KeepAlive
+        | NetCommandType::DisconnectKeepAlive
+        | NetCommandType::PacketRouterQuery
+        | NetCommandType::PacketRouterAck
+        | NetCommandType::TimeoutStart => {
+            // These C++ wire commands have no payload.
+            CommandPayload::KeepAlive
+        }
         _ => {
-            // Unknown command type - store as generic data
-            Ok(CommandPayload::Generic(data.to_vec()))
+            // Unknown command type - store remaining bytes as generic data. An
+            // unknown type cannot appear in the middle of a stream because its
+            // length is unknowable; treating the rest as payload matches the
+            // original single-command behavior.
+            cursor.set_position(data.len() as u64);
+            CommandPayload::Generic(data.to_vec())
         }
-    }
+    };
+
+    let consumed = cursor.position() as usize;
+    Ok((payload, consumed))
 }
 
 /// Parse GameCommand data
@@ -735,22 +888,22 @@ fn argument_to_command_param(
     }
 }
 
-/// Parse FrameInfo data
+/// Parse FrameInfo data.
+///
+/// C++ readFrameMessage (NetPacket.cpp:5396-5408) reads only the command
+/// count (u16 LE). The frame number is carried by the header's rolling `F`
+/// state and no checksum is present on the wire.
 fn parse_frame_info_data(cursor: &mut Cursor<&[u8]>) -> NetworkResult<FrameInfoData> {
-    let mut frame_buf = [0u8; 4];
-    let mut checksum_buf = [0u8; 4];
+    let mut command_count_buf = [0u8; 2];
 
     cursor
-        .read_exact(&mut frame_buf)
-        .map_err(|_| NetworkError::deserialization("truncated frame number"))?;
-    cursor
-        .read_exact(&mut checksum_buf)
-        .map_err(|_| NetworkError::deserialization("truncated frame checksum"))?;
+        .read_exact(&mut command_count_buf)
+        .map_err(|_| NetworkError::deserialization("truncated frame command count"))?;
 
     Ok(FrameInfoData {
-        frame: u32::from_le_bytes(frame_buf),
-        command_count: 0, // Not in C++ format
-        checksum: u32::from_le_bytes(checksum_buf),
+        frame: 0, // Filled from the header state by the stream decoder.
+        command_count: u16::from_le_bytes(command_count_buf),
+        checksum: 0,
     })
 }
 
@@ -1176,7 +1329,7 @@ mod tests {
         assert_eq!(cmd.command_type, deserialized.command_type);
         if let CommandPayload::FrameInfo(data) = deserialized.payload {
             assert_eq!(data.frame, 200);
-            assert_eq!(data.checksum, 0xDEADBEEF);
+            assert_eq!(data.command_count, 5);
         } else {
             panic!("Expected FrameInfo payload");
         }
@@ -1641,5 +1794,126 @@ mod ack_roundtrip_tests {
             }
             other => panic!("Expected Ack payload, got {:?}", other),
         }
+    }
+
+    fn cpp_ack_z_stream(ack_type: NetCommandType, first_wire_id: u16) -> Vec<u8> {
+        let mut stream = vec![
+            b'T',
+            ack_type as u8,
+            b'P',
+            1,
+            b'D',
+            first_wire_id.to_le_bytes()[0],
+            first_wire_id.to_le_bytes()[1],
+            3,
+        ];
+        stream.extend_from_slice(&[b'Z', b'Z']);
+        stream
+    }
+
+    fn ack_wire_ids(command: &NetCommandRef) -> (u16, u8) {
+        match &command.payload {
+            CommandPayload::Ack(data) => (
+                (data.command_id.as_u128() & 0xFFFF) as u16,
+                data.original_player_id,
+            ),
+            other => panic!("Expected Ack payload, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_z_repeat_ack_stream_increments_stamped_uuid_low_bits() {
+        for ack_type in [
+            NetCommandType::AckBoth,
+            NetCommandType::AckStage1,
+            NetCommandType::AckStage2,
+        ] {
+            let stream = cpp_ack_z_stream(ack_type, CommandIdGenerator::FIRST_ID);
+            let commands = deserialize_commands_cpp_compat(&stream).unwrap();
+
+            assert_eq!(commands.len(), 3, "ack type {:?}", ack_type);
+            for (index, command) in commands.iter().enumerate() {
+                let expected_wire_id = CommandIdGenerator::FIRST_ID + index as u16;
+                let (wire_id, original_player_id) = ack_wire_ids(command);
+                assert_eq!(wire_id, expected_wire_id, "ack type {:?}", ack_type);
+                assert_eq!(original_player_id, 3);
+                assert_eq!(command.command_type, ack_type);
+                assert_eq!(command.player_id, 1);
+                // Acks do not consume rolling command IDs in C++.
+                assert_eq!(command.id, 1);
+            }
+        }
+    }
+
+    #[test]
+    fn test_z_repeat_ack_command_id_wraps_u16() {
+        let stream = cpp_ack_z_stream(NetCommandType::AckBoth, u16::MAX - 1);
+        let commands = deserialize_commands_cpp_compat(&stream).unwrap();
+
+        assert_eq!(commands.len(), 3);
+        assert_eq!(ack_wire_ids(&commands[0]).0, u16::MAX - 1);
+        assert_eq!(ack_wire_ids(&commands[1]).0, u16::MAX);
+        assert_eq!(ack_wire_ids(&commands[2]).0, 0);
+        assert_eq!(
+            match &commands[2].payload {
+                CommandPayload::Ack(data) => data.command_id,
+                other => panic!("Expected Ack payload, got {:?}", other),
+            },
+            uuid::Uuid::nil(),
+            "u16 wraparound must rebuild through Uuid::from_u128"
+        );
+    }
+
+    #[test]
+    fn test_z_repeat_frame_info_stream() {
+        let mut stream = vec![
+            b'T',
+            NetCommandType::FrameInfo as u8,
+            b'F',
+        ];
+        stream.extend_from_slice(&100u32.to_le_bytes());
+        stream.extend_from_slice(&[b'R', 0, b'P', 2, b'C']);
+        stream.extend_from_slice(&7u16.to_le_bytes());
+        stream.push(b'D');
+        stream.extend_from_slice(&5u16.to_le_bytes());
+        stream.extend_from_slice(&[b'Z', b'Z']);
+
+        let commands = deserialize_commands_cpp_compat(&stream).unwrap();
+        assert_eq!(commands.len(), 3);
+
+        for (index, command) in commands.iter().enumerate() {
+            assert_eq!(command.command_type, NetCommandType::FrameInfo);
+            assert_eq!(command.execution_frame, 100 + index as u32);
+            assert_eq!(command.id, 7 + index as u16);
+            assert_eq!(command.player_id, 2);
+            match &command.payload {
+                CommandPayload::FrameInfo(data) => {
+                    assert_eq!(data.frame, 100 + index as u32);
+                    assert_eq!(data.command_count, if index == 0 { 5 } else { 0 });
+                    assert_eq!(data.checksum, 0);
+                }
+                other => panic!("Expected FrameInfo payload, got {:?}", other),
+            }
+        }
+    }
+
+    #[test]
+    fn test_z_repeat_first_command_is_rejected() {
+        let result = deserialize_commands_cpp_compat(&[b'Z']);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_z_repeat_non_repeatable_command_is_rejected() {
+        let stream = vec![
+            b'T',
+            NetCommandType::KeepAlive as u8,
+            b'P',
+            1,
+            b'D',
+            b'Z',
+        ];
+        let result = deserialize_commands_cpp_compat(&stream);
+        assert!(result.is_err());
     }
 }
