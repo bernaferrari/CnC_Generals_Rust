@@ -421,6 +421,11 @@ fn run_mode(
                 || line.contains("heightmap ready")
                 || line.contains("legacy runtime sync finished")
                 || line.contains("scripts admitted")
+                || line.contains("bootstage")
+                || line.contains("Receiving Object admission timing")
+                || line.contains("Match start completion timing")
+                || line.contains("Native terrain hydration timing")
+                || line.contains("Startup catalogs prepared")
             {
                 eprintln!("lone_eagle_bench: stage| {line}");
             }

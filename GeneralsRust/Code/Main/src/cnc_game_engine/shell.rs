@@ -1314,6 +1314,7 @@ impl CnCGameEngine {
                     // C++ parity: force eager initialization of the lazy stores/managers that
                     // the original boot path expects to exist before game-session setup.
                     worker_stop_if_abandoned()?;
+                    let bootstrap_timer = super::boot::BootStageTimer::start("worker.bootstrap");
                     game_engine::common::ini::initialize_ini_systems();
 
                     Self::emit_startup_load_progress(
@@ -1342,10 +1343,12 @@ impl CnCGameEngine {
                     // These bootstrap calls are required for startup parity. Any panic in this
                     // section is caught by the outer startup worker guard and treated as fatal.
                     game_engine::common::ini::init_rank_info_store();
+                    bootstrap_timer.finish();
 
                     // C++ parity: GameEngine.cpp:398 — load Science.ini (Default + override)
                     // into the global ScienceStore via the general INI block parser.
                     {
+                        let science_timer = super::boot::BootStageTimer::start("worker.science_parse");
                         for sci_path in ["Data/INI/Default/Science.ini", "Data/INI/Science.ini"] {
                             if let Some(content) = extract_ini_text_from_archives(sci_path)? {
                                 let mut ini = game_engine::common::ini::INI::new();
@@ -1355,7 +1358,10 @@ impl CnCGameEngine {
                                 }
                             }
                         }
+                        science_timer.finish();
                     }
+
+                    let rank_timer = super::boot::BootStageTimer::start("worker.rank_parse");
 
                     // C++ parity: GameEngine.cpp:427 — load Rank.ini into TheRankInfoStore.
                     // No Default/ prefix variant exists for Rank.ini.
@@ -1379,9 +1385,11 @@ impl CnCGameEngine {
                             warn!("Rank.ini not found in archives — continuing without rank data");
                         }
                     }
+                    rank_timer.finish();
 
                     // C++ parity: GameEngine.cpp:428 — load PlayerTemplate.ini (Default + override)
                     {
+                        let player_template_legacy_timer = super::boot::BootStageTimer::start("worker.player_template_legacy_parse");
                         for pt_path in ["Data/INI/Default/PlayerTemplate.ini", "Data/INI/PlayerTemplate.ini"] {
                             if let Some(content) = extract_ini_text_from_archives(pt_path)? {
                                 let mut ini = game_engine::common::ini::INI::new();
@@ -1391,6 +1399,7 @@ impl CnCGameEngine {
                                 }
                             }
                         }
+                        player_template_legacy_timer.finish();
                     }
 
                     // Multiplayer definitions were admitted once by boot before
@@ -1404,6 +1413,7 @@ impl CnCGameEngine {
                     // Boot admitted Roads.ini into the receiving session before
                     // this worker started; it must not republish another catalog.
 
+                    let player_template_owned_timer = super::boot::BootStageTimer::start("worker.player_template_owned");
                     let science_names = {
                         let facts = application_assets
                             .lock()
@@ -1426,11 +1436,13 @@ impl CnCGameEngine {
                     if loaded_player_templates {
                         simulation_rules.admit_player_template_definitions(player_templates);
                     }
+                    player_template_owned_timer.finish();
                     let mut startup_actions =
                         game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions::default();
 
                     // C++ parity: GameEngine.cpp:439 — load FXList.ini (Default + override)
                     {
+                        let fxlist_timer = super::boot::BootStageTimer::start("worker.fxlist_parse");
                         for fxl_path in ["Data/INI/Default/FXList.ini", "Data/INI/FXList.ini"] {
                             if let Some(content) = extract_ini_text_from_archives(fxl_path)? {
                                 #[cfg(feature = "game_client")]
@@ -1443,11 +1455,13 @@ impl CnCGameEngine {
                                 }
                             }
                         }
+                        fxlist_timer.finish();
                     }
 
                     // C++ parity: GameEngine.cpp:440 — load Weapon.ini into TheWeaponStore.
                     // No Default/ prefix variant exists for Weapon.ini.
                     worker_stop_if_abandoned()?;
+                    let weapon_timer = super::boot::BootStageTimer::start("worker.weapon_parse");
                     game_engine::common::ini::ini_weapon::initialize_weapon_store();
                     {
                         if let Some(content) = extract_ini_text_from_archives("Data/INI/Weapon.ini")? {
@@ -1460,10 +1474,12 @@ impl CnCGameEngine {
                             return Err("Required Weapon.ini source is missing".into());
                         }
                     }
+                    weapon_timer.finish();
 
                     // C++ GameEngine.cpp:443 loads Default then retail SpecialPower.
                     // Build this application's catalog before admitting Objects.
                     {
+                        let special_power_timer = super::boot::BootStageTimer::start("worker.special_power_actions");
                         let mut loaded_any_special_power = false;
                         for sp_path in [
                             "Data/INI/Default/SpecialPower.ini",
@@ -1487,8 +1503,10 @@ impl CnCGameEngine {
                         if !loaded_any_special_power {
                             return Err("Required SpecialPower.ini definitions are missing".into());
                         }
+                        special_power_timer.finish();
                     }
 
+                    let damage_fx_timer = super::boot::BootStageTimer::start("worker.damage_fx_parse");
                     game_engine::common::ini::ini_damage_fx::init_global_damage_fx_store();
                     game_engine::common::damage_fx::initialize_damage_fx_store();
 
@@ -1517,6 +1535,7 @@ impl CnCGameEngine {
                             warn!("DamageFX.ini not found in archives — continuing without damage FX data");
                         }
                     }
+                    damage_fx_timer.finish();
 
                     game_engine::common::system::build_assistant::init_build_assistant();
 
@@ -1526,6 +1545,7 @@ impl CnCGameEngine {
                     // C++ parity: GameEngine.cpp:442 — TheLocomotorStore loads
                     // Default/Locomotor.ini then Locomotor.ini from archives.
                     {
+                        let locomotor_timer = super::boot::BootStageTimer::start("worker.locomotor_parse");
                         let mut loaded_any_locomotor = false;
                         let mut locomotors = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
                         for loco_path in [
@@ -1553,6 +1573,7 @@ impl CnCGameEngine {
                             crate::game_logic::locomotor_bootstrap::seed_missing_host_locomotors(&mut locomotors);
                         }
                         simulation_rules.admit_locomotor_definitions(locomotors);
+                        locomotor_timer.finish();
                     }
 
                     // C++ GameEngine.cpp:468 reserves the three veterancy bits,
@@ -1560,6 +1581,7 @@ impl CnCGameEngine {
                     // Admit exactly the catalog loaded by this application. If
                     // no archive supplied definitions, use its extracted sources
                     // in the same order without reparsing an already loaded set.
+                    let upgrade_timer = super::boot::BootStageTimer::start("worker.upgrade_admission");
                     let upgrades = application_assets
                         .lock()
                         .map_err(|_| "Cannot admit upgrade definitions: asset manager poisoned")?
@@ -1578,8 +1600,10 @@ impl CnCGameEngine {
                             }
                         }
                     }
+                    upgrade_timer.finish();
 
                     // C++ parity: GameEngine.cpp:480 — AIData.ini after Upgrade, before Crate.
+                    let aidata_timer = super::boot::BootStageTimer::start("worker.aidata_parse");
                     let startup_ai_baseline = {
                         let mut draft = game_engine::common::ini::ini_ai_data::AIDataStore::default();
                         let mut loaded_any = false;
@@ -1621,26 +1645,32 @@ impl CnCGameEngine {
                         info!("AIData EnableRepulsors={} (C++ TAiData::m_enableRepulsors)", baseline.enable_repulsors);
                         baseline
                     };
+                    aidata_timer.finish();
 
                     // GameEngine.cpp:483 admits the CrateData rows from
                     // these mixed files in the receiving match, after Default.
+                    let crate_timer = super::boot::BootStageTimer::start("worker.crate_parse");
                     let mut crates = game_engine::common::ini::ParsedCrateSystem::new();
                     for (path, content) in receiving_object_sources.crate_sources() {
                         crates.apply_mixed_source(content).map_err(|error| format!("{path}: {error}"))?;
                     }
                     *prepare_world.common().ini.crate_system.write() = crates;
+                    crate_timer.finish();
 
                     // Parse each actual Object declaration once, preserving the existing
                     // Default/Object + current-directory + nested archive source order.
                     // System.ini is already in this list; no synthetic tracer replay.
                     // SpecialPower is admitted before Objects (GameEngine.cpp443),
                     // while command buttons/sets are admitted later below.
+                    let object_admission_timer = super::boot::BootStageTimer::start("worker.object_admission");
                     let mut receiving_module_content=receiving_object_sources.admit_with_catalogs(science_names,std::sync::Arc::new(startup_actions))?;
                     let total_loaded = receiving_module_content.module_content().admitted_templates().count();
                     let compatibility_view = receiving_module_content.module_content().compatibility_template_view();
                     info!("Bootstrapped {} receiving object templates from ordered archive sources", total_loaded);
+                    object_admission_timer.finish();
 
                     {
+                        let crc_timer = super::boot::BootStageTimer::start("worker.ini_crc");
                         let mut read_error = None;
                         let crc = super::ini_crc_boot::calculate_game_engine_ini_crc_with_object_sources(
                             |path| {
@@ -1667,6 +1697,7 @@ impl CnCGameEngine {
                         recorder_inputs.ini_crc = crc;
                         super::ini_crc_boot::publish_ini_crc(crc);
                         info!("GameEngine init-table INI CRC: {crc:08X}");
+                        crc_timer.finish();
                     }
 
                     // C++ ControlBar data is a paired catalog: CommandSet entries
@@ -1674,6 +1705,7 @@ impl CnCGameEngine {
                     // field is the authoritative producible template identity.
                     // Load it after Object INI so the GameLogic bridge can retain
                     // typed thing-template references instead of name heuristics.
+                    let command_button_timer = super::boot::BootStageTimer::start("worker.command_button_admission");
                     let mut command_buttons_parsed = false;
                     for button_path in [
                         "Data/INI/Default/CommandButton.ini",
@@ -1696,7 +1728,9 @@ impl CnCGameEngine {
                             }
                         }
                     }
+                    command_button_timer.finish();
 
+                    let command_set_timer = super::boot::BootStageTimer::start("worker.command_set_admission");
                     let mut command_sets_parsed = false;
                     if command_buttons_parsed {
                         for set_path in ["Data/INI/Default/CommandSet.ini", "Data/INI/CommandSet.ini"] {
@@ -1717,7 +1751,9 @@ impl CnCGameEngine {
                             }
                         }
                     }
+                    command_set_timer.finish();
 
+                    let control_bar_bridge_timer = super::boot::BootStageTimer::start("worker.control_bar_bridge_refresh");
                     if command_buttons_parsed && command_sets_parsed {
                         // GameClient reads this bridge for the same live
                         // CommandSet buttons shown to the player; Main's
@@ -1735,9 +1771,11 @@ impl CnCGameEngine {
                     } else {
                         return Err("Required CommandButton/CommandSet sources are missing".into());
                     }
+                    control_bar_bridge_timer.finish();
 
                     // C++ parity: GameEngine.cpp:500-501 — load CommandMap.ini (language-specific + fallback).
                     // C++ loads "Data\{language}\CommandMap.ini" then "Data\INI\CommandMap.ini".
+                    let command_map_timer = super::boot::BootStageTimer::start("worker.command_map_parse");
                     let mut command_map_sources = Vec::new();
                     game_engine::common::ini::ini_command_map::init_meta_map();
                     {
@@ -1754,8 +1792,10 @@ impl CnCGameEngine {
                             }
                         }
                     }
+                    command_map_timer.finish();
 
                     worker_stop_if_abandoned()?;
+                    let game_logic_new_game_timer = super::boot::BootStageTimer::start("worker.game_logic_new_game");
                     Self::emit_startup_load_progress(&sender, 0.18, "Creating game session");
                     let weapons = application_assets
                         .lock()
@@ -1913,6 +1953,7 @@ impl CnCGameEngine {
                     Self::admit_startup_simulation_inputs(&mut game_logic, startup_new_game);
                     game_logic.admit_new_game_starting_cash(game_info_starting_cash, default_starting_cash);
 
+                    game_logic_new_game_timer.finish();
                     Self::emit_startup_load_progress(&sender, 0.24, "Startup catalogs ready");
                     Ok(StartupPreparedLoadResult {
                         default_starting_cash,
@@ -1973,6 +2014,7 @@ impl CnCGameEngine {
         &mut self,
         prepared: StartupPreparedLoadResult,
     ) -> Result<StartupLoadResult> {
+        let shell_map_admission_timer = super::boot::BootStageTimer::start("shell.map_admission");
         if let Err(reason) = self.rejected_native_worlds.validate_admission() {
             // Prepared worker output has no native births yet. Its metadata
             // owner can drop without replaying failed native destructors.
@@ -2223,6 +2265,7 @@ impl CnCGameEngine {
             .map_err(anyhow::Error::msg)?;
 
         // Rejected attempts were explicitly retired before their empty owners move.
+        shell_map_admission_timer.finish();
         Ok(StartupLoadResult {
             native_map,
             default_starting_cash,
@@ -2251,6 +2294,7 @@ impl CnCGameEngine {
         }
         self.update_shell_loading_progress(0.997, Some("Loading shell models"))
             .map_err(anyhow::Error::msg)?;
+        let shell_prewarm_timer = super::boot::BootStageTimer::start("shell.w3d_prewarm");
         let loaded_models = {
             let Ok(mut manager) = self.application_assets.lock() else {
                 warn!("Shell model preload skipped: asset manager lock poisoned");
@@ -2279,6 +2323,7 @@ impl CnCGameEngine {
             "Preloaded {found}/{} shell W3Ds into the graphics cache before the menu present",
             names.len()
         );
+        shell_prewarm_timer.finish();
         Ok(())
     }
 
