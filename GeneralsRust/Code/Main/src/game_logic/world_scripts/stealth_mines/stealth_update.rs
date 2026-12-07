@@ -128,14 +128,17 @@ impl GameLogic {
         }
         // Disguise modules still process distance-based reveal.
         let runs = !data.disguises_as_team;
-        // Mines keep the MinefieldBehavior-owned innate cloak.
-        if is_mine_stealth_kind_residual(
+        // Mines keep the MinefieldBehavior-owned innate cloak and skip the
+        // opacity/reveal/grant/stealth-allowed logic below, but still fall
+        // through to the DETECTED reconciliation at the tail: in C++ the
+        // KINDOF_MINE branch (StealthUpdate.cpp:630) only alters opacity and
+        // CONTINUES, and :755-783 reconciles for every enabled update.
+        let is_mine = is_mine_stealth_kind_residual(
             obj.is_kind_of(KindOf::Mine),
             obj.is_kind_of(KindOf::DemoTrap),
             obj.mine_data.is_some(),
-        ) {
-            return Ok(());
-        }
+        );
+        if !is_mine {
         let Some(rules) = self.stealth_owner_rules(id) else {
             return Ok(());
         };
@@ -164,9 +167,7 @@ impl GameLogic {
                 return Ok(());
             }
         }
-        if !runs {
-            return Ok(());
-        }
+        if runs {
         // Temporary grants count awake updates, not elapsed world frames.
         let revoke = self.objects.get_mut(&id).is_some_and(|obj| {
             if obj.stealth_update.frames_granted == 0 {
@@ -190,6 +191,13 @@ impl GameLogic {
             return Ok(());
         }
         obj.apply_stealth_allowed(now, allowed, rules.stealth_delay);
+        }
+        }
+        // DETECTED reconciliation (StealthUpdate.cpp:755-783) runs for ALL
+        // enabled stealth updates, mines and disguisers included.
+        let Some(obj) = self.objects.get_mut(&id) else {
+            return Ok(());
+        };
         let detected = obj.stealth_update.detection_expires_frame > now;
         let changed = obj.status.detected != detected;
         obj.set_status_detected(detected);
