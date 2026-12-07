@@ -81,9 +81,6 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveL
     snapshot.lifecycle_records.validate()?;
     snapshot.combat_projectile.decode(Some(&snapshot.objects))?;
     super::mob_member_persist::validate(snapshot)?;
-    if let Some(native_lifecycle) = &snapshot.lifecycle_records.native_lifecycle {
-        super::native_lifecycle_persist::validate_typed_payload(native_lifecycle)?;
-    }
     validate_session_records(snapshot)?;
     super::player_team_chunks::validate_world_capsule(snapshot)?;
     snapshot
@@ -971,49 +968,6 @@ mod tests {
             records.partition_continuation = sample.clone();
         });
         assert_eq!(records.partition_continuation, sample);
-    }
-
-    fn native_lifecycle_sample()
-    -> crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleRecordSnapshot {
-        crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleRecordSnapshot {
-            hulk_max_lifetime_override: -1,
-            records: vec![
-                crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleObjectSnapshot {
-                    object_id: 7,
-                    runtime: Some(
-                        crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleRuntimeSnapshot {
-                            definitions: vec![
-                                crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleDefinitionSnapshot {
-                                    module_tag: Some("Lifetime".into()),
-                                    kind: crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleKindSnapshot::Lifetime(
-                                        generals_sim::object::lifetime::LifetimeFrameRange {
-                                            minimum: 10,
-                                            maximum: 20,
-                                        },
-                                    ),
-                                },
-                            ],
-                            states: vec![
-                                crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleStateSnapshot::Lifetime {
-                                    die_frame: 90,
-                                    active: true,
-                                },
-                            ],
-                        },
-                    ),
-                    initial_transport_payload_created: false,
-                },
-            ],
-        }
-    }
-
-    #[test]
-    fn native_lifecycle_round_trips_as_a_direct_record() {
-        let sample = native_lifecycle_sample();
-        let records = round_trip_records(|records| {
-            records.native_lifecycle = Some(sample.clone());
-        });
-        assert_eq!(records.native_lifecycle, Some(sample));
     }
 
     fn schema103_hsqd_sample()

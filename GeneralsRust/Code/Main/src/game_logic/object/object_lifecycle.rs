@@ -22,6 +22,11 @@ impl Object {
                 component: "RepairDock authored duration",
             });
         }
+        if self.native_lifecycle.as_ref().is_some_and(|runtime| !runtime.validate()) {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
+                component: "native lifecycle runtime",
+            });
+        }
         let snapshot = ObjectLifecycleSnapshot {
             object_status_bits: self.core.object_status_bits,
             runtime: Default::default(),
@@ -38,6 +43,8 @@ impl Object {
             current_layer: (self.pathfind_layer != PathfindLayerEnum::Ground as u8)
                 .then_some(self.pathfind_layer),
             frame_exit_not_busy: self.frame_exit_not_busy,
+            initial_transport_payload_created: self.initial_transport_payload_created,
+            native_lifecycle: self.native_lifecycle.clone(),
             repair_dock: repair_dock.map(|frames| RepairDockSnapshot {
                 frames_bits: frames.to_bits(),
                 last_repair: self.repair_dock_cache.last_repair,

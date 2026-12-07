@@ -154,6 +154,7 @@ pub struct WorldSnapshot {
     pub body_rules: super::BodyRulesSnapshot,
     /// Fixed-step elapsed time and pending time for the receiving simulation.
     pub session_clock: SimulationClockSnapshot,
+    pub(crate) native_hulk_max_lifetime_override: i32,
     pub(crate) initial_skirmish: Option<Box<InitialAdmissionRecord>>,
 
     /// Host superweapon strike queue (DaisyCutter / A10 / … residual).
@@ -573,6 +574,7 @@ impl Default for WorldSnapshot {
             initial_skirmish: None,
             a10_flight: None,
             session_clock: SimulationClockSnapshot::default(),
+            native_hulk_max_lifetime_override: -1,
             special_power_strikes: SpecialPowerStrikeRegistrySnapshot::default(),
             combat_particles: CombatParticleRegistrySnapshot::default(),
             host_upgrades: HostUpgradeRegistrySnapshot::default(),

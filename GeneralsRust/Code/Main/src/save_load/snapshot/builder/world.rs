@@ -227,9 +227,6 @@ impl SnapshotBuilder {
             rebuild_holes: snapshot::rebuild_hole_persist::capture_record(game_logic)?,
             projectile_streams: snapshot::projectile_stream_persist::capture_record(game_logic)?,
             ai_teams: snapshot::ai_team_persist::capture_record(game_logic)?,
-            native_lifecycle: Some(snapshot::native_lifecycle_persist::capture_record(
-                game_logic,
-            )?),
             native_die: snapshot::native_die_persist::capture_record(game_logic)?,
             carpet_bomb: snapshot::carpet_bomb_persist::capture_record(game_logic)?,
             partition_continuation: snapshot::partition_continuation_persist::capture_record(game_logic)?,
@@ -271,6 +268,7 @@ impl SnapshotBuilder {
             initial_skirmish: None,
             a10_flight: Some(snapshot::a10_flight_persist::capture(game_logic)?),
             session_clock: game_logic.snapshot_session_clock(),
+            native_hulk_max_lifetime_override: game_logic.native_hulk_max_lifetime_override,
             special_power_strikes: self.snapshot_special_power_strikes(game_logic)?,
             combat_particles,
             host_upgrades: self.snapshot_host_upgrades(game_logic)?,
@@ -580,14 +578,6 @@ impl SnapshotBuilder {
             &snapshot.objects,
             &snapshot.shroud,
         )?;
-        let native_lifecycle = super::super::native_lifecycle_persist::prepare(
-            snapshot.lifecycle_records.native_lifecycle.as_ref(),
-        )?;
-        let native_lifecycle_runtimes = super::super::native_lifecycle_persist::validate(
-            native_lifecycle.records.as_deref(),
-            &snapshot.objects,
-            game_logic,
-        )?;
         super::super::object_lifecycle::validate_repair_docks(&snapshot.objects, game_logic)?;
         let object_order = &snapshot.lifecycle_records.object_order;
         let native_die =
@@ -708,7 +698,7 @@ impl SnapshotBuilder {
         // Its transient result must not describe the previous world after a
         // partial restore. Production loading isolates this work in a candidate.
         game_logic.native_hulk_max_lifetime_override =
-            native_lifecycle.hulk_max_lifetime_override.unwrap_or(-1);
+            snapshot.native_hulk_max_lifetime_override;
         game_logic.initial_skirmish_admission = initial_skirmish;
         game_logic.clear_victory_observation();
         // These are transient UI births, not snapshot state. Clear for every
@@ -783,7 +773,6 @@ impl SnapshotBuilder {
         self.restore_object_roster(
             &snapshot.objects,
             snapshot.next_object_id,
-            &native_lifecycle_runtimes,
             object_order,
             pathfinder_ready,
             game_logic,
@@ -794,10 +783,6 @@ impl SnapshotBuilder {
         game_logic
             .frame_objects_changed_trigger_areas
             .set(game_logic.frame);
-        super::super::native_lifecycle_persist::apply_transport_payload_latches(
-            native_lifecycle.records.as_deref(),
-            game_logic,
-        );
         for (&id, object) in &snapshot.objects {
             if let Some(repair_dock) = object.lifecycle.repair_dock {
                 repair_dock.apply(id, game_logic);

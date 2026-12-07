@@ -49,6 +49,9 @@ stores its firing deadlines, FX deadline, and barrel cursor with its slot.
 Object records preserve sale and reconstruction status and whether construction
 has already admitted its power change. A garrisoned building carries its original
 team instance ID, which is resolved against the saved TeamFactory.
+Lifetime, deletion, HeightDie, FireWeapon, EMP, and FireOCL state travel
+with the object and are validated against receiving module definitions.
+A transport also saves whether its initial payload has already been created.
 
 A queued shot carries the stream name and slot resolved when the weapon
 fired. The same binding follows the projectile into flight.

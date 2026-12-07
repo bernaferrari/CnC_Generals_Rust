@@ -25,6 +25,9 @@ pub struct ObjectLifecycleSnapshot {
     pub current_layer: Option<u8>,
     /// C++ TransportContain::m_frameExitNotBusy, zero until an exit is busy.
     pub(crate) frame_exit_not_busy: u32,
+    /// TransportContain::xfer records admission without creating passengers on load.
+    pub(crate) initial_transport_payload_created: bool,
+    pub(crate) native_lifecycle: Option<crate::game_logic::native_lifecycle::NativeLifecycleRuntime>,
     pub(crate) repair_dock: Option<RepairDockSnapshot>,
     pub(crate) proximity_updates:
         Option<generals_sim::object::proximity_updates::ObjectProximityUpdates>,

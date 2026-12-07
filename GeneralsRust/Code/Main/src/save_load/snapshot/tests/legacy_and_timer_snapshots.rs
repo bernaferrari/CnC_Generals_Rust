@@ -922,8 +922,7 @@ fn snapshot_round_trips_v18_ui_script_radar_water_drawable() {
             let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
             assert_eq!(snapshot.world_runtime.rank_level_limit, 8);
             assert!(!snapshot.world_runtime.draw_icon_ui);
-            let lifecycle = snapshot.lifecycle_records.native_lifecycle.as_ref().unwrap();
-            assert_eq!(lifecycle.hulk_max_lifetime_override, 42);
+            assert_eq!(snapshot.native_hulk_max_lifetime_override, 42);
             assert_eq!(snapshot.world_runtime.rank_points_to_add_at_game_start, 15);
             assert!(!snapshot.world_runtime.named_timer_display_shown);
             assert_eq!(snapshot.world_runtime.named_timers[0].name, "LaunchClock");

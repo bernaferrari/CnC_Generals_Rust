@@ -1340,7 +1340,7 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
 }
 
 #[test]
-fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() {
+fn archive_round_trip_preserves_projectile_partition_and_object_lifecycle() {
     let mut source = GameLogic::new();
     let mut template = ThingTemplate::new("LifecycleArchiveNative");
     let definitions: Box<[_]> = vec![
@@ -1408,15 +1408,14 @@ fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() 
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    assert!(snapshot.lifecycle_records.native_lifecycle.is_some());
+    let lifecycle = &snapshot.objects[&object_id].lifecycle;
+    assert!(lifecycle.native_lifecycle.is_some());
     let cprj = &snapshot.combat_projectile.flights;
     assert_eq!(cprj.projectiles.len(), 1);
     assert_eq!(
         cprj.projectiles[0].position_bits[0],
         (-0.0f32).to_bits()
     );
-    let nlfc = snapshot.lifecycle_records.native_lifecycle.as_ref().unwrap();
-    assert_eq!(nlfc.records.len(), 1);
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -1430,8 +1429,8 @@ fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() 
         snapshot.lifecycle_records.partition_continuation
     );
     assert_eq!(
-        decoded.snapshot.lifecycle_records.native_lifecycle,
-        snapshot.lifecycle_records.native_lifecycle
+        decoded.snapshot.objects[&object_id].lifecycle.native_lifecycle,
+        lifecycle.native_lifecycle
     );
     assert_eq!(
         encode_snapshot_archive(&decoded.snapshot, &save_info),

@@ -117,6 +117,7 @@ impl SnapshotBuilder {
         }
 
         for saved in objects.values() {
+            super::native_lifecycle_admission::validate_receiving(saved, game_logic)?;
             if !matches!(&saved.object_type, ObjectTypeSnapshot::Building(building)
                 if building.original_garrison_team_id.is_some())
             {
@@ -147,10 +148,6 @@ impl SnapshotBuilder {
         &self,
         objects: &BTreeMap<ObjectId, ObjectSnapshot>,
         next_object_id: u32,
-        native_lifecycle: &HashMap<
-            ObjectId,
-            crate::game_logic::native_lifecycle::NativeLifecycleRuntime,
-        >,
         saved_order: &[ObjectId],
         pathfinder_ready: bool,
         game_logic: &mut GameLogic,
@@ -197,12 +194,7 @@ impl SnapshotBuilder {
 
         for id in saved_order {
             let snapshot = &objects[id];
-            self.restore_object_with_context(
-                snapshot,
-                native_lifecycle.get(&snapshot.id),
-                pathfinder_ready,
-                game_logic,
-            )?;
+            self.restore_object_with_context(snapshot, pathfinder_ready, game_logic)?;
         }
 
         // OpenContain restored the ordered passenger rosters with their
@@ -245,9 +237,8 @@ impl SnapshotBuilder {
         snapshot.validate_geometry_and_layer()?;
         snapshot.validate_receiving_body(game_logic)?;
         snapshot.stealth.validate()?;
-        self.restore_object_with_context(
-            snapshot, None, false, game_logic,
-        )?;
+        super::native_lifecycle_admission::validate_receiving(snapshot, game_logic)?;
+        self.restore_object_with_context(snapshot, false, game_logic)?;
         if let Some(object) = game_logic.host_object_mut(snapshot.id) {
             snapshot.stealth.apply(object);
             Self::restore_weapon_barrel_cursors(object, snapshot);
@@ -505,7 +496,6 @@ impl SnapshotBuilder {
     fn restore_object_with_context(
         &self,
         snapshot: &ObjectSnapshot,
-        native_lifecycle: Option<&crate::game_logic::native_lifecycle::NativeLifecycleRuntime>,
         pathfinder_ready: bool,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
@@ -565,7 +555,7 @@ impl SnapshotBuilder {
         if let Some(kind) = snapshot.lifecycle.body_kind {
             template.body_kind = Some(kind);
         }
-        if let Some(runtime) = native_lifecycle {
+        if let Some(runtime) = &snapshot.lifecycle.native_lifecycle {
             template.native_lifecycle_definitions = Some(runtime.definitions.clone());
         }
         if let Some(catalog) = game_logic.weapon_definitions.as_ref() {
@@ -608,7 +598,8 @@ impl SnapshotBuilder {
         if let Some(threat) = receiving_partition_threat {
             object.partition_threat_value = threat;
         }
-        object.native_lifecycle = native_lifecycle.cloned();
+        object.native_lifecycle = snapshot.lifecycle.native_lifecycle.clone();
+        object.initial_transport_payload_created = snapshot.lifecycle.initial_transport_payload_created;
         object.bind_physics_rules(
             game_logic.physics_definitions.effective,
             game_logic.physics_definitions.base.gravity,

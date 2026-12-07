@@ -157,6 +157,11 @@ impl ObjectSnapshot {
     pub(super) fn validate_module_continuations(&self) -> crate::save_load::SaveLoadResult<()> {
         use crate::save_load::SaveLoadError;
         self.stealth.validate()?;
+        if self.lifecycle.native_lifecycle.as_ref().is_some_and(|runtime| !runtime.validate()) {
+            return Err(SaveLoadError::Corrupted(format!(
+                "invalid lifecycle runtime for object {}", self.id
+            )));
+        }
         if self.point_defense.iter().any(|module| module.target == Some(ObjectId(0))) {
             return Err(SaveLoadError::Corrupted(format!(
                 "invalid point-defense target for object {}",

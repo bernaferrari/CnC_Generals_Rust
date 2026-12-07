@@ -1,8 +1,8 @@
 //! Actual encoded native owner continuation, independent of template names.
 use super::*;
-use generals_sim::object::lifetime::LifecycleDeadline;
 use crate::game_logic::native_lifecycle::NativeLifecycleState;
 use crate::game_logic::{Team, ThingTemplate};
+use generals_sim::object::lifetime::LifecycleDeadline;
 use glam::Vec3;
 
 fn lifecycle_source(name: &str, delay: u32) -> String {
@@ -51,7 +51,7 @@ fn encoded_native_modules_restore_fresh_and_in_place_without_constructor_draws()
         .unwrap();
     runtime.states[2] = NativeLifecycleState::HeightDie {
         earliest_frame: 41,
-        last_position: Vec3::new(3.0, 51.0, 7.0),
+        last_position: Vec3::new(-0.0, 51.0, f32::MIN_POSITIVE),
         has_died: false,
         particles_destroyed: true,
     };
@@ -61,6 +61,30 @@ fn encoded_native_modules_restore_fresh_and_in_place_without_constructor_draws()
     let saved = builder.create_world_snapshot(&source).unwrap();
     let bytes = bincode_legacy::serialize(&saved).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
+    let saved_runtime = decoded.objects[&id]
+        .lifecycle
+        .native_lifecycle
+        .as_ref()
+        .unwrap();
+    let NativeLifecycleState::HeightDie { last_position, .. } = saved_runtime.states[2] else {
+        panic!("HeightDie state must remain in its authored slot");
+    };
+    assert_eq!(last_position.x.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(last_position.z.to_bits(), f32::MIN_POSITIVE.to_bits());
+
+    let mut malformed = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
+    let runtime = malformed
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .lifecycle
+        .native_lifecycle
+        .as_mut()
+        .unwrap();
+    runtime.states.swap(0, 2);
+    let bad_bytes = bincode_legacy::serialize(&malformed).unwrap();
+    assert!(super::super::decode_bincode_world_snapshot(&bad_bytes).is_err());
+
     for definitions_loaded in [false, true] {
         let mut receiving = GameLogic::new();
         receiving.native_hulk_max_lifetime_override = 999;
@@ -74,7 +98,7 @@ fn encoded_native_modules_restore_fresh_and_in_place_without_constructor_draws()
                 "native-lifecycle-save.ini",
             );
         } else {
-            // The lifecycle capsule still reconstructs its own definitions.
+            // The object record supplies the definitions for this standalone receiver.
             // Die execution requires an independently admitted immutable roster.
             let mut receiving_definition = ThingTemplate::new(name);
             receiving_definition.native_die_declarations =
@@ -213,24 +237,60 @@ fn single_lifetime_source(name: &str) -> String {
 }
 
 #[test]
-fn old_absence_imports_receiving_bound_empty_and_resaves_explicitly() {
-    let name = "OldAbsentPoisonFieldSmall";
+fn explicit_empty_roster_round_trips_and_missing_or_conflicting_state_is_rejected() {
+    let name = "AuthoredEmptyPoisonFieldSmall";
     let mut source = GameLogic::new();
-    source
-        .templates
-        .insert(name.into(), ThingTemplate::new(name));
-    let id = source.create_object(name, Team::USA, Vec3::ZERO).unwrap();
-    // This plain legacy name must not acquire inferred expiry during admission.
-    source.objects.get_mut(&id).unwrap().lifetime_update = None;
-    source.objects.get_mut(&id).unwrap().height_die = None;
-    let builder = super::super::SnapshotBuilder::new();
-    let mut old = builder.create_world_snapshot(&source).unwrap();
-    old.lifecycle_records.native_lifecycle = None;
-    let mut receiving = GameLogic::new();
     let mut definition = ThingTemplate::new(name);
     definition.native_lifecycle_definitions = Some(Box::new([]));
+    source.templates.insert(name.into(), definition.clone());
+    let id = source.create_object(name, Team::USA, Vec3::ZERO).unwrap();
+    let builder = super::super::SnapshotBuilder::new();
+    let saved = builder.create_world_snapshot(&source).unwrap();
+    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
+
+    let mut receiving = GameLogic::new();
     receiving.templates.insert(name.into(), definition);
-    builder.restore_from_snapshot(&old, &mut receiving).unwrap();
+    builder
+        .restore_from_snapshot(&decoded, &mut receiving)
+        .unwrap();
+    let runtime = receiving.objects[&id].native_lifecycle.as_ref().unwrap();
+    assert!(runtime.definitions.is_empty());
+    assert!(runtime.states.is_empty());
+    assert!(receiving.objects[&id].lifetime_update.is_none());
+    assert!(receiving.objects[&id].height_die.is_none());
+
+    receiving.frame = 77;
+    let mut missing = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
+    missing
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .lifecycle
+        .native_lifecycle = None;
+    assert!(
+        builder
+            .restore_from_snapshot(&missing, &mut receiving)
+            .is_err()
+    );
+
+    let mut conflicting = decoded;
+    conflicting
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .lifecycle
+        .behaviors
+        .lifetime_update = Some(generals_sim::object::lifetime::LifetimeTimer {
+        expire_at_frame: 90,
+        active: true,
+    });
+    assert!(
+        builder
+            .restore_from_snapshot(&conflicting, &mut receiving)
+            .is_err()
+    );
+    assert_eq!(receiving.frame, 77);
     assert!(
         receiving.objects[&id]
             .native_lifecycle
@@ -239,16 +299,6 @@ fn old_absence_imports_receiving_bound_empty_and_resaves_explicitly() {
             .states
             .is_empty()
     );
-    let saved = builder.create_world_snapshot(&receiving).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
-    let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
-    let mut fresh = GameLogic::new();
-    builder.restore_from_snapshot(&decoded, &mut fresh).unwrap();
-    let runtime = fresh.objects[&id].native_lifecycle.as_ref().unwrap();
-    assert!(runtime.definitions.is_empty());
-    assert!(runtime.states.is_empty());
-    assert!(fresh.objects[&id].lifetime_update.is_none());
-    assert!(fresh.objects[&id].height_die.is_none());
 }
 
 #[test]
@@ -339,8 +389,7 @@ fn encoded_hulk_lifetime_restores_only_to_the_receiving_owner() {
     source.native_hulk_max_lifetime_override = 77;
     let builder = super::super::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let lifecycle = saved.lifecycle_records.native_lifecycle.as_ref().unwrap();
-    assert_eq!(lifecycle.hulk_max_lifetime_override, 77);
+    assert_eq!(saved.native_hulk_max_lifetime_override, 77);
     let mut peer = GameLogic::new();
     peer.native_hulk_max_lifetime_override = 123;
     let bytes = bincode_legacy::serialize(&saved).unwrap();

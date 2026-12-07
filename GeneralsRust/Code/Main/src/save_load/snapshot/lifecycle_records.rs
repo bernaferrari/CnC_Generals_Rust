@@ -23,7 +23,6 @@ use generals_sim::money_crate::MoneyCratePickupHistorySnapshot;
 use super::score_keeper_persist::ScoreKeeperRecordSnapshot;
 use super::ai_team_persist::AiTeamRecordSnapshot;
 use super::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
-use super::native_lifecycle_persist::NativeLifecycleRecordSnapshot;
 use super::native_die_persist::NativeDieRecordSnapshot;
 use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
 use super::partition_continuation_persist::PartitionContinuationRecordSnapshot;
@@ -43,9 +42,6 @@ use serde::{Deserialize, Serialize};
 pub struct LifecycleRecordSnapshots {
     /// Partition registrations, pending dirty work, and scalar grid state.
     pub partition_continuation: PartitionContinuationRecordSnapshot,
-    /// Native lifecycle continuation and transport payload latches.
-    #[serde(default)]
-    pub native_lifecycle: Option<NativeLifecycleRecordSnapshot>,
     /// Global Object order in the saved world, from head to tail.
     pub object_order: Vec<ObjectId>,
     /// Native Die receipts, SlowDeath flight, and pending physical removals.

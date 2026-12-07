@@ -237,7 +237,7 @@ mod team_prototype_order_tests;
 mod combat_projectile_persist;
 mod containment_admission;
 mod native_die_persist;
-mod native_lifecycle_persist;
+mod native_lifecycle_admission;
 mod object_order_persist;
 #[cfg(test)]
 mod object_disabled_status_tests;
