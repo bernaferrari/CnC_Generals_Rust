@@ -409,14 +409,15 @@ impl Object {
         pos
     }
 
-    /// C++ immobile collide stiffness bounce residual on velocity.
+    /// C++ immobile collide stiffness bounce residual.
     ///
-    /// Zeros velocity then applies bounce factor along separation (host XZ + Y).
-    /// Returns applied force vector residual (for tests).
+    /// Zeroes current velocity, then admits the bounce force through the same
+    /// pending-acceleration boundary as `PhysicsBehavior::applyForce`. Velocity
+    /// changes only when the next physics phase integrates gravity/friction plus
+    /// this accumulated force. Returns the raw force vector residual (for tests).
     pub fn apply_structure_stiffness_bounce(
         &mut self,
         other_center: glam::Vec3,
-        mass: f32,
         frame: u32,
     ) -> glam::Vec3 {
         use crate::game_logic::host_partition_collision_physics_residual::structure_immobile_bounce_factor;
@@ -441,20 +442,16 @@ impl Object {
         }
         let mag = self.movement.velocity.length();
         let stiffness = self.physics_structure_stiffness();
+        let mass = self.physics_get_mass();
         let factor = structure_immobile_bounce_factor(mag, mass, stiffness);
         let dir = glam::Vec3::new(dx / dist, dy / dist, dz / dist);
         let force = dir * factor;
-        let mut applied = force;
-        if self.is_motive(frame) {
-            let facing = self.unit_direction_vector_2d();
-            let lateral_dot = applied.x * (-facing.y) + applied.z * facing.x;
-            applied.x = lateral_dot * (-facing.y);
-            applied.z = lateral_dot * facing.x;
-        }
         self.movement.velocity = glam::Vec3::ZERO;
-        let mass_inv = if mass.abs() > 1.0e-6 { 1.0 / mass } else { 0.0 };
-        self.movement.velocity += applied * mass_inv;
         self.invalidate_velocity_magnitude();
+        // PhysicsUpdate.cpp:1377-1398: current velocity is nuked, but the
+        // stiffness impulse itself is only applyForce input. Motive lateral
+        // filtering and F/m conversion belong to the pending-acceleration API.
+        self.apply_physics_force(force, frame);
 
         force
     }

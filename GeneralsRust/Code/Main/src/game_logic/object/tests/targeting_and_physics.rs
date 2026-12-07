@@ -934,14 +934,17 @@ fn scrub_velocity_and_structure_stiffness_bounce() {
     // Structure stiffness bounce.
     o.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     o.movement.velocity = glam::Vec3::new(6.0, -2.0, 0.0);
-    let f = o.apply_structure_stiffness_bounce(glam::Vec3::new(5.0, 2.0, 0.0), 1.0, 0);
+    o.physics_mass = 2.0;
+    o.contained_items_mass = 0.5;
+    let f = o.apply_structure_stiffness_bounce(glam::Vec3::new(5.0, 2.0, 0.0), 0);
     assert!(f.x < 0.0, "push back -X force={f:?}");
+    assert_eq!(o.movement.velocity, glam::Vec3::ZERO);
     assert!(
-        (o.movement.velocity.x - f.x).abs() < 1e-4,
-        "zero-then-apply vel={:?} force={f:?}",
-        o.movement.velocity
+        o.physics_accel.abs_diff_eq(f / o.physics_get_mass(), 1e-4),
+        "pending accel={:?} force={f:?} mass={}",
+        o.physics_accel,
+        o.physics_get_mass()
     );
-    assert!((o.movement.velocity.y - f.y).abs() < 1e-4);
     assert!((clamp_structure_stiffness(0.5) - 0.5).abs() < 1e-6);
 }
 

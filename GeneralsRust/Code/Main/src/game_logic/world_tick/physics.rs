@@ -964,11 +964,7 @@ impl GameLogic {
         if let Some(m) = self.objects.get_mut(&mover_id) {
             // Live destroyed ≈ C++ effectivelyDead hulks still in the world;
             // they still stiffness-bounce. C++ isDestroyed() is remove-from-world.
-            let _ = m.apply_structure_stiffness_bounce(
-                imm_center,
-                crate::game_logic::Object::SHOCK_MASS,
-                self.frame,
-            );
+            let _ = m.apply_structure_stiffness_bounce(imm_center, self.frame);
             return Ok(true);
         }
         Ok(false)
