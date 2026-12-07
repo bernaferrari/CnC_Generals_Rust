@@ -820,10 +820,10 @@ impl AIPlayer {
 
             // C++: if team has homeLocation → aiFollowExitProductionPath(goal, home).
             // path[0] = *ai->getGoalPosition() (not path destination).
-            let (home, has_home) =
-                self.queue_units_home_for_team(team_arc.as_ref(), team_name.as_str());
-            // has_home is true only for prototype homeLocation (not base-center fallback).
-            if has_home {
+            // C++ AIPlayer.cpp:1048: gated on m_hasHomeLocation only; the
+            // base-center fallback from queueUnits does NOT apply here.
+            let home = Self::queue_units_prototype_home(team_arc.as_ref(), team_name.as_str());
+            if let Some(home) = home {
                 let exit_ai = unit.read().ok().and_then(|unit_g| {
                     unit_g.get_ai_update_interface().map(|ai| {
                         let start = ai

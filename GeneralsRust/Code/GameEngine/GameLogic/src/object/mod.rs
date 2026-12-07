@@ -1248,6 +1248,7 @@ pub struct Object {
     pub(crate) ai_fire_state_id: Option<u32>,
     pub(crate) ai_fire_mood_target: Option<ObjectID>,
     pub(crate) ai_fire_ground_movement: bool,
+    pub(crate) ai_fire_is_attack_path: bool,
     pub(crate) ai_fire_can_turn_in_place: bool,
     pub(crate) ai_fire_is_idle: bool,
     pub(crate) ai_fire_ultra_accurate: bool,

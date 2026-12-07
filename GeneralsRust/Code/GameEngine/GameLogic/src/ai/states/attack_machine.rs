@@ -1832,7 +1832,16 @@ impl AIAttackPursueTargetState {
                         .map(|guard| guard.get_forward_speed_2d())
                 })
                 .unwrap_or(FAST_AS_POSSIBLE);
-            desired_speed *= 0.95;
+            // C++ AIStates.cpp:3051-3054: victimSpeed *= 0.95 only when the goal
+            // position (the source's own position) is within attack range.
+            if weapon.is_goal_pos_within_attack_range(
+                owner_guard.get_id(),
+                owner_guard.get_position(),
+                Some(victim_id),
+                Some(victim_guard.get_position()),
+            ) {
+                desired_speed *= 0.95;
+            }
             if owner_guard
                 .can_crush_or_squish(&victim_guard, CrushSquishTestType::TestCrushOrSquish)
             {
@@ -2237,7 +2246,11 @@ impl AIAttackApproachTargetState {
             return Ok(StateReturnType::Failure);
         }
 
-        self.stop_if_in_range = false;
+        // C++ AIStates.cpp:2650: m_stopIfInRange = !ai->isAttackPath() each frame.
+        self.stop_if_in_range = !owner
+            .lock()
+            .map(|guard| guard.ai_fire_is_attack_path)
+            .unwrap_or(false);
 
         if let Some(victim) = self.base.base.get_machine_goal_object_id().and_then(|id| {
             crate::helpers::TheGameLogic::find_object_by_id(id)

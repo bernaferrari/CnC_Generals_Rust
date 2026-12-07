@@ -352,6 +352,7 @@ impl Object {
             ai_fire_state_id: None,
             ai_fire_mood_target: None,
             ai_fire_ground_movement: false,
+            ai_fire_is_attack_path: false,
             ai_fire_can_turn_in_place: false,
             ai_fire_is_idle: false,
             ai_fire_ultra_accurate: false,

@@ -104,12 +104,12 @@ impl AIPlayer {
         true
     }
 
-    /// C++ queueUnits home: m_team prototype homeLocation if set, else getBaseCenter.
-    pub(super) fn queue_units_home_for_team(
-        &self,
+    /// Prototype homeLocation only (C++ m_hasHomeLocation / m_homeLocation).
+    /// Used by onUnitProduced, where the base-center fallback does NOT apply.
+    pub(super) fn queue_units_prototype_home(
         team: Option<&Arc<RwLock<crate::team::Team>>>,
         team_name: &str,
-    ) -> (Coord3D, bool) {
+    ) -> Option<Coord3D> {
         // Resolve prototype name from concrete m_team when present (C++ getPrototype()).
         let proto_name = team
             .and_then(|a| a.read().ok().map(|g| g.get_name().to_string()))
@@ -118,21 +118,34 @@ impl AIPlayer {
         if let Ok(factory) = get_team_factory().lock() {
             if let Some(proto) = factory.find_team_prototype(&proto_name) {
                 if proto.has_home_location() {
-                    return (proto.home_location(), true);
+                    return Some(proto.home_location());
                 }
             }
             // Fallback: original team_name if m_team name differs.
             if proto_name != team_name {
                 if let Some(proto) = factory.find_team_prototype(team_name) {
                     if proto.has_home_location() {
-                        return (proto.home_location(), true);
+                        return Some(proto.home_location());
                     }
                 }
             }
         }
-        // C++ falls back to base center when !hasHomeLocation.
+        None
+    }
+
+    /// C++ queueUnits home: m_team prototype homeLocation if set, else getBaseCenter.
+    pub(super) fn queue_units_home_for_team(
+        &self,
+        team: Option<&Arc<RwLock<crate::team::Team>>>,
+        team_name: &str,
+    ) -> (Coord3D, bool) {
+        if let Some(home) = Self::queue_units_prototype_home(team, team_name) {
+            return (home, true);
+        }
+        // C++ AIPlayer.cpp:2649-2651: hasHome = getBaseCenter(&home) when the
+        // prototype has no home location; the base center IS a valid home.
         if let Some(center) = self.get_base_center() {
-            return (center, false);
+            return (center, true);
         }
         (Coord3D::new(0.0, 0.0, 0.0), false)
     }

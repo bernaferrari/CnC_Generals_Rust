@@ -1424,13 +1424,21 @@ impl AIAttackObjectState {
         if let Some(parent_goal) = self.base.get_machine_goal_object_id() {
             self.target_id = parent_goal;
         }
-        if self.target_id == INVALID_ID {
-            return Ok(StateReturnType::Failure);
-        }
-        let Some(target) = crate::helpers::TheGameLogic::find_object_by_id(self.target_id)
-            .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.target_id))
+        // C++ AIStates.cpp:5572-5580: getMachineGoalObject() returns NULL when the
+        // goal object is gone (deleted, not just dead); victim == NULL or dead ends
+        // the attack as SUCCESS and notifies the victim is dead.
+        let resolved_target = if self.target_id == INVALID_ID {
+            None
+        } else {
+            crate::helpers::TheGameLogic::find_object_by_id(self.target_id)
+                .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.target_id))
+        };
+        let Some(target) = resolved_target
         else {
-            return Ok(StateReturnType::Failure);
+            if let Ok(mut owner_guard) = owner.write() {
+                owner_guard.ai_pending_victim_dead = true;
+            }
+            return Ok(StateReturnType::Success);
         };
 
         // C++ lines 5576-5579: Check if victim is dead

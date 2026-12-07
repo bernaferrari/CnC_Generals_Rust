@@ -980,6 +980,7 @@ impl UnitAIUpdate {
                 owner.ai_fire_mood_target =
                     (mood_target != crate::common::INVALID_ID).then_some(mood_target);
                 owner.ai_fire_ground_movement = ground_movement;
+                owner.ai_fire_is_attack_path = self.runtime.data.is_attack_path;
                 owner.ai_fire_is_idle = is_idle;
                 owner.ai_fire_ultra_accurate = ultra_accurate;
                 owner.ai_fire_next_mood_check = next_mood_check;
