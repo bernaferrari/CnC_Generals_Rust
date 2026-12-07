@@ -1,7 +1,7 @@
 //! Core snapshot trait, world snapshot, and shared utility types.
 
 use super::camera_continuation::CameraContinuationSnapshot;
-use super::lifecycle_footers::LifecycleFooterSnapshots;
+use super::initial_skirmish::InitialAdmissionRecord;
 use super::lifecycle_records::LifecycleRecordSnapshots;
 use super::player::PlayerTemplateBindingSnapshot;
 use super::player_team_chunks::PlayerTeamChunks;
@@ -150,13 +150,17 @@ pub struct WorldSnapshot {
     pub weather: WeatherSnapshot,
 
     pub ai_players: Vec<AIPlayerSnapshot>,
+    pub ai_player_queue: Option<super::AiPlayerQueueSnapshot>,
+    pub body_rules: super::BodyRulesSnapshot,
     /// Fixed-step elapsed time and pending time for the receiving simulation.
     pub session_clock: SimulationClockSnapshot,
+    pub(crate) initial_skirmish: Option<Box<InitialAdmissionRecord>>,
 
     /// Host superweapon strike queue (DaisyCutter / A10 / … residual).
     /// Absolute impact frames must survive so mid-flight loads still detonate.
     #[serde(default)]
     pub special_power_strikes: SpecialPowerStrikeRegistrySnapshot,
+    pub a10_flight: Option<super::A10FlightSnapshot>,
 
     /// Host combat particle registry residual (active systems only path).
     /// Fail-closed: not full client W3D particle GPU state.
@@ -309,12 +313,6 @@ pub struct WorldSnapshot {
     /// older positional bodies are rejected by their archive/world versions.
     #[serde(default)]
     pub lifecycle_records: LifecycleRecordSnapshots,
-
-    /// Schema-62 through schema-68 typed lifecycle footer continuations. All
-    /// footer capsules are promoted; schema 67 also stores the BDRF capsule
-    /// body as decoded semantic state rather than positional bytes.
-    #[serde(default)]
-    pub lifecycle_footers: LifecycleFooterSnapshots,
 
     /// Typed GhostObject continuation travels with this decoded save. It is
     /// an archive companion outside the typed world record.
@@ -570,6 +568,10 @@ impl Default for WorldSnapshot {
             terrain: TerrainSnapshot::default(),
             weather: WeatherSnapshot::default(),
             ai_players: Vec::new(),
+            ai_player_queue: None,
+            body_rules: super::BodyRulesSnapshot::StandaloneRetail,
+            initial_skirmish: None,
+            a10_flight: None,
             session_clock: SimulationClockSnapshot::default(),
             special_power_strikes: SpecialPowerStrikeRegistrySnapshot::default(),
             combat_particles: CombatParticleRegistrySnapshot::default(),
@@ -609,10 +611,6 @@ impl Default for WorldSnapshot {
             audio_policy: Default::default(),
             dynamic_debris_generations: 0,
             lifecycle_records: LifecycleRecordSnapshots::default(),
-            lifecycle_footers: LifecycleFooterSnapshots {
-                body_rules: Some(super::BodyRulesSnapshot::StandaloneRetail),
-                ..Default::default()
-            },
             w3d_ghost_archive: None,
             particle_system_archive: None,
         }

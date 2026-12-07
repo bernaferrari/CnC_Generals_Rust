@@ -156,6 +156,7 @@ fn test_player_snapshot_serialization() {
         power_sabotaged_till_frame: 0,
         upgrades: vec!["Upgrade1".to_string()],
         research_queue: Vec::new(),
+        academy_stats: game_engine::common::rts::academy_stats::AcademyStats::new(),
         statistics: PlayerStatisticsSnapshot {
             units_built: 10,
             units_lost: 2,

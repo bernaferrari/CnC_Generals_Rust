@@ -12,10 +12,8 @@ use std::collections::{BTreeMap, HashSet};
 
 const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 
-/// Schema-116 semantic A10F payload. The registry rows are explicit save
-/// state rather than an opaque bincode capsule; lighting floats are exact
-/// IEEE binary32 bits until validation converts them back to the runtime
-/// continuation shape.
+/// Saved A10 flight registry and lighting. Lighting floats retain their
+/// exact IEEE binary32 bits through encoding and validation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct A10FlightSnapshot {
     pub(crate) registry: A10FlightRegistrySnapshot,
@@ -263,7 +261,7 @@ pub(super) fn decode_and_validate(
                 && strike.live_a10_delivery
         })
         .collect();
-    let Some(payload) = snapshot.lifecycle_footers.a10_flight.as_ref() else {
+    let Some(payload) = snapshot.a10_flight.as_ref() else {
         if !active_saved.is_empty() || snapshot_has_a10_actor(objects) {
             return Err(corrupted(
                 "saved A10 actor or live strike lacks its flight continuation",
@@ -552,10 +550,9 @@ mod tests {
         edit: impl FnOnce(&mut A10FlightSnapshot),
     ) {
         let typed = snapshot
-            .lifecycle_footers
             .a10_flight
             .as_mut()
-            .expect("typed A10F footer");
+            .expect("saved A10 flight state");
         edit(typed);
     }
 
@@ -573,7 +570,7 @@ mod tests {
         source.a10_strike_flight_reg.finish_delivery_launch(id);
         source.a10_strike_flight_reg.complete_delivery_if_final(id);
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_footers.a10_flight = Some(capture(&source).unwrap());
+        snapshot.a10_flight = Some(capture(&source).unwrap());
         let bytes = bincode_legacy::serialize(&snapshot).unwrap();
         let snapshot = bincode_legacy::deserialize(&bytes).unwrap();
         let decoded = decode_and_validate(
@@ -629,25 +626,24 @@ mod tests {
         source.set_receiving_time_of_day(TimeOfDay::Night);
         let builder = SnapshotBuilder::new();
         let empty_snapshot = builder.create_world_snapshot(&source).unwrap();
-        let empty_footer = empty_snapshot
-            .lifecycle_footers
+        let empty_flight = empty_snapshot
             .a10_flight
             .as_ref()
             .expect("empty registry still has typed A10F lighting continuation");
-        assert!(empty_footer.registry.deliveries.is_empty());
+        assert!(empty_flight.registry.deliveries.is_empty());
         assert_eq!(
-            empty_footer.lighting,
+            empty_flight.lighting,
             source.capture_lighting_continuation().to_exact_bits()
         );
         assert_eq!(
-            empty_footer.lighting.time_of_day,
+            empty_flight.lighting.time_of_day,
             TimeOfDay::Night as u8
         );
         let empty_encoded = bincode_legacy::serialize(&empty_snapshot).unwrap();
         let empty_decoded = super::super::decode_bincode_world_snapshot(&empty_encoded).unwrap();
         assert_eq!(
-            empty_decoded.lifecycle_footers.a10_flight.as_ref(),
-            Some(empty_footer),
+            empty_decoded.a10_flight.as_ref(),
+            Some(empty_flight),
             "exact-bit lighting and semantic rows must survive typed archive encoding"
         );
 
@@ -675,11 +671,10 @@ mod tests {
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         assert!(
             snapshot
-                .lifecycle_footers
                 .a10_flight
                 .as_ref()
-                .is_some_and(|footer| {
-                    !footer.registry.deliveries.is_empty()
+                .is_some_and(|flight| {
+                    !flight.registry.deliveries.is_empty()
                 }),
             "typed A10F continuation must be captured"
         );
@@ -742,7 +737,7 @@ mod tests {
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&receiver).unwrap();
 
-        snapshot.lifecycle_footers.a10_flight = None;
+        snapshot.a10_flight = None;
 
         assert!(
             builder

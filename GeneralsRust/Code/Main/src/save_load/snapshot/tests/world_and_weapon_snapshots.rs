@@ -543,6 +543,7 @@ fn snapshot_current_rejects_stale_template_pair() {
         power_sabotaged_till_frame: 0,
         upgrades: Vec::new(),
         research_queue: Vec::new(),
+        academy_stats: game_engine::common::rts::academy_stats::AcademyStats::new(),
         statistics: PlayerStatisticsSnapshot {
             units_built: 0,
             units_lost: 0,

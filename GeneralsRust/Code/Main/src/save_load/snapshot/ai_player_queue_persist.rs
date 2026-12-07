@@ -3,8 +3,7 @@
 //! C++ `AIPlayer::xfer` (`AI/AIPlayer.cpp:3278-3446`) writes TeamBuildQueue +
 //! TeamReadyQueue `TeamInQueue` snapshots (work orders numRequired/numCompleted),
 //! readyToBuild flags, teamTimer/structureTimer/buildDelay/teamDelay, warehouse
-//! ID, repair-dozer, and structuresToRepair. Leftover `team_in_queue.rs` /
-//! `work_order.rs` already match that table. C++ / leftover `Player::xfer` also
+//! ID, repair-dozer, and structuresToRepair. C++ `Player::xfer` also
 //! writes each `BuildListInfo.num_rebuilds` remaining count,
 //! `BuildListInfo.object_timestamp` rebuild-delay clock, `m_objectID`,
 //! `m_underConstruction`, and `m_priorityBuild`. Live spends remaining rebuilds
@@ -299,7 +298,7 @@ pub fn apply_from_snapshot(
     snapshot: &super::WorldSnapshot,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(queues) = snapshot.lifecycle_footers.ai_player_queue.as_ref() else {
+    let Some(queues) = snapshot.ai_player_queue.as_ref() else {
         return Ok(());
     };
     queues.validate()?;
@@ -372,7 +371,7 @@ mod tests {
 
     fn queue_snapshot(queue: AiPlayerQueueSnapshot) -> super::super::WorldSnapshot {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_footers.ai_player_queue = Some(queue);
+        snapshot.ai_player_queue = Some(queue);
         let encoded = bincode_legacy::serialize(&snapshot).expect("encode typed queue");
         bincode_legacy::deserialize(&encoded).expect("decode typed queue")
     }
@@ -649,7 +648,7 @@ mod tests {
     #[test]
     fn absent_typed_queue_leaves_receiving_state_unchanged() {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_footers.ai_player_queue = None;
+        snapshot.ai_player_queue = None;
         let mut target = china_ai_logic();
         let before = bincode_legacy::serialize(&capture(&target).unwrap()).unwrap();
         apply_from_snapshot(&snapshot, &mut target).unwrap();
@@ -761,7 +760,6 @@ mod tests {
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
             snapshot
-                .lifecycle_footers
                 .ai_player_queue
                 .as_ref()
                 .is_some_and(|queue| !queue.owners.is_empty()),

@@ -43,14 +43,7 @@ fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_con
     assert_eq!(source.objects[&id].body_damage_state, State::Damaged);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    assert!(
-        snapshot
-            .lifecycle_footers
-            .body_rules
-            .as_ref()
-            .is_some_and(|rules| matches!(rules, BodyRulesSnapshot::Receiving { .. })),
-        "typed schema-67 BDRF continuation must be captured"
-    );
+    assert!(matches!(snapshot.body_rules, BodyRulesSnapshot::Receiving { .. }));
     let wire = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&wire).unwrap();
     let mut receiving = world(0.5, 0.2);
@@ -89,19 +82,20 @@ fn malformed_body_rules_fail_full_restore_before_old_actor_frame_or_policy_chang
     let token = receiving.objects[&old].visual_draw_identity_token.clone();
     let policy = receiving.body_damage_policy();
     let invalid_rules = [
-        Some(BodyRulesSnapshot::Receiving {
+        BodyRulesSnapshot::Receiving {
             damaged_bits: f32::NAN.to_bits(),
             really_damaged_bits: 0.4f32.to_bits(),
-        }),
-        None,
-        Some(BodyRulesSnapshot::Receiving {
+        },
+        BodyRulesSnapshot::Receiving {
             damaged_bits: 0.8f32.to_bits(),
             really_damaged_bits: f32::INFINITY.to_bits(),
-        }),
+        },
     ];
     for rules in invalid_rules {
         let mut bad = builder.create_world_snapshot(&source).unwrap();
-        bad.lifecycle_footers.body_rules = rules;
+        bad.body_rules = rules;
+        let wire = bincode_legacy::serialize(&bad).unwrap();
+        assert!(decode_bincode_world_snapshot(&wire).is_err());
         assert!(builder.restore_from_snapshot(&bad, &mut receiving).is_err());
         assert_eq!(receiving.get_current_frame(), 77);
         assert_eq!(receiving.body_damage_policy(), policy);

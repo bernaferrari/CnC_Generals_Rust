@@ -31,14 +31,6 @@ pub(super) fn capture(world: &GameLogic) -> BodyRulesSnapshot {
     }
 }
 
-pub(super) fn prepare_from_snapshot(
-    snapshot: &super::WorldSnapshot,
-) -> SaveLoadResult<Option<BodyDamagePolicy>> {
-    let rules = snapshot.lifecycle_footers.body_rules.as_ref()
-        .ok_or_else(|| corrupt("saved world requires receiving Body rules"))?;
-    decode_policy(rules).map(Some)
-}
-
 pub(super) fn decode_policy(rules: &BodyRulesSnapshot) -> SaveLoadResult<BodyDamagePolicy> {
     Ok(match *rules {
         BodyRulesSnapshot::StandaloneRetail => BodyDamagePolicy::StandaloneRetail,

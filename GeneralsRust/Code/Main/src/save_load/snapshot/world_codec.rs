@@ -57,6 +57,20 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
     Ok(())
 }
 
+pub(super) fn validate_session_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
+    if let Some(queue) = &snapshot.ai_player_queue {
+        queue.validate()?;
+    }
+    if let Some(flight) = &snapshot.a10_flight {
+        super::a10_flight_persist::validate(flight)?;
+    }
+    super::body_rules_persist::decode_policy(&snapshot.body_rules)?;
+    if let Some(admission) = &snapshot.initial_skirmish {
+        admission.validate()?;
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     snapshot
         .session_clock
@@ -70,7 +84,7 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveL
     if let Some(native_lifecycle) = &snapshot.lifecycle_records.native_lifecycle {
         super::native_lifecycle_persist::validate_typed_payload(native_lifecycle)?;
     }
-    snapshot.lifecycle_footers.validate()?;
+    validate_session_records(snapshot)?;
     super::player_team_chunks::validate_world_capsule(snapshot)?;
     snapshot
         .object_sightings

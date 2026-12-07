@@ -1353,7 +1353,7 @@ impl SnapshotBuilder {
                     is_observer: initialized.as_ref().is_some_and(|p| p.is_observer),
                     did_preorder: initialized.as_ref().is_some_and(|p| p.did_preorder),
                     statistics,
-                    academy_stats: game_engine::common::rts::academy_stats::AcademyStats::new(),
+                    academy_stats: snap.academy_stats.snapshot(),
                     power_sabotaged_till_frame: snap.power_sabotaged_till_frame,
                     color_rgb: initialized
                         .as_ref()

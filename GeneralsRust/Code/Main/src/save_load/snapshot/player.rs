@@ -3,6 +3,7 @@
 use crate::command_system::SpecialPowerType;
 use crate::game_logic::{Resources, Team};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
+use game_engine::common::rts::academy_stats::AcademyStats;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -27,6 +28,7 @@ pub struct PlayerSnapshot {
     pub research_queue: Vec<String>,
 
     pub statistics: PlayerStatisticsSnapshot,
+    pub academy_stats: AcademyStats,
 }
 
 pub(super) fn validate_player_records(players: &[PlayerSnapshot]) -> SaveLoadResult<()> {

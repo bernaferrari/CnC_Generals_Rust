@@ -511,7 +511,7 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
             // from that genuine record, never the currently published lobby.
             save(&mut saves, "source_only", &previous);
             rewrite_logic(&saves.get_save_path("source_only"), |w| {
-                assert!(w.lifecycle_footers.initial_skirmish.take().is_some());
+                assert!(w.initial_skirmish.take().is_some());
             });
             let crate::save_load::DecodedGameSave {
                 snapshot: original_snapshot,
@@ -556,12 +556,12 @@ fn rejected_initial_records_and_unknown_authored_definition_preserve_running_own
             save(&mut saves, "historic", &source);
             save(&mut saves, "malformed", &source);
             rewrite_logic(&saves.get_save_path("historic"), |w| {
-                assert!(w.lifecycle_footers.initial_skirmish.take().is_some());
+                assert!(w.initial_skirmish.take().is_some());
             });
             rewrite_logic(&saves.get_save_path("malformed"), |w| {
                 use crate::save_load::snapshot::initial_skirmish::InitialAdmissionRecord;
                 let Some(InitialAdmissionRecord::Native(saved)) =
-                    w.lifecycle_footers.initial_skirmish.as_deref_mut()
+                    w.initial_skirmish.as_deref_mut()
                 else {
                     panic!("expected saved native admission");
                 };

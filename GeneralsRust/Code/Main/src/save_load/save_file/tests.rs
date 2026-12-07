@@ -4,7 +4,6 @@ mod camera_continuation;
 mod camera_ownership;
 mod client_candidate;
 mod control_group_ownership;
-mod lifecycle_footers;
 #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
 mod mission_checkpoint;
 mod particle_candidate;
@@ -13,6 +12,7 @@ mod saved_power_first_frame;
 mod script_candidate;
 mod stealth_continuation;
 mod terrain_candidate;
+mod world_continuations;
 
 use generals_sim::object::locomotor::FinalPosition;
 use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;

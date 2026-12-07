@@ -81,7 +81,6 @@ mod hotkey_squad_persist;
 pub mod object_lifecycle;
 #[cfg(test)]
 mod object_definition_persist_tests;
-mod lifecycle_footers;
 mod lifecycle_records;
 mod world_lifecycle;
 mod spawn_behavior_persist;
@@ -198,9 +197,6 @@ pub use generals_sim::combat_particles::CombatParticleRegistrySnapshot;
 pub use a10_flight_persist::A10FlightSnapshot;
 pub use ai_player_queue_persist::AiPlayerQueueSnapshot;
 pub use body_rules_persist::BodyRulesSnapshot;
-pub use lifecycle_footers::{
-    LifecycleFooterSnapshots, PlayerAcademyFooterSnapshot,
-};
 pub use lifecycle_records::LifecycleRecordSnapshots;
 pub use spawn_behavior_persist::{SpawnBehaviorChildSnapshot, SpawnBehaviorSnapshot};
 #[cfg(test)]
@@ -234,7 +230,6 @@ pub use weapon_leech_persist::WeaponLeechRecordSnapshot;
 pub(crate) use world_codec::{decode_bincode_world_snapshot, validate_decoded_world_snapshot};
 
 
-mod player_academy_persist;
 
 #[cfg(test)]
 mod team_prototype_order_tests;

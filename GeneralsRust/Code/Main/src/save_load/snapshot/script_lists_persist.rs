@@ -18,7 +18,7 @@ pub(super) fn prepare_from_snapshot<'a>(
     snapshot: &'a super::WorldSnapshot,
     world: &GameLogic,
 ) -> SaveLoadResult<Option<&'a SideScriptContinuation>> {
-    let Some(saved) = &snapshot.lifecycle_footers.side_script_lists else {
+    let Some(saved) = &snapshot.world_runtime.side_scripts else {
         return Ok(None);
     };
     let interpreter = world

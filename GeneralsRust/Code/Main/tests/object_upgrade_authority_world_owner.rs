@@ -120,16 +120,12 @@ fn world(root: &std::path::Path, label: &str) -> (GameLogic, ObjectId, String) {
 
 fn assert_typed_continuations(snapshot: &WorldSnapshot) {
     assert!(
-        snapshot.lifecycle_footers.ai_player_queue.is_some(),
+        snapshot.ai_player_queue.is_some(),
         "typed AIQF continuation must be captured"
     );
     assert!(
-        snapshot.lifecycle_footers.a10_flight.is_some(),
+        snapshot.a10_flight.is_some(),
         "typed A10F lighting/registry continuation must be captured"
-    );
-    assert!(
-        snapshot.lifecycle_footers.body_rules.is_some(),
-        "typed BDRF continuation must be captured"
     );
     assert!(
         snapshot.player_team.players.is_some() && snapshot.player_team.teams.is_some(),

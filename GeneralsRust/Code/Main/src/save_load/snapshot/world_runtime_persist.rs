@@ -222,6 +222,7 @@ pub struct WorldRuntimeSnapshot {
     pub drawable_xfer: Vec<DrawableXferPersist>,
     /// Script state once stored in a nested Xfer block. Serde owns it since schema 117.
     pub script_engine_tail: Option<ScriptContinuation>,
+    pub side_scripts: Option<generals_sim::scripting::side_scripts::SideScriptContinuation>,
 }
 
 impl Default for WorldRuntimeSnapshot {
@@ -261,6 +262,7 @@ impl Default for WorldRuntimeSnapshot {
             camera_zoom: 1.0,
             drawable_xfer: Vec::new(),
             script_engine_tail: None,
+            side_scripts: None,
         }
     }
 }

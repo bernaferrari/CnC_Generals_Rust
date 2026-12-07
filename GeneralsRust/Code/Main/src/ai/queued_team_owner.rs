@@ -1751,7 +1751,7 @@ mod tests {
             70
         );
         let mut snapshot = crate::save_load::WorldSnapshot::default();
-        snapshot.lifecycle_footers.ai_player_queue = Some(
+        snapshot.ai_player_queue = Some(
             crate::save_load::snapshot::ai_player_queue_persist::capture(&world).unwrap(),
         );
         world

@@ -22,7 +22,7 @@ impl InitialAdmissionRecord {
 }
 
 fn admission_record(world: &WorldSnapshot) -> SaveLoadResult<Option<&InitialAdmissionRecord>> {
-    let record = world.lifecycle_footers.initial_skirmish.as_deref();
+    let record = world.initial_skirmish.as_deref();
     if let Some(record) = record {
         record.validate()?;
     }
@@ -101,7 +101,7 @@ fn set_admission(
     admission: InitialAdmissionRecord,
 ) -> SaveLoadResult<()> {
     admission.validate()?;
-    world.lifecycle_footers.initial_skirmish = Some(Box::new(admission));
+    world.initial_skirmish = Some(Box::new(admission));
     Ok(())
 }
 

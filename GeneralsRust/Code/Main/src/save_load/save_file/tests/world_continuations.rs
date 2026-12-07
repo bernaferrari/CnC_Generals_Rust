@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn versioned_archive_roundtrip_preserves_typed_body_rules_footer() {
+fn versioned_archive_roundtrip_preserves_body_rules() {
     let source_rules =
         crate::game_logic::body_damage_rules::BodyDamageRules::from_thresholds(0.8, 0.4).unwrap();
     let receiver_rules =
@@ -14,11 +14,7 @@ fn versioned_archive_roundtrip_preserves_typed_body_rules_footer() {
     );
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
-        .lifecycle_footers
-        .body_rules
-        .clone()
-        .expect("typed BDRF continuation must be captured");
+    let typed = snapshot.body_rules;
     assert!(matches!(
         typed,
         crate::save_load::snapshot::BodyRulesSnapshot::Receiving {
@@ -30,9 +26,8 @@ fn versioned_archive_roundtrip_preserves_typed_body_rules_footer() {
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(
-        archive.snapshot.lifecycle_footers.body_rules.as_ref(),
-        Some(&typed),
-        "typed BDRF state must survive compressed archive encoding"
+        archive.snapshot.body_rules,
+        typed
     );
 
     let mut receiving = GameLogic::new();
@@ -812,53 +807,64 @@ fn versioned_archive_roundtrip_restores_exact_original_garrison_team() {
 }
 
 #[test]
-fn versioned_archive_roundtrip_preserves_schema66_typed_lifecycle_footers() {
-    let source = GameLogic::new();
+fn versioned_archive_restores_academy_counters_to_the_correct_player() {
+    use game_engine::common::system::kind_of::KindOfMask;
+
+    let mut source = GameLogic::new();
+    source.add_player(Player::new(1, Team::USA, "First", true));
+    source.add_player(Player::new(2, Team::China, "Second", false));
+    source
+        .get_player_mut(2)
+        .unwrap()
+        .academy_stats
+        .record_production_at(KindOfMask::FS_SUPPLY_CENTER.bits(), false, 9000);
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot.lifecycle_footers.clone();
-    for (name, present) in [
-        ("APRO", typed.player_academy.is_some()),
-        ("SLSR", typed.side_script_lists.is_some()),
-    ] {
-        assert!(present, "typed {name} continuation must be captured");
-    }
+    assert!(snapshot.world_runtime.side_scripts.is_some());
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(archive.snapshot.player_team, snapshot.player_team);
     assert_eq!(
-        archive.snapshot.lifecycle_footers, typed,
-        "typed schema-66 footer state must survive compressed archive encoding"
+        archive.snapshot.world_runtime.side_scripts,
+        snapshot.world_runtime.side_scripts,
     );
+
+    let mut receiving = GameLogic::new();
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut receiving)
+        .unwrap();
+    assert!(!receiving.get_player(1).unwrap().academy_stats.had_a_supply_center());
+    assert!(receiving.get_player(2).unwrap().academy_stats.had_a_supply_center());
+    for id in [1, 2] {
+        assert_eq!(
+            receiving.get_player(id).unwrap().academy_stats,
+            source.get_player(id).unwrap().academy_stats.snapshot(),
+        );
+    }
+
+    let mut bad = archive.snapshot;
+    bad.players.push(bad.players[0].clone());
+    let prior = receiving.get_player(2).unwrap().academy_stats.snapshot();
+    assert!(builder.restore_from_snapshot(&bad, &mut receiving).is_err());
+    assert_eq!(receiving.get_player(2).unwrap().academy_stats, prior);
 }
 
 #[test]
-fn malformed_typed_footer_rows_are_rejected_before_restore() {
-    let source = GameLogic::new();
+fn malformed_world_records_are_rejected_before_restore() {
+    let mut source = GameLogic::new();
+    source.add_player(Player::new(1, Team::USA, "Owner", true));
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
-    let make_snapshot = || builder.create_world_snapshot(&source).unwrap();
-    // Malformed typed bodies are rejected by snapshot validation before any
-    // restore phase can mutate a receiver.
     for corrupt in [
+        |bad: &mut WorldSnapshot| bad.players.push(bad.players[0].clone()),
         |bad: &mut WorldSnapshot| {
-            let players = &mut bad.lifecycle_footers
-                .player_academy
-                .as_mut()
-                .unwrap()
-                .players;
-            let stats = game_engine::common::rts::academy_stats::AcademyStats::new();
-            players.extend([(1, stats.clone()), (1, stats)]);
+            bad.a10_flight.as_mut().unwrap().lighting.time_of_day = u8::MAX;
         },
         |bad: &mut WorldSnapshot| {
-            bad.player_team
-                .players
-                .as_mut()
-                .unwrap()
-                .host_starting_cash_source = None;
+            bad.player_team.players.as_mut().unwrap().host_starting_cash_source = None;
         },
     ] {
-        let mut bad = make_snapshot();
+        let mut bad = builder.create_world_snapshot(&source).unwrap();
         corrupt(&mut bad);
         assert!(crate::save_load::snapshot::validate_decoded_world_snapshot(&bad).is_err());
     }

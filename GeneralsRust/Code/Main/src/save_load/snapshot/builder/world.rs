@@ -105,7 +105,7 @@ impl SnapshotBuilder {
         super::super::player_team_chunks::validate_world_capsule(snapshot)?;
         super::super::world_codec::validate_entity_records(snapshot)?;
         snapshot.lifecycle_records.validate()?;
-        snapshot.lifecycle_footers.validate()?;
+        super::super::world_codec::validate_session_records(snapshot)?;
         super::super::mob_member_persist::validate(snapshot)?;
         // Native input owns squads; validate its typed wire before world mutation.
         let _ = super::super::hotkey_squad_persist::read_typed_control_groups(
@@ -240,14 +240,6 @@ impl SnapshotBuilder {
             weapon_leech: snapshot::weapon_leech_persist::capture_record(game_logic),
             ..Default::default()
         };
-        let lifecycle_footers = snapshot::LifecycleFooterSnapshots {
-            ai_player_queue: Some(snapshot::ai_player_queue_persist::capture(game_logic)?),
-            a10_flight: Some(snapshot::a10_flight_persist::capture(game_logic)?),
-            body_rules: Some(snapshot::body_rules_persist::capture(game_logic)),
-            player_academy: Some(snapshot::player_academy_persist::capture(game_logic)),
-            side_script_lists: Some(snapshot::script_lists_persist::capture(game_logic)?),
-            ..Default::default()
-        };
 
         let shroud = self.snapshot_shroud_state(game_logic)?;
         let object_sightings = if shroud.grid.is_some() {
@@ -274,6 +266,10 @@ impl SnapshotBuilder {
             terrain: self.snapshot_terrain(game_logic)?,
             weather: self.snapshot_weather(game_logic)?,
             ai_players: self.snapshot_ai_players(game_logic)?,
+            ai_player_queue: Some(snapshot::ai_player_queue_persist::capture(game_logic)?),
+            body_rules: snapshot::body_rules_persist::capture(game_logic),
+            initial_skirmish: None,
+            a10_flight: Some(snapshot::a10_flight_persist::capture(game_logic)?),
             session_clock: game_logic.snapshot_session_clock(),
             special_power_strikes: self.snapshot_special_power_strikes(game_logic)?,
             combat_particles,
@@ -313,19 +309,16 @@ impl SnapshotBuilder {
             airfield_parking: self.snapshot_airfield_parking(game_logic),
             world_runtime: {
                 #[cfg(feature = "game_client")]
-                {
-                    if let Some(client) = client {
-                        super::super::world_runtime_persist::capture_world_runtime_with_client(
-                            game_logic, client,
-                        )
-                    } else {
-                        super::super::world_runtime_persist::capture_world_runtime(game_logic)
-                    }
-                }
+                let mut runtime = if let Some(client) = client {
+                    snapshot::world_runtime_persist::capture_world_runtime_with_client(game_logic, client)
+                } else {
+                    snapshot::world_runtime_persist::capture_world_runtime(game_logic)
+                };
                 #[cfg(not(feature = "game_client"))]
-                {
-                    super::super::world_runtime_persist::capture_world_runtime(game_logic)
-                }
+                let mut runtime = snapshot::world_runtime_persist::capture_world_runtime(game_logic);
+
+                runtime.side_scripts = Some(snapshot::script_lists_persist::capture(game_logic)?);
+                runtime
             },
             object_experience_trackers: self.snapshot_object_experience_trackers(game_logic),
             object_command_sets: self.snapshot_object_command_sets(game_logic),
@@ -344,7 +337,6 @@ impl SnapshotBuilder {
             },
             dynamic_debris_generations: game_logic.current_dynamic_debris_generations(),
             lifecycle_records,
-            lifecycle_footers,
         };
         snapshot
             .pending_combat
@@ -420,7 +412,7 @@ impl SnapshotBuilder {
         }
         super::super::world_codec::validate_entity_records(snapshot)?;
         snapshot.lifecycle_records.validate()?;
-        snapshot.lifecycle_footers.validate()?;
+        super::super::world_codec::validate_session_records(snapshot)?;
         super::super::mob_member_persist::validate(snapshot)?;
         let bridge_behavior =
             super::super::bridge_behavior_persist::prepare(
@@ -624,7 +616,7 @@ impl SnapshotBuilder {
         )?;
 
         let body_rules_candidate =
-            super::super::body_rules_persist::prepare_from_snapshot(snapshot)?;
+            super::super::body_rules_persist::decode_policy(&snapshot.body_rules)?;
         generals_sim::railroad::HostRailroadRegistry::validate_continuations(
             &snapshot.railroad_cars,
             |id| snapshot.objects.contains_key(&id),
@@ -758,9 +750,7 @@ impl SnapshotBuilder {
         game_logic
             .admit_dynamic_debris_runtime_state(debris_mask, snapshot.dynamic_debris_generations);
 
-        if let Some(policy) = body_rules_candidate {
-            game_logic.install_validated_body_damage_policy(policy);
-        }
+        game_logic.install_validated_body_damage_policy(body_rules_candidate);
 
         // Lighting was validated with every other capsule before retirement.
         // Commit the prepared rules before Players and Objects are rebuilt.
@@ -1050,7 +1040,6 @@ impl SnapshotBuilder {
         let map_bridge_bindings = bridge_behavior
             .map(|saved| saved.apply(game_logic))
             .unwrap_or_default();
-        super::super::player_academy_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::object_runtime::apply(snapshot, game_logic)?;
         super::super::ai_player_queue_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::inferno_fire_persist::apply(

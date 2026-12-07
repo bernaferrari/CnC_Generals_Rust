@@ -478,6 +478,7 @@ impl SnapshotBuilder {
                 upgrades: Vec::new(),
                 research_queue: Self::sorted_unique_strings(player.queued_upgrades.iter().cloned()),
                 statistics: self.snapshot_player_statistics(player),
+                academy_stats: player.academy_stats.snapshot(),
             };
             players.push(snapshot);
         }

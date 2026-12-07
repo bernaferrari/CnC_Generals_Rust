@@ -38,10 +38,11 @@ constructor value after load, as it does in C++.
 An aircraft following linked waypoints also saves its current map waypoint.
 The receiving map supplies the outgoing links when that leg ends.
 The world includes ordered requests and pickup history. Player records carry
-rank, research, statistics, and sabotage deadlines. The TeamFactory record
-retains exact team instance identities and ordered membership. The save stores
-paradrop, leaflet drop, and Sneak Attack missions directly, including the
-ordered pulses that have yet to fire.
+rank, research, statistics, Academy counters, and sabotage deadlines. The
+script runtime record carries the side-script lists and their continuation. The
+TeamFactory record retains exact team instance identities and ordered membership.
+Paradrop, leaflet drop, and Sneak Attack records include the ordered pulses
+that have yet to fire.
 The required partition record saves cell membership, pending work in order,
 and cash and threat totals for the admitted grid. Each installed weapon
 stores its firing deadlines, FX deadline, and barrel cursor with its slot.
