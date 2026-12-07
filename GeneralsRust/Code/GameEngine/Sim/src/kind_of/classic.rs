@@ -670,3 +670,23 @@ pub fn parse_kind_of(token: &str) -> Option<KindOf> {
         _ => None,
     }
 }
+
+/// Parse the legacy INI KindOf list, retaining its permissive token handling.
+pub fn parse_kind_of_mask(tokens: &[&str]) -> u128 {
+    let mut mask = 0;
+    for token in tokens.iter().copied().filter(|t| *t != "=") {
+        if token.eq_ignore_ascii_case("KindOf") || token.eq_ignore_ascii_case("ForbiddenKindOf") {
+            continue;
+        }
+        if token.eq_ignore_ascii_case("ALL") {
+            return u128::MAX;
+        }
+        if token.eq_ignore_ascii_case("NONE") {
+            continue;
+        }
+        if let Some(kind) = parse_kind_of(token) {
+            mask |= kind.cpp_mask();
+        }
+    }
+    mask
+}

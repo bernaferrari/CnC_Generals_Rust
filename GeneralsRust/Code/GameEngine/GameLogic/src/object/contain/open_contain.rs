@@ -27,7 +27,7 @@ use crate::modules::{
     UpdateSleepTime,
 };
 use crate::object::Object;
-use crate::object::behavior::auto_heal_behavior::parse_kind_of_mask;
+use generals_sim::kind_of::classic::parse_kind_of_mask;
 use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::die::{
     DieMuxData, parse_death_type_flags_tokens, parse_object_status_mask_tokens,

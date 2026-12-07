@@ -163,7 +163,7 @@ pub use grant_stealth_behavior::{
 };
 pub use spy_vision_update::*;
 pub use stealth_detector_update::{
-    StealthDetectorUpdate, StealthDetectorUpdateFactory, StealthDetectorUpdateModuleData,
+    StealthDetectorUpdate, StealthDetectorUpdateFactory,
 };
 
 // Base/Building module exports

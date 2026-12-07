@@ -137,7 +137,7 @@ fn parse_ignore_target_types(
     data: &mut DemoTrapUpdateModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    data.ignore_kind_of = crate::object::behavior::auto_heal_behavior::parse_kind_of_mask(tokens);
+    data.ignore_kind_of = generals_sim::kind_of::classic::parse_kind_of_mask(tokens);
     Ok(())
 }
 

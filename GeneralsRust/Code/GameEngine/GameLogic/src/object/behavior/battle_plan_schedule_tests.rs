@@ -3,9 +3,8 @@
 //! StealthDetectorUpdate.cpp:82–85; no fabricated countdown or wake sentinel.
 use super::*;
 use crate::object::ModuleUpdateProxy;
-use crate::object::behavior::stealth_detector_update::{
-    StealthDetectorUpdateModuleData, stealth_detector_update_tests::DetectorFixture,
-};
+use crate::object::behavior::stealth_detector_update::stealth_detector_update_tests::DetectorFixture;
+use generals_sim::stealth_detector::StealthDetectorUpdateModuleData;
 use crate::object::object_thing::ObjectThingHandle;
 use crate::player::{Player, player_list};
 use crate::team::Team;

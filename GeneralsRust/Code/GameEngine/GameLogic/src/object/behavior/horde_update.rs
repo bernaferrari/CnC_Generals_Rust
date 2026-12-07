@@ -204,7 +204,7 @@ fn parse_kindof(
     data: &mut HordeUpdateModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    data.kindof = crate::object::behavior::auto_heal_behavior::parse_kind_of_mask(tokens);
+    data.kindof = generals_sim::kind_of::classic::parse_kind_of_mask(tokens);
     Ok(())
 }
 

@@ -13,6 +13,8 @@ use crate::common::{
     ParticleSystemTemplate, Real, UnsignedInt, UpgradeMaskType, XferVersion,
 };
 
+use generals_sim::kind_of::classic::parse_kind_of_mask;
+
 use crate::damage::{BodyDamageType, DamageInfo, DamageType, DeathType};
 use crate::helpers::{TheGameLogic, TheInGameUI, TheParticleSystemManager};
 use crate::modules::{
@@ -106,27 +108,6 @@ fn object_matches_kind_mask(obj: &GameObject, mask: KindOfMaskType) -> bool {
     }
 
     false
-}
-
-pub(crate) use generals_sim::kind_of::classic::parse_kind_of;
-
-pub(crate) fn parse_kind_of_mask(tokens: &[&str]) -> KindOfMaskType {
-    let mut mask: KindOfMaskType = 0;
-    for token in tokens.iter().copied().filter(|t| *t != "=") {
-        if token.eq_ignore_ascii_case("KindOf") || token.eq_ignore_ascii_case("ForbiddenKindOf") {
-            continue;
-        }
-        if token.eq_ignore_ascii_case("ALL") {
-            return KIND_OF_MASK_ALL;
-        }
-        if token.eq_ignore_ascii_case("NONE") {
-            continue;
-        }
-        if let Some(kind) = parse_kind_of(token) {
-            mask |= kind.cpp_mask();
-        }
-    }
-    mask
 }
 
 fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {

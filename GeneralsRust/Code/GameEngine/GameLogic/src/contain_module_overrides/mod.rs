@@ -18,6 +18,7 @@ use generals_sim::fire_spread::{FireSpreadUpdateModuleData, FlammableUpdateModul
 use generals_sim::object::animation_steering::AnimationSteeringUpdateModuleData;
 use generals_sim::object::float_update::FloatUpdateModuleData;
 use generals_sim::object::prone_update::ProneUpdateModuleData;
+use generals_sim::stealth_detector::StealthDetectorUpdateModuleData;
 
 use crate::common::{AsciiString, Coord3D, INVALID_ID, ObjectID, TheGameLogic};
 use crate::modules::{BehaviorModuleInterface, ContainModuleInterface};
@@ -203,7 +204,7 @@ use crate::object::behavior::spectre_gunship_update::{
     SpectreGunshipUpdate, SpectreGunshipUpdateModuleData,
 };
 use crate::object::behavior::stealth_detector_update::{
-    StealthDetectorUpdate, StealthDetectorUpdateModule, StealthDetectorUpdateModuleData,
+    StealthDetectorUpdate, StealthDetectorUpdateModule,
 };
 use crate::object::behavior::sticky_bomb_update::{
     sticky_bomb_update_data_factory, sticky_bomb_update_module_factory,

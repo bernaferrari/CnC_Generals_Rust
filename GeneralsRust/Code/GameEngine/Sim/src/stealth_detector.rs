@@ -4,6 +4,9 @@ use game_engine::common::random_value::SessionRandom;
 use game_engine::common::system::kind_of::KindOfMask;
 use serde::{Deserialize, Serialize};
 
+mod authored;
+pub use authored::StealthDetectorUpdateModuleData;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct DetectorState {
     pub enabled: bool,
@@ -18,6 +21,19 @@ pub struct DetectorState {
 }
 
 impl DetectorState {
+    /// C++ StealthDetectorUpdate construction applies the authored settings.
+    /// The host supplies the deadline before staggering the first scan.
+    pub fn from_authored(settings: &StealthDetectorUpdateModuleData, next_scan_frame: u32) -> Self {
+        Self {
+            enabled: !settings.initially_disabled,
+            range: settings.detection_range.max(0.0),
+            rate_frames: settings.update_rate,
+            required_kinds: settings.extra_detect_kindof,
+            forbidden_kinds: settings.extra_detect_kindof_not,
+            next_scan_frame,
+        }
+    }
+
     pub fn configure(&mut self, enabled: bool, range: f32, rate_frames: u32) {
         let range = range.max(0.0);
         if self.enabled != enabled

@@ -217,3 +217,57 @@ fn authored_detector_creation_draws_once_from_the_receiving_world() {
         peer_wake
     );
 }
+
+#[test]
+fn authored_detector_settings_and_saved_wake_belong_to_the_receiving_world() {
+    use crate::save_load::snapshot::SnapshotBuilder;
+    use game_engine::common::system::kind_of::KindOfMask;
+
+    const NAME: &str = "SharedDetector";
+    const ACTIVE: &str = "Behavior = StealthDetectorUpdate DetectorTag\n\
+        DetectionRange = 450\nDetectionRate = 500\nExtraRequiredKindOf = INFANTRY\n\
+        ExtraForbiddenKindOf = AIRCRAFT\nCanDetectWhileContained = Yes\nEnd\n";
+    const DORMANT: &str = "Behavior = StealthDetectorUpdate DetectorTag\n\
+        DetectionRange = 125\nDetectionRate = 1000\nExtraRequiredKindOf = VEHICLE\n\
+        ExtraForbiddenKindOf = INFANTRY\nInitiallyDisabled = Yes\nEnd\n";
+
+    let mut first = GameLogic::new();
+    let mut peer = GameLogic::new();
+    admit(&mut first, NAME, ACTIVE);
+    admit(&mut peer, NAME, DORMANT);
+    let id = create(&mut first, NAME);
+    assert_eq!(id, create(&mut peer, NAME));
+
+    let object = first.host_object_mut(id).unwrap();
+    assert!(object.detector.enabled);
+    assert_eq!(object.detector.range, 450.0);
+    assert_eq!(object.detector.rate_frames, 15);
+    assert_eq!(object.detector.required_kinds, KindOfMask::INFANTRY.bits());
+    assert_eq!(object.detector.forbidden_kinds, KindOfMask::AIRCRAFT.bits());
+    assert!((1..=15).contains(&object.detector.next_scan_frame));
+    object.detector.next_scan_frame = 42;
+    let active_state = object.detector;
+
+    let object = peer.host_object(id).unwrap();
+    let peer_state = object.detector;
+    assert!(!peer_state.enabled);
+    assert_eq!(peer_state.range, 125.0);
+    assert_eq!(peer_state.rate_frames, 30);
+    assert_eq!(peer_state.next_scan_frame, 0);
+    assert_eq!(peer_state.required_kinds, KindOfMask::VEHICLE.bits());
+    assert_eq!(peer_state.forbidden_kinds, KindOfMask::INFANTRY.bits());
+    assert!(!object.authored_stealth_detector().unwrap().can_detect_while_transported);
+
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&first).unwrap();
+    let bytes = generals_save::encode(&snapshot).unwrap();
+    let snapshot = generals_save::decode(&bytes).unwrap();
+    let mut restored = GameLogic::new();
+    admit(&mut restored, NAME, ACTIVE);
+    builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
+
+    let object = restored.host_object(id).unwrap();
+    assert_eq!(object.detector, active_state);
+    assert!(object.authored_stealth_detector().unwrap().can_detect_while_transported);
+    assert_eq!(peer.host_object(id).unwrap().detector, peer_state);
+}

@@ -91,7 +91,7 @@ fn parse_primary_target_types(
     tokens: &[&str],
 ) -> Result<(), INIError> {
     data.primary_target_kind_of =
-        crate::object::behavior::auto_heal_behavior::parse_kind_of_mask(tokens);
+        generals_sim::kind_of::classic::parse_kind_of_mask(tokens);
     Ok(())
 }
 
@@ -101,7 +101,7 @@ fn parse_secondary_target_types(
     tokens: &[&str],
 ) -> Result<(), INIError> {
     data.secondary_target_kind_of =
-        crate::object::behavior::auto_heal_behavior::parse_kind_of_mask(tokens);
+        generals_sim::kind_of::classic::parse_kind_of_mask(tokens);
     Ok(())
 }
 

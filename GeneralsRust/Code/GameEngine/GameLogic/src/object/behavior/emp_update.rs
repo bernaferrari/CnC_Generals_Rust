@@ -16,7 +16,7 @@ use crate::helpers::{TheGameLogic, TheParticleSystemManager, ThePartitionManager
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::auto_heal_behavior::parse_kind_of_mask;
+use generals_sim::kind_of::classic::parse_kind_of_mask;
 use crate::object::behavior::behavior_module::BehaviorModuleData;
 use crate::object::{
     DrawableArcExt, INVALID_ID as OBJECT_INVALID_ID, Object as GameObject, drawable::TintStatus,

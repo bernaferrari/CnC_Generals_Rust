@@ -2,6 +2,7 @@ use generals_sim::object::locomotor::FinalPosition;
 use super::*;
 use game_engine::common::system::object_status_types::ObjectStatusMaskType as Mask;
 use generals_sim::scripting::object_actions::ObjectPanelFlag;
+use generals_sim::stealth_detector::{DetectorState, StealthDetectorUpdateModuleData};
 
 const PROJECTED_STATUS_MASK: u64 =
     Mask::STEALTHED.bits() | Mask::DETECTED.bits() | Mask::BOOBY_TRAPPED.bits();
@@ -843,12 +844,10 @@ impl Object {
     /// The authored `StealthDetectorUpdate` module data, if this template declares one.
     pub(crate) fn authored_stealth_detector(
         &self,
-    ) -> Option<impl std::ops::Deref<Target = gamelogic::object::behavior::StealthDetectorUpdateModuleData> + '_> {
+    ) -> Option<impl std::ops::Deref<Target = StealthDetectorUpdateModuleData> + '_> {
         self.thing()
             .template
-            .authored_module_data::<gamelogic::object::behavior::StealthDetectorUpdateModuleData>(
-                "StealthDetectorUpdate",
-            )
+            .authored_module_data::<StealthDetectorUpdateModuleData>("StealthDetectorUpdate")
     }
 
     /// C++ `StealthDetectorUpdate` construction (StealthDetectorUpdate.cpp:53-120):
@@ -857,24 +856,12 @@ impl Object {
     /// DetectionRate and Extra{Required,Forbidden}KindOf. Returns whether the
     /// module is authored.
     pub(crate) fn install_authored_stealth_detector(&mut self) -> bool {
-        let Some((enabled, range, rate, required, forbidden)) =
-            self.authored_stealth_detector().map(|data| {
-                (
-                    !data.initially_disabled,
-                    data.detection_range,
-                    data.update_rate,
-                    data.extra_detect_kindof,
-                    data.extra_detect_kindof_not,
-                )
-            })
-        else {
+        let Some(configured) = self.authored_stealth_detector().map(|data| {
+            DetectorState::from_authored(&data, self.detector.next_scan_frame)
+        }) else {
             return false;
         };
-        self.detector.enabled = enabled;
-        self.detector.range = range.max(0.0);
-        self.detector.rate_frames = rate;
-        self.detector.required_kinds = required;
-        self.detector.forbidden_kinds = forbidden;
+        self.detector = configured;
         true
     }
 

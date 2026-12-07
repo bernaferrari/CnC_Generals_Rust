@@ -209,65 +209,6 @@ fn installed_detector_unwind_retires_exact_owner() {
 }
 
 #[test]
-fn canonical_detector_defaults_match_cpp_module_data() {
-    let data = StealthDetectorUpdateModuleData::default();
-    assert_eq!(data.update_rate, 1);
-    assert_eq!(data.detection_range, 0.0);
-    assert!(!data.initially_disabled);
-    assert!(data.ping_sound.is_none() && data.loud_ping_sound.is_none());
-    assert!(data.ir_beacon_particle_sys.is_none() && data.ir_particle_sys.is_none());
-    assert!(data.ir_bright_particle_sys.is_none() && data.ir_grid_particle_sys.is_none());
-    assert!(data.ir_particle_sys_bone.is_empty());
-    assert_eq!(
-        (data.extra_detect_kindof, data.extra_detect_kindof_not),
-        (0, 0)
-    );
-    assert!(!data.can_detect_while_garrisoned && !data.can_detect_while_transported);
-}
-
-fn parse_field(data: &mut StealthDetectorUpdateModuleData, token: &str, values: &[&str]) {
-    let field = STEALTH_DETECTOR_UPDATE_FIELDS
-        .iter()
-        .find(|field| field.token == token)
-        .expect("authored detector INI field");
-    (field.parse)(&mut INI::new(), data, values).unwrap();
-}
-
-#[test]
-fn canonical_detector_ini_uses_logic_frames_and_authored_fields() {
-    let mut data = StealthDetectorUpdateModuleData::default();
-    parse_field(&mut data, "DetectionRate", &["=", "1000"]);
-    parse_field(&mut data, "DetectionRange", &["=", "123.5"]);
-    parse_field(&mut data, "InitiallyDisabled", &["=", "Yes"]);
-    parse_field(&mut data, "PingSound", &["=", "DetectorPing"]);
-    parse_field(&mut data, "LoudPingSound", &["=", "NONE"]);
-    parse_field(&mut data, "IRParticleSysName", &["=", "DetectorPulse"]);
-    parse_field(&mut data, "IRParticleSysBone", &["=", "RadarBone"]);
-    parse_field(
-        &mut data,
-        "ExtraRequiredKindOf",
-        &["=", "INFANTRY", "VEHICLE"],
-    );
-    parse_field(&mut data, "ExtraForbiddenKindOf", &["=", "AIRCRAFT"]);
-    parse_field(&mut data, "CanDetectWhileGarrisoned", &["=", "Yes"]);
-    parse_field(&mut data, "CanDetectWhileContained", &["=", "Yes"]);
-    assert_eq!(data.update_rate, 30);
-    assert_eq!(data.detection_range, 123.5);
-    assert!(data.initially_disabled);
-    assert_eq!(data.ping_sound.as_deref(), Some("DetectorPing"));
-    assert!(data.loud_ping_sound.is_none());
-    assert_eq!(data.ir_particle_sys.as_deref(), Some("DetectorPulse"));
-    assert_eq!(data.ir_particle_sys_bone, "RadarBone");
-    assert!(data.can_detect_while_garrisoned && data.can_detect_while_transported);
-    use game_engine::common::system::kind_of::KindOfMask;
-    assert_eq!(
-        data.extra_detect_kindof,
-        (KindOfMask::INFANTRY | KindOfMask::VEHICLE).bits()
-    );
-    assert_eq!(data.extra_detect_kindof_not, KindOfMask::AIRCRAFT.bits());
-}
-
-#[test]
 fn authored_factory_exposes_one_detector_for_control_update_and_snapshot() {
     let _guard = crate::test_sync::lock();
     let now = crate::helpers::TheGameLogic::get_frame();

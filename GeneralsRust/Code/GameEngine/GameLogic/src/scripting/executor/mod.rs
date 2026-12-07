@@ -33,7 +33,7 @@ use crate::common::{
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, TheVictoryConditions};
 use crate::modules::AIAttitudeType;
-use crate::object::behavior::auto_heal_behavior::parse_kind_of;
+use generals_sim::kind_of::classic::parse_kind_of;
 use crate::object::object_types::ObjectTypes;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::special_power_template::get_special_power_store;
