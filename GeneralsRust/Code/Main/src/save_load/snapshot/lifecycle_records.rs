@@ -22,7 +22,6 @@ use generals_sim::money_crate::MoneyCratePickupHistorySnapshot;
 use super::score_keeper_persist::ScoreKeeperRecordSnapshot;
 use super::ai_team_persist::AiTeamRecordSnapshot;
 use super::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
-use super::native_die_persist::NativeDieRecordSnapshot;
 use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
 use super::partition_continuation_persist::PartitionContinuationRecordSnapshot;
 use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
@@ -42,9 +41,6 @@ pub struct LifecycleRecordSnapshots {
     pub partition_continuation: PartitionContinuationRecordSnapshot,
     /// Global Object order in the saved world, from head to tail.
     pub object_order: Vec<ObjectId>,
-    /// Native Die receipts, SlowDeath flight, and pending physical removals.
-    #[serde(default)]
-    pub native_die: NativeDieRecordSnapshot,
     #[serde(default)]
     pub battle_plans: Option<BattlePlanRecordSnapshot>,
     #[serde(default)]
@@ -128,7 +124,6 @@ impl LifecycleRecordSnapshots {
         if let Some(rows) = &self.subdual {
             super::subdual_persist::validate_typed_payload(rows)?;
         }
-        super::native_die_persist::validate_typed_payload(&self.native_die)?;
         if let Some(record) = &self.ai_teams {
             super::ai_team_persist::validate_typed_payload(record)?;
         }

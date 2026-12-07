@@ -770,7 +770,7 @@ fn retiring_wall_drops_the_deck_without_splatting_its_occupant() {
     ).unwrap().unwrap();
     assert!(hit.destroyed);
     assert!(world.pending_object_removal_snapshot().iter().any(|removal| {
-        removal.id == wall && removal.after_death
+        removal.id == wall && removal.needs_death_effects()
     }));
     peer.destroy_object(peer_wall).unwrap();
 

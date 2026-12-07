@@ -45,9 +45,7 @@ fn native_die_saved_inactive_unset_receiving_body_rejects_forged_fx_before_mutat
     let (source, id, template) = inactive();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let receipt = &mut snapshot.lifecycle_records.native_die.records[0];
-    assert_eq!(receipt.object_id, id.0);
-    receipt.completed.insert(0);
+    snapshot.objects.get_mut(&id).unwrap().native_die.runtime.completed.insert(0);
     let mut receiving = GameLogic::new();
     receiving.templates.insert(template.name.clone(), template);
     receiving.set_current_frame(779);

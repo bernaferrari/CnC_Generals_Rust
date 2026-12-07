@@ -23,6 +23,7 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
         &snapshot.objects,
     )?;
     snapshot.validate_pending_countermeasure_flares()?;
+    super::native_die_persist::validate_removals(snapshot)?;
     snapshot.special_power_strikes.validate_particle_settings()?;
     snapshot.combat_particles.validate().map_err(SaveLoadError::Corrupted)?;
     let mut generated_mines = std::collections::HashSet::new();
@@ -31,6 +32,7 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
             return Err(SaveLoadError::Corrupted("saved Object roster key must equal its nonzero identity".into()));
         }
         object.lifecycle.runtime.validate()?;
+        object.native_die.validate_shape()?;
         super::money_crate_persist::validate_crate(object)?;
         object.validate_module_continuations()?;
         object.lifecycle.runtime.validate_mine_owners(id, &mut generated_mines)?;

@@ -8,9 +8,9 @@ use generals_sim::object_death::ObjectDeathDieMux;
 pub(crate) struct NativeDieRuntime {
     pub(crate) completed: std::collections::BTreeSet<u32>,
     pub(crate) ai_dead: bool,
-    pub(crate) pending_create: Option<u32>,
-    /// Persisted by the versioned NDIE continuation, alongside the legacy receipts.
+    /// Synchronous CreateObjectDie dispatch must finish before capture.
     #[serde(skip)]
+    pub(crate) pending_create: Option<u32>,
     pub(crate) slow_death: Option<NativeSlowDeath>,
 }
 

@@ -157,7 +157,7 @@ fn snapshot_round_trips_a_pending_physical_removal_and_drains_it_once() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder
         .create_world_snapshot(&world)
-        .expect("NDIE v2 serializes pending removals after callbacks return");
+        .expect("pending removals serialize after callbacks return");
     let encoded = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let mut receiving = GameLogic::new();
@@ -179,7 +179,7 @@ fn snapshot_round_trips_a_pending_physical_removal_and_drains_it_once() {
         queued.iter().map(|record| record.id).collect::<Vec<_>>(),
         [id, second_id]
     );
-    assert!(queued.iter().all(|record| !record.after_death));
+    assert!(queued.iter().all(|record| !record.needs_death_effects()));
     for queued_id in [id, second_id] {
         let restored = receiving
             .host_object(queued_id)
@@ -462,7 +462,7 @@ fn invalid_physics_motion_uses_receiving_direct_delete_without_body_death() {
                 assert_eq!(pending.len(), 1);
                 assert_eq!(pending[0].id, id);
                 assert!(
-                    !pending[0].after_death,
+                    !pending[0].needs_death_effects(),
                     "direct deletion carries no death effects"
                 );
                 let other = peer.host_object(peer_id).unwrap();
@@ -510,7 +510,7 @@ fn invalid_physics_contact_runs_transport_delete_callbacks_before_physical_retir
                 pending.iter().map(|entry| entry.id).collect::<Vec<_>>(),
                 [parent, second, first]
             );
-            assert!(pending.iter().all(|entry| !entry.after_death));
+            assert!(pending.iter().all(|entry| !entry.needs_death_effects()));
             assert!(
                 world
                     .host_object(parent)

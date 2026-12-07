@@ -217,7 +217,7 @@ End
             world
                 .pending_object_removal_snapshot()
                 .iter()
-                .any(|record| record.id == parent && !record.after_death),
+                .any(|record| record.id == parent && !record.needs_death_effects()),
             "AggregateHealth uses GameLogic::destroyObject, not a second onDie"
         );
     }

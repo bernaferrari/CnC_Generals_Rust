@@ -35,7 +35,7 @@ mod native_emp_update;
 pub(crate) mod native_lifecycle;
 pub(crate) mod native_lifecycle_definition;
 pub(crate) mod physics_rules;
-pub(crate) use game_logic::kill_credit;
+pub(crate) use game_logic::{DestructionEvent, kill_credit};
 pub(crate) mod production_energy;
 mod script_ui;
 mod session_audio;

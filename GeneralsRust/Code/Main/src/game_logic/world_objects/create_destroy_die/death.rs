@@ -334,34 +334,16 @@ impl GameLogic {
             self.pathfinding_system.unregister_wall_piece(id);
         }
     }
-    pub(crate) fn pending_object_removal_snapshot(
-        &self,
-    ) -> Vec<crate::game_logic::kill_credit::PendingObjectRemoval> {
-        self.objects_to_destroy
-            .iter()
-            .map(
-                |event| crate::game_logic::kill_credit::PendingObjectRemoval {
-                    id: event.id,
-                    killer: event.killer,
-                    after_death: event.needs_death_effects(),
-                },
-            )
-            .collect()
-    }
-    pub(crate) fn restore_pending_object_removals(
-        &mut self,
-        records: Vec<crate::game_logic::kill_credit::PendingObjectRemoval>,
-    ) {
-        self.objects_to_destroy.clear();
-        for record in records {
-            self.objects_to_destroy.push_back(if record.after_death {
-                DestructionEvent::after_death(record.id, record.killer)
-            } else {
-                DestructionEvent::direct(record.id)
-            });
-        }
+    pub(crate) fn pending_object_removal_snapshot(&self) -> std::collections::VecDeque<DestructionEvent> {
+        self.objects_to_destroy.clone()
     }
 
+    pub(crate) fn restore_pending_object_removals(
+        &mut self,
+        removals: std::collections::VecDeque<DestructionEvent>,
+    ) {
+        self.objects_to_destroy = removals;
+    }
 
     fn enqueue_object_destruction_with_effects(
         &mut self,

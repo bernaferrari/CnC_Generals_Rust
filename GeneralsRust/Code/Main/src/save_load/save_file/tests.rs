@@ -1568,7 +1568,7 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
         source
             .pending_object_removal_snapshot()
             .iter()
-            .any(|row| row.id == removal_id && !row.after_death)
+            .any(|row| row.id == removal_id && !row.needs_death_effects())
     );
 
     if let Some(player) = source.get_player_mut(0) {
@@ -1591,21 +1591,16 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let ndie = &snapshot.lifecycle_records.native_die;
-    assert!(ndie.records.iter().any(|row| row.object_id == slow_id.0));
-    let slow_row = ndie
-        .slow_deaths
-        .iter()
-        .find(|row| row.object_id == slow_id.0)
-        .expect("seeded slow-death row");
-    let helicopter = slow_row.helicopter.expect("seeded helicopter state");
-    assert_eq!(helicopter.forward_angle_bits, (-0.0f32).to_bits());
-    assert_eq!(helicopter.forward_speed_bits, f32::MIN_POSITIVE.to_bits());
-    assert_eq!(helicopter.self_spin_bits, 0x3f80_0001);
+    let slow = snapshot.objects[&slow_id].native_die.runtime.slow_death
+        .expect("seeded slow-death continuation");
+    let helicopter = slow.helicopter.expect("seeded helicopter state");
+    assert_eq!(helicopter.forward_angle.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(helicopter.forward_speed.to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(helicopter.self_spin.to_bits(), 0x3f80_0001);
     assert!(
-        ndie.removals
+        snapshot.pending_object_removals
             .iter()
-            .any(|row| row.object_id == removal_id && !row.after_death)
+            .any(|row| row.id == removal_id && !row.needs_death_effects())
     );
 
     let player = snapshot.players.iter().find(|player| player.id == 0).unwrap();
@@ -1631,10 +1626,6 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
     let decoded = decode_versioned_archive(&archive);
-    assert_eq!(
-        decoded.snapshot.lifecycle_records.native_die,
-        snapshot.lifecycle_records.native_die
-    );
     assert_eq!(
         encode_snapshot_archive(&decoded.snapshot, &save_info),
         archive,
@@ -1668,7 +1659,7 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
         receiving
             .pending_object_removal_snapshot()
             .iter()
-            .any(|row| row.id == removal_id && !row.after_death)
+            .any(|row| row.id == removal_id && !row.needs_death_effects())
     );
 
     let player = receiving.get_player(0).expect("restored player");

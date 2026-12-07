@@ -47,24 +47,24 @@ impl GameLogic {
     }
 }
 
-#[derive(Debug)]
-pub(super) struct DestructionEvent {
-    pub(super) id: ObjectId,
-    pub(super) killer: Option<Team>,
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct DestructionEvent {
+    pub(crate) id: ObjectId,
+    pub(crate) killer: Option<Team>,
     completion: RemovalCompletion,
 }
 
 /// The owner-local removal list is not evidence that body death occurred.
 /// Existing death producers still have deferred effects to complete; a direct
 /// destroy request must never enter that phase.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum RemovalCompletion {
     PhysicalRemoval,
     FinishDeathEffects,
 }
 
 impl DestructionEvent {
-    pub(super) fn after_death(id: ObjectId, killer: Option<Team>) -> Self {
+    pub(crate) fn after_death(id: ObjectId, killer: Option<Team>) -> Self {
         Self {
             id,
             killer,
@@ -72,7 +72,7 @@ impl DestructionEvent {
         }
     }
 
-    pub(super) fn direct(id: ObjectId) -> Self {
+    pub(crate) fn direct(id: ObjectId) -> Self {
         Self {
             id,
             killer: None,
@@ -80,7 +80,7 @@ impl DestructionEvent {
         }
     }
 
-    pub(super) fn needs_death_effects(&self) -> bool {
+    pub(crate) fn needs_death_effects(&self) -> bool {
         self.completion == RemovalCompletion::FinishDeathEffects
     }
 }

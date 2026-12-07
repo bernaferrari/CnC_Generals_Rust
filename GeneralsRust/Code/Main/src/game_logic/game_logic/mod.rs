@@ -34,7 +34,7 @@ mod script_camera;
 pub(crate) use camera_continuation::LogicCameraContinuation;
 
 pub(self) use ambient_sound_retries::AmbientSoundRetries;
-pub(self) use authority::DestructionEvent;
+pub(crate) use authority::DestructionEvent;
 pub(crate) use authority::{AcceptedGatherCommand, SupplyDropoffEvent};
 pub use authority::{
     CommandPipelineOp, DirectPlayerOrder, HordeGrantCounter, HostObjectIdOp, HostObjectIdResult,

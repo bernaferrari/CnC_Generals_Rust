@@ -11,14 +11,6 @@ pub(crate) enum KillScorePhase {
     Complete,
 }
 
-/// Ordered Rust mid-phase save continuation, not an original wire record.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub(crate) struct PendingObjectRemoval {
-    pub(crate) id: ObjectId,
-    pub(crate) killer: Option<super::Team>,
-    pub(crate) after_death: bool,
-}
-
 impl GameLogic {
     /// Keep both source and victim installed. Capture only the immutable facts
     /// required to release their borrows before Player and native callbacks.

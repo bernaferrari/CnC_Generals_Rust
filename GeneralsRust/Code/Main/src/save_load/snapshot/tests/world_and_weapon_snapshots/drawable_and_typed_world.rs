@@ -526,6 +526,7 @@ fn typed_world_round_trips_weapon_fx_deadlines_in_sparse_slots() {
     world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     let mut object = ObjectSnapshot {
         lifecycle: Box::default(),
+        native_die: Default::default(),
         spawn_behavior: None,
         id: object_id,
         ..super::super::test_snapshot_defaults::default_object_snapshot()

@@ -1,211 +1,106 @@
-//! Die receipts and authored SlowDeath flight continuations.
-use super::{ObjectSnapshot, WorldSnapshot};
+//! Die receipts and authored SlowDeath on the Object, with ordered world removals.
+use super::WorldSnapshot;
+use crate::game_logic::kill_credit::KillScorePhase;
 use crate::game_logic::native_die_definition::{
-    NativeDieDeclaration, NativeDieKind, NativeDieRuntime, NativeHelicopterFlight, NativeSlowDeath, NativeSlowFamily, SlowDeathFlight,
+    NativeDieDeclaration, NativeDieKind, NativeDieRuntime, NativeSlowDeath, NativeSlowFamily,
+    SlowDeathFlight,
 };
-use crate::game_logic::{GameLogic, Object, ObjectId};
+use crate::game_logic::{GameLogic, Object};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
 
-const MAX_BYTES: usize = 16 * 1024 * 1024;
-struct Record {
-    id: u32,
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct NativeDieObjectSnapshot {
     declarations: Option<Vec<String>>,
-    runtime: NativeDieRuntime,
+    pub(crate) runtime: NativeDieRuntime,
     score_completed: bool,
 }
-/// Native Die receipts and queued physical removals saved with the world.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct NativeDieRecordSnapshot {
-    pub records: Vec<NativeDieObjectSnapshot>,
-    pub removals: Vec<NativeDieRemovalSnapshot>,
-    pub slow_deaths: Vec<NativeDieSlowDeathSnapshot>,
-}
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NativeDieObjectSnapshot {
-    pub object_id: u32,
-    pub declarations: Option<Vec<String>>,
-    pub completed: std::collections::BTreeSet<u32>,
-    pub ai_dead: bool,
-    pub score_completed: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NativeDieRemovalSnapshot {
-    pub object_id: ObjectId,
-    pub killer: Option<crate::game_logic::Team>,
-    pub after_death: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NativeDieSlowDeathSnapshot {
-    pub object_id: u32,
-    pub source_index: u32,
-    pub midpoint_frame: u32,
-    pub flight: SlowDeathFlight,
-    pub helicopter: Option<NativeHelicopterFlightSnapshot>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NativeHelicopterFlightSnapshot {
-    pub forward_angle_bits: u32,
-    pub forward_speed_bits: u32,
-    pub self_spin_bits: u32,
-    pub spin_towards_maximum: bool,
-    pub last_spin_update: u32,
-    pub blade_frames: u32,
-    pub hit_ground: Option<u32>,
-    pub retired: bool,
-}
-
-fn capture_die_row(
-    id: ObjectId,
-    declarations: Option<Vec<String>>,
-    runtime: &NativeDieRuntime,
-    score_completed: bool,
-) -> NativeDieObjectSnapshot {
-    NativeDieObjectSnapshot {
-        object_id: id.0,
-        declarations,
-        completed: runtime.completed.clone(),
-        ai_dead: runtime.ai_dead,
-        score_completed,
-    }
-}
-
-fn runtime_from_typed(row: &NativeDieObjectSnapshot) -> NativeDieRuntime {
-    NativeDieRuntime {
-        completed: row.completed.clone(),
-        ai_dead: row.ai_dead,
-        pending_create: None,
-        slow_death: None,
-    }
-}
-
-fn removal_to_typed(row: &crate::game_logic::kill_credit::PendingObjectRemoval) -> NativeDieRemovalSnapshot {
-    NativeDieRemovalSnapshot {
-        object_id: row.id,
-        killer: row.killer,
-        after_death: row.after_death,
-    }
-}
-
-fn removal_from_typed(row: &NativeDieRemovalSnapshot) -> crate::game_logic::kill_credit::PendingObjectRemoval {
-    crate::game_logic::kill_credit::PendingObjectRemoval {
-        id: row.object_id,
-        killer: row.killer,
-        after_death: row.after_death,
-    }
-}
-
-fn helicopter_to_typed(row: &NativeHelicopterFlight) -> NativeHelicopterFlightSnapshot {
-    NativeHelicopterFlightSnapshot {
-        forward_angle_bits: row.forward_angle.to_bits(),
-        forward_speed_bits: row.forward_speed.to_bits(),
-        self_spin_bits: row.self_spin.to_bits(),
-        spin_towards_maximum: row.spin_towards_maximum,
-        last_spin_update: row.last_spin_update,
-        blade_frames: row.blade_frames,
-        hit_ground: row.hit_ground,
-        retired: row.retired,
-    }
-}
-
-fn helicopter_from_typed(row: &NativeHelicopterFlightSnapshot) -> NativeHelicopterFlight {
-    NativeHelicopterFlight {
-        forward_angle: f32::from_bits(row.forward_angle_bits),
-        forward_speed: f32::from_bits(row.forward_speed_bits),
-        self_spin: f32::from_bits(row.self_spin_bits),
-        spin_towards_maximum: row.spin_towards_maximum,
-        last_spin_update: row.last_spin_update,
-        blade_frames: row.blade_frames,
-        hit_ground: row.hit_ground,
-        retired: row.retired,
-    }
-}
-
-fn validate_helicopter(row: &NativeHelicopterFlightSnapshot) -> SaveLoadResult<()> {
-    if ![
-        row.forward_angle_bits,
-        row.forward_speed_bits,
-        row.self_spin_bits,
-    ]
-    .iter()
-    .all(|bits| f32::from_bits(*bits).is_finite())
-    {
-        return Err(corrupted("non-finite helicopter slow-death state"));
-    }
-    Ok(())
-}
-
-pub(crate) fn validate_typed_payload(row: &NativeDieRecordSnapshot) -> SaveLoadResult<()> {
-    let mut owners = std::collections::HashSet::new();
-    for record in &row.records {
-        if record.object_id == 0 || !owners.insert(record.object_id) {
-            return Err(corrupted("invalid or duplicate native Die owner"));
+impl NativeDieObjectSnapshot {
+    pub(super) fn capture(object: &Object) -> SaveLoadResult<Self> {
+        if object.native_die_runtime.pending_create.is_some() {
+            return Err(corrupted(format!(
+                "object {} has incomplete CreateObjectDie dispatch; finish its synchronous creation before saving",
+                object.id.0
+            )));
         }
-    }
-    let mut removals = std::collections::HashSet::new();
-    for removal in &row.removals {
-        if removal.object_id.0 == 0 || !removals.insert(removal.object_id) {
-            return Err(corrupted("invalid or duplicate pending removal owner"));
+        let declarations = object
+            .thing()
+            .template
+            .native_die_declarations
+            .as_deref()
+            .unwrap_or(&[]);
+        if !object
+            .native_die_runtime
+            .validate(declarations, object.has_ai_update_interface())
+        {
+            return Err(corrupted(format!(
+                "invalid runtime for object {}",
+                object.id.0
+            )));
         }
-    }
-    let mut slow_deaths = std::collections::HashSet::new();
-    for slow in &row.slow_deaths {
-        if !owners.contains(&slow.object_id) || !slow_deaths.insert(slow.object_id) {
-            return Err(corrupted("invalid, unknown, or duplicate SlowDeath owner"));
+        validate_temporal(
+            &object.native_die_runtime,
+            declarations,
+            object.status.on_die_started,
+            object.status.destroyed
+                || (object.status.effectively_dead && !object.is_inactive_body()),
+        )?;
+        if let Some(receipt) = object.native_die_runtime.slow_death {
+            validate_slow_death_continuation(
+                Some(receipt),
+                object
+                    .slow_death
+                    .as_ref()
+                    .map(|timer| (timer.begin_frame, timer.destroy_at_frame)),
+                object.jet_slow_death.is_some(),
+                declarations,
+                Some(object),
+            )?;
         }
-        if let Some(helicopter) = &slow.helicopter {
-            validate_helicopter(helicopter)?;
+        if object.kill_score_phase == KillScorePhase::Complete
+            && !object.active_body_ledger.kill_experience_awarded
+        {
+            return Err(corrupted(
+                "full score completion lacks independent XP admission receipt",
+            ));
         }
-    }
-    Ok(())
-}
-
-pub(super) fn decode(row: &NativeDieRecordSnapshot) -> SaveLoadResult<Decoded> {
-    validate_typed_payload(row)?;
-    let mut slow_by_owner = HashMap::with_capacity(row.slow_deaths.len());
-    for slow in &row.slow_deaths {
-        slow_by_owner.insert(
-            slow.object_id,
-            NativeSlowDeath {
-                source_index: slow.source_index,
-                midpoint_frame: slow.midpoint_frame,
-                flight: slow.flight,
-                helicopter: slow.helicopter.as_ref().map(helicopter_from_typed),
-            },
-        );
-    }
-    let records = row
-        .records
-        .iter()
-        .map(|record| {
-            let mut runtime = runtime_from_typed(record);
-            runtime.slow_death = slow_by_owner.remove(&record.object_id);
-            Record {
-                id: record.object_id,
-                declarations: record.declarations.clone(),
-                runtime,
-                score_completed: record.score_completed,
-            }
+        Ok(Self {
+            declarations: identity(&object.thing().template),
+            runtime: object.native_die_runtime.clone(),
+            score_completed: object.kill_score_phase == KillScorePhase::Complete,
         })
-        .collect();
-    let removals = row.removals.iter().map(removal_from_typed).collect();
-    Ok(Decoded { records, removals })
+    }
+
+    pub(super) fn validate_shape(&self) -> SaveLoadResult<()> {
+        if self
+            .runtime
+            .slow_death
+            .and_then(|slow| slow.helicopter)
+            .is_some_and(|flight| {
+                !flight.forward_angle.is_finite()
+                    || !flight.forward_speed.is_finite()
+                    || !flight.self_spin.is_finite()
+            })
+        {
+            return Err(corrupted("non-finite helicopter slow-death state"));
+        }
+        Ok(())
+    }
+
+    fn apply(&self, object: &mut Object) {
+        if let Some(slow_death) = self.runtime.slow_death {
+            slow_death.flight.apply_model(object);
+        }
+        object.native_die_runtime = self.runtime.clone();
+        object.kill_score_phase = if self.score_completed {
+            KillScorePhase::Complete
+        } else {
+            KillScorePhase::Ready
+        };
+    }
 }
 
-#[derive(Debug)]
-pub(super) struct Validated {
-    runtimes: BTreeMap<ObjectId, (NativeDieRuntime, bool)>,
-    removals: Vec<crate::game_logic::kill_credit::PendingObjectRemoval>,
-}
-pub(super) struct Decoded {
-    records: Vec<Record>,
-    removals: Vec<crate::game_logic::kill_credit::PendingObjectRemoval>,
-}
 fn identity(template: &crate::game_logic::ThingTemplate) -> Option<Vec<String>> {
     template
         .native_die_declarations
@@ -230,7 +125,9 @@ fn validate_temporal(
         return Err(corrupted("AI-dead receipt requires world onDie admission"));
     }
     if runtime.slow_death.is_some() && !started {
-        return Err(corrupted("SlowDeath receipt requires world onDie admission"));
+        return Err(corrupted(
+            "SlowDeath receipt requires world onDie admission",
+        ));
     }
     if runtime.completed.is_empty() || started {
         return Ok(());
@@ -266,9 +163,14 @@ fn validate_slow_death_continuation(
     if let Some(receipt) = receipt {
         let (start, destruction) =
             base_clock.ok_or_else(|| corrupted("SlowDeath receipt has no timer"))?;
-        let jet_selected = matches!(receipt.family_in(declarations), Some(NativeSlowFamily::Jet(_)));
+        let jet_selected = matches!(
+            receipt.family_in(declarations),
+            Some(NativeSlowFamily::Jet(_))
+        );
         if jet_selected != has_jet {
-            return Err(corrupted("SlowDeath selected slot and Jet continuation disagree"));
+            return Err(corrupted(
+                "SlowDeath selected slot and Jet continuation disagree",
+            ));
         }
         if receipt.helicopter.is_some_and(|flight| {
             !flight.forward_angle.is_finite()
@@ -279,143 +181,28 @@ fn validate_slow_death_continuation(
             return Err(corrupted("invalid authored helicopter crash state"));
         }
         if receipt.midpoint_frame.wrapping_sub(start) > destruction.wrapping_sub(start) {
-            return Err(corrupted("SlowDeath midpoint falls outside its admitted lifetime"));
+            return Err(corrupted(
+                "SlowDeath midpoint falls outside its admitted lifetime",
+            ));
         }
         if receipt.flight != SlowDeathFlight::NotFlung
             && !object.is_some_and(|object| object.authors_behavior_module("PhysicsBehavior"))
         {
-            return Err(corrupted("SlowDeath flight requires an authored PhysicsBehavior"));
+            return Err(corrupted(
+                "SlowDeath flight requires an authored PhysicsBehavior",
+            ));
         }
     }
     Ok(())
 }
 
-pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<NativeDieRecordSnapshot> {
-    if world.object_lifecycle_callback_depth != 0 {
-        return Err(corrupted(
-            "cannot save during active Object lifecycle callbacks or physical drain",
-        ));
-    }
-    let mut records = Vec::with_capacity(world.host_objects().registered_len());
-    let mut slow_deaths = Vec::new();
-    for (id, object) in world.host_objects().registered() {
-        if object.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Running {
-            return Err(corrupted(
-                "cannot save an in-flight scoreTheKill callback phase",
-            ));
-        }
-        if object.native_die_runtime.pending_create.is_some() {
-            return Err(corrupted(format!(
-                "object {} has incomplete CreateObjectDie dispatch; finish its synchronous creation before saving",
-                id.0
-            )));
-        }
-        let declarations = object
-            .thing()
-            .template
-            .native_die_declarations
-            .as_deref()
-            .unwrap_or(&[]);
-        if !object
-            .native_die_runtime
-            .validate(declarations, object.has_ai_update_interface())
-        {
-            return Err(corrupted(format!("invalid runtime for object {}", id.0)));
-        }
-        validate_temporal(
-            &object.native_die_runtime,
-            declarations,
-            object.status.on_die_started,
-            object.status.destroyed
-                || (object.status.effectively_dead && !object.is_inactive_body()),
-        )?;
-        if let Some(receipt) = object.native_die_runtime.slow_death {
-            validate_slow_death_continuation(
-                Some(receipt),
-                object.slow_death.as_ref().map(|timer| (timer.begin_frame, timer.destroy_at_frame)),
-                object.jet_slow_death.is_some(),
-                declarations,
-                Some(object),
-            )?;
-            slow_deaths.push((id.0, receipt));
-        }
-        if object.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Complete
-            && !object.active_body_ledger.kill_experience_awarded
-        {
+pub(super) fn validate(snapshot: &WorldSnapshot, world: &GameLogic) -> SaveLoadResult<()> {
+    for (&id, saved) in &snapshot.objects {
+        let record = &saved.native_die;
+        if record.score_completed && !saved.lifecycle.runtime.body.kill_experience_awarded {
             return Err(corrupted(
                 "full score completion lacks independent XP admission receipt",
             ));
-        }
-        records.push(capture_die_row(
-            *id,
-            identity(&object.thing().template),
-            &object.native_die_runtime,
-            object.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Complete,
-        ));
-    }
-    records.sort_by_key(|record| record.object_id);
-    slow_deaths.sort_by_key(|(id, _)| *id);
-    let removals = world.pending_object_removal_snapshot();
-    let mut pending = std::collections::HashSet::new();
-    for record in &removals {
-        if !world.host_object(record.id).is_some_and(|object| {
-            object.status.destroyed && object.status.on_die_started == record.after_death
-        }) || !pending.insert(record.id)
-            || (!record.after_death && record.killer.is_some())
-        {
-            return Err(corrupted(
-                "invalid pending physical-removal roster or stage",
-            ));
-        }
-    }
-    let payload = NativeDieRecordSnapshot {
-        records,
-        removals: removals.iter().map(removal_to_typed).collect(),
-        slow_deaths: slow_deaths
-            .into_iter()
-            .map(|(object_id, slow)| NativeDieSlowDeathSnapshot {
-                object_id,
-                source_index: slow.source_index,
-                midpoint_frame: slow.midpoint_frame,
-                flight: slow.flight,
-                helicopter: slow.helicopter.as_ref().map(helicopter_to_typed),
-            })
-            .collect(),
-    };
-    let size = bincode::serde::encode_into_std_write(
-        &payload,
-        &mut std::io::sink(),
-        bincode::config::legacy(),
-    )
-    .map_err(corrupted)?;
-    if size > MAX_BYTES {
-        return Err(corrupted("payload exceeds size limit"));
-    }
-    validate_typed_payload(&payload)?;
-    Ok(payload)
-}
-
-pub(super) fn validate(
-    decoded: &Decoded,
-    snapshot: &WorldSnapshot,
-    world: &GameLogic,
-) -> SaveLoadResult<Validated> {
-    let records = &decoded.records;
-    if records.len() != snapshot.objects.len() {
-        return Err(corrupted("incomplete owner roster"));
-    }
-    let mut runtimes = BTreeMap::new();
-    for record in records {
-        let id = ObjectId(record.id);
-        let saved: &ObjectSnapshot = snapshot
-            .objects
-            .get(&id)
-            .ok_or_else(|| corrupted("unknown owner"))?;
-        if record.score_completed && !saved.lifecycle.runtime.body.kill_experience_awarded {
-            return Err(corrupted("full score completion lacks independent XP admission receipt"));
-        }
-        if id.0 == 0 || runtimes.contains_key(&id) {
-            return Err(corrupted("invalid or duplicate owner"));
         }
         let resolved = super::receiving_template::resolve(world, &saved.template_name)?;
         let template = resolved.as_deref();
@@ -464,7 +251,10 @@ pub(super) fn validate(
         let behavior = &saved.lifecycle.behaviors;
         validate_slow_death_continuation(
             record.runtime.slow_death,
-            behavior.slow_death.as_ref().map(|timer| (timer.begin_frame, timer.destroy_at_frame)),
+            behavior
+                .slow_death
+                .as_ref()
+                .map(|timer| (timer.begin_frame, timer.destroy_at_frame)),
             behavior.jet_slow_death.is_some(),
             declarations,
             receiving.as_ref(),
@@ -475,51 +265,44 @@ pub(super) fn validate(
             state.on_die_started,
             saved.status.destroyed || (state.effectively_dead && !inactive),
         )?;
-        runtimes.insert(id, (record.runtime.clone(), record.score_completed));
     }
+    Ok(())
+}
+
+pub(super) fn validate_removals(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     let mut pending = std::collections::HashSet::new();
-    for removal in &decoded.removals {
-        let started = snapshot.objects.get(&removal.id)
+    for removal in &snapshot.pending_object_removals {
+        if removal.id.0 == 0 || !pending.insert(removal.id) {
+            return Err(corrupted("invalid or duplicate pending removal owner"));
+        }
+        let started = snapshot
+            .objects
+            .get(&removal.id)
             .is_some_and(|object| object.lifecycle.private_status.on_die_started);
         if !snapshot
             .objects
             .get(&removal.id)
             .is_some_and(|object| object.status.destroyed)
-            || !pending.insert(removal.id)
-            || removal.after_death != started
-            || (!removal.after_death && removal.killer.is_some())
+            || removal.needs_death_effects() != started
+            || (!removal.needs_death_effects() && removal.killer.is_some())
         {
             return Err(corrupted(
                 "invalid pending physical-removal owner, duplicate, or stage",
             ));
         }
     }
-    Ok(Validated {
-        runtimes,
-        removals: decoded.removals.clone(),
-    })
+    Ok(())
 }
-pub(super) fn apply(validated: Validated, world: &mut GameLogic) {
-    let Validated { runtimes, removals } = validated;
-    for object in world.objects.registered_values_mut() {
-        object.native_die_runtime = NativeDieRuntime::default();
-        object.kill_score_phase = crate::game_logic::kill_credit::KillScorePhase::Ready;
-    }
-    for (id, (runtime, score_completed)) in runtimes {
-        if let Some(object) = world.objects.get_mut(&id) {
-            if let Some(slow_death) = runtime.slow_death {
-                slow_death.flight.apply_model(object);
-            }
-            object.native_die_runtime = runtime;
-            object.kill_score_phase = if score_completed {
-                crate::game_logic::kill_credit::KillScorePhase::Complete
-            } else {
-                crate::game_logic::kill_credit::KillScorePhase::Ready
-            };
+
+pub(super) fn apply(snapshot: &WorldSnapshot, world: &mut GameLogic) {
+    for (id, saved) in &snapshot.objects {
+        if let Some(object) = world.objects.get_mut(id) {
+            saved.native_die.apply(object);
         }
     }
-    world.restore_pending_object_removals(removals);
+    world.restore_pending_object_removals(snapshot.pending_object_removals.clone());
 }
+
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("native Die continuation: {error}"))
 }
@@ -527,61 +310,3 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 #[cfg(test)]
 #[path = "native_die_persist_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-mod typed_record_tests {
-    use super::*;
-
-    fn sample() -> NativeDieRecordSnapshot {
-        NativeDieRecordSnapshot {
-            records: vec![NativeDieObjectSnapshot {
-                object_id: 7,
-                declarations: Some(vec!["KeepObjectDie".into()]),
-                completed: [0].into_iter().collect(),
-                ai_dead: false,
-                score_completed: true,
-            }],
-            removals: Vec::new(),
-            slow_deaths: vec![NativeDieSlowDeathSnapshot {
-                object_id: 7,
-                source_index: 2,
-                midpoint_frame: 90,
-                flight: SlowDeathFlight::Bouncing,
-                helicopter: Some(NativeHelicopterFlightSnapshot {
-                    forward_angle_bits: (-0.0f32).to_bits(),
-                    forward_speed_bits: 1, // subnormal
-                    self_spin_bits: 0x3f800001,
-                    spin_towards_maximum: true,
-                    last_spin_update: 88,
-                    blade_frames: 3,
-                    hit_ground: None,
-                    retired: false,
-                }),
-            }],
-        }
-    }
-
-    #[test]
-    fn ndie_typed_restore_preserves_exact_flight_bits() {
-        let row = sample();
-        let records = decode(&row).unwrap().records;
-        let flight = records[0].runtime.slow_death.unwrap().helicopter.unwrap();
-        assert_eq!(flight.forward_angle.to_bits(), 0x8000_0000);
-        assert_eq!(flight.forward_speed.to_bits(), 1);
-    }
-
-    #[test]
-    fn ndie_typed_rejects_duplicate_owners_and_nonfinite_flight() {
-        let row = sample();
-        let mut duplicate = row.clone();
-        duplicate.records.push(duplicate.records[0].clone());
-        assert!(validate_typed_payload(&duplicate).is_err());
-        let mut nonfinite = row;
-        nonfinite.slow_deaths[0]
-            .helicopter
-            .as_mut()
-            .unwrap()
-            .forward_speed_bits = f32::NAN.to_bits();
-        assert!(validate_typed_payload(&nonfinite).is_err());
-    }
-}

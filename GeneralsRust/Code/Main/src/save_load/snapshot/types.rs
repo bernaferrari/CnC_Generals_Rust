@@ -314,6 +314,8 @@ pub struct WorldSnapshot {
     /// older positional bodies are rejected by their archive/world versions.
     #[serde(default)]
     pub lifecycle_records: LifecycleRecordSnapshots,
+    /// Physical removals resume in the same order after synchronous death callbacks.
+    pub(crate) pending_object_removals: std::collections::VecDeque<crate::game_logic::DestructionEvent>,
 
     /// Typed GhostObject continuation travels with this decoded save. It is
     /// an archive companion outside the typed world record.
@@ -613,6 +615,7 @@ impl Default for WorldSnapshot {
             audio_policy: Default::default(),
             dynamic_debris_generations: 0,
             lifecycle_records: LifecycleRecordSnapshots::default(),
+            pending_object_removals: Default::default(),
             w3d_ghost_archive: None,
             particle_system_archive: None,
         }

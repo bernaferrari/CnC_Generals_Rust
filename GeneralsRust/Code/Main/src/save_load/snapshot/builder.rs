@@ -105,6 +105,7 @@ impl SnapshotBuilder {
                     .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
                 Box::new(lifecycle)
             },
+            native_die: super::native_die_persist::NativeDieObjectSnapshot::capture(object)?,
             spawn_behavior: super::spawn_behavior_persist::capture(game_logic, object),
             // C++ Object::xfer uses getBodyModule()->getHealth() (the live
             // body store). When GameWorld is coupled, that is GW HP — not the

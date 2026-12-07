@@ -154,7 +154,7 @@ impl SnapshotBuilder {
                 "Cannot snapshot an unfinished Object constructor".into(),
             ));
         }
-        // NDIE v2 captures the ordered removal queue after synchronous death
+        // Capture the ordered removal queue after synchronous death
         // callbacks return. A callback in progress has no resumable Rust stack,
         // and a failed native retirement is terminal for this receiving owner.
         if game_logic.host_objects().registered_values().any(|object| {
@@ -225,7 +225,6 @@ impl SnapshotBuilder {
             rebuild_holes: snapshot::rebuild_hole_persist::capture_record(game_logic)?,
             projectile_streams: snapshot::projectile_stream_persist::capture_record(game_logic)?,
             ai_teams: snapshot::ai_team_persist::capture_record(game_logic)?,
-            native_die: snapshot::native_die_persist::capture_record(game_logic)?,
             carpet_bomb: snapshot::carpet_bomb_persist::capture_record(game_logic)?,
             partition_continuation: snapshot::partition_continuation_persist::capture_record(game_logic)?,
             jet_ai: snapshot::jet_ai_persist::capture_record(game_logic)?,
@@ -333,7 +332,9 @@ impl SnapshotBuilder {
             },
             dynamic_debris_generations: game_logic.current_dynamic_debris_generations(),
             lifecycle_records,
+            pending_object_removals: game_logic.pending_object_removal_snapshot(),
         };
+        snapshot::native_die_persist::validate_removals(&snapshot)?;
         snapshot
             .pending_combat
             .validate()
@@ -582,18 +583,12 @@ impl SnapshotBuilder {
         )?;
         super::super::object_lifecycle::validate_repair_docks(&snapshot.objects, game_logic)?;
         let object_order = &snapshot.lifecycle_records.object_order;
-        let native_die =
-            super::super::native_die_persist::decode(&snapshot.lifecycle_records.native_die)?;
         let power_plant_rods =
             super::super::power_plant_rods_persist::prepare(
                 snapshot.lifecycle_records.power_plant_rods.as_deref(),
                 &snapshot.objects,
             )?;
-        let native_die_runtimes = super::super::native_die_persist::validate(
-            &native_die,
-            snapshot,
-            game_logic,
-        )?;
+        super::super::native_die_persist::validate(snapshot, game_logic)?;
         super::super::transport_movement_persist::validate(snapshot)?;
         let subdual = super::super::subdual_persist::prepare(
             snapshot.lifecycle_records.subdual.as_deref(),
@@ -787,7 +782,7 @@ impl SnapshotBuilder {
                 repair_dock.apply(id, game_logic);
             }
         }
-        super::super::native_die_persist::apply(native_die_runtimes, game_logic);
+        super::super::native_die_persist::apply(snapshot, game_logic);
         self.restore_object_instance_guards(snapshot, game_logic)?;
         self.restore_overcharge_active(snapshot, game_logic)?;
         self.restore_object_experience_trackers(snapshot, game_logic)?;

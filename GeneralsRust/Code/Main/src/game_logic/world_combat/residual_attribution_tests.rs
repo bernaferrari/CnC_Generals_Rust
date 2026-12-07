@@ -279,7 +279,7 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
     assert_eq!(
         expected
             .iter()
-            .map(|event| (event.id, event.after_death))
+            .map(|event| (event.id, event.needs_death_effects()))
             .collect::<Vec<_>>(),
         [(victim, true), (source, false)]
     );
@@ -314,7 +314,7 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
         restored
             .pending_object_removal_snapshot()
             .iter()
-            .map(|event| (event.id, event.after_death))
+            .map(|event| (event.id, event.needs_death_effects()))
             .collect::<Vec<_>>(),
         [(victim, true), (source, false)]
     );

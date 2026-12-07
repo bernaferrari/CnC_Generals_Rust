@@ -495,15 +495,9 @@ fn authored_plant_bonuses_reach_the_receiving_grid_at_each_callback() {
     assert!(legacy.transfer_object_to_player(plant, 1).unwrap());
     assert_eq!(legacy.players[&0].power_produced, 0);
     assert_eq!(legacy.players[&1].power_produced, 25);
-    // Old saves can also have a pending deletion with its bonus still active.
+    // A pending physical removal can still own the active power bonus.
     legacy.objects.get_mut(&plant).unwrap().status.destroyed = true;
-    legacy.restore_pending_object_removals(vec![
-        crate::game_logic::kill_credit::PendingObjectRemoval {
-            id: plant,
-            killer: None,
-            after_death: false,
-        },
-    ]);
+    legacy.restore_pending_object_removals([DestructionEvent::direct(plant)].into());
     legacy.process_destroy_list();
     assert_eq!(legacy.players[&1].power_produced, 0);
 }

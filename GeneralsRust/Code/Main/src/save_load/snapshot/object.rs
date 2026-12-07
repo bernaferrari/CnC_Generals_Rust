@@ -57,6 +57,7 @@ pub struct ObjectSnapshot {
     pub status: ObjectStatusSnapshot,
     pub stealth: super::object_stealth::ObjectStealthSnapshot,
     pub lifecycle: Box<ObjectLifecycleSnapshot>,
+    pub(crate) native_die: super::native_die_persist::NativeDieObjectSnapshot,
     pub spawn_behavior: Option<Box<super::SpawnBehaviorSnapshot>>,
     pub health: Health,
     pub movement: Movement,
