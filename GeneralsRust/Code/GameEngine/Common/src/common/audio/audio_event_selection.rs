@@ -1,7 +1,6 @@
 //! Per-submission sound variation. Shared event logic never selects a world.
-use crate::common::random_value::{
-    RandomState, get_game_logic_random_value,
-};
+use crate::common::common_services::LogicRandom;
+use crate::common::random_value::{RandomState, get_game_logic_random_value};
 
 pub trait AudioEventSelection {
     fn index(&mut self, logical: bool, count: usize) -> usize;
@@ -10,7 +9,7 @@ pub trait AudioEventSelection {
 
 /// Receiving match's logic stream and audio presentation's separate stream.
 pub struct AudioSelectionStreams<'a> {
-    pub logic: &'a mut RandomState,
+    pub logic: &'a mut dyn LogicRandom,
     pub audio: &'a mut RandomState,
 }
 impl AudioEventSelection for AudioSelectionStreams<'_> {
@@ -18,12 +17,12 @@ impl AudioEventSelection for AudioSelectionStreams<'_> {
         if count == 0 {
             return 0;
         }
-        let stream = if logical {
-            &mut *self.logic
+        let draw = if logical {
+            self.logic.next_u32()
         } else {
-            &mut *self.audio
+            self.audio.next_u32()
         };
-        stream.next_u32() as usize % count
+        draw as usize % count
     }
     fn real(&mut self, low: f32, high: f32) -> f32 {
         self.audio.next_real(low, high)

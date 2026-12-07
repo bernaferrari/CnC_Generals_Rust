@@ -745,7 +745,7 @@ mod music_completion_tests {
             let locality = world.receiving_audio_locality_for_player(player as i32)
                 .with_position_shroud_clear(Some(clear));
             let mut selection = AudioSelectionStreams {
-                logic: &mut Default::default(),
+                logic: &mut game_engine::common::random_value::RandomState::default(),
                 audio: &mut Default::default(),
             };
             audio.submit_selected_audio(&cue, &locality, &mut selection, &ScriptAudioPolicy::default())
@@ -783,7 +783,7 @@ mod music_completion_tests {
     fn submit_music_fixture(service: &mut NativeAudioService<'_>, name: &str, fade_in: bool) -> u32 {
         use game_engine::common::audio::audio_event_rts::AudioSelectionStreams;
         let mut selection = AudioSelectionStreams {
-            logic: &mut Default::default(),
+            logic: &mut game_engine::common::random_value::RandomState::default(),
             audio: &mut Default::default(),
         };
         let mut event = AudioEventRts::with_event_name(name);

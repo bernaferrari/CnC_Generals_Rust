@@ -7,6 +7,114 @@ use generals_presentation::fx::HostFxObjectPose;
 use generals_sim::object::ObjectStatusMaskType;
 use std::sync::mpsc;
 
+#[test]
+fn bound_object_sound_keeps_the_callers_published_common_owner() {
+    use game_engine::common::audio::audio_event_rts::{
+        AudioEventInfo, Coord3D as AudioCoord3D, ST_PLAYER, ST_SHROUDED, ST_WORLD,
+    };
+    use game_engine::common::audio::game_audio::{
+        AudioLocalityRelationship, AudioLocalityResolver, AudioManager,
+    };
+    use game_engine::common::audio::game_sounds::AudioShroudResolver;
+    use game_engine::common::common_services::{CommonServices, common_services};
+    use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+
+    struct ObserveLocality {
+        seen: mpsc::Sender<Arc<CommonServices>>,
+    }
+    impl AudioLocalityResolver for ObserveLocality {
+        fn get_local_player_index(&self) -> Option<i32> {
+            self.seen.send(common_services()).unwrap();
+            Some(1)
+        }
+        fn is_player_active(&self, _: i32) -> bool {
+            true
+        }
+        fn player_exists(&self, _: i32) -> bool {
+            true
+        }
+        fn has_default_team(&self, _: i32) -> bool {
+            true
+        }
+        fn get_relationship_to_local_team(&self, _: i32, _: i32) -> AudioLocalityRelationship {
+            AudioLocalityRelationship::Allies
+        }
+    }
+
+    struct ObserveShroud {
+        checked: mpsc::Sender<(Arc<CommonServices>, AudioCoord3D)>,
+    }
+    impl AudioShroudResolver for ObserveShroud {
+        fn is_position_visible_to_local_player(&self, position: &AudioCoord3D) -> bool {
+            self.checked.send((common_services(), *position)).unwrap();
+            true
+        }
+    }
+
+    const SOUND: &str = "BoundObjectSound";
+    let owner = new_world_services();
+    let peer = new_world_services();
+    let (seen, observations) = mpsc::channel();
+    let (checked, shroud_checks) = mpsc::channel();
+    *owner.common().system.audio_shroud_resolver.lock().unwrap() =
+        Some(Arc::new(ObserveShroud { checked }));
+    *owner
+        .common()
+        .system
+        .audio_locality_resolver
+        .lock()
+        .unwrap() = Some(Arc::new(ObserveLocality { seen }));
+    let audio = with_world_services(&owner, || {
+        let mut audio = AudioManager::new();
+        audio.init();
+        audio.register_audio_event_info(AudioEventInfo {
+            audio_name: SOUND.into(),
+            sounds: vec!["bound_object_sound".into()],
+            type_field: ST_PLAYER | ST_SHROUDED | ST_WORLD,
+            max_distance: 50.,
+            ..Default::default()
+        });
+        Arc::new(Mutex::new(audio))
+    });
+    *owner.common().system.the_audio.lock().unwrap() = Some(audio.clone());
+
+    let mut list = FXList::new();
+    list.add_fx_nugget(Box::new(SoundFXNugget {
+        sound_name: SOUND.into(),
+    }));
+    let position = Coord3D::new(4., 6., 12.);
+    let pose = HostFxObjectPose {
+        id: 1,
+        position,
+        transform: Matrix3D::from_translation(position),
+        player_index: 1,
+        bounding_circle_radius: 5.,
+        is_shrouded: false,
+    };
+    with_world_services(&peer, || {
+        list.do_fx_obj_host_in_world(&pose, None, Some(&owner))
+    });
+    let observed = observations
+        .try_recv()
+        .expect("owner's locality resolver ran");
+    assert!(Arc::ptr_eq(&observed, peer.common()));
+    let (observed, shroud_position) = shroud_checks
+        .try_recv()
+        .expect("owner's shroud resolver ran");
+    assert!(Arc::ptr_eq(&observed, peer.common()));
+    let expected = AudioCoord3D::new(position.x, position.y, position.z);
+    assert_eq!(shroud_position, expected);
+    let audio = audio.lock().unwrap();
+    let event = audio
+        .pending_play_events()
+        .next()
+        .expect("sound on the receiving manager");
+    assert_eq!(event.get_event_name(), SOUND);
+    assert_eq!(event.get_player_index(), 1);
+    assert_eq!(event.get_position(), Some(&expected));
+    assert!(peer.common().system.the_audio.lock().unwrap().is_none());
+}
+
 #[derive(Debug, PartialEq)]
 enum ResolutionObservation {
     Live {

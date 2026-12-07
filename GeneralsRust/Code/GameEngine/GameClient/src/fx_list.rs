@@ -229,8 +229,7 @@ pub fn register_fx_list_manager_bridge() {
     }
 }
 
-/// Retained component APIs still discover Common during object audio and
-/// particle creation. Limit that loan to the operation that needs it.
+#[cfg(test)]
 fn with_legacy_fx_common<R>(world: Option<&Arc<WorldServices>>, run: impl FnOnce() -> R) -> R {
     match world {
         Some(world) => game_engine::common::common_services::with_common_services(world.common(), run),
@@ -773,27 +772,50 @@ fn controlling_player_index(primary: &Object) -> i32 {
         .unwrap_or(-1)
 }
 
-fn play_sound_fx_event(sound_name: &str, position: Option<&Coord3D>, player_index: Option<i32>) {
+fn play_sound_fx_event(
+    sound_name: &str,
+    position: Option<&Coord3D>,
+    player_index: Option<i32>,
+    world: Option<&Arc<WorldServices>>,
+) {
     use game_engine::common::audio::game_audio::{
-        get_global_audio_manager, initialize_global_audio_manager,
+        get_audio_manager_in, get_global_audio_manager, initialize_global_audio_manager,
     };
+    use game_engine::common::common_services::with_common_services;
 
     if sound_name.is_empty() {
         return;
     }
     let mut event = owned_sound::sound_fx_event(sound_name, position, player_index);
-    let manager = get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
+    let common = world.map(|world| world.common());
+    let manager = match common {
+        // INI registration during a cold manager's initialization still needs
+        // Common. Sound admission and resolver callbacks use the explicit owner.
+        Some(common) => get_audio_manager_in(common)
+            .unwrap_or_else(|| with_common_services(common, initialize_global_audio_manager)),
+        None => get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager),
+    };
     let Ok(mut manager) = manager.lock() else {
         return;
     };
     if let Some(info) = manager
         .find_audio_event_info(event.get_event_name())
-        .or_else(|| manager.new_audio_event_info(event.get_event_name().to_string()))
+        .or_else(|| {
+            if common.is_none() {
+                manager.new_audio_event_info(event.get_event_name().to_string())
+            } else {
+                None
+            }
+        })
     {
         event.set_audio_event_info(info.clone());
         event.set_volume(info.volume);
     }
-    let _ = manager.add_audio_event(&event);
+    if let Some(common) = common {
+        manager.add_static_fx_audio_in(&event, common);
+    } else {
+        manager.add_audio_event(&event);
+    }
 }
 pub struct FXList {
     nuggets: Vec<Box<dyn FXNugget>>,
@@ -1339,6 +1361,28 @@ struct SoundFXNugget {
     sound_name: String,
 }
 
+impl SoundFXNugget {
+    fn play_object_sound(&self, primary: Option<&Object>, world: Option<&Arc<WorldServices>>) {
+        // C++ FXList.cpp:90-99 submits the object's player and fixed position.
+        let player = primary.map(controlling_player_index).filter(|&index| index >= 0);
+        let position = primary.map(|object| *object.get_position());
+        play_sound_fx_event(&self.sound_name, position.as_ref(), player, world);
+    }
+
+    fn play_host_object_sound(
+        &self,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        play_sound_fx_event(
+            &self.sound_name,
+            Some(&primary.position),
+            (primary.player_index >= 0).then_some(primary.player_index),
+            world,
+        );
+    }
+}
+
 impl FXNugget for SoundFXNugget {
     fn do_fx_pos(
         &self,
@@ -1388,15 +1432,7 @@ impl FXNugget for SoundFXNugget {
     }
 
     fn do_fx_obj(&self, primary: Option<&Object>, _secondary: Option<&Object>) {
-        // C++ SoundFXNugget::doFXObj (FXList.cpp:90-99): setPlayerIndex +
-        // setPosition from the primary object, then TheAudio->addAudioEvent.
-        let player_index = primary.map(controlling_player_index);
-        let world_pos = primary.map(|obj| *obj.get_position());
-        play_sound_fx_event(
-            &self.sound_name,
-            world_pos.as_ref(),
-            player_index.filter(|&index| index >= 0),
-        );
+        self.play_object_sound(primary, None);
     }
 
     fn do_fx_obj_host(
@@ -1404,31 +1440,27 @@ impl FXNugget for SoundFXNugget {
         primary: &generals_presentation::fx::HostFxObjectPose,
         _secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
-        play_sound_fx_event(
-            &self.sound_name,
-            Some(&primary.position),
-            (primary.player_index >= 0).then_some(primary.player_index),
-        );
+        self.play_host_object_sound(primary, None);
     }
 
     fn do_fx_obj_with_view_in_world(
         &self,
         primary: Option<&Object>,
-        secondary: Option<&Object>,
+        _secondary: Option<&Object>,
         _view: &mut FxViewServices<'_>,
         world: Option<&Arc<WorldServices>>,
     ) {
-        with_legacy_fx_common(world, || self.do_fx_obj(primary, secondary));
+        self.play_object_sound(primary, world);
     }
 
     fn do_fx_obj_host_with_view_in_world(
         &self,
         primary: &generals_presentation::fx::HostFxObjectPose,
-        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
+        _secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
         _view: &mut FxViewServices<'_>,
         world: Option<&Arc<WorldServices>>,
     ) {
-        with_legacy_fx_common(world, || self.do_fx_obj_host(primary, secondary));
+        self.play_host_object_sound(primary, world);
     }
 
     fn sound_name(&self) -> Option<&str> {

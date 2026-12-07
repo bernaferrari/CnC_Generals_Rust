@@ -237,6 +237,7 @@ impl AudioSubmissionLocality {
 
 enum AudioSubmission<'a> {
     Ambient(Option<Int>),
+    StaticFx(&'a crate::common::common_services::CommonServices),
     Explicit(&'a AudioSubmissionLocality),
     Receiving(&'a AudioSubmissionLocality, &'a AudioInstance),
 }
@@ -353,7 +354,18 @@ where
 /// Report a TheAudio play failure for `event_name`, rate-limited to one
 /// `warn!` per event name per session. Returns true when this call logged.
 fn report_play_failure_once(event_name: &str, reason: &str) -> Bool {
-    let services = crate::common::common_services::common_services();
+    report_play_failure_once_in(
+        &crate::common::common_services::common_services(),
+        event_name,
+        reason,
+    )
+}
+
+fn report_play_failure_once_in(
+    services: &crate::common::common_services::CommonServices,
+    event_name: &str,
+    reason: &str,
+) -> Bool {
     let mut reports = services
         .system
         .play_failure_reports
@@ -386,19 +398,6 @@ fn play_failure_report_reason_for_tests(event_name: &str) -> Option<AsciiString>
         .unwrap_or_else(|p| p.into_inner())
         .get(event_name)
         .cloned()
-}
-
-fn with_audio_locality_resolver<F, R>(f: F) -> Option<R>
-where
-    F: FnOnce(&dyn AudioLocalityResolver) -> R,
-{
-    let resolver = crate::common::common_services::common_services()
-        .system
-        .audio_locality_resolver
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone();
-    resolver.map(|resolver| f(resolver.as_ref()))
 }
 
 fn audio_view_resolver() -> Option<Arc<dyn AudioViewResolver>> {
@@ -965,6 +964,34 @@ impl AudioManager {
         self.add_audio_event_with_submission(event_to_add, AudioSubmission::Ambient(None))
     }
 
+    /// Submit a sound with a fixed position and player from the receiving FX world.
+    pub fn add_static_fx_audio_in(
+        &mut self,
+        event: &AudioEventRts,
+        common: &crate::common::common_services::CommonServices,
+    ) -> AudioHandle {
+        use super::audio_event_rts::{AudioSelectionStreams, OwnerType};
+        use crate::common::common_services::ReceivingLogicRandom;
+
+        if !matches!(event.get_owner_type(), OwnerType::Positional | OwnerType::Invalid) {
+            return AHSV_ERROR;
+        }
+
+        let mut audio = std::mem::take(&mut self.audio_random);
+        let handle = self.add_audio_event_with_submission_and_selection(
+            event,
+            AudioSubmission::StaticFx(common),
+            &mut AudioSelectionStreams {
+                logic: &mut ReceivingLogicRandom::new(common),
+                audio: &mut audio,
+            },
+            false,
+            None,
+        );
+        self.audio_random = audio;
+        handle
+    }
+
     /// Submit from an already-borrowed object. C++ reads the owner's player
     /// during shouldPlayLocally; the driving simulation supplies that same
     /// fact without an ambient lookup of its write-locked object. Queued audio
@@ -1157,7 +1184,7 @@ impl AudioManager {
 
         #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
         if self.browser_audio_content.is_some()
-            && (matches!(submission, AudioSubmission::Ambient(_))
+            && (matches!(submission, AudioSubmission::Ambient(_) | AudioSubmission::StaticFx(_))
                 || (prepared && event_to_add.get_is_logical_audio())
                 || event_to_add.needs_ambient_audio_owner())
         {
@@ -1187,10 +1214,14 @@ impl AudioManager {
             // C++ addAudioEvent returns AHSV_Error for unknown names
             // (GameAudio.cpp:393-395); report once so a silent event name is
             // visible in the log instead of a dropped handle.
-            self.report_play_failure(
-                audio_event.get_event_name(),
-                "addAudioEvent: event name unresolved",
-            );
+            let name = audio_event.get_event_name();
+            let reason = "addAudioEvent: event name unresolved";
+            match submission {
+                AudioSubmission::StaticFx(common) => {
+                    report_play_failure_once_in(common, name, reason);
+                }
+                _ => self.report_play_failure(name, reason),
+            }
             return AHSV_ERROR;
         };
         let sound_type = resolved_info.sound_type;
@@ -1266,6 +1297,9 @@ impl AudioManager {
                 AudioSubmission::Ambient(owner_player_index) => {
                     self.should_play_locally_for_player(&audio_event, owner_player_index)
                 }
+                AudioSubmission::StaticFx(common) => {
+                    self.should_play_locally_for_player_in(&audio_event, None, Some(common))
+                }
                 AudioSubmission::Explicit(locality) | AudioSubmission::Receiving(locality, _) => {
                     locality.should_play_locally(&resolved_info)
                 }
@@ -1284,11 +1318,23 @@ impl AudioManager {
         if sound_type != AudioType::Music {
             let queries = self.play_now_queries(&audio_event, false);
             let allowed = if let Some(sound_mgr) = &self.sound_manager {
+                let common = match submission {
+                    AudioSubmission::StaticFx(common) => Some(common),
+                    _ => None,
+                };
+                let mut receiving_shroud = |pos: &Coord3D| {
+                    let resolver = common.and_then(|common| {
+                        common.system.audio_shroud_resolver.lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .clone()
+                    });
+                    resolver.is_none_or(|resolver| resolver.is_position_visible_to_local_player(pos))
+                };
                 sound_mgr.can_play_now_checked_lazy(
                     &mut audio_event,
                     &queries,
                     &mut |event| self.does_violate_limit(event),
-                    None,
+                    common.map(|_| &mut receiving_shroud as &mut dyn FnMut(&Coord3D) -> bool),
                 )
             } else {
                 !self.does_violate_limit(&mut audio_event)

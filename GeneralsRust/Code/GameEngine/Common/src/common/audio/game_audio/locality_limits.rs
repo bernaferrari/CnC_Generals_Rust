@@ -10,6 +10,15 @@ impl AudioManager {
         audio_event: &AudioEventRts,
         owner_player_index: Option<Int>,
     ) -> Bool {
+        self.should_play_locally_for_player_in(audio_event, owner_player_index, None)
+    }
+
+    pub(super) fn should_play_locally_for_player_in(
+        &self,
+        audio_event: &AudioEventRts,
+        owner_player_index: Option<Int>,
+        common: Option<&crate::common::common_services::CommonServices>,
+    ) -> Bool {
         let Some(event_info) = audio_event.get_audio_event_info() else {
             return false;
         };
@@ -28,7 +37,21 @@ impl AudioManager {
         }
 
         // Live host registers a resolver; leftover PlayerList is not the player path.
-        with_audio_locality_resolver(|resolver| {
+        let fallback;
+        let common = match common {
+            Some(common) => common,
+            None => {
+                fallback = crate::common::common_services::common_services();
+                &fallback
+            }
+        };
+        let resolver = common
+            .system
+            .audio_locality_resolver
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        resolver.as_deref().is_none_or(|resolver| {
             self.should_play_locally_with_resolver(
                 audio_event,
                 &event_info,
@@ -36,7 +59,6 @@ impl AudioManager {
                 owner_player_index,
             )
         })
-        .unwrap_or(true)
     }
 
     pub(super) fn should_play_locally_with_resolver(
