@@ -199,6 +199,17 @@ impl GameLogic {
         self.completed_victory_observation = None;
     }
 
+    /// Prepare the runtime-only VictoryConditions subsystem for a replacement
+    /// save timeline. C++ has no VictoryConditions Xfer block: engine reset
+    /// clears its latch/defeat runtime and the loaded world is evaluated anew.
+    /// Preserve the already-admitted rule flags here because this snapshot
+    /// format likewise does not own that setup value.
+    pub(crate) fn reset_victory_runtime_for_load(&mut self) {
+        let victory_type = self.victory_conditions.victory_type();
+        self.victory_conditions.reset();
+        self.victory_conditions.set_victory_conditions(victory_type);
+    }
+
     pub fn victory_type(&self) -> VictoryType {
         self.victory_conditions.victory_type()
     }

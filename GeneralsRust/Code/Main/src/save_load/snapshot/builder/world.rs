@@ -694,6 +694,7 @@ impl SnapshotBuilder {
         game_logic.native_hulk_max_lifetime_override =
             snapshot.native_hulk_max_lifetime_override;
         game_logic.initial_skirmish_admission = initial_skirmish;
+        game_logic.reset_victory_runtime_for_load();
         game_logic.clear_victory_observation();
         // These are transient UI births, not snapshot state. Clear for every
         // replacement, including detached snapshots without a camera continuation.

@@ -680,8 +680,23 @@ mod tests {
         ffa.insert(0, usa);
         ffa.insert(1, china);
         assert!(
-            evaluate_test(&mut vc, &ffa, objects.read(), 13, GameMode::Skirmish).is_none(),
-            "scripted Enemies on the same slot team must not share victory"
+            matches!(
+                evaluate_test(&mut vc, &ffa, objects.read(), 13, GameMode::Skirmish),
+                Some(VictoryCondition::Winner(_))
+            ),
+            "a post-latch scripted alliance break must not reopen the victory scan"
+        );
+        for id in [0, 1] {
+            assert!(
+                host_is_local_allied_victory(&vc, &ffa, None, Some(id)),
+                "living player {id} remains a winner after the scripted alliance break"
+            );
+        }
+
+        let mut ffa_vc = VictoryConditions::new();
+        assert!(
+            evaluate_test(&mut ffa_vc, &ffa, objects.read(), 13, GameMode::Skirmish).is_none(),
+            "scripted Enemies on the same slot team must not share victory before the latch"
         );
     }
 
@@ -715,9 +730,10 @@ mod tests {
         usa.set_team_relationship_override(2, Relationship::Allies);
         one_way.insert(0, usa);
         one_way.insert(1, gla);
+        let mut one_way_vc = VictoryConditions::new();
         assert!(
-            evaluate_test(&mut vc, &one_way, objects.read(), 15, GameMode::Skirmish).is_none(),
-            "one-way PLAYER_SET_OVERRIDE_RELATION_TO_TEAM must not share victory"
+            evaluate_test(&mut one_way_vc, &one_way, objects.read(), 15, GameMode::Skirmish).is_none(),
+            "one-way PLAYER_SET_OVERRIDE_RELATION_TO_TEAM must not share victory before the latch"
         );
     }
 

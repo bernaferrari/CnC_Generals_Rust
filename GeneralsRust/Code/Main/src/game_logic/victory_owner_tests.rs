@@ -318,23 +318,30 @@ fn completed_observation_tracks_each_evaluation_and_game_mode() {
     assert_eq!(world.current_victory_condition(), None);
     world.game_mode = GameMode::Skirmish;
     world.players.get_mut(&1).unwrap().alliance_team = 1;
-    // Preserve the existing evaluator's exact None output even when end_frame
-    // remains set. Inferring Draw from end_frame/winning_alliance is incorrect.
-    assert_eq!(world.evaluate_victory_condition().unwrap(), None);
+    // The C++ alliance scan is latched: a later alliance break neither clears
+    // end_frame nor revokes the already-decided winner projection.
+    assert_eq!(
+        world.evaluate_victory_condition().unwrap(),
+        Some(VictoryCondition::Winner(0))
+    );
     assert!(world.victory_conditions.end_frame().is_some());
-    assert_eq!(world.current_victory_condition(), None);
+    assert_eq!(
+        world.current_victory_condition(),
+        Some(VictoryCondition::Winner(0))
+    );
     assert!(
         crate::authoritative_world::AuthorityProbe::capture_with_victory(&world, 0).match_over,
-        "CPP singleAlliance/endFrame remains latched when the current winner query changes"
+        "CPP singleAlliance/endFrame remains latched after the alliance break"
     );
     let before = gameplay_observation(&world);
     let frame =
         PresentationFrame::try_publish(&mut world, 0, None, true)
             .unwrap();
     assert!(frame.match_over);
-    assert!(
-        frame.victory_label.is_none(),
-        "completion must not manufacture a Draw result"
+    assert_eq!(
+        frame.victory_label,
+        Some(format!("{:?}", VictoryCondition::Winner(0))),
+        "the latched winner projection survives later relationship changes"
     );
     assert_eq!(gameplay_observation(&world), before);
     let ids: Vec<_> = world.host_objects().registered_keys().copied().collect();
@@ -344,17 +351,18 @@ fn completed_observation_tracks_each_evaluation_and_game_mode() {
     }
     assert_eq!(
         world.evaluate_victory_condition().unwrap(),
-        Some(VictoryCondition::Draw)
+        Some(VictoryCondition::Winner(0)),
+        "once the match is decided, C++ does not reopen the alliance scan even if the winner later dies"
     );
     assert_eq!(
         world.current_victory_condition(),
-        Some(VictoryCondition::Draw)
+        Some(VictoryCondition::Winner(0))
     );
 }
 
 #[test]
-fn successful_restore_clears_only_transient_victory_observation() {
-    if isolated("successful_restore_clears_only_transient_victory_observation") {
+fn successful_restore_resets_runtime_victory_state() {
+    if isolated("successful_restore_resets_runtime_victory_state") {
         return;
     }
     let (source, _) = admitted_match();
@@ -384,6 +392,11 @@ fn successful_restore_clears_only_transient_victory_observation() {
         .restore_from_snapshot(&snapshot, &mut receiver)
         .unwrap();
     assert_eq!(receiver.current_victory_condition(), None);
+    assert_eq!(
+        receiver.victory_conditions.end_frame(),
+        None,
+        "VictoryConditions has no C++ Xfer block, so restore must not carry the outgoing world's latch"
+    );
     assert_observers(&mut receiver, None);
     assert_eq!(source.current_victory_condition(), None);
     receiver.players.get_mut(&1).unwrap().alliance_team = 0;
@@ -404,8 +417,9 @@ fn successful_restore_clears_only_transient_victory_observation() {
         "detached validation must leave the running world's observation intact"
     );
     assert_eq!(gameplay_observation(&receiver), before_rejection);
-    // This is projection invalidation on admission, not proof that the preexisting victory
-    // gameplay latches/defeat state survive save/load (tracked separately).
+    // Restore invalidates only the runtime latch/observation. The loaded world
+    // is evaluated anew on its own objects and relationships, matching the
+    // original subsystem's lack of a save-game Xfer block.
 }
 
 #[test]

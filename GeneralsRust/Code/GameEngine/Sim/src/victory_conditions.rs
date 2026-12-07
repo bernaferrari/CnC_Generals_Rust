@@ -332,7 +332,13 @@ pub struct VictoryConditions {
     defeat_events: Vec<u32>,
     alliance_states: HashMap<u32, AllianceState>,
     alliance_events: Vec<AllianceNotification>,
-    winning_alliance: Option<i32>,
+    /// C++ `m_singleAllianceRemaining`: once zero or one living alliances are
+    /// observed, the match-end latch is never recomputed or cleared until reset.
+    single_alliance_remaining: bool,
+    /// Rust's host-facing outcome projection captured when the C++ latch was
+    /// first set. C++ itself stores no winner; this only preserves the result
+    /// of the transition for `evaluate` callers.
+    latched_outcome: Option<VictoryCondition>,
     pending_kills: Vec<u32>,
     player_templates: HashMap<u32, VictoryPlayerTemplateIdentity>,
 }
@@ -352,7 +358,8 @@ impl VictoryConditions {
             defeat_events: Vec::new(),
             alliance_states: HashMap::new(),
             alliance_events: Vec::new(),
-            winning_alliance: None,
+            single_alliance_remaining: false,
+            latched_outcome: None,
             pending_kills: Vec::new(),
             player_templates: HashMap::new(),
         }
@@ -365,7 +372,8 @@ impl VictoryConditions {
         self.defeat_events.clear();
         self.alliance_states.clear();
         self.alliance_events.clear();
-        self.winning_alliance = None;
+        self.single_alliance_remaining = false;
+        self.latched_outcome = None;
         self.pending_kills.clear();
         self.player_templates.clear();
     }
@@ -449,41 +457,37 @@ impl VictoryConditions {
 
         living_players.sort_unstable();
 
-        if living_players.is_empty() {
-            self.end_frame.get_or_insert(frame);
-            self.winning_alliance = None;
-            self.refresh_alliance_states(&projection.players, &projection.allies);
+        if !self.single_alliance_remaining {
+            if living_players.is_empty() {
+                // C++ treats zero living players as zero remaining alliances:
+                // !multipleAlliances still sets the one-shot end latch.
+                self.single_alliance_remaining = true;
+                self.end_frame = Some(frame);
+                self.latched_outcome = Some(VictoryCondition::Draw);
+            } else {
+                // C++ update: first living player vs every other living player via areAllies.
+                // Once this becomes true, VictoryConditions.cpp:157 explicitly never checks again.
+                let single_alliance = player_view(&projection.players, living_players[0]).is_some_and(
+                    |first| {
+                        living_players[1..].iter().all(|id| {
+                            player_view(&projection.players, *id).is_some_and(|other| {
+                                projection.allies.are_allies(first.id, other.id)
+                            })
+                        })
+                    },
+                );
 
-            return Some(VictoryCondition::Draw);
-        }
-
-        // C++ update: first living player vs every other living player via areAllies.
-        let single_alliance = player_view(&projection.players, living_players[0]).is_some_and(
-            |first| {
-                living_players[1..].iter().all(|id| {
-                    player_view(&projection.players, *id).is_some_and(|other| {
-                        projection.allies.are_allies(first.id, other.id)
-                    })
-                })
-            },
-        );
-
-        self.winning_alliance = if single_alliance {
-            Some(living_players[0] as i32)
-        } else {
-            None
-        };
-        if single_alliance {
-            // C++ sets m_endFrame with m_singleAllianceRemaining before scripts read it.
-            self.end_frame.get_or_insert(frame);
+                if single_alliance {
+                    // C++ sets m_endFrame with m_singleAllianceRemaining before scripts read it.
+                    self.single_alliance_remaining = true;
+                    self.end_frame = Some(frame);
+                    self.latched_outcome = Some(VictoryCondition::Winner(living_players[0]));
+                }
+            }
         }
         self.refresh_alliance_states(&projection.players, &projection.allies);
 
-        if single_alliance {
-            return Some(VictoryCondition::Winner(living_players[0]));
-        }
-
-        None
+        self.latched_outcome
     }
 
     /// C++ `VictoryConditions::isLocalAlliedVictory`, using the receiving
@@ -494,20 +498,35 @@ impl VictoryConditions {
         allies: &VictoryAllianceInput,
         local_player_id: Option<u32>,
     ) -> bool {
-        let Some(key) = self.winning_alliance else {
-            return false;
-        };
         local_player_id
             .and_then(|id| player_view(players, id))
-            .is_some_and(|player| {
-                is_playable_victory_player(player)
-                    && player_shares_winning_alliance(players, allies, player, key)
-            })
+            .is_some_and(|player| self.has_achieved_victory(players, allies, player))
     }
 
-    /// C++ `m_singleAllianceRemaining`: 0 or 1 living alliances.
+    /// C++ `VictoryConditions::hasAchievedVictory` after the end latch: scan
+    /// the living victory players and test identity/current alliance against
+    /// the queried player. Because identity is tested first, every living
+    /// playable player remains a winner even if a later diplomacy change
+    /// breaks the alliance that originally ended the match.
+    fn has_achieved_victory(
+        &self,
+        players: &[VictoryPlayerView],
+        allies: &VictoryAllianceInput,
+        player: &VictoryPlayerView,
+    ) -> bool {
+        if !self.single_alliance_remaining || !is_playable_victory_player(player) {
+            return false;
+        }
+        players.iter().any(|living| {
+            is_playable_victory_player(living)
+                && !self.defeated_players.contains(&living.id)
+                && (living.id == player.id || allies.are_allies(living.id, player.id))
+        })
+    }
+
+    /// C++ `m_singleAllianceRemaining`: latched end-of-match state.
     fn is_single_alliance_remaining(&self) -> bool {
-        self.winning_alliance.is_some() || self.end_frame.is_some()
+        self.single_alliance_remaining
     }
 
     /// C++ `VictoryConditions::isLocalAlliedDefeat`.
@@ -589,15 +608,12 @@ impl VictoryConditions {
                 continue;
             }
             let player_id = player.id;
-            let new_state = if self.defeated_players.contains(&player_id) {
-                AllianceState::AlliedDefeat
-            } else if self
-                .winning_alliance
-                .is_some_and(|key| player_shares_winning_alliance(players, allies, player, key))
-            {
+            let new_state = if !self.single_alliance_remaining {
+                AllianceState::Active
+            } else if self.has_achieved_victory(players, allies, player) {
                 AllianceState::AlliedVictory
             } else {
-                AllianceState::Active
+                AllianceState::AlliedDefeat
             };
             let previous = self
                 .alliance_states
@@ -613,17 +629,6 @@ impl VictoryConditions {
     }
 }
 
-fn player_shares_winning_alliance(
-    players: &[VictoryPlayerView],
-    allies: &VictoryAllianceInput,
-    player: &VictoryPlayerView,
-    winning_rep: i32,
-) -> bool {
-    let Some(rep) = player_view(players, winning_rep as u32) else {
-        return false;
-    };
-    player.id == rep.id || allies.are_allies(player.id, rep.id)
-}
 
 #[cfg(test)]
 mod tests {
@@ -829,6 +834,96 @@ mod tests {
             &projection.players,
             &projection.allies,
             Some(2)
+        ));
+    }
+
+    #[test]
+    fn single_alliance_latch_survives_later_alliance_break() {
+        let players = vec![
+            player(0, Team::USA),
+            player(1, Team::China),
+            player(2, Team::GLA),
+        ];
+        let objects = [
+            object(Some(0), Team::USA, &[KindOf::Infantry]),
+            object(Some(1), Team::China, &[KindOf::Vehicle]),
+        ];
+        let allied_projection = projection(players.clone(), &objects, &[(0, 1)]);
+        let mut conditions = VictoryConditions::new();
+
+        assert_eq!(
+            evaluate_skirmish(&mut conditions, &allied_projection, 20),
+            Some(VictoryCondition::Winner(0))
+        );
+
+        // A scripted/diplomacy relationship change after the deciding frame is
+        // invisible to C++ update's alliance scan: m_singleAllianceRemaining
+        // is already true and is never rechecked.
+        let split_projection = projection(players, &objects, &[]);
+        assert_eq!(
+            evaluate_skirmish(&mut conditions, &split_projection, 21),
+            Some(VictoryCondition::Winner(0))
+        );
+        assert_eq!(conditions.end_frame(), Some(20));
+        for id in [0, 1] {
+            assert!(
+                conditions.is_local_allied_victory(
+                    &split_projection.players,
+                    &split_projection.allies,
+                    Some(id)
+                ),
+                "living player {id} remains a winner after the alliance split"
+            );
+            assert!(!conditions.is_local_allied_defeat(
+                &split_projection.players,
+                &split_projection.allies,
+                Some(id)
+            ));
+        }
+    }
+
+    #[test]
+    fn defeated_winning_ally_queries_through_living_ally() {
+        let players = vec![
+            player(0, Team::USA),
+            player(1, Team::China),
+            player(2, Team::GLA),
+        ];
+        let objects = [object(Some(0), Team::USA, &[KindOf::Infantry])];
+        let allied_projection = projection(players.clone(), &objects, &[(0, 1)]);
+        let mut conditions = VictoryConditions::new();
+        assert_eq!(
+            evaluate_skirmish(&mut conditions, &allied_projection, 30),
+            Some(VictoryCondition::Winner(0))
+        );
+
+        // C++ hasAchievedVictory scans living players: dead player 1 is not a
+        // winner by identity, but still wins through living allied player 0.
+        assert!(conditions.is_local_allied_victory(
+            &allied_projection.players,
+            &allied_projection.allies,
+            Some(1)
+        ));
+
+        // If that relationship later breaks, player 1 can no longer use the
+        // living ally edge. Player 0 still wins by identity because the end
+        // latch itself is never reopened.
+        let split_projection = projection(players, &objects, &[]);
+        evaluate_skirmish(&mut conditions, &split_projection, 31);
+        assert!(!conditions.is_local_allied_victory(
+            &split_projection.players,
+            &split_projection.allies,
+            Some(1)
+        ));
+        assert!(conditions.is_local_allied_defeat(
+            &split_projection.players,
+            &split_projection.allies,
+            Some(1)
+        ));
+        assert!(conditions.is_local_allied_victory(
+            &split_projection.players,
+            &split_projection.allies,
+            Some(0)
         ));
     }
 
