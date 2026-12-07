@@ -124,6 +124,54 @@ fn hover_draw_uses_cpp_per_frame_velocity() {
 }
 
 #[test]
+fn native_shell_hover_advances_once_even_when_the_tick_is_republished() {
+    use crate::game_logic::{GameLogic, GameMode, LocomotorAppearance};
+    use crate::presentation_frame::PresentationFrame;
+
+    let mut world = GameLogic::new();
+    crate::fixture_content::admit_fixture_objects(
+        &mut world,
+        &[crate::fixture_content::FixtureObject::new("AmericaVehicleChinook")
+            .kind_of("AIRCRAFT")
+            .health(100.0)],
+    );
+    world.start_new_game(GameMode::Shell).unwrap();
+    let id = world
+        .create_object("AmericaVehicleChinook", Team::USA, Vec3::ZERO)
+        .unwrap();
+    let helicopter = world.host_object_mut(id).unwrap();
+    helicopter.loco_appearance = LocomotorAppearance::Hover;
+    let generation = helicopter.visual_object_generation;
+    let mut drawable_loco = None;
+    let mut random = Default::default();
+
+    let mut draw = |world: &mut GameLogic| {
+        let mut frame = PresentationFrame::try_build_from_logic(world, 1).unwrap();
+        frame
+            .host_physics_visuals
+            .objects
+            .get_mut(&id)
+            .unwrap()
+            .facts = hover_facts(4.0, false);
+        let pose = world
+            .host_physics_visuals
+            .advance_native_draw(&frame, id, generation, &mut drawable_loco, &mut random)
+            .unwrap();
+        (pose, drawable_loco.clone())
+    };
+
+    let first = draw(&mut world);
+    for _ in 0..4 {
+        assert_eq!(draw(&mut world), first);
+    }
+    world.frame += 1;
+    let next = draw(&mut world);
+    assert_ne!(next.0, first.0);
+    assert_ne!(next.1, first.1);
+    assert_eq!(draw(&mut world), next);
+}
+
+#[test]
 fn physics_option_is_read_lazily_and_once_per_frozen_frame() {
     let mut cached = None;
     let mut object = test_object(1, "NonPhysics");

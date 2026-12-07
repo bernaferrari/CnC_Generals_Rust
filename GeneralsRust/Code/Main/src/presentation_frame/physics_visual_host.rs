@@ -76,6 +76,8 @@ pub(crate) struct HostPhysicsVisualState {
     pub(super) origin: std::sync::Arc<()>,
     next_ordinal: u64,
     active_ordinal: u64,
+    shell_hover_tick: Option<(u64, generals_presentation::LogicFrame)>,
+    shell_hover_poses: HashMap<ObjectId, (u64, Mat4)>,
     #[cfg(test)]
     world_epoch: u64,
     #[cfg(test)]
@@ -216,6 +218,9 @@ impl HostPhysicsVisualState {
             .get(&id)
             .filter(|(generation, _)| *generation == object.generation)
             .map(|(_, loco)| loco.clone());
+        if !Self::permits_application(object.facts) {
+            return None;
+        }
         let local = Self::calculate_matrix(object, &mut loco, rng)?;
         self.loco.insert(
             id,
@@ -226,7 +231,7 @@ impl HostPhysicsVisualState {
     }
 
     /// The native Display already admitted this particular CPU Draw. Overlap
-    /// between views deliberately calls the same Drawable again, in view order.
+    /// between views calls the same Drawable again, in view order.
     pub(crate) fn advance_native_draw(
         &mut self,
         frame: &super::PresentationFrame,
@@ -235,20 +240,41 @@ impl HostPhysicsVisualState {
         drawable_loco: &mut Option<game_client::drawable::LocoInfo>,
         client_random: &mut game_engine::common::random_value::RandomState,
     ) -> Option<Mat4> {
-        let frame = &frame.host_physics_visuals;
-        if frame.frozen || !self.begin(frame) {
+        let frozen = &frame.host_physics_visuals;
+        if frozen.frozen || !self.begin(frozen) {
             return None;
         }
-        let object = frame.objects.get(&id).filter(|object| object.generation == generation)?;
-        Self::calculate_matrix(object, drawable_loco, &mut LiveClientRng(client_random))
+        let object = frozen.objects.get(&id).filter(|object| object.generation == generation)?;
+        if !Self::permits_application(object.facts) {
+            return None;
+        }
+        let rng = &mut LiveClientRng(client_random);
+        if frame.game_mode != crate::game_logic::GameMode::Shell
+            || object.facts.appearance != PhysicsVisualAppearance::Hover
+        {
+            return Self::calculate_matrix(object, drawable_loco, rng);
+        }
+
+        // The C++ shell updates the client and logic in the same engine loop.
+        // Native presentation can redraw one logic pose several times. Advancing
+        // the hover spring for each redraw can bank the Chinook past vertical.
+        let tick = (frozen.world_epoch, frame.frame);
+        if self.shell_hover_tick != Some(tick) {
+            self.shell_hover_poses.clear();
+            self.shell_hover_tick = Some(tick);
+        }
+        if drawable_loco.is_some()
+            && let Some(&(owner, pose)) = self.shell_hover_poses.get(&id)
+            && owner == generation
+        {
+            return Some(pose);
+        }
+        let pose = Self::calculate_matrix(object, drawable_loco, rng)?;
+        self.shell_hover_poses.insert(id, (generation, pose));
+        Some(pose)
     }
 
-    fn calculate_matrix(
-        object: &FrozenHostPhysicsObject,
-        loco: &mut Option<PhysicsVisualLocoState>,
-        rng: &mut impl ClientVisualRng,
-    ) -> Option<Mat4> {
-        let facts = object.facts;
+    fn permits_application(facts: HostPhysicsVisualFacts) -> bool {
         let gates = PhysicsVisualInput {
             has_object: facts.body.has_object,
             object_disabled_held: facts.object_disabled_held,
@@ -259,9 +285,15 @@ impl HostPhysicsVisualState {
             script_time_frozen_script: facts.script_time_frozen_script,
             calculated_xform: None,
         };
-        if !gates.permits_application() || !facts.appearance.has_physics_xform() {
-            return None;
-        }
+        gates.permits_application() && facts.appearance.has_physics_xform()
+    }
+
+    fn calculate_matrix(
+        object: &FrozenHostPhysicsObject,
+        loco: &mut Option<PhysicsVisualLocoState>,
+        rng: &mut impl ClientVisualRng,
+    ) -> Option<Mat4> {
+        let facts = object.facts;
         let xform = calc_physics_visual_xform(
             facts.appearance,
             loco.get_or_insert_with(Default::default),
