@@ -14,7 +14,6 @@ pub fn is_live_dock_ai_state(state: &crate::game_logic::AIState) -> bool {
         crate::game_logic::AIState::Gathering
             | crate::game_logic::AIState::ReturningResources
             | crate::game_logic::AIState::SeekingRepair
-            | crate::game_logic::AIState::SeekingHealing
             | crate::game_logic::AIState::Docking
             | crate::game_logic::AIState::Docked
     )

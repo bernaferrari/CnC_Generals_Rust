@@ -929,11 +929,19 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
         inf.add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
+        inf.transport_slot_count = Some(1);
         logic.templates.insert("VR_INF".into(), inf);
         let mut heal = ThingTemplate::new("VR_HEAL");
         heal.add_kind_of(KindOf::HealPad)
             .add_kind_of(KindOf::Selectable)
             .set_health(1000.0);
+        heal.contain_module = crate::game_logic::ContainModuleMetadata {
+            kind: crate::game_logic::ContainModuleKind::Heal,
+            slots: Some(2),
+            admission: crate::game_logic::ContainAdmission::InfantryOnly,
+            frames_for_full_heal: Some(60),
+            ..Default::default()
+        };
         logic.templates.insert("VR_HEAL".into(), heal);
         let mut kell = ThingTemplate::new("VR_KELL");
         kell.add_kind_of(KindOf::Infantry)

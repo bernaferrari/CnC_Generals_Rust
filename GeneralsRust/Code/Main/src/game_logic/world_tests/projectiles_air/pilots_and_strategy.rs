@@ -275,12 +275,13 @@ fn pilot_auto_find_healing_hospital_path_residual() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
+    pilot_tpl.transport_slot_count = Some(1);
     game_logic
         .templates
         .insert("AmericaInfantryPilot".to_string(), pilot_tpl);
 
-    // Pad within INTERACT_RANGE (14) so update_ai SeekingHealing ticks without
-    // requiring full update_movement approach residual.
+    // Pad inside the entering radius so the same update can complete AIEnter
+    // without depending on the movement/pathfinding residual.
     let pad_id = game_logic
         .create_object("TestHealPad", Team::USA, Vec3::new(5.0, 0.0, 0.0))
         .expect("heal pad");
@@ -308,16 +309,16 @@ fn pilot_auto_find_healing_hospital_path_residual() {
     assert_eq!(game_logic.usa_pilot_residual().auto_heal_orders, 1);
     {
         let p = game_logic.host_object(pilot_id).expect("pilot after scan");
-        assert_eq!(
-            p.ai_state(),
-            AIState::SeekingHealing,
-            "injured AI pilot residual must SeekHealing"
+        assert!(
+            matches!(p.ai_state(), AIState::Entering | AIState::Docked),
+            "injured AI pilot must enter the HealContain pad, got {:?}",
+            p.ai_state()
         );
         assert_eq!(p.target, Some(pad_id), "must target HealPad residual");
     }
 
-    // Complete heal residual at pad (existing SeekingHealing honesty path).
-    // First scan tick already issued SeekingHealing; subsequent frames tick HP.
+    // HealContain::update owns recovery after entry. The first scan tick can
+    // already contain the pilot; subsequent frames apply TimeForFullHeal slices.
     for _ in 0..60 {
         game_logic
             .update_ai(&[pilot_id, pad_id], 1.0 / 30.0)
@@ -330,11 +331,11 @@ fn pilot_auto_find_healing_hospital_path_residual() {
         .current;
     assert!(
         hp_after > 50.0,
-        "SeekingHealing residual must restore pilot HP (after={hp_after})"
+        "HealContain residual must restore pilot HP after entry (after={hp_after})"
     );
     assert!(
-        game_logic.heal_residual_heal_pad_heals() > 0,
-        "heal-pad honesty must record SeekingHealing ticks"
+        game_logic.tunnel_network.heal_ticks > 0,
+        "heal honesty must record HealContain occupant ticks"
     );
 
     // Healthy pilot (> NeverHeal) must not auto-scan.
@@ -439,6 +440,7 @@ fn usa_infantry_auto_find_healing_hospital_path_residual() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
+    ranger_tpl.transport_slot_count = Some(1);
     game_logic
         .templates
         .insert("AmericaInfantryRanger".to_string(), ranger_tpl);
@@ -473,10 +475,10 @@ fn usa_infantry_auto_find_healing_hospital_path_residual() {
         let r = game_logic
             .host_object(ranger_id)
             .expect("ranger after scan");
-        assert_eq!(
-            r.ai_state(),
-            AIState::SeekingHealing,
-            "injured AI ranger residual must SeekHealing"
+        assert!(
+            matches!(r.ai_state(), AIState::Entering | AIState::Docked),
+            "injured AI ranger must enter the HealContain pad, got {:?}",
+            r.ai_state()
         );
         assert_eq!(r.target, Some(pad_id));
     }
@@ -494,7 +496,7 @@ fn usa_infantry_auto_find_healing_hospital_path_residual() {
         .current;
     assert!(
         hp_after > 40.0,
-        "SeekingHealing residual must restore ranger HP (after={hp_after})"
+        "HealContain residual must restore ranger HP after entry (after={hp_after})"
     );
 
     // C++: China infantry with AutoFindHealingUpdate also scans.
@@ -508,6 +510,7 @@ fn usa_infantry_auto_find_healing_hospital_path_residual() {
             t.add_kind_of(KindOf::Infantry)
                 .add_kind_of(KindOf::Selectable)
                 .set_health(100.0);
+            t.transport_slot_count = Some(1);
             t
         });
     let cpad = china_logic

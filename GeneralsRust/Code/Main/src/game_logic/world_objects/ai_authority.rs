@@ -391,8 +391,8 @@ impl GameLogic {
             }
 
             AIState::SeekingHealing => {
-                // Unit is looking for medical facility
-                // Would pathfind to nearest medical center
+                // Legacy save ordinal only. GetHealed now uses AI_ENTER/HealContain;
+                // no autonomous proximity-heal behavior is attached to this state.
                 None
             }
 

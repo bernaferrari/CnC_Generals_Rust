@@ -377,6 +377,32 @@ impl GameLogic {
         }
     }
 
+    /// C++ `ActionManager::canGetHealedAt` (ActionManager.cpp:307-355).
+    ///
+    /// This is only the heal-service gate.  `AIUpdateInterface::privateGetHealed`
+    /// still forwards a successful unit through `aiEnter`, whose separate
+    /// contain-module validation decides whether the order can physically begin.
+    pub fn can_get_healed_at(&self, obj_id: ObjectId, heal_dest_id: ObjectId) -> bool {
+        let Some(obj) = self.host_object(obj_id) else {
+            return false;
+        };
+        let Some(heal_dest) = self.host_object(heal_dest_id) else {
+            return false;
+        };
+
+        self.service_relationship_is_allies(obj_id, heal_dest_id)
+            && heal_dest.is_alive()
+            && !obj.status.under_construction
+            && !heal_dest.status.under_construction
+            && !heal_dest.status.sold
+            && obj.is_kind_of(KindOf::Infantry)
+            && heal_dest.is_kind_of(KindOf::HealPad)
+            && !self.is_object_shrouded_for_action(obj, heal_dest)
+            // C++ rejects only exact full health; healing is clamped, so `<`
+            // is the representable injured state here.
+            && obj.health.current < obj.health.maximum
+    }
+
     /// C++ `ActionManager::canRepairObject` relationship gate.  Manual dozer
     /// repair is wider than service-dock use: it rejects enemies, while an
     /// ownerless neutral civilian structure remains a legal repair target.
@@ -955,6 +981,17 @@ impl GameLogic {
     /// check.  Dock uses a different command path entirely.
     pub fn can_unit_enter_normal_target(&self, unit_id: ObjectId, target_id: ObjectId) -> bool {
         self.can_unit_enter_target_with_capacity(unit_id, target_id, true, false)
+    }
+
+    /// C++ `privateEnter`/`privateGetHealed` issue-time gate:
+    /// `canEnterObject(..., DONT_CHECK_CAPACITY)` without script's shroud bypass.
+    /// AIEnterState itself rechecks with `CHECK_CAPACITY` when the state opens.
+    pub(crate) fn can_unit_enter_normal_target_without_capacity(
+        &self,
+        unit_id: ObjectId,
+        target_id: ObjectId,
+    ) -> bool {
+        self.can_unit_enter_target_with_capacity(unit_id, target_id, false, false)
     }
 
     /// SCRIPT privateEnter asks DONT_CHECK_CAPACITY and bypasses display shroud.

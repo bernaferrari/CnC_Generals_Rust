@@ -89,6 +89,67 @@ impl<'a> CommandExecutor<'a> {
 
     // === Transport Commands ===
 
+    /// Issue the physical C++ `AI_ENTER` order after the caller has applied
+    /// the command-specific admission gate.  Returns false only when the
+    /// order/path authority itself refuses the transition.
+    pub(super) fn issue_enter_order(
+        &mut self,
+        unit_id: ObjectId,
+        target_id: ObjectId,
+        target_pos: Vec3,
+        target_radius: f32,
+    ) -> generals_sim::GameLogicResult<bool> {
+        let unit_in_tunnel = self
+            .game_logic
+            .tunnel_network_residual()
+            .player_holding_unit(unit_id)
+            .is_some();
+        let previous_container = self.game_logic.host_object(unit_id).and_then(|unit| {
+            if matches!(unit.ai_state(), AIState::Docked | AIState::Garrisoned)
+                || unit_in_tunnel
+            {
+                unit.container_id().or(unit.target)
+            } else {
+                None
+            }
+        });
+        if let Some(previous_container) = previous_container {
+            if previous_container != target_id {
+                // C++ OpenContain::addToContain refuses a rider that is
+                // already contained. Transfer is Exit then a new Enter.
+                return Ok(false);
+            }
+        }
+
+        // Wave 233: stop-moving + order-target via GameLogic authority API.
+        self.game_logic
+            .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
+        // C++ AIEnterState enters immediately when the unit is already
+        // close enough to the goal container — the same
+        // `selection_radius + container_radius + 4.0` authority the
+        // Entering tick uses for doEnter (support update enter_range).
+        // An at-goal unit must not fail the order only because no A*
+        // allocation is needed.
+        let in_enter_range = self
+            .game_logic
+            .host_object(unit_id)
+            .is_some_and(|unit| {
+                unit.get_position().distance(target_pos)
+                    <= unit.selection_radius + target_radius + 4.0
+            });
+        if in_enter_range {
+            self.game_logic
+                .unit_command_set_ai_state(unit_id, AIState::Entering)
+        } else {
+            self.path_to_goal_with_state_ignoring(
+                unit_id,
+                target_pos,
+                AIState::Entering,
+                Some(target_id),
+            )
+        }
+    }
+
     pub(super) fn execute_enter(
         &mut self,
         units: &[ObjectId],
@@ -118,56 +179,7 @@ impl<'a> CommandExecutor<'a> {
             }
             admitted = true;
 
-            let unit_in_tunnel = self
-                .game_logic
-                .tunnel_network_residual()
-                .player_holding_unit(unit_id)
-                .is_some();
-            let previous_container = self.game_logic.host_object(unit_id).and_then(|unit| {
-                if matches!(unit.ai_state(), AIState::Docked | AIState::Garrisoned)
-                    || unit_in_tunnel
-                {
-                    unit.container_id().or(unit.target)
-                } else {
-                    None
-                }
-            });
-            if let Some(previous_container) = previous_container {
-                if previous_container != target_id {
-                    // C++ OpenContain::addToContain refuses a rider that is
-                    // already contained. Transfer is Exit then a new Enter.
-                    continue;
-                }
-            }
-
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
-            self.game_logic
-                .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
-            // C++ AIEnterState enters immediately when the unit is already
-            // close enough to the goal container — the same
-            // `selection_radius + container_radius + 4.0` authority the
-            // Entering tick uses for doEnter (support update enter_range).
-            // An at-goal unit must not fail the order only because no A*
-            // allocation is needed.
-            let in_enter_range = self
-                .game_logic
-                .host_object(unit_id)
-                .is_some_and(|unit| {
-                    unit.get_position().distance(target_pos)
-                        <= unit.selection_radius + target_radius + 4.0
-                });
-            let issued_order = if in_enter_range {
-                self.game_logic
-                    .unit_command_set_ai_state(unit_id, AIState::Entering)?
-            } else {
-                self.path_to_goal_with_state_ignoring(
-                    unit_id,
-                    target_pos,
-                    AIState::Entering,
-                    Some(target_id),
-                )?
-            };
-            if issued_order {
+            if self.issue_enter_order(unit_id, target_id, target_pos, target_radius)? {
                 issued = true;
             }
         }

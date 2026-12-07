@@ -18,6 +18,7 @@ fn service_executor_revalidates_authored_kindof_matrix_not_building_names() {
         .set_health(200.0);
     let mut infantry = ThingTemplate::new("InfantrySource");
     infantry.add_kind_of(KindOf::Infantry).set_health(100.0);
+    infantry.transport_slot_count = Some(1);
     let mut repair_pad = ThingTemplate::new("SourceTaggedGroundDestination");
     repair_pad.repair_dock_frames_for_full_heal = Some(150.0);
     repair_pad
@@ -27,6 +28,13 @@ fn service_executor_revalidates_authored_kindof_matrix_not_building_names() {
     airfield.add_kind_of(KindOf::FSAirfield).set_health(1_000.0);
     let mut heal_pad = ThingTemplate::new("SourceTaggedInfantryDestination");
     heal_pad.add_kind_of(KindOf::HealPad).set_health(1_000.0);
+    heal_pad.contain_module = crate::game_logic::ContainModuleMetadata {
+        kind: crate::game_logic::ContainModuleKind::Heal,
+        slots: Some(2),
+        admission: crate::game_logic::ContainAdmission::InfantryOnly,
+        frames_for_full_heal: Some(60),
+        ..Default::default()
+    };
     // This triggers the old BuildingType/name fallback but has no source tag.
     let mut name_only = ThingTemplate::new("RepairHospitalAirfieldWithoutTag");
     name_only.add_kind_of(KindOf::Structure).set_health(1_000.0);

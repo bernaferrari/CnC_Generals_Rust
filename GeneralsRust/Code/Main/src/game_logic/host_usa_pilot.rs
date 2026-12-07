@@ -24,8 +24,8 @@
 //! - **AutoFindHealingUpdate residual**: AI-only idle injured infantry
 //!   auto-scan (ScanRate **1000**ms → **30** frames, ScanRange **300**,
 //!   NeverHeal **0.85**, AlwaysHeal **0.25**) toward nearest HealPad →
-//!   SeekingHealing residual. C++: any AI template with the module (USA /
-//!   China / GLA infantry), not a USA-only allowlist.
+//!   `aiGetHealed` → `aiEnter` HealContain residual. C++: any AI template
+//!   with the module (USA / China / GLA infantry), not a USA-only allowlist.
 //! - **Air OCL parachute residual**: when dying vehicle is significantly above
 //!   terrain (C++ `isSignificantlyAboveTerrain` / OCL_EjectPilotViaParachute),
 //!   pilot spawns elevated + parachuting residual sink until ground.
@@ -923,7 +923,7 @@ pub struct HostUsaPilotRegistry {
     /// PilotFindVehicleUpdate base-center fallback residual moves issued.
     #[serde(default)]
     pub base_center_moves: u32,
-    /// AutoFindHealingUpdate residual SeekingHealing orders issued.
+    /// AutoFindHealingUpdate residual AIEnter orders issued.
     #[serde(default)]
     pub auto_heal_orders: u32,
     /// EjectPilotDie air OCL parachute residual spawns (significantly above terrain).

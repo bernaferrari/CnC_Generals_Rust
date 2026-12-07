@@ -68,7 +68,7 @@ impl GameLogic {
         self.heal_residual_ambulance_heals
     }
 
-    /// Residual HealPad SeekingHealing HP ticks applied.
+    /// Residual HealContain occupant HP ticks applied.
     pub fn heal_residual_heal_pad_heals(&self) -> u32 {
         self.heal_residual_heal_pad_heals
     }
@@ -78,7 +78,7 @@ impl GameLogic {
         self.heal_residual_ambulance_heals = self.heal_residual_ambulance_heals.saturating_add(1);
     }
 
-    /// Record a HealPad SeekingHealing HP tick.
+    /// Record a HealContain occupant HP tick.
     pub fn record_heal_pad_residual_heal(&mut self) {
         self.heal_residual_heal_pad_heals = self.heal_residual_heal_pad_heals.saturating_add(1);
     }

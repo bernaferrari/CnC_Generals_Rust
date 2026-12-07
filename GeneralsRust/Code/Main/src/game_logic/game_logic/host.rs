@@ -461,7 +461,7 @@ pub struct GameLogic {
     /// Host infantry heal residual honesty counters.
     /// Fail-closed: not full AutoHealBehavior sole-benefactor / vehicle radius matrix.
     /// ambulance: radius AutoHeal infantry HP ticks (AmericaVehicleMedic residual).
-    /// heal_pad: SeekingHealing HP ticks at HealPad.
+    /// heal_pad: HealContain occupant HP ticks.
     pub(super) heal_residual_ambulance_heals: u32,
     /// Authored whole-player AutoHeal module pulse clocks (tech hospital/repair bay).
     pub(crate) whole_player_auto_heal:

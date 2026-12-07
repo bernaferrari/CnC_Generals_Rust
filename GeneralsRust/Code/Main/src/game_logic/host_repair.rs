@@ -32,8 +32,6 @@ pub const REPAIR_LOGIC_FPS: f32 = 30.0;
 /// TimeForFullHeal residual math.
 pub const HOST_REPAIR_RATE_HP_PER_SEC: f32 = 35.0;
 
-/// Host residual HP/sec for infantry heal-pad residual (paired with repair pad path).
-pub const HOST_HEAL_RATE_HP_PER_SEC: f32 = 25.0;
 
 /// Interact range residual for **pad / vehicle** repair (world units).
 /// Dozer *structure* repair uses [`repair_action_range`] (C++ MIN_ACTION_TOLERANCE).

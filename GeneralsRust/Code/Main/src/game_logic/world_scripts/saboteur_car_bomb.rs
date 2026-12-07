@@ -828,8 +828,8 @@ impl GameLogic {
     /// AlwaysHeal 0.25. Templates: Pilot / Ranger / MissileDefender / Pathfinder /
     /// ColonelBurton residual. C++ human players skip; host residual: is_local → no
     /// auto-scan. Idle-only residual (AlwaysHeal busy-interrupt path fail-closed —
-    /// C++ early-return makes busy path unreachable). Issues SeekingHealing toward
-    /// nearest HealPad in range.
+    /// C++ early-return makes busy path unreachable). The scan issues
+    /// `aiGetHealed`, which validates the pad then enters it through AIEnter.
     pub(in super::super) fn try_auto_find_healing_residual(&mut self, unit_id: ObjectId) {
         use crate::game_logic::host_usa_pilot::{
             AUTO_FIND_HEALING_NEVER_HEAL, AUTO_FIND_HEALING_SCAN_RANGE,
@@ -865,15 +865,11 @@ impl GameLogic {
                 ) {
                     return;
                 }
-                (
-                    obj.get_position(),
-                    obj.team,
-                    is_pilot_template(&obj.template_name),
-                )
+                (obj.get_position(), is_pilot_template(&obj.template_name))
             }
             _ => return,
         };
-        let (unit_pos, unit_team, is_pilot) = snapshot;
+        let (unit_pos, is_pilot) = snapshot;
 
         // Nearest HealPad residual. C++ AutoFindHealingUpdate.cpp:139 accepts
         // only the authored KINDOF_HEAL_PAD bit — not a name/BuildingType
@@ -908,12 +904,10 @@ impl GameLogic {
             candidates,
             AUTO_FIND_HEALING_SCAN_RANGE,
             |c| {
-                // Fail-closed: only own/ally/neutral heal pads.
-                let team_ok = c.team == unit_team || c.is_neutral;
-                !c.under_construction
-                    && c.is_alive
-                    && team_ok
-                    && is_auto_find_healing_target(c.combat_kind, true, true)
+                // The scan itself is ownership-blind: nearest KINDOF_HEAL_PAD only.
+                // canGetHealedAt/aiEnter then reject neutral, enemy, dead, or
+                // under-construction pads without falling back to a farther pad.
+                c.is_alive && is_auto_find_healing_target(c.combat_kind, true, true)
             },
         );
 
@@ -921,17 +915,24 @@ impl GameLogic {
             return;
         };
 
-        if let Some(unit) = self.objects.get_mut(&unit_id) {
-            unit.set_target_with_operation(
-                Some(pad_id),
-                &mut self.attack_events,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
-                &mut crate::game_logic::ScriptPresentationEffects::default()
-                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-            );
+        // AutoFindHealingUpdate calls `aiGetHealed` for the single nearest
+        // KINDOF_HEAL_PAD.  privateGetHealed applies canGetHealedAt and then
+        // aiEnter; if that nearest pad fails either gate there is no fallback
+        // scan for a farther valid pad.
+        if !self.can_get_healed_at(unit_id, pad_id)
+            || !self.can_unit_enter_normal_target_without_capacity(unit_id, pad_id)
+        {
+            return;
         }
-        self.path_approach_with_state(unit_id, pad_pos, AIState::SeekingHealing);
+        if !self.unit_command_order_enter(unit_id, pad_id) {
+            return;
+        }
+        self.path_approach_with_state_ignoring(
+            unit_id,
+            pad_pos,
+            AIState::Entering,
+            Some(pad_id),
+        );
         if is_pilot {
             self.usa_pilot.record_auto_heal_order();
         } else {

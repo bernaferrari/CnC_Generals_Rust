@@ -13,7 +13,6 @@ const SPECIAL_ABILITY_RANGE_PADDING: f32 = 4.0;
 // frame), so it only removes representation residue—not gameplay
 // time.
 const CAPTURE_CHANNEL_COMPLETE_EPSILON: f32 = 0.000_1;
-const HEAL_RATE: f32 = crate::game_logic::host_repair::HOST_HEAL_RATE_HP_PER_SEC;
 
 fn same_live_object_birth(world: &GameLogic, id: ObjectId, birth: &std::sync::Weak<()>) -> bool {
     world.objects.get(&id).is_some_and(|object| {
@@ -137,19 +136,13 @@ impl GameLogic {
                         effects,
                     )?;
                 }
-                state @ (AIState::SeekingRepair | AIState::SeekingHealing) => {
+                AIState::SeekingRepair => {
                     self.tick_seeking_repair_support_state(
                         object_id,
-                        ai_state,
-                        state,
                         position,
                         target_id,
                         can_move,
                         health_current,
-                        health_maximum,
-                        selection_radius,
-                        is_alive,
-                        dt,
                         effects,
                     )?;
                 }

@@ -197,46 +197,15 @@ impl GameLogic {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn tick_seeking_repair_support_state(
         &mut self,
         object_id: ObjectId,
-        ai_state: AIState,
-        state: AIState,
         position: Vec3,
         target_id: Option<ObjectId>,
         can_move: bool,
         health_current: f32,
-        health_maximum: f32,
-        selection_radius: f32,
-        is_alive: bool,
-        dt: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if matches!(state, AIState::SeekingHealing) && health_current >= health_maximum - 0.01 {
-            if let Some(tid) = target_id {
-                self.release_dock_if_holder(tid, object_id);
-            }
-            let rallied = self.objects.get(&object_id).is_some_and(|obj| {
-                matches!(obj.ai_state(), AIState::Moving | AIState::AttackMoving)
-            });
-            if let Some(obj) = self.objects.get_mut(&object_id) {
-                obj.clear_order_target(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-                if !rallied {
-                    obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                    obj.ignored_obstacle_id = None;
-                }
-            }
-            if !rallied {
-                self.set_ai_state_decision_aware_with_effects(object_id, AIState::Idle, effects)?;
-            }
-            return Ok(());
-        }
-
         let Some(support_target_id) = target_id else {
             if let Some(obj) = self.objects.get_mut(&object_id) {
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
@@ -259,7 +228,6 @@ impl GameLogic {
             support_target_sold,
             support_target_contained,
             support_target_is_repair_pad,
-            support_target_is_heal_pad,
             support_target_is_airfield,
         )) = self.objects.get(&support_target_id).map(|target| {
             (
@@ -275,7 +243,6 @@ impl GameLogic {
                         .template
                         .repair_dock_frames_for_full_heal
                         .is_some(),
-                target.is_kind_of(KindOf::HealPad),
                 target.is_kind_of(KindOf::FSAirfield),
             )
         })
@@ -294,15 +261,14 @@ impl GameLogic {
         };
 
         if !support_target_alive
-                        || support_target_under_construction
-                        || support_target_sold
-                        || support_target_contained
-                        // C++ `canGetRepairedAt` / `canGetHealedAt` uses the
-                        // controlling players' relationship, not a faction
-                        // comparison. Repeat that authority check after the
-                        // order has begun: capture, diplomacy, or a stale
-                        // owner record cannot keep servicing an enemy unit.
-                        || !self.service_relationship_is_allies(object_id, support_target_id)
+            || support_target_under_construction
+            || support_target_sold
+            || support_target_contained
+            // C++ `canGetRepairedAt` uses the controlling players'
+            // relationship, not a faction comparison. Repeat that authority
+            // check after the order has begun: capture, diplomacy, or a stale
+            // owner record cannot keep servicing an enemy unit.
+            || !self.service_relationship_is_allies(object_id, support_target_id)
         {
             if let Some(obj) = self.objects.get_mut(&object_id) {
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
@@ -326,27 +292,19 @@ impl GameLogic {
                 }
                 let is_aircraft = obj.is_kind_of(KindOf::Aircraft);
                 let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
-                // C++ ActionManager::canGetRepairedAt accepts an
-                // aircraft only while it is above terrain.  Keep
-                // this mutable-state revalidation identical to
-                // command acceptance so landing cannot turn a
+                // C++ ActionManager::canGetRepairedAt accepts an aircraft only
+                // while it is above terrain. Keep this mutable-state
+                // revalidation identical to command acceptance so landing
+                // cannot turn a ground repair-pad order into airfield service.
                 let is_above_terrain = obj.status.airborne_target
                     || (obj.ground_height_from_terrain
                         && obj.get_position().y > obj.ground_height + 0.01);
-                match state {
-                    AIState::SeekingRepair => {
-                        is_vehicle
-                            && if is_aircraft {
-                                support_target_is_airfield && is_above_terrain
-                            } else {
-                                support_target_is_repair_pad
-                            }
+                is_vehicle
+                    && if is_aircraft {
+                        support_target_is_airfield && is_above_terrain
+                    } else {
+                        support_target_is_repair_pad
                     }
-                    AIState::SeekingHealing => {
-                        obj.is_kind_of(KindOf::Infantry) && support_target_is_heal_pad
-                    }
-                    _ => false,
-                }
             })
             .unwrap_or(false);
         if !source_can_use_support {
@@ -364,10 +322,10 @@ impl GameLogic {
         }
 
         if position.distance(support_target_pos) > INTERACT_RANGE {
-            // Keep a moving, target-valid A* path rather than
-            // restarting it every frame. Re-path only after the
-            // endpoint ceased to be a viable interaction point or
-            // the mover stopped, retaining obstacle recovery.
+            // Keep a moving, target-valid A* path rather than restarting it
+            // every frame. Re-path only after the endpoint ceased to be a
+            // viable interaction point or the mover stopped, retaining
+            // obstacle recovery.
             let has_valid_active_approach_path = self.objects.get(&object_id).is_some_and(|obj| {
                 obj.status.moving
                     && obj.movement.path_cursor.current().is_some()
@@ -381,89 +339,45 @@ impl GameLogic {
                     support_target_pos,
                     support_target_selection_radius,
                 );
-                self.path_approach_with_state(object_id, approach, state.clone());
+                self.path_approach_with_state(object_id, approach, AIState::SeekingRepair);
             }
-            // An out-of-range source is never permitted to apply
-            // the repair/heal effect, including after a failed
-            // route allocation.
-            if matches!(state, AIState::SeekingRepair) {
-                self.release_dock_if_holder(support_target_id, object_id);
-            }
-
+            // An out-of-range source is never permitted to apply the repair
+            // effect, including after a failed route allocation.
+            self.release_dock_if_holder(support_target_id, object_id);
             return Ok(());
         }
 
-        // Airfields have no RepairDockUpdate. ParkingPlaceBehavior
-        // heals after landing; never TimeForFullHeal while airborne.
-        let seeking_aircraft = matches!(state, AIState::SeekingRepair)
-            && (support_target_is_airfield
-                || self
-                    .objects
-                    .get(&object_id)
-                    .is_some_and(|o| o.is_kind_of(KindOf::Aircraft)));
+        // Airfields have no RepairDockUpdate. ParkingPlaceBehavior heals after
+        // landing; never TimeForFullHeal while airborne.
+        let seeking_aircraft = support_target_is_airfield
+            || self
+                .objects
+                .get(&object_id)
+                .is_some_and(|o| o.is_kind_of(KindOf::Aircraft));
         if seeking_aircraft {
             self.try_aircraft_land_for_repair_with_effects(object_id, support_target_id, effects);
             return Ok(());
         }
 
-        // Pad/war-factory: C++ RepairDockUpdate::action
-        // TimeForFullHeal. One activeDocker; rate computed once
-        // from missing HP so Humvee ≠ Overlord.
-        if matches!(state, AIState::SeekingRepair)
-            && !(self.try_claim_dock(support_target_id, object_id, effects.pristine_bones)?)
-        {
+        // Pad/war-factory: C++ RepairDockUpdate::action TimeForFullHeal. One
+        // activeDocker; rate computed once from missing HP so Humvee ≠ Overlord.
+        if !(self.try_claim_dock(support_target_id, object_id, effects.pristine_bones)?) {
             return Ok(());
         }
-        let seeking_repair = matches!(state, AIState::SeekingRepair);
-        let repair_continues = !seeking_repair
-            || self.repair_dock_action_owned_with_effects(support_target_id, object_id, effects);
-        let mut heal_pad_healed = false;
-        let heal_pad_before = if seeking_repair {
-            None
-        } else {
-            self.objects.get(&object_id).map(|obj| obj.health.current)
-        };
-        if let Some(before) = heal_pad_before {
-            if self
-                .apply_owned_healing_with_effects(object_id, HEAL_RATE * dt, None, effects)?
-                .is_none()
-            {
-                // A synchronous body callback removed or replaced
-                // this source. Do not continue this iteration with
-                // a different incarnation under the same ObjectId.
-                return Ok(());
-            }
-            heal_pad_healed = self
-                .objects
-                .get(&object_id)
-                .is_some_and(|obj| obj.health.current > before + 0.0001);
-        }
+        let repair_continues =
+            self.repair_dock_action_owned_with_effects(support_target_id, object_id, effects);
         let mut vehicle_healed = false;
         if let Some(obj) = self.objects.get_mut(&object_id) {
-            let before = if seeking_repair {
-                health_current
-            } else {
-                obj.health.current
-            };
-            let healed = seeking_repair && obj.health.current > before + 0.0001;
-            vehicle_healed = healed && seeking_repair;
-            // RepairDockUpdate::action returns TRUE on the pulse that
-            // reaches max health. Only the next action completes docking.
-            if (seeking_repair && !repair_continues)
-                || (!seeking_repair && obj.health.current >= obj.health.maximum - 0.01)
-            {
+            vehicle_healed = obj.health.current > health_current + 0.0001;
+            // RepairDockUpdate::action returns TRUE on the pulse that reaches
+            // max health. Only the next action completes docking.
+            if !repair_continues {
                 obj.clear_order_target(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
-            } else if !seeking_repair {
-                obj.set_ai_state(
-                    state,
-                    self.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
             }
         }
-        if seeking_repair && !repair_continues {
+        if !repair_continues {
             let passthrough = self.objects.get(&support_target_id).is_some_and(|dock| {
                 crate::game_logic::host_dock_contain_exit_heal_residual::dock_allows_passthrough(
                     &dock.template_name,
@@ -474,8 +388,8 @@ impl GameLogic {
                     docker.ignored_obstacle_id = Some(support_target_id);
                 }
             }
-            // AIDockMoveToExitState::onExit reports exit before the rally
-            // move changes the outer AI state and records a cancellation epoch.
+            // AIDockMoveToExitState::onExit reports exit before the rally move
+            // changes the outer AI state and records a cancellation epoch.
             self.release_dock_if_holder(support_target_id, object_id);
             self.send_to_rally_after_repair_dock(object_id, support_target_id)?;
             let rallied = self.objects.get(&object_id).is_some_and(|obj| {
@@ -494,9 +408,6 @@ impl GameLogic {
 
         if vehicle_healed {
             self.record_vehicle_repair_residual_heal();
-        }
-        if heal_pad_healed {
-            self.record_heal_pad_residual_heal();
         }
         Ok(())
     }

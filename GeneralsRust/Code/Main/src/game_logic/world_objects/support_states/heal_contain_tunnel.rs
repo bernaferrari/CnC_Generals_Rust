@@ -66,6 +66,7 @@ impl GameLogic {
                     )?;
                     if amount > 0.0 {
                         self.tunnel_network.record_heal_tick();
+                        self.record_heal_pad_residual_heal();
                     }
                 }
                 if !done {

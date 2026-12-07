@@ -665,6 +665,16 @@ pub(super) fn ensure_test_heal_pad_template(game_logic: &mut GameLogic) {
         .add_kind_of(KindOf::Attackable)
         .set_health(900.0)
         .set_cost(400, -1);
+    // C++ heal pads are not proximity aura buildings: the service target is
+    // an authored OpenContain/HealContain.  Retail barracks use a 2000ms
+    // TimeForFullHeal (60 logic frames) and admit infantry by ContainMax.
+    heal_pad.contain_module = crate::game_logic::ContainModuleMetadata {
+        kind: crate::game_logic::ContainModuleKind::Heal,
+        slots: Some(10),
+        admission: crate::game_logic::ContainAdmission::InfantryOnly,
+        frames_for_full_heal: Some(60),
+        ..Default::default()
+    };
     game_logic
         .templates
         .insert("TestHealPad".to_string(), heal_pad);

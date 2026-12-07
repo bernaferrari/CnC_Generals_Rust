@@ -65,17 +65,17 @@ impl<'a> CommandExecutor<'a> {
             .unit_command_path_with_state_ignoring(unit_id, goal, state, ignore_obstacle)
     }
 
-    /// Begin one C++ support order after its caller has validated the concrete
-    /// repair/heal provider and relationship.  The support-state machine heals
-    /// at `HOST_REPAIR_INTERACT_RANGE`, so an already-in-range unit must enter
-    /// the requested state directly.  Requiring A* to the centre of a repair
-    /// pad in that case can reject a legal order because the pad's own static
-    /// footprint occupies the goal cell.
+    /// Begin one C++ repair order after its caller has validated the concrete
+    /// provider and relationship.  The repair state applies service at
+    /// `HOST_REPAIR_INTERACT_RANGE`, so an already-in-range unit must enter the
+    /// requested state directly.  Requiring A* to the centre of a repair pad in
+    /// that case can reject a legal order because the pad's own static footprint
+    /// occupies the goal cell.
     ///
-    /// Outside that physical range we deliberately retain the normal
-    /// fail-closed path allocation; this is not a straight-line bypass for an
-    /// unreachable support target.
-    fn begin_support_order(
+    /// Outside that physical range we deliberately retain the normal fail-closed
+    /// path allocation; this is not a straight-line bypass for an unreachable
+    /// repair target.
+    fn begin_repair_order(
         &mut self,
         unit_id: ObjectId,
         target_id: ObjectId,
@@ -789,7 +789,7 @@ impl<'a> CommandExecutor<'a> {
                         &mut self.ui,
                     );
                 }
-                if self.begin_support_order(
+                if self.begin_repair_order(
                     unit_id,
                     target_id,
                     target_pos,
@@ -815,58 +815,39 @@ impl<'a> CommandExecutor<'a> {
     ) -> generals_sim::GameLogicResult<CommandResult> {
         let (
             target_pos,
+            target_radius,
             target_alive,
             target_under_construction,
             target_sold,
-            target_contained,
             target_is_heal_pad,
         ) = match self.game_logic.host_object(target_id) {
             Some(target) => (
                 target.get_position(),
+                target.selection_radius,
                 target.is_alive(),
                 target.status.under_construction,
                 target.status.sold,
-                target.contained_by.is_some(),
                 target.is_kind_of(KindOf::HealPad),
             ),
             None => return Ok(CommandResult::InvalidTarget),
         };
 
-        if !target_alive
-            || target_under_construction
-            || target_sold
-            || target_contained
-            || !target_is_heal_pad
-        {
+        if !target_alive || target_under_construction || target_sold || !target_is_heal_pad {
             return Ok(CommandResult::InvalidTarget);
         }
 
         let mut any = false;
         for &unit_id in units {
-            let can = self
-                .game_logic
-                .host_object(unit_id)
-                .map(|unit| {
-                    let is_injured = unit.health.current + 0.01 < unit.health.maximum;
-                    self.game_logic
-                        .service_relationship_is_allies(unit_id, target_id)
-                        && unit.is_alive()
-                        && unit.can_move()
-                        && !unit.status.under_construction
-                        && unit.contained_by.is_none()
-                        && is_injured
-                        && unit.is_kind_of(KindOf::Infantry)
-                })
-                .unwrap_or(false);
-            if can {
-                if self.begin_support_order(
-                    unit_id,
-                    target_id,
-                    target_pos,
-                    AIState::SeekingHealing,
-                )? {
-                    any = true;
-                }
+            // C++ AIUpdateInterface::privateGetHealed first applies
+            // ActionManager::canGetHealedAt, then delegates to aiEnter.  The
+            // issue-time enter gate is DONT_CHECK_CAPACITY; AIEnterState
+            // performs its own CHECK_CAPACITY revalidation as it opens.
+            let can = self.game_logic.can_get_healed_at(unit_id, target_id)
+                && self
+                    .game_logic
+                    .can_unit_enter_normal_target_without_capacity(unit_id, target_id);
+            if can && self.issue_enter_order(unit_id, target_id, target_pos, target_radius)? {
+                any = true;
             }
         }
         if any {

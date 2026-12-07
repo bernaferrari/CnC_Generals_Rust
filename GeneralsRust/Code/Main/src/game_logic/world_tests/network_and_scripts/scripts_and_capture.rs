@@ -1241,7 +1241,7 @@ fn propaganda_tower_name_residual_helix_propaganda_heals() {
 }
 
 #[test]
-fn heal_pad_seeking_healing_residual_recovers_infantry_hp() {
+fn get_healed_enters_heal_contain_and_recovers_infantry_hp() {
     let _env_guard = host_state_residual_test_env_lock();
 
     // Host-state residual honesty without shadow writeback: authority
@@ -1252,10 +1252,10 @@ fn heal_pad_seeking_healing_residual_recovers_infantry_hp() {
     ensure_test_heal_pad_template(&mut game_logic);
 
     let heal_pad_id = game_logic
-        .create_object("TestHealPad", Team::USA, Vec3::new(0.0, 0.0, 0.0))
+        .create_object("TestHealPad", Team::USA, Vec3::ZERO)
         .expect("heal pad");
     let infantry_id = game_logic
-        .create_object("TestInfantry", Team::USA, Vec3::new(5.0, 0.0, 0.0))
+        .create_object("TestInfantry", Team::USA, Vec3::ZERO)
         .expect("infantry");
     {
         let (infantry, health_events) = game_logic
@@ -1269,7 +1269,7 @@ fn heal_pad_seeking_healing_residual_recovers_infantry_hp() {
         .health
         .current;
 
-    assert!(game_logic.heal_residual_heal_pad_heals() == 0);
+    assert_eq!(game_logic.tunnel_network.heal_ticks, 0);
 
     game_logic.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::GetHealed {
@@ -1285,7 +1285,7 @@ fn heal_pad_seeking_healing_residual_recovers_infantry_hp() {
 
     {
         let infantry = game_logic.host_object(infantry_id).expect("infantry");
-        assert_eq!(infantry.ai_state(), AIState::SeekingHealing);
+        assert_eq!(infantry.ai_state(), AIState::Entering);
         assert_eq!(infantry.target, Some(heal_pad_id));
     }
 
@@ -1295,22 +1295,21 @@ fn heal_pad_seeking_healing_residual_recovers_infantry_hp() {
             .expect("receiving AI operation succeeds");
     }
 
-    let after = game_logic
-        .host_object(infantry_id)
-        .expect("infantry")
-        .health
-        .current;
+    let infantry = game_logic.host_object(infantry_id).expect("infantry");
+    let after = infantry.health.current;
     assert!(
         after > before,
-        "HealPad SeekingHealing residual must restore infantry HP (before={before}, after={after})"
+        "HealContain must restore infantry HP only after entry (before={before}, after={after})"
+    );
+    assert_eq!(
+        infantry.contained_by,
+        Some(heal_pad_id),
+        "C++ GetHealed delegates to aiEnter; the occupant must be inside HealContain"
     );
     assert!(
-        game_logic.heal_residual_heal_pad_heals() > 0,
-        "must record heal-pad honesty ticks"
+        game_logic.tunnel_network.heal_ticks > 0,
+        "must record HealContain occupant ticks, not proximity ticks"
     );
-    assert!(game_logic.heal_residual_heal_pad_heals() > 0);
-    assert!(game_logic.heal_residual_ambulance_heals() > 0
-        || game_logic.heal_residual_heal_pad_heals() > 0);
 }
 
 #[test]
@@ -1788,8 +1787,8 @@ fn get_healed_command_targets_only_injured_infantry() {
     let vehicle = game_logic
         .host_object(vehicle_id)
         .expect("vehicle should exist");
-    assert_eq!(infantry.ai_state(), AIState::SeekingHealing);
-    assert_ne!(vehicle.ai_state(), AIState::SeekingHealing);
+    assert_eq!(infantry.ai_state(), AIState::Entering);
+    assert_ne!(vehicle.ai_state(), AIState::Entering);
 }
 
 #[test]
@@ -1826,7 +1825,7 @@ fn get_healed_command_requires_heal_destination_type() {
     let infantry = game_logic
         .host_object(infantry_id)
         .expect("infantry should exist");
-    assert_ne!(infantry.ai_state(), AIState::SeekingHealing);
+    assert_ne!(infantry.ai_state(), AIState::Entering);
     assert_ne!(infantry.target, Some(non_heal_structure));
 }
 
@@ -1870,7 +1869,7 @@ fn get_healed_command_rejects_under_construction_destination() {
     let infantry = game_logic
         .host_object(infantry_id)
         .expect("infantry should exist");
-    assert_ne!(infantry.ai_state(), AIState::SeekingHealing);
+    assert_ne!(infantry.ai_state(), AIState::Entering);
     assert_ne!(infantry.target, Some(heal_pad_id));
 }
 
