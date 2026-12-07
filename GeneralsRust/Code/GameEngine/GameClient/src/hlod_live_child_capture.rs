@@ -130,14 +130,14 @@ pub fn capture_hlod_live_child_states(
         .collect();
     let mut states = Vec::new();
     for model in models {
-        if model.name.trim().is_empty() {
-            return None;
-        }
         let Some(object) = model.object.as_deref() else {
             // C++ clones the live HLOD as-is: children that never instantiated
             // are absent, while every instantiated sibling still snapshots.
             continue;
         };
+        if model.name.trim().is_empty() {
+            return None;
+        }
         let mut transform = if let Some(bones) = anim_bones.as_deref() {
             child_world_from_anim_bones(model.bone_index, bones)?
         } else if animation_requested {
@@ -244,12 +244,12 @@ fn reconstruct_hlod_children_from_submission(
         .collect();
     let mut sub_objects = Vec::new();
     for model in models {
-        if model.name.trim().is_empty() {
-            return None;
-        }
         let Some(object) = model.object.as_deref() else {
             continue;
         };
+        if model.name.trim().is_empty() {
+            return None;
+        }
         let mut transform = *object.get_transform();
         if let Some(bone) = submission
             .bone_overrides
