@@ -72,6 +72,30 @@ fn cpp_rotate_z(matrix: &mut Matrix4, theta: f32) {
 }
 
 #[test]
+fn host_physics_transform_preserves_cpp_bank_after_swapping_up_axis() {
+    let xform = enabled_input().calculated_xform.unwrap();
+    let mut cpp = Matrix4::identity();
+    cpp_translate_z(&mut cpp, xform.total_z);
+    cpp_rotate_y(&mut cpp, xform.total_pitch);
+    cpp_rotate_x(&mut cpp, -xform.total_roll);
+    cpp_rotate_z(&mut cpp, xform.total_yaw);
+
+    // Host Y is C++ Z, and host Z is C++ Y. Convert both indices so an
+    // aircraft's nose, right side and rotor-up vector all match C++.
+    let axes = [0, 2, 1, 3];
+    let host = super::glam_yup_physics_visual_local(xform).to_cols_array_2d();
+    for (col, values) in host.iter().enumerate() {
+        for (row, &actual) in values.iter().enumerate() {
+            let expected = cpp.elements[axes[row]][axes[col]];
+            assert!(
+                (actual - expected).abs() <= 0.000_001,
+                "host basis [{row}][{col}]: {actual} != C++ {expected}"
+            );
+        }
+    }
+}
+
+#[test]
 fn physics_visual_gate_matches_drawable_apply_physics_xform() {
     crate::test_support::ensure_ambient_host();
     let enabled = enabled_input();

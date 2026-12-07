@@ -66,18 +66,11 @@ impl PhysicsVisualXform {
     }
 }
 
-/// Y-up local physics multiply for the Main host mesh path.
-///
-/// Calc totals are C++ Z-up. Host local frame is Y-up with +X forward at
-/// orientation 0, so `T(0,0,Z)*Ry(pitch)*Rx(-roll)*Rz(yaw)` remaps to
-/// `T(0,Z,0)*Rz(pitch)*Rx(-roll)*Ry(yaw)`.
+/// Convert the original local physics transform into the host's Y-up basis.
+/// Swapping Y and Z reflects both sides of the matrix, including its rotations.
 #[must_use]
 pub fn glam_yup_physics_visual_local(xform: PhysicsVisualXform) -> glam::Mat4 {
-    let cleaned = xform.without_denormals();
-    glam::Mat4::from_translation(glam::Vec3::new(0.0, cleaned.total_z, 0.0))
-        * glam::Mat4::from_rotation_z(cleaned.total_pitch)
-        * glam::Mat4::from_rotation_x(-cleaned.total_roll)
-        * glam::Mat4::from_rotation_y(cleaned.total_yaw)
+    generals_sim::combat::projectile_flight::swap_transform_yz(glam_zup_physics_visual_local(xform))
 }
 
 /// Z-up glam multiply matching GameLogic `Matrix3D` (= `glam::Mat4`) usage.
