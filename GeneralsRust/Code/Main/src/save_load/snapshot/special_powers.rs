@@ -89,7 +89,7 @@ impl SpecialPowerStrikeRegistrySnapshot {
         use crate::save_load::SaveLoadError;
         use std::collections::HashSet;
 
-        fn finite(settings: ParticleUplinkSettings) -> bool {
+        fn finite(settings: &ParticleUplinkSettings) -> bool {
             settings.manual_drive.manual_driving_speed.is_finite()
                 && settings.manual_drive.manual_fast_driving_speed.is_finite()
                 && settings.swath.swath_of_death_distance.is_finite()
@@ -100,7 +100,7 @@ impl SpecialPowerStrikeRegistrySnapshot {
         for strike in &self.strikes {
             if !strikes.insert(strike.id)
                 || (strike.kind == HostSuperweaponKind::ParticleCannon
-                    && !finite(strike.uplink_settings))
+                    && !finite(&strike.uplink_settings))
             {
                 return Err(SaveLoadError::Corrupted(
                     "invalid strike identity or Particle Cannon settings".into(),
@@ -109,7 +109,7 @@ impl SpecialPowerStrikeRegistrySnapshot {
         }
         let mut beams = HashSet::with_capacity(self.beam_fields.len());
         for beam in &self.beam_fields {
-            if !beams.insert(beam.id) || !finite(beam.uplink_settings) {
+            if !beams.insert(beam.id) || !finite(&beam.uplink_settings) {
                 return Err(SaveLoadError::Corrupted(
                     "invalid beam identity or Particle Cannon settings".into(),
                 ));

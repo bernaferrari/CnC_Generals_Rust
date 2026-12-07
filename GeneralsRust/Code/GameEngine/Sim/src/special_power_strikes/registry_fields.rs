@@ -1131,6 +1131,8 @@ impl HostSpecialPowerStrikeRegistry {
     ) -> u32 {
         let id = self.next_beam_id;
         self.next_beam_id = self.next_beam_id.saturating_add(1).max(1);
+        let beam_launch_fx_applications = u32::from(uplink_settings.fx.launch().is_some());
+        let next_launch_fx_frame = uplink_settings.fx.next_launch_frame(spawn_frame);
         let field = HostParticleBeamField {
             id,
             source_object,
@@ -1192,8 +1194,8 @@ impl HostSpecialPowerStrikeRegistry {
             connector_intensity: ParticleIntensity::Intense,
             laser_base_intensity: ParticleIntensity::Intense,
             // First BeamLaunchFX on STATUS_FIRING entry (retail m_nextLaunchFXFrame = 0).
-            beam_launch_fx_applications: 1,
-            next_launch_fx_frame: spawn_frame.saturating_add(PARTICLE_LAUNCH_FX_INTERVAL_FRAMES),
+            beam_launch_fx_applications,
+            next_launch_fx_frame,
             postfire_applications: 0,
             packing_applications: 0,
             intensity_transitions: 1, // Idle/Ready → Firing on spawn
@@ -1469,7 +1471,9 @@ impl HostSpecialPowerStrikeRegistry {
                 field.bind_source_axis(*pos);
                 if first_bind {
                     effects.outer_flares(field.source_object, *pos, field.outer_intensity);
-                    effects.dispatch(PARTICLE_BEAM_LAUNCH_FX, *pos, None, 0.0, 0.0, None);
+                    if let Some(fx) = field.uplink_settings.fx.launch() {
+                        effects.dispatch(fx, *pos, None, 0.0, 0.0, None);
+                    }
                 }
             }
         }

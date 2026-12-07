@@ -2512,16 +2512,13 @@ impl GameLogic {
                 &self.logic_random,
                 |view| {
                     crate::game_logic::special_power_strikes::apply_particle_beam_scorch_and_ground_hit_fx_with_view(
-                    event.position,
-                    event.scorch_radius,
-                    view,
-                );
+                        event,
+                        view,
+                    );
                 },
             );
             #[cfg(not(feature = "game_client"))]
             {
-                use generals_sim::special_power_strikes::PARTICLE_GROUND_HIT_FX;
-
                 if let Some(terrain) = effects.terrain.as_mut() {
                     let position = event.position;
                     // The C++ Scorch_1 through Scorch_4 ordinals.
@@ -2532,7 +2529,9 @@ impl GameLogic {
                         scorch,
                     );
                 }
-                self.dispatch_fx_list_at_host_position(PARTICLE_GROUND_HIT_FX, event.position);
+                if let Some(fx) = event.ground_hit_fx.as_deref() {
+                    self.dispatch_fx_list_at_host_position(fx, event.position);
+                }
             }
         }
         if !scorch_events.is_empty() {

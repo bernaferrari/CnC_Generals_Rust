@@ -614,7 +614,7 @@ impl HostSpecialPowerStrikeRegistry {
                             strike.target_position,
                             strike.impact_frame,
                             strike.manual_beam_hold,
-                            strike.uplink_settings,
+                            strike.uplink_settings.clone(),
                         ));
                     }
                 }

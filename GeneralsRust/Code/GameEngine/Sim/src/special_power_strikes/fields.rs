@@ -1060,6 +1060,7 @@ pub struct HostParticleScorchRevealEvent {
     pub source_team: Team,
     pub position: Vec3,
     pub scorch_radius: f32,
+    pub ground_hit_fx: Option<Box<str>>,
     pub reveal_range: f32,
     pub scorch_mark_index: u32,
 }

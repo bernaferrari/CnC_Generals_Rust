@@ -38,8 +38,8 @@ constructor value after load, as it does in C++.
 An aircraft following linked waypoints also saves its current map waypoint.
 The receiving map supplies the outgoing links when that leg ends.
 Queued Particle Uplink strikes and active beams save the firing cannon's steering,
-swath, damage type, and death type. The active beam retains those rules after
-the cannon is destroyed.
+swath, damage type, death type, and effect definitions and timing. The active
+beam retains those rules after the cannon is destroyed.
 The world includes ordered requests and pickup history. Player records carry
 rank, research, statistics, Academy counters, and sabotage deadlines. The
 script runtime record carries the side-script lists and their continuation. The

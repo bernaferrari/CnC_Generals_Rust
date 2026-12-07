@@ -408,9 +408,14 @@ impl ReceivingClientTemplate {
         use gamelogic::object::behavior::ParticleUplinkCannonUpdateModuleData;
         use generals_sim::damage::{CombatDamage, DeathOutcome};
         use generals_sim::special_power_strikes::{
-            ParticleManualDriveSettings, ParticleSwathSettings, ParticleUplinkSettings,
+            ParticleManualDriveSettings, ParticleSwathSettings, ParticleUplinkFxSettings,
+            ParticleUplinkSettings,
         };
 
+        let fx_name = |name: &str| {
+            let name = name.trim();
+            (!name.is_empty() && !name.eq_ignore_ascii_case("None")).then(|| Box::<str>::from(name))
+        };
         self.definition.behavior_modules().iter().find_map(|entry| {
             let guard = entry.data.read();
             let data = guard.downcast_ref::<ParticleUplinkCannonUpdateModuleData>()?;
@@ -426,6 +431,11 @@ impl ReceivingClientTemplate {
                 },
                 damage_type: CombatDamage::from_store(data.damage_type),
                 death_type: DeathOutcome::from_store(data.death_type),
+                fx: ParticleUplinkFxSettings::Authored {
+                    launch: fx_name(data.beam_launch_fx_name.as_str()),
+                    ground_hit: fx_name(data.ground_hit_fx_name.as_str()),
+                    launch_interval_frames: data.frames_between_launch_fx_refresh,
+                },
             })
         })
     }

@@ -10,7 +10,7 @@
 //! BeamLaunchFX, and scorch scheduling.
 
 use generals_sim::special_power_strikes::{
-    HostSpecialPowerStrikeRegistry, HostSuperweaponKind, PARTICLE_GROUND_HIT_FX, ParticleIntensity,
+    HostSpecialPowerStrikeRegistry, HostSuperweaponKind, ParticleIntensity,
     particle_outer_node_bone_position,
     PARTICLE_OUTER_EFFECT_NUM_BONES,
 };
@@ -347,23 +347,19 @@ impl generals_sim::special_power_strikes::ParticleUplinkEffects
 /// object-FX services view; scorch id draw order preserved (next_int(0,3)).
 #[cfg(feature = "game_client")]
 pub fn apply_particle_beam_scorch_and_ground_hit_fx_with_view(
-    position: Vec3,
-    scorch_radius: f32,
+    event: &generals_sim::special_power_strikes::HostParticleScorchRevealEvent,
     view: &mut crate::game_logic::host_fx_list_dispatch::ObjectFxServices<'_, '_>,
 ) {
+    let position = event.position;
     let scorch_id = view.session.client_random.next_int(0, 3);
     view.scorch(
         [position.x, position.z, position.y],
-        scorch_radius,
+        event.scorch_radius,
         scorch_id,
     );
-    let _ = crate::game_logic::GameLogic::dispatch_fx_list_at_position_with_view(
-        PARTICLE_GROUND_HIT_FX,
-        position,
-        None,
-        0.0,
-        0.0,
-        None,
-        view,
-    );
+    if let Some(fx) = event.ground_hit_fx.as_deref() {
+        crate::game_logic::GameLogic::dispatch_fx_list_at_position_with_view(
+            fx, position, None, 0.0, 0.0, None, view,
+        );
+    }
 }

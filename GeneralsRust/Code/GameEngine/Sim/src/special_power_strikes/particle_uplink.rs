@@ -177,13 +177,14 @@ impl Default for ParticleSwathSettings {
     }
 }
 
-/// Authored steering and pulse rules captured when the cannon fires.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// Authored settings captured when the cannon fires.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParticleUplinkSettings {
     pub manual_drive: ParticleManualDriveSettings,
     pub swath: ParticleSwathSettings,
     pub damage_type: CombatDamage,
     pub death_type: DeathOutcome,
+    pub fx: ParticleUplinkFxSettings,
 }
 
 impl Default for ParticleUplinkSettings {
@@ -193,7 +194,45 @@ impl Default for ParticleUplinkSettings {
             swath: ParticleSwathSettings::default(),
             damage_type: CombatDamage::ParticleBeam,
             death_type: DeathOutcome::Lasered,
+            fx: ParticleUplinkFxSettings::Retail,
         }
+    }
+}
+
+/// Authored modules can omit either FX list. Beams created directly by the
+/// simulation use the retail effect definitions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ParticleUplinkFxSettings {
+    Retail,
+    Authored {
+        launch: Option<Box<str>>,
+        ground_hit: Option<Box<str>>,
+        launch_interval_frames: u32,
+    },
+}
+
+impl ParticleUplinkFxSettings {
+    pub(crate) fn launch(&self) -> Option<&str> {
+        match self {
+            Self::Retail => Some(PARTICLE_BEAM_LAUNCH_FX),
+            Self::Authored { launch, .. } => launch.as_deref(),
+        }
+    }
+
+    pub(crate) fn ground_hit(&self) -> Option<&str> {
+        match self {
+            Self::Retail => Some(PARTICLE_GROUND_HIT_FX),
+            Self::Authored { ground_hit, .. } => ground_hit.as_deref(),
+        }
+    }
+
+    pub(crate) fn next_launch_frame(&self, frame: u32) -> u32 {
+        let interval = match self {
+            Self::Retail => PARTICLE_LAUNCH_FX_INTERVAL_FRAMES,
+            Self::Authored { launch_interval_frames, .. } => *launch_interval_frames,
+        };
+        // A zero delay allows one launch each logic update.
+        frame.saturating_add(interval.max(1))
     }
 }
 
@@ -944,15 +983,6 @@ pub fn particle_outer_node_bone_position(building_origin: Vec3, index: u32) -> V
         building_origin.y + PARTICLE_OUTER_NODE_RING_HEIGHT,
         building_origin.z + angle.sin() * PARTICLE_OUTER_NODE_RING_RADIUS,
     )
-}
-
-/// C++ `ParticleUplinkCannonUpdate::createEffects` outer-node flares.
-
-pub fn play_particle_beam_launch_fx_with_dispatch(
-    origin: Vec3,
-    dispatch_fx: &mut dyn FnMut(&str, Vec3, Option<Vec3>, f32, f32, Option<glam::Mat4>) -> bool,
-) {
-    let _ = dispatch_fx(PARTICLE_BEAM_LAUNCH_FX, origin, None, 0.0, 0.0, None);
 }
 
 /// Connector residual origin (dish connector bone) for STATUS_FIRING residual.

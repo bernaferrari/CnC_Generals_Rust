@@ -145,9 +145,27 @@ fn particle_pulse_uses_firing_cannon_rules_after_queued_and_active_restore() {
 #[test]
 fn clientless_particle_beam_uses_receiving_launch_and_ground_hit_sounds() {
     use game_engine::common::ini::ini_fx_list::{FXList, FXNugget, get_fx_list_store_mut};
-    use generals_sim::special_power_strikes::{PARTICLE_BEAM_LAUNCH_FX, PARTICLE_GROUND_HIT_FX};
 
-    let (mut owner, source) = world(90, 240, "100ms");
+    const LAUNCH: &str = "FX_AuthoredBeamLaunch";
+    const GROUND: &str = "FX_AuthoredBeamGround";
+    fn install_catalog(world: &GameLogic, launch: &str, ground: &str) {
+        world.with_own_services(|| {
+            let mut catalog = get_fx_list_store_mut();
+            for (fx, sound) in [(LAUNCH, launch), (GROUND, ground)] {
+                let mut list = FXList::new(fx.into());
+                list.add_nugget(FXNugget::Sound { name: sound.into() });
+                catalog.add_fx_list(list);
+            }
+        });
+    }
+
+    let (mut owner, source) = world_with_cannon_fields(
+        90,
+        240,
+        "100ms",
+        &format!(" BeamLaunchFX = {LAUNCH}\n GroundHitFX = {GROUND}\n DelayBetweenLaunchFX = 200ms\n"),
+        "",
+    );
     let (peer, peer_source) = world(90, 240, "100ms");
     assert_eq!(source, peer_source);
     assert!(owner.select_local_player(Some(0)));
@@ -155,14 +173,7 @@ fn clientless_particle_beam_uses_receiving_launch_and_ground_hit_sounds() {
         (&owner, "OwnerBeamLaunch", "OwnerBeamGround"),
         (&peer, "PeerBeamLaunch", "PeerBeamGround"),
     ] {
-        world.with_own_services(|| {
-            let mut catalog = get_fx_list_store_mut();
-            for (fx, sound) in [(PARTICLE_BEAM_LAUNCH_FX, launch), (PARTICLE_GROUND_HIT_FX, ground)] {
-                let mut list = FXList::new(fx.into());
-                list.add_nugget(FXNugget::Sound { name: sound.into() });
-                catalog.add_fx_list(list);
-            }
-        });
+        install_catalog(world, launch, ground);
     }
     owner.with_own_services(|| {
         let services = gamelogic::system::engine_stores::try_active_services().unwrap();
@@ -187,6 +198,8 @@ fn clientless_particle_beam_uses_receiving_launch_and_ground_hit_sounds() {
     });
     let beam = &owner.special_power_strikes().beam_fields()[0];
     let (source_position, scorch_position) = (beam.source_position, beam.last_scorch_position);
+    let next_launch = beam.next_launch_fx_frame;
+    let initial_launch = beam.spawn_frame;
     let requests = owner.queued_audio_events.drain_requests();
     let sounds = requests
         .iter()
@@ -207,6 +220,30 @@ fn clientless_particle_beam_uses_receiving_launch_and_ground_hit_sounds() {
             .any(|request| request.event_type.starts_with("PeerBeam"))
     );
     assert!(peer.queued_audio_events.is_empty());
+    assert_eq!(next_launch, initial_launch + 6);
+
+    let builder = SnapshotBuilder::new();
+    let active = builder.create_world_snapshot(&owner).unwrap();
+    let (mut resumed, _) = world(90, 240, "100ms");
+    install_catalog(&resumed, "ResumedBeamLaunch", "ResumedBeamGround");
+    builder
+        .restore_from_snapshot(&bincode_roundtrip(&active), &mut resumed)
+        .unwrap();
+    resumed.queued_audio_events.drain_requests();
+    for _ in 0..7 {
+        resumed.update();
+        let next_after_update = resumed.special_power_strikes().beam_fields()[0].next_launch_fx_frame;
+        let requests = resumed.queued_audio_events.drain_requests();
+        let launched = requests.iter().any(|request| request.event_type == "ResumedBeamLaunch");
+        if next_after_update == next_launch {
+            assert!(!launched);
+        } else {
+            assert!(launched);
+            assert_eq!(next_after_update, next_launch + 6);
+            return;
+        }
+    }
+    panic!("restored beam did not refresh its authored launch effect");
 }
 
 fn drive_one_step(game: &mut GameLogic, beam_id: u32) -> f32 {

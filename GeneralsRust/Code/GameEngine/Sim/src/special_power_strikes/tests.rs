@@ -6,6 +6,45 @@
 use super::*;
 
 #[test]
+fn absent_authored_effect_lists_leave_scorch_and_reveal_active() {
+    use generals_game_domain::{ObjectId, Team};
+    use glam::Vec3;
+
+    let mut strikes = HostSpecialPowerStrikeRegistry::new();
+    let source = ObjectId(1);
+    strikes.spawn_beam_field_with_settings(
+        source,
+        Team::USA,
+        Vec3::X,
+        5,
+        0,
+        true,
+        ParticleUplinkSettings {
+            fx: ParticleUplinkFxSettings::Authored {
+                launch: None,
+                ground_hit: None,
+                launch_interval_frames: 0,
+            },
+            ..Default::default()
+        },
+    );
+    let mut unexpected_fx = |_: &str, _, _, _, _, _| panic!("no FX list was authored");
+    strikes.bind_beam_source_axes_with_dispatch(
+        &[(source, Vec3::ZERO, Team::USA, true)],
+        &mut unexpected_fx,
+    );
+    strikes.advance_particle_intensity_schedule_with_dispatch(6, &mut unexpected_fx);
+    let events = strikes.apply_due_beam_scorch_reveals(6);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].ground_hit_fx, None);
+    let beam = &strikes.beam_fields()[0];
+    assert_eq!(beam.scorch_marks_made, 1);
+    assert_eq!(beam.reveal_applications, 1);
+    assert_eq!(beam.beam_launch_fx_applications, 0);
+    assert_eq!(beam.ground_hit_fx_applications, 0);
+}
+
+#[test]
 fn duration_ms_to_logic_frames_uses_retail_ceil_rule() {
     // C++ converts millisecond durations to logic frames with round-up
     // division at 30 FPS; zero stays zero (no minimum clamp at conversion).

@@ -206,17 +206,17 @@ impl HostSpecialPowerStrikeRegistry {
             if field.status == ParticleUplinkStatus::Firing
                 && current_frame >= field.next_launch_fx_frame
             {
-                field.beam_launch_fx_applications =
-                    field.beam_launch_fx_applications.saturating_add(1);
-                field.next_launch_fx_frame = current_frame
-                    .saturating_add(PARTICLE_LAUNCH_FX_INTERVAL_FRAMES)
-                    .max(field.next_launch_fx_frame.saturating_add(1));
-                let origin = if field.source_axis_set {
-                    field.source_position
-                } else {
-                    field.position
-                };
-                effects.dispatch(PARTICLE_BEAM_LAUNCH_FX, origin, None, 0.0, 0.0, None);
+                field.next_launch_fx_frame = field.uplink_settings.fx.next_launch_frame(current_frame);
+                if let Some(fx) = field.uplink_settings.fx.launch() {
+                    field.beam_launch_fx_applications =
+                        field.beam_launch_fx_applications.saturating_add(1);
+                    let origin = if field.source_axis_set {
+                        field.source_position
+                    } else {
+                        field.position
+                    };
+                    effects.dispatch(fx, origin, None, 0.0, 0.0, None);
+                }
             }
         }
     }
@@ -235,8 +235,9 @@ impl HostSpecialPowerStrikeRegistry {
                 let epicenter = field.residual_epicenter();
                 let scorch_r = particle_scorch_radius(field.spawn_frame, current_frame);
                 field.scorch_marks_made = field.scorch_marks_made.saturating_add(1);
+                let ground_hit_fx = field.uplink_settings.fx.ground_hit().map(Box::from);
                 field.ground_hit_fx_applications =
-                    field.ground_hit_fx_applications.saturating_add(1);
+                    field.ground_hit_fx_applications.saturating_add(u32::from(ground_hit_fx.is_some()));
                 field.reveal_applications = field.reveal_applications.saturating_add(1);
                 field.last_scorch_position = epicenter;
                 field.last_scorch_radius = scorch_r;
@@ -249,6 +250,7 @@ impl HostSpecialPowerStrikeRegistry {
                     source_team: field.source_team,
                     position: epicenter,
                     scorch_radius: scorch_r,
+                    ground_hit_fx,
                     reveal_range: PARTICLE_REVEAL_RANGE,
                     scorch_mark_index: field.scorch_marks_made,
                 });
