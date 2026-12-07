@@ -203,7 +203,6 @@ impl SnapshotBuilder {
             warehouse_crippling: snapshot::warehouse_crippling_persist::capture_record(game_logic)?,
             battle_plans: snapshot::battle_plan_persist::capture_record(game_logic)?,
             booby_traps: snapshot::booby_trap_persist::capture_record(game_logic)?,
-            weapon_sets: snapshot::weapon_set_persist::capture_record(game_logic)?,
             ability_hijack: snapshot::ability_hijack_persist::capture_record(game_logic)?,
             dock_queues: snapshot::dock_queue_persist::capture_record(game_logic)?,
             deliver_payloads: snapshot::deliver_payload_persist::capture_record(game_logic)?,
@@ -587,9 +586,6 @@ impl SnapshotBuilder {
                 snapshot.lifecycle_records.power_plant_rods.as_deref(),
                 &snapshot.objects,
             )?;
-        let weapon_sets = super::super::weapon_set_persist::prepare(
-            snapshot.lifecycle_records.weapon_sets.as_ref(),
-        )?;
         let native_die_runtimes = super::super::native_die_persist::validate(
             &native_die,
             snapshot,
@@ -920,7 +916,11 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.rebuild_holes.as_deref(),
             game_logic,
         );
-        let drawable_conditions = super::super::weapon_set_persist::apply(weapon_sets, game_logic);
+        for (&id, saved) in &snapshot.objects {
+            if let Some(object) = game_logic.host_object_mut(id) {
+                saved.lifecycle.weapon_set.apply(object);
+            }
+        }
         Self::restore_all_weapon_barrel_cursors(&snapshot.objects, game_logic);
         super::super::ai_team_persist::apply_prepared(
             ai_team_candidate,
@@ -1195,9 +1195,9 @@ impl SnapshotBuilder {
         game_logic.restore_guard_chase_deadlines_after_load();
         // Drawable.cpp:4923–4931 installs the full saved condition state.
         // Restore-time Body, weapon, and behavior projections have finished.
-        for (id, conditions) in drawable_conditions {
+        for (&id, saved) in &snapshot.objects {
             if let Some(object) = game_logic.host_object_mut(id) {
-                object.model_condition_bits = conditions;
+                object.model_condition_bits = saved.lifecycle.weapon_set.drawable_model_conditions;
             }
         }
         log::info!("World restoration complete");

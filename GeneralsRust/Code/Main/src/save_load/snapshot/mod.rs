@@ -95,7 +95,6 @@ mod restore;
 mod power_owner_tests;
 mod special_powers;
 mod subdual_persist;
-mod weapon_set_persist;
 mod world_codec;
 
 pub(crate) mod ai_player_queue_persist;
@@ -258,3 +257,5 @@ use dozer_task_module::DozerTaskObjectSnapshot;
 mod production_door_restore_tests;
 #[cfg(test)]
 mod stealth_detector_restore_tests;
+
+pub(crate) mod object_weapon_sets;

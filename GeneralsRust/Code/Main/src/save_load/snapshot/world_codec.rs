@@ -994,11 +994,8 @@ mod tests {
     }
 
     #[test]
-    fn schema104_106_typed_btry_wsfl_sabl_round_trips() {
-        use crate::save_load::snapshot::{
-            ability_hijack_persist::AbilityHijackRecordSnapshot,
-            weapon_set_persist::{WeaponSetObjectSnapshot, WeaponSetRecordSnapshot},
-        };
+    fn typed_booby_trap_and_hijack_records_round_trip() {
+        use crate::save_load::snapshot::ability_hijack_persist::AbilityHijackRecordSnapshot;
         use crate::game_logic::{ObjectId, Team};
         use generals_sim::combat::booby_trap::{
             BoobyTrapPlanterFrameSnapshot, BoobyTrapPlantSnapshot, BoobyTrapRecordSnapshot,
@@ -1013,23 +1010,13 @@ mod tests {
             plants_total: 1, detonations_total: 0, units_hit_total: 0, capture_triggers: 0,
             death_triggers: 0, upgrades_applied: 1, objects_spawned: 1, trapped_ids: vec![7],
         };
-        let wsfl = WeaponSetRecordSnapshot { objects: vec![WeaponSetObjectSnapshot {
-            object_id: ObjectId(7), weapon_condition_flags: 7, drawable_model_conditions: 9,
-            armor_crate_upgrade: 1, armor_set_player_upgrade: true, weapon_bonus_veteran: false,
-            weapon_bonus_elite: true, weapon_bonus_hero: false, weapon_bonus_player_upgrade: true,
-            rider_change_weapon_set: None, rider_change_active_slot: None,
-            rider_change_model_condition_mask: 0, rider_change_object_status_mask: 0,
-            rider_change_locomotor_set: None, rider_change_locomotor_name: None, combat_cycle_rider: 0,
-        }] };
         let sabl = AbilityHijackRecordSnapshot::default();
         let records = round_trip_records(|records| {
             records.booby_traps = Some(btry.clone());
-            records.weapon_sets = Some(wsfl.clone());
             records.ability_hijack = Some(sabl.clone());
         });
         assert_eq!(records.booby_traps, Some(btry));
         assert_eq!(records.ability_hijack, Some(sabl));
-        assert_eq!(records.weapon_sets, Some(wsfl));
     }
 
     #[test]

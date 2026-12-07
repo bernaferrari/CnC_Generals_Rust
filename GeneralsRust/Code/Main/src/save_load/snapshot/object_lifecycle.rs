@@ -18,6 +18,7 @@ pub struct ObjectLifecycleSnapshot {
     pub runtime: Box<super::ObjectRuntimeSnapshot>,
     pub(crate) private_status: ObjectPrivateStatusSnapshot,
     pub(crate) armor_set_second_life: bool,
+    pub(crate) weapon_set: super::object_weapon_sets::ObjectWeaponSetSnapshot,
     pub(crate) upgrades: super::object_upgrades::ObjectUpgradeSnapshot,
     pub(crate) body_kind: Option<crate::game_logic::thing::BodyKind>,
     pub(crate) geometry_shape: Option<generals_sim::object::GeometryShape>,

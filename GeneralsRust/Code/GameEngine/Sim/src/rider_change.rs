@@ -59,16 +59,6 @@ impl RiderChangeState {
         self.locomotor_name = None;
     }
 
-    /// Clear the six WSFL-persisted fields before restoring a save record.
-    pub fn clear_persisted(&mut self) {
-        self.weapon_set = None;
-        self.active_slot = None;
-        self.model_condition_mask = 0;
-        self.object_status_mask = 0;
-        self.locomotor_set = None;
-        self.locomotor_name = None;
-    }
-
     /// Mark the bike scuttled at `frame` (clamped to >= 1 so 0 means unset).
     pub fn mark_scuttled(&mut self, frame: u32) {
         self.scuttled_on_frame = frame.max(1);
@@ -86,8 +76,7 @@ impl RiderChangeState {
 
     /// True when `frame` has reached `scuttled_on_frame + delay_frames`.
     pub fn is_scuttle_due(&self, frame: u32, delay_frames: u32) -> bool {
-        self.scuttled_on_frame != 0
-            && frame >= self.scuttled_on_frame.saturating_add(delay_frames)
+        self.scuttled_on_frame != 0 && frame >= self.scuttled_on_frame.saturating_add(delay_frames)
     }
 }
 
@@ -146,21 +135,5 @@ mod tests {
         assert!(state.is_scuttle_due(21, 10));
         state.ensure_scuttled();
         assert_eq!(state.scuttled_on_frame, 10);
-
-        state.weapon_set = Some("WEAPON_RIDER3".to_string());
-        state.active_slot = Some(3);
-        state.model_condition_mask = 0x77;
-        state.object_status_mask = 0x55;
-        state.locomotor_set = Some("SET".to_string());
-        state.locomotor_name = Some("LOCO".to_string());
-        state.clear_persisted();
-        assert_eq!(state.weapon_set, None);
-        assert_eq!(state.active_slot, None);
-        assert_eq!(state.model_condition_mask, 0);
-        assert_eq!(state.object_status_mask, 0);
-        assert_eq!(state.locomotor_set, None);
-        assert_eq!(state.locomotor_name, None);
-        assert_eq!(state.scuttled_on_frame, 10);
-        assert!(state.is_scuttled());
     }
 }

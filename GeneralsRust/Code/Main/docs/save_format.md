@@ -52,6 +52,8 @@ team instance ID, which is resolved against the saved TeamFactory.
 Lifetime, deletion, HeightDie, FireWeapon, EMP, and FireOCL state travel
 with the object and are validated against receiving module definitions.
 A transport also saves whether its initial payload has already been created.
+Weapon and armor set selection, the active rider binding, and Drawable model
+conditions are stored directly on the object.
 
 A queued shot carries the stream name and slot resolved when the weapon
 fired. The same binding follows the projectile into flight.

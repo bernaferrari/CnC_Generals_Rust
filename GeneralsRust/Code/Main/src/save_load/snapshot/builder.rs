@@ -96,6 +96,7 @@ impl SnapshotBuilder {
                 let mut lifecycle = object.capture_object_lifecycle().map_err(|error| {
                     SaveLoadError::Corrupted(format!("lifecycle capture object {}: {error}", object.id.0))
                 })?;
+                lifecycle.weapon_set.validate()?;
                 lifecycle.runtime = Box::new(super::object_runtime::ObjectRuntimeSnapshot::capture(game_logic, object)?);
                 lifecycle.proximity_updates = game_logic.host_objects().proximity_updates(object.id).cloned();
                 lifecycle.validate_proximity_updates()

@@ -33,7 +33,6 @@ use super::subdual_persist::SubdualRecordSnapshot;
 use super::supply_drop_persist::SupplyDropZoneRegistrySnapshot;
 use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
 use super::weapon_leech_persist::WeaponLeechRecordSnapshot;
-use super::weapon_set_persist::WeaponSetRecordSnapshot;
 use crate::game_logic::ObjectId;
 use crate::save_load::SaveLoadResult;
 use serde::{Deserialize, Serialize};
@@ -59,8 +58,6 @@ pub struct LifecycleRecordSnapshots {
     pub carpet_bomb: Option<CarpetBombRecordSnapshot>,
     #[serde(default)]
     pub rebuild_holes: Option<Vec<RebuildHoleRecordSnapshot>>,
-    #[serde(default)]
-    pub weapon_sets: Option<WeaponSetRecordSnapshot>,
     #[serde(default)]
     pub ability_hijack: Option<AbilityHijackRecordSnapshot>,
     /// AI orders, waypoint identities, and pathing continuation.
@@ -200,9 +197,6 @@ impl LifecycleRecordSnapshots {
         }
         if let Some(row) = &self.booby_traps {
             super::booby_trap_persist::validate_typed_payload(row)?;
-        }
-        if let Some(row) = &self.weapon_sets {
-            super::weapon_set_persist::validate_typed_payload(row)?;
         }
         if let Some(row) = &self.weapon_leech {
             super::weapon_leech_persist::validate_typed_payload(row)?;

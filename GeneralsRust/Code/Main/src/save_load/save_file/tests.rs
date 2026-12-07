@@ -1832,7 +1832,7 @@ fn btry_archive_round_trip_uses_typed_record_without_legacy_frame() {
 }
 
 #[test]
-fn wsfl_archive_round_trip_uses_typed_record_without_legacy_frame() {
+fn archive_round_trip_preserves_object_weapon_sets() {
     let mut source = GameLogic::new();
     source.templates.insert(
         "ArchiveWeaponTechnical".to_string(),
@@ -1863,21 +1863,12 @@ fn wsfl_archive_round_trip_uses_typed_record_without_legacy_frame() {
         technical.rider_change.locomotor_set = Some("RiderLocomotorSet".into());
         technical.rider_change.locomotor_name = Some("RiderLocomotor".into());
         technical.combat_cycle_rider = 2;
+        technical.rider_change.mark_scuttled(33);
     }
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
-        .lifecycle_records
-        .weapon_sets
-        .clone()
-        .expect("typed WSFL record");
-    let wsfl = &typed;
-    let row = wsfl
-        .objects
-        .iter()
-        .find(|row| row.object_id == technical_id)
-        .expect("seeded WSFL row");
+    let row = &snapshot.objects[&technical_id].lifecycle.weapon_set;
     assert_eq!(row.weapon_condition_flags, 0x9e9);
     assert_eq!(row.drawable_model_conditions, 0x1234);
     assert_eq!(row.armor_crate_upgrade, 1);
@@ -1886,16 +1877,16 @@ fn wsfl_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert!(!row.weapon_bonus_elite);
     assert!(row.weapon_bonus_hero);
     assert!(row.weapon_bonus_player_upgrade);
-    assert_eq!(row.rider_change_weapon_set.as_deref(), Some("WEAPON_RIDER2"));
-    assert_eq!(row.rider_change_active_slot, Some(2));
-    assert_eq!(row.rider_change_model_condition_mask, 0x77);
-    assert_eq!(row.rider_change_object_status_mask, 0x55);
+    assert_eq!(row.rider_change.weapon_set.as_deref(), Some("WEAPON_RIDER2"));
+    assert_eq!(row.rider_change.active_slot, Some(2));
+    assert_eq!(row.rider_change.model_condition_mask, 0x77);
+    assert_eq!(row.rider_change.object_status_mask, 0x55);
     assert_eq!(
-        row.rider_change_locomotor_set.as_deref(),
+        row.rider_change.locomotor_set.as_deref(),
         Some("RiderLocomotorSet")
     );
     assert_eq!(
-        row.rider_change_locomotor_name.as_deref(),
+        row.rider_change.locomotor_name.as_deref(),
         Some("RiderLocomotor")
     );
     assert_eq!(row.combat_cycle_rider, 2);
@@ -1904,13 +1895,13 @@ fn wsfl_archive_round_trip_uses_typed_record_without_legacy_frame() {
     let archive = encode_snapshot_archive(&snapshot, &save_info);
     let decoded = decode_versioned_archive(&archive);
     assert_eq!(
-        decoded.snapshot.lifecycle_records.weapon_sets,
-        snapshot.lifecycle_records.weapon_sets
+        &decoded.snapshot.objects[&technical_id].lifecycle.weapon_set,
+        row
     );
     assert_eq!(
         encode_snapshot_archive(&decoded.snapshot, &save_info),
         archive,
-        "compressed archive must re-encode to exact bits after typed WSFL decode"
+        "compressed archive must re-encode to exact bits after object weapon-set decode"
     );
 
     let mut receiving = GameLogic::new();
@@ -1946,11 +1937,20 @@ fn wsfl_archive_round_trip_uses_typed_record_without_legacy_frame() {
         Some("RiderLocomotor")
     );
     assert_eq!(restored.combat_cycle_rider, 2);
+    assert!(!restored.rider_change.is_scuttled());
     assert!(
         restored
             .applied_upgrades
             .contains("ARMORSET_CRATEUPGRADE_ONE")
     );
+
+    let mut invalid = decoded.snapshot;
+    invalid.objects.get_mut(&technical_id).unwrap().lifecycle.weapon_set.armor_crate_upgrade = 3;
+    receiving.set_current_frame(77);
+    assert!(builder.restore_from_snapshot(&invalid, &mut receiving).is_err());
+    assert_eq!(receiving.get_current_frame(), 77);
+    assert_eq!(receiving.host_object(technical_id).unwrap().armor_crate_upgrade, 1);
+
 }
 
 #[test]
