@@ -337,6 +337,30 @@ impl WorldServices {
     pub fn shroud(&self) -> &Arc<Mutex<ShroudManager>> {
         &self.shroud
     }
+    /// C++ `PartitionManager::xfer` version 2 queue capture on this world's
+    /// compatibility partition mirror: the delayed undo-shroud-reveals in
+    /// FIFO order, serialized alongside the sim shroud snapshot at save time.
+    pub fn snapshot_partition_pending_undo_reveals(
+        &self,
+    ) -> Vec<crate::object::collide::partition_shroud::PendingUndoShroudReveal> {
+        self.logic_managers
+            .partition
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .snapshot_pending_undo_shroud_reveals()
+    }
+    /// Install the xfer'd queue into the compatibility partition mirror on
+    /// load; malformed entries are rejected before any state is replaced.
+    pub fn restore_partition_pending_undo_reveals(
+        &self,
+        entries: &[crate::object::collide::partition_shroud::PendingUndoShroudReveal],
+    ) -> Result<(), String> {
+        self.logic_managers
+            .partition
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .restore_pending_undo_shroud_reveals(entries)
+    }
     /// Read-only visibility port pinned to this world's shroud state.
     pub fn shroud_visibility(&self) -> generals_sim::shroud::ShroudVisibility {
         generals_sim::shroud::ShroudVisibility::new(Arc::clone(&self.shroud))

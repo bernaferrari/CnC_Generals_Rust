@@ -44,7 +44,7 @@ fn for_each_circle_cell(cell_size: f32, center: &Coord3D, radius: f32, mut f: im
 /// C++ `PartitionManager::SightingInfo` queue record
 /// (PartitionManager.cpp:4026-4038): the undo fires only once the stamped
 /// frame passes, so a look lingers `m_unlookPersistDuration` frames.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PendingUndoShroudReveal {
     pub x: f32,
     pub y: f32,
@@ -324,6 +324,35 @@ impl PartitionShroudGrid {
         });
     }
 
+    /// C++ `PartitionManager::xfer` version 2 queue capture
+    /// (PartitionManager.cpp:4624-4658): entries serialize front-to-back in
+    /// queue order, exactly as `xferSnapshot` walks the std::queue by cycling
+    /// pop/push. Mirrors the sim grid's `ShroudPendingUndoRevealSnapshot`
+    /// capture so the delayed unlooks survive save/load.
+    pub fn snapshot_pending_undo_reveals(&self) -> Vec<PendingUndoShroudReveal> {
+        self.pending_undo_reveals.iter().copied().collect()
+    }
+
+    /// Install the xfer'd queue on load. Malformed entries are rejected
+    /// before any state is replaced so a staged load leaves the receiving
+    /// grid intact, matching `ShroudManager::replace_state_owned`.
+    pub fn restore_pending_undo_reveals(
+        &mut self,
+        entries: &[PendingUndoShroudReveal],
+    ) -> Result<(), String> {
+        let mut restored = VecDeque::with_capacity(entries.len());
+        for entry in entries {
+            if !entry.x.is_finite() || !entry.y.is_finite() || !entry.radius.is_finite()
+                || entry.radius < 0.0
+            {
+                return Err("partition snapshot contains an invalid pending undo reveal".to_string());
+            }
+            restored.push_back(*entry);
+        }
+        self.pending_undo_reveals = restored;
+        Ok(())
+    }
+
     /// C++ `processPendingUndoShroudRevealQueue(TRUE)`: fire queued undos
     /// whose stamped frame is strictly before the current frame.
     pub fn process_pending_undo_reveals(&mut self, current_frame: u32) {
@@ -412,6 +441,23 @@ impl PartitionManager {
         self.mark_updated_since_last_reset();
     }
 
+    /// C++ `PartitionManager::xfer` version 2: capture the pending undo queue
+    /// front-to-back for save serialization.
+    pub fn snapshot_pending_undo_shroud_reveals(&self) -> Vec<PendingUndoShroudReveal> {
+        self.shroud.snapshot_pending_undo_reveals()
+    }
+
+    /// Install the xfer'd pending undo queue on load; malformed entries are
+    /// rejected before any state is replaced.
+    pub fn restore_pending_undo_shroud_reveals(
+        &mut self,
+        entries: &[PendingUndoShroudReveal],
+    ) -> Result<(), String> {
+        self.shroud.restore_pending_undo_reveals(entries)?;
+        self.mark_updated_since_last_reset();
+        Ok(())
+    }
+
     /// C++ `processPendingUndoShroudRevealQueue` driven per frame.
     pub fn process_pending_undo_shroud_reveals(&mut self, current_frame: u32) {
         if self.shroud.pending_undo_reveal_count() == 0 {
@@ -456,6 +502,46 @@ impl PartitionManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_undo_queue_snapshot_round_trips_in_fifo_order() {
+        let mut g = PartitionShroudGrid::new();
+        let first = Coord3D::new(10.0, 20.0, 0.0);
+        let second = Coord3D::new(30.0, 40.0, 0.0);
+        g.queue_undo_reveal_circle(&first, 15.0, 0b1, 30, 100);
+        g.queue_undo_reveal_circle(&second, 25.0, 0b10, 30, 105);
+        let saved = g.snapshot_pending_undo_reveals();
+        assert_eq!(saved.len(), 2);
+        assert_eq!((saved[0].x, saved[0].y), (10.0, 20.0));
+        assert_eq!(saved[0].apply_frame, 130);
+        assert_eq!((saved[1].x, saved[1].y), (30.0, 40.0));
+        assert_eq!(saved[1].apply_frame, 135);
+
+        let mut receiving = PartitionShroudGrid::new();
+        receiving.restore_pending_undo_reveals(&saved).unwrap();
+        assert_eq!(receiving.snapshot_pending_undo_reveals(), saved);
+
+        // The restored queue still fires in order once the stamp passes.
+        receiving.process_pending_undo_reveals(131);
+        assert_eq!(receiving.pending_undo_reveal_count(), 1);
+        receiving.process_pending_undo_reveals(136);
+        assert_eq!(receiving.pending_undo_reveal_count(), 0);
+    }
+
+    #[test]
+    fn pending_undo_restore_rejects_malformed_entries_without_mutating() {
+        let mut g = PartitionShroudGrid::new();
+        g.queue_undo_reveal_circle(&Coord3D::new(5.0, 5.0, 0.0), 10.0, 1, 30, 0);
+        let before = g.snapshot_pending_undo_reveals();
+        for bad in [
+            PendingUndoShroudReveal { x: f32::NAN, y: 0.0, radius: 1.0, player_mask: 1, apply_frame: 0 },
+            PendingUndoShroudReveal { x: 0.0, y: f32::INFINITY, radius: 1.0, player_mask: 1, apply_frame: 0 },
+            PendingUndoShroudReveal { x: 0.0, y: 0.0, radius: -1.0, player_mask: 1, apply_frame: 0 },
+        ] {
+            assert!(g.restore_pending_undo_reveals(&[bad]).is_err());
+            assert_eq!(g.snapshot_pending_undo_reveals(), before);
+        }
+    }
 
     #[test]
     fn cell_size_is_retail_40() {

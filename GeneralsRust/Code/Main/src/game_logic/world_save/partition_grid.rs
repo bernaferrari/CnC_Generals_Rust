@@ -346,6 +346,26 @@ impl GameLogic {
         // without applying them again, so later movement can undo them exactly.
         self.sightings = object_sightings.restore();
         self.partition_manager.configure_grid_from_shroud(&shroud);
+        // C++ PartitionManager::xfer version 2 restores the SightingInfo
+        // queue with the cells (PartitionManager.cpp:4629-4645): the
+        // compatibility partition mirror must fire the same delayed unlooks
+        // after load, or its looker counters never drain.
+        let mirror_entries: Vec<gamelogic::object::collide::partition_shroud::PendingUndoShroudReveal> =
+            snapshot
+                .partition_grid_pending_undo_reveals
+                .iter()
+                .map(|entry| {
+                    gamelogic::object::collide::partition_shroud::PendingUndoShroudReveal {
+                        x: entry.where_pos[0],
+                        y: entry.where_pos[1],
+                        radius: entry.how_far,
+                        player_mask: entry.for_whom,
+                        apply_frame: entry.expiration_frame,
+                    }
+                })
+                .collect();
+        self.world_services
+            .restore_partition_pending_undo_reveals(&mirror_entries)?;
         drop(shroud);
         {
             let terrain = self.world_services.terrain().read().unwrap_or_else(|error| error.into_inner());

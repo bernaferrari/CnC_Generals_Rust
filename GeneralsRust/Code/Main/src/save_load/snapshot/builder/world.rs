@@ -364,14 +364,30 @@ impl SnapshotBuilder {
         &self,
         game_logic: &GameLogic,
     ) -> SaveLoadResult<generals_sim::shroud::ShroudSnapshot> {
-        game_logic
+        let mut snapshot = game_logic
             .world_services
             .shroud()
             .lock()
             .map(|manager| manager.snapshot_state())
             .map_err(|_| {
                 SaveLoadError::Corrupted("ShroudManager lock poisoned while saving".to_string())
+            })?;
+        // C++ PartitionManager::xfer version 2 serializes the
+        // SightingInfo queue once; the Rust port duplicates object unlooks
+        // into the compatibility partition mirror, so the mirror's own queue
+        // rides in the same snapshot (PartitionManager.cpp:4624-4658).
+        snapshot.partition_grid_pending_undo_reveals = game_logic
+            .world_services
+            .snapshot_partition_pending_undo_reveals()
+            .iter()
+            .map(|entry| generals_sim::shroud::ShroudPendingUndoRevealSnapshot {
+                where_pos: [entry.x, entry.y, 0.0],
+                how_far: entry.radius,
+                for_whom: entry.player_mask,
+                expiration_frame: entry.apply_frame,
             })
+            .collect();
+        Ok(snapshot)
     }
 
     /// Restore game state from world snapshot
@@ -830,6 +846,7 @@ impl SnapshotBuilder {
         // The counters already include authored reveal actions.
         if snapshot.shroud.grid.is_some()
             || !snapshot.shroud.pending_undo_shroud_reveals.is_empty()
+            || !snapshot.shroud.partition_grid_pending_undo_reveals.is_empty()
             || !snapshot.shroud.pending_full_reveal_players.is_empty()
             || !snapshot.shroud.pending_permanent_reveal_players.is_empty()
         {

@@ -202,6 +202,12 @@ impl Default for ShroudPendingUndoRevealSnapshot {
 pub struct ShroudSnapshot {
     pub grid: Option<ShroudGridSnapshot>,
     pub pending_undo_shroud_reveals: Vec<ShroudPendingUndoRevealSnapshot>,
+    /// C++ `PartitionManager::xfer` version 2 queue of the GameLogic
+    /// compatibility partition mirror (`PartitionShroudGrid`). Object unlooks
+    /// queue into both grids, so these entries are the mirror's own copy of
+    /// the delayed unlooks; they must round-trip separately because the mirror
+    /// applies them to its own cell counters on its own update phase.
+    pub partition_grid_pending_undo_reveals: Vec<ShroudPendingUndoRevealSnapshot>,
     pub pending_full_reveal_players: Vec<u32>,
     pub pending_permanent_reveal_players: Vec<u32>,
 }
@@ -211,6 +217,7 @@ impl Default for ShroudSnapshot {
         Self {
             grid: None,
             pending_undo_shroud_reveals: Vec::new(),
+            partition_grid_pending_undo_reveals: Vec::new(),
             pending_full_reveal_players: Vec::new(),
             pending_permanent_reveal_players: Vec::new(),
         }
@@ -1633,6 +1640,10 @@ impl ShroudManager {
                     expiration_frame: sighting.expiration_frame,
                 })
                 .collect(),
+            // The GameLogic partition mirror queue is owned by the driving
+            // world, not this manager; the world save path captures and
+            // restores it alongside this snapshot.
+            partition_grid_pending_undo_reveals: Vec::new(),
             pending_full_reveal_players,
             pending_permanent_reveal_players,
         }
