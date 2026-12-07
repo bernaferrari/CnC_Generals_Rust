@@ -2,6 +2,102 @@
 
 use super::*;
 
+/// Read the authored DynamicShroudClearingRangeUpdate module attached to a
+/// ping template. The host fallback objects have no receiving module content;
+/// callers pair this with the retail constants for their ping type.
+fn authored_dynamic_shroud_config(
+    object: &crate::game_logic::Object,
+) -> Option<generals_sim::object::dynamic_shroud::DynamicShroudConfig> {
+    let receiving = object.get_template().receiving_client_template.as_ref()?;
+    let module = receiving
+        .behavior_modules()
+        .iter()
+        .find(|module| module.name.as_str() == "DynamicShroudClearingRangeUpdate")?;
+    let config = module
+        .data
+        .read()
+        .get_dynamic_shroud_clearing_range_update_config()?;
+    Some(generals_sim::object::dynamic_shroud::DynamicShroudConfig {
+        shrink_delay: config.shrink_delay,
+        shrink_time: config.shrink_time,
+        grow_delay: config.grow_delay,
+        grow_time: config.grow_time,
+        final_vision: config.final_vision,
+        change_interval: config.change_interval,
+        grow_interval: config.grow_interval,
+    })
+}
+
+/// Deterministically replay the simulation-owned C++ countdown/interval gate.
+/// The scan registries treat the activation frame as elapsed zero; newly
+/// created objects enter the module update stream on the following logic
+/// frame. The native range is the template range captured by the ping
+/// constructor before the curve mutates the object range.
+fn dynamic_ping_range_at_frame(
+    object: &crate::game_logic::Object,
+    fallback_config: generals_sim::object::dynamic_shroud::DynamicShroudConfig,
+    expires_frame: u32,
+    duration_frames: u32,
+    current_frame: u32,
+) -> f32 {
+    let config = authored_dynamic_shroud_config(object).unwrap_or(fallback_config);
+    let native_range = object
+        .get_template()
+        .resolved_shroud_clearing_range()
+        .max(0.0);
+    let spawn_frame = expires_frame.saturating_sub(duration_frames);
+    let updates = current_frame.saturating_sub(spawn_frame);
+    if updates == 0 {
+        // No module update has run yet. A growless ping (RadarVanPing) is
+        // already at the native range it will classify as SUSTAINING; a ping
+        // with a grow phase starts from the constructor's zero current range.
+        return if config.grow_delay == 0 && config.grow_time == 0 {
+            native_range
+        } else {
+            0.0
+        };
+    }
+    generals_sim::object::dynamic_shroud::applied_range_after_updates(
+        config,
+        native_range,
+        updates,
+    )
+}
+
+fn radar_ping_dynamic_range_at_frame(
+    object: &crate::game_logic::Object,
+    expires_frame: u32,
+    current_frame: u32,
+) -> f32 {
+    use crate::game_logic::host_radar_scan::{
+        RADAR_SCAN_DURATION_FRAMES, radar_scan_dynamic_shroud_config,
+    };
+    dynamic_ping_range_at_frame(
+        object,
+        radar_scan_dynamic_shroud_config(),
+        expires_frame,
+        RADAR_SCAN_DURATION_FRAMES,
+        current_frame,
+    )
+}
+
+fn spy_ping_dynamic_range_at_frame(
+    object: &crate::game_logic::Object,
+    expires_frame: u32,
+    current_frame: u32,
+) -> f32 {
+    use crate::game_logic::host_spy_satellite::{
+        SPY_SATELLITE_DURATION_FRAMES, spy_satellite_dynamic_shroud_config,
+    };
+    dynamic_ping_range_at_frame(
+        object,
+        spy_satellite_dynamic_shroud_config(),
+        expires_frame,
+        SPY_SATELLITE_DURATION_FRAMES,
+        current_frame,
+    )
+}
+
 impl GameLogic {
     /// C++ OCL GPSScrambler_InvisibleMarker residual.
     pub fn spawn_gps_scrambler_marker(
@@ -602,7 +698,8 @@ impl GameLogic {
     ) -> Option<ObjectId> {
         use crate::game_logic::host_radar_scan::{
             RADAR_SCAN_DURATION_FRAMES, RADAR_SCAN_STEALTH_DETECTION_RANGE,
-            RADAR_SCAN_STEALTH_DETECTION_RATE_FRAMES, RADAR_VAN_PING_TEMPLATE,
+            RADAR_SCAN_STEALTH_DETECTION_RATE_FRAMES, RADAR_SCAN_VISION_RANGE,
+            RADAR_VAN_PING_TEMPLATE,
         };
         use generals_sim::stealth_detector::detection_hold_frames;
         use crate::game_logic::{KindOf, ThingTemplate};
@@ -612,6 +709,8 @@ impl GameLogic {
             t.add_kind_of(KindOf::Immobile)
                 .set_health(1.0)
                 .set_cost(0, 0);
+            t.sight_range = RADAR_SCAN_VISION_RANGE;
+            t.shroud_clearing_range = RADAR_SCAN_VISION_RANGE;
             self.templates
                 .insert(RADAR_VAN_PING_TEMPLATE.to_string(), t);
         }
@@ -632,8 +731,11 @@ impl GameLogic {
                 RADAR_SCAN_STEALTH_DETECTION_RANGE,
                 RADAR_SCAN_STEALTH_DETECTION_RATE_FRAMES,
             );
-            o.radar_van_ping_expires_frame =
-                Some(self.frame.saturating_add(RADAR_SCAN_DURATION_FRAMES));
+            let expires_frame = self.frame.saturating_add(RADAR_SCAN_DURATION_FRAMES);
+            o.radar_van_ping_expires_frame = Some(expires_frame);
+            // Like the C++ module constructor, spawn only records the lifetime.
+            // The first host shroud tick applies the curve after grid/decal
+            // admission has captured the object's unmodified native range.
         }
         let (extra_required, extra_forbidden) = self
             .objects
@@ -688,6 +790,32 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let frame = self.frame;
+        let dynamic_ranges: Vec<(ObjectId, f32)> = self
+            .objects
+            .registered()
+            .filter_map(|(id, o)| {
+                if !o.radar_van_ping || !o.is_alive() {
+                    return None;
+                }
+                o.radar_van_ping_expires_frame.map(|expires_frame| {
+                    (
+                        *id,
+                        radar_ping_dynamic_range_at_frame(o, expires_frame, frame),
+                    )
+                })
+            })
+            .collect();
+        for (id, shroud_range) in dynamic_ranges {
+            if let Some(o) = self.objects.get_mut(&id) {
+                if o.is_alive() {
+                    o.set_shroud_clearing_range_with_partition_owner(
+                        shroud_range,
+                        &mut self.partition_manager,
+                    );
+                }
+            }
+        }
+
         let due: Vec<ObjectId> = self
             .objects
             .registered()
@@ -746,6 +874,7 @@ impl GameLogic {
         use crate::game_logic::host_spy_satellite::{
             SPY_SATELLITE_DURATION_FRAMES, SPY_SATELLITE_PING_TEMPLATE,
             SPY_SATELLITE_STEALTH_DETECTION_RANGE, SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES,
+            SPY_SATELLITE_VISION_RANGE,
         };
         use generals_sim::stealth_detector::detection_hold_frames;
         use crate::game_logic::{KindOf, ThingTemplate};
@@ -755,6 +884,8 @@ impl GameLogic {
             t.add_kind_of(KindOf::Immobile)
                 .set_health(1.0)
                 .set_cost(0, 0);
+            t.sight_range = SPY_SATELLITE_VISION_RANGE;
+            t.shroud_clearing_range = SPY_SATELLITE_VISION_RANGE;
             self.templates
                 .insert(SPY_SATELLITE_PING_TEMPLATE.to_string(), t);
         }
@@ -782,8 +913,11 @@ impl GameLogic {
                 SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES,
             );
             // DeletionUpdate lifetime residual tracked via destroy at duration.
-            o.spy_satellite_ping_expires_frame =
-                Some(self.frame.saturating_add(SPY_SATELLITE_DURATION_FRAMES));
+            let expires_frame = self.frame.saturating_add(SPY_SATELLITE_DURATION_FRAMES);
+            o.spy_satellite_ping_expires_frame = Some(expires_frame);
+            // Like the C++ module constructor, spawn only records the lifetime.
+            // The first host shroud tick applies the curve after grid/decal
+            // admission has captured the object's unmodified native range.
         }
         let (extra_required, extra_forbidden) = self
             .objects
@@ -834,6 +968,32 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let frame = self.frame;
+        let dynamic_ranges: Vec<(ObjectId, f32)> = self
+            .objects
+            .registered()
+            .filter_map(|(id, o)| {
+                if !o.spy_satellite_ping || !o.is_alive() {
+                    return None;
+                }
+                o.spy_satellite_ping_expires_frame.map(|expires_frame| {
+                    (
+                        *id,
+                        spy_ping_dynamic_range_at_frame(o, expires_frame, frame),
+                    )
+                })
+            })
+            .collect();
+        for (id, shroud_range) in dynamic_ranges {
+            if let Some(o) = self.objects.get_mut(&id) {
+                if o.is_alive() {
+                    o.set_shroud_clearing_range_with_partition_owner(
+                        shroud_range,
+                        &mut self.partition_manager,
+                    );
+                }
+            }
+        }
+
         let due: Vec<ObjectId> = self
             .objects
             .registered()
