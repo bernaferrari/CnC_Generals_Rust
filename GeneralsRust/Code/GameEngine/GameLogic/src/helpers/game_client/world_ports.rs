@@ -263,6 +263,18 @@ impl ClientScriptActionPort {
             .map(|players| players.get_local_player_index())
     }
 
+    /// Queue C++ `ScriptActions::doCameoFlash` for the ControlBar bound to this
+    /// exact world. The count is already the even toggle count computed by the
+    /// script action.
+    pub fn queue_cameo_flash(&self, command_button_name: &str, flash_count: i32) {
+        self.stores
+            .client_visuals()
+            .cameo_flash_requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push((command_button_name.to_string(), flash_count.max(0)));
+    }
+
     /// Centroid input for C++ `MOVE_CAMERA_TO_SELECTION` (dispatched to
     /// `doModCameraMoveToSelection`). C++ iterates selected drawables and
     /// averages their live positions; this port performs the same scan through

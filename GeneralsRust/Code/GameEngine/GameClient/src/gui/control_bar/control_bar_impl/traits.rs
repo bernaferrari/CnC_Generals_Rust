@@ -50,6 +50,7 @@ impl ControlBar {
         self.displayed_queue_count = 0;
         self.ui_dirty = false;
         self.flash_active = false;
+        self.command_button_flash_counts.clear();
         self.control_bar_stage = ControlBarStage::Default;
         self.portrait_state = PortraitDisplayState::default();
         self.science_state = SciencePurchaseState::default();

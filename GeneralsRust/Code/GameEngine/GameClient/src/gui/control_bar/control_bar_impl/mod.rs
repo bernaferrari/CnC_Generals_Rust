@@ -40,7 +40,7 @@ use generals_sim::kind_of::classic::KindOf;
 use generals_sim::object::ObjectStatusTypes;
 use gamelogic::helpers::{TheGameLogic, TheThingFactory};
 use gamelogic::object::registry::OBJECT_REGISTRY;
-use generals_game_domain::primitives::PlayerIndex;
+use generals_game_domain::primitives::{MAX_COMMANDS_PER_SET, PlayerIndex};
 use gamelogic::player::player_list as logic_player_list;
 use gamelogic::system::beacon_manager::snapshot_beacons;
 use gamelogic::upgrade::center::with_upgrade_center;

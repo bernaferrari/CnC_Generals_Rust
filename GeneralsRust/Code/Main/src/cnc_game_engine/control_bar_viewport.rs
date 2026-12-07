@@ -503,6 +503,9 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
             .ui_mut()
             .observe_named_timer_counters(counters);
     }
+    fn cameo_flash(&mut self, command_button_name: &str, flash_count: i32) {
+        self.bar.start_cameo_flash(command_button_name, flash_count);
+    }
     fn add_named_timer(&mut self, name: &str, text: &str, countdown: bool) {
         self.window_effects
             .as_mut()

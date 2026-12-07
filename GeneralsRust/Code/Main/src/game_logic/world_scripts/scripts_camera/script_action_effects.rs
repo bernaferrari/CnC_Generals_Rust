@@ -603,11 +603,14 @@ impl GameLogic {
         }
 
         for flash in self.mission_scripts.drain_cameo_flash_requests() {
-            #[cfg(feature = "game_client")]
-            game_client::core::script_action_handler::script_cameo_flash(
-                &flash.command_button_name,
-                flash.flash_count,
-            );
+            if let Some(native_ui) = ui.ui.as_deref_mut() {
+                native_ui.cameo_flash(&flash.command_button_name, flash.flash_count);
+            }
+            let script_actions = gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(
+                &self.world_services,
+            ))
+            .script_action_port();
+            script_actions.queue_cameo_flash(&flash.command_button_name, flash.flash_count);
             self.script_cameo_flash_count
                 .insert(flash.command_button_name, flash.flash_count);
         }

@@ -307,12 +307,9 @@ pub fn script_camera_motion_blur_end_follow() {
 }
 
 pub fn script_cameo_flash(command_button_name: &str, flash_count: i32) {
-    with_script_runtime(|state| {
-        state
-            .ui
-            .cameo_flash_count
-            .insert(command_button_name.to_string(), flash_count.max(0));
-    });
+    if let Some(port) = script_action_port_with_harness_fallback(None) {
+        port.queue_cameo_flash(command_button_name, flash_count);
+    }
 }
 
 impl crate::core::subsystems::InGameUISubsystem {
@@ -1478,12 +1475,9 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
     }
 
     fn cameo_flash(&self, command_button_name: &str, flash_count: i32) -> GameLogicResult<()> {
-        with_script_runtime(|state| {
-            state
-                .ui
-                .cameo_flash_count
-                .insert(command_button_name.to_string(), flash_count.max(0));
-        });
+        if let Some(port) = self.script_action_port() {
+            port.queue_cameo_flash(command_button_name, flash_count);
+        }
         Ok(())
     }
 

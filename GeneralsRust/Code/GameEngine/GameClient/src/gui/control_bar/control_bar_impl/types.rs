@@ -307,6 +307,9 @@ pub struct ControlBar {
     presentation_production_images: HashMap<String, String>,
     displayed_queue_count: usize,
     current_frame: u32,
+    /// Canonical client-side flash counts keyed by CommandButton name. This is
+    /// the mutable state C++ stores directly on the shared CommandButton object.
+    command_button_flash_counts: HashMap<String, i32>,
     flash_active: bool,
     control_bar_stage: ControlBarStage,
     portrait_state: PortraitDisplayState,

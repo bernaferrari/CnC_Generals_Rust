@@ -1256,6 +1256,7 @@ impl PresentationFrame {
         control_bar.apply_presentation_money(self.local_supplies as i32);
         control_bar.apply_presentation_beacon_limit(self.local_beacon_button_enabled);
         control_bar.apply_presentation_command_overrides(&self.control_bar_overrides);
+        control_bar.apply_presentation_cameo_flashes(&self.cameo_flash);
         control_bar.apply_receiving_shortcuts(self.receiving_shortcuts.clone(), manager, effects);
         control_bar.apply_presentation_power(self.local_power_produced, self.local_power_consumed);
         control_bar.apply_presentation_can_make(

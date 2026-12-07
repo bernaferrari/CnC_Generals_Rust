@@ -208,6 +208,9 @@ pub(crate) struct ClientVisualState {
     /// Latest observer look-at target published by the receiving UI for this
     /// world/session only. `None` is the C++ no-target state.
     pub(crate) observer_look_at: Mutex<Option<i32>>,
+    /// Script cameo-flash requests owned by this world until its bound ControlBar
+    /// consumes them (C++ ScriptActions::doCameoFlash → ControlBar).
+    pub(crate) cameo_flash_requests: Mutex<Vec<(String, i32)>>,
     /// Latest tactical-view audio pose published by the receiving client for
     /// this world/session only. `None` means no owning client has bound yet.
     pub(crate) observer_audio_view: Mutex<Option<ObserverAudioViewState>>,
@@ -242,6 +245,7 @@ impl Default for ClientVisualState {
             weapon_recoils: Mutex::new(Vec::new()),
             receives_dynamic_light_states: Mutex::new(HashMap::new()),
             observer_look_at: Mutex::new(None),
+            cameo_flash_requests: Mutex::new(Vec::new()),
             observer_audio_view: Mutex::new(None),
             host_fx_poses: Mutex::new(HostFxPoseMap::default()),
             terrain_water_receiver: Mutex::new(None),

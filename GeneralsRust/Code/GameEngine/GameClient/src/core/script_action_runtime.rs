@@ -8,7 +8,6 @@ pub struct ScriptUiState {
     pub named_timer_display_shown: bool,
     pub superweapon_display_enabled: bool,
     pub superweapon_hidden_objects: HashSet<ObjectID>,
-    pub cameo_flash_count: HashMap<String, i32>,
 }
 
 /// C++ `ScriptActions` members + LookAtTranslator reset latch + visual timing.

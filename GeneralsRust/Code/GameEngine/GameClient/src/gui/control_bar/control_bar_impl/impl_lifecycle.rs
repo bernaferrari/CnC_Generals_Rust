@@ -201,6 +201,7 @@ impl ControlBar {
             presentation_production_images: HashMap::new(),
             displayed_queue_count: 0,
             current_frame: 0,
+            command_button_flash_counts: HashMap::new(),
             flash_active: false,
             control_bar_stage: ControlBarStage::Default,
             portrait_state: PortraitDisplayState::default(),
@@ -258,12 +259,89 @@ impl ControlBar {
         }
     }
 
-    /// C++ ControlBar::updateFlashButtons — pulse ready generals-star / command buttons.
+    /// C++ `ScriptActions::doCameoFlash`: resolve the canonical button, set its
+    /// client-side flash count, and enable ControlBar flashing.
+    pub fn start_cameo_flash(&mut self, command_button_name: &str, flash_count: i32) {
+        let Some(button) = self.leftover_command_button_by_name(command_button_name) else {
+            log::warn!("ScriptActions::doCameoFlash can't find cameo '{command_button_name}'");
+            return;
+        };
+        self.command_button_flash_counts
+            .insert(button.command_name, flash_count.max(0));
+        self.flash_active = true;
+    }
+
+    /// Seed never-before-seen presentation residuals for frame-only consumers.
+    /// Live script delivery owns subsequent countdowns; a persistent snapshot must
+    /// not reset the mutable client-side count every frame.
+    pub fn apply_presentation_cameo_flashes(&mut self, flashes: &[(String, i32)]) {
+        for (command_button_name, flash_count) in flashes {
+            if *flash_count <= 0
+                || self
+                    .command_button_flash_counts
+                    .contains_key(command_button_name)
+            {
+                continue;
+            }
+            self.start_cameo_flash(command_button_name, *flash_count);
+        }
+    }
+
+    /// C++ ControlBar.cpp:1438-1470 — consume CommandButton flash counts and
+    /// pulse WIN_STATUS_FLASHING every tenth client frame.
     fn update_flash_buttons(
         &mut self,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
+        client_frame: u32,
     ) {
         self.update_star_image(receiving_manager);
+        if !self.flash_active {
+            return;
+        }
+
+        for i in 0..MAX_COMMANDS_PER_SET {
+            let window_name = format!("ControlBar.wnd:ButtonCommand{:02}", i + 1);
+            let Some(win) = receiving_manager.find_window_by_name(&window_name) else {
+                continue;
+            };
+            let mut window = win.borrow_mut();
+            let update = {
+                let Some(command) = window
+                    .user_data
+                    .as_mut()
+                    .and_then(|data| data.downcast_mut::<CommandButton>())
+                else {
+                    continue;
+                };
+                let count = self
+                    .command_button_flash_counts
+                    .get(&command.command_name)
+                    .copied()
+                    .unwrap_or(command.flash_count);
+                command.flash_count = count;
+                if count <= 0 || client_frame % 10 != 0 {
+                    None
+                } else {
+                    let next_count = count - 1;
+                    command.flash_count = next_count;
+                    Some((command.command_name.clone(), count, next_count))
+                }
+            };
+
+            let Some((command_name, count, next_count)) = update else {
+                continue;
+            };
+            self.command_button_flash_counts
+                .insert(command_name, next_count);
+            if count % 2 == 0 {
+                window.set_status(crate::gui::game_window::WindowStatus::FLASHING);
+            } else {
+                window.clear_status(crate::gui::game_window::WindowStatus::FLASHING);
+                if next_count == 0 {
+                    self.flash_active = false;
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------------------
@@ -474,6 +552,11 @@ impl ControlBar {
 
         self.current_frame =
             native_roster.map_or_else(|| self.control_bar_logic_frame(), |roster| roster.frame);
+        if let Some(port) = self.control_bar_roster_port() {
+            for (command_button_name, flash_count) in port.take_cameo_flash_requests() {
+                self.start_cameo_flash(&command_button_name, flash_count);
+            }
+        }
         self.update_star_image(receiving_manager);
         self.update_radar_attack_glow(receiving_manager);
         if let Some(videos) = videos {
@@ -506,7 +589,8 @@ impl ControlBar {
             self.update_context_purchase_science(receiving_manager);
         }
 
-        self.update_flash_buttons(receiving_manager);
+        let flash_frame = effects.client_frame.unwrap_or(self.current_frame);
+        self.update_flash_buttons(receiving_manager, flash_frame);
 
         if self.ui_dirty {
             self.evaluate_context_ui(receiving_manager, effects)?;

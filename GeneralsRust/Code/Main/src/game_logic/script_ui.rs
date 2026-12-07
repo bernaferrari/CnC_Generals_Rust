@@ -29,6 +29,8 @@ pub(crate) trait ScriptUiEffects {
     fn show_named_timer_display(&mut self, _show: bool) {}
     /// Read-only counter observations from the invocation's exact interpreter.
     fn observe_named_timer_counters(&mut self, _counters: std::collections::HashMap<String, i32>) {}
+    /// C++ ScriptActions::doCameoFlash delivered synchronously to this client.
+    fn cameo_flash(&mut self, _command_button_name: &str, _flash_count: i32) {}
     /// Immediate HUD delivery at this receiving world's logic frame.
     fn hud_message(&mut self, _text: &str, _logic_frame: u32) {}
     /// Headless execution has no structure-placement preview.

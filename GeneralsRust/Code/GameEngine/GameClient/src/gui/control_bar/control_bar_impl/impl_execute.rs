@@ -689,6 +689,11 @@ impl ControlBar {
             let mut bound_command = cmd.clone();
             bound_command.presentation_can_make_status =
                 self.presentation_can_make_status(&cmd.object);
+            bound_command.flash_count = self
+                .command_button_flash_counts
+                .get(&bound_command.command_name)
+                .copied()
+                .unwrap_or(bound_command.flash_count);
             window.set_user_data(bound_command);
             self.leftover_apply_command_bar_border(&mut window, cmd);
             if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =

@@ -255,6 +255,20 @@ impl ClientControlBarRosterPort {
         self.stores.logic_frame()
     }
 
+    /// Drain this world's queued script cameo-flash effects for its bound
+    /// ControlBar. Ownership stays in the captured world; no process-wide UI
+    /// runtime is consulted.
+    pub fn take_cameo_flash_requests(&self) -> Vec<(String, i32)> {
+        std::mem::take(
+            &mut *self
+                .stores
+                .client_visuals()
+                .cameo_flash_requests
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        )
+    }
+
     /// C++ `TheGameLogic->getGameMode()` for this captured world.
     pub fn game_mode(&self) -> Option<Int> {
         self.stores
