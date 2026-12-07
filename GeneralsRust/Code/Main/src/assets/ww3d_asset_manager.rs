@@ -1106,6 +1106,16 @@ impl WW3DAssetManager {
         parent.source_declarations = source_declarations;
         parent.name = child.name.clone();
         parent.parent_name = child.parent_name.clone();
+        let child_behavior_operation_history = child.behavior_module_operations.clone();
+        let surviving_copied = {
+            let clearing_operations = child.behavior_operations_for_clearing();
+            ObjectDefinition::surviving_copied_default_behavior_modules(
+                &parent.behavior_modules,
+                &parent.copied_default_behavior_modules,
+                clearing_operations.as_ref(),
+                initial_context,
+            )
+        };
 
         if !child.object_type.is_empty() {
             parent.object_type = child.object_type;
@@ -1127,13 +1137,7 @@ impl WW3DAssetManager {
         }
         let inherited_client_modules = std::mem::take(&mut parent.client_modules);
         parent.client_module_operations = child.client_module_operations.clone();
-        let child_behavior_operations = child.behavior_operations_for_clearing();
-        let surviving_copied = ObjectDefinition::surviving_copied_default_behavior_modules(
-            &parent.behavior_modules,
-            &parent.copied_default_behavior_modules,
-            child_behavior_operations.as_ref(),
-            initial_context,
-        );
+
         if !parent.copied_default_behavior_modules.is_empty() {
             let copied_tags = parent
                 .copied_default_behavior_modules
@@ -1154,7 +1158,7 @@ impl WW3DAssetManager {
             });
             parent.copied_default_behavior_modules = surviving_copied;
         }
-        parent.behavior_module_operations = child.behavior_module_operations.clone();
+        parent.behavior_module_operations = child_behavior_operation_history;
         // Behavior module tags are the C++ INI override identity.  A child
         // with the same tag replaces that one parent module in place; a new
         // tag appends in source order.  Merging only raw field names would
