@@ -121,6 +121,9 @@ pub use host_fx_list_dispatch::{
 #[path = "host_heal.rs"]
 pub mod host_heal;
 
+#[path = "host_whole_player_auto_heal.rs"]
+pub mod host_whole_player_auto_heal;
+
 #[path = "host_helicopter_slow_death.rs"]
 pub mod host_helicopter_slow_death;
 

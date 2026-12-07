@@ -298,6 +298,9 @@ impl GameLogic {
         // Fail-closed vs full AutoHealBehavior particle / world-anim pulse FX.
         self.update_ambulance_auto_heal_with_effects(dt, ui)?;
         self.update_default_auto_heal_with_effects(ui)?;
+        // C++ AutoHealBehavior AffectsWholePlayer=Yes (TechHospital/TechRepairBay):
+        // scan same-controlling-player objects and pulse matching damaged kinds.
+        self.update_whole_player_auto_heal_with_effects(dt, ui)?;
         // First TransportContain update creates InitialPayload before rider
         // regeneration. This Result must reach the native tick's caller.
         self.update_initial_transport_payloads_with_effects(ui)?;

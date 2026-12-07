@@ -264,6 +264,7 @@ impl GameLogic {
             repair_residual_vehicle_heals: 0,
             heal_residual_ambulance_heals: 0,
             ambulance_auto_heal_pulse_accum: 0.0,
+            whole_player_auto_heal: Default::default(),
             heal_residual_heal_pad_heals: 0,
 
             propaganda_residual_heals: 0,
@@ -1054,6 +1055,7 @@ impl GameLogic {
         self.repair_residual_vehicle_heals = 0;
         self.heal_residual_ambulance_heals = 0;
         self.ambulance_auto_heal_pulse_accum = 0.0;
+        self.whole_player_auto_heal.clear();
         self.heal_residual_heal_pad_heals = 0;
 
         self.propaganda_residual_heals = 0;

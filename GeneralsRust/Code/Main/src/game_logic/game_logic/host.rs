@@ -464,6 +464,9 @@ pub struct GameLogic {
     /// heal_pad: SeekingHealing HP ticks at HealPad.
     pub(super) heal_residual_ambulance_heals: u32,
     pub(super) ambulance_auto_heal_pulse_accum: f32,
+    /// Authored whole-player AutoHeal module pulse clocks (tech hospital/repair bay).
+    pub(crate) whole_player_auto_heal:
+        crate::game_logic::host_whole_player_auto_heal::HostWholePlayerAutoHealRegistry,
     pub(super) heal_residual_heal_pad_heals: u32,
 
     /// Host China Propaganda / Speaker Tower residual honesty counters.
