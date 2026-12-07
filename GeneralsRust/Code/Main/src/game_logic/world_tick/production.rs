@@ -300,6 +300,37 @@ impl GameLogic {
                 .owner_player_id
                 .map(|owner| self.production_power_factor_for_player(owner))
                 .unwrap_or(1.0);
+            // C++ ProductionEntry::m_exitDoor: every reserving queue entry holds
+            // one exit-reserved stall from queue time (admission fails when no
+            // stall can be reserved).  Count them before the mutable borrow so
+            // the completion gate can grant the head access to its own
+            // reservation instead of deadlocking on a fully reserved airfield.
+            let (reserving_queue_entries, head_holds_exit_reservation) = obj
+                .building_data
+                .as_ref()
+                .map(|building| {
+                    let mut count = 0usize;
+                    let mut head_reserving = false;
+                    for (index, item) in building.production_queue.iter().enumerate() {
+                        if item.is_upgrade() {
+                            continue;
+                        }
+                        let reserving = self
+                            .templates
+                            .get(&item.template_name)
+                            .is_some_and(|template| {
+                                self.should_reserve_airfield_door_when_queued(id, template)
+                            });
+                        if reserving {
+                            count = count.saturating_add(1);
+                            if index == 0 {
+                                head_reserving = true;
+                            }
+                        }
+                    }
+                    (count, head_reserving)
+                })
+                .unwrap_or((0, false));
             let Some(obj) = self.objects.get_mut(&id) else {
                 continue;
             };
@@ -352,6 +383,39 @@ impl GameLogic {
                 } else {
                     usize::MAX
                 };
+                // C++ ProductionUpdate completion checks only that the entry's
+                // exit door exists — there is no free-stall count gate, because
+                // queue admission already reserved the output stall
+                // (ProductionEntry::m_exitDoor).  Grant the head entry access to
+                // its own reservation: exactly one exit-reserved stall per
+                // reserving queue entry, so the head owns whatever count remains
+                // after covering every entry behind it (clamped to one).  A
+                // partial quantity batch that already consumed the head's stall
+                // drops the count to zero, forcing the rest of the batch to wait
+                // for genuinely free parking.
+                let head_exit_slots = if airfield_holds_parking {
+                    let exit_reserved = self
+                        .airfield_parking_spaces
+                        .stalls(id)
+                        .map(|spaces| {
+                            spaces
+                                .iter()
+                                .filter(|space| space.is_exit_reserved())
+                                .count()
+                        })
+                        .unwrap_or(0);
+                    let own_reservation = if head_holds_exit_reservation {
+                        exit_reserved
+                            .saturating_add(1)
+                            .saturating_sub(reserving_queue_entries)
+                            .min(1)
+                    } else {
+                        0
+                    };
+                    parking_free.saturating_add(own_reservation)
+                } else {
+                    parking_free
+                };
 
                 // Under PRODUCTION_AUTHORITY, GameWorld ticks queue progress;
                 // host only exits delay + completes when writeback already finished the head.
@@ -381,7 +445,7 @@ impl GameLogic {
                         && head_is_unit
                         && head_exit_available
                         && airfield_holds_parking
-                        && parking_free == 0
+                        && head_exit_slots == 0
                     {
                         None
                     } else if head_ready
@@ -399,7 +463,7 @@ impl GameLogic {
                             building.try_complete_production_at_power_with_limit(
                                 pf,
                                 Some(exit_release_limit.min(if airfield_holds_parking {
-                                    parking_free.min(u32::MAX as usize) as u32
+                                    head_exit_slots.min(u32::MAX as usize) as u32
                                 } else {
                                     u32::MAX
                                 })),
@@ -415,7 +479,7 @@ impl GameLogic {
                         building.try_complete_production_at_power_with_limit(
                             pf,
                             Some(exit_release_limit.min(if airfield_holds_parking {
-                                parking_free.min(u32::MAX as usize) as u32
+                                head_exit_slots.min(u32::MAX as usize) as u32
                             } else {
                                 u32::MAX
                             })),
