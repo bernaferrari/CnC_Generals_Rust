@@ -517,6 +517,10 @@ impl SnapshotBuilder {
                 }
             }
         }
+        snapshot
+            .tunnel_network
+            .validate_postload_objects(|id| snapshot.objects.contains_key(&id))
+            .map_err(SaveLoadError::Corrupted)?;
         self.validate_object_restore_admission(&snapshot.objects, game_logic)?;
         if game_logic.object_lifecycle_callback_depth != 0
             || game_logic.host_objects().registered_values().any(|object| {
@@ -1191,8 +1195,12 @@ impl SnapshotBuilder {
                 object.pathfind_goal_on_ground = ground.on_ground;
             }
         }
-        // TunnelTracker postload removes saved passengers from the fully
-        // reconstructed receiving partition, groups, drawable and pathfinder.
+        // Player and CaveSystem TunnelTracker postload remove saved passengers
+        // from the fully reconstructed receiving partition, groups, drawable
+        // and pathfinder. C++ queues the player trackers before the cave ones.
+        game_logic
+            .finish_tunnel_network_postload()
+            .map_err(SaveLoadError::Corrupted)?;
         game_logic
             .finish_cave_system_postload()
             .map_err(SaveLoadError::Corrupted)?;

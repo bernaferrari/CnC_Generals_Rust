@@ -1275,7 +1275,7 @@ impl GameLogic {
         self.cave_system
             .validate_postload_objects(|id| self.objects.get(&id).is_some())?;
         for id in self.cave_system.postload_passengers_in_index_order() {
-            self.restore_cave_passenger_world_membership(id);
+            self.restore_shared_tracker_passenger_world_membership(id);
         }
         Ok(())
     }
@@ -1293,6 +1293,15 @@ impl GameLogic {
         let capacity = self.tunnel_network.capacity();
         self.tunnel_network = network;
         self.tunnel_network.set_capacity(capacity);
+    }
+
+    pub(crate) fn finish_tunnel_network_postload(&mut self) -> Result<(), String> {
+        self.tunnel_network
+            .validate_postload_objects(|id| self.objects.get(&id).is_some())?;
+        for id in self.tunnel_network.postload_passengers_in_player_order() {
+            self.restore_shared_tracker_passenger_world_membership(id);
+        }
+        Ok(())
     }
 
     /// Mutable tunnel pool for snapshot tests.

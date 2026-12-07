@@ -322,6 +322,34 @@ impl HostTunnelNetworkRegistry {
         ids
     }
 
+    /// Saved passengers in sorted controlling-player order, preserving each
+    /// network's insertion order. XferLoad postprocessing consumes this owned
+    /// ordering before mutating object/world membership.
+    pub fn postload_passengers_in_player_order(&self) -> Vec<ObjectId> {
+        let mut networks: Vec<_> = self.networks.iter().collect();
+        networks.sort_by_key(|(player_id, _)| **player_id);
+        networks
+            .into_iter()
+            .flat_map(|(_, network)| network.contained.iter().copied())
+            .collect()
+    }
+
+    /// Validate every saved postload passenger before Main mutates object,
+    /// partition, AI-group, pathfinder, or drawable membership.
+    /// C++ `TunnelTracker::loadPostProcess` object-ID resolution. A missing
+    /// passenger invalidates the whole save before any receiving object is retired.
+    pub fn validate_postload_objects(
+        &self,
+        mut contains_object: impl FnMut(ObjectId) -> bool,
+    ) -> Result<(), String> {
+        for id in self.postload_passengers_in_player_order() {
+            if !contains_object(id) {
+                return Err(format!("tunnel tracker postload object {} missing", id.0));
+            }
+        }
+        Ok(())
+    }
+
     /// C++ `TunnelTracker::getContainerList` residual.
     pub fn tunnel_ids_for(&self, player_id: u32) -> &[ObjectId] {
         self.networks
@@ -1057,5 +1085,26 @@ mod tests {
         assert_eq!(reg.contain_count(chem), 1);
         assert_eq!(reg.player_holding_unit(ObjectId(1)), Some(chem));
         assert_eq!(reg.player_holding_tunnel(t_demo), Some(demo));
+    }
+    #[test]
+    fn postload_validation_reports_first_missing_passenger_in_player_key_order() {
+        let mut reg = HostTunnelNetworkRegistry::new();
+        let high_key = tunnel_system_key(None, Team::GLA);
+        let low_key = tunnel_system_key(Some(1), Team::GLA);
+        assert!(low_key < high_key);
+        let high_passenger = ObjectId(20);
+        let low_passenger = ObjectId(10);
+        // Insert the high key first: postload order must not depend on
+        // HashMap iteration or insertion history.
+        assert!(reg.record_enter(high_key, high_passenger, ObjectId(200)));
+        assert!(reg.record_enter(low_key, low_passenger, ObjectId(100)));
+        assert_eq!(
+            reg.postload_passengers_in_player_order(),
+            vec![low_passenger, high_passenger]
+        );
+        let error = reg
+            .validate_postload_objects(|id| id == high_passenger)
+            .expect_err("low-key passenger is missing");
+        assert_eq!(error, "tunnel tracker postload object 10 missing");
     }
 }

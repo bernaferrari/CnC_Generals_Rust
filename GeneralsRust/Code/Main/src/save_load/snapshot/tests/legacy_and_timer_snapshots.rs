@@ -792,6 +792,12 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
             source.templates.insert("SavedCaveRider".into(), ThingTemplate::new("SavedCaveRider"));
             source.add_player(Player::new(1, Team::USA, "USA", true));
             let rider = source.create_object("SavedCaveRider", Team::USA, Vec3::ZERO).unwrap();
+            let tunnel_rider = source
+                .create_object("SavedCaveRider", Team::USA, Vec3::ZERO)
+                .unwrap();
+            let tunnel_entrance = source
+                .create_object("SavedCaveRider", Team::USA, Vec3::ZERO)
+                .unwrap();
             source.execute_scoring_script_for_test(false);
             source.set_limit_superweapons(true);
             source
@@ -805,11 +811,10 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
             );
             source
                 .tunnel_network_residual_mut()
-                .on_tunnel_created(1, ObjectId(30));
-            let _ =
-                source
-                    .tunnel_network_residual_mut()
-                    .record_enter(1, ObjectId(40), ObjectId(30));
+                .on_tunnel_created(1, tunnel_entrance);
+            let _ = source
+                .tunnel_network_residual_mut()
+                .record_enter(1, tunnel_rider, tunnel_entrance);
             use generals_sim::airfield_parking::{AirfieldParkingReservations, ParkingSlot};
             source.restore_airfield_parking_spaces(&[AirfieldParkingReservations {
                 airfield_id: ObjectId(50),
@@ -830,7 +835,7 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
             assert!(!snapshot.is_scoring_enabled);
             assert!(snapshot.limit_superweapons);
             assert!(snapshot.cave_system.is_in_network(1, rider));
-            assert!(snapshot.tunnel_network.is_in_network(1, ObjectId(40)));
+            assert!(snapshot.tunnel_network.is_in_network(1, tunnel_rider));
             assert_eq!(
                 snapshot.airfield_parking.fields[0].spaces[0].object_id,
                 Some(ObjectId(60))
@@ -870,7 +875,7 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
             assert!(
                 restored
                     .tunnel_network_residual()
-                    .is_in_network(1, ObjectId(40))
+                    .is_in_network(1, tunnel_rider)
             );
             assert_eq!(
                 restored.snapshot_airfield_parking_spaces()[0].spaces[0].object_id,

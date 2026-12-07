@@ -56,8 +56,8 @@ impl GameLogic {
         );
     }
 
-    /// TunnelTracker::loadPostProcess visits only the saved passenger itself.
-    pub(crate) fn restore_cave_passenger_world_membership(&mut self, id: ObjectId) {
+    /// Cave/Tunnel tracker loadPostProcess visits only the saved passenger itself.
+    pub(crate) fn restore_shared_tracker_passenger_world_membership(&mut self, id: ObjectId) {
         change_world_membership(
             &mut self.objects,
             &mut self.partition_manager,
