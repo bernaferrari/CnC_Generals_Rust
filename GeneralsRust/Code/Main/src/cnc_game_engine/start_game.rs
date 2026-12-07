@@ -8,6 +8,58 @@ use super::*;
 use crate::graphics::render_pipeline::CachedLighting;
 use crate::presentation_frame::PresentationWorldEnv;
 
+type SpawnedChunkyMapPreload = (
+    u64,
+    Vec<std::path::PathBuf>,
+    std::thread::JoinHandle<crate::game_logic::script_loader::OwnedChunkyMapPreload>,
+);
+
+fn archive_snapshot_reader(
+    snapshot: crate::assets::archive::ArchiveReadSnapshot,
+) -> impl Fn(&str) -> Option<Vec<u8>> + Send + Sync {
+    move |path| snapshot.read_file(path).ok().flatten()
+}
+
+fn spawn_owned_chunky_map_preload(
+    application_assets: &std::sync::Arc<
+        std::sync::Mutex<crate::assets::manager::AssetManager>,
+    >,
+    map_name: &str,
+) -> Option<SpawnedChunkyMapPreload> {
+    let snapshot = {
+        let mut assets = application_assets
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        assets.archive_file_system_mut().concurrent_read_snapshot()
+    };
+    let generation = snapshot.archive_generation();
+    let local_roots = snapshot.local_search_roots().to_vec();
+    let map_name = map_name.to_owned();
+    std::thread::Builder::new()
+        .name("match-map-chunky-preload".to_owned())
+        .spawn(move || {
+            crate::game_logic::script_loader::load_owned_chunky_map_from_snapshot(
+                &snapshot, &map_name,
+            )
+        })
+        .ok()
+        .map(|handle| (generation, local_roots, handle))
+}
+
+fn archive_snapshot_selection_still_current(
+    application_assets: &std::sync::Arc<
+        std::sync::Mutex<crate::assets::manager::AssetManager>,
+    >,
+    generation: u64,
+    local_roots: &[std::path::PathBuf],
+) -> bool {
+    let mut assets = application_assets
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let files = assets.archive_file_system_mut();
+    files.local_search_roots() == local_roots && files.archive_mount_generation() == generation
+}
+
 /// C++ `W3DView.cpp:3097-3212` — union a scripted look into `m_cameraConstraint`.
 /// Live stores `(lo_x, hi_x, lo_z, hi_z)` in Y-up (C++ Y → live Z).
 fn widen_scripted_camera_constraint(
@@ -791,6 +843,19 @@ impl CnCGameEngine {
             self.resolve_skirmish_start_map_name(mode, map)
         };
 
+        // Pure map read/decompression has no roster, RNG, object, or admission
+        // dependencies. Run it beside roster setup through the receiving
+        // archive owner's immutable snapshot. A synthesized skirmish roster
+        // first reads the same map itself, so that one path starts the worker
+        // immediately after its shape probe and overlaps the final load decode
+        // with the remaining roster setup.
+        let preload_after_skirmish_shape = mode == GameMode::Skirmish && skirmish.is_none();
+        let mut map_preload = if preload_after_skirmish_shape {
+            None
+        } else {
+            spawn_owned_chunky_map_preload(&self.application_assets, &map_name)
+        };
+
         info!(
             "UI requested start: mode={:?}, faction={}, map={}, skirmish_slots={}",
             mode,
@@ -847,6 +912,10 @@ impl CnCGameEngine {
                 // Team-only legacy bootstrap (hard-coded players, default
                 // supplies, and no registered AI).
                 let synthesized = host_synthesize_skirmish_config(&map_name, &faction);
+                if map_preload.is_none() {
+                    map_preload =
+                        spawn_owned_chunky_map_preload(&self.application_assets, &map_name);
+                }
                 info!(
                     "host_start_game_from_ui: synthesized skirmish config for '{}' ({} active slots, human faction {})",
                     map_name,
@@ -1040,7 +1109,28 @@ impl CnCGameEngine {
         // tail; otherwise a Loading screen must return to Menu instead of
         // entering an empty/stale world as the requested map.
         let map_load_started = Instant::now();
-        let Some(loaded_map_name) = self.host_load_map_or_default(&map_name) else {
+        let preloaded_chunky = map_preload.and_then(|(generation, local_roots, preload)| {
+            match preload.join() {
+                Ok(result)
+                    if archive_snapshot_selection_still_current(
+                        &self.application_assets,
+                        generation,
+                        &local_roots,
+                    ) =>
+                {
+                    Some(result)
+                }
+                Ok(_) => {
+                    info!("Discarding stale match map preload after archive mount mutation");
+                    None
+                }
+                Err(_) => {
+                    warn!("Match map preload worker panicked; falling back to serial map decode");
+                    None
+                }
+            }
+        });
+        let Some(loaded_map_name) = self.host_load_map_or_default(&map_name, preloaded_chunky) else {
             error!(
                 "Cannot start {:?}: neither requested map '{}' nor fallback '{}' loaded",
                 mode, map_name, DEFAULT_SKIRMISH_MAP
@@ -1326,6 +1416,17 @@ impl CnCGameEngine {
             return;
         };
 
+        // Capture one owner-scoped read view after the map archive mounts.
+        // Terrain tile lanes can then read independent class chains in parallel
+        // without serializing positional archive extraction behind the asset
+        // manager mutex. Mount/root mutation does not occur during this sync.
+        let archive_snapshot = {
+            let mut assets = application_assets
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            assets.archive_file_system_mut().concurrent_read_snapshot()
+        };
+
         let hint_loaded = if render_pipeline.heightmap_hint().is_some() {
             match render_pipeline.load_heightmap_from_hint(
                 &graphics_system.device_arc(),
@@ -1346,18 +1447,13 @@ impl CnCGameEngine {
         };
 
         if !hint_loaded {
-            // Presentation frame is seeded by caller with runtime_heightmap freeze.
-            // Pass None so terrain visual bake cannot dual-read live GameLogic.
-            let mut read_virtual_file = |path: &str| {
-                let mut assets = application_assets
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                assets.archive_file_system_mut().open_file_sync(path).ok()
-            };
+            // Presentation frame is seeded by caller with runtime_heightmap freeze;
+            // archive/loose byte selection stays inside the captured owner view.
+            let read_virtual_file = archive_snapshot_reader(archive_snapshot.clone());
             match render_pipeline.load_heightmap_from_runtime_terrain_with_source_reader(
                 &graphics_system.device_arc(),
                 &graphics_system.queue_arc(),
-                &mut read_virtual_file,
+                &read_virtual_file,
             ) {
                 Ok(true) => {}
                 Ok(false) => {
@@ -1380,16 +1476,11 @@ impl CnCGameEngine {
         // stand-ins). Always hydrate source tiles through the mounted archive
         // after either heightmap route, matching C++ WorldHeightMap tile load.
         {
-            let mut read_virtual_file = |path: &str| {
-                let mut assets = application_assets
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                assets.archive_file_system_mut().open_file_sync(path).ok()
-            };
+            let read_virtual_file = archive_snapshot_reader(archive_snapshot);
             match render_pipeline.hydrate_native_terrain_gpu_with_source_reader(
                 &graphics_system.device_arc(),
                 &graphics_system.queue_arc(),
-                &mut read_virtual_file,
+                &read_virtual_file,
             ) {
                 Ok(true) => info!(
                     "Hydrated terrain source tiles from archive for '{}'",

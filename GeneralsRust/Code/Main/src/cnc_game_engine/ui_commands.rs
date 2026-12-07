@@ -1209,7 +1209,11 @@ impl CnCGameEngine {
     /// `None` means neither map could be loaded and callers must not enter a
     /// match state.
     #[inline]
-    pub(super) fn host_load_map_or_default(&mut self, map_name: &str) -> Option<String> {
+    pub(super) fn host_load_map_or_default(
+        &mut self,
+        map_name: &str,
+        preloaded_chunky: Option<crate::game_logic::script_loader::OwnedChunkyMapPreload>,
+    ) -> Option<String> {
         if let Err(reason) = self.rejected_native_worlds.validate_admission() {
             warn!("Cannot admit map after native failure: {reason}");
             return None;
@@ -1356,6 +1360,10 @@ impl CnCGameEngine {
             .campaign_manager
             .map_context_for(DEFAULT_SKIRMISH_MAP)
             .with_base_victory_rules(Arc::clone(&self.map_victory_rules));
+        if let Some(preload) = preloaded_chunky {
+            self.game_logic
+                .install_owned_chunky_map_preload(map_name, preload);
+        }
         let loaded = if self.game_logic.game_mode() == GameMode::Shell {
             self.game_logic
                 .load_map_with_campaign_context_and_progress_and_native_checked(

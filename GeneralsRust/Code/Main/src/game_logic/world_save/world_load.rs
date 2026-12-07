@@ -3,6 +3,26 @@
 use super::*;
 
 impl GameLogic {
+
+    /// Install the one-shot worker decode for the next requested map load.
+    /// The preload is input, not a cache: the matching attempt consumes it and
+    /// any mismatched attempt drops it instead of reusing stale bytes.
+    pub(crate) fn install_owned_chunky_map_preload(
+        &mut self,
+        map_name: &str,
+        preload: crate::game_logic::script_loader::OwnedChunkyMapPreload,
+    ) {
+        self.preloaded_owned_chunky_map = Some((map_name.to_owned(), preload));
+    }
+
+    fn take_owned_chunky_map_preload(
+        &mut self,
+        map_name: &str,
+    ) -> Option<crate::game_logic::script_loader::OwnedChunkyMapPreload> {
+        let (expected, preload) = self.preloaded_owned_chunky_map.take()?;
+        (expected == map_name).then_some(preload)
+    }
+
     fn is_optimized_map_tree(&self, template: &str) -> bool {
         self.templates
             .get(template)
@@ -333,6 +353,7 @@ impl GameLogic {
             &str,
         ) -> Result<(), String>,
     {
+        let preloaded_chunky = self.take_owned_chunky_map_preload(map_name);
         if !self.objects.registered_is_empty() || self.has_pending_object_removals() {
             log::error!("Map contents require completed outgoing Object retirement");
             return Ok(false);
@@ -460,7 +481,9 @@ impl GameLogic {
             "Resolving map resources",
         )?;
         let application_assets = self.application_assets();
-        let chunky_result = if let Some(assets) = application_assets.as_ref() {
+        let chunky_result = if let Some(preloaded) = preloaded_chunky {
+            preloaded
+        } else if let Some(assets) = application_assets.as_ref() {
             let mut assets = assets.lock().unwrap_or_else(|error| error.into_inner());
             super::script_loader::load_owned_chunky_map(assets.archive_file_system_mut(), map_name)
         } else {
@@ -1697,6 +1720,26 @@ pub(in super::super) fn apply_cpp_heightmap_xy_and_border(
     // WorldHeightMap.cpp866-873 preserves the authored border; pre-v3 is zero.
     heightmap.scale = MAP_XY_FACTOR;
     heightmap.border_size = map_border;
+}
+
+#[cfg(test)]
+mod owned_chunky_preload_tests {
+    use super::*;
+
+    #[test]
+    fn owned_chunky_preload_is_keyed_and_consumed_once() {
+        let mut world = GameLogic::new();
+
+        world.install_owned_chunky_map_preload("wanted.map", Ok(None));
+        assert!(world.take_owned_chunky_map_preload("other.map").is_none());
+        // A mismatched lookup drops the one-shot preload instead of leaving
+        // bytes alive for a later same-name attempt.
+        assert!(world.take_owned_chunky_map_preload("wanted.map").is_none());
+
+        world.install_owned_chunky_map_preload("wanted.map", Ok(None));
+        assert!(world.take_owned_chunky_map_preload("wanted.map").is_some());
+        assert!(world.take_owned_chunky_map_preload("wanted.map").is_none());
+    }
 }
 
 #[cfg(test)]

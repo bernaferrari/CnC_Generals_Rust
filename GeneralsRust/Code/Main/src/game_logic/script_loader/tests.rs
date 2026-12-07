@@ -769,6 +769,52 @@ End\n";
         );
     }
 
+    #[test]
+    fn owned_chunky_snapshot_decode_matches_serial_bytes() {
+        use std::io::Write;
+
+        fn write_single_file_big(
+            path: &std::path::Path,
+            virtual_path: &str,
+            data: &[u8],
+        ) {
+            let mut file = std::fs::File::create(path).unwrap();
+            let data_offset = 0x10 + 8 + virtual_path.len() + 1;
+            let archive_size = data_offset + data.len();
+            file.write_all(b"BIGF").unwrap();
+            file.write_all(&(archive_size as u32).to_le_bytes()).unwrap();
+            file.write_all(&1u32.to_be_bytes()).unwrap();
+            file.write_all(&(data_offset as u32).to_be_bytes()).unwrap();
+            file.write_all(&(data_offset as u32).to_be_bytes()).unwrap();
+            file.write_all(&(data.len() as u32).to_be_bytes()).unwrap();
+            file.write_all(virtual_path.as_bytes()).unwrap();
+            file.write_all(&[0]).unwrap();
+            file.write_all(data).unwrap();
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let map_name = format!("preload_probe_{}.map", std::process::id());
+        let mut chunky_bytes = b"CkMp".to_vec();
+        chunky_bytes.extend_from_slice(&0i32.to_le_bytes());
+        write_single_file_big(&dir.path().join("maps.big"), &map_name, &chunky_bytes);
+
+        let mut files = crate::assets::archive::ArchiveFileSystem::new();
+        files.set_local_search_roots(Vec::new());
+        files.load_big_file(dir.path().join("maps.big")).unwrap();
+        let serial = load_owned_chunky_map(&mut files, &map_name)
+            .unwrap()
+            .expect("serial chunky decode");
+        let snapshot = files.concurrent_read_snapshot();
+        let preloaded = load_owned_chunky_map_from_snapshot(&snapshot, &map_name)
+            .unwrap()
+            .expect("snapshot chunky decode");
+
+        assert_eq!(preloaded.source, serial.source);
+        assert_eq!(preloaded.toc, serial.toc);
+        assert_eq!(preloaded.body_offset, serial.body_offset);
+        assert_eq!(preloaded.bytes, serial.bytes);
+    }
+
     include!("owned_template_tests.rs");
     include!("map_name_key_tests.rs");
     include!("retail_script_key_tests.rs");

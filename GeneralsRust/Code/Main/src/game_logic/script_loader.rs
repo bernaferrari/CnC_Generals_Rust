@@ -40,6 +40,11 @@ use log::{debug, info, trace, warn};
 
 type LoaderResult<T> = Result<T, GameLogicError>;
 
+/// One match-start preload result, decoded from the receiving archive owner's
+/// immutable read snapshot and consumed at most once by the matching map load.
+pub(crate) type OwnedChunkyMapPreload =
+    Result<Option<generals_map::ChunkyMap>, GameLogicError>;
+
 include!("script_loader/map_types.rs");
 include!("script_loader/file_resolution.rs");
 include!("script_loader/chunk_decoding.rs");

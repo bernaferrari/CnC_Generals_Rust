@@ -1797,6 +1797,105 @@ mod tests {
         assert_eq!(selected[1], rare);
     }
 
+    #[test]
+    fn source_tile_reader_preserves_per_class_candidate_fallback_order() {
+        let image = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            64, 64, image::Rgba([7, 8, 9, 255]),
+        ));
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut encoded, image::ImageFormat::Tga).unwrap();
+        let valid = encoded.into_inner();
+        let reads = std::sync::Mutex::new(Vec::new());
+        let classes = [TerrainSourceTileClass {
+            first_tile: 0,
+            num_tiles: 1,
+            width: 1,
+            name: "FallbackOrderProbe".into(),
+        }];
+        let reader = |path: &str| {
+            reads.lock().unwrap().push(path.to_owned());
+            match path {
+                "Art/Terrain/FallbackOrderProbe.tga" => Some(b"corrupt".to_vec()),
+                "FallbackOrderProbe.tga" => Some(valid.clone()),
+                _ => None,
+            }
+        };
+
+        let mut visual = TerrainVisualImpl::new();
+        let loaded = visual
+            .load_source_tiles_from_texture_classes_with_reader(&classes, reader)
+            .expect("corrupt first candidate falls back in order");
+        assert_eq!(loaded, 1);
+        assert_eq!(
+            reads.lock().unwrap().as_slice(),
+            [
+                "Art/Terrain/FallbackOrderProbe.tga",
+                "FallbackOrderProbe.tga",
+            ]
+        );
+        assert!(!visual.stand_in_source_tiles[0]);
+        assert_eq!(
+            &visual.source_tiles[0].as_ref().unwrap().data[..4],
+            &[9, 8, 7, 255],
+        );
+    }
+
+    #[test]
+    fn source_tile_reader_maps_independent_class_results_by_index() {
+        let encode_tga = |color: [u8; 4]| {
+            let image = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+                64, 64, image::Rgba(color),
+            ));
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image.write_to(&mut bytes, image::ImageFormat::Tga).unwrap();
+            bytes.into_inner()
+        };
+        let alpha = encode_tga([200, 10, 20, 255]);
+        let beta = encode_tga([10, 20, 200, 255]);
+        let classes = [
+            TerrainSourceTileClass {
+                first_tile: 0,
+                num_tiles: 1,
+                width: 1,
+                name: "CustomParallelAlpha".into(),
+            },
+            TerrainSourceTileClass {
+                first_tile: 1,
+                num_tiles: 1,
+                width: 1,
+                name: "CustomParallelBeta".into(),
+            },
+            TerrainSourceTileClass {
+                first_tile: 2,
+                num_tiles: 1,
+                width: 1,
+                name: "CustomParallelMissing".into(),
+            },
+        ];
+        let reader = |path: &str| match path {
+            "Art/Terrain/CustomParallelAlpha.tga" => Some(alpha.clone()),
+            "Art/Terrain/CustomParallelBeta.tga" => Some(beta.clone()),
+            _ => None,
+        };
+
+        let mut visual = TerrainVisualImpl::new();
+        let loaded = visual
+            .load_source_tiles_from_texture_classes_with_reader(&classes, reader)
+            .expect("independent class lanes decode into ordered results");
+        assert_eq!(loaded, 3);
+        assert_eq!(
+            &visual.source_tiles[0].as_ref().unwrap().data[..4],
+            &[20, 10, 200, 255],
+        );
+        assert_eq!(
+            &visual.source_tiles[1].as_ref().unwrap().data[..4],
+            &[200, 20, 10, 255],
+        );
+        assert!(!visual.stand_in_source_tiles[0]);
+        assert!(!visual.stand_in_source_tiles[1]);
+        assert!(visual.stand_in_source_tiles[2]);
+    }
+
     /// Filesystem hydration fans the per-class reads out across worker
     /// threads; the decoded tiles must be identical to what the serial
     /// fallback order produced: every resolvable class loads its authored

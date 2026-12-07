@@ -51,9 +51,10 @@ fn terrain_color(files: &mut ArchiveFileSystem, class_name: &str) -> [f32; 3] {
         .load_source_tiles_from_texture_classes_with_reader(&classes, |_| None)
         .unwrap();
     assert!(terrain.radar_terrain_color_at(0.0, 0.0).is_none());
+    let snapshot = files.concurrent_read_snapshot();
     let loaded = terrain
         .load_source_tiles_from_texture_classes_with_reader(&classes, |path| {
-            files.open_file_sync(path).ok()
+            snapshot.read_file(path).ok().flatten()
         })
         .unwrap();
     assert_eq!(loaded, 1);

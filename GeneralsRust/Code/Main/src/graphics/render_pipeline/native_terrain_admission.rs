@@ -122,13 +122,14 @@ impl RenderPipeline {
     }
 
     /// Hydrate source tile bytes through the receiving application's mounted
-    /// archive filesystem. The caller's borrow is used synchronously and is
-    /// never retained by the render pipeline or terrain visual.
+    /// archive filesystem. The shared reader may be invoked concurrently by
+    /// independent class lanes and is never retained by the render pipeline or
+    /// terrain visual.
     pub(crate) fn hydrate_native_terrain_gpu_with_source_reader(
         &mut self,
         device: &Arc<wgpu::Device>,
         queue: &Arc<wgpu::Queue>,
-        read_virtual_file: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        read_virtual_file: &(dyn Fn(&str) -> Option<Vec<u8>> + Sync),
     ) -> Result<bool> {
         self.hydrate_native_terrain_gpu_inner(device, queue, Some(read_virtual_file))
     }
@@ -137,7 +138,7 @@ impl RenderPipeline {
         &mut self,
         device: &Arc<wgpu::Device>,
         queue: &Arc<wgpu::Queue>,
-        mut read_virtual_file: Option<&mut dyn FnMut(&str) -> Option<Vec<u8>>>,
+        read_virtual_file: Option<&(dyn Fn(&str) -> Option<Vec<u8>> + Sync)>,
     ) -> Result<bool> {
         let hydration_started = Instant::now();
         let mut init_gpu_elapsed = Duration::ZERO;
@@ -185,8 +186,7 @@ impl RenderPipeline {
             let keep_real = read_virtual_file.is_none() && visual.has_real_source_tiles();
             if !keep_real {
                 let source_started = Instant::now();
-                let source_load = if let Some(read_virtual_file) = read_virtual_file.as_deref_mut()
-                {
+                let source_load = if let Some(read_virtual_file) = read_virtual_file {
                     visual.load_source_tiles_from_texture_classes_with_reader(
                         &source_tile_classes,
                         read_virtual_file,

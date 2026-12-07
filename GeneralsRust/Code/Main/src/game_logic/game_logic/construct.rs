@@ -115,6 +115,7 @@ impl GameLogic {
             upgrade_definition_base: upgrade_definitions.clone(),
             upgrade_definitions,
             map_definition_source: None,
+            preloaded_owned_chunky_map: None,
             weather_definition_updates: Vec::new(),
             health_events: crate::game_logic::HostHealthEvents::default(),
             is_scoring_enabled: true,

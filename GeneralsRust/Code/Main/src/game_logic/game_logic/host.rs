@@ -93,6 +93,11 @@ pub struct GameLogic {
     pub(crate) drawable_tint_envelopes: crate::game_logic::DrawableTintEnvelopes,
     /// Original Map.ini/Solo.ini source when geometry came from an embedded save.
     pub(crate) map_definition_source: Option<String>,
+    /// One-shot match-start chunky preload captured from this world's owning
+    /// archive snapshot. The next load for the same requested identity consumes
+    /// it; a mismatched or failed attempt drops it rather than reusing stale bytes.
+    pub(crate) preloaded_owned_chunky_map:
+        Option<(String, crate::game_logic::script_loader::OwnedChunkyMapPreload)>,
     pub(crate) weather_definition_updates:
         Vec<game_engine::common::ini::ini_weather::WeatherSetting>,
     /// Immutable AI definitions admitted by this match, including map overrides.

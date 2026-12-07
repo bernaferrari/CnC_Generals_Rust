@@ -285,7 +285,7 @@ impl RenderPipeline {
         &mut self,
         device: &Arc<wgpu::Device>,
         queue: &Arc<wgpu::Queue>,
-        read_virtual_file: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        read_virtual_file: &(dyn Fn(&str) -> Option<Vec<u8>> + Sync),
     ) -> Result<bool> {
         self.load_heightmap_from_runtime_terrain_inner(device, queue, Some(read_virtual_file))
     }
@@ -294,7 +294,7 @@ impl RenderPipeline {
         &mut self,
         device: &Arc<wgpu::Device>,
         queue: &Arc<wgpu::Queue>,
-        read_virtual_file: Option<&mut dyn FnMut(&str) -> Option<Vec<u8>>>,
+        read_virtual_file: Option<&(dyn Fn(&str) -> Option<Vec<u8>> + Sync)>,
     ) -> Result<bool> {
         #[cfg(feature = "game_client")]
         {

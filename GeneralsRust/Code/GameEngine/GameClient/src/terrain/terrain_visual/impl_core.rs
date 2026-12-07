@@ -1050,13 +1050,12 @@ impl TerrainVisualImpl {
     pub fn load_source_tiles_from_texture_classes_with_reader(
         &mut self,
         classes: &[TerrainSourceTileClass],
-        mut read_virtual_file: impl FnMut(&str) -> Option<Vec<u8>>,
+        read_virtual_file: impl Fn(&str) -> Option<Vec<u8>> + Sync,
     ) -> TerrainResult<usize> {
         self.admit_source_tile_classes(classes);
 
         type DecodedTerrainImage = (std::sync::Arc<image::DynamicImage>, image::RgbaImage);
-        type TileRead = (usize, String, Vec<u8>, Vec<String>);
-        type DecodeResult = (usize, String, Option<DecodedTerrainImage>, Vec<String>);
+        type ClassDecode = (usize, String, DecodedTerrainImage);
 
         let decode_image = |path: &str, bytes: &[u8]| {
             TerrainTextures::decode_image_from_bytes(path, bytes).map(|image| {
@@ -1064,66 +1063,47 @@ impl TerrainVisualImpl {
                 (std::sync::Arc::new(image), rgba)
             })
         };
-        let decode = |(index, path, bytes, remaining): TileRead| -> DecodeResult {
-            let image = decode_image(&path, &bytes);
-            (index, path, image, remaining)
-        };
-        // Read the first available candidate for each class on the reader's
-        // owner thread. A failed decode falls back in candidate order below.
-        let mut read_first_candidates = |submit: &mut dyn FnMut(TileRead)| {
-            for (index, class) in classes.iter().enumerate() {
-                let mut candidates = self.source_tile_texture_candidates(&class.name).into_iter();
-                while let Some(path) = candidates.next() {
-                    if let Some(bytes) = read_virtual_file(&path) {
-                        submit((index, path, bytes, candidates.collect()));
-                        break;
-                    }
+        // Candidate chains are ordered only within one class: a later fallback
+        // may be read solely after every earlier candidate is absent or fails
+        // decode. Independent class chains carry no cross-class ordering, so
+        // their reads and CPU decodes fan out. The reader is `Sync` and must
+        // preserve the owning mount's precedence under concurrent calls.
+        let candidate_plans: Vec<Vec<String>> = classes
+            .iter()
+            .map(|class| self.source_tile_texture_candidates(&class.name))
+            .collect();
+        let read_decode = |(index, candidates): (usize, &Vec<String>)| -> Option<ClassDecode> {
+            for path in candidates {
+                let Some(bytes) = read_virtual_file(path) else {
+                    continue;
+                };
+                if let Some(image) = decode_image(path, &bytes) {
+                    return Some((index, path.clone(), image));
                 }
             }
+            None
         };
 
         #[cfg(not(target_arch = "wasm32"))]
-        let decoded: Vec<DecodeResult> = std::thread::scope(|scope| {
-            // The reader can borrow a non-Send archive owner. Decode only
-            // the owned bytes on workers, overlapping the next archive read.
-            let (tx, rx) = std::sync::mpsc::channel();
-            read_first_candidates(&mut |job| {
-                let tx = tx.clone();
-                scope.spawn(move || {
-                    let _ = tx.send(decode(job));
-                });
-            });
-            drop(tx);
-            let mut decoded: Vec<DecodeResult> = rx.into_iter().collect();
-            decoded.sort_unstable_by_key(|(index, _, _, _)| *index);
-            decoded
-        });
+        let decoded: Vec<Option<ClassDecode>> = candidate_plans
+            .par_iter()
+            .enumerate()
+            .map(|plan| read_decode(plan))
+            .collect();
 
         #[cfg(target_arch = "wasm32")]
-        let decoded = {
-            let mut decoded = Vec::new();
-            read_first_candidates(&mut |job| decoded.push(decode(job)));
-            decoded
-        };
+        let decoded: Vec<Option<ClassDecode>> = candidate_plans
+            .iter()
+            .enumerate()
+            .map(|plan| read_decode(plan))
+            .collect();
 
-        let mut resolved: Vec<Option<(String, std::sync::Arc<image::DynamicImage>, image::RgbaImage)>> =
-            Vec::new();
+        let mut resolved: Vec<Option<(String, std::sync::Arc<image::DynamicImage>, image::RgbaImage)>>
+            = Vec::new();
         resolved.resize_with(classes.len(), || None);
-        for (class_index, candidate, image, remaining) in decoded {
-            if let Some((image, rgba)) = image {
-                resolved[class_index] = Some((candidate, image, rgba));
-                continue;
-            }
-            // Preserve the serial fallback contract for corrupt/undecodable
-            // bytes: only then may the next ordered candidate be read.
-            for candidate in remaining {
-                let Some(bytes) = read_virtual_file(&candidate) else {
-                    continue;
-                };
-                if let Some((image, rgba)) = decode_image(&candidate, &bytes) {
-                    resolved[class_index] = Some((candidate, image, rgba));
-                    break;
-                }
+        for outcome in decoded {
+            if let Some((class_index, candidate, image)) = outcome {
+                resolved[class_index] = Some((candidate, image.0, image.1));
             }
         }
 

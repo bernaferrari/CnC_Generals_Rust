@@ -282,3 +282,25 @@ pub(crate) fn load_owned_chunky_map(
     }
     Ok(None)
 }
+
+/// Resolve and decode geometry through an immutable read view of the same
+/// mounted owner. This is the worker-side equivalent of
+/// [`load_owned_chunky_map`]; candidate order, loose-file authority, decode
+/// errors, and true-absence fallback remain identical.
+pub(crate) fn load_owned_chunky_map_from_snapshot(
+    snapshot: &crate::assets::archive::ArchiveReadSnapshot,
+    map_name: &str,
+) -> LoaderResult<Option<ChunkyMap>> {
+    for candidate in owned_map_candidates(map_name) {
+        let filename = candidate.to_string_lossy();
+        let bytes = snapshot
+            .read_optional_definition_source(&filename)
+            .map_err(|error| configuration_error(format!(
+                "Failed to read map '{}': {error}", candidate.display()
+            )))?;
+        if let Some(bytes) = bytes {
+            return decode_map_bytes(candidate, bytes).map(Some);
+        }
+    }
+    Ok(None)
+}
