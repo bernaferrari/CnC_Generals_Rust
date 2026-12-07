@@ -1,8 +1,11 @@
 //! A10 payload delivery ownership and completion for one simulation world.
 
 use generals_game_domain::ObjectId;
-use serde::{Deserialize, Serialize};
+use serde::de::{self, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 
 /// Retail SCIENCE_A10ThunderboltMissileStrike1 residual.
@@ -106,17 +109,19 @@ impl A10StrikeScienceTier {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct A10DeliveryId(pub u32);
 
-/// Durable ownership row for one actual A10 OCL delivery. Actor IDs are held
-/// only by the registry capsule; actor/projectile bincode stays unchanged.
+/// Durable ownership row for one actual A10 OCL delivery.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct A10Delivery {
     pub source_object: ObjectId,
     pub strike_id: Option<u32>,
     pub tier: A10StrikeScienceTier,
+    #[serde(deserialize_with = "unique_set")]
     pub transport_ids: BTreeSet<ObjectId>,
     /// Transports which can still attempt to release payload.
+    #[serde(deserialize_with = "unique_set")]
     pub active_transports: BTreeSet<ObjectId>,
     /// Missiles successfully born and not yet impacted/retired.
+    #[serde(deserialize_with = "unique_set")]
     pub active_missiles: BTreeSet<ObjectId>,
     pub payload_attempts_consumed: u32,
     pub missiles_scheduled: u32,
@@ -131,22 +136,94 @@ pub struct A10DeliveryRegistry {
     pub missiles_scheduled: u32,
     pub missiles_dropped: u32,
     pub impacts: u32,
-    #[serde(default = "default_next_delivery_id")]
     pub next_delivery_id: u32,
-    #[serde(default)]
+    #[serde(deserialize_with = "unique_map")]
     pub deliveries: BTreeMap<A10DeliveryId, A10Delivery>,
     /// Historical ID bindings survive actor retirement for missile lineage.
-    #[serde(default)]
+    #[serde(deserialize_with = "unique_map")]
     pub transport_bindings: BTreeMap<ObjectId, A10DeliveryId>,
-    #[serde(default)]
+    #[serde(deserialize_with = "unique_map")]
     pub missile_bindings: BTreeMap<ObjectId, A10DeliveryId>,
     /// Runtime-only identity witnesses prevent a reused ObjectId from inheriting old delivery ownership.
     #[serde(skip)]
-    pub transport_lifetimes: BTreeMap<ObjectId, Weak<()>>,
+    transport_lifetimes: BTreeMap<ObjectId, Weak<()>>,
 }
 
-fn default_next_delivery_id() -> u32 {
-    1
+/// Version-zero formation state and the actors eligible to regain their
+/// transport witnesses when the receiving world installs its objects.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct A10DeliveryContinuation {
+    pub registry: A10DeliveryRegistry,
+    #[serde(deserialize_with = "unique_set")]
+    pub live_transport_bindings: BTreeSet<ObjectId>,
+}
+
+impl A10DeliveryContinuation {
+    pub fn restore_registry(&self) -> A10DeliveryRegistry {
+        self.registry.clone_without_lifetimes()
+    }
+}
+
+// Serde's standard BTreeMap/BTreeSet readers silently merge duplicate
+// identities. Fail during decoding, before application-level validation.
+fn unique_map<'de, D, K, V>(deserializer: D) -> Result<BTreeMap<K, V>, D::Error>
+where
+    D: Deserializer<'de>,
+    K: Deserialize<'de> + Ord,
+    V: Deserialize<'de>,
+{
+    struct UniqueMap<K, V>(PhantomData<(K, V)>);
+
+    impl<'de, K, V> Visitor<'de> for UniqueMap<K, V>
+    where
+        K: Deserialize<'de> + Ord,
+        V: Deserialize<'de>,
+    {
+        type Value = BTreeMap<K, V>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a map of unique A-10 identities")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Self::Value, A::Error> {
+            let mut map = BTreeMap::new();
+            while let Some((id, value)) = entries.next_entry()? {
+                if map.insert(id, value).is_some() {
+                    return Err(de::Error::custom("duplicate A-10 map identity"));
+                }
+            }
+            Ok(map)
+        }
+    }
+
+    deserializer.deserialize_map(UniqueMap(PhantomData))
+}
+
+fn unique_set<'de, D>(deserializer: D) -> Result<BTreeSet<ObjectId>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct UniqueActors;
+
+    impl<'de> Visitor<'de> for UniqueActors {
+        type Value = BTreeSet<ObjectId>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a sequence of unique A-10 actor IDs")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut actors: A) -> Result<Self::Value, A::Error> {
+            let mut set = BTreeSet::new();
+            while let Some(id) = actors.next_element()? {
+                if !set.insert(id) {
+                    return Err(de::Error::custom("duplicate A-10 actor identity"));
+                }
+            }
+            Ok(set)
+        }
+    }
+
+    deserializer.deserialize_seq(UniqueActors)
 }
 
 impl Default for A10DeliveryRegistry {
@@ -253,14 +330,28 @@ impl A10DeliveryRegistry {
                 .is_some_and(|saved| saved.ptr_eq(&Arc::downgrade(identity)))
     }
 
-    pub fn transport_lifetime_matches_current_actor(
+    pub fn capture_continuation<'a>(
         &self,
-        transport_id: ObjectId,
-        identity: &Arc<()>,
-    ) -> bool {
-        self.transport_lifetimes
-            .get(&transport_id)
-            .is_some_and(|saved| saved.ptr_eq(&Arc::downgrade(identity)))
+        mut current_identity: impl FnMut(ObjectId) -> Option<&'a Arc<()>>,
+    ) -> A10DeliveryContinuation {
+        let live_transport_bindings = self
+            .transport_bindings
+            .iter()
+            .filter_map(|(&actor, &delivery)| {
+                self.transport_lifetime_matches(delivery, actor, current_identity(actor)?)
+                    .then_some(actor)
+            })
+            .collect();
+        A10DeliveryContinuation {
+            registry: self.clone_without_lifetimes(),
+            live_transport_bindings,
+        }
+    }
+
+    fn clone_without_lifetimes(&self) -> Self {
+        let mut registry = self.clone();
+        registry.transport_lifetimes.clear();
+        registry
     }
 
     /// Reattach a serialized live-original marker to the reconstructed actor.
@@ -434,5 +525,76 @@ impl A10DeliveryRegistry {
 
     pub fn record_impact(&mut self) {
         self.impacts = self.impacts.saturating_add(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_decoder_rejects_duplicate_transport_bindings() {
+        let transport = ObjectId(10);
+        let delivery = A10DeliveryId(1);
+        // In fixed-width bincode a map is a length followed by key/value pairs.
+        // Use a sequence here to encode malformed duplicate keys that a BTreeMap
+        // cannot represent.
+        let bytes = bincode_legacy::serialize(&(
+            0_u32,
+            0_u32,
+            0_u32,
+            0_u32,
+            2_u32,
+            BTreeMap::<A10DeliveryId, A10Delivery>::new(),
+            [(transport, delivery), (transport, delivery)].to_vec(),
+            BTreeMap::<ObjectId, A10DeliveryId>::new(),
+        ))
+        .unwrap();
+        let error = bincode_legacy::deserialize::<A10DeliveryRegistry>(&bytes).unwrap_err();
+        assert!(error.to_string().contains("duplicate A-10 map identity"));
+    }
+
+    #[test]
+    fn continuation_decoder_rejects_duplicate_live_actors() {
+        let actor = ObjectId(10);
+        let mut registry = A10DeliveryRegistry::new();
+        let delivery = registry
+            .begin_delivery(ObjectId(20), A10StrikeScienceTier::Level1, None)
+            .unwrap();
+        assert!(registry.bind_transport(delivery, actor));
+        let bytes = bincode_legacy::serialize(&(registry, vec![actor, actor])).unwrap();
+        let error = bincode_legacy::deserialize::<A10DeliveryContinuation>(&bytes).unwrap_err();
+        assert!(error.to_string().contains("duplicate A-10 actor identity"));
+    }
+    #[test]
+    fn capture_selects_the_current_actor_birth_and_drops_runtime_witnesses() {
+        let mut registry = A10DeliveryRegistry::new();
+        let delivery = registry
+            .begin_delivery(ObjectId(20), A10StrikeScienceTier::Level1, None)
+            .unwrap();
+        let actor = ObjectId(10);
+        let original = Arc::new(());
+        let same_id_replacement = Arc::new(());
+        assert!(registry.bind_transport(delivery, actor));
+        assert!(registry.bind_transport_lifetime(delivery, actor, &original));
+
+        let saved = registry.capture_continuation(|_| Some(&same_id_replacement));
+        assert!(saved.live_transport_bindings.is_empty());
+        assert_eq!(saved.registry.delivery_for_transport(actor), Some(delivery));
+
+        let mut saved = registry.capture_continuation(|_| Some(&original));
+        assert_eq!(saved.live_transport_bindings, BTreeSet::from([actor]));
+        assert!(
+            !saved
+                .registry
+                .transport_lifetime_matches(delivery, actor, &original)
+        );
+        // Direct in-memory restores discard witnesses as well as wire restores.
+        assert!(saved.registry.restore_transport_lifetime(actor, &original));
+        let mut restored = saved.restore_registry();
+        assert!(!restored.transport_lifetime_matches(delivery, actor, &original));
+        assert!(restored.restore_transport_lifetime(actor, &same_id_replacement));
+        assert!(restored.transport_lifetime_matches(delivery, actor, &same_id_replacement));
+        assert!(registry.transport_lifetime_matches(delivery, actor, &original));
     }
 }

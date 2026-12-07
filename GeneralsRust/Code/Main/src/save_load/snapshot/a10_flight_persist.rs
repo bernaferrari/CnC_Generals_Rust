@@ -5,199 +5,23 @@ use crate::game_logic::special_power_strikes::{
 };
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use generals_sim::a10_delivery::{A10Delivery, A10DeliveryId, A10DeliveryRegistry};
+use generals_sim::a10_delivery::{A10DeliveryContinuation, A10DeliveryId, A10DeliveryRegistry};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 
 /// Saved A10 flight registry and lighting. Lighting floats retain their
 /// exact IEEE binary32 bits through encoding and validation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct A10FlightSnapshot {
-    pub(crate) registry: A10FlightRegistrySnapshot,
+    pub(crate) delivery: A10DeliveryContinuation,
     pub(crate) lighting: crate::game_logic::lighting_rules::LightingContinuationBits,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct A10FlightRegistrySnapshot {
-    pub(crate) transports_spawned: u32,
-    pub(crate) missiles_scheduled: u32,
-    pub(crate) missiles_dropped: u32,
-    pub(crate) impacts: u32,
-    pub(crate) next_delivery_id: u32,
-    pub(crate) deliveries: Vec<(A10DeliveryId, A10FlightDeliverySnapshot)>,
-    pub(crate) transport_bindings: Vec<(ObjectId, A10DeliveryId)>,
-    pub(crate) live_transport_bindings: Vec<ObjectId>,
-    pub(crate) missile_bindings: Vec<(ObjectId, A10DeliveryId)>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct A10FlightDeliverySnapshot {
-    pub(crate) source_object: ObjectId,
-    pub(crate) strike_id: Option<u32>,
-    pub(crate) tier: crate::game_logic::special_power_strikes::A10StrikeScienceTier,
-    pub(crate) transport_ids: Vec<ObjectId>,
-    pub(crate) active_transports: Vec<ObjectId>,
-    pub(crate) active_missiles: Vec<ObjectId>,
-    pub(crate) payload_attempts_consumed: u32,
-    pub(crate) missiles_scheduled: u32,
-    pub(crate) impacts: u32,
-    pub(crate) launch_complete: bool,
-    pub(crate) completed: bool,
-}
-
-impl A10FlightRegistrySnapshot {
-    fn from_registry(registry: &A10DeliveryRegistry, world: &GameLogic) -> Self {
-        Self {
-            transports_spawned: registry.transports_spawned,
-            missiles_scheduled: registry.missiles_scheduled,
-            missiles_dropped: registry.missiles_dropped,
-            impacts: registry.impacts,
-            next_delivery_id: registry.next_delivery_id,
-            deliveries: registry
-                .deliveries
-                .iter()
-                .map(|(id, row)| {
-                    (
-                        *id,
-                        A10FlightDeliverySnapshot {
-                            source_object: row.source_object,
-                            strike_id: row.strike_id,
-                            tier: row.tier,
-                            transport_ids: row.transport_ids.iter().copied().collect(),
-                            active_transports: row.active_transports.iter().copied().collect(),
-                            active_missiles: row.active_missiles.iter().copied().collect(),
-                            payload_attempts_consumed: row.payload_attempts_consumed,
-                            missiles_scheduled: row.missiles_scheduled,
-                            impacts: row.impacts,
-                            launch_complete: row.launch_complete,
-                            completed: row.completed,
-                        },
-                    )
-                })
-                .collect(),
-            transport_bindings: registry
-                .transport_bindings
-                .iter()
-                .map(|(id, delivery)| (*id, *delivery))
-                .collect(),
-            live_transport_bindings: registry
-                .transport_bindings
-                .keys()
-                .filter_map(|id| {
-                    let actor = world.objects.get(id)?;
-                    registry
-                        .transport_lifetime_matches_current_actor(
-                            *id,
-                            &actor.visual_draw_identity_token,
-                        )
-                        .then_some(*id)
-                })
-                .collect(),
-            missile_bindings: registry
-                .missile_bindings
-                .iter()
-                .map(|(id, delivery)| (*id, *delivery))
-                .collect(),
-        }
-    }
-}
-
-impl A10FlightRegistrySnapshot {
-    fn into_registry(
-        self,
-    ) -> SaveLoadResult<(
-        A10DeliveryRegistry,
-        std::collections::BTreeSet<ObjectId>,
-    )> {
-        let mut deliveries = std::collections::BTreeMap::new();
-        for (id, row) in self.deliveries {
-            let transport_ids =
-                unique_set(row.transport_ids, "duplicate transport ID in delivery")?;
-            let active_transports =
-                unique_set(row.active_transports, "duplicate active transport ID")?;
-            let active_missiles = unique_set(row.active_missiles, "duplicate active missile ID")?;
-            if deliveries
-                .insert(
-                    id,
-                    A10Delivery {
-                        source_object: row.source_object,
-                        strike_id: row.strike_id,
-                        tier: row.tier,
-                        transport_ids,
-                        active_transports,
-                        active_missiles,
-                        payload_attempts_consumed: row.payload_attempts_consumed,
-                        missiles_scheduled: row.missiles_scheduled,
-                        impacts: row.impacts,
-                        launch_complete: row.launch_complete,
-                        completed: row.completed,
-                    },
-                )
-                .is_some()
-            {
-                return Err(corrupted("duplicate A10 delivery ID"));
-            }
-        }
-        let transport_bindings =
-            unique_map(self.transport_bindings, "duplicate A10 transport binding")?;
-        let live_transport_bindings = unique_set(
-            self.live_transport_bindings,
-            "duplicate live A10 transport identity",
-        )?;
-        if live_transport_bindings
-            .iter()
-            .any(|id| !transport_bindings.contains_key(id))
-        {
-            return Err(corrupted(
-                "live A10 identity has no historical transport binding",
-            ));
-        }
-        let missile_bindings = unique_map(self.missile_bindings, "duplicate A10 missile binding")?;
-        let registry = A10DeliveryRegistry {
-            transports_spawned: self.transports_spawned,
-            missiles_scheduled: self.missiles_scheduled,
-            missiles_dropped: self.missiles_dropped,
-            impacts: self.impacts,
-            next_delivery_id: self.next_delivery_id,
-            deliveries,
-            transport_bindings,
-            missile_bindings,
-            transport_lifetimes: std::collections::BTreeMap::new(),
-        };
-        Ok((registry, live_transport_bindings))
-    }
-}
-
-fn unique_set(
-    values: Vec<ObjectId>,
-    message: &str,
-) -> SaveLoadResult<std::collections::BTreeSet<ObjectId>> {
-    let mut set = std::collections::BTreeSet::new();
-    for value in values {
-        if !set.insert(value) {
-            return Err(corrupted(message));
-        }
-    }
-    Ok(set)
-}
-fn unique_map<K: Ord, V>(
-    values: Vec<(K, V)>,
-    message: &str,
-) -> SaveLoadResult<std::collections::BTreeMap<K, V>> {
-    let mut map = std::collections::BTreeMap::new();
-    for (key, value) in values {
-        if map.insert(key, value).is_some() {
-            return Err(corrupted(message));
-        }
-    }
-    Ok(map)
 }
 
 pub(super) struct Decoded {
     pub registry: A10DeliveryRegistry,
-    pub live_transport_bindings: std::collections::BTreeSet<ObjectId>,
+    pub live_transport_bindings: BTreeSet<ObjectId>,
     pub live_strike_ids: HashSet<u32>,
     pub lighting: Option<crate::game_logic::lighting_rules::LightingContentRules>,
 }
@@ -210,7 +34,12 @@ pub(super) fn capture(world: &GameLogic) -> SaveLoadResult<A10FlightSnapshot> {
         ));
     }
     let payload = A10FlightSnapshot {
-        registry: A10FlightRegistrySnapshot::from_registry(registry, world),
+        delivery: registry.capture_continuation(|actor| {
+            world
+                .objects
+                .get(&actor)
+                .map(|object| &object.visual_draw_identity_token)
+        }),
         lighting: world.capture_lighting_continuation().to_exact_bits(),
     };
     validate(&payload)?;
@@ -238,10 +67,16 @@ fn validate_typed_payload(payload: &A10FlightSnapshot) -> SaveLoadResult<()> {
     if !lighting_bits_are_finite(&payload.lighting) {
         return Err(corrupted("non-finite typed A10 lighting continuation"));
     }
-    // Reject duplicate row identities and live bindings without historical
-    // ownership before restore. Cross-object/strike validation remains in
-    // decode_and_validate because it needs the complete snapshot context.
-    payload.registry.clone().into_registry()?;
+    let delivery = &payload.delivery;
+    if delivery
+        .live_transport_bindings
+        .iter()
+        .any(|id| !delivery.registry.transport_bindings.contains_key(id))
+    {
+        return Err(corrupted(
+            "live A10 identity has no historical transport binding",
+        ));
+    }
     Ok(())
 }
 
@@ -268,7 +103,7 @@ pub(super) fn decode_and_validate(
         }
         return Ok(Decoded {
             registry: A10DeliveryRegistry::new(),
-            live_transport_bindings: std::collections::BTreeSet::new(),
+            live_transport_bindings: BTreeSet::new(),
             live_strike_ids: HashSet::new(),
             lighting: None,
         });
@@ -279,13 +114,11 @@ pub(super) fn decode_and_validate(
     let lighting = receiving_world
         .validate_lighting_continuation(&lighting_continuation)
         .map_err(|error| corrupted(format!("invalid lighting continuation: {error}")))?;
-    let (registry, live_transport_bindings) = payload.registry.clone().into_registry()?;
-    validate_registry(
-        &registry,
-        &live_transport_bindings,
-        objects,
-        strikes,
-    )?;
+    let A10DeliveryContinuation {
+        registry,
+        live_transport_bindings,
+    } = &payload.delivery;
+    validate_registry(registry, live_transport_bindings, objects, strikes)?;
     let live_strike_ids = registry
         .deliveries
         .iter()
@@ -309,8 +142,8 @@ pub(super) fn decode_and_validate(
         }
     }
     Ok(Decoded {
-        registry,
-        live_transport_bindings,
+        registry: payload.delivery.restore_registry(),
+        live_transport_bindings: live_transport_bindings.clone(),
         live_strike_ids,
         lighting: Some(lighting),
     })
@@ -329,7 +162,7 @@ pub(super) fn validate(payload: &A10FlightSnapshot) -> SaveLoadResult<()> {
 
 fn validate_registry(
     registry: &A10DeliveryRegistry,
-    live_transport_bindings: &std::collections::BTreeSet<ObjectId>,
+    live_transport_bindings: &BTreeSet<ObjectId>,
     objects: &BTreeMap<ObjectId, super::ObjectSnapshot>,
     strikes: &[HostSpecialPowerStrike],
 ) -> SaveLoadResult<()> {
@@ -583,38 +416,16 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_wire_bindings_are_rejected_before_registry_install() {
-        let decoded = A10FlightRegistrySnapshot {
-            transports_spawned: 0,
-            missiles_scheduled: 0,
-            missiles_dropped: 0,
-            impacts: 0,
-            next_delivery_id: 2,
-            deliveries: vec![(
-                A10DeliveryId(1),
-                A10FlightDeliverySnapshot {
-                    source_object: ObjectId(9),
-                    strike_id: None,
-                    tier: crate::game_logic::special_power_strikes::A10StrikeScienceTier::Level1,
-                    transport_ids: vec![ObjectId(10)],
-                    active_transports: Vec::new(),
-                    active_missiles: Vec::new(),
-                    payload_attempts_consumed: 0,
-                    missiles_scheduled: 0,
-                    impacts: 0,
-                    launch_complete: true,
-                    completed: false,
-                },
-            )],
-            transport_bindings: vec![
-                (ObjectId(10), A10DeliveryId(1)),
-                (ObjectId(10), A10DeliveryId(1)),
-            ],
-            live_transport_bindings: Vec::new(),
-            missile_bindings: Vec::new(),
-        }
-        .into_registry();
-        assert!(decoded.is_err());
+    fn current_transport_without_historical_binding_is_rejected_before_install() {
+        let mut receiver = owned_a10_world();
+        let builder = SnapshotBuilder::new();
+        let mut snapshot = builder.create_world_snapshot(&receiver).unwrap();
+        edit_flight_snapshot(&mut snapshot, |payload| {
+            payload.delivery.live_transport_bindings.insert(ObjectId(44));
+        });
+        assert!(builder.restore_from_snapshot(&snapshot, &mut receiver).is_err());
+        assert!(receiver.a10_strike_flight_reg.transport_bindings.is_empty());
+        assert!(receiver.objects.registered_is_empty());
     }
 
     #[test]
@@ -628,7 +439,7 @@ mod tests {
             .a10_flight
             .as_ref()
             .expect("empty registry still has typed A10F lighting continuation");
-        assert!(empty_flight.registry.deliveries.is_empty());
+        assert!(empty_flight.delivery.registry.deliveries.is_empty());
         assert_eq!(
             empty_flight.lighting,
             source.capture_lighting_continuation().to_exact_bits()
@@ -640,8 +451,8 @@ mod tests {
         let empty_encoded = bincode_legacy::serialize(&empty_snapshot).unwrap();
         let empty_decoded = super::super::decode_bincode_world_snapshot(&empty_encoded).unwrap();
         assert_eq!(
-            empty_decoded.a10_flight.as_ref(),
-            Some(empty_flight),
+            bincode_legacy::serialize(&empty_decoded.a10_flight).unwrap(),
+            bincode_legacy::serialize(&empty_snapshot.a10_flight).unwrap(),
             "exact-bit lighting and semantic rows must survive typed archive encoding"
         );
 
@@ -672,7 +483,7 @@ mod tests {
                 .a10_flight
                 .as_ref()
                 .is_some_and(|flight| {
-                    !flight.registry.deliveries.is_empty()
+                    !flight.delivery.registry.deliveries.is_empty()
                 }),
             "typed A10F continuation must be captured"
         );
@@ -781,11 +592,11 @@ mod tests {
             let mut snapshot = builder.create_world_snapshot(&source).unwrap();
             edit_flight_snapshot(&mut snapshot, |payload| {
                 if corruption == 1 {
-                    payload.registry.deliveries[0].1.strike_id = Some(u32::MAX);
+                    payload.delivery.registry.deliveries.values_mut().next().unwrap().strike_id = Some(u32::MAX);
                 } else if corruption == 2 {
-                    payload.registry.deliveries[0].1.transport_ids.clear();
+                    payload.delivery.registry.deliveries.values_mut().next().unwrap().transport_ids.clear();
                 } else {
-                    payload.registry.next_delivery_id = 0;
+                    payload.delivery.registry.next_delivery_id = 0;
                 }
             });
             let mut receiver = owned_a10_world();
