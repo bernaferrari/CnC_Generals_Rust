@@ -626,7 +626,18 @@ impl ControlBar {
             }
             CommandType::MetaSelectMatchingUnits => Ok(CommandAvailability::Available),
             CommandType::PurchaseScience => Ok(CommandAvailability::Available),
-            CommandType::ExecuteRailedTransport => Ok(CommandAvailability::Available),
+            CommandType::ExecuteRailedTransport => {
+                // C++ ControlBarCommand.cpp:1375-1383 GUI_COMMAND_EXECUTE_RAILED_TRANSPORT:
+                // no dock update interface or dock closed => COMMAND_RESTRICTED.
+                let dock_open = obj
+                    .with_dock_update_interface(|dock| dock.is_dock_open().unwrap_or(false))
+                    .unwrap_or(false);
+                if dock_open {
+                    Ok(CommandAvailability::Available)
+                } else {
+                    Ok(CommandAvailability::Restricted)
+                }
+            }
             _ => Ok(CommandAvailability::Available),
         }
     }
