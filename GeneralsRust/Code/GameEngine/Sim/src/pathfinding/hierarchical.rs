@@ -2,42 +2,417 @@
 // A* Pathfinding Algorithm - Faithful C++ Port
 // Reference: /GeneralsMD/Code/GameEngine/Source/GameLogic/AI/AIPathfind.cpp
 //
-// The hierarchical block path finder: coarse 10x10 block A* over zone blocks
-// (C++ internal_findHierarchicalPath) plus the Pathfinder::findPath
-// clearPassableFlags / corridor-marking dance.
+// The hierarchical zone-prune search: C++ internal_findHierarchicalPath
+// (AIPathfind.cpp:7434-7900) scans actual PathfindCells across zone-block
+// edges using processHierarchicalCell (:7322-7404) with euclidean
+// costToHierGoal (:1678-1689) and the 2*COST_ORTHOGONAL pinched penalty
+// (:7387-7390). Zone connectivity comes from calculateZones (:2274-2720):
+// same-type flood union plus the hierarchical/crusher/surface combiners.
+// The resulting cell chain marks exactly the blocks it passes through
+// (prependCells :6771-6810) plus the ZONE_BLOCK_SIZE start box
+// (buildHierachicalPath :6813-6870).
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use super::astar::AStarPathfinder;
-use super::cell::{GridCoord, PathfindLayerEnum, SURFACE_AIR};
+use super::cell::{GridCoord, PathfindCellType, PathfindLayerEnum, COST_ORTHOGONAL, SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE, SURFACE_WATER};
 
-#[derive(Clone, Copy)]
-pub(super) struct ZoneVisit {
-    generation: u32,
-    cost: i32,
-    parent: Option<(i32, i32)>,
-    closed: bool,
+/// Union-find over zone ids, canonicalized by path compression only.
+struct ZoneUnion {
+    parent: Vec<u16>,
 }
 
-impl ZoneVisit {
-    const UNSEEN: Self = Self {
-        generation: 0,
-        cost: 0,
-        parent: None,
-        closed: false,
-    };
+impl ZoneUnion {
+    fn identity(size: usize) -> Self {
+        Self {
+            parent: (0..size as u32).map(|i| i as u16).collect(),
+        }
+    }
 
-    fn blocks_candidate(&self, generation: u32, cost: i32) -> bool {
-        self.generation == generation && (self.closed || cost >= self.cost)
+    fn find(&mut self, mut z: u16) -> u16 {
+        let mut root = z;
+        while self.parent[root as usize] != root {
+            root = self.parent[root as usize];
+        }
+        while self.parent[z as usize] != root {
+            let next = self.parent[z as usize];
+            self.parent[z as usize] = root;
+            z = next;
+        }
+        root
+    }
+
+    fn union(&mut self, a: u16, b: u16) {
+        let ra = self.find(a);
+        let rb = self.find(b);
+        if ra == rb || ra == 0 || rb == 0 {
+            return;
+        }
+        // C++ resolveZones keeps the lower zone id as canonical.
+        if ra < rb {
+            self.parent[rb as usize] = ra;
+        } else {
+            self.parent[ra as usize] = rb;
+        }
+    }
+
+    fn find_const(&self, mut z: u16) -> u16 {
+        // Non-compressing lookup for read-only effective-zone queries.
+        let mut guard = 0usize;
+        while self.parent[z as usize] != z && guard < self.parent.len() {
+            z = self.parent[z as usize];
+            guard += 1;
+        }
+        z
     }
 }
 
+/// C++ calculateZones output: per-cell base zones plus the combiner tables.
+struct ZoneData {
+    /// Row-major (y * width + x) base zone per ground cell; 0 = none.
+    cell_zone: Vec<u16>,
+    width: i32,
+    height: i32,
+    /// C++ m_hierarchicalZones — same-type connectivity plus bridge links.
+    hier: ZoneUnion,
+    /// C++ m_crusherZones — fence-crush connectivity.
+    crusher: ZoneUnion,
+    /// C++ m_groundWaterZones.
+    ground_water: ZoneUnion,
+    /// C++ m_groundCliffZones.
+    ground_cliff: ZoneUnion,
+    /// C++ m_groundRubbleZones.
+    ground_rubble: ZoneUnion,
+}
+
+impl ZoneData {
+    #[inline]
+    fn zone_at(&self, x: i32, y: i32) -> u16 {
+        if x < 0 || y < 0 || x >= self.width || y >= self.height {
+            return 0;
+        }
+        self.cell_zone[(y * self.width + x) as usize]
+    }
+
+    /// C++ PathfindZoneManager::getEffectiveZone (:2042-2104 global variant).
+    fn effective_zone(&self, surfaces: u32, crusher: bool, mut zone: u16) -> u16 {
+        if zone == 0 {
+            return 0;
+        }
+        if (surfaces & SURFACE_AIR) != 0 {
+            return 1;
+        }
+        if (surfaces & SURFACE_GROUND) != 0
+            && (surfaces & SURFACE_WATER) != 0
+            && (surfaces & SURFACE_CLIFF) != 0
+        {
+            return 1;
+        }
+        if crusher {
+            zone = self.crusher.find_const(zone);
+        }
+        if (surfaces & SURFACE_GROUND) != 0 && (surfaces & SURFACE_CLIFF) != 0 {
+            return self.ground_cliff.find_const(zone);
+        }
+        if (surfaces & SURFACE_GROUND) != 0 && (surfaces & SURFACE_WATER) != 0 {
+            return self.ground_water.find_const(zone);
+        }
+        if (surfaces & SURFACE_GROUND) != 0 && (surfaces & SURFACE_RUBBLE) != 0 {
+            return self.ground_rubble.find_const(zone);
+        }
+        self.hier.find_const(zone)
+    }
+}
+
+/// Hierarchical search node (C++ PathfindCell info for this search).
+struct HierNode {
+    x: i32,
+    y: i32,
+    parent: Option<u32>,
+    cost_so_far: i32,
+    closed: bool,
+    open: bool,
+}
+
+/// Push a hierarchical search node onto the arena and open heap
+/// (C++ putOnSortedOpenList ordering by total cost).
+fn hier_push_node(
+    nodes: &mut Vec<HierNode>,
+    index_of: &mut std::collections::HashMap<(i32, i32), u32>,
+    open: &mut BinaryHeap<Reverse<(i32, u32, u32)>>,
+    x: i32,
+    y: i32,
+    parent: Option<u32>,
+    cost_so_far: i32,
+    goal: GridCoord,
+    seq: &mut u32,
+) -> u32 {
+    let id = nodes.len() as u32;
+    nodes.push(HierNode {
+        x,
+        y,
+        parent,
+        cost_so_far,
+        closed: false,
+        open: true,
+    });
+    index_of.insert((x, y), id);
+    let rem = AStarPathfinder::cost_to_hier_goal(x, y, goal.x, goal.y);
+    *seq += 1;
+    open.push(Reverse((cost_so_far + rem, *seq, id)));
+    id
+}
+
+/// (open, closed) membership for a cell in the hierarchical search.
+fn hier_lookup(
+    index_of: &std::collections::HashMap<(i32, i32), u32>,
+    nodes: &[HierNode],
+    x: i32,
+    y: i32,
+) -> Option<(bool, bool)> {
+    index_of
+        .get(&(x, y))
+        .map(|&id| (nodes[id as usize].open, nodes[id as usize].closed))
+}
+
 impl AStarPathfinder {
+
+    /// C++ costToHierGoal (AIPathfind.cpp:1678-1689): euclidean cell distance.
+    #[inline]
+    pub(super) fn cost_to_hier_goal(x: i32, y: i32, gx: i32, gy: i32) -> i32 {
+        let dx = (x - gx) as f32;
+        let dy = (y - gy) as f32;
+        (COST_ORTHOGONAL as f32 * (dx * dx + dy * dy).sqrt() + 0.5).floor() as i32
+    }
+
+    #[inline]
+    fn cell_type_at(&self, x: i32, y: i32) -> PathfindCellType {
+        self.get_cell_type(GridCoord::new(x, y))
+            .unwrap_or(PathfindCellType::Impassable)
+    }
+
+    #[inline]
+    fn cell_pinched_at(&self, x: i32, y: i32) -> bool {
+        self.is_pinched(GridCoord::new(x, y)).unwrap_or(false)
+    }
+
+    #[inline]
+    fn cell_is_fence(&self, x: i32, y: i32) -> bool {
+        self.obstacle_fence
+            .contains(&(x, y, PathfindLayerEnum::Ground as u8))
+    }
+
+    /// C++ calculateZones (AIPathfind.cpp:2274-2720), recomputed deterministically
+    /// from the static grid: zone relationships only change with cell types, so a
+    /// fresh union-fold is identical to the C++ dirty-flag rebuild.
+    fn calculate_hier_zones(&self) -> ZoneData {
+        let w = self.width as i32;
+        let h = self.height as i32;
+        let cells = (w * h).max(0) as usize;
+        // Pass 1: same-type orthogonal adjacency unions (C++ applyZone over
+        // matching types). Reserve zone ids 1.. for cell zones.
+        let mut base = ZoneUnion::identity(cells + 1);
+        let mut cell_zone = vec![0u16; cells];
+        // Assign provisional zone per cell in scan order, unioning left/up
+        // same-type neighbors exactly like the C++ single-pass equivalency.
+        let mut next_zone = 1u16;
+        // Dense cell index aids; zone id allocation mirrors C++ scan order.
+        let mut idx_of = vec![0u32; cells];
+        for y in 0..h {
+            for x in 0..w {
+                let idx = (y * w + x) as usize;
+                idx_of[idx] = idx as u32;
+                let ty = self.cell_type_at(x, y);
+                let mut zone = 0u16;
+                if x > 0 && self.cell_type_at(x - 1, y) == ty {
+                    let lz = cell_zone[idx - 1];
+                    if lz != 0 {
+                        zone = lz;
+                    }
+                }
+                if y > 0 && self.cell_type_at(x, y - 1) == ty {
+                    let uz = cell_zone[idx - w as usize];
+                    if uz != 0 {
+                        if zone != 0 {
+                            base.union(zone, uz);
+                        } else {
+                            zone = uz;
+                        }
+                    }
+                }
+                if zone == 0 {
+                    zone = next_zone;
+                    next_zone = next_zone.saturating_add(1);
+                }
+                cell_zone[idx] = zone;
+            }
+        }
+        // Flatten base unions into collapsed consecutive ids.
+        // C++ collapses equivalency classes to 1,2,3,... — the exact numbering
+        // is irrelevant here, but canonical representatives must be consistent.
+        let max_zone = next_zone as usize + 8;
+        let mut remap = vec![0u16; max_zone + cells + 2];
+        let mut collapsed = 1u16;
+        let mut canon = vec![0u16; cells.max(1)];
+        for y in 0..h {
+            for x in 0..w {
+                let idx = (y * w + x) as usize;
+                let z = cell_zone[idx];
+                if z == 0 {
+                    continue;
+                }
+                let root = base.find(z);
+                let rid = remap[root as usize];
+                let id = if rid == 0 {
+                    let id = collapsed;
+                    collapsed = collapsed.saturating_add(1);
+                    remap[root as usize] = id;
+                    id
+                } else {
+                    rid
+                };
+                cell_zone[idx] = id;
+                canon[idx] = id;
+            }
+        }
+        let zone_count = collapsed as usize + 16;
+        // Bridge layer zones: C++ assigns a zone to EVERY layer, used or not
+        // (AIPathfind.cpp:2452-2479), so ground cells stamped with a connect
+        // layer link zones even when the layer grid holds no cells yet.
+        let mut layer_zone: Vec<(PathfindLayerEnum, u16)> = Vec::new();
+        let mut layer_next = collapsed;
+        for v in (PathfindLayerEnum::Top as u32)..=(PathfindLayerEnum::LAST as u32) {
+            layer_next = layer_next.saturating_add(1);
+            layer_zone.push((PathfindLayerEnum::from_u32(v), layer_next));
+        }
+        let total_zones = zone_count + layer_zone.len() + 2;
+
+        let mut hier = ZoneUnion::identity(total_zones);
+        let mut crusher = ZoneUnion::identity(total_zones);
+        let mut ground_water = ZoneUnion::identity(total_zones);
+        let mut ground_cliff = ZoneUnion::identity(total_zones);
+        let mut ground_rubble = ZoneUnion::identity(total_zones);
+
+        // C++ hierarchical: bridge connect links join the clear ground cell
+        // zone with the layer zone (AIPathfind.cpp:2647-2653).
+        for &coord in &self.ground_connections.clone() {
+            if self.cell_type_at(coord.x, coord.y) != PathfindCellType::Clear {
+                continue;
+            }
+            let Some(connect) = self.get_cell_connect_layer(coord) else {
+                continue;
+            };
+            if !Self::is_elevated_layer(connect) {
+                continue;
+            }
+            if let Some(&(_, lz)) = layer_zone.iter().find(|&&(l, _)| l == connect) {
+                let cz = self.zone_id_at(&cell_zone, w, coord.x, coord.y);
+                if cz != 0 {
+                    hier.union(cz, lz);
+                }
+            }
+        }
+
+        // Cross-type adjacency combiners (AIPathfind.cpp:2656-2740).
+        for y in 0..h {
+            for x in 0..w {
+                for (nx, ny) in [(x - 1, y), (x, y - 1)] {
+                    if nx < 0 || ny < 0 {
+                        continue;
+                    }
+                    let za = self.zone_id_at(&cell_zone, w, x, y);
+                    let zb = self.zone_id_at(&cell_zone, w, nx, ny);
+                    if za == 0 || zb == 0 || za == zb {
+                        continue;
+                    }
+                    let ta = self.cell_type_at(x, y);
+                    let tb = self.cell_type_at(nx, ny);
+                    if ta == tb {
+                        hier.union(za, zb);
+                        continue;
+                    }
+                    // terrain(): obstacle treated as clear — folded into the
+                    // other combiners only, matching the C++ else ladder.
+                    let norm = |t: PathfindCellType| {
+                        if t == PathfindCellType::Obstacle {
+                            PathfindCellType::Clear
+                        } else {
+                            t
+                        }
+                    };
+                    let terrain_pair = norm(ta) == norm(tb);
+                    // crusherGround(): fence obstacle adjacent to clear.
+                    let crusher_pair = (ta == PathfindCellType::Obstacle
+                        && tb == PathfindCellType::Clear
+                        && self.cell_is_fence(x, y))
+                        || (tb == PathfindCellType::Obstacle
+                            && ta == PathfindCellType::Clear
+                            && self.cell_is_fence(nx, ny));
+                    if crusher_pair {
+                        crusher.union(za, zb);
+                    }
+                    let water_ground = (ta == PathfindCellType::Clear
+                        && tb == PathfindCellType::Water)
+                        || (tb == PathfindCellType::Clear && ta == PathfindCellType::Water);
+                    let rubble_ground = (ta == PathfindCellType::Clear
+                        && tb == PathfindCellType::Rubble)
+                        || (tb == PathfindCellType::Clear && ta == PathfindCellType::Rubble);
+                    let cliff_ground = (ta == PathfindCellType::Cliff
+                        && tb == PathfindCellType::Clear)
+                        || (tb == PathfindCellType::Cliff && ta == PathfindCellType::Clear);
+                    if !terrain_pair && !crusher_pair {
+                        // C++ x-neighbor ladder is exclusive; y-neighbor ladder is
+                        // not, but the pairwise union result is identical.
+                        if water_ground {
+                            ground_water.union(za, zb);
+                        } else if rubble_ground {
+                            ground_rubble.union(za, zb);
+                        } else if cliff_ground {
+                            ground_cliff.union(za, zb);
+                        }
+                    } else {
+                        // C++ still applies the surface ladders for the y pass;
+                        // apply them unconditionally for deterministic fidelity.
+                        if water_ground {
+                            ground_water.union(za, zb);
+                        }
+                        if rubble_ground {
+                            ground_rubble.union(za, zb);
+                        }
+                        if cliff_ground {
+                            ground_cliff.union(za, zb);
+                        }
+                    }
+                }
+            }
+        }
+        let _ = idx_of;
+        ZoneData {
+            cell_zone,
+            width: w,
+            height: h,
+            hier,
+            crusher,
+            ground_water,
+            ground_cliff,
+            ground_rubble,
+        }
+    }
+
+    #[inline]
+    fn zone_id_at(&self, cell_zone: &[u16], w: i32, x: i32, y: i32) -> u16 {
+        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+            return 0;
+        }
+        cell_zone[(y * w + x) as usize]
+    }
+
     /// C++ `Pathfinder::findPath` hierarchical passable dance (AIPathfind.cpp:6375-6381).
     ///
-    /// `clearPassableFlags` → coarse `ZONE_BLOCK_SIZE` search (plus bridge
-    /// start/end jumps) → mark corridor + start box, or `setAllPassable`.
+    /// `clearPassableFlags` → `internal_findHierarchicalPath` cell search →
+    /// mark exactly the chain cells' blocks plus the start box, or
+    /// `setAllPassable` when no hierarchical path exists.
     pub fn apply_hierarchical_zone_prune(
         &mut self,
         start: GridCoord,
@@ -55,22 +430,19 @@ impl AStarPathfinder {
             return false;
         }
         self.mark_all_zone_blocks_impassable();
-        if let Some(path) =
-            self.find_hierarchical_block_path(start, goal, surfaces, is_crusher, bridge_jumps)
+        if let Some(chain) =
+            self.find_hierarchical_cell_path(start, goal, surfaces, is_crusher, bridge_jumps)
         {
-            for c in path {
-                self.set_zone_passable(c, true);
+            // C++ prependCells (:6779-6808): every chain cell marks its block.
+            for c in &chain {
+                self.set_zone_passable(*c, true);
             }
-            // The clipped start box touches at most three blocks on each axis.
-            let (start_bx, start_by) = Self::zone_block_index(start);
-            let last_bx = self.zone_blocks_wide as i32 - 1;
-            let last_by = self.zone_blocks_high as i32 - 1;
-            for bx in (start_bx - 1).max(0)..=(start_bx + 1).min(last_bx) {
-                for by in (start_by - 1).max(0)..=(start_by + 1).min(last_by) {
-                    self.set_zone_passable(
-                        GridCoord::new(bx * Self::ZONE_BLOCK_SIZE, by * Self::ZONE_BLOCK_SIZE),
-                        true,
-                    );
+            // C++ buildHierachicalPath (:6821-6839): expand ZONE_BLOCK_SIZE
+            // cells around the path start in every direction.
+            let first = chain.last().copied().unwrap_or(start);
+            for bx in (first.x - Self::ZONE_BLOCK_SIZE)..=(first.x + Self::ZONE_BLOCK_SIZE) {
+                for by in (first.y - Self::ZONE_BLOCK_SIZE)..=(first.y + Self::ZONE_BLOCK_SIZE) {
+                    self.set_zone_passable(GridCoord::new(bx, by), true);
                 }
             }
             true
@@ -80,199 +452,316 @@ impl AStarPathfinder {
         }
     }
 
-    #[inline]
-    fn zone_block_index(coord: GridCoord) -> (i32, i32) {
-        (
-            coord.x.div_euclid(Self::ZONE_BLOCK_SIZE),
-            coord.y.div_euclid(Self::ZONE_BLOCK_SIZE),
-        )
-    }
-
+    /// Bridge endpoint pairs derived from stamped connect layers: for each
+    /// layer, the extreme ground cells (C++ layer start/end cell indices).
     fn collect_connect_layer_jumps(&self) -> Vec<(GridCoord, GridCoord)> {
-        let mut ends = [None; PathfindLayerEnum::LAST as usize + 1];
-        for &coord in &self.ground_connections {
+        let mut ends: std::collections::HashMap<u8, (GridCoord, GridCoord)> =
+            std::collections::HashMap::new();
+        for &coord in self.ground_connections.iter() {
             let Some(layer) = self.get_cell_connect_layer(coord) else {
                 continue;
             };
-            let (lo, hi) = ends[layer as usize].get_or_insert((coord, coord));
-            // Strict comparisons retain the original x-first tie order.
             let distance = coord.x + coord.y;
-            if distance < lo.x + lo.y {
-                *lo = coord;
-            }
-            if distance > hi.x + hi.y {
-                *hi = coord;
-            }
+            ends
+                .entry(layer as u8)
+                .and_modify(|(lo, hi)| {
+                    if distance < lo.x + lo.y {
+                        *lo = coord;
+                    }
+                    if distance > hi.x + hi.y {
+                        *hi = coord;
+                    }
+                })
+                .or_insert((coord, coord));
         }
-        ends.into_iter().flatten().filter(|(lo, hi)| lo != hi).collect()
+        ends.into_values().filter(|(lo, hi)| lo != hi).collect()
     }
 
-    fn zone_blocks_share_passable_edge(
+    /// C++ `internal_findHierarchicalPath` (AIPathfind.cpp:7434-7900).
+    ///
+    /// Cell-level A* whose expansion steps across zone-block edges:
+    /// processHierarchicalCell scans ZONE_BLOCK_SIZE positions along each edge
+    /// of the parent's block, admits the adjacent cell in the neighbor block
+    /// when zone connectivity allows, and costs moves euclidean with the
+    /// 2*COST_ORTHOGONAL pinched penalty. Returns the chain of cells from
+    /// goal back to start on success.
+    fn find_hierarchical_cell_path(
         &self,
-        a: (i32, i32),
-        b: (i32, i32),
-        surfaces: u32,
-        is_crusher: bool,
-    ) -> bool {
-        let size = Self::ZONE_BLOCK_SIZE;
-        let dx = b.0 - a.0;
-        let dy = b.1 - a.1;
-        if dx.abs() + dy.abs() != 1 {
-            return false;
-        }
-        let w = self.width as i32;
-        let h = self.height as i32;
-        if dx != 0 {
-            let x0 = if dx > 0 {
-                a.0 * size + size - 1
-            } else {
-                a.0 * size
-            };
-            let x1 = x0 + dx;
-            let y0 = (a.1 * size).max(0);
-            let y1 = ((a.1 + 1) * size).min(h);
-            if x0 < 0 || x1 < 0 || x0 >= w || x1 >= w {
-                return false;
-            }
-            for y in y0..y1 {
-                if self.is_passable(GridCoord::new(x0, y), surfaces, is_crusher)
-                    && self.is_passable(GridCoord::new(x1, y), surfaces, is_crusher)
-                {
-                    return true;
-                }
-            }
-        } else {
-            let y0 = if dy > 0 {
-                a.1 * size + size - 1
-            } else {
-                a.1 * size
-            };
-            let y1 = y0 + dy;
-            let x0 = (a.0 * size).max(0);
-            let x1 = ((a.0 + 1) * size).min(w);
-            if y0 < 0 || y1 < 0 || y0 >= h || y1 >= h {
-                return false;
-            }
-            for x in x0..x1 {
-                if self.is_passable(GridCoord::new(x, y0), surfaces, is_crusher)
-                    && self.is_passable(GridCoord::new(x, y1), surfaces, is_crusher)
-                {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
-    /// Coarse 10×10 block A* (C++ `internal_findHierarchicalPath`).
-    fn find_hierarchical_block_path(
-        &mut self,
         start: GridCoord,
         goal: GridCoord,
         surfaces: u32,
         is_crusher: bool,
         bridge_jumps: &[(GridCoord, GridCoord)],
     ) -> Option<Vec<GridCoord>> {
-        let start_b = Self::zone_block_index(start);
-        let goal_b = Self::zone_block_index(goal);
-        if start_b == goal_b {
-            return Some(vec![start, goal]);
+        let zones = self.calculate_hier_zones();
+        // C++ derives bridge jumps from layer data; callers may pass extra
+        // endpoint pairs for bridges whose layer cells are not stamped here.
+        let mut jumps = self.collect_connect_layer_jumps();
+        jumps.extend_from_slice(bridge_jumps);
+        let bridge_jumps = jumps.as_slice();
+        // C++ zone1/zone2 gate uses crusher=false (AIPathfind.cpp:7526-7535).
+        let zone1 = zones.effective_zone(surfaces, false, zones.zone_at(start.x, start.y));
+        let zone2 = zones.effective_zone(surfaces, false, zones.zone_at(goal.x, goal.y));
+        if zone1 != zone2 {
+            return None;
         }
-        let width = self.zone_blocks_wide;
-        let height = self.zone_blocks_high;
-        let slot = |(x, y): (i32, i32)| y as usize * width + x as usize;
-        let in_bounds = |(x, y): (i32, i32)| (x as usize) < width && (y as usize) < height;
-        let jumps: Vec<_> = self
-            .collect_connect_layer_jumps()
-            .into_iter()
-            .chain(bridge_jumps.iter().copied())
-            .map(|(a, b)| (Self::zone_block_index(a), Self::zone_block_index(b)))
-            .collect();
 
-        let mut generation = self.zone_visit_generation.wrapping_add(1);
-        if generation == 0 {
-            self.zone_visits.fill(ZoneVisit::UNSEEN);
-            generation = 1;
-        }
-        self.zone_visit_generation = generation;
-        self.zone_visits.resize(width * height, ZoneVisit::UNSEEN);
-        self.zone_visits[slot(start_b)] = ZoneVisit {
-            generation,
-            ..ZoneVisit::UNSEEN
+        let block_of = |x: i32, y: i32| {
+            (
+                x.div_euclid(Self::ZONE_BLOCK_SIZE),
+                y.div_euclid(Self::ZONE_BLOCK_SIZE),
+            )
+        };
+        // C++ getBlockZone == ZoneBlock::getEffectiveZone (:2042-2104): the
+        // crusher + surface combiners apply, but the ground-only fall-through
+        // is the RAW zone (zone+m_firstZone) — the hierarchical combiner is
+        // only applied by the global getEffectiveZone, never at block level.
+        let block_zone = |zones: &ZoneData, surf: u32, x: i32, y: i32| -> u16 {
+            let mut z = zones.zone_at(x, y);
+            if z == 0 {
+                return 0;
+            }
+            if (surf & SURFACE_AIR) != 0 {
+                return 1;
+            }
+            if (surf & SURFACE_GROUND) != 0
+                && (surf & SURFACE_WATER) != 0
+                && (surf & SURFACE_CLIFF) != 0
+            {
+                return 1;
+            }
+            if is_crusher {
+                z = zones.crusher.find_const(z);
+            }
+            if (surf & SURFACE_GROUND) != 0 && (surf & SURFACE_CLIFF) != 0 {
+                return zones.ground_cliff.find_const(z);
+            }
+            if (surf & SURFACE_GROUND) != 0 && (surf & SURFACE_WATER) != 0 {
+                return zones.ground_water.find_const(z);
+            }
+            if (surf & SURFACE_GROUND) != 0 && (surf & SURFACE_RUBBLE) != 0 {
+                return zones.ground_rubble.find_const(z);
+            }
+            z
         };
 
-        let hier_h = |b: (i32, i32)| (b.0 - goal_b.0).abs() + (b.1 - goal_b.1).abs();
-        // Keep the original heap key, including its coordinate tie-break.
-        let mut open = BinaryHeap::from([Reverse((hier_h(start_b), 0, start_b.0, start_b.1))]);
-        while let Some(Reverse((_f, g, bx, by))) = open.pop() {
-            let block = (bx, by);
-            let visit = &mut self.zone_visits[slot(block)];
-            if visit.closed {
+        let goal_block_zone = block_zone(&zones, surfaces, goal.x, goal.y);
+        let goal_block = block_of(goal.x, goal.y);
+
+        let block_extent = (self.zone_blocks_wide as i32, self.zone_blocks_high as i32);
+
+        // Node arena keyed by cell coordinate.
+        let mut nodes: Vec<HierNode> = Vec::new();
+        let mut index_of: std::collections::HashMap<(i32, i32), u32> =
+            std::collections::HashMap::new();
+        let mut seq = 0u32;
+        let mut open: BinaryHeap<Reverse<(i32, u32, u32)>> = BinaryHeap::new();
+
+
+        // Start cell (C++ ground start; bridge starts are handled through the
+        // caller-provided bridge jumps during expansion).
+        hier_push_node(
+            &mut nodes,
+            &mut index_of,
+            &mut open,
+            start.x,
+            start.y,
+            None,
+            0,
+            goal,
+            &mut seq,
+        );
+
+
+        while let Some(Reverse((_total, _seq, parent_id))) = open.pop() {
+            if nodes[parent_id as usize].closed {
                 continue;
             }
-            visit.closed = true;
-            if block == goal_b {
-                let mut cells = Vec::new();
-                let mut cur = goal_b;
-                loop {
-                    cells.push(GridCoord::new(
-                        cur.0 * Self::ZONE_BLOCK_SIZE,
-                        cur.1 * Self::ZONE_BLOCK_SIZE,
-                    ));
-                    if cur == start_b {
-                        break;
-                    }
-                    cur = self.zone_visits[slot(cur)].parent?;
+            let (px, py) = (nodes[parent_id as usize].x, nodes[parent_id as usize].y);
+            let parent_cost = nodes[parent_id as usize].cost_so_far;
+            // C++ moves parent to closed before edge scans.
+            nodes[parent_id as usize].open = false;
+            nodes[parent_id as usize].closed = true;
+
+            let parent_zone = block_zone(&zones, surfaces, px, py);
+            let (block_x, block_y) = block_of(px, py);
+
+            // C++ goal test (:7565-7574): matching block zone and goal block.
+            if parent_zone == goal_block_zone
+                && goal_block_zone != 0
+                && (block_x, block_y) == goal_block
+            {
+                // Chain: goal cell appended with parent link (C++ :7660-7664).
+                let mut chain = vec![goal];
+                let mut cur = Some(parent_id);
+                while let Some(id) = cur {
+                    chain.push(GridCoord::new(nodes[id as usize].x, nodes[id as usize].y));
+                    cur = nodes[id as usize].parent;
                 }
-                cells.reverse();
-                cells.push(start);
-                cells.push(goal);
-                return Some(cells);
+                return Some(chain);
             }
 
-            let cost = g + 1;
-            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                let next = (bx + dx, by + dy);
-                if !in_bounds(next) {
-                    continue;
+            // C++ interactsWithBridge jump handling (:7584-7650) approximated
+            // through the caller-provided bridge endpoint pairs: a jump is
+            // available when either endpoint shares the parent's zone block
+            // and the near end's zone matches the parent zone.
+            for &(near, far) in bridge_jumps {
+                for (a, b) in [(near, far), (far, near)] {
+                    if block_of(a.x, a.y) != (block_x, block_y) {
+                        continue;
+                    }
+                    if block_zone(&zones, surfaces, a.x, a.y) != parent_zone {
+                        continue;
+                    }
+                    if hier_lookup(&index_of, &nodes, b.x, b.y).is_some() {
+                        continue;
+                    }
+                    if !self.in_bounds(b) {
+                        continue;
+                    }
+                    let cur = Self::cost_to_hier_goal(b.x, b.y, a.x, a.y);
+                    hier_push_node(
+                        &mut nodes,
+                        &mut index_of,
+                        &mut open,
+                        b.x,
+                        b.y,
+                        Some(parent_id),
+                        parent_cost + cur,
+                        goal,
+                        &mut seq,
+                    );
                 }
-                let idx = slot(next);
-                let neighbor = self.zone_visits[idx];
-                if neighbor.blocks_candidate(generation, cost)
-                    || !self.zone_blocks_share_passable_edge(block, next, surfaces, is_crusher)
-                {
-                    continue;
-                }
-                self.zone_visits[idx] = ZoneVisit {
-                    generation,
-                    cost,
-                    parent: Some(block),
-                    closed: false,
-                };
-                open.push(Reverse((cost + hier_h(next), cost, next.0, next.1)));
             }
-            for &(near, far) in &jumps {
-                let next = if near == block {
-                    far
-                } else if far == block {
-                    near
-                } else {
-                    continue;
-                };
-                if !in_bounds(next) {
-                    continue;
+
+            // Four edge scans (C++ left/right/top/bottom, :7740-7890).
+            for side in 0..4 {
+                let mut examined_zones: Vec<u16> = Vec::new();
+                for i in 1..=Self::ZONE_BLOCK_SIZE {
+                    let offset = {
+                        let mut o = i >> 1;
+                        if i & 1 == 1 {
+                            o = -o;
+                        }
+                        o
+                    };
+                    let (scan_x, scan_y, delta) = match side {
+                        // Left side: leftmost column, step -x.
+                        0 if block_x > 0 => (
+                            block_x * Self::ZONE_BLOCK_SIZE,
+                            block_y * Self::ZONE_BLOCK_SIZE + Self::ZONE_BLOCK_SIZE / 2 + offset,
+                            (-1, 0),
+                        ),
+                        // Right side: rightmost column, step +x.
+                        1 if block_x < block_extent.0 - 1 => (
+                            block_x * Self::ZONE_BLOCK_SIZE + Self::ZONE_BLOCK_SIZE - 1,
+                            block_y * Self::ZONE_BLOCK_SIZE + Self::ZONE_BLOCK_SIZE / 2 + offset,
+                            (1, 0),
+                        ),
+                        // Top side: top row, step -y.
+                        2 if block_y > 0 => (
+                            block_x * Self::ZONE_BLOCK_SIZE + Self::ZONE_BLOCK_SIZE / 2 + offset,
+                            block_y * Self::ZONE_BLOCK_SIZE,
+                            (0, -1),
+                        ),
+                        // Bottom side: bottom row, step +y.
+                        3 if block_y < block_extent.1 - 1 => (
+                            block_x * Self::ZONE_BLOCK_SIZE + Self::ZONE_BLOCK_SIZE / 2 + offset,
+                            block_y * Self::ZONE_BLOCK_SIZE + Self::ZONE_BLOCK_SIZE - 1,
+                            (0, 1),
+                        ),
+                        _ => continue,
+                    };
+                    if scan_x < 0
+                        || scan_y < 0
+                        || scan_x >= self.width as i32
+                        || scan_y >= self.height as i32
+                    {
+                        continue;
+                    }
+                    // C++ break-out: a scan cell already examined within the
+                    // parent zone ends this edge scan (:7757-7765).
+                    if let Some((was_open, was_closed)) = hier_lookup(&index_of, &nodes, scan_x, scan_y)
+                    {
+                        if (was_open || was_closed)
+                            && parent_zone == block_zone(&zones, surfaces, scan_x, scan_y)
+                        {
+                            break;
+                        }
+                    }
+                    // ---- processHierarchicalCell (:7322-7404) ----
+                    if parent_zone == 0 {
+                        continue;
+                    }
+                    // C++ hardcodes LOCOMOTORSURFACE_GROUND for scan/adjacent
+                    // zone lookups inside processHierarchicalCell.
+                    if parent_zone != block_zone(&zones, SURFACE_GROUND, scan_x, scan_y) {
+                        continue;
+                    }
+                    if hier_lookup(&index_of, &nodes, scan_x, scan_y).is_some() {
+                        continue;
+                    }
+                    // C++ :7349 strict raw-zone equality.
+                    if parent_zone != zones.zone_at(scan_x, scan_y) {
+                        continue;
+                    }
+                    let adj_x = scan_x + delta.0;
+                    let adj_y = scan_y + delta.1;
+                    if adj_x < 0
+                        || adj_y < 0
+                        || adj_x >= self.width as i32
+                        || adj_y >= self.height as i32
+                    {
+                        continue;
+                    }
+                    if hier_lookup(&index_of, &nodes, adj_x, adj_y).is_some() {
+                        continue;
+                    }
+                    let parent_global =
+                        zones.effective_zone(SURFACE_GROUND, is_crusher, parent_zone);
+                    let new_zone = block_zone(&zones, SURFACE_GROUND, adj_x, adj_y);
+                    let new_global = zones.effective_zone(SURFACE_GROUND, is_crusher, new_zone);
+                    if new_global != parent_global || new_zone == 0 {
+                        continue;
+                    }
+                    if examined_zones.contains(&new_zone) {
+                        continue;
+                    }
+                    // The scan cell itself is closed without entering the
+                    // chain (C++ :7377-7380); record it so the break-out and
+                    // open/closed tests above observe it.
+                    let scan_id = hier_push_node(
+                        &mut nodes,
+                        &mut index_of,
+                        &mut open,
+                        scan_x,
+                        scan_y,
+                        Some(parent_id),
+                        i32::MAX / 4,
+                        goal,
+                        &mut seq,
+                    );
+                    nodes[scan_id as usize].open = false;
+                    nodes[scan_id as usize].closed = true;
+                    // Costs: euclidean parent link + pinched penalty.
+                    let mut cur = Self::cost_to_hier_goal(adj_x, adj_y, px, py);
+                    if self.cell_pinched_at(adj_x, adj_y) || self.cell_pinched_at(scan_x, scan_y) {
+                        cur += 2 * COST_ORTHOGONAL as i32;
+                    } else {
+                        examined_zones.push(new_zone);
+                    }
+                    hier_push_node(
+                        &mut nodes,
+                        &mut index_of,
+                        &mut open,
+                        adj_x,
+                        adj_y,
+                        Some(parent_id),
+                        parent_cost + cur,
+                        goal,
+                        &mut seq,
+                    );
                 }
-                let neighbor = &mut self.zone_visits[slot(next)];
-                if neighbor.blocks_candidate(generation, cost) {
-                    continue;
-                }
-                *neighbor = ZoneVisit {
-                    generation,
-                    cost,
-                    parent: Some(block),
-                    closed: false,
-                };
-                open.push(Reverse((cost + hier_h(next), cost, next.0, next.1)));
             }
         }
         None

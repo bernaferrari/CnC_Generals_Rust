@@ -586,33 +586,29 @@ fn hierarchical_zone_prune_jumps_bridge_over_water() {
     let goal = GridCoord::new(35, 10);
     let near = GridCoord::new(19, 10);
     let far = GridCoord::new(21, 10);
+    // C++ bridges stamp connect layers on both banks; the hierarchical zone
+    // combiner links the bank zones through the layer zone, which is what
+    // lets the zone1/zone2 gate pass (AIPathfind.cpp:2647-2653, 7526-7535).
+    pf.set_cell_connect_layer(near, PathfindLayerEnum::Bridge1);
+    pf.set_cell_connect_layer(far, PathfindLayerEnum::Bridge1);
     assert!(
         pf.apply_hierarchical_zone_prune(start, goal, SURFACE_GROUND, false, &[(near, far)]),
         "bridge jump must join river banks"
     );
     assert!(pf.is_zone_passable(start));
     assert!(pf.is_zone_passable(goal));
+    // Without any bridge connect data the water wall splits the zones and the
+    // hierarchical search must fail, falling back to all-passable.
+    let mut unbridged = AStarPathfinder::new(40, 20);
+    for y in 0..20 {
+        unbridged.set_cell_type(GridCoord::new(20, y), PathfindCellType::Water);
+    }
     assert!(
-        !pf.apply_hierarchical_zone_prune(start, goal, SURFACE_GROUND, false, &[]),
+        !unbridged.apply_hierarchical_zone_prune(start, goal, SURFACE_GROUND, false, &[]),
         "no jump → hierarchical fail → all passable"
     );
-    assert!(pf.is_zone_passable(GridCoord::new(2, 2)));
-    assert!(pf.is_zone_passable(GridCoord::new(35, 18)));
-}
-
-#[test]
-fn hierarchical_search_reuses_records_after_generation_wrap() {
-    let mut finder = AStarPathfinder::new(41, 31);
-    let start = GridCoord::new(4, 5);
-    let goal = GridCoord::new(35, 25);
-    assert!(finder.apply_hierarchical_zone_prune(start, goal, SURFACE_GROUND, false, &[]));
-    let first_corridor = finder.zone_blocks_passable.clone();
-
-    // The next search will reuse the first generation's identity. It must
-    // forget those recorded costs and closed blocks before visiting them.
-    finder.zone_visit_generation = u32::MAX;
-    assert!(finder.apply_hierarchical_zone_prune(start, goal, SURFACE_GROUND, false, &[]));
-    assert_eq!(finder.zone_blocks_passable, first_corridor);
+    assert!(unbridged.is_zone_passable(GridCoord::new(2, 2)));
+    assert!(unbridged.is_zone_passable(GridCoord::new(35, 18)));
 }
 
 #[test]

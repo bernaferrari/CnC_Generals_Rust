@@ -201,7 +201,13 @@ impl StateImplementation for AIFollowWaypointPathAsTeamState {
         {
             return StateReturnType::Failure;
         }
-        if !self.core.has_next_waypoint()
+        // C++ AIStates.cpp:4050-4054: onEnter re-assigns adjustsDestination after
+        // computeGoal - the final segment adjusts iff doing ground movement, even
+        // when computeGoal cleared it for an off-map goal.
+        if !self.core.has_next_waypoint() {
+            self.core.adjusts_destination = ai.is_doing_ground_movement();
+        }
+        if self.core.adjusts_destination
             && ai.is_doing_ground_movement()
             && !ai.adjust_destination(&mut self.core.goal_position)
         {
@@ -215,7 +221,7 @@ impl StateImplementation for AIFollowWaypointPathAsTeamState {
         if ai.set_path_extra_distance(extra).is_err() {
             return StateReturnType::Failure;
         }
-        if ai.is_doing_ground_movement() {
+        if self.core.adjusts_destination {
             let _ = ai.update_goal_position(&self.core.goal_position, self.core.goal_layer);
         }
         StateReturnType::Continue
@@ -281,7 +287,7 @@ impl StateImplementation for AIFollowWaypointPathAsTeamState {
                         {
                             return StateReturnType::Failure;
                         }
-                        if !self.core.has_next_waypoint()
+                        if self.core.adjusts_destination
                             && ai.is_doing_ground_movement()
                             && !ai.adjust_destination(&mut self.core.goal_position)
                         {
@@ -291,7 +297,7 @@ impl StateImplementation for AIFollowWaypointPathAsTeamState {
                         if self.core.compute_path(ai).is_err() {
                             return StateReturnType::Failure;
                         }
-                        if ai.is_doing_ground_movement() {
+                        if self.core.adjusts_destination {
                             let _ = ai.update_goal_position(
                                 &self.core.goal_position,
                                 self.core.goal_layer,
@@ -346,7 +352,7 @@ impl StateImplementation for AIFollowWaypointPathAsTeamState {
         {
             return StateReturnType::Failure;
         }
-        if !self.core.has_next_waypoint()
+        if self.core.adjusts_destination
             && ai.is_doing_ground_movement()
             && !ai.adjust_destination(&mut self.core.goal_position)
         {
@@ -356,7 +362,7 @@ impl StateImplementation for AIFollowWaypointPathAsTeamState {
         if self.core.compute_path(ai).is_err() {
             return StateReturnType::Failure;
         }
-        if ai.is_doing_ground_movement() {
+        if self.core.adjusts_destination {
             let _ = ai.update_goal_position(&self.core.goal_position, self.core.goal_layer);
         }
         StateReturnType::Continue
@@ -555,7 +561,13 @@ impl AIFollowWaypointPathAsTeamState {
             owner_is_projectile,
             control.as_deref_mut(),
         )?;
-        if !self.core.has_next_waypoint() && ai_guard.is_doing_ground_movement() {
+        // C++ AIStates.cpp:4050-4054: onEnter re-assigns adjustsDestination after
+        // computeGoal - the final segment adjusts iff doing ground movement, even
+        // when computeGoal cleared it for an off-map goal.
+        if !self.core.has_next_waypoint() {
+            self.core.adjusts_destination = ai_guard.is_doing_ground_movement();
+        }
+        if self.core.adjusts_destination && ai_guard.is_doing_ground_movement() {
             if !ai_guard.adjust_destination(&mut self.core.goal_position) {
                 return Ok(StateReturnType::Failure);
             }
@@ -568,7 +580,7 @@ impl AIFollowWaypointPathAsTeamState {
         ai_guard
             .set_path_extra_distance(extra)
             .map_err(|e| e.to_string())?;
-        if ai_guard.is_doing_ground_movement() {
+        if self.core.adjusts_destination {
             let _ = ai_guard.update_goal_position(&self.core.goal_position, self.core.goal_layer);
         }
         Ok(StateReturnType::Continue)
@@ -680,7 +692,7 @@ impl AIFollowWaypointPathAsTeamState {
                         owner_is_projectile,
                         control.as_deref_mut(),
                     )?;
-                    if !self.core.has_next_waypoint()
+                    if self.core.adjusts_destination
                         && ai_guard.is_doing_ground_movement()
                         && !ai_guard.adjust_destination(&mut self.core.goal_position)
                     {
@@ -691,7 +703,7 @@ impl AIFollowWaypointPathAsTeamState {
                     }
                     ai_guard.friend_starting_move();
                     self.core.compute_path(&mut *ai_guard)?;
-                    if ai_guard.is_doing_ground_movement() {
+                    if self.core.adjusts_destination {
                         let _ = ai_guard
                             .update_goal_position(&self.core.goal_position, self.core.goal_layer);
                     }
@@ -765,7 +777,7 @@ impl AIFollowWaypointPathAsTeamState {
                 owner_is_projectile,
                 control.as_deref_mut(),
             )?;
-            if !self.core.has_next_waypoint()
+            if self.core.adjusts_destination
                 && ai_guard.is_doing_ground_movement()
                 && !ai_guard.adjust_destination(&mut self.core.goal_position)
             {
@@ -776,7 +788,7 @@ impl AIFollowWaypointPathAsTeamState {
             }
             ai_guard.friend_starting_move();
             self.core.compute_path(&mut *ai_guard)?;
-            if ai_guard.is_doing_ground_movement() {
+            if self.core.adjusts_destination {
                 let _ =
                     ai_guard.update_goal_position(&self.core.goal_position, self.core.goal_layer);
             }
@@ -1189,7 +1201,13 @@ impl StateImplementation for AIFollowWaypointPathAsIndividualsState {
         {
             return StateReturnType::Failure;
         }
-        if !self.core.has_next_waypoint()
+        // C++ AIStates.cpp:4050-4054: onEnter re-assigns adjustsDestination after
+        // computeGoal - the final segment adjusts iff doing ground movement, even
+        // when computeGoal cleared it for an off-map goal.
+        if !self.core.has_next_waypoint() {
+            self.core.adjusts_destination = ai.is_doing_ground_movement();
+        }
+        if self.core.adjusts_destination
             && ai.is_doing_ground_movement()
             && !ai.adjust_destination(&mut self.core.goal_position)
         {
@@ -1203,7 +1221,7 @@ impl StateImplementation for AIFollowWaypointPathAsIndividualsState {
         if ai.set_path_extra_distance(extra).is_err() {
             return StateReturnType::Failure;
         }
-        if ai.is_doing_ground_movement() {
+        if self.core.adjusts_destination {
             let _ = ai.update_goal_position(&self.core.goal_position, self.core.goal_layer);
         }
         StateReturnType::Continue
@@ -1291,7 +1309,7 @@ impl StateImplementation for AIFollowWaypointPathAsIndividualsState {
         {
             return StateReturnType::Failure;
         }
-        if !self.core.has_next_waypoint()
+        if self.core.adjusts_destination
             && ai.is_doing_ground_movement()
             && !ai.adjust_destination(&mut self.core.goal_position)
         {
@@ -1301,7 +1319,7 @@ impl StateImplementation for AIFollowWaypointPathAsIndividualsState {
         if self.core.compute_path(ai).is_err() {
             return StateReturnType::Failure;
         }
-        if ai.is_doing_ground_movement() {
+        if self.core.adjusts_destination {
             let _ = ai.update_goal_position(&self.core.goal_position, self.core.goal_layer);
         }
         StateReturnType::Continue
@@ -1455,7 +1473,13 @@ impl AIFollowWaypointPathAsIndividualsState {
             owner_is_projectile,
             control.as_deref_mut(),
         )?;
-        if !self.core.has_next_waypoint() && ai_guard.is_doing_ground_movement() {
+        // C++ AIStates.cpp:4050-4054: onEnter re-assigns adjustsDestination after
+        // computeGoal - the final segment adjusts iff doing ground movement, even
+        // when computeGoal cleared it for an off-map goal.
+        if !self.core.has_next_waypoint() {
+            self.core.adjusts_destination = ai_guard.is_doing_ground_movement();
+        }
+        if self.core.adjusts_destination && ai_guard.is_doing_ground_movement() {
             if !ai_guard.adjust_destination(&mut self.core.goal_position) {
                 return Ok(StateReturnType::Failure);
             }
@@ -1468,7 +1492,7 @@ impl AIFollowWaypointPathAsIndividualsState {
         ai_guard
             .set_path_extra_distance(extra)
             .map_err(|e| e.to_string())?;
-        if ai_guard.is_doing_ground_movement() {
+        if self.core.adjusts_destination {
             let _ = ai_guard.update_goal_position(&self.core.goal_position, self.core.goal_layer);
         }
         Ok(StateReturnType::Continue)
@@ -1586,7 +1610,7 @@ impl AIFollowWaypointPathAsIndividualsState {
                 owner_is_projectile,
                 control.as_deref_mut(),
             )?;
-            if !self.core.has_next_waypoint()
+            if self.core.adjusts_destination
                 && ai_guard.is_doing_ground_movement()
                 && !ai_guard.adjust_destination(&mut self.core.goal_position)
             {
@@ -1597,7 +1621,7 @@ impl AIFollowWaypointPathAsIndividualsState {
             }
             ai_guard.friend_starting_move();
             self.core.compute_path(&mut *ai_guard)?;
-            if ai_guard.is_doing_ground_movement() {
+            if self.core.adjusts_destination {
                 let _ =
                     ai_guard.update_goal_position(&self.core.goal_position, self.core.goal_layer);
             }

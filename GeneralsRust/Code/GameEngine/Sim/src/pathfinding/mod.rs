@@ -15,7 +15,7 @@
 //! | [`grid_edit`] | stored-grid mutation (cell types, connect layers, pinch) |
 //! | [`obstacles`] | obstacle owner / fence / transparent annotation |
 //! | [`zones`] | `PathfindZoneManager` coarse passable blocks |
-//! | [`hierarchical`] | `internal_findHierarchicalPath` coarse block A* |
+//! | [`hierarchical`] | `internal_findHierarchicalPath` zone-edge cell search |
 //!
 //! Tunneling contract (C++ `m_isTunneling`, AIPathfind.cpp:6259+): a search may
 //! begin with `starts_tunneling` set; the main loop in [`astar`] applies the

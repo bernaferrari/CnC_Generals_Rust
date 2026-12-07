@@ -306,6 +306,18 @@ impl FollowWaypointPathCore {
         } else {
             None
         };
+        // C++ AIStates.cpp:3859-3872: the has-next-waypoint assignment happens
+        // at the top of computeGoal, BEFORE the off-map extent check below, so
+        // an off-map goal keeps adjusts_destination=false (moving off the map).
+        if self.has_next_waypoint() {
+            self.adjusts_destination = false;
+        } else {
+            self.adjusts_destination = true;
+            if owner_is_projectile {
+                ai.with_cur_locomotor_mut(&mut |loco| loco.set_precise_z_pos(true));
+            }
+        }
+
         if let Some(extent) = extent {
             if is_in_region_no_z(&extent, &dest) && !is_in_region_no_z(&extent, &self.goal_position)
             {
@@ -326,15 +338,6 @@ impl FollowWaypointPathCore {
                 self.adjusts_destination = false;
                 let _ = ai.set_allow_invalid_position(true);
                 self.append_goal_position = true;
-            }
-        }
-
-        if self.has_next_waypoint() {
-            self.adjusts_destination = false;
-        } else {
-            self.adjusts_destination = true;
-            if owner_is_projectile {
-                ai.with_cur_locomotor_mut(&mut |loco| loco.set_precise_z_pos(true));
             }
         }
 

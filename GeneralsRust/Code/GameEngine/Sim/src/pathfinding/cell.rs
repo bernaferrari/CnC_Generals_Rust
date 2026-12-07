@@ -21,7 +21,9 @@ pub const PATHFIND_CLOSE_ENOUGH: f32 = 1.0;
 pub const LAYER_Z_CLOSE_ENOUGH_F: f32 = 10.0;
 /// C++ number of wall pieces accepted by the pathfinder.
 pub const MAX_WALL_PIECES: usize = 128;
-/// Search iteration cap used by the admitted path requests.
+/// Legacy iteration argument threaded through the search wrappers. C++
+/// internalFindPath runs its open list to exhaustion with no iteration cap
+/// (AIPathfind.cpp:6589-6633), so the value is ignored by the exact search.
 pub const MAX_PATH_ITERATIONS: usize = 10_000;
 
 /// Maximum frames ahead for synchronization matching C++ Connection.cpp

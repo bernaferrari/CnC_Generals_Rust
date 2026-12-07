@@ -164,7 +164,9 @@ impl AIFollowPathState {
             index: 0,
             adjust_final: true,
             adjust_final_override: true,
-            retry_count: 0,
+            // C++ AIStateMachine.h:794 m_retryCount(10): retry the same waypoint
+            // up to ten times before advancing past it.
+            retry_count: 10,
             follow_exit_production,
             ignore_object_id: None,
         }
