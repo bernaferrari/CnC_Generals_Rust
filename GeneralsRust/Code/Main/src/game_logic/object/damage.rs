@@ -1137,13 +1137,16 @@ impl Object {
             });
         }
         // CPP ActiveBody585: damage modules observe the Player notification.
-        if actual_damage > 0.0 {
+        // C++ ActiveBody.cpp:583-595 gates damage-module onDamage callbacks on
+        // m_currentHealth < m_prevHealth (actual HP decrease), same as the flame
+        // path below.
+        if actual_damage > 0.0 && self.health.current < prev_health {
             if let Some(md) = self.mine_data.as_mut() {
                 md.on_damage_at(frame, actual_damage);
             }
         }
         // C++ PoisonedBehavior::onDamage residual.
-        if actual_damage > 0.0 {
+        if actual_damage > 0.0 && self.health.current < prev_health {
             self.notify_poisoned_on_damage(frame, damage_type, actual_damage, death_type);
         }
         // C++ FlammableUpdate.cpp:78-100 onDamage FLAME / PARTICLE_BEAM → tryToIgnite.
