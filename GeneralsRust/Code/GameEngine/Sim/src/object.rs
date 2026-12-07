@@ -7,6 +7,7 @@ pub mod animation_steering;
 pub mod active_body;
 pub mod body;
 pub mod body_damage;
+pub mod bone_fx;
 pub mod collision_avoidance;
 pub mod collision_geometry;
 pub mod collision_weapon;

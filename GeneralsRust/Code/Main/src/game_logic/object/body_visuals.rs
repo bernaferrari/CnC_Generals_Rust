@@ -302,7 +302,6 @@ impl Object {
         // C++ BoneFXDamage::onBodyDamageStateChange residual.
         let mut yielded = None;
         if old_state != state && show_health_visuals {
-            self.ensure_compatibility_bone_fx();
             let retired = self
                 .bone_fx_damage
                 .as_mut()

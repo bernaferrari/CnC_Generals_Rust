@@ -1,12 +1,11 @@
 // BoneFXUpdate - Bone-attached effects for damage states
 // Ported to Rust from C++ BoneFXUpdate.cpp
 
-use std::str::FromStr;
 use std::sync::Arc;
 
 use crate::common::xfer::XferExt;
 use crate::common::{AsciiString, name_key_generate};
-use crate::damage::{DamageType, DamageTypeFlags};
+use crate::damage::DamageTypeFlags;
 use crate::helpers::{
     TheGameLogic, TheObjectCreationListStore, TheParticleSystemManager, get_fx_list_manager,
 };
@@ -18,18 +17,16 @@ use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{BoneFxControlInterface, Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
+use generals_sim::object::bone_fx::{
+    BODY_DAMAGE_TYPE_COUNT, BONE_FX_MAX_BONES, BoneFxDefinition, BoneFxKind, BoneFxSlot,
+    parse_damage_filter, parse_slot,
+};
 
 /// Wave 404: host-only path has no dual-world factory objects.
 #[inline]
 fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
-
-/// Maximum number of bones that can have FX attached (matches C++ BONE_FX_MAX_BONES = 8).
-pub const BONE_FX_MAX_BONES: usize = 8;
-
-/// Number of body damage types.
-pub const BODY_DAMAGE_TYPE_COUNT: usize = 4;
 
 const STATE_PRISTINE: usize = BodyDamageType::Pristine as usize;
 const STATE_DAMAGED: usize = BodyDamageType::Damaged as usize;
@@ -46,156 +43,14 @@ fn body_damage_type_from_index(index: u32) -> Option<BodyDamageType> {
     }
 }
 
-/// Location information for a bone.
-#[derive(Debug, Clone)]
-pub struct BoneLocInfo {
-    pub bone_name: String,
-}
-
-impl Default for BoneLocInfo {
-    fn default() -> Self {
-        Self {
-            bone_name: String::new(),
-        }
-    }
-}
-
-/// Base bone list information.
-#[derive(Debug, Clone)]
-pub struct BaseBoneListInfo {
-    pub loc_info: BoneLocInfo,
-    pub only_once: bool,
-    pub game_logic_delay: RandomVariable,
-    pub game_client_delay: RandomVariable,
-}
-
-impl Default for BaseBoneListInfo {
-    fn default() -> Self {
-        Self {
-            loc_info: BoneLocInfo::default(),
-            only_once: true,
-            game_logic_delay: RandomVariable::new(0.0, 0.0),
-            game_client_delay: RandomVariable::new(0.0, 0.0),
-        }
-    }
-}
-
-impl BaseBoneListInfo {
-    /// C++ `initTimes` next-frame: empty bone → -1, else `now + delay`.
-    pub fn next_frame_from_now(&self, now: i32, client: bool) -> i32 {
-        if self.loc_info.bone_name.is_empty() {
-            return -1;
-        }
-        now + self.delay_frames(client)
-    }
-
-    /// C++ `computeNextLogicFXTime` / `computeNextClientFXTime`.
-    pub fn next_frame_after_fire(&self, now: i32, client: bool) -> i32 {
-        if self.only_once {
-            -1
-        } else {
-            now + self.delay_frames(client)
-        }
-    }
-
-    fn delay_frames(&self, client: bool) -> i32 {
-        let delay = if client {
-            self.game_client_delay.get_value()
-        } else {
-            self.game_logic_delay.get_value()
-        };
-        delay as i32
-    }
-}
-
-/// FX list information for a bone.
-#[derive(Debug, Clone)]
-pub struct BoneFXListInfo {
-    pub base: BaseBoneListInfo,
-    pub fx: Option<FXListId>,
-    /// Authored `FXList:` name even when the leftover store has no entry.
-    pub fx_name: String,
-}
-
-impl Default for BoneFXListInfo {
-    fn default() -> Self {
-        Self {
-            base: BaseBoneListInfo::default(),
-            fx: None,
-            fx_name: String::new(),
-        }
-    }
-}
-
-/// Object creation list information for a bone.
-#[derive(Debug, Clone)]
-pub struct BoneOCLInfo {
-    pub base: BaseBoneListInfo,
-    pub ocl: Option<ObjectCreationListId>,
-    /// Authored `OCL:` name even when the leftover store has no entry.
-    pub ocl_name: String,
-}
-
-impl Default for BoneOCLInfo {
-    fn default() -> Self {
-        Self {
-            base: BaseBoneListInfo::default(),
-            ocl: None,
-            ocl_name: String::new(),
-        }
-    }
-}
-
-/// Particle system information for a bone.
-#[derive(Debug, Clone)]
-pub struct BoneParticleSystemInfo {
-    pub base: BaseBoneListInfo,
-    pub particle_sys_template: Option<ParticleSystemTemplateId>,
-    /// Authored `PSys:` name.
-    pub particle_name: String,
-}
-
-impl Default for BoneParticleSystemInfo {
-    fn default() -> Self {
-        Self {
-            base: BaseBoneListInfo::default(),
-            particle_sys_template: None,
-            particle_name: String::new(),
-        }
-    }
-}
-
-/// Module data for BoneFXUpdate.
-/// Matches C++ BoneFXUpdate.cpp:28-49
-#[derive(Debug, Clone)]
+/// Core's resolved resources alongside the authored template shared with Main.
+#[derive(Debug, Clone, Default)]
 pub struct BoneFXUpdateModuleData {
     pub module_tag_name_key: NameKeyType,
-    /// FX lists for each damage state and bone.
-    pub fx_list: [[BoneFXListInfo; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
-    /// Object creation lists for each damage state and bone.
-    pub ocl: [[BoneOCLInfo; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
-    /// Particle systems for each damage state and bone.
-    pub particle_system: [[BoneParticleSystemInfo; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
-    /// Damage types that trigger FX.
-    pub damage_fx_types: DamageTypeFlags,
-    /// Damage types that trigger OCL.
-    pub damage_ocl_types: DamageTypeFlags,
-    /// Damage types that trigger particle systems.
-    pub damage_particle_types: DamageTypeFlags,
-}
-
-impl Default for BoneFXUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            fx_list: Default::default(),
-            ocl: Default::default(),
-            particle_system: Default::default(),
-            damage_fx_types: DamageTypeFlags::all_flags(),
-            damage_ocl_types: DamageTypeFlags::all_flags(),
-            damage_particle_types: DamageTypeFlags::all_flags(),
-        }
-    }
+    authored: BoneFxDefinition,
+    fx_lists: [[Option<FXListId>; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
+    object_creation_lists: [[Option<ObjectCreationListId>; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
+    particle_templates: [[Option<ParticleSystemTemplateId>; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
 }
 
 impl BoneFXUpdateModuleData {
@@ -226,220 +81,12 @@ impl Snapshotable for BoneFXUpdateModuleData {
 
 crate::impl_legacy_module_data_with_key_field!(BoneFXUpdateModuleData, module_tag_name_key);
 
-fn parse_key_value(token: &str) -> (&str, Option<&str>) {
-    let mut parts = token.splitn(2, ':');
-    let key = parts.next().unwrap_or("");
-    let value = parts.next().filter(|value| !value.is_empty());
-    (key, value)
-}
-
-fn parse_tag_value<'a, I>(
-    token: &'a str,
-    iter: &mut std::iter::Peekable<I>,
-    tag: &str,
-) -> Result<String, INIError>
-where
-    I: Iterator<Item = &'a str>,
-{
-    let (key, value_opt) = parse_key_value(token);
-    if !key.eq_ignore_ascii_case(tag) {
-        return Err(INIError::InvalidData);
-    }
-    let value = match value_opt {
-        Some(value) => value,
-        None => iter.next().ok_or(INIError::InvalidData)?,
-    };
-    Ok(value.to_string())
-}
-
-fn parse_bone_loc_info<'a, I>(
-    iter: &mut std::iter::Peekable<I>,
-    loc_info: &mut BoneLocInfo,
-) -> Result<(), INIError>
-where
-    I: Iterator<Item = &'a str>,
-{
-    let token = iter.next().ok_or(INIError::InvalidData)?;
-    let bone_name = parse_tag_value(token, iter, "bone")?;
-    loc_info.bone_name = bone_name;
-    Ok(())
-}
-
-fn parse_random_delay<'a, I>(iter: &mut I) -> Result<RandomVariable, INIError>
-where
-    I: Iterator<Item = &'a str>,
-{
-    let min_token = iter.next().ok_or(INIError::InvalidData)?;
-    let max_token = iter.next().ok_or(INIError::InvalidData)?;
-    let min = INI::parse_duration_real(min_token)?;
-    let max = INI::parse_duration_real(max_token)?;
-    Ok(RandomVariable::new(min, max))
-}
-
-fn parse_fx_list_entry(tokens: &[&str], info: &mut BoneFXListInfo) -> Result<(), INIError> {
-    let mut iter = tokens
-        .iter()
-        .copied()
-        .filter(|token| *token != "=")
-        .peekable();
-    parse_bone_loc_info(&mut iter, &mut info.base.loc_info)?;
-
-    let token = iter.next().ok_or(INIError::InvalidData)?;
-    let only_once = parse_tag_value(token, &mut iter, "onlyonce")?;
-    info.base.only_once = INI::parse_bool(&only_once)?;
-
-    info.base.game_logic_delay = parse_random_delay(&mut iter)?;
-
-    let token = iter.next().ok_or(INIError::InvalidData)?;
-    let value = parse_tag_value(token, &mut iter, "fxlist")?;
-    if value.eq_ignore_ascii_case("none") {
-        info.fx = None;
-        info.fx_name.clear();
-    } else {
-        info.fx_name = value.clone();
-        if let Some(fx) = crate::helpers::TheFXListStore::lookup_fx_list(&value) {
-            info.fx = Some(fx.id());
-        } else {
-            log::warn!("BoneFXUpdate: unresolved FXList '{}'", value);
-            info.fx = None;
-        }
-    }
-    Ok(())
-}
-
-fn parse_ocl_entry(tokens: &[&str], info: &mut BoneOCLInfo) -> Result<(), INIError> {
-    let mut iter = tokens
-        .iter()
-        .copied()
-        .filter(|token| *token != "=")
-        .peekable();
-    parse_bone_loc_info(&mut iter, &mut info.base.loc_info)?;
-
-    let token = iter.next().ok_or(INIError::InvalidData)?;
-    let only_once = parse_tag_value(token, &mut iter, "onlyonce")?;
-    info.base.only_once = INI::parse_bool(&only_once)?;
-
-    info.base.game_logic_delay = parse_random_delay(&mut iter)?;
-
-    let token = iter.next().ok_or(INIError::InvalidData)?;
-    let value = parse_tag_value(token, &mut iter, "ocl")?;
-    if value.eq_ignore_ascii_case("none") {
-        info.ocl = None;
-        info.ocl_name.clear();
-    } else {
-        info.ocl_name = value.clone();
-        if TheObjectCreationListStore::find_object_creation_list(&value).is_some() {
-            info.ocl = Some(name_key_generate(&value) as ObjectCreationListId);
-        } else {
-            log::warn!("BoneFXUpdate: unresolved OCL '{}'", value);
-            info.ocl = None;
-        }
-    }
-    Ok(())
-}
-
-fn parse_particle_entry(
-    tokens: &[&str],
-    info: &mut BoneParticleSystemInfo,
-) -> Result<(), INIError> {
-    let mut iter = tokens
-        .iter()
-        .copied()
-        .filter(|token| *token != "=")
-        .peekable();
-    parse_bone_loc_info(&mut iter, &mut info.base.loc_info)?;
-
-    let token = iter.next().ok_or(INIError::InvalidData)?;
-    let only_once = parse_tag_value(token, &mut iter, "onlyonce")?;
-    info.base.only_once = INI::parse_bool(&only_once)?;
-
-    info.base.game_client_delay = parse_random_delay(&mut iter)?;
-
-    let token = iter.next().ok_or(INIError::InvalidData)?;
-    let value = parse_tag_value(token, &mut iter, "psys")?;
-    if value.eq_ignore_ascii_case("none") {
-        info.particle_sys_template = None;
-        info.particle_name.clear();
-    } else {
-        info.particle_name = value.clone();
-        info.particle_sys_template = Some(name_key_generate(&value) as ParticleSystemTemplateId);
-    }
-    Ok(())
-}
-
-fn tokens_from_attr(raw: &str) -> Vec<&str> {
-    raw.split_whitespace().collect()
-}
-
-/// Parse a C++ `Bone: OnlyOnce: <min> <max> FXList:` attribute.
-pub fn parse_fx_list_attr(raw: &str) -> Result<BoneFXListInfo, INIError> {
-    let tokens = tokens_from_attr(raw);
-    let mut info = BoneFXListInfo::default();
-    parse_fx_list_entry(&tokens, &mut info)?;
-    Ok(info)
-}
-
-/// Parse a C++ `Bone: OnlyOnce: <min> <max> OCL:` attribute.
-pub fn parse_ocl_attr(raw: &str) -> Result<BoneOCLInfo, INIError> {
-    let tokens = tokens_from_attr(raw);
-    let mut info = BoneOCLInfo::default();
-    parse_ocl_entry(&tokens, &mut info)?;
-    Ok(info)
-}
-
-/// Parse a C++ `Bone: OnlyOnce: <min> <max> PSys:` attribute.
-pub fn parse_particle_attr(raw: &str) -> Result<BoneParticleSystemInfo, INIError> {
-    let tokens = tokens_from_attr(raw);
-    let mut info = BoneParticleSystemInfo::default();
-    parse_particle_entry(&tokens, &mut info)?;
-    Ok(info)
-}
-
-fn parse_damage_type_flags(tokens: &[&str]) -> Result<DamageTypeFlags, INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-
-    let mut flags = DamageTypeFlags::empty();
-    for token in tokens {
-        for entry in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            if entry.eq_ignore_ascii_case("ALL") {
-                flags = DamageTypeFlags::all_flags();
-                continue;
-            }
-            if entry.eq_ignore_ascii_case("NONE") {
-                flags = DamageTypeFlags::empty();
-                continue;
-            }
-
-            let (remove, name) = if let Some(stripped) = entry.strip_prefix('-') {
-                (true, stripped.trim())
-            } else if let Some(stripped) = entry.strip_prefix('+') {
-                (false, stripped.trim())
-            } else {
-                (false, entry)
-            };
-
-            if let Ok(damage_type) = DamageType::from_str(name) {
-                let flag = DamageTypeFlags::from_bits_truncate(1 << damage_type as u64);
-                if remove {
-                    flags.remove(flag);
-                } else {
-                    flags.insert(flag);
-                }
-            }
-        }
-    }
-
-    Ok(flags)
-}
-
 fn parse_damage_fx_types(
     _ini: &mut INI,
     data: &mut BoneFXUpdateModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    data.damage_fx_types = parse_damage_type_flags(tokens)?;
+    data.authored.damage_fx_types = parse_damage_filter(tokens.iter().copied())?.bits();
     Ok(())
 }
 
@@ -448,7 +95,7 @@ fn parse_damage_ocl_types(
     data: &mut BoneFXUpdateModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    data.damage_ocl_types = parse_damage_type_flags(tokens)?;
+    data.authored.damage_ocl_types = parse_damage_filter(tokens.iter().copied())?.bits();
     Ok(())
 }
 
@@ -457,8 +104,49 @@ fn parse_damage_particle_types(
     data: &mut BoneFXUpdateModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    data.damage_particle_types = parse_damage_type_flags(tokens)?;
+    data.authored.damage_particle_types = parse_damage_filter(tokens.iter().copied())?.bits();
     Ok(())
+}
+
+fn authored_bone_name(slot: &Option<BoneFxSlot>) -> String {
+    slot.as_ref().map_or_else(String::new, |slot| slot.bone.clone())
+}
+
+fn sample_delay(slot: &BoneFxSlot) -> i32 {
+    RandomVariable::new(slot.delay_min, slot.delay_max).get_value() as i32
+}
+
+fn initial_fx_frame(slot: Option<&BoneFxSlot>, now: i32) -> i32 {
+    slot.filter(|slot| !slot.bone.is_empty())
+        .map_or(-1, |slot| now + sample_delay(slot))
+}
+
+fn next_fx_frame(slot: Option<&BoneFxSlot>) -> i32 {
+    slot.filter(|slot| !slot.only_once)
+        .map_or(-1, |slot| TheGameLogic::get_frame() as i32 + sample_delay(slot))
+}
+
+fn resolve_fx_list(name: &str) -> Option<FXListId> {
+    if name.is_empty() {
+        return None;
+    }
+    let id = crate::helpers::TheFXListStore::lookup_fx_list(name).map(|fx| fx.id());
+    if id.is_none() {
+        log::warn!("BoneFXUpdate: unresolved FXList '{}'", name);
+    }
+    id
+}
+
+fn resolve_ocl(name: &str) -> Option<ObjectCreationListId> {
+    if name.is_empty() {
+        return None;
+    }
+    if TheObjectCreationListStore::find_object_creation_list(name).is_some() {
+        Some(name_key_generate(name) as ObjectCreationListId)
+    } else {
+        log::warn!("BoneFXUpdate: unresolved OCL '{}'", name);
+        None
+    }
 }
 
 macro_rules! fx_list_parser {
@@ -468,7 +156,10 @@ macro_rules! fx_list_parser {
             data: &mut BoneFXUpdateModuleData,
             tokens: &[&str],
         ) -> Result<(), INIError> {
-            parse_fx_list_entry(tokens, &mut data.fx_list[$state][$idx])
+            let slot = parse_slot(tokens.iter().copied(), BoneFxKind::FxList)?;
+            data.fx_lists[$state][$idx] = resolve_fx_list(&slot.name);
+            data.authored.fx[$state][$idx] = Some(slot);
+            Ok(())
         }
     };
 }
@@ -480,7 +171,10 @@ macro_rules! ocl_parser {
             data: &mut BoneFXUpdateModuleData,
             tokens: &[&str],
         ) -> Result<(), INIError> {
-            parse_ocl_entry(tokens, &mut data.ocl[$state][$idx])
+            let slot = parse_slot(tokens.iter().copied(), BoneFxKind::ObjectCreation)?;
+            data.object_creation_lists[$state][$idx] = resolve_ocl(&slot.name);
+            data.authored.ocl[$state][$idx] = Some(slot);
+            Ok(())
         }
     };
 }
@@ -492,7 +186,11 @@ macro_rules! particle_parser {
             data: &mut BoneFXUpdateModuleData,
             tokens: &[&str],
         ) -> Result<(), INIError> {
-            parse_particle_entry(tokens, &mut data.particle_system[$state][$idx])
+            let slot = parse_slot(tokens.iter().copied(), BoneFxKind::ParticleSystem)?;
+            data.particle_templates[$state][$idx] = (!slot.name.is_empty())
+                .then(|| name_key_generate(&slot.name) as ParticleSystemTemplateId);
+            data.authored.psys[$state][$idx] = Some(slot);
+            Ok(())
         }
     };
 }
@@ -1106,44 +804,32 @@ impl BoneFXUpdate {
         let state_idx = self.cur_body_state as usize;
         for i in 0..BONE_FX_MAX_BONES {
             if self.next_fx_frame[state_idx][i] != -1 && self.next_fx_frame[state_idx][i] <= now {
-                let fx = self.data().fx_list[state_idx][i].fx;
+                let fx = self.data().fx_lists[state_idx][i];
                 if let Some(fx) = fx {
                     self.do_fx_list_at_bone(fx, i);
                 }
-                let mut next_frame = self.next_fx_frame[state_idx][i];
-                {
-                    let data = self.data();
-                    self.compute_next_logic_fx_time(&data.fx_list[state_idx][i].base, &mut next_frame);
-                }
-                self.next_fx_frame[state_idx][i] = next_frame;
+                let next = next_fx_frame(self.data().authored.fx[state_idx][i].as_ref());
+                self.next_fx_frame[state_idx][i] = next;
             }
 
             if self.next_ocl_frame[state_idx][i] != -1 && self.next_ocl_frame[state_idx][i] <= now {
-                let ocl = self.data().ocl[state_idx][i].ocl;
+                let ocl = self.data().object_creation_lists[state_idx][i];
                 if let Some(ocl) = ocl {
                     self.do_ocl_at_bone(ocl, i);
                 }
-                let mut next_frame = self.next_ocl_frame[state_idx][i];
-                {
-                    let data = self.data();
-                    self.compute_next_logic_fx_time(&data.ocl[state_idx][i].base, &mut next_frame);
-                }
-                self.next_ocl_frame[state_idx][i] = next_frame;
+                let next = next_fx_frame(self.data().authored.ocl[state_idx][i].as_ref());
+                self.next_ocl_frame[state_idx][i] = next;
             }
 
             if self.next_particle_system_frame[state_idx][i] != -1
                 && self.next_particle_system_frame[state_idx][i] <= now
             {
-                let ps = self.data().particle_system[state_idx][i].particle_sys_template;
+                let ps = self.data().particle_templates[state_idx][i];
                 if let Some(ps) = ps {
                     self.do_particle_system_at_bone(ps, i);
                 }
-                let mut next_frame = self.next_particle_system_frame[state_idx][i];
-                {
-                    let data = self.data();
-                    self.compute_next_client_fx_time(&data.particle_system[state_idx][i].base, &mut next_frame);
-                }
-                self.next_particle_system_frame[state_idx][i] = next_frame;
+                let next = next_fx_frame(self.data().authored.psys[state_idx][i].as_ref());
+                self.next_particle_system_frame[state_idx][i] = next;
             }
         }
 
@@ -1158,9 +844,9 @@ impl BoneFXUpdate {
             let (fx, ocl, particle) = {
                 let data = self.data();
                 (
-                    data.fx_list[state_idx][i].base.next_frame_from_now(now, false),
-                    data.ocl[state_idx][i].base.next_frame_from_now(now, false),
-                    data.particle_system[state_idx][i].base.next_frame_from_now(now, true),
+                    initial_fx_frame(data.authored.fx[state_idx][i].as_ref(), now),
+                    initial_fx_frame(data.authored.ocl[state_idx][i].as_ref(), now),
+                    initial_fx_frame(data.authored.psys[state_idx][i].as_ref(), now),
                 )
             };
             self.next_fx_frame[state_idx][i] = fx;
@@ -1190,9 +876,9 @@ impl BoneFXUpdate {
             let (fx_bone, ocl_bone, particle_bone) = {
                 let data = self.data();
                 (
-                    data.fx_list[state_idx][i].base.loc_info.bone_name.clone(),
-                    data.ocl[state_idx][i].base.loc_info.bone_name.clone(),
-                    data.particle_system[state_idx][i].base.loc_info.bone_name.clone(),
+                    authored_bone_name(&data.authored.fx[state_idx][i]),
+                    authored_bone_name(&data.authored.ocl[state_idx][i]),
+                    authored_bone_name(&data.authored.psys[state_idx][i]),
                 )
             };
             if !fx_bone.is_empty() {
@@ -1236,7 +922,7 @@ impl BoneFXUpdate {
             .with_object(self.object_id, |object_guard| {
                 if let Some(body_module) = object_guard.get_body_module() {
                     if let Some(last_damage_info) = body_module.get_last_damage_info() {
-                        if !self.data().damage_fx_types
+                        if !DamageTypeFlags::from_bits_truncate(self.data().authored.damage_fx_types)
                             .contains_damage_type(last_damage_info.input.damage_type)
                         {
                             return None;
@@ -1289,7 +975,7 @@ impl BoneFXUpdate {
         let _ = OBJECT_REGISTRY.with_object(self.object_id, |object_guard| {
             if let Some(body_module) = object_guard.get_body_module() {
                 if let Some(last_damage_info) = body_module.get_last_damage_info() {
-                    if !self.data().damage_ocl_types
+                    if !DamageTypeFlags::from_bits_truncate(self.data().authored.damage_ocl_types)
                         .contains_damage_type(last_damage_info.input.damage_type)
                     {
                         return;
@@ -1348,7 +1034,7 @@ impl BoneFXUpdate {
                     .get_body_module()
                     .and_then(|body_module| body_module.get_last_damage_info())
                     .is_some_and(|last_damage_info| {
-                        !self.data().damage_particle_types
+                        !DamageTypeFlags::from_bits_truncate(self.data().authored.damage_particle_types)
                             .contains_damage_type(last_damage_info.input.damage_type)
                     })
             })
@@ -1379,26 +1065,6 @@ impl BoneFXUpdate {
         if hidden {
             ps_manager.stop_particle_system(psys_id);
         }
-    }
-
-    /// Compute next client FX time.
-    /// Matches C++ BoneFXUpdate.cpp:442-449
-    fn compute_next_client_fx_time(&self, info: &BaseBoneListInfo, next_frame: &mut i32) {
-        if info.only_once {
-            *next_frame = -1;
-            return;
-        }
-        *next_frame = TheGameLogic::get_frame() as i32 + info.game_client_delay.get_value() as i32;
-    }
-
-    /// Compute next logic FX time.
-    /// Matches C++ BoneFXUpdate.cpp:453-460
-    fn compute_next_logic_fx_time(&self, info: &BaseBoneListInfo, next_frame: &mut i32) {
-        if info.only_once {
-            *next_frame = -1;
-            return;
-        }
-        *next_frame = TheGameLogic::get_frame() as i32 + info.game_logic_delay.get_value() as i32;
     }
 
     /// Kill all running particle systems.
@@ -1788,8 +1454,10 @@ mod tests {
 
     #[test]
     fn parse_fx_entry_keeps_missing_reference_none() {
-        let mut info = BoneFXListInfo::default();
-        parse_fx_list_entry(
+        let mut data = BoneFXUpdateModuleData::default();
+        parse_pristine_fx_list1(
+            &mut INI::new(),
+            &mut data,
             &[
                 "Bone:Root",
                 "OnlyOnce:true",
@@ -1797,11 +1465,13 @@ mod tests {
                 "0",
                 "FXList:MissingBoneFx_ParityTest_20260302",
             ],
-            &mut info,
         )
         .expect("parse should succeed");
-        assert!(info.fx.is_none());
-        assert_eq!(info.fx_name, "MissingBoneFx_ParityTest_20260302");
+        assert!(data.fx_lists[0][0].is_none());
+        assert_eq!(
+            data.authored.fx[0][0].as_ref().unwrap().name,
+            "MissingBoneFx_ParityTest_20260302"
+        );
     }
 
     #[test]

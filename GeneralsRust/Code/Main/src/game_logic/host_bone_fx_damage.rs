@@ -4,92 +4,16 @@
 //! then `BoneFXUpdate::update` fires authored per-state FXList / OCL / PSys at
 //! bone world (FX/OCL) or object-local bone (PSys) with OnlyOnce + delay.
 //!
-//! Leftover `bone_fx_update.rs` already matches C++ parse/schedule. Dual-world
-//! `do_*` helpers stay fail-closed when OBJECT_REGISTRY is empty; this live
-//! path drives the same authored slots without inventing FX names.
+//! Object admission reads the effective template's authored records. The
+//! receiving world owns the timers and the installed draw supplies bone poses.
 
 use generals_sim::object::BodyDamageType;
-use gamelogic::object::update::bone_fx_update::{
-    BODY_DAMAGE_TYPE_COUNT, BONE_FX_MAX_BONES, parse_fx_list_attr, parse_ocl_attr,
-    parse_particle_attr,
+use generals_sim::object::bone_fx::{BODY_DAMAGE_TYPE_COUNT, BONE_FX_MAX_BONES};
+pub use generals_sim::object::bone_fx::{
+    BoneFxDefinition as HostBoneFxAuthored, BoneFxSlot as HostBoneFxSlot,
 };
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-
-const FX_PREFIX: [(&str, usize); 4] = [
-    ("PristineFXList", 0),
-    ("DamagedFXList", 1),
-    ("ReallyDamagedFXList", 2),
-    ("RubbleFXList", 3),
-];
-const OCL_PREFIX: [(&str, usize); 4] = [
-    ("PristineOCL", 0),
-    ("DamagedOCL", 1),
-    ("ReallyDamagedOCL", 2),
-    ("RubbleOCL", 3),
-];
-const PSYS_PREFIX: [(&str, usize); 4] = [
-    ("PristineParticleSystem", 0),
-    ("DamagedParticleSystem", 1),
-    ("ReallyDamagedParticleSystem", 2),
-    ("RubbleParticleSystem", 3),
-];
-
-/// One authored BoneFX slot (C++ `BoneFXListInfo` / OCL / PSys).
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
-pub struct HostBoneFxSlot {
-    pub bone: String,
-    pub only_once: bool,
-    pub delay_min: f32,
-    pub delay_max: f32,
-    pub name: String,
-}
-
-/// Authored per-state 8-bone tables from leftover BoneFXUpdate INI parse.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct HostBoneFxAuthored {
-    pub fx: [[Option<HostBoneFxSlot>; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
-    pub ocl: [[Option<HostBoneFxSlot>; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
-    pub psys: [[Option<HostBoneFxSlot>; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
-    /// C++ `m_damageFXTypes` (default ALL).
-    #[serde(default = "all_damage_type_bits")]
-    pub damage_fx_types: u64,
-    /// C++ `m_damageOCLTypes` (default ALL).
-    #[serde(default = "all_damage_type_bits")]
-    pub damage_ocl_types: u64,
-    /// C++ `m_damageParticleTypes` (default ALL).
-    #[serde(default = "all_damage_type_bits")]
-    pub damage_particle_types: u64,
-}
-
-fn all_damage_type_bits() -> u64 {
-    generals_sim::damage::DamageTypeFlags::all_flags().bits()
-}
-
-impl Default for HostBoneFxAuthored {
-    fn default() -> Self {
-        Self {
-            fx: Default::default(),
-            ocl: Default::default(),
-            psys: Default::default(),
-            damage_fx_types: all_damage_type_bits(),
-            damage_ocl_types: all_damage_type_bits(),
-            damage_particle_types: all_damage_type_bits(),
-        }
-    }
-}
-
-impl HostBoneFxAuthored {
-    pub fn is_empty(&self) -> bool {
-        !self
-            .fx
-            .iter()
-            .chain(self.ocl.iter())
-            .chain(self.psys.iter())
-            .flatten()
-            .any(|slot| slot.is_some())
-    }
-}
 
 /// One residual FX burst for a body-damage transition / delayed fire.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -274,37 +198,17 @@ impl HostBoneFxDamageData {
         }
     }
 
-    /// Peel leftover BoneFXUpdate INI onto a live host residual.
-    pub fn from_template(template_name: &str) -> Option<Self> {
-        let authored = peel_authored_bone_fx(template_name)?;
-        Some(Self::from_authored(authored))
-    }
-
     /// C++ Object construction binds the effective ThingTemplate's modules.
     pub(crate) fn from_object_template(template: &crate::game_logic::ThingTemplate) -> Option<Self> {
-        use gamelogic::object::update::bone_fx_update::BoneFXUpdateModuleData;
-        if let Some(data) = template.authored_module_data::<BoneFXUpdateModuleData>("BoneFXUpdate")
-        {
-            return authored_from_leftover_module_data(&data).map(Self::from_authored);
-        }
-        if let Some(definition) = template.receiving_object_definition.as_deref() {
-            return authored_from_object_definition(definition).map(Self::from_authored);
-        }
-        Self::from_compatibility_template(template, &template.name)
-    }
-
-    /// Programmatic compatibility objects can receive content after birth.
-    /// Admitted absence is resolved when the factory creates the Object.
-    pub(crate) fn from_compatibility_template(
-        template: &crate::game_logic::ThingTemplate,
-        name: &str,
-    ) -> Option<Self> {
-        if template.receiving_client_template.is_some()
-            || template.receiving_object_definition.is_some()
-        {
-            return None;
-        }
-        Self::from_template(name)
+        let definition = template.receiving_object_definition.as_deref()?;
+        let module = definition
+            .behavior_modules
+            .iter()
+            .find(|module| module.class_name.eq_ignore_ascii_case("BoneFXUpdate"))?;
+        HostBoneFxAuthored::from_attributes(
+            module.attributes.iter().map(|(key, value)| (key.as_str(), value.as_str())),
+        )
+        .map(Self::from_authored)
     }
 
     /// C++ `BoneFXUpdate::changeBodyDamageState` then one `update` pass.
@@ -695,7 +599,7 @@ fn delay_frames(min: f32, max: f32) -> i32 {
     if (min - max).abs() <= f32::EPSILON {
         min as i32
     } else {
-        gamelogic::common::RandomVariable::new(min, max).get_value() as i32
+        game_engine::common::random_value::get_game_logic_random_value_real(min, max) as i32
     }
 }
 
@@ -716,261 +620,6 @@ fn next_after_fire(slot: &HostBoneFxSlot, now: i32) -> i32 {
         // C++ next update is a later frame; delay 0 still waits one host tick.
         now + delay_frames(slot.delay_min, slot.delay_max).max(1)
     }
-}
-
-
-
-/// Template has leftover-authored BoneFXUpdate slots (not a name heuristic).
-pub fn wants_bone_fx(template_name: &str) -> bool {
-    peel_authored_bone_fx(template_name).is_some()
-}
-
-pub fn peel_authored_bone_fx(template_name: &str) -> Option<HostBoneFxAuthored> {
-    if let Some(authored) = peel_leftover_factory_bone_fx(template_name) {
-        return Some(authored);
-    }
-    peel_asset_manager_bone_fx(template_name)
-}
-
-fn peel_leftover_factory_bone_fx(template_name: &str) -> Option<HostBoneFxAuthored> {
-    let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
-    let factory = guard.as_ref()?;
-    let tmpl = factory.find_effective_template(template_name)?;
-    for entry in tmpl.get_behavior_module_info().iter() {
-        if !entry.name.as_str().eq_ignore_ascii_case("BoneFXUpdate") {
-            continue;
-        }
-        let data_guard = entry.data.read();
-        if let Some(data) = data_guard
-            .downcast_ref::<gamelogic::object::update::bone_fx_update::BoneFXUpdateModuleData>(
-        ) {
-            if let Some(authored) = authored_from_leftover_module_data(data) {
-                return Some(authored);
-            }
-        }
-        let mut authored = HostBoneFxAuthored::default();
-        if let Some(raw) = data_guard.get_ini_field("DamageFXTypes") {
-            authored.damage_fx_types = parse_damage_type_flags_attr(raw).bits();
-        }
-        if let Some(raw) = data_guard.get_ini_field("DamageOCLTypes") {
-            authored.damage_ocl_types = parse_damage_type_flags_attr(raw).bits();
-        }
-        if let Some(raw) = data_guard.get_ini_field("DamageParticleTypes") {
-            authored.damage_particle_types = parse_damage_type_flags_attr(raw).bits();
-        }
-        let mut any = false;
-        for slot in 1..=BONE_FX_MAX_BONES {
-            for (prefix, state) in FX_PREFIX {
-                if let Some(raw) = data_guard.get_ini_field(&format!("{prefix}{slot}")) {
-                    if let Ok(info) = parse_fx_list_attr(raw) {
-                        if let Some(s) = slot_from_leftover_fx(info) {
-                            authored.fx[state][slot - 1] = Some(s);
-                            any = true;
-                        }
-                    }
-                }
-            }
-            for (prefix, state) in OCL_PREFIX {
-                if let Some(raw) = data_guard.get_ini_field(&format!("{prefix}{slot}")) {
-                    if let Ok(info) = parse_ocl_attr(raw) {
-                        if let Some(s) = slot_from_leftover_ocl(info) {
-                            authored.ocl[state][slot - 1] = Some(s);
-                            any = true;
-                        }
-                    }
-                }
-            }
-            for (prefix, state) in PSYS_PREFIX {
-                if let Some(raw) = data_guard.get_ini_field(&format!("{prefix}{slot}")) {
-                    if let Ok(info) = parse_particle_attr(raw) {
-                        if let Some(s) = slot_from_leftover_psys(info) {
-                            authored.psys[state][slot - 1] = Some(s);
-                            any = true;
-                        }
-                    }
-                }
-            }
-        }
-        if any {
-            return Some(authored);
-        }
-    }
-    None
-}
-
-fn authored_from_leftover_module_data(
-    data: &gamelogic::object::update::bone_fx_update::BoneFXUpdateModuleData,
-) -> Option<HostBoneFxAuthored> {
-    let mut authored = HostBoneFxAuthored {
-        damage_fx_types: data.damage_fx_types.bits(),
-        damage_ocl_types: data.damage_ocl_types.bits(),
-        damage_particle_types: data.damage_particle_types.bits(),
-        ..HostBoneFxAuthored::default()
-    };
-    let mut any = false;
-    for state in 0..BODY_DAMAGE_TYPE_COUNT {
-        for i in 0..BONE_FX_MAX_BONES {
-            if let Some(s) = slot_from_leftover_fx(data.fx_list[state][i].clone()) {
-                authored.fx[state][i] = Some(s);
-                any = true;
-            }
-            if let Some(s) = slot_from_leftover_ocl(data.ocl[state][i].clone()) {
-                authored.ocl[state][i] = Some(s);
-                any = true;
-            }
-            if let Some(s) = slot_from_leftover_psys(data.particle_system[state][i].clone()) {
-                authored.psys[state][i] = Some(s);
-                any = true;
-            }
-        }
-    }
-    any.then_some(authored)
-}
-
-fn peel_asset_manager_bone_fx(template_name: &str) -> Option<HostBoneFxAuthored> {
-    let manager = crate::assets::get_asset_manager()?;
-    let manager = manager.lock().ok()?;
-    let definition = manager.get_object_definition(template_name)?;
-    authored_from_object_definition(&definition)
-}
-
-fn authored_from_object_definition(
-    definition: &crate::assets::ObjectDefinition,
-) -> Option<HostBoneFxAuthored> {
-    let module = definition
-        .behavior_modules
-        .iter()
-        .find(|m| m.class_name.eq_ignore_ascii_case("BoneFXUpdate"))?;
-    let mut authored = HostBoneFxAuthored::default();
-    if let Some(raw) = module.attribute("DamageFXTypes") {
-        authored.damage_fx_types = parse_damage_type_flags_attr(raw).bits();
-    }
-    if let Some(raw) = module.attribute("DamageOCLTypes") {
-        authored.damage_ocl_types = parse_damage_type_flags_attr(raw).bits();
-    }
-    if let Some(raw) = module.attribute("DamageParticleTypes") {
-        authored.damage_particle_types = parse_damage_type_flags_attr(raw).bits();
-    }
-    let mut any = false;
-    for slot in 1..=BONE_FX_MAX_BONES {
-        for (prefix, state) in FX_PREFIX {
-            if let Some(raw) = module.attribute(&format!("{prefix}{slot}")) {
-                if let Ok(info) = parse_fx_list_attr(raw) {
-                    if let Some(s) = slot_from_leftover_fx(info) {
-                        authored.fx[state][slot - 1] = Some(s);
-                        any = true;
-                    }
-                }
-            }
-        }
-        for (prefix, state) in OCL_PREFIX {
-            if let Some(raw) = module.attribute(&format!("{prefix}{slot}")) {
-                if let Ok(info) = parse_ocl_attr(raw) {
-                    if let Some(s) = slot_from_leftover_ocl(info) {
-                        authored.ocl[state][slot - 1] = Some(s);
-                        any = true;
-                    }
-                }
-            }
-        }
-        for (prefix, state) in PSYS_PREFIX {
-            if let Some(raw) = module.attribute(&format!("{prefix}{slot}")) {
-                if let Ok(info) = parse_particle_attr(raw) {
-                    if let Some(s) = slot_from_leftover_psys(info) {
-                        authored.psys[state][slot - 1] = Some(s);
-                        any = true;
-                    }
-                }
-            }
-        }
-    }
-    any.then_some(authored)
-}
-
-/// Leftover `parse_damage_type_flags` (BoneFXUpdate.cpp INI Damage*Types).
-fn parse_damage_type_flags_attr(raw: &str) -> generals_sim::damage::DamageTypeFlags {
-    use generals_sim::damage::{DamageType, DamageTypeFlags};
-    use std::str::FromStr;
-    let mut flags = DamageTypeFlags::empty();
-    let mut any = false;
-    for token in raw.split_whitespace() {
-        for entry in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            any = true;
-            if entry.eq_ignore_ascii_case("ALL") {
-                flags = DamageTypeFlags::all_flags();
-                continue;
-            }
-            if entry.eq_ignore_ascii_case("NONE") {
-                flags = DamageTypeFlags::empty();
-                continue;
-            }
-            let (remove, name) = if let Some(stripped) = entry.strip_prefix('-') {
-                (true, stripped.trim())
-            } else if let Some(stripped) = entry.strip_prefix('+') {
-                (false, stripped.trim())
-            } else {
-                (false, entry)
-            };
-            if let Ok(damage_type) = DamageType::from_str(name) {
-                let flag = DamageTypeFlags::from_bits_truncate(1 << damage_type as u64);
-                if remove {
-                    flags.remove(flag);
-                } else {
-                    flags.insert(flag);
-                }
-            }
-        }
-    }
-    if any {
-        flags
-    } else {
-        DamageTypeFlags::all_flags()
-    }
-}
-
-fn slot_from_leftover_fx(
-    info: gamelogic::object::update::bone_fx_update::BoneFXListInfo,
-) -> Option<HostBoneFxSlot> {
-    if info.base.loc_info.bone_name.is_empty() {
-        return None;
-    }
-    Some(HostBoneFxSlot {
-        bone: info.base.loc_info.bone_name,
-        only_once: info.base.only_once,
-        delay_min: info.base.game_logic_delay.min,
-        delay_max: info.base.game_logic_delay.max,
-        name: info.fx_name,
-    })
-}
-
-fn slot_from_leftover_ocl(
-    info: gamelogic::object::update::bone_fx_update::BoneOCLInfo,
-) -> Option<HostBoneFxSlot> {
-    if info.base.loc_info.bone_name.is_empty() {
-        return None;
-    }
-    Some(HostBoneFxSlot {
-        bone: info.base.loc_info.bone_name,
-        only_once: info.base.only_once,
-        delay_min: info.base.game_logic_delay.min,
-        delay_max: info.base.game_logic_delay.max,
-        name: info.ocl_name,
-    })
-}
-
-fn slot_from_leftover_psys(
-    info: gamelogic::object::update::bone_fx_update::BoneParticleSystemInfo,
-) -> Option<HostBoneFxSlot> {
-    if info.base.loc_info.bone_name.is_empty() {
-        return None;
-    }
-    Some(HostBoneFxSlot {
-        bone: info.base.loc_info.bone_name,
-        only_once: info.base.only_once,
-        delay_min: info.base.game_client_delay.min,
-        delay_max: info.base.game_client_delay.max,
-        name: info.particle_name,
-    })
 }
 
 fn cpp_bone_to_host_local(bone: glam::Vec3) -> Vec3 {
@@ -1005,19 +654,6 @@ pub fn bone_world_pos(origin: Vec3, yaw: f32, model: &str, scale: f32, bone: &st
     rotate_yaw_host(origin, yaw, bone_local_pos(model, scale, bone))
 }
 
-impl crate::game_logic::Object {
-    pub(in crate::game_logic) fn ensure_compatibility_bone_fx(&mut self) {
-        if self.bone_fx_damage.is_none()
-            && let Some(module) = HostBoneFxDamageData::from_compatibility_template(
-                self.get_template(),
-                &self.template_name,
-            )
-        {
-            self.bone_fx_damage = Some(Box::new(module));
-        }
-    }
-}
-
 impl crate::game_logic::GameLogic {
     pub(crate) fn update_owned_bone_fx_with_effects(
         &mut self,
@@ -1029,7 +665,6 @@ impl crate::game_logic::GameLogic {
             let Some(object) = self.objects.get_mut(&id) else {
                 return Ok(());
             };
-            object.ensure_compatibility_bone_fx();
             let last_damage_info_type = object.last_damage_info_type;
             let Some(bfx) = object.bone_fx_damage.as_mut() else {
                 return Ok(());
@@ -1340,6 +975,7 @@ pub(crate) fn play_bone_fx_event_with_effects(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use generals_sim::object::bone_fx::parse_damage_filter;
 
     fn damaged_fx_slot() -> HostBoneFxAuthored {
         let mut authored = HostBoneFxAuthored::default();
@@ -1388,27 +1024,15 @@ mod tests {
     }
 
     #[test]
-    fn leftover_parse_keeps_only_once_and_delay() {
-        let info =
-            parse_fx_list_attr("Bone:Smoke01 OnlyOnce:No 15 45 FXList:FX_BuildingFireMedium")
-                .expect("parse");
-        assert_eq!(info.base.loc_info.bone_name, "Smoke01");
-        assert!(!info.base.only_once);
-        assert_eq!(info.fx_name, "FX_BuildingFireMedium");
-        assert!(
-            (info.base.game_logic_delay.min - 15.0).abs() < f32::EPSILON
-                || info.base.game_logic_delay.min > 0.0
-        );
-    }
-
-    #[test]
     fn factory_bone_fx_uses_each_receiving_templates_authored_slot() {
-        let make_world = |bone, fx| {
+        let make_world = |bone, fx, delay, once| {
             let source = format!(
                 "Object ReceivingBoneFx\nKindOf = STRUCTURE IMMOBILE\n\
                  Body = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\n\
                  Behavior = BoneFXUpdate BoneTag\n\
-                 RubbleFXList1 = Bone:{bone} OnlyOnce:Yes 3000 3000 FXList:{fx}\n\
+                 RubbleFXList1 = Bone:{bone} OnlyOnce:{once} {delay} {delay} FXList:{fx}\n\
+                 ReallyDamagedOCL8 = Bone:CrateBone OnlyOnce:Yes 1s 1s OCL:OCL_AuthoredCrate\n\
+                 DamagedParticleSystem1 = Bone:SmokeBone OnlyOnce:No 2000ms 2000ms PSys:AuthoredSmoke\n\
                  End\nEnd\n"
             );
             let mut world = crate::game_logic::GameLogic::new();
@@ -1426,26 +1050,49 @@ mod tests {
                 .unwrap();
             (world, id)
         };
-        let (first, id) = make_world("Smoke02", "FX_DefaultStructureSecondary");
-        let (peer, peer_id) = make_world("PeerBone", "FX_PeerRubble");
+        let (first, id) = make_world("Smoke02", "FX_DefaultStructureSecondary", "3000", "Yes");
+        let (peer, peer_id) = make_world("PeerBone", "FX_PeerRubble", "5s", "No");
         assert_eq!(id, peer_id);
         let rubble = BodyDamageType::Rubble.ordinal() as usize;
         let observation = |world: &crate::game_logic::GameLogic| {
             let object = world.host_object(id).unwrap();
-            let slot = object.bone_fx_damage.as_ref().unwrap().authored.fx[rubble][0]
+            let authored = &object.bone_fx_damage.as_ref().unwrap().authored;
+            let slot = authored.fx[rubble][0].as_ref().unwrap();
+            let ocl = authored.ocl[BodyDamageType::ReallyDamaged.ordinal() as usize][7]
                 .as_ref()
                 .unwrap();
-            assert!(slot.only_once);
-            assert_eq!([slot.delay_min, slot.delay_max], [90.0, 90.0]);
-            (slot.bone.clone(), slot.name.clone())
+            assert_eq!(
+                (ocl.name.as_str(), ocl.delay_min, ocl.only_once),
+                ("OCL_AuthoredCrate", 30.0, true),
+            );
+            let particles = authored.psys[BodyDamageType::Damaged.ordinal() as usize][0]
+                .as_ref()
+                .unwrap();
+            assert_eq!(
+                (particles.name.as_str(), particles.delay_min, particles.only_once),
+                ("AuthoredSmoke", 60.0, false),
+            );
+            (
+                slot.bone.clone(),
+                slot.name.clone(),
+                slot.delay_min,
+                slot.delay_max,
+                slot.only_once,
+            )
         };
         assert_eq!(
             observation(&first),
-            ("Smoke02".to_owned(), "FX_DefaultStructureSecondary".to_owned())
+            (
+                "Smoke02".to_owned(),
+                "FX_DefaultStructureSecondary".to_owned(),
+                90.0,
+                90.0,
+                true,
+            )
         );
         assert_eq!(
             observation(&peer),
-            ("PeerBone".to_owned(), "FX_PeerRubble".to_owned())
+            ("PeerBone".to_owned(), "FX_PeerRubble".to_owned(), 150.0, 150.0, false)
         );
     }
 
@@ -1475,7 +1122,7 @@ mod tests {
     fn damage_fx_types_gate_skips_fire() {
         use crate::game_logic::combat::DamageType;
         let mut authored = damaged_fx_slot();
-        authored.damage_fx_types = parse_damage_type_flags_attr("FLAME").bits();
+        authored.damage_fx_types = parse_damage_filter(["FLAME"]).unwrap().bits();
         let mut d = HostBoneFxDamageData::from_authored(authored);
         d.stamp_last_damage_type(Some(DamageType::Bullet));
         assert!(
@@ -1494,7 +1141,7 @@ mod tests {
     fn damage_fx_types_gate_allows_matching_type() {
         use crate::game_logic::combat::DamageType;
         let mut authored = damaged_fx_slot();
-        authored.damage_fx_types = parse_damage_type_flags_attr("FLAME").bits();
+        authored.damage_fx_types = parse_damage_filter(["FLAME"]).unwrap().bits();
         let mut d = HostBoneFxDamageData::from_authored(authored);
         d.stamp_last_damage_type(Some(DamageType::Flame));
         let ev = d
@@ -1532,7 +1179,7 @@ mod tests {
     #[test]
     fn damage_type_flags_parse_all_minus() {
         use generals_sim::damage::DamageType;
-        let flags = parse_damage_type_flags_attr("ALL -HEALING");
+        let flags = parse_damage_filter(["ALL", "-HEALING"]).unwrap();
         assert!(flags.contains_damage_type(DamageType::Flame));
         assert!(!flags.contains_damage_type(DamageType::Healing));
     }
