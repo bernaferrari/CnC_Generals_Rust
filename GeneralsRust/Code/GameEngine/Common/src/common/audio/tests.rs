@@ -1496,7 +1496,7 @@ fn stream_initial_volume_omits_shift_but_adjusted_volume_includes_it() {
     // (MilesAudioManager.cpp:670-678): initial stream volume is
     // slider * event->getVolume() with NO getVolumeShift(). Samples
     // (initFilters/initFilters3D) and adjustPlayingVolume DO include shift.
-    use super::rodio_spatial::{miles_initial_slider_volume, miles_slider_volume};
+    use crate::common::audio::rodio_spatial::{miles_initial_slider_volume, miles_slider_volume};
 
     for sound_type in [AudioType::Music, AudioType::Streaming] {
         let mut event = AudioEventRts::with_event_name("Streamed");
