@@ -319,10 +319,16 @@ impl Locomotor {
 
         let allow_2d = self.template.allow_motive_force_while_airborne || !treat_as_airborne;
 
-        let pivot_radius = object
+        let (pivot_radius, object_major_radius) = object
             .as_ref()
-            .map(|obj| obj.get_geometry_info().get_bounding_circle_radius())
-            .unwrap_or(0.0);
+            .map(|obj| {
+                let geometry = obj.get_geometry_info();
+                (
+                    geometry.get_bounding_circle_radius(),
+                    geometry.get_major_radius(),
+                )
+            })
+            .unwrap_or((0.0, 0.0));
 
         let (mut pos, mut angle, mut speed) = if allow_2d {
             self.dispatch_appearance_move(
@@ -336,6 +342,7 @@ impl Locomotor {
                 delta_time,
                 object_layer,
                 pivot_radius,
+                object_major_radius,
                 observations.as_deref(),
             )
         } else {
@@ -627,6 +634,7 @@ impl Locomotor {
         delta_time: Real,
         layer: crate::common::PathfindLayerEnum,
         pivot_radius: Real,
+        object_major_radius: Real,
         observations: Option<&LocomotorMovementObservations<'_>>,
     ) -> (Coord3D, Real, Real) {
         self.last_motive_accel = Coord3D::new(0.0, 0.0, 0.0);
@@ -656,7 +664,7 @@ impl Locomotor {
                     desired_speed,
                     current_speed,
                     condition,
-                    self.close_enough_dist,
+                    object_major_radius,
                     current_frame,
                     layer,
                     pivot_radius,

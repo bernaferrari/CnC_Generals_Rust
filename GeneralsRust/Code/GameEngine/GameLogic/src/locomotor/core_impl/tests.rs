@@ -728,6 +728,94 @@ mod tests {
         ));
     }
 
+    /// C++ Locomotor.cpp:1190 squares the whole two-cell radius:
+    /// `sqr(2*PATHFIND_CELL_SIZE_F)`, not `2*cell²` (a sqrt(2)-cell radius).
+    #[test]
+    fn treads_tight_turn_slowdown_uses_two_cell_radius() {
+        let mut template = LocomotorTemplate::new_tracked("TightTurnTank".to_string());
+        template.acceleration = 10.0;
+        template.braking = 10.0;
+        let mut loco = Locomotor::new(Arc::new(template));
+
+        // (12,12) is 1.70 cells from the goal: outside the erroneous
+        // sqrt(2)-cell zone, inside C++'s two-cell zone. At a 45-degree
+        // heading error angleCoeff=1, so only the tight-turn rule can raise
+        // goalSpeed from 0 to actualSpeed*0.6 = 3.
+        let (_, _, acceleration) = loco.move_towards_position_treads_physics(
+            Coord3D::ZERO,
+            0.0,
+            Coord3D::new(12.0, 12.0, 0.0),
+            1000.0,
+            10.0,
+            5.0,
+            BodyDamageType::Pristine,
+            0.0,
+        );
+
+        assert!(
+            (acceleration - (-2.0)).abs() < 0.00001,
+            "two-cell tight-turn rule must produce speed delta -2, got {acceleration}"
+        );
+    }
+
+    /// C++ Locomotor.cpp:1296,1306 compares remaining path distance with
+    /// `5*obj->getGeometryInfo().getMajorRadius()`, never CloseEnoughDist.
+    #[test]
+    fn wheeled_reverse_latch_uses_object_major_radius_not_close_enough() {
+        let object_id = 19_042_782;
+        let template = crate::common::DefaultThingTemplate::new("ReverseTruckOwner".to_string());
+        let owner = crate::object::Object::new_with_id(
+            Arc::new(template),
+            object_id,
+            crate::common::ObjectStatusMaskType::none(),
+            None,
+        )
+        .expect("reverse owner");
+        let _owner_cleanup = RegisteredObjectCleanup(object_id);
+        {
+            let mut owner_guard = owner.write().expect("owner lock");
+            let mut geometry = *owner_guard.get_geometry_info();
+            geometry.shape.set(
+                geometry.get_geometry_type(),
+                geometry.get_is_small(),
+                4.0,
+                10.0,
+                6.0,
+            );
+            owner_guard.set_geometry_info(geometry);
+        }
+
+        let mut template = LocomotorTemplate::new_wheeled("ReverseTruck".to_string());
+        template.close_enough_dist = 1.0;
+        let mut loco = Locomotor::new(Arc::new(template));
+        loco.set_allow_invalid_position(true);
+        {
+            let mut owner_guard = owner.write().expect("owner lock");
+            let _ = loco.loco_update_move_towards_position(
+                Coord3D::ZERO,
+                0.0,
+                0.0,
+                Coord3D::new(-30.0, 0.0, 0.0),
+                30.0,
+                10.0,
+                BodyDamageType::Pristine,
+                1.0,
+                false,
+                None,
+                Some(&mut *owner_guard),
+            );
+        }
+
+        assert!(
+            loco.is_moving_backwards(),
+            "a stopped wheeled unit facing away must enter MOVING_BACKWARDS"
+        );
+        assert!(
+            !loco.get_flag(FLAG_DOING_THREE_POINT_TURN),
+            "30 < 5*majorRadius(10), so C++ stays in the near reverse arm"
+        );
+    }
+
     /// C++ Locomotor.cpp has no naval/jump/tunnel/wings invented speed taxes.
     #[test]
     fn no_fabricated_naval_jump_tunnel_wings_speed_constraints() {

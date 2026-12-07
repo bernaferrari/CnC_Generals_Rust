@@ -42,7 +42,7 @@ impl Locomotor {
         // C++ Locomotor.cpp:1190-1192
         let dx = current_pos.x - goal_pos.x;
         let dy = current_pos.y - goal_pos.y;
-        if (dx * dx + dy * dy) < (2.0 * PATHFIND_CELL_SIZE_F * PATHFIND_CELL_SIZE_F)
+        if (dx * dx + dy * dy) < (2.0 * PATHFIND_CELL_SIZE_F) * (2.0 * PATHFIND_CELL_SIZE_F)
             && angle_coeff > 0.05
         {
             goal_speed = current_speed * 0.6;
