@@ -758,9 +758,11 @@ impl Matrix3D {
         result.row[2].y = self.row[1].z;
         result.row[2].z = self.row[2].z;
 
-        // Negate and transform the translation
+        // C++ matrix3d.cpp:530-531: T' = -R'T — rotate the translation with
+        // the TRANSPOSED rotation already written into `result`, not the
+        // original rotation.
         let translation = self.get_translation();
-        let inv_translation = -self.rotate_vector(translation);
+        let inv_translation = -result.rotate_vector(translation);
         result.set_translation(inv_translation);
 
         result

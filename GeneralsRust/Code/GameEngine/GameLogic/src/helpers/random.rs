@@ -9,18 +9,16 @@ use super::*;
 ///
 /// Unified with `game_engine::common::random_value` Common stream residual.
 pub fn get_game_logic_random_value(lo: Int, hi: Int) -> Int {
-    if hi < lo {
-        return hi;
-    }
+    // C++ RandomValue.cpp:189-196: the only no-draw early out is delta == 0
+    // (hi == lo - 1 in wrapping arithmetic); wider inverted ranges wrap delta
+    // to a large nonzero value and still consume a draw. The Common
+    // implementation reproduces that exactly, so no shortcut here.
     game_engine::common::random_value::get_game_logic_random_value(lo, hi)
 }
 
 /// Gets game logic random u32 value (convenience wrapper for u32 params)
 /// Matches C++ GetGameLogicRandomValue behavior
 pub fn game_logic_random_value(lo: u32, hi: u32) -> u32 {
-    if hi < lo {
-        return hi;
-    }
     game_engine::common::random_value::get_game_logic_random_value(lo as i32, hi as i32) as u32
 }
 

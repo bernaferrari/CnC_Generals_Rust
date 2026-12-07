@@ -1593,7 +1593,14 @@ impl ActiveBody {
             if let Ok(mut obj) = owner.write() {
                 if !obj.is_kind_of(crate::common::KindOf::Projectile) {
                     if is_now_subdued {
-                        obj.set_disabled(crate::common::DisabledType::DisabledSubdued);
+                        // C++ ActiveBody.cpp:1258 setDisabled(DISABLED_SUBDUED)
+                        // is setDisabledUntil(type, FOREVER) (Object.cpp:2044-2047):
+                        // routes through the special-power pause, rider and
+                        // spawn-slave propagation that plain set_disabled skips.
+                        obj.set_disabled_until(
+                            crate::common::DisabledType::DisabledSubdued,
+                            game_engine::common::game_common::FOREVER,
+                        );
                         if let Some(contain) = obj.get_contain() {
                             if let Ok(mut contain_guard) = contain.lock() {
                                 let _ = contain_guard

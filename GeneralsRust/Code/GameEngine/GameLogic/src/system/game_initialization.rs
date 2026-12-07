@@ -1295,6 +1295,13 @@ impl GameInitializer {
             };
             for (j, _) in system_players.iter().enumerate() {
                 if i == j {
+                    // C++ PlayerList.cpp:197: after loading sides every player
+                    // is explicitly ALLIES toward itself.
+                    if let Ok(mut player_guard) = player_arc.write() {
+                        let own_index = player_guard.get_player_index();
+                        player_guard
+                            .set_player_relationship_by_index(own_index, Relationship::Allies);
+                    }
                     continue;
                 }
                 let rel = match system_player.get_relationship(j) {

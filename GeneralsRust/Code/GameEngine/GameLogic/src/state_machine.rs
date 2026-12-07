@@ -1701,7 +1701,9 @@ impl StateMachine {
                     let _ = self.set_state_entering_impl(MACHINE_DONE_STATE_ID, ai, owner);
                     StateReturnType::Failure
                 }
-                INVALID_STATE_ID => status,
+                // C++ StateMachine.cpp:122 unconditional internalSetState:
+                // INVALID falls through so set_state_entering_impl maps it to
+                // the machine default state (StateMachine.cpp:551-559).
                 next => self.set_state_entering_impl(next, ai, owner),
             },
             _ if status.is_failure() => match meta.failure_state_id {
@@ -1713,7 +1715,6 @@ impl StateMachine {
                     let _ = self.set_state_entering_impl(MACHINE_DONE_STATE_ID, ai, owner);
                     StateReturnType::Failure
                 }
-                INVALID_STATE_ID => status,
                 next => self.set_state_entering_impl(next, ai, owner),
             },
             other => other,
