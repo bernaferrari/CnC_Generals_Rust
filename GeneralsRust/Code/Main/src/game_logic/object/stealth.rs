@@ -90,8 +90,8 @@ impl Object {
         // Not fully disguised until halfpoint residual.
         self.set_status_disguised(false);
         self.set_status_stealthed(true);
-        self.set_status_detected(false);
-        self.stealth_update.detection_expires_frame = 0;
+        // C++ disguiseAsObject does NOT clear DETECTED or m_detectionExpiresFrame:
+        // re-disguising must not erase an active detection lock (exploit).
         self.status.disguise_transition_frames = self.stealth_update_data()
             .map_or(0, |data| data.disguise_transition_frames);
         self.set_status_disguise_transitioning_to(true);
