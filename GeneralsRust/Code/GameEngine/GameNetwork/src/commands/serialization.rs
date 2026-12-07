@@ -7,7 +7,7 @@ use crate::commands::{CommandPayload, NetCommand};
 use crate::error::{NetworkError, NetworkResult};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
-use tracing::{debug, trace};
+use tracing::{debug, trace, warn};
 
 /// Serialization format
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,16 +190,24 @@ impl CommandSerializer {
         match self.config.compression {
             CompressionAlgorithm::None => Ok(data.to_vec()),
             CompressionAlgorithm::Zlib => {
-                use flate2::Compression;
-                use flate2::write::ZlibEncoder;
+                #[cfg(feature = "compression")]
+                {
+                    use flate2::Compression;
+                    use flate2::write::ZlibEncoder;
 
-                let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
-                encoder.write_all(data).map_err(|e| {
-                    NetworkError::compression(format!("zlib compression failed: {}", e))
-                })?;
-                encoder
-                    .finish()
-                    .map_err(|e| NetworkError::compression(format!("zlib finish failed: {}", e)))
+                    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+                    encoder.write_all(data).map_err(|e| {
+                        NetworkError::compression(format!("zlib compression failed: {}", e))
+                    })?;
+                    encoder
+                        .finish()
+                        .map_err(|e| NetworkError::compression(format!("zlib finish failed: {}", e)))
+                }
+                #[cfg(not(feature = "compression"))]
+                {
+                    warn!("Zlib compression requested but feature not enabled");
+                    Ok(data.to_vec())
+                }
             }
             CompressionAlgorithm::Lz4 => {
                 #[cfg(feature = "compression")]
@@ -236,20 +244,25 @@ impl CommandSerializer {
         match self.config.compression {
             CompressionAlgorithm::None => Ok(data.to_vec()),
             CompressionAlgorithm::Zlib => {
-                // Try zlib decompression, fall back to uncompressed if it fails
-                use flate2::read::ZlibDecoder;
+                #[cfg(feature = "compression")]
+                {
+                    // Try zlib decompression, fall back to uncompressed if it fails
+                    use flate2::read::ZlibDecoder;
 
-                let mut decoder = ZlibDecoder::new(data);
-                let mut decompressed = Vec::new();
+                    let mut decoder = ZlibDecoder::new(data);
+                    let mut decompressed = Vec::new();
 
-                match decoder.read_to_end(&mut decompressed) {
-                    Ok(_) => Ok(decompressed),
-                    Err(_) => {
-                        // Probably not compressed, return original
-                        debug!("Data not zlib compressed, using as-is");
-                        Ok(data.to_vec())
+                    match decoder.read_to_end(&mut decompressed) {
+                        Ok(_) => Ok(decompressed),
+                        Err(_) => {
+                            // Probably not compressed, return original
+                            debug!("Data not zlib compressed, using as-is");
+                            Ok(data.to_vec())
+                        }
                     }
                 }
+                #[cfg(not(feature = "compression"))]
+                Ok(data.to_vec())
             }
             CompressionAlgorithm::Lz4 => {
                 #[cfg(feature = "compression")]

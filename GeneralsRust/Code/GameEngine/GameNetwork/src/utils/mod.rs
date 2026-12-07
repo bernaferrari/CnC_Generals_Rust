@@ -227,6 +227,7 @@ pub struct CompressionUtils;
 
 impl CompressionUtils {
     /// Compress data using specified algorithm
+    #[cfg(feature = "compression")]
     pub fn compress(data: &[u8], algorithm: CompressionAlgorithm) -> NetworkResult<Vec<u8>> {
         match algorithm {
             CompressionAlgorithm::Zlib => {
@@ -247,7 +248,18 @@ impl CompressionUtils {
         }
     }
 
+    /// Compress data using specified algorithm.
+    ///
+    /// Without the `compression` feature the data is passed through unchanged.
+    #[cfg(not(feature = "compression"))]
+    pub fn compress(data: &[u8], algorithm: CompressionAlgorithm) -> NetworkResult<Vec<u8>> {
+        let _ = algorithm;
+        warn!("compression requested but feature not enabled");
+        Ok(data.to_vec())
+    }
+
     /// Decompress data using specified algorithm
+    #[cfg(feature = "compression")]
     pub fn decompress(data: &[u8], algorithm: CompressionAlgorithm) -> NetworkResult<Vec<u8>> {
         match algorithm {
             CompressionAlgorithm::Zlib => {
@@ -266,6 +278,15 @@ impl CompressionUtils {
             CompressionAlgorithm::Zstd => zstd::decode_all(data)
                 .map_err(|e| NetworkError::generic(format!("Zstd decompression error: {}", e))),
         }
+    }
+
+    /// Decompress data using specified algorithm.
+    ///
+    /// Without the `compression` feature the data is passed through unchanged.
+    #[cfg(not(feature = "compression"))]
+    pub fn decompress(data: &[u8], algorithm: CompressionAlgorithm) -> NetworkResult<Vec<u8>> {
+        let _ = algorithm;
+        Ok(data.to_vec())
     }
 
     /// Calculate compression ratio
@@ -511,6 +532,7 @@ mod tests {
         assert!(AddressUtils::parse_socket_addr("invalid").is_err());
     }
 
+    #[cfg(feature = "compression")]
     #[test]
     fn test_compression_utils() {
         let test_data = b"Hello, World! This is test data for compression.";

@@ -51,9 +51,9 @@ zstd = {workspace = true, optional = true}
 lz4_flex = {workspace = true, optional = true}
 
 # Cryptography and security
-ring = {workspace = true, optional = true}
-x25519-dalek = {workspace = true, optional = true}
-ed25519-dalek = {workspace = true, optional = true}
+ring = {workspace = true}
+x25519-dalek = {workspace = true}
+ed25519-dalek = {workspace = true}
 rand = {workspace = true}
 uuid = {workspace = true, features = ["v4", "serde"]}
 hex = {workspace = true}
@@ -69,7 +69,7 @@ if-addrs = {workspace = true}
 thiserror = {workspace = true}
 
 # Logging and metrics
-tracing = {workspace = true, optional = true}
+tracing = {workspace = true}
 tracing-subscriber = {workspace = true, features = ["env-filter"], optional = true}
 metrics = {workspace = true, optional = true}
 metrics-exporter-prometheus = {workspace = true, optional = true}
@@ -98,10 +98,9 @@ harness = true
 
 [features]
 default = ["secure", "compression", "metrics"]
-secure = ["dep:ring", "dep:x25519-dalek", "dep:ed25519-dalek"]
+secure = []
 compression = ["dep:flate2", "dep:zstd", "dep:lz4_flex"]
 metrics = [
-    "dep:tracing",
     "dep:tracing-subscriber",
     "dep:metrics",
     "dep:metrics-exporter-prometheus",
