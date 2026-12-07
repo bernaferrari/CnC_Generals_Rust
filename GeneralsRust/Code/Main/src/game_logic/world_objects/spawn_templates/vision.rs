@@ -172,31 +172,19 @@ impl GameLogic {
                 };
                 computed.as_slice()
             };
-            let owner_mask = owner.and_then(|id| 1u32.checked_shl(id)).unwrap_or(0);
-            let viewing_players = player_mask & !owner_mask;
-            let viewer_count = viewing_players.count_ones();
+            // The owner is a viewer like any other: C++ Object::getShroudedStatus
+            // has no owner override, so the owner's own footprint cells must be
+            // counted for them too.
+            let viewer_count = player_mask.count_ones();
             // Small footprints with few viewers are cheaper to count directly.
             let batch_counts = viewer_count >= 4 || (viewer_count >= 2 && cells.len() >= 16);
             let footprint_counts = (batch_counts && !object.always_visible && !object.contained)
-                .then(|| shroud_mgr.count_footprint_cells_for_players(cells, viewing_players));
+                .then(|| shroud_mgr.count_footprint_cells_for_players(cells, player_mask));
             let previous_seen = shroud_mgr.host_object_ever_seen_mask(id.0);
             let mut seen = previous_seen;
             for (viewer, &pid) in player_ids.iter().enumerate() {
                 let bit = 1u32.checked_shl(pid).unwrap_or(0);
                 if object.always_visible || object.contained {
-                    shroud_mgr.set_host_object_shroud_status(pid, id.0, ObjectShroudStatus::Clear);
-                    shroud_mgr.mark_host_object_seen(pid, id.0);
-                    seen |= bit;
-                    continue;
-                }
-                if owner == Some(pid) {
-                    // C++ Object::getShroudedStatus (Object.cpp) resolves through
-                    // PartitionData::getShroudedStatus (PartitionManager.cpp:1582)
-                    // over the object's COI cells — and every object is a shroud
-                    // looker for its controlling player, so its own footprint is
-                    // always Visible and the status for the owner is CLEAR.  A
-                    // looker-less host world must not fog a player's own units
-                    // out of ActionManager shroud gates (ActionManager.cpp:76-102).
                     shroud_mgr.set_host_object_shroud_status(pid, id.0, ObjectShroudStatus::Clear);
                     shroud_mgr.mark_host_object_seen(pid, id.0);
                     seen |= bit;
