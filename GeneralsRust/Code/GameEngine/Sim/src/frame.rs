@@ -129,9 +129,14 @@ impl LogicFrame {
                 .finish(token, self.number, UPDATE_SLEEP_NONE);
         }
         world.update_objects(object_ids, self.step_seconds)?;
+        // C++ GameLogic.cpp:3698-3743 — ProductionUpdate is an object update
+        // module, so queue advancement and completion sample Energy before
+        // TheAI->UPDATE() (GameLogic.cpp:3744) runs Player::update, whose
+        // power-sabotage expiry (Player.cpp:698-701) must not be visible to
+        // production until the next frame.
+        world.update_production(self.step_seconds)?;
         world.update_match_ai()?;
         world.dispatch_ai_orders(after_reset);
-        world.update_production(self.step_seconds)?;
         world.update_economy(self.step_seconds)?;
         world.update_partition()?;
         world.retire_objects()?;
