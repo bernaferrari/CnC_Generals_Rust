@@ -435,14 +435,14 @@ impl super::super::GameLogic {
             let victim_h = if victim_gi.authored {
                 victim_gi.height.max(0.01)
             } else {
-                let victim_g = &victim.thing.geometry;
+                let victim_g = &victim.thing().geometry;
                 (victim_g.bounds_max.y - victim_g.bounds_min.y)
                     .abs()
                     .max(victim_g.radius)
                     .max(1.0)
             };
             let crusher_gi = *crusher.geometry_info();
-            let crusher_g = &crusher.thing.geometry;
+            let crusher_g = &crusher.thing().geometry;
             let crusher_half_x =
                 ((crusher_g.bounds_max.x - crusher_g.bounds_min.x).abs() * 0.5).max(0.0);
             let crusher_fallback_major = crusher_g
