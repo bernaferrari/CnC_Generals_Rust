@@ -677,6 +677,12 @@ impl GameLogic {
                 .projectiles_snapshot()
                 .into_iter()
                 .filter_map(|p| {
+                    // The accepted shot retains the original slot and authored
+                    // stream through later weapon selection or source removal.
+                    let binding = p.stream_binding.as_ref()?;
+                    if binding.name.is_empty() {
+                        return None;
+                    }
                     let position = if p.missile_motion.is_some() {
                         let birth = p.projectile_actor_birth?;
                         if !self.spawn_identity_matches(p.id, birth.0, birth.1) {
@@ -686,32 +692,11 @@ impl GameLogic {
                     } else {
                         p.position
                     };
-                    let shooter = self.objects.get(&p.shooter_id);
-                    let firing_name = if !p.historic_weapon_key.is_empty() {
-                        Some(p.historic_weapon_key.as_str())
-                    } else {
-                        shooter.and_then(|o| o.authored_weapon_name_for_slot(o.last_fire_slot))
-                    };
-                    // C++ Weapon::newProjectileFired never searches another
-                    // WeaponSet slot. Accepted shots retain their own name even
-                    // after the shooter's current selection changes or it dies.
-                    let (slot, sname) = match &p.stream_binding {
-                        Some(binding) => (binding.slot, binding.name.clone()),
-                        None => (
-                            shooter.map(|o| o.last_fire_slot).unwrap_or(0),
-                            firing_name
-                                .map(crate::game_logic::weapon_bootstrap::host_projectile_stream_name_for_weapon_name)
-                                .unwrap_or_default(),
-                        ),
-                    };
-                    if sname.is_empty() {
-                        return None;
-                    }
                     Some((
                         p.shooter_id,
-                        slot,
+                        binding.slot,
                         p.id,
-                        sname,
+                        binding.name.clone(),
                         position,
                         p.target_id,
                         p.target_position,

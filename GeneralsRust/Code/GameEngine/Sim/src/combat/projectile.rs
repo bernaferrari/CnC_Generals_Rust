@@ -59,11 +59,17 @@ pub struct MissileKillTarget {
 // C++ ownership: Projectile, DumbProjectileBehavior, and MissileAIUpdate flight state.
 
 /// C++ Weapon::newProjectileFired binds the exact firing Weapon template.
-/// Empty names are authoritative; None on Projectile denotes unbound legacy input.
+/// Empty names are authoritative; a shot without a binding never feeds a stream.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectileStreamBinding {
     pub slot: u8,
     pub name: String,
+}
+
+impl ProjectileStreamBinding {
+    pub(super) fn has_valid_slot(&self) -> bool {
+        crate::weapon::WeaponSlotType::from_u32(u32::from(self.slot)).is_some()
+    }
 }
 
 /// One live shot with its launch context and continuation state.

@@ -1071,6 +1071,10 @@ impl Object {
             target_pos: victim.position(),
             self_damage_position: at_self.then_some(shooter_pos),
             selected_weapon_is_laser: native_rule.as_ref().is_some_and(|rule| rule.is_laser()),
+            stream_binding: native_rule.as_ref().map(|rule| super::combat::ProjectileStreamBinding {
+                slot,
+                name: rule.projectile_stream_name.clone(),
+            }),
             damage: weapon_damage,
             // Weapon.cpp uses the raw template speed, including its 999999
             // sentinel. Programmatic weapons without a template use the slot.

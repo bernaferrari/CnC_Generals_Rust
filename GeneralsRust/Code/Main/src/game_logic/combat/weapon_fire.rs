@@ -476,7 +476,6 @@ pub(in crate::game_logic) fn drain_pending_projectiles_with_partition(
             None,
             frame,
             p,
-            None,
             profile,
             geometry,
             partition,
@@ -519,7 +518,6 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
     >,
     frame: u32,
     p: PendingProjectile,
-    stream_binding: Option<ProjectileStreamBinding>,
     profile: Option<&crate::game_logic::projectile_definitions::ProjectileProfile>,
     geometry: Option<crate::game_logic::HostGeometryInfo>,
     partition: Option<&crate::game_logic::partition_manager::PartitionManager>,
@@ -854,7 +852,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
         proj.damage_at_self = p.self_damage_position.is_some();
         proj.historic_weapon_key = p.historic_weapon_key.clone();
         proj.damage_status_type = p.damage_status_type;
-        proj.stream_binding = stream_binding;
+        proj.stream_binding.clone_from(&p.stream_binding);
         proj.historic_bonus_time_frames = p.historic_bonus_time_frames;
         proj.historic_bonus_count = p.historic_bonus_count;
         proj.historic_bonus_radius = p.historic_bonus_radius;

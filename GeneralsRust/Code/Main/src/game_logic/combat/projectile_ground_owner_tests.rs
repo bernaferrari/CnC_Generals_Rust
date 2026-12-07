@@ -51,7 +51,7 @@ fn initialize(world: &mut GameLogic) -> ObjectId {
     shot.shooter_pos = Vec3::new(20., 20., 30.);
     shot.speed = 30.;
     // Actual synchronous accepted-shot admission, not a second path builder.
-    world.materialize_owned_passive_shot(shot, None);
+    world.materialize_owned_passive_shot(shot);
     assert_eq!(world.combat_system.projectiles.as_map().len(), 1);
     *world.combat_system.projectiles.as_map().keys().next().unwrap()
 }
@@ -95,7 +95,7 @@ fn high_world_object_ids_survive_projectile_continuation_in_independent_worlds()
             );
             shot.shooter_pos = Vec3::new(20., 20., 30.);
             shot.speed = 30.;
-            restored.materialize_owned_passive_shot(shot, None);
+            restored.materialize_owned_passive_shot(shot);
             assert_eq!(restored.combat_system.projectiles.as_map().len(), 2);
             assert!(restored.combat_system.projectiles.as_map().contains_key(&ObjectId(100001)));
             first.update_owned_projectile_impacts(1. / 30.).unwrap();
@@ -251,7 +251,7 @@ fn accepted_shot_requires_a_visited_receiving_cell() {
             );
             crossing.shooter_pos = Vec3::new(-60., 20., 30.);
             crossing.speed = 30.;
-            world.materialize_owned_passive_shot(crossing, None);
+            world.materialize_owned_passive_shot(crossing);
             assert_eq!(world.combat_system.projectiles.as_map().len(), 1);
 
             let mut outside = tests::lifecycle_test_pending_projectile(
@@ -259,7 +259,7 @@ fn accepted_shot_requires_a_visited_receiving_cell() {
             );
             outside.shooter_pos = Vec3::new(-80., 20., -30.);
             outside.speed = 30.;
-            world.materialize_owned_passive_shot(outside, None);
+            world.materialize_owned_passive_shot(outside);
             assert_eq!(world.combat_system.projectiles.as_map().len(), 1);
         },
     );
@@ -343,7 +343,7 @@ fn fractional_partition_cell_uses_source_float_step_loop() {
                 );
                 shot.shooter_pos = Vec3::new(10., 0., 10.);
                 shot.speed = 30.;
-                world.materialize_owned_passive_shot(shot, None);
+                world.materialize_owned_passive_shot(shot);
             }
             let flat = flat.combat_system.projectiles.as_map().values().next().unwrap();
             let peaked = peaked.combat_system.projectiles.as_map().values().next().unwrap();

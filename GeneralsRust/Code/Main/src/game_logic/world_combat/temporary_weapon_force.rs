@@ -197,6 +197,7 @@ impl GameLogic {
             target_pos: Some(target_position),
             self_damage_position: rule.damage_dealt_at_self_position.then_some(position),
             selected_weapon_is_laser: rule.is_laser(),
+            stream_binding: None,
             damage: rule.primary_damage * bonuses.0,
             speed: rule.weapon_speed,
             speed_unit: crate::game_logic::combat::ProjectileSpeedUnit::DistancePerLogicFrame,

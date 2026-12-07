@@ -524,6 +524,58 @@ fn receiving_stream_launch_binding_survives_override_and_encoded_save_load() {
 }
 
 #[test]
+fn accepted_queued_stream_survives_restore_and_weapon_selection_in_same_id_worlds() {
+    let slots = [PRIMARY, SECONDARY, TERTIARY];
+    let (mut first, first_source, first_target) = prepare_world(slots, 1, false);
+    let (mut second, second_source, second_target) =
+        prepare_world([PRIMARY, TERTIARY, SECONDARY], 1, false);
+    assert_eq!((first_source, first_target), (second_source, second_target));
+
+    for (world, source, target, fired_slot, stream_name) in [
+        (&mut first, first_source, first_target, 1, SECONDARY_STREAM),
+        (&mut second, second_source, second_target, 1, TERTIARY_STREAM),
+    ] {
+        let shooter = world.objects.get_mut(&source).unwrap();
+        let (_, accepted) = shooter
+            .prepare_passive_weapon_shot(
+                fired_slot,
+                target,
+                10.0,
+                true,
+                false,
+                world.frame,
+                shooter.get_position(),
+                &mut world.combat_system.fire_sound_loop_events,
+                &mut world.attack_events,
+                Some(&world.projectile_definitions),
+                &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+            )
+            .expect("accept an authored projectile");
+        crate::game_logic::combat::queue_projectile(&mut world.combat_system, accepted);
+        assert_eq!(world.combat_system.projectile_count(), 0);
+
+        let pending = world.combat_system.pending_combat_snapshot();
+        let bytes = bincode_legacy::serialize(&pending).unwrap();
+        assert_eq!(world.combat_system.take_pending_projectiles().len(), 1);
+        world.combat_system.restore_pending_combat(&bincode_legacy::deserialize(&bytes).unwrap());
+        let shooter = world.objects.get_mut(&source).unwrap();
+        assert!(shooter.set_weapon_lock(0, WeaponLockType::LockedPermanently));
+        shooter.set_active_weapon_slot(0);
+        shooter.set_max_shots_to_fire(0);
+
+        world.drain_pending_projectiles_into_combat();
+        let _ = world.update_with_dt(1.0 / 30.0);
+        let streams = world.projectile_stream_snapshot();
+        assert_eq!(streams.len(), 1);
+        assert_eq!(streams[0].0, source);
+        assert_eq!(streams[0].1, stream_name);
+        let projectiles = world.combat_system.projectiles_snapshot();
+        assert_eq!(projectiles.len(), 1);
+        assert_eq!(projectiles[0].stream_binding.as_ref().unwrap().slot, fired_slot);
+    }
+}
+
+#[test]
 fn concurrent_primary_and_secondary_streams_stay_distinct() {
     // C++ Weapon.cpp:2388 — each Weapon owns m_projectileStreamID. A dual-slot
     // firer must keep two ribbons instead of collapsing onto the shooter.

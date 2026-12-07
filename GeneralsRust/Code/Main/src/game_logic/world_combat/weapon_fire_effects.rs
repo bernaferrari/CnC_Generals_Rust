@@ -52,12 +52,14 @@ impl GameLogic {
             self.objects.get(&shot.shooter_id)
                 .and_then(|object| object.selected_native_weapon_rule(slot))
         });
-        let stream_binding = stream_rule.as_ref().map(|rule| {
-            crate::game_logic::combat::ProjectileStreamBinding {
-                slot,
-                name: rule.projectile_stream_name.clone(),
-            }
-        });
+        if shot.stream_binding.is_none() {
+            shot.stream_binding = stream_rule.as_ref().map(|rule| {
+                crate::game_logic::combat::ProjectileStreamBinding {
+                    slot,
+                    name: rule.projectile_stream_name.clone(),
+                }
+            });
+        }
         // The selected barrel belongs to this accepted shot even if a callback
         // changes the weapon's cursor before projectileLaunchAtObjectOrPosition.
         let fired_barrel = capture.as_ref().map_or(0, |capture| capture.fired_barrel);
@@ -97,7 +99,6 @@ impl GameLogic {
         }
         self.materialize_owned_passive_shot_with_effects(
             shot,
-            stream_binding,
             stream_rule.as_deref(),
             presentation_effects,
         )?;

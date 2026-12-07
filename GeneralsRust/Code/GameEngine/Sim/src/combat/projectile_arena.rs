@@ -80,7 +80,7 @@ impl LiveProjectileArenaSnapshot {
 }
 
 fn validate_projectile(p: &Projectile) -> Result<(), ProjectileArenaError> {
-    if p.stream_binding.as_ref().is_some_and(|binding| binding.slot > 2)
+    if p.stream_binding.as_ref().is_some_and(|binding| !binding.has_valid_slot())
         || p.missile_motion.as_ref().is_some_and(|motion| !motion.validate())
     {
         return Err(ProjectileArenaError::FlightContinuation);

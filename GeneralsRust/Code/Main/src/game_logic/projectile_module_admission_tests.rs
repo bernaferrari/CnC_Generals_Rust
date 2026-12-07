@@ -82,7 +82,7 @@ Behavior = PhysicsBehavior Physics\nMass = 1\nEnd\nEnd\n";
         let context = shot.source_context.as_mut().unwrap();
         context.source_owner_player_id = Some(0);
         context.launch_transform = Some(glam::Mat4::from_translation(glam::Vec3::new(0.0, 30.0, 0.0)));
-        world.materialize_owned_passive_shot(shot, None).unwrap();
+        world.materialize_owned_passive_shot(shot).unwrap();
         let projectile = world.combat_system.projectiles_snapshot().into_iter()
             .find(|shot| (shot.speed - weapon_speed).abs() < 0.001).unwrap();
         let actor = world.host_object(projectile.id).expect("factory-created missile Object");
@@ -148,7 +148,7 @@ Object CallbackTarget\nKindOf = VEHICLE\nBody = ActiveBody Body\nMaxHealth = 100
 
     // A captured position remains a valid aim even though its object is gone.
     shot.target_pos = Some(glam::Vec3::X * 100.0);
-    world.materialize_owned_passive_shot(shot, None).unwrap();
+    world.materialize_owned_passive_shot(shot).unwrap();
     assert_eq!(world.combat_system.projectile_count(), 1);
     assert!(world.get_player(0).unwrap().completed_upgrades.contains("Upgrade_CallbackRadar"),
         "valid shot ran onCreate");
@@ -159,7 +159,7 @@ Object CallbackTarget\nKindOf = VEHICLE\nBody = ActiveBody Body\nMaxHealth = 100
     let context = coordinate.source_context.as_mut().unwrap();
     context.source_owner_player_id = Some(0);
     context.launch_transform = Some(glam::Mat4::from_translation(glam::Vec3::Y * 30.0));
-    world.materialize_owned_passive_shot(coordinate, None).unwrap();
+    world.materialize_owned_passive_shot(coordinate).unwrap();
     assert_eq!(world.combat_system.projectile_count(), 2);
 
     let live_target = world.create_object_for_player(
@@ -172,7 +172,7 @@ Object CallbackTarget\nKindOf = VEHICLE\nBody = ActiveBody Body\nMaxHealth = 100
     let context = tracked.source_context.as_mut().unwrap();
     context.source_owner_player_id = Some(0);
     context.launch_transform = Some(glam::Mat4::from_translation(glam::Vec3::Y * 30.0));
-    world.materialize_owned_passive_shot(tracked, None).unwrap();
+    world.materialize_owned_passive_shot(tracked).unwrap();
     assert_eq!(world.combat_system.projectile_count(), 3);
 }
 

@@ -18,18 +18,6 @@ pub fn host_shows_ammo_pips_for_weapon_name(name: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// C++ Weapon::newProjectileFired uses this exact weapon's stream name.
-/// Only a missing compatibility definition may use the existing startup seed.
-pub fn host_projectile_stream_name_for_weapon_name(name: &str) -> String {
-    match read_legacy_weapon_definition(name, |rule| {
-        rule.map(|definition| definition.projectile_stream_name.clone())
-    }) {
-        Ok(Some(stream)) => stream,
-        Ok(None) => seed_projectile_stream_name_for(name),
-        Err(_) => String::new(),
-    }
-}
-
 pub(super) fn seed_projectile_stream_name_for(name: &str) -> String {
     let n = name.to_ascii_lowercase();
     if n.contains("flame") || n.contains("dragon") {

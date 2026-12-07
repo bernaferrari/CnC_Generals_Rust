@@ -1718,11 +1718,9 @@ impl GameLogic {
     pub(in crate::game_logic) fn materialize_owned_passive_shot(
         &mut self,
         pending: crate::game_logic::combat::PendingProjectile,
-        stream_binding: Option<crate::game_logic::combat::ProjectileStreamBinding>,
     ) -> generals_sim::GameLogicResult<()> {
         self.materialize_owned_passive_shot_with_effects(
             pending,
-            stream_binding,
             None,
             &mut Default::default(),
         )
@@ -1731,13 +1729,11 @@ impl GameLogic {
     pub(in crate::game_logic) fn materialize_owned_passive_shot_with_effects(
         &mut self,
         pending: crate::game_logic::combat::PendingProjectile,
-        stream_binding: Option<crate::game_logic::combat::ProjectileStreamBinding>,
         accepted_rule: Option<&generals_sim::weapon::WeaponDefinition>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let ready = self.materialize_owned_shot_with_effects(
             pending,
-            stream_binding,
             accepted_rule,
             None,
             effects,
@@ -1821,7 +1817,7 @@ impl GameLogic {
         let pending = self.combat_system.take_pending_projectiles();
         for shot in pending {
             if let Some(immediate) = self
-                .materialize_owned_shot_with_effects(shot, None, None, None, effects)?
+                .materialize_owned_shot_with_effects(shot, None, None, effects)?
                 .damage
             {
                 self.combat_system.defer_projectileless_shot(immediate);
@@ -1905,13 +1901,13 @@ impl GameLogic {
         shot.projectile_object_name = payload_template.to_owned();
         shot.projectile_lifecycle = Some(profile.lifecycle);
         shot.selected_weapon_is_laser = false;
+        shot.stream_binding = None;
         shot.fire_fx_name.clear();
         shot.fire_ocl_name.clear();
         shot.scatter_radius = 0.0;
         Ok(self
             .materialize_owned_shot_with_effects(
                 shot,
-                None,
                 None,
                 inherited_velocity_per_frame,
                 effects,
@@ -1922,7 +1918,6 @@ impl GameLogic {
     fn materialize_owned_shot_with_effects(
         &mut self,
         pending: crate::game_logic::combat::PendingProjectile,
-        stream_binding: Option<crate::game_logic::combat::ProjectileStreamBinding>,
         accepted_rule: Option<&generals_sim::weapon::WeaponDefinition>,
         inherited_velocity_per_frame: Option<Vec3>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -2008,7 +2003,6 @@ impl GameLogic {
             Some(&mut self.countermeasures),
             self.frame,
             pending,
-            stream_binding,
             self.projectile_definitions.get(&projectile_name),
             self.projectile_definitions.geometry(&projectile_name),
             Some(&self.partition_manager),

@@ -87,6 +87,7 @@ pub(in crate::game_logic) mod tests {
             shooter_pos: Vec3::ZERO,
             self_damage_position: None,
             selected_weapon_is_laser: false,
+            stream_binding: None,
             source_context: Some(ProjectileLaunchContext {
                 source_team: Team::China,
                 projectile_team_id: None,
@@ -1483,6 +1484,7 @@ pub(in crate::game_logic) mod tests {
             shooter_pos: Vec3::ZERO,
             self_damage_position: None,
             selected_weapon_is_laser: false,
+            stream_binding: None,
             source_context: Some(ProjectileLaunchContext {
                 source_team: Team::China,
                 projectile_team_id: None,
@@ -2368,6 +2370,7 @@ pub(in crate::game_logic) mod tests {
             shooter_pos: Vec3::ZERO,
             self_damage_position: None,
             selected_weapon_is_laser: false,
+            stream_binding: None,
             source_context: None,
             target_id: Some(tgt),
             target_pos: Some(Vec3::new(50.0, 0.0, 0.0)),
@@ -2450,6 +2453,7 @@ pub(in crate::game_logic) mod tests {
             shooter_pos: Vec3::ZERO,
             self_damage_position: None,
             selected_weapon_is_laser: false,
+            stream_binding: None,
             source_context: None,
             target_id: Some(tgt),
             target_pos: Some(Vec3::new(50.0, 0.0, 0.0)),
@@ -2513,6 +2517,7 @@ pub(in crate::game_logic) mod tests {
             shooter_pos: Vec3::ZERO,
             self_damage_position: None,
             selected_weapon_is_laser: false,
+            stream_binding: None,
             source_context: None,
             target_id: None,
             target_pos: Some(Vec3::new(375.0, 0.0, 0.0)),
@@ -2643,6 +2648,7 @@ pub(in crate::game_logic) mod tests {
             shooter_pos: Vec3::ZERO,
             self_damage_position: None,
             selected_weapon_is_laser: false,
+            stream_binding: None,
             source_context: Some(ProjectileLaunchContext {
                 source_team: Team::USA,
                 projectile_team_id: None,

@@ -717,69 +717,6 @@ fn projectile_stream_name_seeds() {
 }
 
 #[test]
-fn projectile_stream_name_prefers_actual_parsed_field_over_dragon_seed() {
-    let _serial = crate::game_logic::combat::tests::combat_test_guard();
-    struct RestoreStore(Option<gamelogic::weapon::WeaponStore>);
-    impl Drop for RestoreStore {
-        fn drop(&mut self) {
-            if let Some(previous) = self.0.take() {
-                let _ = gamelogic::weapon::with_weapon_store_mut(|store| *store = previous);
-            } else {
-                let _ = gamelogic::weapon::shutdown_weapon_store();
-            }
-        }
-    }
-    let _restore = RestoreStore(gamelogic::weapon::with_weapon_store_mut(std::mem::take).ok());
-    gamelogic::weapon::initialize_weapon_store().expect("actual native store");
-    ensure_host_weapon_store();
-    const NAME: &str = "AuthoredDragonFlameStreamContract";
-    assert_eq!(
-        crate::assets::ini_template_loader::register_weapons_from_ini_text(
-            r#"
-Weapon AuthoredDragonFlameStreamContract
-  PrimaryDamage = 7
-  AttackRange = 100
-  ProjectileStreamName = FlamethrowerProjectileStream
-End
-"#
-        ),
-        1
-    );
-    gamelogic::weapon::with_weapon_store(|store| {
-        assert_eq!(
-            store
-                .find_weapon_template(NAME)
-                .unwrap()
-                .projectile_stream_name,
-            "FlamethrowerProjectileStream"
-        );
-    })
-    .unwrap();
-    assert_eq!(
-        super::damage_kinds::seed_projectile_stream_name_for(NAME),
-        "DragonTankFlameStream"
-    );
-    assert_eq!(
-        host_projectile_stream_name_for_weapon_name(NAME),
-        "FlamethrowerProjectileStream"
-    );
-}
-
-#[test]
-fn projectile_stream_name_reads_store_not_just_seed() {
-    ensure_host_weapon_store();
-    const NAME: &str = "Hunt10AuroraStreamWeapon";
-    let _ = gamelogic::weapon::with_weapon_store_mut(|store| {
-        let mut template = WeaponTemplate::new(NAME.to_string());
-        template.projectile_stream_name = "AuroraBombStream".to_string();
-        store.add_weapon_template(template);
-    });
-    assert_eq!(
-        host_projectile_stream_name_for_weapon_name(NAME),
-        "AuroraBombStream"
-    );
-}
-#[test]
 fn shows_ammo_pips_reads_store_not_name_seed() {
     ensure_host_weapon_store();
     const NAME: &str = "HuntShowsAmmoPipsWeapon";

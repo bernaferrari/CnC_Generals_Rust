@@ -1,3 +1,4 @@
+use super::projectile::ProjectileStreamBinding;
 use super::projectile_lifecycle::ProjectileLifecycle;
 use crate::damage::{CombatDamage, DeathOutcome};
 use crate::object::{ObjectStatusTypes, VeterancyLevel};
@@ -80,6 +81,8 @@ pub struct PendingProjectile {
     pub self_damage_position: Option<Vec3>,
     /// The firing weapon's laser classification, frozen at shot acceptance.
     pub selected_weapon_is_laser: bool,
+    /// The exact WeaponTemplate stream and slot captured at fire acceptance.
+    pub stream_binding: Option<ProjectileStreamBinding>,
     pub damage: f32,
     pub speed: f32,
     /// Shared by `speed` and `min_weapon_speed`; both come from the same source.
@@ -313,6 +316,9 @@ impl PendingCombatSnapshot {
             .iter()
             .chain(self.delayed.iter().map(|entry| &entry.pending));
         for shot in queued_shots {
+            if shot.stream_binding.as_ref().is_some_and(|binding| !binding.has_valid_slot()) {
+                return Err("Invalid pending projectile stream slot".into());
+            }
             if shot
                 .source_context
                 .and_then(|context| context.launch_transform)

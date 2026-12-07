@@ -251,33 +251,6 @@ fn world_admission_retains_parsed_override_rule() {
 }
 
 #[test]
-fn stream_query_bootstraps_absent_actual_catalog() {
-    isolated("stream_query_bootstraps_absent_actual_catalog", || {
-        let _restore = RestoreStore::install();
-        let _ = gamelogic::weapon::shutdown_weapon_store();
-        assert!(gamelogic::weapon::with_weapon_store(|_| ()).is_err());
-        // No direct ensure/initializer after shutdown: this reached stream query
-        // must admit the actual host fallback rules before reading their field.
-        let stream = host_projectile_stream_name_for_weapon_name("DragonTankFlameWeapon");
-        assert!(
-            !stream.is_empty(),
-            "cold query must resolve the admitted stream"
-        );
-        gamelogic::weapon::with_weapon_store(|store| {
-            let rule = store
-                .find_weapon_template("DragonTankFlameWeapon")
-                .expect("query admitted the actual rule");
-            assert_eq!(
-                stream, rule.projectile_stream_name,
-                "use the exact admitted field"
-            );
-            assert_eq!(rule.primary_damage, 10.0);
-        })
-        .expect("query initialized the actual native catalog");
-    });
-}
-
-#[test]
 fn tomahawk_seed_keeps_shot_and_clip_timing_separate() {
     isolated("tomahawk_seed_keeps_shot_and_clip_timing_separate", || {
         let _restore = RestoreStore::install();
