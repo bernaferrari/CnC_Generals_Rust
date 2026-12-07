@@ -12,6 +12,7 @@
 //! `winSendSystemMsg` at lines 112-113). Rust `RefCell` is not re-entrant:
 //! clone `Rc` handles and drop the thread-local borrow before dispatching.
 
+pub(crate) use super::challenge_general_starts_enabled;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -71,14 +72,6 @@ pub fn mapped_image_size(name: &str) -> (u32, u32) {
 /// Combo item `data` is `Option<usize>`; C++ stores signed gadget user-data.
 pub fn combo_item_data_eq(item_data: Option<usize>, value: i32) -> bool {
     item_data == Some(value as usize)
-}
-
-/// Online UI reads the existing immutable authored definition table. Runtime
-/// menu selection/difficulty never live in that shared asset catalog.
-pub fn challenge_general_starts_enabled(template_name: &str) -> bool {
-    game_engine::common::ini::get_authored_general_by_template_name(template_name)
-        .map(|persona| persona.is_starting_enabled())
-        .unwrap_or(true)
 }
 
 pub fn with_gamespy_info_mut<R>(f: impl FnOnce(&mut GameSpyInfo) -> R) -> Option<R> {

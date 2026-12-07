@@ -54,6 +54,15 @@ pub mod lan_lobby_menu {
         WindowMsgHandled::Ignored
     }
 }
+/// Whether a challenge-general persona is starting-enabled, read off the
+/// immutable authored definition table. Lives outside `online_callback_support`
+/// because skirmish setup (non-online) needs it too.
+pub fn challenge_general_starts_enabled(template_name: &str) -> bool {
+    game_engine::common::ini::get_authored_general_by_template_name(template_name)
+        .map(|persona| persona.is_starting_enabled())
+        .unwrap_or(true)
+}
+
 pub mod lan_map_select_menu;
 pub mod menu_callbacks;
 pub mod message_box;

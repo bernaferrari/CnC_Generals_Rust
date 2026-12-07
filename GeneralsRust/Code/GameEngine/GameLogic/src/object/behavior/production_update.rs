@@ -286,10 +286,11 @@ impl ProductionUpdateInterface for ProductionUpdate {
         // C++ quotes production through the owning player; a playerless quote is
         // cost 0 in ThingTemplate::calcCostToBuild, so resolve the controlling
         // player here instead of silently skipping discounts/handicap.
+        // The read guard cannot escape the closure (it borrows the object
+        // handle), so resolve the controlling player inside one scope.
         let player = crate::helpers::TheGameLogic::find_object_by_id(self.object_id)
             .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id))
-            .and_then(|obj| obj.read().ok())
-            .and_then(|guard| guard.get_controlling_player());
+            .and_then(|obj| obj.read().ok().and_then(|guard| guard.get_controlling_player()));
         let player_guard = player.as_ref().and_then(|p| p.read().ok());
         let player_ref = player_guard
             .as_ref()
