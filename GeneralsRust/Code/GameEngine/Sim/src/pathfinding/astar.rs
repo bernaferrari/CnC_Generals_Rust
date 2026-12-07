@@ -47,6 +47,13 @@ pub struct AStarPathfinder {
     /// Ground cells with a stamped connection to an elevated layer, in
     /// ground-grid visitation order (x, then y).
     pub(super) ground_connections: BTreeSet<GridCoord>,
+    /// C++ markZonesDirty / needToCalculateZones: bumped by every mutator that
+    /// can change zone connectivity (cell types, connect layers, fence flags).
+    /// The hierarchical zone tables cache against this generation instead of
+    /// rebuilding per query.
+    pub(crate) zone_generation: u64,
+    /// Cached `calculateZones` output and the generation it was built from.
+    pub(super) hier_zone_cache: Option<(u64, Box<super::hierarchical::ZoneData>)>,
     /// C++ PathfindZoneManager block passability, indexed by block coordinate.
     pub(super) zone_blocks_wide: usize,
     pub(super) zone_blocks_high: usize,
@@ -68,6 +75,8 @@ impl AStarPathfinder {
             obstacle_fence: HashSet::new(),
             obstacle_transparent: HashSet::new(),
             ground_connections: BTreeSet::new(),
+            zone_generation: 0,
+            hier_zone_cache: None,
             zone_blocks_wide,
             zone_blocks_high,
             zone_blocks_passable: vec![true; zone_blocks_wide * zone_blocks_high],
@@ -87,6 +96,14 @@ impl AStarPathfinder {
         self.obstacle_transparent.clear();
         self.ground_connections.clear();
         self.clear_zone_passable_flags();
+        self.note_zone_dirty();
+    }
+
+    /// C++ `PathfindZoneManager::markZonesDirty` — invalidate the cached
+    /// hierarchical zone tables; the next zone-prune query rebuilds them.
+    #[inline]
+    pub(crate) fn note_zone_dirty(&mut self) {
+        self.zone_generation = self.zone_generation.wrapping_add(1);
     }
 
     #[inline]

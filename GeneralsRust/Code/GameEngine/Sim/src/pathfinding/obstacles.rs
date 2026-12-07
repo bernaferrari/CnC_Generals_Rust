@@ -58,6 +58,7 @@ impl AStarPathfinder {
         is_fence: bool,
         is_transparent: bool,
     ) {
+        self.note_zone_dirty();
         if let Some(cell) = self.get_cell_mut_on_layer(coord, layer) {
             cell.set_type(PathfindCellType::Obstacle);
             if Self::is_elevated_layer(layer) {
@@ -107,6 +108,7 @@ impl AStarPathfinder {
         let key = Self::obstacle_key(coord, layer);
         match self.obstacle_owners.get(&key).copied() {
             Some(owner) if owner == obj_id => {
+                self.note_zone_dirty();
                 self.obstacle_owners.remove(&key);
                 self.obstacle_fence.remove(&key);
                 self.obstacle_transparent.remove(&key);

@@ -11,6 +11,7 @@ use super::cell::{GridCoord, PathfindCellType, PathfindLayerEnum};
 impl AStarPathfinder {
     /// Set cell type at coordinates (LAYER_GROUND / C++ `m_map`).
     pub fn set_cell_type(&mut self, coord: GridCoord, cell_type: PathfindCellType) {
+        self.note_zone_dirty();
         if let Some(cell) = self.get_cell_mut(coord) {
             cell.set_type(cell_type);
         }
@@ -24,6 +25,7 @@ impl AStarPathfinder {
         layer: PathfindLayerEnum,
         ty: PathfindCellType,
     ) {
+        self.note_zone_dirty();
         if let Some(cell) = self.get_cell_mut_on_layer(coord, layer) {
             cell.set_type(ty);
             if Self::is_elevated_layer(layer) {
@@ -39,6 +41,7 @@ impl AStarPathfinder {
         layer: PathfindLayerEnum,
         terrain: PathfindCellType,
     ) {
+        self.note_zone_dirty();
         let Some(cell) = self.get_cell_mut_on_layer(coord, layer) else {
             return;
         };
@@ -94,6 +97,7 @@ impl AStarPathfinder {
         on_layer: PathfindLayerEnum,
         connect: PathfindLayerEnum,
     ) {
+        self.note_zone_dirty();
         if let Some(cell) = self.get_cell_mut_on_layer(coord, on_layer) {
             cell.set_connect_layer(connect);
             if !Self::is_elevated_layer(on_layer) {

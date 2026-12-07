@@ -69,7 +69,7 @@ impl ZoneUnion {
 }
 
 /// C++ calculateZones output: per-cell base zones plus the combiner tables.
-struct ZoneData {
+pub(super) struct ZoneData {
     /// Row-major (y * width + x) base zone per ground cell; 0 = none.
     cell_zone: Vec<u16>,
     width: i32,
@@ -486,14 +486,26 @@ impl AStarPathfinder {
     /// 2*COST_ORTHOGONAL pinched penalty. Returns the chain of cells from
     /// goal back to start on success.
     fn find_hierarchical_cell_path(
-        &self,
+        &mut self,
         start: GridCoord,
         goal: GridCoord,
         surfaces: u32,
         is_crusher: bool,
         bridge_jumps: &[(GridCoord, GridCoord)],
     ) -> Option<Vec<GridCoord>> {
-        let zones = self.calculate_hier_zones();
+        // C++ rebuilds zone tables only when the grid is marked dirty
+        // (calculateZones on demand, AIPathfind.cpp:2274), not per query.
+        let generation = self.zone_generation;
+        if !self
+            .hier_zone_cache
+            .as_ref()
+            .is_some_and(|(g, _)| *g == generation)
+        {
+            let zones = self.calculate_hier_zones();
+            self.hier_zone_cache = Some((generation, Box::new(zones)));
+        }
+        let cache = self.hier_zone_cache.as_ref().unwrap();
+        let zones: &ZoneData = &cache.1;
         // C++ derives bridge jumps from layer data; callers may pass extra
         // endpoint pairs for bridges whose layer cells are not stamped here.
         let mut jumps = self.collect_connect_layer_jumps();
