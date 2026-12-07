@@ -284,6 +284,24 @@ impl GameLogic {
         self.unit_command_attack_with_source(id, target_id, false, false, -1, effects)
     }
 
+    /// C++ `aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI)`: the same
+    /// owned attack algorithm without player shroud gates, stamped CMD_FROM_AI.
+    pub(crate) fn unit_command_ai_attack_with_effects(
+        &mut self,
+        id: ObjectId,
+        target_id: ObjectId,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        if self.unit_refuses_ai_orders(id) {
+            return Ok(false);
+        }
+        if let Some(unit) = self.host_object_mut(id) {
+            unit.last_command_source =
+                crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
+        }
+        self.unit_command_attack_with_source(id, target_id, false, false, -1, effects)
+    }
+
     pub(super) fn unit_command_attack_with_source(
         &mut self,
         id: ObjectId,

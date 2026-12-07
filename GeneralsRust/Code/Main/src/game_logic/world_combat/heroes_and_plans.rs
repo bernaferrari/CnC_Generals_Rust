@@ -1827,7 +1827,10 @@ impl GameLogic {
                 move_range: HOST_CLEANUP_MAX_MOVE_DISTANCE,
                 next_shot_frame: self.frame,
             });
-        let _ = self.unit_command_move_to(cid, location);
+        // C++ CleanupHazardUpdate::setCleanupAreaParameters issues
+        // `aiMoveToPosition(pos, CMD_FROM_AI)` — explicitly AI-sourced so a
+        // later player/script order is detectable and aborts the cleanup.
+        self.unit_command_ai_move_to(cid, location);
 
         let entry_id = self.cleanup_areas.alloc_id();
         self.cleanup_areas.record_activation(HostCleanupArea {
@@ -1916,7 +1919,8 @@ impl GameLogic {
                 let dz = cpos.z - hpos.z;
                 let attack = HOST_CLEANUP_WEAPON_ATTACK_RANGE;
                 if dx * dx + dz * dz > attack * attack {
-                    let _ = self.unit_command_move_to(order.caster_id, hpos);
+                    // C++ CleanupHazardUpdate moves are CMD_FROM_AI (cpp:165).
+                    self.unit_command_ai_move_to(order.caster_id, hpos);
                     keep.push(order);
                     continue;
                 }
@@ -1945,7 +1949,8 @@ impl GameLogic {
             } else if arriving {
                 // Area is clean and we are at the click — C++ m_moveRange = 0.
             } else {
-                let _ = self.unit_command_move_to(order.caster_id, order.location);
+                // C++ CleanupHazardUpdate.cpp:165 `aiMoveToPosition(&m_pos, CMD_FROM_AI)`.
+                self.unit_command_ai_move_to(order.caster_id, order.location);
                 keep.push(order);
             }
         }

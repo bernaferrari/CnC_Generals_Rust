@@ -72,7 +72,10 @@ impl BridgeRepairEffect {
                 mut position,
             } => {
                 let _ = world.adjust_to_possible_destination(dozer, &mut position);
-                let _ = world.unit_command_move_to(dozer, position);
+                // C++ AIPlayer.cpp:2372 `aiMoveToPosition(&pos, CMD_FROM_AI)` —
+                // the bridge-repair dozer return is AI-sourced and unclipped;
+                // the player path would stamp CMD_FROM_PLAYER and clip the goal.
+                world.unit_command_ai_move_to(dozer, position);
                 false
             }
         }

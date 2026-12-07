@@ -1197,6 +1197,23 @@ impl GameLogic {
         }
     }
 
+    /// C++ wander hops are `AIInternalMoveToState` internal movement
+    /// (AIStates.cpp AIWanderState/AIWanderInPlaceState): computePath plus
+    /// locomotor movement without any command dispatch — no command-source
+    /// stamp, no player clipping, no aiDoCommand interception. Routing the
+    /// hop through the player move path stamps CMD_FROM_PLAYER on a unit the
+    /// player never ordered (and player-clips the hop goal).
+    fn host_wander_internal_move(&mut self, id: ObjectId, dest: glam::Vec3) {
+        if self.host_object(id).is_some_and(|unit| {
+            !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit)
+        }) {
+            if let Some(unit) = self.host_object_mut(id) {
+                unit.set_adjust_destinations(false);
+            }
+        }
+        let _ = self.assign_unit_path(id, dest, &[]);
+    }
+
     /// C++ `AIWanderInPlaceState::chooseNewGoal` — loco radius, re-pick each hop.
     pub(in crate::game_logic) fn host_wander_in_place(&mut self, id: ObjectId, origin: glam::Vec3) {
         let Some(object) = self.host_object(id) else {
@@ -1209,7 +1226,7 @@ impl GameLogic {
                 .set_wander(Some(WanderState::InPlace(WanderInPlace::new(origin, dest, id.0))));
         }
         if host_wander_horiz_dist_sq(dest, origin) > 0.25 {
-            let _ = self.unit_command_move_to(id, dest);
+            self.host_wander_internal_move(id, dest);
         }
     }
 
@@ -1374,7 +1391,7 @@ impl GameLogic {
         }
         for (id, state) in reissue {
             if host_wander_horiz_dist_sq(state.hop, state.origin) > 0.25 {
-                let _ = self.unit_command_move_to(id, state.hop);
+                self.host_wander_internal_move(id, state.hop);
             }
         }
         for id in flee {

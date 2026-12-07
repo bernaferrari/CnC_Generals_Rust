@@ -165,20 +165,31 @@ impl GameLogic {
     }
 
     /// C++ `HackInternetAIUpdate::aiDoCommand`: PACKING on HACK_INTERNET/PACKING.
+    /// C++ `m_pendingCommand.store(*parms)` retains the full command parms, so
+    /// the issuing command's source (stamped before dispatch reaches here) is
+    /// held with the pending record and replayed after PACKING completes.
     pub(super) fn note_hacker_ai_command(
         &mut self,
         id: ObjectId,
         pending: crate::game_logic::host_hacker_income::PendingHackerCommand,
     ) -> bool {
-        let pack_frames = self
+        let (pack_frames, source) = self
             .objects
             .get(&id)
-            .and_then(|obj| obj.thing().template.hack_internet_ai_update)
-            .map(|meta| meta.pack_time_frames)
-            .unwrap_or(0);
+            .map(|obj| {
+                (
+                    obj.thing()
+                        .template
+                        .hack_internet_ai_update
+                        .map(|meta| meta.pack_time_frames)
+                        .unwrap_or(0),
+                    obj.last_command_source,
+                )
+            })
+            .unwrap_or((0, crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER));
         if self
             .hacker_income
-            .request_pack(id, self.frame, pack_frames, pending)
+            .request_pack(id, self.frame, pack_frames, pending, source)
         {
             self.leftover_sa_set_pack_model(id, false, true, false);
             self.queue_resolved_per_unit_sound(

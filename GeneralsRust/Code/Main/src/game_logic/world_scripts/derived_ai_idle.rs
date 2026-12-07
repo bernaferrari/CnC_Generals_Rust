@@ -84,6 +84,7 @@ impl GameLogic {
             if self.hacker_income.replace_packing_command(
                 id,
                 crate::game_logic::host_hacker_income::PendingHackerCommand::AiIdle,
+                crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
             ) {
                 return Ok(true);
             }

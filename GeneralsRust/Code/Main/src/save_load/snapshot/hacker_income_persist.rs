@@ -81,7 +81,7 @@ pub struct HackerIncomeRegistrySnapshot {
     pub next_deposit_frame: Vec<(ObjectId, u32)>,
     pub pack_phase: Vec<(ObjectId, HackerInternetPhase)>,
     pub pack_until_frame: Vec<(ObjectId, u32)>,
-    pub pending_command: Vec<(ObjectId, PendingHackerCommandSnapshot)>,
+    pub pending_command: Vec<(ObjectId, PendingHackerCommandSnapshot, u32)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,9 +128,9 @@ pub(crate) fn validate_typed_payload(row: &HackerIncomeRecordSnapshot) -> SaveLo
     )?;
     validate_unique_keys(
         "pending-command",
-        registry.pending_command.iter().map(|(id, _)| *id),
+        registry.pending_command.iter().map(|(id, _, _)| *id),
     )?;
-    for (_, command) in &registry.pending_command {
+    for (_, command, _) in &registry.pending_command {
         match command {
             PendingHackerCommandSnapshot::MoveTo(bits) => {
                 if bits.iter().any(|bits| !f32::from_bits(*bits).is_finite()) {
@@ -274,6 +274,7 @@ mod tests {
             200,
             30,
             PendingHackerCommand::MoveTo(Vec3::new(8.0, 0.0, 4.0)),
+            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
         ));
 
         let builder = super::super::SnapshotBuilder::new();
@@ -322,7 +323,10 @@ mod tests {
         );
         assert_eq!(
             restored.hacker_income.take_finished_pack(packing, 230),
-            Some(PendingHackerCommand::MoveTo(Vec3::new(8.0, 0.0, 4.0)))
+            Some((
+                PendingHackerCommand::MoveTo(Vec3::new(8.0, 0.0, 4.0)),
+                crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
+            ))
         );
         assert!(!restored.hacker_income.is_hacking(ObjectId(99)));
     }
@@ -351,7 +355,7 @@ mod derived_ai_idle_native_tests {
         assert!(
             source
                 .hacker_income
-                .request_pack(id, 10, 30, PendingHackerCommand::AiIdle)
+                .request_pack(id, 10, 30, PendingHackerCommand::AiIdle, crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI)
         );
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.hacker_income = capture_record(&source).unwrap();
@@ -361,7 +365,7 @@ mod derived_ai_idle_native_tests {
         assert!(
             restored
                 .hacker_income
-                .request_pack(id, 1, 30, PendingHackerCommand::Stop)
+                .request_pack(id, 1, 30, PendingHackerCommand::Stop, crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER)
         );
         apply(snapshot.lifecycle_records.hacker_income.as_ref(), &mut restored).unwrap();
         assert_eq!(
@@ -408,6 +412,7 @@ mod typed_wire_tests {
                         2.0f32.to_bits(),
                         3.0f32.to_bits(),
                     ]),
+                    crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
                 )],
                 ..Default::default()
             },

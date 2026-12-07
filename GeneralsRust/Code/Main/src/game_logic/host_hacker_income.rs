@@ -271,9 +271,11 @@ pub struct HostHackerIncomeRegistry {
     /// Frame when the current unpack/pack pose completes.
     #[serde(default)]
     pack_until_frame: HashMap<ObjectId, u32>,
-    /// Command stored while PACKING (C++ `m_hasPendingCommand`).
+    /// Command stored while PACKING (C++ `m_hasPendingCommand`). The `u32` is
+    /// the original `AICommandParms` command source (C++ `m_pendingCommand`
+    /// stores the full parms, so the replayed command keeps its source).
     #[serde(default)]
-    pending_command: HashMap<ObjectId, PendingHackerCommand>,
+    pending_command: HashMap<ObjectId, (PendingHackerCommand, u32)>,
 }
 
 impl HostHackerIncomeRegistry {
@@ -295,7 +297,7 @@ impl HostHackerIncomeRegistry {
             pending_command: record
                 .pending_command
                 .iter()
-                .map(|(id, command)| (*id, (*command).into()))
+                .map(|(id, command, source)| (*id, ((*command).into(), *source)))
                 .collect(),
         }
     }
@@ -315,7 +317,7 @@ impl HostHackerIncomeRegistry {
             next_deposit_frame: self.next_deposit_frame.into_iter().collect(),
             pack_phase: self.pack_phase.into_iter().collect(),
             pack_until_frame: self.pack_until_frame.into_iter().collect(),
-            pending_command: self.pending_command.into_iter().map(|(id, command)| (id, command.into())).collect(),
+            pending_command: self.pending_command.into_iter().map(|(id, (command, source))| (id, command.into(), source)).collect(),
         }
     }
 
@@ -391,7 +393,7 @@ impl HostHackerIncomeRegistry {
 
     /// C++ `m_hasPendingCommand` / `m_pendingCommand` peek.
     pub fn peek_pending_command(&self, hacker_id: ObjectId) -> Option<PendingHackerCommand> {
-        self.pending_command.get(&hacker_id).copied()
+        self.pending_command.get(&hacker_id).map(|(command, _)| *command)
     }
 
     /// Frame when UNPACKING / PACKING pose completes.
@@ -413,21 +415,25 @@ impl HostHackerIncomeRegistry {
         &mut self,
         hacker_id: ObjectId,
         command: PendingHackerCommand,
+        source: u32,
     ) -> bool {
         if self.pack_phase.get(&hacker_id) != Some(&HackerInternetPhase::Packing) {
             return false;
         }
-        self.pending_command.insert(hacker_id, command);
+        self.pending_command.insert(hacker_id, (command, source));
         true
     }
 
     /// C++ `aiDoCommand` while HACK_INTERNET/PACKING: hold the order and pack.
+    /// `source` is the issuing command's `AICommandParms` source, retained so
+    /// the post-PACKING replay re-issues the command with its original source.
     pub fn request_pack(
         &mut self,
         hacker_id: ObjectId,
         current_frame: u32,
         pack_frames: u32,
         pending: PendingHackerCommand,
+        source: u32,
     ) -> bool {
         match self.pack_phase.get(&hacker_id).copied() {
             Some(HackerInternetPhase::Hacking) | Some(HackerInternetPhase::Packing) => {
@@ -437,7 +443,7 @@ impl HostHackerIncomeRegistry {
                     .insert(hacker_id, HackerInternetPhase::Packing);
                 self.pack_until_frame
                     .insert(hacker_id, current_frame.saturating_add(pack_frames));
-                self.pending_command.insert(hacker_id, pending);
+                self.pending_command.insert(hacker_id, (pending, source));
                 true
             }
             Some(HackerInternetPhase::Unpacking) | None => false,
@@ -462,7 +468,7 @@ impl HostHackerIncomeRegistry {
         &mut self,
         hacker_id: ObjectId,
         current_frame: u32,
-    ) -> Option<PendingHackerCommand> {
+    ) -> Option<(PendingHackerCommand, u32)> {
         if self.pack_phase.get(&hacker_id) != Some(&HackerInternetPhase::Packing) {
             return None;
         }

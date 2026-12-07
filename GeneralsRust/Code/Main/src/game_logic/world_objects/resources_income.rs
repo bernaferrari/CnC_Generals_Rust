@@ -1155,13 +1155,32 @@ impl GameLogic {
                 replay.push((id, pending));
             }
         }
-        for (id, pending) in replay {
+        for (id, (pending, source)) in replay {
+            // C++ `m_pendingCommand.reconstitute(parms)` re-issues the held
+            // command with its original `AICommandParms` source; replaying
+            // every move through the player path would stamp CMD_FROM_PLAYER
+            // and player-clip AI/script goals.
+            use crate::game_logic::host_command_button_hunt::{
+                HUNT_CMD_FROM_PLAYER, HUNT_CMD_FROM_SCRIPT,
+            };
             match pending {
                 PendingHackerCommand::MoveTo(destination) => {
-                    let _ = self.unit_command_move_to(id, destination);
+                    if source == HUNT_CMD_FROM_PLAYER {
+                        let _ = self.unit_command_move_to(id, destination);
+                    } else if source == HUNT_CMD_FROM_SCRIPT {
+                        let _ = self.unit_command_script_move_to(id, destination);
+                    } else {
+                        self.unit_command_ai_move_to(id, destination);
+                    }
                 }
                 PendingHackerCommand::Attack(target_id) => {
-                    self.unit_command_attack_with_effects(id, target_id, effects)?;
+                    if source == HUNT_CMD_FROM_PLAYER {
+                        self.unit_command_attack_with_effects(id, target_id, effects)?;
+                    } else if source == HUNT_CMD_FROM_SCRIPT {
+                        self.unit_command_script_attack_with_effects(id, target_id, effects)?;
+                    } else {
+                        self.unit_command_ai_attack_with_effects(id, target_id, effects)?;
+                    }
                 }
                 PendingHackerCommand::AiIdle => {
                     self.unit_command_ai_idle_owned_with_effects(id, effects)?;
