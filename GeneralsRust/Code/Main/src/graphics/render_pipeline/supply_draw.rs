@@ -3,18 +3,9 @@ use super::*;
 use crate::assets::{W3DModel, W3dRenderObjectPrototypeKind};
 use crate::game_logic::NativeSlaveSource;
 use game_client::core::PresentationDirectDrawableBindingKey;
-use game_engine::common::thing::thing_template::ModuleInfo;
-use game_engine::common::model_condition::ModelConditionFlags;
-use gamelogic::object::draw::{W3DModelDrawModuleData, W3DSupplyDrawModuleData};
+use generals_presentation::supply_draw::{SupplyBoneLatch, SupplyDrawPlan};
 use installed_draw_pose::InstalledDrawObject;
 use native_pose_loan::NativeInstalledPoseLoan;
-
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct SupplyBoneLatch {
-    prefix: String,
-    total: i32,
-    shown: i32,
-}
 
 impl NativeInstalledPoseLoan<'_> {
     #[allow(clippy::too_many_arguments)]
@@ -22,7 +13,7 @@ impl NativeInstalledPoseLoan<'_> {
         &mut self,
         source: &NativeSlaveSource,
         binding: PresentationDirectDrawableBindingKey,
-        declarations: &ModuleInfo,
+        draw_plan: &SupplyDrawPlan,
         global_data: &parking_lot::RwLock<game_engine::common::global_data::GlobalData>,
         max: i32,
         current: i32,
@@ -33,12 +24,8 @@ impl NativeInstalledPoseLoan<'_> {
         self.validate_object_retirement(&source.identity, binding)
             .map_err(str::to_owned)?;
         let owner = NativeDrawOwnerId::Actor(source.identity.object_id());
-        let condition = ModelConditionFlags::from_bits_retain(condition_bits);
-        for (index, entry) in declarations.iter().enumerate() {
-            if !entry.name.as_str().eq_ignore_ascii_case("W3DSupplyDraw") {
-                continue;
-            }
-            let index = u32::try_from(index).map_err(|_| "invalid supply module index")?;
+        for listener in &draw_plan.listeners {
+            let index = u32::try_from(listener.module_index).map_err(|_| "invalid supply module index")?;
             self.validate_binding(&source.identity, binding, index)
                 .map_err(|error| format!("receiving supply binding unavailable: {error:?}"))?;
             let Some(module) = self.drawable_visual_states.get(&(owner, index)) else {
@@ -53,32 +40,19 @@ impl NativeInstalledPoseLoan<'_> {
                     crate::game_logic::ObjectId(source.identity.object_id()),
                     graphics,
                 );
-                let prefix = {
-                    let data = entry.data.read();
-                    let supply = data
-                        .downcast_ref::<W3DSupplyDrawModuleData>()
-                        .ok_or("receiving supply Draw module type differs from its declaration")?;
-                    supply.supply_bone_prefix.as_str().to_owned()
-                };
+                let prefix = listener.prefix.as_ref().map_err(|&error| error)?;
                 let total = if prefix.is_empty() {
                     0
                 } else {
                     let global_data = global_data.read();
                     self.count_public_supply_bones(
-                        declarations,
-                        &condition,
-                        &global_data.standard_public_bones,
-                        &prefix,
+                        draw_plan, condition_bits, &global_data.standard_public_bones, prefix,
                     )?
                 };
                 self.drawable_visual_states
                     .get_mut(&(owner, index))
                     .expect("validated supply Draw owner")
-                    .supply_bones = Some(SupplyBoneLatch {
-                    prefix,
-                    total,
-                    shown: total,
-                });
+                    .supply_bones = Some(SupplyBoneLatch::new(prefix.clone(), total));
             }
             let module = self
                 .drawable_visual_states
@@ -88,36 +62,24 @@ impl NativeInstalledPoseLoan<'_> {
                 .supply_bones
                 .as_mut()
                 .expect("first supply call latches");
-            let total = latch.total;
-            // W3DSupplyDraw.cpp:60–80. Retail authored positive denominators
-            // use this signed conversion. Leave an undefined conversion alone.
-            let next = (total as f32 * (current as f32 / max as f32)).ceil();
-            if !(-2_147_483_648.0..2_147_483_648.0).contains(&next) {
+            let Some(visibility) = latch.apply_stock(max, current) else {
                 continue;
-            }
-            let next = (next as i32).min(total);
-            if next == latch.shown {
-                continue;
-            }
-            let low = latch.shown.min(next);
-            let high = latch.shown.max(next);
-            let hidden = next < latch.shown;
+            };
             if let InstalledDrawObject::Ready(pose) = &mut module.installed_draw_pose {
                 for (ordinal, name) in pose.model.supply_child_indices(&latch.prefix) {
-                    if ordinal > low && ordinal <= high {
-                        pose.write_supply_child_visibility(&name, hidden);
+                    if visibility.ordinals.contains(&ordinal) {
+                        pose.write_supply_child_visibility(&name, visibility.hidden);
                     }
                 }
             }
-            latch.shown = next;
         }
         Ok(())
     }
 
     fn count_public_supply_bones(
         &self,
-        declarations: &ModuleInfo,
-        condition: &ModelConditionFlags,
+        draw_plan: &SupplyDrawPlan,
+        condition_bits: u128,
         standard_public: &[String],
         prefix: &str,
     ) -> Result<i32, String> {
@@ -132,41 +94,23 @@ impl NativeInstalledPoseLoan<'_> {
             .lock()
             .map_err(|_| "receiving supply asset owner poisoned")?;
         let mut count = 0;
-        for entry in declarations.iter() {
-            let data = entry.data.read();
-            let model_draw = if let Some(supply) = data.downcast_ref::<W3DSupplyDrawModuleData>() {
-                &supply.base
-            } else if let Some(model) = data.downcast_ref::<W3DModelDrawModuleData>() {
-                model
-            } else if matches!(entry.name.as_str(), "W3DDefaultDraw" | "W3DLaserDraw") {
-                // These ObjectDraw interfaces have no pristine ModelDraw palette.
-                continue;
-            } else {
-                return Err(format!(
-                    "unsupported pristine supply Draw type '{}'",
-                    entry.name
-                ));
-            };
-            let Some(state) = model_draw.find_best_info(condition) else {
+        for model in &draw_plan.pristine_models {
+            let model = model.as_ref()
+                .map_err(|class| format!("unsupported pristine supply Draw type '{class}'"))?;
+            let Some(state) = model.selected_state(condition_bits) else {
                 continue;
             };
-            if state.model_name.is_empty() || state.model_name.is_none() {
+            let key = state.model.as_str();
+            if key.is_empty() {
                 continue;
             }
-            let public = standard_public
-                .iter()
-                .map(String::as_str)
-                .chain(
-                    model_draw
-                        .extra_public_bones
-                        .iter()
-                        .map(|name| name.as_str()),
-                )
-                .chain(state.public_bones.iter().map(|name| name.as_str()));
+            let public = standard_public.iter()
+                .chain(&model.module_bones)
+                .chain(&state.bones)
+                .map(String::as_str);
             if !public.clone().any(|name| admits_supply_names(name, prefix)) {
                 continue;
             }
-            let key = state.model_name.as_str();
             // W3DModelDraw.cpp:583–609 validates pristine bones against
             // the exact authored RenderObj, creating it if needed. The
             // presentation model cache does not admit that prototype.
@@ -279,7 +223,7 @@ impl RenderPipeline {
         let prefix = state
             .supply_bones
             .as_ref()
-            .map_or("SUP", |latch| latch.prefix.as_str());
+            .map_or("SUP", |latch| latch.prefix.as_ref());
         let mut visible: Vec<_> = pose
             .model
             .meshes

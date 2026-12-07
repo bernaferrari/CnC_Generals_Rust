@@ -259,6 +259,8 @@ impl ReceivingDrawModels {
 #[derive(Debug, Clone)]
 pub(crate) struct ReceivingClientTemplate {
     definition: Arc<game_engine::common::thing::thing_template::AdmittedReceivingTemplate>,
+    #[cfg(feature = "game_client")]
+    supply_draw: Option<Arc<generals_presentation::supply_draw::SupplyDrawPlan>>,
     crate_collides: Option<Arc<[AuthoredCrateCollide]>>,
     sticky_bomb_offset_z: Option<f32>,
     pub(crate) open_contain_exit: Option<generals_sim::containment_exit::OpenContainExit>,
@@ -438,10 +440,62 @@ impl ReceivingClientTemplate {
     }
 
     #[cfg(feature = "game_client")]
-    pub(crate) fn receiving_supply_draw_modules(
-        &self,
-    ) -> &game_engine::common::thing::thing_template::ModuleInfo {
-        self.definition.draw_modules()
+    pub(crate) fn supply_draw(&self) -> Option<&generals_presentation::supply_draw::SupplyDrawPlan> {
+        self.supply_draw.as_deref()
+    }
+
+    #[cfg(feature = "game_client")]
+    fn freeze_supply_draw(
+        draws: &game_engine::common::thing::thing_template::ModuleInfo,
+    ) -> Option<Arc<generals_presentation::supply_draw::SupplyDrawPlan>> {
+        use gamelogic::object::draw::{W3DModelDrawModuleData, W3DSupplyDrawModuleData};
+        use generals_presentation::supply_draw::{
+            SupplyDrawListener, SupplyDrawPlan, SupplyPublicBonePalette, SupplyPublicBoneState,
+        };
+
+        let listeners = draws.iter().enumerate().filter_map(|(module_index, entry)| {
+            if !entry.name.as_str().eq_ignore_ascii_case("W3DSupplyDraw") {
+                return None;
+            }
+            let data = entry.data.read();
+            let prefix = data.downcast_ref::<W3DSupplyDrawModuleData>()
+                .map(|supply| Arc::from(supply.supply_bone_prefix.as_str()))
+                .ok_or("receiving supply Draw module type differs from its declaration");
+            Some(SupplyDrawListener { module_index, prefix })
+        }).collect::<Box<[_]>>();
+        if listeners.is_empty() {
+            return None;
+        }
+
+        let pristine_models = draws.iter().filter_map(|entry| {
+            let data = entry.data.read();
+            let model = if let Some(supply) = data.downcast_ref::<W3DSupplyDrawModuleData>() {
+                &supply.base
+            } else if let Some(model) = data.downcast_ref::<W3DModelDrawModuleData>() {
+                model
+            } else if matches!(entry.name.as_str(), "W3DDefaultDraw" | "W3DLaserDraw") {
+                return None;
+            } else {
+                return Some(Err(entry.name.as_str().to_owned()));
+            };
+            Some(Ok(SupplyPublicBonePalette {
+                ignored_conditions: model.ignore_condition_states.bits(),
+                default_state: model.default_state as usize,
+                module_bones: model.extra_public_bones.iter()
+                    .map(|name| name.as_str().to_owned()).collect(),
+                states: model.condition_states.iter().map(|state| SupplyPublicBoneState {
+                    conditions: state.conditions_yes.iter().map(|mask| mask.bits()).collect(),
+                    model: if state.model_name.is_none() {
+                        String::new()
+                    } else {
+                        state.model_name.as_str().to_owned()
+                    },
+                    bones: state.public_bones.iter()
+                        .map(|name| name.as_str().to_owned()).collect(),
+                }).collect(),
+            }))
+        }).collect();
+        Some(Arc::new(SupplyDrawPlan { listeners, pristine_models }))
     }
 
     /// W3DTreeDraw registers with the terrain tree buffer and leaves decal
@@ -738,6 +792,8 @@ impl ReceivingClientTemplate {
                 }))
             });
         Self {
+            #[cfg(feature = "game_client")]
+            supply_draw: Self::freeze_supply_draw(template.draw_modules()),
             definition: template,
             crate_collides,
             sticky_bomb_offset_z,

@@ -25,7 +25,7 @@ pub(super) struct ObjectVisualState {
 
     pub installed_draw_pose: installed_draw_pose::InstalledDrawObject,
     #[cfg(feature = "game_client")]
-    pub(super) supply_bones: Option<super::supply_draw::SupplyBoneLatch>,
+    pub(super) supply_bones: Option<generals_presentation::supply_draw::SupplyBoneLatch>,
     #[cfg(feature = "game_client")]
     pub(super) native_supply_draw: bool,
     pub identity: Option<FrozenVisualDrawIdentity>,

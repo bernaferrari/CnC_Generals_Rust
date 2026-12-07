@@ -414,7 +414,7 @@ pub(crate) trait NativeViewEffects {
     fn update_drawable_supply_status(
         &mut self,
         _source: &NativeSlaveSource,
-        _declarations: &game_engine::common::thing::thing_template::ModuleInfo,
+        _draw_plan: Option<&generals_presentation::supply_draw::SupplyDrawPlan>,
         _global_data: &parking_lot::RwLock<game_engine::common::global_data::GlobalData>,
         _maximum: i32,
         _current: i32,

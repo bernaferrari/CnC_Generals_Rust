@@ -144,6 +144,20 @@ pub struct TerrainTreeAddRequest {
     pub parameters: TreeModuleData,
 }
 
+/// C++ SparseMatchFinder maximizes matching bits, then minimizes extra bits,
+/// retaining the first authored state when the scores tie.
+pub fn best_draw_condition_state(
+    query: u128,
+    rows: impl IntoIterator<Item = (usize, u128)>,
+) -> Option<usize> {
+    rows.into_iter()
+        .min_by_key(|&(_, mask)| (
+            std::cmp::Reverse((query & mask).count_ones()),
+            (mask & !query).count_ones(),
+        ))
+        .map(|(index, _)| index)
+}
+
 /// Description of a terrain decal to create or replace (C++ `Shadow::ShadowTypeInfo`).
 #[derive(Clone, Debug)]
 pub struct TerrainDecalDesc {

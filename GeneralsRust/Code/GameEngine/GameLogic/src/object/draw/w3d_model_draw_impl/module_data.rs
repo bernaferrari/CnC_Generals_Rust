@@ -343,47 +343,17 @@ impl W3DModelDrawModuleData {
     /// 1. Maximizing the number of matching "yes" bits
     /// 2. Minimizing extraneous "yes" bits (bits set in the state but not in the query)
     pub fn find_best_info(&self, conditions: &ModelConditionFlags) -> Option<&ModelConditionInfo> {
-        let filtered_conditions = *conditions & !self.ignore_condition_states;
-        let mut best_match: Option<&ModelConditionInfo> = None;
-        let mut best_yes_match = 0;
-        let mut best_yes_extraneous_bits = i32::MAX;
-
-        // Iterate through all condition states
-        for state in &self.condition_states {
-            // Each state can have multiple condition flag combinations (conditions_yes)
-            for yes_flags in &state.conditions_yes {
-                // Count how many bits match between query and state
-                let yes_match = (filtered_conditions.bits() & yes_flags.bits()).count_ones() as i32;
-
-                // Count extraneous bits: bits set in state but not in query
-                let yes_extraneous_bits =
-                    (yes_flags.bits() & !filtered_conditions.bits()).count_ones() as i32;
-
-                // Select best match:
-                // - Prefer more matching bits
-                // - If tied, prefer fewer extraneous bits
-                // Reference: W3DModelDraw.cpp:133-143
-                if yes_match > best_yes_match
-                    || (yes_match == best_yes_match
-                        && yes_extraneous_bits < best_yes_extraneous_bits)
-                {
-                    best_match = Some(state);
-                    best_yes_match = yes_match;
-                    best_yes_extraneous_bits = yes_extraneous_bits;
-                }
-            }
-        }
-
-        // If no match found, return default state or first state
-        best_match.or_else(|| {
-            if self.default_state >= 0
-                && (self.default_state as usize) < self.condition_states.len()
-            {
-                self.condition_states.get(self.default_state as usize)
-            } else {
-                self.condition_states.first()
-            }
-        })
+        generals_presentation::draw::best_draw_condition_state(
+            conditions.bits() & !self.ignore_condition_states.bits(),
+            self.condition_states.iter().enumerate().flat_map(|(index, state)| {
+                state.conditions_yes.iter().map(move |mask| (index, mask.bits()))
+            }),
+        )
+        .map_or_else(
+            || self.condition_states.get(self.default_state as usize)
+                .or_else(|| self.condition_states.first()),
+            |index| self.condition_states.get(index),
+        )
     }
 }
 

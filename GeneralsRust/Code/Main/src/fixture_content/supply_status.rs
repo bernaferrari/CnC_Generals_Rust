@@ -6,10 +6,8 @@ use crate::presentation_frame::camera::build::SlaveCameraSample;
 use game_client::{
     core::game_client::NativeDrawableBirthContext, drawable::drawable::NativeAmbientAudio,
 };
-use game_engine::common::{
-    global_data::GlobalData,
-    thing::{module_factory::ModuleFactory, thing_template::ModuleInfo},
-};
+use game_engine::common::{global_data::GlobalData, thing::module_factory::ModuleFactory};
+use generals_presentation::supply_draw::SupplyDrawPlan;
 
 pub(crate) struct SupplyStatus {
     pub(crate) object_id: ObjectId,
@@ -64,7 +62,7 @@ impl NativeViewEffects for SupplyStatusRecorder {
     fn update_drawable_supply_status(
         &mut self,
         source: &NativeSlaveSource,
-        draws: &ModuleInfo,
+        _: Option<&SupplyDrawPlan>,
         _: &parking_lot::RwLock<GlobalData>,
         maximum: i32,
         current: i32,
@@ -74,7 +72,7 @@ impl NativeViewEffects for SupplyStatusRecorder {
             maximum,
             current,
             condition_bits: source.condition_bits,
-            draw_modules: draws.iter().count(),
+            draw_modules: source.receiving_draw_models.module_class_names().len(),
         });
         true
     }

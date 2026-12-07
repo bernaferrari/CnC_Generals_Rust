@@ -636,7 +636,7 @@ impl crate::game_logic::GameLogic {
             source.condition_bits = (source.condition_bits & !carry)
                 | if current > 0 { carry } else { 0 };
             let accepted = view.update_drawable_supply_status(
-                &source, template.receiving_supply_draw_modules(),
+                &source, template.supply_draw(),
                 &self.world_services.common().system.runtime_global_data, max, current,
             );
             if accepted

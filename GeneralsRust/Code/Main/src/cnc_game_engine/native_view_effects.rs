@@ -579,7 +579,7 @@ impl NativeViewEffects for NativeRendererViewEffects<'_> {
     fn update_drawable_supply_status(
         &mut self,
         source: &crate::game_logic::NativeSlaveSource,
-        declarations: &game_engine::common::thing::thing_template::ModuleInfo,
+        draw_plan: Option<&generals_presentation::supply_draw::SupplyDrawPlan>,
         global_data: &parking_lot::RwLock<game_engine::common::global_data::GlobalData>,
         maximum: i32,
         current: i32,
@@ -606,10 +606,11 @@ impl NativeViewEffects for NativeRendererViewEffects<'_> {
             self.poses.mark_receiving_drawable_conditions(source, bits, self.graphics);
         }
         let drawables = &mut self.drawables;
-        if let Err(error) = self.poses.receive_supply_status(
+        if let Some(draw_plan) = draw_plan
+            && let Err(error) = self.poses.receive_supply_status(
             source,
             key,
-            declarations,
+            draw_plan,
             global_data,
             maximum,
             current,

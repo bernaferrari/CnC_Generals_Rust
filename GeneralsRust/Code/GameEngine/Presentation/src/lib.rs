@@ -15,6 +15,7 @@ pub mod hooks;
 pub mod hud;
 pub mod objective;
 pub mod shroud;
+pub mod supply_draw;
 pub mod tint_envelope;
 pub mod viewport_filter;
 pub mod weapon_visual_dispatch;
