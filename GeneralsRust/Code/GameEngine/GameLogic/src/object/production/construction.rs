@@ -400,22 +400,29 @@ impl FoundationValidator {
                         let act = world.object_registry().with_object(object_id, |obj_guard| {
                             // PartitionFilterWouldCollide: only exact shape overlap
                             // (xy shape test behind the vertical z gate) can block.
-                            let Some(build_geom_sim) = build_geom_sim.as_ref() else {
-                                return BlockAct::Continue;
+                            // A missing template has no authored geometry at all —
+                            // C++ cannot even run isLocationClearOfObjects then — so
+                            // the boundary-admitted candidate keeps the pre-exactness
+                            // residual and counts as overlapping.
+                            let overlaps = match build_geom_sim.as_ref() {
+                                Some(build_geom_sim) => {
+                                    let obj_geom_sim = crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(
+                                        &obj_guard.get_geometry_info().shape,
+                                    );
+                                    let obj_pos = *obj_guard.get_position();
+                                    let obj_angle = obj_guard.get_orientation();
+                                    partition.geom_collides_with_geom(
+                                        position,
+                                        build_geom_sim,
+                                        angle,
+                                        &obj_pos,
+                                        &obj_geom_sim,
+                                        obj_angle,
+                                    )
+                                }
+                                None => true,
                             };
-                            let obj_geom_sim = crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(
-                                &obj_guard.get_geometry_info().shape,
-                            );
-                            let obj_pos = *obj_guard.get_position();
-                            let obj_angle = obj_guard.get_orientation();
-                            if !partition.geom_collides_with_geom(
-                                position,
-                                build_geom_sim,
-                                angle,
-                                &obj_pos,
-                                &obj_geom_sim,
-                                obj_angle,
-                            ) {
+                            if !overlaps {
                                 return BlockAct::Continue;
                             }
 
