@@ -289,6 +289,19 @@ impl CnCGameEngine {
         None
     }
 
+    /// C++ `ControlBarCallback.cpp:251-261`: the radar executes an armed
+    /// special power only when its button requires a target position.  Other
+    /// armed GUI commands are deliberately not radar context commands.
+    pub(super) fn pending_minimap_special_power_accepts_position(&self) -> bool {
+        let Some(kind) = self.pending_map_command.as_ref() else {
+            return false;
+        };
+        matches!(
+            kind,
+            PendingMapCommand::SpecialPower(_) | PendingMapCommand::ShortcutSpecialPower { .. }
+        ) && (self.pending_command_option_bits(kind) & Self::NEED_TARGET_POS) != 0
+    }
+
     /// Prime the immutable host-side barrel-topology catalogue for every
     /// Object template actually present in a freshly loaded world.
     ///

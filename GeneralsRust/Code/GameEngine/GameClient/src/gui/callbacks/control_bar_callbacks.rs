@@ -1243,7 +1243,7 @@ fn left_hud_handle_mouse_down(
             crate::message_stream::game_message::Coord3D::new(world.x, world.y, world.z);
 
         if let Some(pending_power) = ui.get_pending_special_power() {
-            if (pending_power.options & (CMD_NEED_TARGET_POS | CMD_ATTACK_OBJECTS_POSITION)) != 0 {
+            if (pending_power.options & CMD_NEED_TARGET_POS) != 0 {
                 emitted_messages.push(GameMessage::new(GameMessageType::DoSpecialPowerAtLocation(
                     pending_power.power_id,
                     world_pos,
@@ -1259,44 +1259,17 @@ fn left_hud_handle_mouse_down(
         }
 
         if let Some(pending_command) = ui.get_pending_command() {
-            if (pending_command.options & (CMD_NEED_TARGET_POS | CMD_ATTACK_OBJECTS_POSITION)) != 0
-            {
-                let pending_message = match pending_command.command_type {
-                    CommandType::DoAttackMoveTo => {
-                        Some(GameMessageType::DoAttackMoveTo(world_pos.clone()))
-                    }
-                    CommandType::DoGuardPosition => {
-                        Some(GameMessageType::DoGuardPosition(world_pos.clone(), 0))
-                    }
-                    CommandType::PlaceBeacon => {
-                        Some(GameMessageType::PlaceBeacon(world_pos.clone()))
-                    }
-                    CommandType::RemoveBeacon => {
-                        Some(GameMessageType::RemoveBeacon(world_pos.clone()))
-                    }
-                    CommandType::SetRallyPoint => Some(GameMessageType::SetRallyPoint(
-                        pending_command.source_object_id,
-                        world_pos.clone(),
-                    )),
-                    _ => None,
-                };
-
-                if let Some(message) = pending_message {
-                    emitted_messages.push(GameMessage::new(message));
-                    ui.clear_pending_command();
-                    ui.clear_attack_move_to_mode();
-                    return;
-                }
+            if pending_command.command_type == CommandType::DoAttackMoveTo {
+                emitted_messages.push(GameMessage::new(GameMessageType::DoAttackMoveTo(
+                    world_pos.clone(),
+                )));
+                ui.clear_pending_command();
+                ui.clear_attack_move_to_mode();
+                return;
             }
         }
 
-        if ui.is_in_attack_move_to_mode() {
-            emitted_messages.push(GameMessage::new(GameMessageType::DoAttackMoveTo(
-                world_pos.clone(),
-            )));
-        } else {
-            emitted_messages.push(GameMessage::new(GameMessageType::DoMoveTo(world_pos)));
-        }
+        emitted_messages.push(GameMessage::new(GameMessageType::DoMoveTo(world_pos)));
     }
 
     ui.clear_attack_move_to_mode();

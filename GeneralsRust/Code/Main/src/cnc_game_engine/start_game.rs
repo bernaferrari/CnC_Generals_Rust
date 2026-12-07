@@ -1640,15 +1640,20 @@ impl CnCGameEngine {
                 self.host_player_look_at(world_pos);
             }
             MinimapActionKind::RightClick => {
-                // C++ LeftHUD handles an armed map-target command before its
-                // ordinary context-sensitive move/attack/gather order.  The
-                // typed Main bridge now makes this path live, so preserve the
-                // same ordering instead of silently turning a special power
-                // or attack-move click into an ordinary move.
-                if self.pending_map_command.is_some() {
-                    let location = self.clamp_command_position_to_map(world_pos);
-                    let target = self.find_object_at_position(location, true);
-                    self.commit_pending_map_command(location, target);
+                // C++ ControlBarCallback.cpp:251-292 — a non-pan radar click
+                // handles only a position-targeted special power or an armed
+                // attack-move.  Every other click is an unconditional move;
+                // it never picks an object and never reads modifier keys.
+                let location = self.clamp_command_position_to_map(world_pos);
+                if self.pending_minimap_special_power_accepts_position()
+                    || matches!(
+                        self.pending_map_command.as_ref(),
+                        Some(PendingMapCommand::AttackMove)
+                    )
+                {
+                    // The C++ radar passes no picked object to either command,
+                    // even when an object occupies the world position.
+                    self.commit_pending_map_command(location, None);
                 } else {
                     self.issue_minimap_move(world_pos);
                 }
@@ -2182,81 +2187,11 @@ impl CnCGameEngine {
             return;
         }
 
+        // C++ ControlBarCallback.cpp:289-292 posts MSG_DO_MOVETO directly.
+        // Radar clicks are not world context commands: no target picking, no
+        // force-move/waypoint modifiers, and no sticky-auto-attack rewrite.
         let clamped = self.clamp_command_position_to_map(world_pos);
-
-        // C++ InGameUI minimap RMB residual: same context-sensitive path as world
-        // right-click (attack enemy / gather / enter / move).
-        let target_object = self.find_object_at_position(clamped, true);
-        let ctrl = self.keys_pressed.iter().any(|k| {
-            matches!(
-                k,
-                winit::keyboard::Key::Named(winit::keyboard::NamedKey::Control)
-            )
-        });
-        let shift = self.keys_pressed.iter().any(|k| {
-            matches!(
-                k,
-                winit::keyboard::Key::Named(winit::keyboard::NamedKey::Shift)
-            )
-        });
-        let alt = self.sticky_waypoint_mode
-            || self.keys_pressed.iter().any(|k| {
-                matches!(
-                    k,
-                    winit::keyboard::Key::Named(winit::keyboard::NamedKey::Alt)
-                )
-            });
-
-        let context = crate::command_system::MouseCommandContext {
-            world_position: clamped,
-            target_object,
-            target_presentation: target_object.and_then(|id| self.presentation_target_hint(id)),
-            selected_presentation: self.presentation_selected_unit_hints(&selected),
-            presentation_box_select_units: Vec::new(),
-            presentation_select_similar_units: Vec::new(),
-            screen_position: glam::Vec2::new(self.mouse_position.0, self.mouse_position.1),
-            viewport_size: None,
-            world_min: None,
-            world_max: None,
-            mouse_button: crate::command_system::MouseButton::Right,
-            modifier_keys: crate::command_system::ModifierKeys { ctrl, shift, alt },
-            is_drag: false,
-            drag_start: None,
-            drag_end: None,
-            drag_start_world: None,
-            drag_end_world: None,
-        };
-
-        let mut cmd_sys = crate::command_system::CommandSystem::new();
-        // Wave 236: presentation-only mouse path when frame installed.
-        let command = cmd_sys.process_mouse_input(
-            &context,
-            &selected,
-            self.current_player_id,
-            self.presentation_mouse_game_logic(),
-        );
-
-        if let Some(mut command) = command {
-            if self.sticky_auto_attack {
-                if let crate::command_system::CommandType::MoveTo { destination, .. } =
-                    command.command_type
-                {
-                    command.command_type = crate::command_system::CommandType::AttackMoveTo {
-                        destination,
-                        max_shots: -1,
-                    };
-                }
-            }
-            self.host_queue_and_process_command(command);
-            return;
-        }
-
-        // Fail-closed fallback residual: move if context path produced nothing.
-        if self.sticky_auto_attack {
-            self.host_command_attack_move(self.current_player_id, clamped);
-        } else {
-            self.host_command_move(self.current_player_id, clamped);
-        }
+        self.host_command_move(self.current_player_id, clamped);
         self.play_sound_effect(SoundType::Command);
     }
 
