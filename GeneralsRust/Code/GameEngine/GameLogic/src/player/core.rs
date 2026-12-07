@@ -246,6 +246,14 @@ impl Player {
             is_skirmish_ai: false,
             current_enemy_player_index: None,
         };
+        // C++ invariant: every player carries self->ALLIES in m_playerRelations
+        // from construction onward (neutral branch Player.cpp:465; all players
+        // reseeded in PlayerList.cpp:197). Seeding here makes the invariant hold
+        // for every construction path so an explicit override can later win.
+        player
+            .player_relations
+            .map
+            .insert(player_index, Relationship::Allies);
         player.reset_rank_impl();
         player
     }
@@ -793,6 +801,11 @@ impl Player {
         self.tunnel_tracker = Some(TunnelTracker::new());
         self.resource_manager = Some(ResourceGatheringManager::new());
         self.player_relations.map.clear();
+        // C++ PlayerList::initFromDict reseeds self-ALLIES after the reset
+        // (PlayerList.cpp:197: "finally, make sure self & neutral are correct").
+        self.player_relations
+            .map
+            .insert(self.player_index, Relationship::Allies);
         if self.team_relations.is_none() {
             self.team_relations = Some(TeamRelationMap::new());
         }

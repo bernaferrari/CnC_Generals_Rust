@@ -22,11 +22,11 @@ impl Player {
             }
         }
 
-        // Check for player relationship override
+        // Check for player relationship override.
+        // C++ Player.cpp:557-568 consults only m_playerRelations: self is normally
+        // present as ALLIES (seeded at init per PlayerList.cpp:197) but an explicit
+        // override making a player hostile/neutral toward its own team must win.
         if let Some(controlling_player_id) = that_team.get_controlling_player_id() {
-            if controlling_player_id as PlayerIndex == self.player_index {
-                return Relationship::Allies;
-            }
             if let Some(&relationship) = self
                 .player_relations
                 .map

@@ -3052,7 +3052,13 @@ mod tests {
             false,
         ));
 
+        // C++ teams in reach always have a controlling player (neutral or
+        // otherwise); the ally lookup resolves through that player's seeded
+        // self-ALLIES entry (PlayerList.cpp:197). Mirror the reachable state.
+        let ship_player = Arc::new(RwLock::new(Player::new(0)));
+        player_list().write().unwrap().add_player(ship_player);
         let team = Arc::new(RwLock::new(Team::new("ShipTeam".into(), 0x00A0_8915)));
+        team.write().unwrap().set_controlling_player_id(Some(0));
         obj.set_team(Some(team.clone())).unwrap();
         let mut ally = Object::new_test(8916, 100.0);
         ally.set_team(Some(team)).unwrap();
@@ -3079,6 +3085,8 @@ mod tests {
             0,
             false,
         ));
+
+        player_list().write().unwrap().clear();
     }
 
     #[test]

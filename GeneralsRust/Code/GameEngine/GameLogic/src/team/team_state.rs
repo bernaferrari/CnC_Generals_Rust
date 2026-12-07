@@ -265,10 +265,8 @@ impl Team {
     /// Get relationship with another team
     /// Matches C++ Team.cpp:1447 Team::getRelationship
     pub fn get_relationship(&self, that_team: &Team) -> Relationship {
-        if self.get_id() == that_team.get_id() {
-            return Relationship::Allies;
-        }
-
+        // C++ Team.cpp:1447-1474 checks the override maps first with no same-team
+        // shortcut: a scripted override targeting a same-TeamID team must win.
         // Check for team-specific relationship override first
         if let Some(ref relations) = self.team_relations {
             if let Some(&relationship) = relations.map.get(&that_team.get_id()) {
