@@ -458,7 +458,7 @@ impl crate::game_logic::GameLogic {
         mut event: HostTransitionDamageFxEvent,
         source: Option<&crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>,
         _frame: u32,
-        _player: Option<u32>,
+        player: Option<u32>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let same_victim = |world: &Self| {
@@ -477,7 +477,8 @@ impl crate::game_logic::GameLogic {
             }
             match effect {
                 TransitionSlotEffect::Fx { name, loc, .. } => {
-                    let source_player = self.local_player_id().unwrap_or(0);
+                    let source_player =
+                        player.unwrap_or_else(|| self.local_player_id().unwrap_or(0));
                     let pose_source = self
                         .current_native_slave_source(victim_id, source_player)
                         .ok();
@@ -492,10 +493,21 @@ impl crate::game_logic::GameLogic {
                     }) else {
                         return Ok(());
                     };
-                    let _ = crate::game_logic::dispatch_fx_list_at_pos(name, position);
+                    use crate::game_logic::host_fx_list_dispatch::{
+                        DetachedFxSource, queue_detached_fx,
+                    };
+                    queue_detached_fx(
+                        name,
+                        DetachedFxSource::Position(position),
+                        player,
+                        self.world_services.shroud(),
+                        &self.world_services.common().ini.fx_list,
+                        &mut self.queued_audio_events,
+                    );
                 }
                 TransitionSlotEffect::Ocl { name, loc, .. } => {
-                    let source_player = self.local_player_id().unwrap_or(0);
+                    let source_player =
+                        player.unwrap_or_else(|| self.local_player_id().unwrap_or(0));
                     let pose_source = self
                         .current_native_slave_source(victim_id, source_player)
                         .ok();

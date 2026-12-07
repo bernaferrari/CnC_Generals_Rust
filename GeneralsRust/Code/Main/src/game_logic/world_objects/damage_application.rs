@@ -1139,7 +1139,7 @@ impl GameLogic {
                 event,
                 callback_source.as_ref(),
                 self.frame,
-                None,
+                body_particle_player,
                 effects,
             )?;
             if !self

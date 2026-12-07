@@ -121,11 +121,32 @@ pub fn dispatch_fx_list_at_object(name: &str, primary_id: u32, secondary_id: Opt
     gamelogic::helpers::get_fx_list_manager().is_some()
 }
 
-/// Admit Sound nuggets when the driving operation has no presentation receiver.
+pub(in crate::game_logic) enum DetachedFxSource<'a> {
+    Object(&'a crate::game_logic::Object),
+    Position(Vec3),
+}
+
 pub(in crate::game_logic) fn queue_detached_phase_fx(
     name: &str,
     object: &crate::game_logic::Object,
     at_object: bool,
+    viewer: Option<u32>,
+    shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
+    catalog: &parking_lot::RwLock<game_engine::common::ini::ini_fx_list::FXListStore>,
+    audio: &mut crate::game_logic::SessionAudio,
+) -> bool {
+    let source = if at_object {
+        DetachedFxSource::Object(object)
+    } else {
+        DetachedFxSource::Position(object.get_position())
+    };
+    queue_detached_fx(name, source, viewer, shroud, catalog, audio)
+}
+
+/// Admit Sound nuggets when the driving operation has no presentation receiver.
+pub(in crate::game_logic) fn queue_detached_fx(
+    name: &str,
+    source: DetachedFxSource<'_>,
     viewer: Option<u32>,
     shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
     catalog: &parking_lot::RwLock<game_engine::common::ini::ini_fx_list::FXListStore>,
@@ -138,18 +159,24 @@ pub(in crate::game_logic) fn queue_detached_phase_fx(
     if is_none_fx_list(name) {
         return false;
     }
-    let position = object.get_position();
     // FXList.cpp:782–805: the point form observes a cell; the object form
     // observes the primary's shroud and also binds its controlling player.
-    let visible = if at_object {
-        !crate::game_logic::GameLogic::host_fx_visibility_for(viewer, shroud, object.id.0)
-    } else {
-        viewer.is_some_and(|viewer| {
-            shroud.lock().is_ok_and(|shroud| {
-                shroud.get_shroud_state(viewer, &host_to_leftover_coord(position))
-                    == ShroudState::Visible
-            })
-        })
+    let (position, player_index, visible) = match source {
+        DetachedFxSource::Object(object) => (
+            object.get_position(),
+            object.owner_player_id.map(|player| player as i32),
+            !crate::game_logic::GameLogic::host_fx_visibility_for(viewer, shroud, object.id.0),
+        ),
+        DetachedFxSource::Position(position) => (
+            position,
+            None,
+            viewer.is_some_and(|viewer| {
+                shroud.lock().is_ok_and(|shroud| {
+                    shroud.get_shroud_state(viewer, &host_to_leftover_coord(position))
+                        == ShroudState::Visible
+                })
+            }),
+        ),
     };
     let catalog = catalog.read();
     let Some(list) = catalog.find_fx_list(name) else {
@@ -164,9 +191,7 @@ pub(in crate::game_logic) fn queue_detached_phase_fx(
             if !name.is_empty() && !name.eq_ignore_ascii_case("NoSound") {
                 let mut request = crate::game_logic::AudioEventRequest::new(name)
                     .with_position(position);
-                if at_object {
-                    request.player_index = object.owner_player_id.map(|player| player as i32);
-                }
+                request.player_index = player_index;
                 audio.push(request);
             }
         }
@@ -395,7 +420,14 @@ impl crate::game_logic::GameLogic {
         }
         #[cfg(not(feature = "game_client"))]
         {
-            dispatch_fx_list_at_pos_oriented(name, position, secondary, speed, radius, matrix)
+            queue_detached_fx(
+                name,
+                DetachedFxSource::Position(position),
+                self.local_player_id(),
+                self.world_services.shroud(),
+                &self.world_services.common().ini.fx_list,
+                &mut self.queued_audio_events,
+            )
         }
     }
 
@@ -688,41 +720,18 @@ impl crate::game_logic::GameLogic {
             };
         }
         #[cfg(not(feature = "game_client"))]
-        let (primary, secondary) = {
-            let player = self.local_player_id();
-            let primary = self.host_object(primary_id).map(|object| {
-                Self::observe_host_fx_object(object, player, self.world_services.shroud())
-            });
-            let secondary = secondary_id
-                .and_then(|id| self.host_object(id))
-                .map(|object| {
-                    Self::observe_host_fx_object(object, player, self.world_services.shroud())
-                });
-            // Attached systems still use the published scene poses between logic
-            // callbacks. Immediate FX receives these owned values directly.
-            if let Some(primary) = primary {
-                gamelogic::helpers::set_host_fx_object_pose_on(&self.world_services, primary);
-            }
-            if let Some(secondary) = secondary {
-                gamelogic::helpers::set_host_fx_object_pose_on(&self.world_services, secondary);
-            }
-            let Some(primary) = primary else {
-                return false;
-            };
-            let name = strip_fx_list_prefix(name);
-            if is_none_fx_list(name) {
-                return false;
-            }
-            (primary, secondary)
-        };
-
-        #[cfg(not(feature = "game_client"))]
         {
-            let Some(fx) = gamelogic::helpers::TheFXList::get() else {
+            let Some(primary) = self.objects.lookup(&primary_id) else {
                 return false;
             };
-            fx.do_fx_for_host_objects(name, &primary, secondary.as_ref());
-            gamelogic::helpers::get_fx_list_manager().is_some()
+            queue_detached_fx(
+                name,
+                DetachedFxSource::Object(primary),
+                self.local_player_id(),
+                self.world_services.shroud(),
+                &self.world_services.common().ini.fx_list,
+                &mut self.queued_audio_events,
+            )
         }
     }
 }
