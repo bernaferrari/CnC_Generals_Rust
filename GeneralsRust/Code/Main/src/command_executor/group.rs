@@ -632,40 +632,50 @@ impl<'a> CommandExecutor<'a> {
             return CommandResult::InvalidCommand;
         }
 
-        let mut members: Vec<(ObjectId, Vec3, u32)> = Vec::new();
+        // C++ AIGroup::groupCreateFormation (`AIGroup.cpp:2569-2605`):
+        // every member with an AIUpdateInterface is stamped — no can_move /
+        // immobile / structure filtering. The centroid and the formation-id
+        // test come from getMinMaxAndCenter (`AIGroup.cpp:320-370`): averaged
+        // over all non-held AI members (immobile ones included), and
+        // isFormation is decided by the FIRST counted member's formation id
+        // with count >= 2 — members never need to share the id.
+        let mut total_count: u32 = 0;
+        let mut last_formation_id: u32 = 0;
+        let mut center = Vec3::ZERO;
+        let mut counted: u32 = 0;
+        let mut first_counted_formation_id: u32 = 0;
+        let mut ai_members: Vec<(ObjectId, Vec3)> = Vec::new();
         for &unit_id in units {
             let Some(unit) = self.game_logic.host_object(unit_id) else {
                 continue;
             };
-            if !unit.is_alive() || !unit.can_move() {
+            total_count += 1;
+            last_formation_id = unit.formation_id;
+            if !unit.has_ai_update_interface() {
                 continue;
             }
-            if unit.is_kind_of(crate::game_logic::KindOf::Immobile)
-                || unit.is_kind_of(crate::game_logic::KindOf::Structure)
-            {
-                continue;
+            let pos = unit.get_position();
+            ai_members.push((unit_id, pos));
+            if unit.status.disabled_held {
+                continue; // riders don't count toward the center or the id test
             }
-            members.push((unit_id, unit.get_position(), unit.formation_id));
+            if counted == 0 {
+                first_counted_formation_id = unit.formation_id;
+            }
+            center += pos;
+            counted += 1;
         }
-        if members.is_empty() {
+        if ai_members.is_empty() || counted == 0 {
             return CommandResult::InvalidCommand;
         }
+        center /= counted as f32;
 
-        let mut center = Vec3::ZERO;
-        for (_, pos, _) in &members {
-            center += *pos;
-        }
-        center /= members.len() as f32;
-
-        // C++: if already a formation (shared id, or single unit with id), clear.
-        let mut is_formation = false;
-        if members.len() == 1 && members[0].2 != 0 {
+        // C++: already a formation when the first counted member carries a
+        // nonzero id (count >= 2), or when the whole group is a single member
+        // that carries one — either way the order dissolves the formation.
+        let mut is_formation = counted >= 2 && first_counted_formation_id != 0;
+        if total_count == 1 && last_formation_id != 0 {
             is_formation = true;
-        } else if members.len() >= 2 {
-            let first_id = members[0].2;
-            if first_id != 0 && members.iter().all(|m| m.2 == first_id) {
-                is_formation = true;
-            }
         }
 
         let new_id = if is_formation {
@@ -674,7 +684,7 @@ impl<'a> CommandExecutor<'a> {
             self.game_logic.alloc_formation_id()
         };
 
-        for (unit_id, pos, _) in members {
+        for (unit_id, pos) in ai_members {
             let _ = self.game_logic.unit_command_set_formation(
                 unit_id,
                 new_id,

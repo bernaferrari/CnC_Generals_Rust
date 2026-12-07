@@ -780,7 +780,10 @@ impl<'a> CommandExecutor<'a> {
         // group waypoint clamp, click-to-gather tighten, and formation-aware
         // planning all apply identically (`AIGroup.cpp:1528-1605`).
         let destination = self.clamp_group_waypoint(units, destination);
-        if self.should_tighten_group_move(units, destination) {
+        // C++ tests the gather rect only when `!isFormation`
+        // (`AIGroup.cpp:1559`): a stamped formation force-move takes the
+        // formation path even when the click lands inside the group rect.
+        if !self.group_is_stamped_formation(units) && self.should_tighten_group_move(units, destination) {
             let result = self.execute_tighten_to_position(units, destination);
             if matches!(result, CommandResult::Success) {
                 self.play_context_move_voice(units);
