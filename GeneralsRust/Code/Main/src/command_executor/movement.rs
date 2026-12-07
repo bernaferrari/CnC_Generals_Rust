@@ -711,7 +711,18 @@ impl<'a> CommandExecutor<'a> {
         if !destination.x.is_finite() || !destination.z.is_finite() {
             return Ok(CommandResult::InvalidLocation);
         }
-        let destination = self.clamp_group_waypoint(units, destination);
+        // C++ groupAttackMoveToPosition (`AIGroup.cpp:2260-2273`) does NOT
+        // clamp the group waypoint — per-player clipping happens later in
+        // `setGoalPositionClipped` (`clip_player_goal`).
+        // C++ GameLogicDispatch.cpp:750-760 (MSG_DO_ATTACKMOVETO):
+        // releaseWeaponLockForGroup(LOCKED_TEMPORARILY) on every
+        // movement-family command, for the whole selected group.
+        for &unit_id in units {
+            self.game_logic.unit_command_release_weapon_lock(
+                unit_id,
+                crate::game_logic::WeaponLockType::LockedTemporarily,
+            );
+        }
         let mut any = false;
         for &unit_id in units {
             if self
@@ -764,7 +775,18 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         destination: Vec3,
     ) -> CommandResult {
-        // Wave 232: force-move via GameLogic unit_command_force_move_to.
+        // C++ GameLogicDispatch.cpp:764-772: force-move routes through the
+        // SAME `groupMoveToPosition(dest, false, CMD_FROM_PLAYER)` as move —
+        // group waypoint clamp, click-to-gather tighten, and formation-aware
+        // planning all apply identically (`AIGroup.cpp:1528-1605`).
+        let destination = self.clamp_group_waypoint(units, destination);
+        if self.should_tighten_group_move(units, destination) {
+            let result = self.execute_tighten_to_position(units, destination);
+            if matches!(result, CommandResult::Success) {
+                self.play_context_move_voice(units);
+            }
+            return result;
+        }
         self.apply_group_desired_speed(units, self.group_is_stamped_formation(units));
         let goals = self.group_move_destinations(units, destination);
         if !self.group_is_stamped_formation(units) {
@@ -773,6 +795,9 @@ impl<'a> CommandExecutor<'a> {
         }
         let mut moved: Vec<ObjectId> = Vec::new();
         for (unit_id, goal) in goals {
+            let goal = self
+                .game_logic
+                .adjust_group_member_goal(unit_id, goal, destination);
             if self.game_logic.unit_command_force_move_to(unit_id, goal) {
                 moved.push(unit_id);
             }
@@ -805,6 +830,15 @@ impl<'a> CommandExecutor<'a> {
         // issueMoveToLocationCommand plays VoiceMove for MSG_ADD_WAYPOINT
         // too, but pickAndPlay skips units already moving in waypoint mode.
         let destination = self.clamp_group_waypoint(units, destination);
+        // C++ GameLogicDispatch.cpp:795-804 (MSG_ADD_WAYPOINT):
+        // releaseWeaponLockForGroup(LOCKED_TEMPORARILY) on every
+        // movement-family command, for the whole selected group.
+        for &unit_id in units {
+            self.game_logic.unit_command_release_weapon_lock(
+                unit_id,
+                crate::game_logic::WeaponLockType::LockedTemporarily,
+            );
+        }
         let goals = self.group_add_waypoint_destinations(units, destination);
         let mut moved: Vec<ObjectId> = Vec::new();
         let mut voice: Vec<ObjectId> = Vec::new();

@@ -191,6 +191,11 @@ impl GameLogic {
             return true;
         }
         self.stop_attack_clearing_jet_targeter(id);
+        // C++ GameLogicDispatch.cpp:764-772 (MSG_DO_FORCEMOVETO): every
+        // movement-family command releases LOCKED_TEMPORARILY for the group.
+        if let Some(unit) = self.objects.get_mut(&id) {
+            unit.release_weapon_lock(crate::game_logic::WeaponLockType::LockedTemporarily);
+        }
         let _ = self.note_move_to_request_path(id);
         let destination = self.clip_player_goal(id, destination);
         if !self.assign_unit_path(id, destination, &[]) {
