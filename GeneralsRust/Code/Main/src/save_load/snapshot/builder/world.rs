@@ -244,13 +244,7 @@ impl SnapshotBuilder {
             ai_player_queue: Some(snapshot::ai_player_queue_persist::capture(game_logic)?),
             a10_flight: Some(snapshot::a10_flight_persist::capture(game_logic)?),
             body_rules: Some(snapshot::body_rules_persist::capture(game_logic)),
-            garrison_team_identity: Some(
-                snapshot::garrison_team_identity_persist::capture(game_logic)?,
-            ),
             player_academy: Some(snapshot::player_academy_persist::capture(game_logic)),
-            construction_completion: Some(
-                snapshot::construction_completion_persist::capture(game_logic),
-            ),
             side_script_lists: Some(snapshot::script_lists_persist::capture(game_logic)?),
             ..Default::default()
         };
@@ -679,20 +673,6 @@ impl SnapshotBuilder {
             .map(decode_w3d_ghost_archive)
             .transpose()?
             .unwrap_or_default();
-        let garrison_original_team_instances =
-            super::super::garrison_team_identity_persist::rows_from_snapshot(snapshot)?;
-        if !garrison_original_team_instances.is_empty() {
-            let teams = player_team_chunks.teams.as_ref().ok_or_else(|| {
-                SaveLoadError::Corrupted(
-                    "original Garrison Team identity lacks receiving TeamFactory rows".into(),
-                )
-            })?;
-            super::super::garrison_team_identity_persist::validate_snapshot_rows(
-                garrison_original_team_instances,
-                snapshot,
-                teams,
-            )?;
-        }
         let player_chunk_has_squads = player_team_chunks.players.is_some();
         super::super::player_team_chunks::validate_roster(snapshot, player_team_chunks)?;
         let planned_player_admission = super::super::player_team_chunks::plan_saved_player_admission(
@@ -824,10 +804,6 @@ impl SnapshotBuilder {
         game_logic
             .frame_objects_changed_trigger_areas
             .set(game_logic.frame);
-        super::super::garrison_team_identity_persist::apply_rows(
-            garrison_original_team_instances,
-            game_logic,
-        )?;
         super::super::native_lifecycle_persist::apply_transport_payload_latches(
             native_lifecycle.records.as_deref(),
             game_logic,
@@ -1075,7 +1051,6 @@ impl SnapshotBuilder {
             .map(|saved| saved.apply(game_logic))
             .unwrap_or_default();
         super::super::player_academy_persist::apply_from_snapshot(snapshot, game_logic)?;
-        super::super::construction_completion_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::object_runtime::apply(snapshot, game_logic)?;
         super::super::ai_player_queue_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::inferno_fire_persist::apply(

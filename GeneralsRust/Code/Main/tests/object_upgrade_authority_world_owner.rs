@@ -15,14 +15,13 @@ use generals_main::{
     },
 };
 
-fn garrison_rows(
-    snapshot: &WorldSnapshot,
-) -> &[generals_main::save_load::snapshot::ObjectGarrisonOriginalTeamSnapshot] {
-    snapshot
-        .lifecycle_footers
-        .garrison_team_identity
-        .as_deref()
-        .expect("saved Garrison Team identity")
+fn saved_garrison_teams(snapshot: &WorldSnapshot) -> Vec<u32> {
+    use generals_main::save_load::snapshot::ObjectTypeSnapshot;
+
+    snapshot.objects.values().filter_map(|object| match &object.object_type {
+        ObjectTypeSnapshot::Building(building) => building.original_garrison_team_id,
+        _ => None,
+    }).collect()
 }
 
 const OBJECT_GRANT: &str = "Upgrade_OXFR_ObjectGrantedPlayerTyped";
@@ -131,10 +130,6 @@ fn assert_typed_continuations(snapshot: &WorldSnapshot) {
     assert!(
         snapshot.lifecycle_footers.body_rules.is_some(),
         "typed BDRF continuation must be captured"
-    );
-    assert!(
-        snapshot.lifecycle_footers.garrison_team_identity.is_some(),
-        "typed GOTS continuation must be captured"
     );
     assert!(
         snapshot.player_team.players.is_some() && snapshot.player_team.teams.is_some(),
@@ -265,7 +260,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     receiving.process_player_create_team(1, 3, &[receiving_id]);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&receiving).unwrap();
-    assert_eq!(garrison_rows(&snapshot).len(), 1);
+    assert_eq!(saved_garrison_teams(&snapshot).len(), 1);
     assert_typed_continuations(&snapshot);
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
@@ -287,7 +282,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
             .as_ref()
             .unwrap()
             .original_team_instance_id,
-        Some(garrison_rows(&snapshot)[0].team_instance_id)
+        Some(saved_garrison_teams(&snapshot)[0])
     );
     assert_eq!(restored.player_hotkey_squad_ids(1, 3), [receiving_id]);
     assert!(
@@ -319,7 +314,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
             .as_ref()
             .unwrap()
             .original_team_instance_id,
-        Some(garrison_rows(&snapshot)[0].team_instance_id)
+        Some(saved_garrison_teams(&snapshot)[0])
     );
     assert_eq!(
         direct_restored.player_hotkey_squad_ids(1, 3),

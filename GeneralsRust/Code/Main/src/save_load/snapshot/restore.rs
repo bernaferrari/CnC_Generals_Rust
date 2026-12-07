@@ -116,6 +116,28 @@ impl SnapshotBuilder {
             }
         }
 
+        for saved in objects.values() {
+            if !matches!(&saved.object_type, ObjectTypeSnapshot::Building(building)
+                if building.original_garrison_team_id.is_some())
+            {
+                continue;
+            }
+            let receives_building = super::receiving_template::resolve(
+                game_logic, &saved.template_name,
+            )?.is_some_and(|template| {
+                template.is_kind_of(KindOf::Structure)
+                    && ![KindOf::Infantry, KindOf::Vehicle, KindOf::Aircraft]
+                        .into_iter()
+                        .any(|kind| template.is_kind_of(kind))
+            });
+            if !receives_building {
+                return Err(SaveLoadError::Corrupted(format!(
+                    "Saved original garrison Team for Object {} requires a receiving building",
+                    saved.id
+                )));
+            }
+        }
+
         Ok(())
     }
 
@@ -827,6 +849,9 @@ impl SnapshotBuilder {
     pub(super) fn restore_object_status(&self, status: &ObjectStatusSnapshot, object: &mut Object) {
         object.status.destroyed = status.destroyed;
         object.status.under_construction = status.under_construction;
+        object.status.sold = status.sold;
+        object.status.reconstructing = status.reconstructing;
+        object.construction_power_admitted = status.construction_power_admitted;
         object.status.moving = status.moving;
         object.status.attacking = status.attacking;
         object.status.airborne_target = status.airborne_target;
@@ -1183,6 +1208,14 @@ impl SnapshotBuilder {
             ObjectTypeSnapshot::Aircraft => object.object_type = ObjectType::Aircraft,
             ObjectTypeSnapshot::Building(building_snapshot) => {
                 object.object_type = ObjectType::Building;
+                if let Some(building) = &mut object.building_data {
+                    building.original_team_instance_id = building_snapshot.original_garrison_team_id;
+                } else if building_snapshot.original_garrison_team_id.is_some() {
+                    return Err(SaveLoadError::Corrupted(format!(
+                        "Saved original garrison Team for Object {} requires a receiving building",
+                        object.id
+                    )));
+                }
                 object.construction_percent = building_snapshot.construction_progress;
                 let template = object.get_template();
                 let detached = template.receiving_client_template.is_none();

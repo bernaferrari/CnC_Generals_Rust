@@ -416,12 +416,6 @@ pub struct ObjectPersistTailSnapshot {
     pub terrain_decal_size: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ObjectGarrisonOriginalTeamSnapshot {
-    pub object_id: ObjectId,
-    pub team_instance_id: u32,
-}
-
 /// C++ `Object::xfer` per-area trigger slot (`entered` / `exited` / `isInside`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ObjectTriggerSlotSnapshot {
@@ -617,7 +611,6 @@ impl Default for WorldSnapshot {
             lifecycle_records: LifecycleRecordSnapshots::default(),
             lifecycle_footers: LifecycleFooterSnapshots {
                 body_rules: Some(super::BodyRulesSnapshot::StandaloneRetail),
-                garrison_team_identity: Some(Vec::new()),
                 ..Default::default()
             },
             w3d_ghost_archive: None,

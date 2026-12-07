@@ -186,6 +186,10 @@ pub struct ObjectStatusSnapshot {
     pub ai_state: AIState,
     pub destroyed: bool,
     pub under_construction: bool,
+    pub sold: bool,
+    pub reconstructing: bool,
+    /// Whether construction has already registered its power change.
+    pub construction_power_admitted: bool,
     pub selected: bool,
     pub moving: bool,
     pub attacking: bool,
@@ -326,6 +330,9 @@ impl Default for ObjectStatusSnapshot {
             ai_state: AIState::Idle,
             destroyed: false,
             under_construction: false,
+            sold: false,
+            reconstructing: false,
+            construction_power_admitted: false,
             selected: false,
             moving: false,
             attacking: false,
@@ -544,6 +551,8 @@ pub enum ObjectTypeSnapshot {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildingSnapshot {
+    /// Team restored by GarrisonContain after the last occupant leaves.
+    pub original_garrison_team_id: Option<u32>,
     pub building_type: String,
     pub construction_progress: f32,
     pub power_provided: i32,

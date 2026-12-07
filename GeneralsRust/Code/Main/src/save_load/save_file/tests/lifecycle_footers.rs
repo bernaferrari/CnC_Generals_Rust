@@ -769,18 +769,18 @@ fn versioned_archive_roundtrip_restores_exact_original_garrison_team() {
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let rows = snapshot.lifecycle_footers.garrison_team_identity.as_ref().unwrap();
-    assert_eq!(
-        rows.as_slice(),
-        [crate::save_load::snapshot::ObjectGarrisonOriginalTeamSnapshot {
-            object_id,
-            team_instance_id: team_id,
-        }]
-    );
+    use crate::save_load::snapshot::ObjectTypeSnapshot;
+    let saved_team = |world: &WorldSnapshot| {
+        let ObjectTypeSnapshot::Building(building) = &world.objects[&object_id].object_type else {
+            panic!("garrison must be captured on its building");
+        };
+        building.original_garrison_team_id
+    };
+    assert_eq!(saved_team(&snapshot), Some(team_id));
 
     let bytes = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&bytes);
-    assert_eq!(archive.snapshot.lifecycle_footers.garrison_team_identity.as_ref(), Some(rows));
+    assert_eq!(saved_team(&archive.snapshot), Some(team_id));
     assert_eq!(encode_versioned_archive(&archive), bytes);
 
     let mut receiver = GameLogic::new();
@@ -796,7 +796,12 @@ fn versioned_archive_roundtrip_restores_exact_original_garrison_team() {
     assert_eq!(restored_name, team_name);
 
     let mut corrupt = archive.snapshot;
-    corrupt.lifecycle_footers.garrison_team_identity.as_mut().unwrap()[0].team_instance_id = u32::MAX;
+    let ObjectTypeSnapshot::Building(building) =
+        &mut corrupt.objects.get_mut(&object_id).unwrap().object_type
+    else {
+        panic!("expected saved building");
+    };
+    building.original_garrison_team_id = Some(u32::MAX);
     receiver.set_current_frame(77);
     assert!(builder.restore_from_snapshot(&corrupt, &mut receiver).is_err());
     assert_eq!(receiver.get_current_frame(), 77);
@@ -814,7 +819,6 @@ fn versioned_archive_roundtrip_preserves_schema66_typed_lifecycle_footers() {
     let typed = snapshot.lifecycle_footers.clone();
     for (name, present) in [
         ("APRO", typed.player_academy.is_some()),
-        ("CPAD", typed.construction_completion.is_some()),
         ("SLSR", typed.side_script_lists.is_some()),
     ] {
         assert!(present, "typed {name} continuation must be captured");
@@ -845,20 +849,6 @@ fn malformed_typed_footer_rows_are_rejected_before_restore() {
                 .players;
             let stats = game_engine::common::rts::academy_stats::AcademyStats::new();
             players.extend([(1, stats.clone()), (1, stats)]);
-        },
-        |bad: &mut WorldSnapshot| {
-            let rows = &mut bad.lifecycle_footers
-                .construction_completion
-                .as_mut()
-                .unwrap()
-                .rows;
-            let row = crate::save_load::snapshot::ConstructionCompletionRow {
-                object_id: crate::game_logic::ObjectId(1),
-                power_admitted: true,
-                sold: false,
-                reconstructing: false,
-            };
-            rows.extend([row.clone(), row]);
         },
         |bad: &mut WorldSnapshot| {
             bad.player_team

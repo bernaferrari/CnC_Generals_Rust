@@ -101,7 +101,7 @@ impl WorldSnapshot {
     /// Encode a single typed world record for a standalone transfer.
     pub fn to_bytes(&self) -> SaveLoadResult<Vec<u8>> {
         validate_world_snapshot_version(self.version)?;
-        validate_standalone_world(self)?;
+        self.audio_policy.validate()?;
         validate_decoded_world_snapshot(self)?;
         let bytes = bincode_legacy::serialize(self)
             .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
@@ -113,18 +113,9 @@ impl WorldSnapshot {
     pub fn from_bytes(bytes: &[u8]) -> SaveLoadResult<Self> {
         validate_size(bytes.len())?;
         let snapshot = decode_bincode_world_snapshot(bytes)?;
-        validate_standalone_world(&snapshot)?;
+        snapshot.audio_policy.validate()?;
         Ok(snapshot)
     }
-}
-
-fn validate_standalone_world(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
-    if snapshot.lifecycle_footers.garrison_team_identity.is_none() {
-        return Err(SaveLoadError::Corrupted(
-            "world record is missing its original Garrison Team identity continuation".into(),
-        ));
-    }
-    snapshot.audio_policy.validate()
 }
 
 fn validate_size(length: usize) -> SaveLoadResult<()> {

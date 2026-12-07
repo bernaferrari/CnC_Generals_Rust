@@ -11,7 +11,7 @@ use generals_main::command_executor::CommandExecutor;
 use generals_main::command_system::{CommandResult, CommandType, GameCommand, ModifierKeys};
 use generals_main::game_logic::{AIState, GameLogic, GameMode, ObjectId, Player, Team};
 use generals_main::save_load::{
-    ObjectGarrisonOriginalTeamSnapshot, SaveLoadError, SnapshotBuilder,
+    SaveLoadError, SnapshotBuilder,
     WORLD_SNAPSHOT_BINCODE_VERSION, WorldSnapshot,
 };
 use glam::Vec3;
@@ -826,10 +826,12 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
     let mut wrong_owner = clone_bincode_snapshot(&snapshot);
     wrong_owner.objects.get_mut(&host).unwrap().modules.insert(
         "CaveContain".into(),
-        generals_main::save_load::snapshot::ModuleSnapshot::CaveContain {
-            needs_build_complete: true,
-            cave_index: 7,
-        },
+        generals_main::save_load::snapshot::ModuleSnapshot::CaveContain(
+            generals_sim::cave::CaveContainSnapshot {
+                needs_build_complete: true,
+                cave_index: 7,
+            },
+        ),
     );
     let (mut rejecting, rejecting_host, _) = world(&map, false);
     rejecting
@@ -884,11 +886,11 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
         .modules
         .get_mut("CaveContain")
         .unwrap();
-    let generals_main::save_load::snapshot::ModuleSnapshot::CaveContain { cave_index, .. } = module
+    let generals_main::save_load::snapshot::ModuleSnapshot::CaveContain(state) = module
     else {
         panic!("cave module must retain its state");
     };
-    *cave_index = 8;
+    state.cave_index = 8;
     assert!(
         builder
             .restore_from_snapshot(&conflicting, &mut rejecting)
@@ -1810,16 +1812,13 @@ fn named_garrison_uses_entering_player_identity_not_display_name() {
     );
 }
 
-fn gots_rows(snapshot: &WorldSnapshot) -> &[ObjectGarrisonOriginalTeamSnapshot] {
-    snapshot
-        .lifecycle_footers
-        .garrison_team_identity
-        .as_deref()
-        .expect("typed GOTS continuation")
-}
-
-fn replace_gots_rows(snapshot: &mut WorldSnapshot, rows: &[ObjectGarrisonOriginalTeamSnapshot]) {
-    snapshot.lifecycle_footers.garrison_team_identity = Some(rows.to_vec());
+fn saved_garrison_team(snapshot: &WorldSnapshot, object: ObjectId) -> Option<u32> {
+    let generals_main::save_load::snapshot::ObjectTypeSnapshot::Building(building) =
+        &snapshot.objects[&object].object_type
+    else {
+        panic!("expected saved garrison building");
+    };
+    building.original_garrison_team_id
 }
 
 fn clone_bincode_snapshot(snapshot: &WorldSnapshot) -> WorldSnapshot {
@@ -1850,35 +1849,13 @@ fn typed_world_rejects_legacy_garrison_versions() {
 #[test]
 fn current_default_snapshot_roundtrips_and_restores() {
     let snapshot = WorldSnapshot::default();
-    assert!(
-        snapshot
-            .lifecycle_footers
-            .garrison_team_identity
-            .is_some(),
-        "a current default snapshot must contain its mandatory empty typed GOTS continuation"
-    );
-    let bincode_bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let bincode_decoded: WorldSnapshot = bincode_legacy::deserialize(&bincode_bytes).unwrap();
+    let decoded = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
+    assert_eq!(decoded.version, WORLD_SNAPSHOT_BINCODE_VERSION);
+    assert!(decoded.objects.is_empty());
     let mut receiver = GameLogic::new();
     SnapshotBuilder::new()
-        .restore_from_snapshot(&bincode_decoded, &mut receiver)
-        .expect("valid current default snapshot restores");
-
-    let mut direct_source = WorldSnapshot::default();
-    let direct_bytes = direct_source.to_bytes().expect("current default snapshot writes as direct Xfer");
-    assert_eq!(direct_source.version, WORLD_SNAPSHOT_BINCODE_VERSION);
-    let mut direct_decoded = WorldSnapshot::from_bytes(&direct_bytes).expect("current default snapshot reads as direct Xfer");
-    assert_eq!(direct_decoded.version, WORLD_SNAPSHOT_BINCODE_VERSION);
-    assert!(
-        direct_decoded
-            .lifecycle_footers
-            .garrison_team_identity
-            .is_some()
-    );
-    let mut direct_receiver = GameLogic::new();
-    SnapshotBuilder::new()
-        .restore_from_snapshot(&direct_decoded, &mut direct_receiver)
-        .expect("current default direct-Xfer snapshot restores");
+        .restore_from_snapshot(&decoded, &mut receiver)
+        .unwrap();
 }
 
 #[test]
@@ -1923,7 +1900,7 @@ fn garrison_entry_retains_occupant_when_receiving_controller_has_no_default_team
     );
 }
 
-fn assert_bad_gots_is_preflighted(
+fn assert_bad_garrison_is_preflighted(
     snapshot: &WorldSnapshot,
     map: &std::path::Path,
     error_context: &str,
@@ -1939,7 +1916,7 @@ fn assert_bad_gots_is_preflighted(
     assert_eq!(
         receiver.host_object(host).unwrap().team_instance_identity(),
         original_team,
-        "invalid GOTS data is rejected before outgoing objects are retired"
+        "invalid garrison data is rejected before outgoing objects are retired"
     );
 }
 
@@ -2020,36 +1997,28 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
         .create_world_snapshot(&first)
         .expect("snapshot occupied Garrison");
 
-    let mut duplicate = clone_bincode_snapshot(&snapshot);
-    let row = gots_rows(&snapshot)[0].clone();
-    replace_gots_rows(&mut duplicate, &[row.clone(), row.clone()]);
-    assert_bad_gots_is_preflighted(&duplicate, &map_a, "duplicate GOTS Object rows");
+    use generals_main::save_load::snapshot::ObjectTypeSnapshot;
+    for invalid_team in [0, u32::MAX] {
+        let mut corrupt = clone_bincode_snapshot(&snapshot);
+        let ObjectTypeSnapshot::Building(building) =
+            &mut corrupt.objects.get_mut(&first_host).unwrap().object_type
+        else {
+            panic!("expected saved garrison building");
+        };
+        building.original_garrison_team_id = Some(invalid_team);
+        assert!(corrupt.to_bytes().is_err());
+        assert_bad_garrison_is_preflighted(&corrupt, &map_a, "invalid original garrison Team ID");
+    }
+    let mut missing_factory = clone_bincode_snapshot(&snapshot);
+    missing_factory.player_team.teams = None;
+    assert_bad_garrison_is_preflighted(&missing_factory, &map_a, "missing saved TeamFactory");
 
-    let mut foreign_team = clone_bincode_snapshot(&snapshot);
-    let mut foreign_row = row.clone();
-    foreign_row.team_instance_id = u32::MAX;
-    replace_gots_rows(&mut foreign_team, &[foreign_row]);
-    assert_bad_gots_is_preflighted(&foreign_team, &map_a, "foreign GOTS Team identity");
-
-    let mut erased = clone_bincode_snapshot(&snapshot);
-    erased.lifecycle_footers.garrison_team_identity = None;
-    assert_bad_gots_is_preflighted(&erased, &map_a, "fully erased current GOTS continuation");
-
-    let encoded = bincode_legacy::serialize(&snapshot).expect("encode Garrison snapshot");
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&encoded).expect("decode snapshot");
+    let decoded = clone_bincode_snapshot(&snapshot);
     let bytes = snapshot.to_bytes().unwrap();
     let direct_decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
-    assert_eq!(
-        gots_rows(&direct_decoded), gots_rows(&snapshot),
-        "direct Xfer keeps the same exact original Team rows"
-    );
-
-    // A duplicate companion must fail instead of becoming a second world record.
-    let payload = bincode_legacy::serialize(&(&snapshot, gots_rows(&snapshot))).unwrap();
-    assert!(matches!(
-        WorldSnapshot::from_bytes(&payload),
-        Err(SaveLoadError::Serialization(_))
-    ));
+    for saved in [&snapshot, &decoded, &direct_decoded] {
+        assert_eq!(saved_garrison_team(saved, first_host), first_original_team);
+    }
 
     let (mut restored, _, _) = world(&map_a, false);
     builder

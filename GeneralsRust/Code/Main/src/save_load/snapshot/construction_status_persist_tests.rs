@@ -1,11 +1,11 @@
-//! CPAD status is independent of BuildAssistant sale queues and peer worlds.
-use super::*;
-use crate::game_logic::{Player, Team, ThingTemplate};
+//! Construction status survives a world restore independently of sale queues.
+use crate::game_logic::{GameLogic, ObjectId, Player, Team, ThingTemplate};
+use crate::save_load::{SnapshotBuilder, WorldSnapshot};
 use glam::Vec3;
 
 fn world() -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.add_player(Player::new(0, Team::USA, "CPAD", true));
+    world.add_player(Player::new(0, Team::USA, "Builder", true));
     world
         .templates
         .insert("StatusUnit".into(), ThingTemplate::new("StatusUnit"));
@@ -34,81 +34,7 @@ fn state(world: &GameLogic) -> Vec<(u32, bool, bool, bool)> {
     values
 }
 #[test]
-fn flags_restore_without_sale_queue_or_peer_mutation() {
-    let (mut source, id, control) = world();
-    let (mut receiving, peer_id, peer_control) = world();
-    let (peer, _, _) = world();
-    assert_eq!((id, control), (peer_id, peer_control));
-    let peer_before = state(&peer);
-    {
-        let object = source.host_object_mut(id).unwrap();
-        object.construction_power_admitted = true;
-        object.status.sold = true;
-        object.status.reconstructing = true;
-    }
-    // No sale command or sell_list admission: only canonical Object flags.
-    receiving.host_object_mut(control).unwrap().status.sold = true;
-    let mut saved = crate::save_load::WorldSnapshot::default();
-    saved.lifecycle_footers.construction_completion = Some(capture(&source));
-    let bytes = generals_save::encode(&saved).unwrap();
-    let decoded = generals_save::decode(&bytes).unwrap();
-    apply_from_snapshot(&decoded, &mut receiving).unwrap();
-    assert_eq!(state(&receiving), state(&source));
-    assert_eq!(state(&peer), peer_before);
-    assert_eq!(
-        receiving
-            .script_interpreter()
-            .unwrap()
-            .object_count_changed_frame(),
-        0
-    );
-}
-#[test]
-fn absent_completion_record_only_clears_admission() {
-    let (mut receiving, id, control) = world();
-    receiving.host_object_mut(id).unwrap().status.sold = true;
-    let other = receiving.host_object_mut(control).unwrap();
-    other.status.reconstructing = true;
-    other.construction_power_admitted = true;
-    let mut snapshot = crate::save_load::WorldSnapshot::default();
-    snapshot.lifecycle_footers.construction_completion = None;
-    apply_from_snapshot(&snapshot, &mut receiving).unwrap();
-    assert_eq!(
-        state(&receiving),
-        vec![(id.0, false, true, false), (control.0, false, false, true)],
-    );
-}
-
-#[test]
-fn malformed_typed_rows_leave_every_receiving_flag_unchanged() {
-    let (mut receiving, id, control) = world();
-    receiving.host_object_mut(control).unwrap().construction_power_admitted = true;
-    receiving.host_object_mut(control).unwrap().status.sold = true;
-    receiving.host_object_mut(id).unwrap().status.reconstructing = true;
-    let before = state(&receiving);
-    let row = |object_id| ConstructionCompletionRow {
-        object_id,
-        power_admitted: true,
-        sold: true,
-        reconstructing: true,
-    };
-    for rows in [
-        vec![row(id), row(id)],
-        vec![row(control), row(id)],
-        vec![row(id), row(ObjectId(u32::MAX))],
-    ] {
-        let mut snapshot = crate::save_load::WorldSnapshot::default();
-        snapshot.lifecycle_footers.construction_completion =
-            Some(ConstructionCompletionFooterSnapshot { rows });
-        assert!(apply_from_snapshot(&snapshot, &mut receiving).is_err());
-        assert_eq!(state(&receiving), before);
-    }
-}
-
-#[test]
-fn direct_world_xfer_restores_owned_status_without_sale_queue_or_peer_callbacks() {
-    use crate::save_load::{ SnapshotBuilder, WorldSnapshot};
-
+fn world_save_restores_owned_status_without_sale_queue_or_peer_callbacks() {
     let (mut source, id, control) = world();
     let (mut receiving, receiving_id, receiving_control) = world();
     let (peer, peer_id, peer_control) = world();
@@ -144,9 +70,14 @@ fn direct_world_xfer_restores_owned_status_without_sale_queue_or_peer_callbacks(
         .unwrap()
         .object_count_changed_frame();
     let builder = SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let owner_status = &snapshot.objects[&id].status;
+    assert!(owner_status.construction_power_admitted);
+    assert!(owner_status.sold);
+    assert!(owner_status.reconstructing);
+    assert!(!snapshot.objects[&control].status.sold);
     let encoded = snapshot.to_bytes().unwrap();
-    let mut decoded = WorldSnapshot::from_bytes(&encoded).unwrap();
+    let decoded = WorldSnapshot::from_bytes(&encoded).unwrap();
     builder
         .restore_from_snapshot(&decoded, &mut receiving)
         .unwrap();

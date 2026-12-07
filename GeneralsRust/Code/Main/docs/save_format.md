@@ -45,6 +45,10 @@ ordered pulses that have yet to fire.
 The required partition record saves cell membership, pending work in order,
 and cash and threat totals for the admitted grid. Each installed weapon
 stores its firing deadlines, FX deadline, and barrel cursor with its slot.
+Object records preserve sale and reconstruction status and whether construction
+has already admitted its power change. A garrisoned building carries its original
+team instance ID, which is resolved against the saved TeamFactory.
+
 A queued shot carries the stream name and slot resolved when the weapon
 fired. The same binding follows the projectile into flight.
 

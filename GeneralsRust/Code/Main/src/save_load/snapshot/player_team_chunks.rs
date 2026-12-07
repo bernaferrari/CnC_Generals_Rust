@@ -103,7 +103,29 @@ pub(crate) fn chunks_from_world(world: &WorldSnapshot) -> SaveLoadResult<PlayerT
 }
 
 pub(super) fn validate_world_capsule(world: &WorldSnapshot) -> SaveLoadResult<()> {
-    validate_typed_chunks(&world.player_team)
+    validate_typed_chunks(&world.player_team)?;
+    let mut original_teams = world.objects.values().filter_map(|object| {
+        match &object.object_type {
+            super::ObjectTypeSnapshot::Building(building) => building.original_garrison_team_id
+                .map(|id| (object.id, id)),
+            _ => None,
+        }
+    }).peekable();
+    if original_teams.peek().is_none() {
+        return Ok(());
+    }
+    let team_ids: HashSet<_> = world.player_team.teams.iter()
+        .flat_map(|factory| &factory.teams)
+        .map(|team| team.team_id)
+        .collect();
+    for (object, team) in original_teams {
+        if team == 0 || !team_ids.contains(&team) {
+            return Err(SaveLoadError::Corrupted(format!(
+                "Original garrison Team {team} for Object {object} is absent from the saved TeamFactory"
+            )));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn validate_typed_chunks(chunks: &PlayerTeamChunks) -> SaveLoadResult<()> {

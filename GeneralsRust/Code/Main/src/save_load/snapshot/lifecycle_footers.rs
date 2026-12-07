@@ -2,9 +2,7 @@
 
 use super::a10_flight_persist::A10FlightSnapshot;
 use super::body_rules_persist::BodyRulesSnapshot;
-use super::ObjectGarrisonOriginalTeamSnapshot;
 use super::ai_player_queue_persist::AiPlayerQueueSnapshot;
-use super::construction_completion_persist::ConstructionCompletionRow;
 use super::initial_skirmish::InitialAdmissionRecord;
 use crate::save_load::SaveLoadResult;
 use game_engine::common::rts::academy_stats::AcademyStats;
@@ -15,12 +13,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerAcademyFooterSnapshot {
     pub players: Vec<(u32, AcademyStats)>,
-}
-
-/// Construction completion flags in object-ID order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConstructionCompletionFooterSnapshot {
-    pub rows: Vec<ConstructionCompletionRow>,
 }
 
 /// Additional typed continuations admitted with the version-zero world.
@@ -35,15 +27,9 @@ pub struct LifecycleFooterSnapshots {
     /// Schema-64 typed BDRF Body rules continuation.
     #[serde(default)]
     pub body_rules: Option<BodyRulesSnapshot>,
-    /// Schema-65 typed GOTS original Garrison Team identity continuation.
-    #[serde(default)]
-    pub garrison_team_identity: Option<Vec<ObjectGarrisonOriginalTeamSnapshot>>,
     /// Academy counters stored directly since schema 117.
     #[serde(default)]
     pub player_academy: Option<PlayerAcademyFooterSnapshot>,
-    /// Construction completion rows stored directly since schema 117.
-    #[serde(default)]
-    pub construction_completion: Option<ConstructionCompletionFooterSnapshot>,
     /// Side-script state stored directly since schema 117.
     #[serde(default)]
     pub side_script_lists: Option<SideScriptContinuation>,
@@ -64,14 +50,8 @@ impl LifecycleFooterSnapshots {
         if let Some(body_rules) = &self.body_rules {
             super::body_rules_persist::decode_policy(body_rules)?;
         }
-        if let Some(garrison) = &self.garrison_team_identity {
-            super::garrison_team_identity_persist::validate_rows(garrison)?;
-        }
         if let Some(academy) = &self.player_academy {
             super::player_academy_persist::validate(academy)?;
-        }
-        if let Some(completion) = &self.construction_completion {
-            super::construction_completion_persist::validate(completion)?;
         }
         if let Some(initial) = &self.initial_skirmish {
             initial.validate()?;
@@ -107,18 +87,6 @@ mod tests {
                 damaged_bits: f32::NAN.to_bits(),
                 really_damaged_bits: 0,
             }),
-            ..Default::default()
-        };
-        assert!(typed.validate().is_err());
-    }
-
-    #[test]
-    fn malformed_typed_garrison_identity_is_rejected_before_restore() {
-        let typed = LifecycleFooterSnapshots {
-            garrison_team_identity: Some(vec![ObjectGarrisonOriginalTeamSnapshot {
-                object_id: crate::game_logic::ObjectId(7),
-                team_instance_id: 0,
-            }]),
             ..Default::default()
         };
         assert!(typed.validate().is_err());

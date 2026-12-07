@@ -182,6 +182,9 @@ impl SnapshotBuilder {
                 .host_authoritative_construction(object.id)
                 .map(|(_, uc)| uc)
                 .unwrap_or(object.status.under_construction),
+            sold: object.status.sold,
+            reconstructing: object.status.reconstructing,
+            construction_power_admitted: object.construction_power_admitted,
             selected: object.status.selected,
             moving: object.status.moving,
             attacking: object.status.attacking,
@@ -410,12 +413,20 @@ impl SnapshotBuilder {
         game_logic: &GameLogic,
         object: &Object,
     ) -> SaveLoadResult<ObjectTypeSnapshot> {
+        let original_garrison_team_id = object.building_data.as_ref()
+            .and_then(|building| building.original_team_instance_id);
+        if original_garrison_team_id.is_some() && object.object_type != ObjectType::Building {
+            return Err(SaveLoadError::Corrupted(format!(
+                "Object {} has an original garrison Team without a building record", object.id
+            )));
+        }
         // Determine object type from the object's type field
         match object.object_type {
             ObjectType::Infantry => Ok(ObjectTypeSnapshot::Infantry),
             ObjectType::Vehicle => Ok(ObjectTypeSnapshot::Vehicle),
             ObjectType::Aircraft => Ok(ObjectTypeSnapshot::Aircraft),
             ObjectType::Building => Ok(ObjectTypeSnapshot::Building(BuildingSnapshot {
+                original_garrison_team_id,
                 building_type: object.template_name.clone(),
                 construction_progress: game_logic
                     .host_authoritative_construction(object.id)

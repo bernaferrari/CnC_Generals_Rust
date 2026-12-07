@@ -110,13 +110,13 @@ mod bridge_behavior_persist;
 pub(crate) use bridge_behavior_persist::mutate_saved_bridge_bindings_for_test;
 mod chinook_ai_persist;
 mod cleanup_hazard_persist;
-mod construction_completion_persist;
+#[cfg(test)]
+mod construction_status_persist_tests;
 mod deliver_payload_persist;
 mod dock_queue_persist;
 mod dynamic_shroud_persist;
 mod firewall_persist;
 mod garrison_firepoint_persist;
-mod garrison_team_identity_persist;
 mod gps_scrambler_persist;
 mod hacker_income_persist;
 pub(crate) use hacker_income_persist::{HackerIncomeRegistrySnapshot};
@@ -195,12 +195,11 @@ pub use supply_drop_persist::{
     SupplyDropZoneNextDropSnapshot, SupplyDropZoneRegistrySnapshot,
 };
 pub use generals_sim::combat_particles::CombatParticleRegistrySnapshot;
-pub use construction_completion_persist::ConstructionCompletionRow;
 pub use a10_flight_persist::A10FlightSnapshot;
 pub use ai_player_queue_persist::AiPlayerQueueSnapshot;
 pub use body_rules_persist::BodyRulesSnapshot;
 pub use lifecycle_footers::{
-    ConstructionCompletionFooterSnapshot, LifecycleFooterSnapshots, PlayerAcademyFooterSnapshot,
+    LifecycleFooterSnapshots, PlayerAcademyFooterSnapshot,
 };
 pub use lifecycle_records::LifecycleRecordSnapshots;
 pub use spawn_behavior_persist::{SpawnBehaviorChildSnapshot, SpawnBehaviorSnapshot};
