@@ -22,7 +22,8 @@ impl ScriptInterpreter {
         let int = |index| parameter(index).map(|value| value.get_int());
         let real = |index| parameter(index).map(|value| value.get_real());
 
-        // The existing action contract treats a full variable table as a no-op.
+        // Variable operations mirror C++ and remain nonfatal when table
+        // exhaustion aliases the reserved zero slot.
         let _ = match action.get_action_type() {
             SetFlag => {
                 let (name, value) = (name(0)?, int(1)? != 0);

@@ -1,6 +1,6 @@
 //! Named counters, flags, and mission timers for one script interpreter.
 
-use crate::error::{GameLogicError, GameLogicResult};
+use crate::error::GameLogicResult;
 use crate::time::LOGIC_FRAMES_PER_SECOND;
 use game_engine::base_type::real_to_int_ceil;
 
@@ -79,11 +79,11 @@ impl ScriptVariables {
         {
             return Ok(index);
         }
-        let index = self
-            .counters
-            .iter()
-            .position(Option::is_none)
-            .ok_or_else(|| GameLogicError::Configuration("Maximum counters exceeded".into()))?;
+        // C++ allocation failure returns the reserved zero slot rather than
+        // failing, so overflowed names share that live counter.
+        let Some(index) = self.counters.iter().position(Option::is_none) else {
+            return Ok(0);
+        };
         self.counters[index] = Some(Counter::new(name.to_owned()));
         self.counter_count = self.counter_count.max(index + 1);
         Ok(index)
@@ -97,11 +97,11 @@ impl ScriptVariables {
         {
             return Ok(index);
         }
-        let index = self
-            .flags
-            .iter()
-            .position(Option::is_none)
-            .ok_or_else(|| GameLogicError::Configuration("Maximum flags exceeded".into()))?;
+        // C++ allocation failure returns the reserved zero slot rather than
+        // failing, so overflowed names share that live flag.
+        let Some(index) = self.flags.iter().position(Option::is_none) else {
+            return Ok(0);
+        };
         self.flags[index] = Some(Flag::new(name.to_owned()));
         self.flag_count = self.flag_count.max(index + 1);
         Ok(index)
@@ -201,8 +201,8 @@ impl ScriptVariables {
         self.set_timer(name, millisecond_script_frames(seconds))
     }
 
-    /// Resolve the duration after allocation. Random actions consume no RNG
-    /// if the counter table is full.
+    /// Resolve the duration after allocation, matching C++ even when counter
+    /// exhaustion aliases the reserved zero slot.
     pub fn set_timer_from(
         &mut self,
         name: &str,
@@ -384,5 +384,46 @@ fn tick_deadline(frames: &mut i32) -> bool {
         *frames == 0
     } else {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exhausted_counters_alias_slot_zero() {
+        let mut variables = ScriptVariables::default();
+        variables.reserve_empty_slots();
+        for index in 1..MAX_COUNTERS {
+            assert_eq!(
+                variables
+                    .allocate_counter(&format!("counter{index}"))
+                    .unwrap(),
+                index
+            );
+        }
+
+        variables.set_counter("overflow-a", 7).unwrap();
+        variables.increment_counter("overflow-b", 2).unwrap();
+
+        assert_eq!(variables.allocate_counter("overflow-c").unwrap(), 0);
+        assert_eq!(variables.counter("").map(|counter| counter.value), Some(9));
+    }
+
+    #[test]
+    fn exhausted_flags_alias_slot_zero() {
+        let mut variables = ScriptVariables::default();
+        variables.reserve_empty_slots();
+        for index in 1..MAX_FLAGS {
+            assert_eq!(
+                variables.allocate_flag(&format!("flag{index}")).unwrap(),
+                index
+            );
+        }
+
+        variables.set_flag("overflow-a", true).unwrap();
+        assert_eq!(variables.allocate_flag("overflow-b").unwrap(), 0);
+        assert_eq!(variables.flag("").map(|flag| flag.value), Some(true));
     }
 }
