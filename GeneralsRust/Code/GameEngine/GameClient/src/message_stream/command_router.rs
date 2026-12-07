@@ -290,12 +290,28 @@ fn convert_game_message(message: &GameMessage) -> Option<Command> {
             command.append_ascii_string_argument(AsciiString::from(text.as_str()));
             Some(command)
         }
-        SetReplayCamera(coord, pitch, zoom) => {
+        SetReplayCamera(coord, angle, zoom) => {
+            // C++ LookAtXlat.cpp:464-469 records six arguments in fixed order:
+            // location, angle, pitch, zoom, cursor integer, mouse pixel. The
+            // logic-side dispatch (GameLogicDispatch.cpp:1807-1823) reads all
+            // of them, so the conversion must forward the full argument list;
+            // the enum payload only carries position/angle/zoom.
             let mut command = Command::new(CommandType::SetReplayCamera);
             command.set_player_index(player);
             command.append_location_argument(to_logic_coord(coord));
-            command.append_real_argument(*pitch);
-            command.append_real_argument(*zoom);
+            let real_arg = |index: usize, fallback: f32| match message.get_argument(index) {
+                Some(GameMessageArgumentType::Real(value)) => *value,
+                _ => fallback,
+            };
+            command.append_real_argument(real_arg(1, *angle));
+            command.append_real_argument(real_arg(2, 0.0));
+            command.append_real_argument(real_arg(3, *zoom));
+            if let Some(GameMessageArgumentType::Integer(cursor)) = message.get_argument(4) {
+                command.append_integer_argument(*cursor);
+            }
+            if let Some(GameMessageArgumentType::Pixel(pixel)) = message.get_argument(5) {
+                command.append_pixel_argument(IVec2::new(pixel.x, pixel.y));
+            }
             Some(command)
         }
         ClearInGamePopupMessage => {

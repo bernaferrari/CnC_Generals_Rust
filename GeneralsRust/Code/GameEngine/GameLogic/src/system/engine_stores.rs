@@ -80,6 +80,26 @@ impl Default for SessionLogicFlags {
     }
 }
 
+/// A validated MSG_SET_REPLAY_CAMERA pose awaiting application by the
+/// receiving client. C++ applies it synchronously inside
+/// `GameLogic::logicMessageDispatcher` (GameLogicDispatch.cpp:1801-1825)
+/// because the monolith shares `TheTacticalView`/`TheMouse`; in Rust the view
+/// is receiving-client state, so the logic-side dispatch publishes plain
+/// values here and the owning client applies them on its next update.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PendingReplayCamera {
+    pub position: [f32; 3],
+    pub angle: f32,
+    pub pitch: f32,
+    pub zoom: f32,
+    /// C++ `TheMouse->getMouseCursor()` integer recorded with the pose.
+    pub cursor: i32,
+    /// C++ `LookAtTranslator::m_currentPos` pixel recorded with the pose.
+    pub pixel: (i32, i32),
+    /// C++ `GameMessage::getPlayerIndex()` — original issuing player.
+    pub player_index: i32,
+}
+
 /// Service values shared by Main and the standalone Core runtime. No Core AI.
 pub struct WorldServices {
     shroud: Arc<Mutex<ShroudManager>>,
@@ -105,6 +125,9 @@ pub struct WorldServices {
     game_pause_hooks: Mutex<Option<std::sync::Arc<dyn crate::helpers::GamePauseHooks>>>,
     observer_audio_locality_hooks: Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioLocalityHooks>>>,
     observer_audio_view_hooks: Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioViewHooks>>>,
+    /// Validated replay-camera pose published by the logic-side command
+    /// dispatch, drained by the receiving client (C++ GameLogicDispatch.cpp:1801-1825).
+    pending_replay_camera: Mutex<Option<PendingReplayCamera>>,
     scene_submission: Mutex<Option<std::sync::Arc<dyn game_engine::common::system::scene_submission::SceneSubmission>>>,
     fx_list_manager: Mutex<Option<std::sync::Arc<dyn crate::common::types::FXListManagerInterface>>>,
     particle_system_manager: Mutex<Option<std::sync::Arc<dyn crate::common::types::ParticleSystemManagerInterface>>>,
@@ -247,6 +270,7 @@ impl WorldServices {
             game_pause_hooks: Mutex::new(None),
             observer_audio_locality_hooks: Mutex::new(None),
             observer_audio_view_hooks: Mutex::new(None),
+            pending_replay_camera: Mutex::new(None),
             scene_submission: Mutex::new(None),
             fx_list_manager: Mutex::new(None),
             particle_system_manager: Mutex::new(None),
@@ -438,6 +462,20 @@ impl WorldServices {
         &self,
     ) -> &Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioViewHooks>>> {
         &self.observer_audio_view_hooks
+    }
+    /// Publish the validated replay-camera pose for the receiving client.
+    pub fn publish_replay_camera(&self, pose: PendingReplayCamera) {
+        *self
+            .pending_replay_camera
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(pose);
+    }
+    /// Drain the pending replay-camera pose (receiving client applies once).
+    pub fn take_pending_replay_camera(&self) -> Option<PendingReplayCamera> {
+        self.pending_replay_camera
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
     }
     pub(crate) fn scene_submission(
         &self,

@@ -1209,7 +1209,83 @@ impl GameLogic {
             CommandType::SelfDestruct => {
                 trace!("logic_message_dispatcher: MSG_SELF_DESTRUCT");
             }
-            CommandType::SetReplayCamera => {}
+            CommandType::SetReplayCamera => {
+                // C++ GameLogicDispatch.cpp:1801-1825 — the playback camera pose
+                // applies from the logic-side command dispatch: replay commands
+                // are appended straight to the command list and never pass
+                // through the client message-stream translators. The C++
+                // monolith sets `TheTacticalView`/`TheMouse` synchronously; in
+                // Rust the view is receiving-client state, so the validated
+                // pose is published into the owning world and the client
+                // applies it — including the camera-movement-finished and
+                // mouse-moved-recently gates, which read live view/mouse state.
+                use crate::messages::MessageArgument;
+                let playback = game_engine::common::recorder::with_recorder(|recorder| {
+                    recorder.is_playback()
+                })
+                .unwrap_or(false);
+                let use_camera = game_engine::common::global_data::read().use_camera_in_replay;
+                if playback && use_camera {
+                    let observer_look_at = self.owning_world_services().and_then(|services| {
+                        services
+                            .client_visuals()
+                            .observer_look_at
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .clone()
+                    });
+                    // C++ `TheControlBar->getObserverLookAtPlayer() == thisPlayer`.
+                    if observer_look_at == Some(msg.player_id) {
+                        let position = msg.arguments.first().and_then(|a| match a {
+                            MessageArgument::Location(c) => Some(*c),
+                            _ => None,
+                        });
+                        let real_arg = |index: usize| {
+                            msg.arguments.get(index).and_then(|a| match a {
+                                MessageArgument::Real(value) => Some(*value),
+                                _ => None,
+                            })
+                        };
+                        let cursor = msg.arguments.get(4).and_then(|a| match a {
+                            MessageArgument::Integer(value) => Some(*value),
+                            _ => None,
+                        });
+                        let pixel = msg.arguments.get(5).and_then(|a| match a {
+                            MessageArgument::Pixel(p) => Some((p.x, p.y)),
+                            _ => None,
+                        });
+                        if let (
+                            Some(position),
+                            Some(angle),
+                            Some(pitch),
+                            Some(zoom),
+                            Some(cursor),
+                            Some(pixel),
+                        ) = (
+                            position,
+                            real_arg(1),
+                            real_arg(2),
+                            real_arg(3),
+                            cursor,
+                            pixel,
+                        ) {
+                            if let Some(services) = self.owning_world_services() {
+                                services.publish_replay_camera(
+                                    crate::system::engine_stores::PendingReplayCamera {
+                                        position: [position.x, position.y, position.z],
+                                        angle,
+                                        pitch,
+                                        zoom,
+                                        cursor,
+                                        pixel,
+                                        player_index: msg.player_id,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                }
+            }
             CommandType::LogicCrc => {
                 let local_crc = self.crc_cache;
                 trace!(

@@ -23,6 +23,7 @@ pub struct GameMessage {
 pub enum MessageArgument {
     Boolean(bool),
     Integer(i32),
+    Real(f32),
     ObjectId(ObjectID),
     DrawableId(DrawableID),
     TeamId(UnsignedInt),
@@ -57,6 +58,12 @@ impl GameMessage {
 
     pub fn append_integer_argument(&mut self, arg: i32) {
         self.arguments.push(MessageArgument::Integer(arg));
+    }
+
+    /// C++ `GameMessage::appendRealArgument` — MSG_SET_REPLAY_CAMERA carries
+    /// angle/pitch/zoom as reals (GameLogicDispatch.cpp:1809-1811).
+    pub fn append_real_argument(&mut self, arg: f32) {
+        self.arguments.push(MessageArgument::Real(arg));
     }
 
     pub fn append_team_id_argument(&mut self, arg: UnsignedInt) {

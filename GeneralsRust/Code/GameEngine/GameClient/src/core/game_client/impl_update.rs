@@ -83,6 +83,12 @@ impl GameClient {
         // C++ GameClient.cpp:587-597 — camera follows first selected drawable.
         self.update_camera_tracking_drawable(view);
 
+        // C++ GameLogicDispatch.cpp:1801-1825 — the logic-side replay command
+        // dispatch validates and publishes MSG_SET_REPLAY_CAMERA into the
+        // owning world; the pose applies here because the tactical view, the
+        // mouse and the look-at recency are receiving-client state.
+        self.apply_pending_replay_camera(view);
+
         // C++ lines 612-619: window manager and video player update BEFORE drawables
         self.update_pre_draw_ui()?;
 
@@ -265,6 +271,61 @@ impl GameClient {
     pub fn update_terrain_visual(&self) {
         if let Some(tv) = &self.subsystem_manager.terrain_visual {
             let _ = tv.lock().unwrap_or_else(|e| e.into_inner()).update();
+        }
+    }
+
+    /// C++ GameLogicDispatch.cpp:1801-1825 — apply the replay camera pose the
+    /// logic-side command dispatch published into this client's world. The
+    /// gates that read live view/mouse state
+    /// (`TheTacticalView->isCameraMovementFinished`,
+    /// `TheLookAtTranslator->hasMouseMovedRecently`) evaluate here, exactly
+    /// where C++ reads them inside the handler.
+    fn apply_pending_replay_camera(&mut self, view: &mut crate::display::view::View) {
+        let world = self
+            .visual_world
+            .as_ref()
+            .map(|handle| std::sync::Arc::clone(handle.world_services()));
+        let Some(world) = world else {
+            return;
+        };
+        let Some(pose) = world.take_pending_replay_camera() else {
+            return;
+        };
+        // C++ drops the message entirely while a camera movement is active.
+        if !view.is_camera_movement_finished() {
+            return;
+        }
+        let mut location = crate::display::view::ViewLocation::new();
+        location.init(
+            pose.position[0],
+            pose.position[1],
+            pose.position[2],
+            pose.angle,
+            pose.pitch,
+            pose.zoom,
+        );
+        view.set_location(&location);
+        let moved_recently = self
+            .subsystem_manager
+            .in_game_ui
+            .as_ref()
+            .is_some_and(|ui| ui.look_at_mouse_moved_recently);
+        // C++ `!TheLookAtTranslator->hasMouseMovedRecently()` — playback owns
+        // the cursor until the viewer moves the mouse.
+        if !moved_recently {
+            if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
+                if let Some(cursor) = crate::gui::MouseCursor::from_i32(pose.cursor) {
+                    ui.set_mouse_cursor(cursor);
+                }
+            }
+            if let Some(mouse) = self.subsystem_manager.input_mouse.as_mut() {
+                // C++ `TheMouse->setPosition` + `TheLookAtTranslator->setCurrentPos`:
+                // the warp must not register as viewer movement, so write the
+                // position state directly rather than raising a move event.
+                mouse
+                    .state_mut()
+                    .update_position(pose.pixel.0 as f32, pose.pixel.1 as f32);
+            }
         }
     }
 
