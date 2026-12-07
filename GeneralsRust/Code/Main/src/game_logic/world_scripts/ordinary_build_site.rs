@@ -272,19 +272,25 @@ fn campaign_removable_for_construction(object: &Object) -> bool {
 pub(super) fn placement_shape_for_object(object: &Object) -> PlacementShape {
     let location = object.get_position();
     let geometry = object.geometry_info();
-    let (geom_type, major, minor) = if geometry.authored {
+    let (geom_type, major, minor, height) = if geometry.authored {
         (
             geometry.geom_type,
             geometry.major_radius.max(1.0),
             geometry.minor_radius.max(1.0),
+            // C++ `GeometryInfo::getMaxHeightAbovePosition` vertical extent
+            // for the `PartitionFilterWouldCollide` z-overlap precondition.
+            geometry.max_height_above_position(),
         )
     } else {
         let radius = GameLogic::structure_place_radius(object);
-        (HostGeometryType::Cylinder, radius, radius)
+        // Residual: the fallback cylinder's vertical extent is its radius.
+        (HostGeometryType::Cylinder, radius, radius, radius)
     };
     PlacementShape {
         x: location.x,
         z: location.z,
+        y: location.y,
+        height,
         angle: object.get_orientation(),
         geom_type,
         major,

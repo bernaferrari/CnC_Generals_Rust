@@ -873,6 +873,30 @@ impl GameLogic {
         (r, r, false)
     }
 
+    /// C++ `GeometryInfo::getMaxHeightAbovePosition` of the template geometry
+    /// used by `iteratePotentialCollisions`, following the same resolution
+    /// chain as `structure_place_footprint`.
+    pub(crate) fn structure_place_max_height_above(&self, template_name: &str) -> f32 {
+        if let Some(tmpl) = self.templates.get(template_name) {
+            if tmpl.geometry_info.authored {
+                return tmpl.geometry_info.max_height_above_position();
+            }
+        }
+        if let Some(plan) = self
+            .receiving_module_content
+            .as_ref()
+            .and_then(|content| content.admitted_template(template_name))
+        {
+            return plan
+                .template()
+                .get_template_geometry_info()
+                .get_max_height_above_position();
+        }
+        // Residual fallback: the footprint radius doubles as vertical extent.
+        let (major, _, _) = self.structure_place_footprint(template_name);
+        major
+    }
+
     fn factory_exit_widths(&self, template_name: &str) -> (f32, f32) {
         if let Some(template) = self.templates.get(template_name) {
             if let Some(widths) = template.factory_exit_widths() {
@@ -1189,6 +1213,8 @@ impl GameLogic {
         let query_shape = PlacementShape {
             x: position.x,
             z: position.z,
+            y: position.y,
+            height: self.structure_place_max_height_above(template_name),
             angle: placement_angle,
             geom_type: if query_is_box {
                 crate::game_logic::HostGeometryType::Box
@@ -1318,6 +1344,8 @@ impl GameLogic {
                     PlacementShape {
                         x: p.x,
                         z: p.z,
+                        y: p.y,
+                        height: geometry.max_height_above_position(),
                         angle: obj.get_orientation(),
                         geom_type: geometry.geom_type,
                         major: geometry.major_radius.max(1.0),
@@ -1327,6 +1355,10 @@ impl GameLogic {
                     PlacementShape {
                         x: p.x,
                         z: p.z,
+                        y: p.y,
+                        // Residual: the fallback cylinder's vertical extent is
+                        // its radius, matching the template fallback residual.
+                        height: r,
                         angle: obj.get_orientation(),
                         geom_type: crate::game_logic::HostGeometryType::Cylinder,
                         major: r,
@@ -1384,6 +1416,12 @@ impl GameLogic {
                 let his_shape = PlacementShape {
                     x: p.x,
                     z: p.z,
+                    y: p.y,
+                    height: if geometry.authored {
+                        geometry.max_height_above_position()
+                    } else {
+                        Self::structure_place_radius(obj)
+                    },
                     angle: obj.get_orientation(),
                     geom_type: if geometry.authored {
                         geometry.geom_type
@@ -1773,6 +1811,14 @@ impl GameLogic {
         let query_shape = PlacementShape {
             x: location.x,
             z: location.z,
+            y: location.y,
+            // C++ BuildAssistant.cpp:1397-1401: the authored box keeps its
+            // height; any other geometry becomes a ten-unit tall square.
+            height: if q_is_box {
+                self.structure_place_max_height_above(template_name)
+            } else {
+                10.0
+            },
             angle: orientation,
             geom_type: crate::game_logic::HostGeometryType::Box,
             major: q_major.max(1.0),
@@ -1820,6 +1866,8 @@ impl GameLogic {
                 PlacementShape {
                     x: p.x,
                     z: p.z,
+                    y: p.y,
+                    height: geometry.max_height_above_position(),
                     angle: obj.get_orientation(),
                     geom_type: geometry.geom_type,
                     major: geometry.major_radius.max(1.0),
@@ -1829,6 +1877,10 @@ impl GameLogic {
                 PlacementShape {
                     x: p.x,
                     z: p.z,
+                    y: p.y,
+                    // Residual: the fallback cylinder's vertical extent is
+                    // its radius.
+                    height: r,
                     angle: obj.get_orientation(),
                     geom_type: crate::game_logic::HostGeometryType::Cylinder,
                     major: r,
@@ -3196,6 +3248,12 @@ fn object_matches_prereq_template(obj: &Object, required: &str) -> bool {
 struct PlacementShape {
     x: f32,
     z: f32,
+    /// Host vertical position (C++ Coord3D z). Drives the
+    /// `PartitionFilterWouldCollide` vertical overlap precondition.
+    y: f32,
+    /// C++ `GeometryInfo::getMaxHeightAbovePosition` for this shape: how far
+    /// above its canonical position the geometry extends vertically.
+    height: f32,
     angle: f32,
     geom_type: crate::game_logic::HostGeometryType,
     major: f32,
@@ -3267,6 +3325,8 @@ fn circle_as_square(shape: &PlacementShape) -> PlacementShape {
     PlacementShape {
         x: shape.x,
         z: shape.z,
+        y: shape.y,
+        height: shape.height,
         angle: shape.angle,
         geom_type: crate::game_logic::HostGeometryType::Box,
         major: shape.major,
@@ -3276,10 +3336,18 @@ fn circle_as_square(shape: &PlacementShape) -> PlacementShape {
 
 /// C++ shape-pair dispatch (`theCollideTestProcs`, PartitionManager.cpp:928
 /// ff): circle-circle uses the major radii; any round-vs-box squares the
-/// round shape; box-vs-box is the corner test. The z gate in
-/// `PartitionFilterWouldCollide::allow` passes for shapes resting on the
-/// same terrain, which is the only case structure placement sees.
+/// round shape; box-vs-box is the corner test. The vertical interval gate of
+/// `PartitionFilterWouldCollide::allow` (PartitionManager.cpp:5154-5156) and
+/// `geomCollidesWithGeom` (PartitionManager.cpp:1974-1977) runs first: shapes
+/// whose vertical extents do not overlap — an airborne jet or helicopter
+/// passing high above the pad — never collide.
 fn xy_shapes_collide(a: &PlacementShape, b: &PlacementShape) -> bool {
+    // C++ invariant vertical precondition:
+    // `thisPos.z + thisGeom.maxHeightAbove >= thatPos.z &&
+    //  thisPos.z <= thatPos.z + thatGeom.maxHeightAbove`.
+    if !(a.y + a.height >= b.y && a.y <= b.y + b.height) {
+        return false;
+    }
     let dx = b.x - a.x;
     let dz = b.z - a.z;
     let bound = a.bounding_radius() + b.bounding_radius();
@@ -3310,6 +3378,16 @@ fn factory_expanded_bounds(
     PlacementShape {
         x: shape.x,
         z: shape.z,
+        y: shape.y,
+        // C++ BuildAssistant.cpp:773-782 / 822-828: a non-box source is reset
+        // with `set(GEOMETRY_BOX, false, 40, …)` — the expanded bounds of a
+        // round structure are exactly 40 units tall. A box keeps its authored
+        // height.
+        height: if shape.geom_type == crate::game_logic::HostGeometryType::Box {
+            shape.height
+        } else {
+            40.0
+        },
         angle: shape.angle,
         geom_type: crate::game_logic::HostGeometryType::Box,
         major,
@@ -3332,6 +3410,10 @@ fn factory_exit_shape(shape: &PlacementShape, width: f32) -> Option<PlacementSha
     Some(PlacementShape {
         x: shape.x + shape.angle.cos() * offset,
         z: shape.z - shape.angle.sin() * offset,
+        // C++ keeps the source geometry type for the exit rectangle, so its
+        // vertical position and max-height-above carry over unchanged.
+        y: shape.y,
+        height: shape.height,
         angle: shape.angle,
         geom_type: shape.geom_type,
         major: half,
