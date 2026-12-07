@@ -538,8 +538,16 @@ fn violations(logic: &GameLogic, case: Case, updates: u32, restored: bool) -> Ve
         logic.get_frame() == updates + 1,
         "ordinary frame progression",
     );
+    // C++ GameLogic.cpp:1436-1459 always adds the ReplayObserver side in
+    // startNewGame (ported in b14dba381); exact population counts participants
+    // plus the reserved neutral, excluding the synthetic observer.
+    let non_observer_players = logic
+        .get_players()
+        .iter()
+        .filter(|(_, player)| !player.is_replay_observer())
+        .count();
     require(
-        logic.get_players().len() == 2 && logic.host_objects().registered_len() == 2,
+        non_observer_players == 2 && logic.host_objects().registered_len() == 2,
         "exact player/object population",
     );
     require(
@@ -678,7 +686,15 @@ fn saved_power_process() {
     if role == "writer" {
         admit_source(&mut logic, case);
     } else {
-        assert!(logic.get_players().len() == 2 && logic.host_objects().registered_is_empty());
+        assert!(
+            logic
+                .get_players()
+                .iter()
+                .filter(|(_, player)| !player.is_replay_observer())
+                .count()
+                == 2
+                && logic.host_objects().registered_is_empty()
+        );
     }
     let authored_scripts = observe_authored_scripts(&logic);
     let inputs = json!({"catalog":catalog(&logic, case),"scripts":authored_scripts,
