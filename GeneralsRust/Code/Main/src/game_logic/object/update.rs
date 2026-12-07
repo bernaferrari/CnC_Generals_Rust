@@ -171,22 +171,26 @@ impl Object {
 
         let was_ready = self.special_power_ready;
         // C++ SpecialPowerModule readiness is `(m_pausedCount==0) && (frame >=
-        // m_availableOnFrame)` — an absolute frame comparison. Disabled states
-        // (EMP/underpower/hacking/subdual) refuse EXECUTION (kept in
-        // is_special_power_ready) but do NOT slide the recharge deadline; the
-        // countdown advances regardless. Only explicit pauseCountdown() — the
-        // per-timer `paused` refcount — freezes a timer.
+        // m_availableOnFrame)` — an absolute frame comparison. Object::setDisabled
+        // calls pauseAllSpecialPowers(TRUE) for every disable type except HELD
+        // (Object.cpp:2093-2101,2335-2344), and clearDisabled balances that
+        // refcount on the re-enable edge (Object.cpp:2253-2256). Since this
+        // port stores remaining seconds rather than an absolute ready frame,
+        // the equivalent behavior is simply not to decrement recharge time
+        // while any non-HELD disabled type is active. Explicit script/upgrade
+        // pauses remain independent per-timer refcounts.
         // Under SPECIAL_POWER_AUTHORITY+shadow, GameWorld sole-ticks countdown;
         // host only refreshes ready aggregate after writeback (Wave 618 ready-log).
 
-        if dt > 0.0 {
+        let countdown_frozen = self.has_disabled_type_except_held();
+        if dt > 0.0 && !countdown_frozen {
             for (remaining, paused) in self.authored_special_power_timers.values_mut() {
                 if *paused == 0 {
                     *remaining = (*remaining - dt).max(0.0);
                 }
             }
         }
-        if dt > 0.0 && !self.special_power_cooldowns.is_empty() {
+        if dt > 0.0 && !countdown_frozen && !self.special_power_cooldowns.is_empty() {
             let paused: Vec<_> = self
                 .special_power_cooldowns
                 .keys()
@@ -200,7 +204,7 @@ impl Object {
             }
         }
         // Legacy single-timer residual (older paths / saves).
-        if dt > 0.0 && self.special_power_cooldown_remaining > 0.0 {
+        if dt > 0.0 && !countdown_frozen && self.special_power_cooldown_remaining > 0.0 {
             self.special_power_cooldown_remaining =
                 (self.special_power_cooldown_remaining - dt).max(0.0);
         }

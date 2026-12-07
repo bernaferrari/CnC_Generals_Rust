@@ -899,28 +899,46 @@ impl HostParticleBeamField {
         }
     }
 
-    /// C++ abort: `m_startDecayFrame = now`, then WidthGrow decay tail.
+    /// C++ abort: `m_startDecayFrame = now`, followed by the WidthGrow
+    /// decay tail. Host beam fields begin when the orbit-to-target laser is
+    /// already live, so their abort tail is measured on that beam clock rather
+    /// than the C++ attack-start clock.
     pub fn begin_abort_decay(&mut self, now: u32) {
         if self.live_decay_start_frame() > now {
             self.start_decay_frame = now;
-            // C++: orbitalDecayStart = startDecay + beamTravelFrames;
-            // orbitalDeathFrame = + widthGrowFrames (ParticleUplinkCannonUpdate.cpp:418-419).
-            self.expires_frame = now
-                .saturating_add(PARTICLE_BEAM_TRAVEL_FRAMES)
-                .saturating_add(PARTICLE_WIDTH_GROW_FRAMES);
+            self.expires_frame = now.saturating_add(PARTICLE_WIDTH_GROW_FRAMES);
         }
+    }
+
+    /// True when decay was forced early by a live-beam owner disable.
+    pub fn was_aborted(&self) -> bool {
+        self.live_decay_start_frame() < particle_decay_start_frame(self.spawn_frame)
+    }
+
+    /// Width scalar for this beam, including an early owner-disable decay.
+    /// C++ `LaserUpdate::setDecayFrames` starts that decay at scalar 1.0.
+    pub fn width_scalar_at(&self, current_frame: u32) -> f32 {
+        let decay_start = self.live_decay_start_frame();
+        if current_frame < decay_start {
+            return particle_width_scalar(self.spawn_frame, current_frame);
+        }
+        if self.is_expired(current_frame) {
+            return 0.0;
+        }
+        laser_update_width_scalar_decay(
+            current_frame.saturating_sub(decay_start),
+            PARTICLE_WIDTH_GROW_FRAMES,
+        )
     }
 
     /// True when a damage pulse residual is due.
     ///
-    /// Pulses run across the full orbital lifetime (TotalFiringTime + WidthGrow
-    /// decay tail), matching C++ `now <= orbitalDeathFrame`. They stop once
-    /// TotalDamagePulses is reached. An early abort (`start_decay_frame = now`
-    /// from disable/EMP) does NOT block pulses: C++ keeps pulsing while the
-    /// beam drawable exists (ParticleUplinkCannonUpdate.cpp:477), rescheduled
-    /// against the shrunken orbital death frame.
+    /// Pulses normally run across the full orbital lifetime. Once the owner
+    /// disable abort starts decay, however, the beam is ending early: no new
+    /// damage pulses are emitted while the visual residual shrinks away.
     pub fn is_due_tick(&self, current_frame: u32) -> bool {
-        !self.is_expired(current_frame)
+        !self.was_aborted()
+            && !self.is_expired(current_frame)
             && self.pulses_made < PARTICLE_BEAM_TOTAL_PULSES
             && current_frame >= self.next_tick_frame
     }
@@ -931,30 +949,31 @@ impl HostParticleBeamField {
     /// beam orbital lifetime, excluding the frame where the decaying beam is
     /// destroyed before the scorch effect block (C++ update:460–477).
     pub fn is_due_scorch(&self, current_frame: u32) -> bool {
-        self.scorch_marks_made < PARTICLE_TOTAL_SCORCH_MARKS
+        !self.was_aborted()
+            && self.scorch_marks_made < PARTICLE_TOTAL_SCORCH_MARKS
             && current_frame >= self.next_scorch_frame
             && current_frame < self.expires_frame
     }
 
     /// Update beam width and texture scroll at `current_frame`.
     pub fn update_width_and_scroll(&mut self, current_frame: u32) {
-        let width_scalar = particle_width_scalar(self.spawn_frame, current_frame);
+        let width_scalar = self.width_scalar_at(current_frame);
         self.last_width_scalar = width_scalar;
         if width_scalar > self.peak_width_scalar {
             self.peak_width_scalar = width_scalar;
         }
         // OuterBeamWidth × scalar draw + retail laser/damage formula residual.
-        let draw_w = particle_orbital_laser_draw_width(self.spawn_frame, current_frame);
+        let draw_w = PARTICLE_ORBITAL_LASER_OUTER_BEAM_WIDTH * width_scalar;
         self.last_outer_beam_draw_width = draw_w;
         if draw_w > self.peak_outer_beam_draw_width {
             self.peak_outer_beam_draw_width = draw_w;
         }
-        let laser_r = particle_orbital_laser_current_radius(self.spawn_frame, current_frame);
+        let laser_r = laser_update_current_radius(width_scalar);
         self.last_retail_laser_radius = laser_r;
         if laser_r > self.peak_retail_laser_radius {
             self.peak_retail_laser_radius = laser_r;
         }
-        let retail_dmg = particle_retail_damage_radius(self.spawn_frame, current_frame);
+        let retail_dmg = laser_r * PARTICLE_DAMAGE_RADIUS_SCALAR;
         self.last_retail_damage_radius = retail_dmg;
         if retail_dmg > self.peak_retail_damage_radius {
             self.peak_retail_damage_radius = retail_dmg;
@@ -969,7 +988,12 @@ impl HostParticleBeamField {
         }
         // Multi-beam soft-edge width/alpha/tile residual (W3DLaserDraw cylinders).
         let outer_idx = PARTICLE_ORBITAL_LASER_NUM_BEAMS.saturating_sub(1);
-        let soft_w = particle_orbital_soft_edge_width(outer_idx, self.spawn_frame, current_frame);
+        let edge_scale = particle_orbital_soft_edge_scale(outer_idx);
+        let soft_base = PARTICLE_ORBITAL_LASER_INNER_BEAM_WIDTH
+            + edge_scale
+                * (PARTICLE_ORBITAL_LASER_OUTER_BEAM_WIDTH
+                    - PARTICLE_ORBITAL_LASER_INNER_BEAM_WIDTH);
+        let soft_w = soft_base * width_scalar;
         self.last_soft_edge_outer_width = soft_w;
         if soft_w > self.peak_soft_edge_outer_width {
             self.peak_soft_edge_outer_width = soft_w;
@@ -994,7 +1018,7 @@ impl HostParticleBeamField {
         // Retail createOrbitToTargetLaser(sizeDelta = WidthGrow) then setDecayFrames
         // at POSTFIRE. Host residual mirrors the same scalar schedule.
         let elapsed = current_frame.saturating_sub(self.spawn_frame);
-        let decay_start = particle_decay_start_frame(self.spawn_frame);
+        let decay_start = self.live_decay_start_frame();
         if current_frame >= decay_start {
             let decay_elapsed = current_frame.saturating_sub(decay_start);
             self.laser_update_current_width_scalar =

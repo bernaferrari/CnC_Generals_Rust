@@ -5,7 +5,8 @@ use crate::command_button::CommandButton;
 use crate::common::audio::AudioEventRts;
 use crate::common::xfer::XferExt;
 use crate::common::{
-    AsciiString, Bool, Coord3D, DisabledType, DrawableID, LOGICFRAMES_PER_SECOND, Matrix3D,
+    AsciiString, Bool, Coord3D, DisabledMaskType, DisabledType, DrawableID, LOGICFRAMES_PER_SECOND,
+    Matrix3D,
     ModelConditionFlags, ModuleData, ObjectID, ObjectShroudStatus, ObjectStatusTypes,
     ParticleSystemID, PlayerMaskType, Real, UnsignedInt,
 };
@@ -1883,6 +1884,15 @@ impl UpdateModuleInterface for ParticleUplinkCannonUpdate {
 
         UpdateSleepTime::None
     }
+    /// C++ ParticleUplinkCannonUpdate.h:166 — this module keeps processing
+    /// these disabled states precisely so update() can terminate a live beam.
+    fn get_disabled_types_to_process(&self) -> DisabledMaskType {
+        DisabledMaskType::DISABLED_SUBDUED
+            | DisabledMaskType::DISABLED_UNDERPOWERED
+            | DisabledMaskType::DISABLED_EMP
+            | DisabledMaskType::DISABLED_HACKED
+    }
+
 }
 
 impl SpecialPowerUpdateInterface for ParticleUplinkCannonUpdate {
