@@ -710,9 +710,13 @@ impl ControlBar {
         if command.special_power.is_empty() {
             return (CommandAvailability::Restricted, None);
         }
-        let Some((ready, percent)) = obj
+        let Some((ready, percent, template)) = obj
             .with_special_power_module_interface_by_name(&command.special_power, |sp| {
-                (sp.is_ready(), sp.get_percent_ready())
+                (
+                    sp.is_ready(),
+                    sp.get_percent_ready(),
+                    sp.get_special_power_template_full(),
+                )
             })
         else {
             // C++ DEBUG_CRASH then falls through to AVAILABLE when the module is missing.
@@ -721,6 +725,64 @@ impl ControlBar {
         if !ready {
             let clock = Some((percent * 100.0).clamp(0.0, 100.0) as u8);
             return (CommandAvailability::NotReady, clock);
+        }
+        // C++ ControlBarCommand.cpp:1411-1427: strict else-if chain once the
+        // module is ready — a matching SpecialAbilityUpdate gates the battle
+        // plan check entirely, RESTRICTED while the power is in use, ACTIVE
+        // when the battle plan update's command option overlaps the button.
+        if let Some(template) = template {
+            let power_type_value = template.get_special_power_type() as u32;
+            let mut sp_update_found = false;
+            let mut power_in_use = false;
+            if let Some(common_power_type) =
+                gamelogic::common::types::SpecialPowerType::from_u32(power_type_value)
+            {
+                for mut module in obj.get_behavior_modules() {
+                    let Ok(mut guard) = module.access() else {
+                        continue;
+                    };
+                    let matches = guard
+                        .as_any()
+                        .downcast_ref::<gamelogic::object::behavior::special_ability_update::SpecialAbilityUpdateModule>()
+                        .and_then(|update| update.special_power_type())
+                        .map(|power_type| power_type == common_power_type)
+                        .unwrap_or(false);
+                    if !matches {
+                        continue;
+                    }
+                    sp_update_found = true;
+                    if let Some(update) = guard.get_special_power_update_interface() {
+                        let probe = gamelogic::command_button::CommandButton::availability_probe(
+                            command.options,
+                            Some(template.clone()),
+                        );
+                        power_in_use = update.is_power_currently_in_use(Some(&probe));
+                    }
+                    break;
+                }
+            }
+            if sp_update_found {
+                if power_in_use {
+                    return (CommandAvailability::Restricted, None);
+                }
+            } else if template.get_special_power_type()
+                == gamelogic::object::special_power_types::SpecialPowerType::ChangeBattlePlans
+            {
+                let command_option =
+                    obj.get_behavior_modules().into_iter().find_map(|mut module| {
+                        let guard = module.access().ok()?;
+                        guard
+                            .as_any()
+                            .downcast_ref::<gamelogic::object::behavior::battle_plan_update::BattlePlanUpdateModule>()
+                            .map(|plan| plan.battle_plan_command_option().bits())
+                    });
+                if command_option
+                    .map(|bits| bits & command.options != 0)
+                    .unwrap_or(false)
+                {
+                    return (CommandAvailability::Active, None);
+                }
+            }
         }
         (CommandAvailability::Available, None)
     }
