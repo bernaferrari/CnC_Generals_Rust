@@ -5,8 +5,10 @@
 
 use super::partition_manager::{CellCoord, PARTITION_CELL_SIZE, PartitionManager};
 use crate::common::{Coord3D, ObjectShroudStatus};
+use game_engine::common::discrete_circle::DiscreteCircle;
 use game_engine::common::system::radar::CellShroudStatus;
 use std::collections::HashMap;
+use std::collections::VecDeque;
 
 const MAX_PLAYER_COUNT: usize = 16;
 
@@ -14,14 +16,50 @@ const MAX_PLAYER_COUNT: usize = 16;
 /// Owned by `generals_sim::shroud`; re-exported here for existing callers.
 pub use generals_sim::shroud::PartitionCellShroudCounts;
 
+/// C++ `PartitionManager::worldToCellDist` — ceil, minimum 1
+/// (PartitionManager.h:1513-1516, clamped in doShroudReveal).
+fn circle_cell_radius(cell_size: f32, radius: f32) -> i32 {
+    let inv = (1.0_f64 / f64::from(cell_size)) as f32;
+    game_engine::base_type::real_to_int_ceil(radius * inv).max(1)
+}
+
+/// Visit each grid cell of the C++ `DiscreteCircle` scanline fill exactly once
+/// (DiscreteCircle.cpp:47-72). Center converts with the same floor division as
+/// `worldToCell` — this unbounded hashmap grid has no world-extents offset, so
+/// its cell coordinates are already absolute.
+fn for_each_circle_cell(cell_size: f32, center: &Coord3D, radius: f32, mut f: impl FnMut(i32, i32)) {
+    let inv = (1.0_f64 / f64::from(cell_size)) as f32;
+    let cx = game_engine::base_type::real_to_int_floor(center.x * inv);
+    let cy = game_engine::base_type::real_to_int_floor(center.y * inv);
+    let cell_radius = circle_cell_radius(cell_size, radius);
+    DiscreteCircle::draw_circle_at(cx, cy, cell_radius, |x_start, x_end, y| {
+        for x in x_start..=x_end {
+            f(x, y);
+        }
+    });
+}
+
 /// C++ `PartitionCell::ShroudLevel::m_currentShroud`:
 /// `1` = shrouded, `0` = fogged, `<0` = lookers present (clear).
+/// C++ `PartitionManager::SightingInfo` queue record
+/// (PartitionManager.cpp:4026-4038): the undo fires only once the stamped
+/// frame passes, so a look lingers `m_unlookPersistDuration` frames.
+#[derive(Debug, Clone, Copy)]
+pub struct PendingUndoShroudReveal {
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+    pub player_mask: u32,
+    pub apply_frame: u32,
+}
+
 #[derive(Debug, Clone)]
 pub struct PartitionShroudGrid {
     cell_size: f32,
     levels: HashMap<(i32, i32), [i16; MAX_PLAYER_COUNT]>,
     /// C++ `m_activeShroudLevel`, separate from `m_currentShroud`.
     active_shroud: HashMap<(i32, i32), [u16; MAX_PLAYER_COUNT]>,
+    pending_undo_reveals: VecDeque<PendingUndoShroudReveal>,
 }
 
 impl Default for PartitionShroudGrid {
@@ -36,6 +74,7 @@ impl PartitionShroudGrid {
             cell_size: PARTITION_CELL_SIZE,
             levels: HashMap::new(),
             active_shroud: HashMap::new(),
+            pending_undo_reveals: VecDeque::new(),
         }
     }
 
@@ -46,6 +85,7 @@ impl PartitionShroudGrid {
     pub fn clear(&mut self) {
         self.levels.clear();
         self.active_shroud.clear();
+        self.pending_undo_reveals.clear();
     }
 
     pub fn iter_known_cells(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
@@ -209,52 +249,107 @@ impl PartitionShroudGrid {
         if radius <= 0.0 {
             return;
         }
-        for cell in super::partition_coi::do_circle_fill(center.x, center.y, radius) {
+        let cell_size = self.cell_size;
+        for_each_circle_cell(cell_size, center, radius, |x, y| {
             for p in 0..MAX_PLAYER_COUNT {
                 if (player_mask & (1u32 << p)) != 0 {
-                    self.add_shrouder(p as i32, cell.x, cell.y);
+                    self.add_shrouder(p as i32, x, y);
                 }
             }
-        }
+        });
     }
 
     pub fn uncover_circle(&mut self, center: &Coord3D, radius: f32, player_mask: u32) {
         if radius <= 0.0 {
             return;
         }
-        for cell in super::partition_coi::do_circle_fill(center.x, center.y, radius) {
+        let cell_size = self.cell_size;
+        for_each_circle_cell(cell_size, center, radius, |x, y| {
             for p in 0..MAX_PLAYER_COUNT {
                 if (player_mask & (1u32 << p)) != 0 {
-                    self.remove_shrouder(p as i32, cell.x, cell.y);
+                    self.remove_shrouder(p as i32, x, y);
                 }
             }
-        }
+        });
     }
 
-    /// Paint a looker circle on the 40wu grid (C++ `doShroudReveal` cell walk).
+    /// Paint a looker circle on the 40wu grid (C++ `doShroudReveal` cell walk,
+    /// PartitionManager.cpp:3937-3958 — DiscreteCircle scanlines, not the
+    /// object-footprint `doCircleFill` rasterizer).
     pub fn reveal_circle(&mut self, center: &Coord3D, radius: f32, player_mask: u32) {
         if radius <= 0.0 {
             return;
         }
-        for cell in super::partition_coi::do_circle_fill(center.x, center.y, radius) {
+        let cell_size = self.cell_size;
+        for_each_circle_cell(cell_size, center, radius, |x, y| {
             for p in 0..MAX_PLAYER_COUNT {
                 if (player_mask & (1u32 << p)) != 0 {
-                    self.add_looker(p as i32, cell.x, cell.y);
+                    self.add_looker(p as i32, x, y);
                 }
             }
-        }
+        });
     }
 
     pub fn undo_reveal_circle(&mut self, center: &Coord3D, radius: f32, player_mask: u32) {
         if radius <= 0.0 {
             return;
         }
-        for cell in super::partition_coi::do_circle_fill(center.x, center.y, radius) {
+        let cell_size = self.cell_size;
+        for_each_circle_cell(cell_size, center, radius, |x, y| {
             for p in 0..MAX_PLAYER_COUNT {
                 if (player_mask & (1u32 << p)) != 0 {
-                    self.remove_looker(p as i32, cell.x, cell.y);
+                    self.remove_looker(p as i32, x, y);
                 }
             }
+        });
+    }
+
+    /// C++ `PartitionManager::queueUndoShroudReveal`
+    /// (PartitionManager.cpp:4026-4038): stamp now + unlook-persist and hold
+    /// the undo; entries stay ordered because the delay is a constant.
+    pub fn queue_undo_reveal_circle(
+        &mut self,
+        center: &Coord3D,
+        radius: f32,
+        player_mask: u32,
+        persist_frames: u32,
+        now_frame: u32,
+    ) {
+        self.pending_undo_reveals.push_back(PendingUndoShroudReveal {
+            x: center.x,
+            y: center.y,
+            radius,
+            player_mask,
+            apply_frame: now_frame.wrapping_add(persist_frames),
+        });
+    }
+
+    /// C++ `processPendingUndoShroudRevealQueue(TRUE)`: fire queued undos
+    /// whose stamped frame is strictly before the current frame.
+    pub fn process_pending_undo_reveals(&mut self, current_frame: u32) {
+        self.process_pending_undo_reveals_internal(true, current_frame);
+    }
+
+    /// C++ `processEntirePendingUndoShroudRevealQueue` — flush regardless of
+    /// timestamp (map resize, full-map undo-reveal).
+    pub fn process_entire_pending_undo_reveals(&mut self) {
+        self.process_pending_undo_reveals_internal(false, u32::MAX);
+    }
+
+    pub fn pending_undo_reveal_count(&self) -> usize {
+        self.pending_undo_reveals.len()
+    }
+
+    fn process_pending_undo_reveals_internal(&mut self, consider_timestamp: bool, current_frame: u32) {
+        let compare_time = if consider_timestamp { current_frame } else { u32::MAX };
+        loop {
+            let front = match self.pending_undo_reveals.front() {
+                Some(front) if front.apply_frame < compare_time => *front,
+                _ => break,
+            };
+            self.pending_undo_reveals.pop_front();
+            let center = Coord3D::new(front.x, front.y, 0.0);
+            self.undo_reveal_circle(&center, front.radius, front.player_mask);
         }
     }
 }
@@ -299,6 +394,39 @@ impl PartitionManager {
 
     pub fn undo_shroud_reveal_cells(&mut self, center: &Coord3D, radius: f32, player_mask: u32) {
         self.shroud.undo_reveal_circle(center, radius, player_mask);
+        self.mark_updated_since_last_reset();
+    }
+
+    /// C++ `queueUndoShroudReveal` — delayed undo, applied once the stamped
+    /// frame passes in `process_pending_undo_shroud_reveals`.
+    pub fn queue_undo_shroud_reveal_cells(
+        &mut self,
+        center: &Coord3D,
+        radius: f32,
+        player_mask: u32,
+        persist_frames: u32,
+        now_frame: u32,
+    ) {
+        self.shroud
+            .queue_undo_reveal_circle(center, radius, player_mask, persist_frames, now_frame);
+        self.mark_updated_since_last_reset();
+    }
+
+    /// C++ `processPendingUndoShroudRevealQueue` driven per frame.
+    pub fn process_pending_undo_shroud_reveals(&mut self, current_frame: u32) {
+        if self.shroud.pending_undo_reveal_count() == 0 {
+            return;
+        }
+        self.shroud.process_pending_undo_reveals(current_frame);
+        self.mark_updated_since_last_reset();
+    }
+
+    /// C++ `processEntirePendingUndoShroudRevealQueue`.
+    pub fn process_entire_pending_undo_shroud_reveal_queue(&mut self) {
+        if self.shroud.pending_undo_reveal_count() == 0 {
+            return;
+        }
+        self.shroud.process_entire_pending_undo_reveals();
         self.mark_updated_since_last_reset();
     }
 

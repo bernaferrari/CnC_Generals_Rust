@@ -1,12 +1,12 @@
 //! Per-instance shroud grids, reveal queues and cached object visibility.
 //!
 //! The grid counters and pending reveal queue follow C++ PartitionManager.cpp.
-//! Object.cpp::look supplies shroud-clearing ranges and allied/spied player masks;
-//! PartitionManager.cpp::isClearLineOfSightTerrain derives collision-top eye positions.
+//! Object.cpp::look supplies shroud-clearing ranges and allied/spied player masks.
+//! Visibility is a pure radius test with no line-of-sight gate, matching C++
+//! Object::look (Object.cpp:4909-5005) plus PartitionManager.cpp:1604-1614.
 //!
 //! Object visibility caching is a Rust integration layer with its own update and
-//! recalculation intervals, measured in logic frames. Those intervals and its opaque
-//! structure sampler are not evidence of original C++ visibility-policy parity.
+//! recalculation intervals, measured in logic frames.
 //!
 //! The driving world owns one `ShroudManager` per game instance. World reads the
 //! visibility pass needs (object roster, terrain LOS, local player identity,
@@ -84,28 +84,11 @@ impl PartitionCellShroudCounts {
 /// Sight fields the per-player visibility pass needs from one world object.
 ///
 /// `shroud_clearing_range` follows C++ `Object::getShroudClearingRange`
-/// (Object.cpp::look); `max_eye_height` is
-/// `GeometryInfo::get_max_height_above_position` used to derive the collision-top
-/// eye position of `isClearLineOfSightTerrain`.
+/// (Object.cpp::look).
 #[derive(Debug, Clone, Copy)]
 pub struct ShroudObjectSight {
     pub position: Coord3D,
-    pub max_eye_height: f32,
     pub shroud_clearing_range: f32,
-}
-
-/// Opaque-structure sampler fields for `check_line_of_sight`. `None` answers
-/// mean the candidate cannot block the ray (destroyed, `CanSeeThrough`,
-/// non-structure/non-Bridge/non-Barrier, or unreadable record). The sampler's
-/// original policy correspondence remains unverified.
-#[derive(Debug, Clone, Copy)]
-pub struct ShroudLosObstacle {
-    pub position: Coord3D,
-    pub bounding_circle_radius: f32,
-    /// `GeometryInfo::bounds().min.z` — applied on top of `position.z`.
-    pub bounds_min_z: f32,
-    /// `GeometryInfo::bounds().max.z` — applied on top of `position.z`.
-    pub bounds_max_z: f32,
 }
 
 /// Read-side world access for one shroud visibility pass.
@@ -128,12 +111,6 @@ pub trait ShroudWorldQueries {
     fn is_vision_spied_by_player(&self, object_id: ObjectID, player_id: u32) -> bool;
     /// Viewer/target sight fields; `None` when the object record is unreadable.
     fn object_sight(&self, object_id: ObjectID) -> Option<ShroudObjectSight>;
-    /// C++ `isClearLineOfSightTerrain`; `false` blocks the sight ray.
-    fn is_terrain_los_clear(&self, from: &Coord3D, to: &Coord3D) -> bool;
-    /// Opaque-sampler candidates within `radius` of `center`.
-    fn objects_in_radius(&self, center: Coord3D, radius: f32) -> Vec<ObjectID>;
-    /// Opaque-sampler fields; `None` when `object_id` cannot block the ray.
-    fn los_obstacle(&self, object_id: ObjectID) -> Option<ShroudLosObstacle>;
 }
 
 /// Object- and terrain-free world answers for `ShroudManager` passes that run
@@ -157,15 +134,6 @@ impl ShroudWorldQueries for EmptyShroudWorld {
         false
     }
     fn object_sight(&self, _object_id: ObjectID) -> Option<ShroudObjectSight> {
-        None
-    }
-    fn is_terrain_los_clear(&self, _from: &Coord3D, _to: &Coord3D) -> bool {
-        true
-    }
-    fn objects_in_radius(&self, _center: Coord3D, _radius: f32) -> Vec<ObjectID> {
-        Vec::new()
-    }
-    fn los_obstacle(&self, _object_id: ObjectID) -> Option<ShroudLosObstacle> {
         None
     }
 }
@@ -2020,7 +1988,7 @@ impl ShroudManager {
     ///
     /// Mirrors C++ Vision::update_shroud_for_player() behavior:
     /// - Identifies player-controlled units via team ownership
-    /// - Checks each unit's shroud-clearing range and line-of-sight
+    /// - Checks each unit's shroud-clearing range (pure radius, no line-of-sight)
     /// - Aggregates visible objects per player
     /// - Updates shroud state for rendering
     ///
@@ -2069,13 +2037,8 @@ impl ShroudManager {
             let Some(sight) = world.object_sight(viewer_id) else {
                 continue;
             };
-            // The eye follows C++ isClearLineOfSightTerrain's collision-top
-            // derivation (position plus max height above position).
             let viewer_pos = sight.position;
             let viewer_shroud_range = sight.shroud_clearing_range;
-            let mut viewer_eye_pos = sight.position;
-            viewer_eye_pos.z += sight.max_eye_height;
-
             for target_id in &all_object_ids {
                 if *target_id == viewer_id {
                     self.player_visible_objects[player_id as usize].insert(*target_id);
@@ -2085,15 +2048,13 @@ impl ShroudManager {
                     continue;
                 };
                 let target_pos = target_sight.position;
-                let mut target_eye_pos = target_sight.position;
-                target_eye_pos.z += target_sight.max_eye_height;
-
                 let dx = viewer_pos.x - target_pos.x;
                 let dy = viewer_pos.y - target_pos.y;
                 let distance = (dx * dx + dy * dy).sqrt();
-                if distance <= viewer_shroud_range
-                    && self.check_line_of_sight(&viewer_eye_pos, &target_eye_pos, world)
-                {
+                // C++ Object::look() (Object.cpp:4909-5005) reveals a pure
+                // radius circle with no line-of-sight gate; object status
+                // derives only from cell shroud (PartitionManager.cpp:1604-1614).
+                if distance <= viewer_shroud_range {
                     self.player_visible_objects[player_id as usize].insert(*target_id);
                 }
             }
@@ -2896,76 +2857,6 @@ impl ShroudManager {
     /// Matches C++ PartitionManager::resetPendingUndoShroudRevealQueue() from lines 4025-4033
     pub fn reset_pending_undo_shroud_reveals(&mut self) {
         self.pending_undo_shroud_reveals.clear();
-    }
-
-    /// Check line-of-sight between two positions
-    ///
-    /// Terrain eyes follow C++ PartitionManager::isClearLineOfSightTerrain.
-    /// The additional opaque-structure sampler retains current Rust behavior;
-    /// its original policy correspondence remains unverified.
-    ///
-    /// # Arguments
-    ///
-    /// * `from` - Source position (viewer)
-    /// * `to` - Target position (what we're trying to see)
-    /// * `world` - Read-side view of terrain and obstacle candidates
-    ///
-    /// # Returns
-    ///
-    /// `true` if line-of-sight is clear, `false` if blocked
-    fn check_line_of_sight(
-        &self,
-        from: &Coord3D,
-        to: &Coord3D,
-        world: &dyn ShroudWorldQueries,
-    ) -> bool {
-        if !world.is_terrain_los_clear(from, to) {
-            return false;
-        }
-
-        let delta = *to - *from;
-        let distance_xy = (delta.x * delta.x + delta.y * delta.y).sqrt();
-        if distance_xy <= 0.001 {
-            return true;
-        }
-
-        let step_len = 10.0_f32;
-        let steps = (distance_xy / step_len).ceil().clamp(2.0, 512.0) as u32;
-
-        for i in 1..steps {
-            let t = i as f32 / steps as f32;
-            let sample = Coord3D::new(
-                from.x + delta.x * t,
-                from.y + delta.y * t,
-                from.z + delta.z * t,
-            );
-
-            let candidates = world.objects_in_radius(sample, step_len * 2.0);
-            for object_id in candidates {
-                let Some(obstacle) = world.los_obstacle(object_id) else {
-                    continue;
-                };
-
-                let radius = obstacle.bounding_circle_radius;
-                if radius <= 0.0 {
-                    continue;
-                }
-
-                let dx = sample.x - obstacle.position.x;
-                let dy = sample.y - obstacle.position.y;
-                if dx * dx + dy * dy > radius * radius {
-                    continue;
-                }
-
-                let min_z = obstacle.position.z + obstacle.bounds_min_z;
-                let max_z = obstacle.position.z + obstacle.bounds_max_z;
-                if sample.z >= min_z && sample.z <= max_z {
-                    return false;
-                }
-            }
-        }
-
-        true
     }
 }
 

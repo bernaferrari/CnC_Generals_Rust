@@ -533,6 +533,12 @@ impl GameLogic {
         // The preceding collision phase already drained dirty footprints.
         // Its callbacks can enqueue the next phase's work. Refresh only this
         // compatibility centre index so those registrations remain deferred.
+        //
+        // C++ PartitionManager::update tail (PartitionManager.cpp:2739):
+        // processPendingUndoShroudRevealQueue fires queued looker removals
+        // once their unlook-persist timestamp has expired.
+        self.partition_manager_mut()
+            .process_pending_undo_shroud_reveals(frame);
         let center_update = self.refresh_center_partition();
         if let Err(e) = center_update {
             warn!("Partition manager update failed: {}", e);
@@ -1390,6 +1396,9 @@ impl GameLogic {
             .partition
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // C++ PartitionManager::update tail: fire queued undo-shroud-reveals
+        // whose unlook-persist timestamp has expired.
+        partition.process_pending_undo_shroud_reveals(self.frame);
         if self.owning_world_services().is_some() {
             partition.update_dirty_geometry();
         }

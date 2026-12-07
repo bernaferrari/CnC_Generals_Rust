@@ -230,7 +230,10 @@ impl ObjectPartitionServices<'_> {
             shroud.queue_undo_shroud_reveal(pos, radius, mask.bits(), persist, frame);
         }
         if let Some(partition) = self.partition() {
-            partition.undo_shroud_reveal_cells(pos, radius, mask.bits());
+            // C++ Object::unlook (Object.cpp:5007-5030) only queues the undo;
+            // PartitionManager applies it once now + m_unlookPersistDuration
+            // passes (PartitionManager.cpp:3961-3978, default 30 frames).
+            partition.queue_undo_shroud_reveal_cells(pos, radius, mask.bits(), persist, frame);
         }
     }
     fn cover(&mut self, pos: &Coord3D, radius: Real, mask: PlayerMaskType, add: bool) -> bool {

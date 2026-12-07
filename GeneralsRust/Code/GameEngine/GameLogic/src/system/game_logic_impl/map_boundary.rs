@@ -108,6 +108,15 @@ impl GameLogic {
             }
             saved
         };
+        // C++ map resize flushes the undo-reveal queue before touching cells
+        // (processEntirePendingUndoShroudRevealQueue). The object-id slice
+        // borrows self for the rest of this pass, so clone the shared handle
+        // rather than borrowing partition_manager_mut.
+        let partition_arc = self.partition.clone();
+        partition_arc
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .process_entire_pending_undo_shroud_reveal_queue();
         let fogged = self.partition_manager().capture_boundary_shroud(
             old_width,
             old_height,

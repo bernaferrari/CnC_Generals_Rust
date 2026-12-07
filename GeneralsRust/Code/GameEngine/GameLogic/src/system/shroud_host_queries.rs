@@ -12,20 +12,16 @@
 //!   cleared, before pending-reveal processing). The returned scoped view
 //!   answers every remaining query while that one guard stays held, exactly
 //!   like the original `&ObjectManager` borrow.
-//! - `check_line_of_sight` treats a terrain-lock failure like the original:
-//!   the terrain check is skipped and the sight ray stays clear.
 
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 
 use game_engine::common::system::radar::get_radar_system;
 use generals_sim::shroud::{
-    ObjectID, ShroudLosObstacle, ShroudManager, ShroudObjectSight,
+    ObjectID, ShroudManager, ShroudObjectSight,
     ShroudWorldQueries,
 };
 
-use crate::common::{Coord3D, KindOf};
 use crate::object_manager::{ObjectManager, get_object_manager};
-use crate::terrain::get_terrain_logic;
 
 /// Live `ShroudWorldQueries` bound to the driving instance's `ObjectManager`
 /// — the same handle the original `update` locked.
@@ -86,23 +82,6 @@ impl ShroudWorldQueries for ShroudHostQueries {
             .and_then(|mgr| object_sight(&mgr, object_id))
     }
 
-    fn is_terrain_los_clear(&self, from: &Coord3D, to: &Coord3D) -> bool {
-        terrain_los_clear(from, to)
-    }
-
-    fn objects_in_radius(&self, center: Coord3D, radius: f32) -> Vec<ObjectID> {
-        self.manager_arc
-            .read()
-            .map(|mgr| mgr.find_objects_in_radius(center, radius))
-            .unwrap_or_default()
-    }
-
-    fn los_obstacle(&self, object_id: ObjectID) -> Option<ShroudLosObstacle> {
-        self.manager_arc
-            .read()
-            .ok()
-            .and_then(|mgr| los_obstacle(&mgr, object_id))
-    }
 }
 
 /// `ObjectManager` read-scope view — holds the guard the original `update`
@@ -134,17 +113,6 @@ impl ShroudWorldQueries for ScopedObjectQueries<'_> {
         object_sight(&self.scope, object_id)
     }
 
-    fn is_terrain_los_clear(&self, from: &Coord3D, to: &Coord3D) -> bool {
-        terrain_los_clear(from, to)
-    }
-
-    fn objects_in_radius(&self, center: Coord3D, radius: f32) -> Vec<ObjectID> {
-        self.scope.find_objects_in_radius(center, radius)
-    }
-
-    fn los_obstacle(&self, object_id: ObjectID) -> Option<ShroudLosObstacle> {
-        los_obstacle(&self.scope, object_id)
-    }
 }
 
 /// C++ SpyVision: object shares its vision with `player_id`. Any unreadable
@@ -164,7 +132,7 @@ fn vision_spied(manager: &ObjectManager, object_id: ObjectID, player_id: u32) ->
 }
 
 /// Viewer/target sight fields. `None` mirrors the original `continue` on an
-/// unreadable slot; a missing base read still yields the position/eye with
+/// unreadable slot; a missing base read still yields the position with
 /// the original's `unwrap_or(0.0)` range fallback.
 fn object_sight(manager: &ObjectManager, object_id: ObjectID) -> Option<ShroudObjectSight> {
     let slot = manager.get_object(object_id)?;
@@ -175,47 +143,10 @@ fn object_sight(manager: &ObjectManager, object_id: ObjectID) -> Option<ShroudOb
         .read()
         .map(|base| base.get_shroud_clearing_range())
         .unwrap_or(0.0);
-    let max_eye_height = instance.get_geometry_info().get_max_height_above_position();
     Some(ShroudObjectSight {
         position,
-        max_eye_height,
         shroud_clearing_range,
     })
-}
-
-/// Opaque-sampler fields for one candidate. `None` subsumes every original
-/// `continue`: unreadable slot/base, destroyed, `CanSeeThrough`, and anything
-/// that is not a Structure, Bridge, or Barrier.
-fn los_obstacle(manager: &ObjectManager, object_id: ObjectID) -> Option<ShroudLosObstacle> {
-    let slot = manager.get_object(object_id)?;
-    let instance = slot.read().ok()?;
-    let base_arc = instance.base();
-    let obj = base_arc.read().ok()?;
-
-    if obj.is_destroyed() || obj.is_kind_of(KindOf::CanSeeThrough) {
-        return None;
-    }
-    if !(obj.is_structure() || obj.is_kind_of(KindOf::Bridge) || obj.is_kind_of(KindOf::Barrier)) {
-        return None;
-    }
-
-    let geom = obj.get_geometry_info();
-    let bounds = geom.bounds();
-    Some(ShroudLosObstacle {
-        position: geom.position,
-        bounding_circle_radius: geom.get_bounding_circle_radius(),
-        bounds_min_z: bounds.min.z,
-        bounds_max_z: bounds.max.z,
-    })
-}
-
-/// Original terrain-check semantics: a lock failure skips the check entirely,
-/// so the ray stays clear rather than blocking sight.
-fn terrain_los_clear(from: &Coord3D, to: &Coord3D) -> bool {
-    get_terrain_logic()
-        .read()
-        .map(|terrain| terrain.is_clear_line_of_sight(from, to))
-        .unwrap_or(true)
 }
 
 /// GameLogic refresh conveniences removed from the sim-owned `ShroudManager`.
