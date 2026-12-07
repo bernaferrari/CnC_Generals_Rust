@@ -532,6 +532,58 @@ impl Object {
                 );
             }
 
+            // C++ Locomotor.cpp:1288-1312 wheeled reverse / three-point turn:
+            // MOVING_BACKWARDS and DOING_THREE_POINT_TURN are decided from the
+            // TRUE-goal relAngle before rotating; when reversing nearby (no
+            // three-point turn) the pivot aim is reflected by PI, so the unit
+            // pivots toward the mirrored point behind it.
+            let mut move_backwards = false;
+            if matches!(
+                self.loco_appearance,
+                LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
+            ) {
+                let current_angle = self.get_orientation();
+                let desired_angle = (-dz).atan2(dx);
+                let mut delta = desired_angle - current_angle;
+                while delta > std::f32::consts::PI {
+                    delta -= std::f32::consts::TAU;
+                }
+                while delta < -std::f32::consts::PI {
+                    delta += std::f32::consts::TAU;
+                }
+                let geometry = self.geometry_info();
+                let major_radius = if geometry.authored {
+                    geometry.major_radius
+                } else {
+                    self.selection_radius.max(1.0)
+                };
+                let on_path_dist = dist_2d + self.path_extra_distance.max(0.0);
+                let reverse = generals_sim::object::locomotor_motion::evaluate_wheeled_reverse(
+                    generals_sim::object::locomotor_motion::WheeledReverseFacts {
+                        current_angle,
+                        desired_angle,
+                        angle_delta: delta,
+                        on_path_dist,
+                        major_radius,
+                        can_move_backward: self.can_move_backward(),
+                        actual_stopped: actual_speed_is_zero(self),
+                        moving_backwards: self.moving_backwards,
+                        doing_three_point_turn: self.doing_three_point_turn,
+                    },
+                );
+                self.moving_backwards = reverse.moving_backwards;
+                self.doing_three_point_turn = reverse.doing_three_point_turn;
+                move_backwards = reverse.move_backwards;
+                if reverse.use_reverse_aim {
+                    // C++ Locomotor.cpp:1448-1452 backwardPos pivot target.
+                    rotate_goal = glam::Vec3::new(
+                        current_pos.x - (target_pos.x - current_pos.x),
+                        current_pos.y,
+                        current_pos.z - (target_pos.z - current_pos.z),
+                    );
+                }
+            }
+
             // C++ rotateTowardsPosition residual.
             let (_turning, angle_diff) = self.rotate_towards_position(rotate_goal, dt);
 
@@ -543,6 +595,8 @@ impl Object {
             }
 
             // Wheels: can only turn while moving — cap to minTurnSpeed when turning.
+            // C++ Locomotor.cpp:1315-1323; angle_diff is the post-reflection
+            // relAngle when reversing (desiredAngle reflected by PI at :1309).
             if matches!(
                 self.loco_appearance,
                 LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
@@ -551,16 +605,6 @@ impl Object {
                 let small_turn = std::f32::consts::PI / 20.0;
                 if angle_diff.abs() > small_turn && desired_speed > turn_speed {
                     desired_speed = turn_speed;
-                }
-                // Reverse residual when goal is behind and can_move_backward.
-                if self.can_move_backward()
-                    && actual_speed_is_zero(self)
-                    && angle_diff.abs() > std::f32::consts::FRAC_PI_2
-                {
-                    self.moving_backwards = true;
-                }
-                if self.moving_backwards && angle_diff.abs() < std::f32::consts::FRAC_PI_2 {
-                    self.moving_backwards = false;
                 }
             }
 
@@ -575,16 +619,17 @@ impl Object {
                 | LocomotorAppearance::Other => desired_speed,
             };
 
-            // Braking residual near destination (unless NO_SLOW_DOWN).
-            let signed_speed = self.forward_speed_2d();
-            let actual_speed = signed_speed.abs();
-            let braking = self.braking.max(1.0e-3);
-            let slow_down_dist = if matches!(self.loco_appearance, LocomotorAppearance::Treads) {
-                // Same signed actualSpeed as Locomotor.cpp:1186-1188.
-                (signed_speed / 1.5) * (signed_speed / braking)
-            } else {
-                calc_slow_down_dist(actual_speed, self.min_speed.max(0.0), braking)
-            };
+            // C++ appearance approach braking: wheels use the fixed braking
+            // decrement with slowDownDist = (v/1.5)(v/braking + 1) + v
+            // (Locomotor.cpp:1331-1430); treads keep their signed decrement
+            // (:1186-1219); legs/climb/hover/other floor to minSpeed inside
+            // calcSlowDownDist with no IS_BRAKING latch (:1648-1653,
+            // :1776-1781, :2367-2375). No invented percentage curve.
+            let mut actual_speed = self.forward_speed_2d();
+            if move_backwards {
+                // C++ Locomotor.cpp:1326-1328 signed actualSpeed reversal.
+                actual_speed = -actual_speed;
+            }
             let approach_dist = dist_2d + self.path_extra_distance.max(0.0);
             // Treads near-goal tight turn (Locomotor.cpp:1190-1192), before IS_BRAKING.
             if matches!(self.loco_appearance, LocomotorAppearance::Treads)
@@ -593,37 +638,8 @@ impl Object {
             {
                 goal_speed = self.forward_speed_2d() * 0.6;
             }
-            if !self.no_slow_down_as_approaching_dest {
-                if approach_dist < slow_down_dist && !self.is_braking {
-                    self.is_braking = true;
-                    self.braking_factor = 1.1;
-                }
-                if approach_dist > PATHFIND_CELL_SIZE_F_RESIDUAL
-                    && approach_dist > 2.0 * slow_down_dist
-                {
-                    self.is_braking = false;
-                    self.braking_factor = 1.0;
-                }
-                if self.is_braking {
-                    if matches!(self.loco_appearance, LocomotorAppearance::Treads) {
-                        // C++ Locomotor.cpp:1212-1219 uses signed actualSpeed.
-                        let signed = signed_speed;
-                        let tread_slow = slow_down_dist;
-                        if tread_slow > approach_dist {
-                            goal_speed = (signed - braking).max(0.0);
-                        } else if tread_slow > approach_dist * 0.75 {
-                            goal_speed = (signed - braking / 2.0).max(0.0);
-                        } else {
-                            goal_speed = signed;
-                        }
-                    } else {
-                        let floor = self.min_speed.max(0.0);
-                        goal_speed = goal_speed
-                            .min(actual_speed * 0.85 / self.braking_factor.max(1.0))
-                            .max(floor);
-                    }
-                }
-            }
+            goal_speed =
+                self.apply_cpp_approach_brake(approach_dist, actual_speed, goal_speed, frame);
 
             // Wings/Thrust specialized residual (may set position itself).
             if matches!(self.loco_appearance, LocomotorAppearance::Thrust) {
