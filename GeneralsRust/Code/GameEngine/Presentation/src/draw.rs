@@ -5,9 +5,144 @@
 //! registration fns and live draw modules remain in gamelogic.
 
 use generals_game_domain::primitives::{
-    Coord3D, Int, Matrix3D, ObjectID, Real, UnsignedInt, WEAPONSLOT_COUNT,
+    Coord3D, Int, Matrix3D, ObjectID, Real, SCIENCE_INVALID, ScienceType, UnsignedInt, WEAPONSLOT_COUNT,
 };
 use std::sync::Arc;
+
+/// The full local player's science membership frozen by the receiving world.
+/// Shared immutable frame data; actual modules retain only their resulting bool.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ReceivingSciencePlayer {
+    active: bool,
+    sciences: Box<[ScienceType]>,
+}
+impl ReceivingSciencePlayer {
+    pub fn new(active: bool, sciences: impl IntoIterator<Item = ScienceType>) -> Self {
+        let mut sciences = sciences.into_iter().collect::<Vec<_>>();
+        sciences.sort_unstable();
+        sciences.dedup();
+        Self {
+            active,
+            sciences: sciences.into_boxed_slice(),
+        }
+    }
+    /// Exact receiving-session identities frozen with this presentation frame.
+    pub fn science_ids(&self) -> &[ScienceType] {
+        &self.sciences
+    }
+    /// C++ W3DScienceModelDraw::doDrawModule uses the receiving local viewer.
+    pub fn should_hide(&self, required: ScienceType) -> bool {
+        science_model_is_hidden(required, self.active, || {
+            self.sciences.binary_search(&required).is_ok()
+        })
+    }
+}
+
+/// C++ W3DScienceModelDraw.cpp rejects invalid science before checking ownership.
+pub fn science_model_is_hidden(
+    required: ScienceType,
+    active_player: bool,
+    owns_science: impl FnOnce() -> bool,
+) -> bool {
+    required == SCIENCE_INVALID || (active_player && !owns_science())
+}
+
+/// C++ Drawable::updateHiddenStatus uses the same effective visibility for
+/// Draw modules and selection.
+pub fn drawable_is_hidden(hidden: bool, hidden_by_stealth: bool) -> bool {
+    hidden || hidden_by_stealth
+}
+
+/// The object flags consumed by C++ Drawable::getShouldAnimate.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DrawAnimationStatus {
+    pub script_underpowered: bool,
+    pub disabled: bool,
+    pub produced_at_helipad: bool,
+    /// Hacked, paralyzed, EMP, subdued, or unmanned.
+    pub control_disabled: bool,
+    pub underpowered: bool,
+}
+
+impl DrawAnimationStatus {
+    pub fn should_animate(self, consider_power: bool) -> bool {
+        !(consider_power && self.script_underpowered
+            || self.disabled
+                && (self.control_disabled && !self.produced_at_helipad
+                    || consider_power && self.underpowered))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TerrainPropAddRequest {
+    /// Drawable id passed to `TheTerrainRenderObject->addProp`.
+    pub drawable_id: ObjectID,
+    /// Current drawable position.
+    pub location: Coord3D,
+    /// Current drawable orientation.
+    pub orientation: Real,
+    /// Current drawable scale.
+    pub scale: Real,
+    /// W3D model name from module data.
+    pub model_name: String,
+}
+
+/// C++ `W3DTreeDrawModuleData` subset consumed by `W3DTreeBuffer`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TreeModuleData {
+    pub model_name: String,
+    pub texture_name: String,
+    pub topple_fx: Option<String>,
+    pub bounce_fx: Option<String>,
+    pub frames_to_move_outward: u32,
+    pub frames_to_move_inward: u32,
+    pub max_outward_movement: f32,
+    pub darkening: f32,
+    pub initial_velocity_percent: f32,
+    pub initial_accel_percent: f32,
+    pub bounce_velocity_percent: f32,
+    pub minimum_topple_speed: f32,
+    pub kill_when_toppled: bool,
+    pub do_topple: bool,
+    pub sink_frames: u32,
+    pub sink_distance: f32,
+    pub do_shadow: bool,
+}
+
+impl Default for TreeModuleData {
+    fn default() -> Self {
+        Self {
+            model_name: String::new(),
+            texture_name: String::new(),
+            topple_fx: None,
+            bounce_fx: None,
+            frames_to_move_outward: 1,
+            frames_to_move_inward: 1,
+            max_outward_movement: 1.0,
+            darkening: 0.0,
+            initial_velocity_percent: 0.2,
+            initial_accel_percent: 0.01,
+            bounce_velocity_percent: 0.3,
+            minimum_topple_speed: 0.5,
+            kill_when_toppled: true,
+            do_topple: false,
+            sink_frames: 10 * 30,
+            sink_distance: 20.0,
+            do_shadow: false,
+        }
+    }
+}
+
+/// One C++ `addTree` request for the Drawable's receiving terrain.
+#[derive(Debug, Clone)]
+pub struct TerrainTreeAddRequest {
+    pub drawable_id: u32,
+    /// Original coordinates with X and Y on the ground plane.
+    pub position: Coord3D,
+    pub angle: Real,
+    pub scale: Real,
+    pub parameters: TreeModuleData,
+}
 
 /// Description of a terrain decal to create or replace (C++ `Shadow::ShadowTypeInfo`).
 #[derive(Clone, Debug)]

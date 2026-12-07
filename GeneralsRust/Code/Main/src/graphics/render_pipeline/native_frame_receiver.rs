@@ -36,7 +36,7 @@ pub trait NativeFrameRenderReceiver {
         input: &crate::presentation_frame::UnitRenderInput,
         module_tag: &str,
         state_index: u32,
-        rows: Option<&[gamelogic::object::draw::draw_module::InstalledStateParticleRow]>,
+        rows: Option<&[generals_presentation::draw::InstalledStateParticleRow]>,
     ) -> std::result::Result<bool, String>;
     fn direct_scene_decisions(
         &mut self,

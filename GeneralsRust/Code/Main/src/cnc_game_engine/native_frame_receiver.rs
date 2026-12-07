@@ -114,7 +114,7 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         input: &crate::presentation_frame::UnitRenderInput,
         module_tag: &str,
         state_index: u32,
-        rows: Option<&[gamelogic::object::draw::draw_module::InstalledStateParticleRow]>,
+        rows: Option<&[generals_presentation::draw::InstalledStateParticleRow]>,
     ) -> std::result::Result<bool, String> {
         let Some(key) = self.drawables.binding_key(self.host_epoch, input.id.0) else {
             return Ok(false);

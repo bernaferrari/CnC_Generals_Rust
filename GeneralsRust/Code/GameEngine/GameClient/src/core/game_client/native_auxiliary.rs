@@ -328,7 +328,7 @@ impl NativeDrawableOwner<'_> {
         position: [f32; 3],
         orientation: f32,
         mut observe: impl FnMut(NativeAuxiliaryMutation<'_>) -> GameClientResult<()>,
-        mut add_tree: impl FnMut(gamelogic::object::draw::w3d_tree_draw::TerrainTreeAddRequest),
+        mut add_tree: impl FnMut(generals_presentation::draw::TerrainTreeAddRequest),
     ) -> GameClientResult<()> {
         use gamelogic::object::draw::w3d_tree_draw::W3DTreeDraw;
 

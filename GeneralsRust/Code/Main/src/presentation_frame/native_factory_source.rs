@@ -1,6 +1,26 @@
 //! Immediate factory inputs read from the registered host Object, never a frame.
 use super::*;
 
+impl GameLogic {
+    pub(super) fn freeze_receiving_science_player(
+        &self,
+        local_player_id: u32,
+    ) -> Option<std::sync::Arc<generals_presentation::draw::ReceivingSciencePlayer>> {
+        let player = self.get_player(local_player_id)?;
+        let content = self.receiving_module_content.as_ref()?;
+        let sciences = player
+            .unlocked_sciences
+            .iter()
+            .filter_map(|name| content.science_type(name));
+        Some(std::sync::Arc::new(
+            generals_presentation::draw::ReceivingSciencePlayer::new(
+                player.is_alive && !player.is_observer,
+                sciences,
+            ),
+        ))
+    }
+}
+
 #[cfg(feature = "game_client")]
 impl GameLogic {
     pub(crate) fn current_native_factory_drawable_source(
@@ -61,17 +81,7 @@ impl GameLogic {
         } else {
             [0, 0, 0]
         };
-        let science =
-            self.get_player(local_player_id).and_then(|player| {
-                self.receiving_module_content.as_ref().map(|content| {
-                    std::sync::Arc::new(
-                gamelogic::object::draw::w3d_science_model_draw::ReceivingSciencePlayer::new(
-                    player.is_alive && !player.is_observer,
-                    player.unlocked_sciences.iter().filter_map(|name| content.science_type(name)),
-                )
-            )
-                })
-            });
+        let science = self.freeze_receiving_science_player(local_player_id);
         let health = self
             .host_authoritative_health(id)
             .unwrap_or(object.health.current);

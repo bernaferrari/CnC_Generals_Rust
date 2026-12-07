@@ -25,6 +25,10 @@ pub enum AudioPriority {
 /// Shared result type used across legacy subsystems.
 pub type GameResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+/// C++ ScienceType, a name key with a reserved invalid value.
+pub type ScienceType = i32;
+pub const SCIENCE_INVALID: ScienceType = -1;
+
 // Core geometric types matching C++ definitions
 /// 3D coordinate type used throughout the game logic system
 pub type Coord3D = Vec3;

@@ -33,9 +33,9 @@ pub mod w3d_tracer_draw;
 pub mod w3d_tree_draw;
 pub mod w3d_truck_draw;
 
+pub(crate) use client_visual::object_should_animate;
 pub use client_visual::{
-    TerrainDecalClient, TerrainDecalDesc, TerrainTrackClient, leftover_hidden_status_deselects,
-    object_should_animate, object_should_animate_flags, preload_draw_asset,
+    TerrainDecalClient, TerrainDecalDesc, TerrainTrackClient, preload_draw_asset,
     register_preload_asset_hook, register_preload_asset_hook_in, register_terrain_decal_client,
     register_terrain_decal_client_in, register_terrain_track_client, register_terrain_track_client_in,
     register_texture_aspect_hook, register_texture_aspect_hook_in, terrain_decal_client,

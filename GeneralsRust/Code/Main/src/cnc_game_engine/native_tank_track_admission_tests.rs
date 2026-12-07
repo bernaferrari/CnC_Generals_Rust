@@ -718,7 +718,7 @@ fn with_view<T>(
 fn track_binding(
     client: &mut GameClient,
     id: ObjectId,
-) -> gamelogic::object::draw::client_visual::NativeTerrainTrackBinding {
+) -> generals_presentation::draw::NativeTerrainTrackBinding {
     let mut view = client.borrow_native_drawable_owner();
     let key = view.binding_key(EPOCH, id.0).unwrap();
     let mut bindings = view.terrain_track_bindings_for_retirement(key).unwrap();

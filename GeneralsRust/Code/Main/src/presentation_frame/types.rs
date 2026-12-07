@@ -542,6 +542,9 @@ pub struct RenderableObject {
     pub is_aiming_weapon: bool,
     /// Host ObjectStatus::disabled_emp residual.
     pub disabled_emp: bool,
+    /// C++ KINDOF_PRODUCED_AT_HELIPAD keeps vehicle animation running under disable.
+    #[serde(default)]
+    pub produced_at_helipad: bool,
     /// Host ObjectStatus::disabled_paralyzed residual.
     pub disabled_paralyzed: bool,
     /// Host ObjectStatus::disabled_underpowered residual.

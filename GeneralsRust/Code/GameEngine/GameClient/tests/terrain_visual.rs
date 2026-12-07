@@ -558,7 +558,7 @@ fn prop_identity_and_full_pose_stay_with_the_receiving_visual() {
 #[test]
 fn pending_prop_queue_is_world_owned_and_discards_old_epoch() {
     use game_client_rust::terrain::terrain_visual::TerrainPropQueue;
-    use gamelogic::object::draw::w3d_prop_draw::TerrainPropAddRequest;
+    use generals_presentation::draw::TerrainPropAddRequest;
     let request = |model: &str, x| TerrainPropAddRequest {
         drawable_id: 42,
         location: glam::Vec3::new(x, 20.0, 7.0),

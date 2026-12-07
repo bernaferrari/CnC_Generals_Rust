@@ -60,7 +60,7 @@ impl NativeFrameRenderReceiver for Receiver {
         _: &UnitRenderInput,
         _: &str,
         _: u32,
-        _: Option<&[gamelogic::object::draw::draw_module::InstalledStateParticleRow]>,
+        _: Option<&[generals_presentation::draw::InstalledStateParticleRow]>,
     ) -> Result<bool, String> {
         Ok(false)
     }

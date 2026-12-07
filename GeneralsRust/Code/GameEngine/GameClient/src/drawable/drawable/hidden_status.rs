@@ -9,7 +9,7 @@ impl BasicDrawable {
     /// drawable (C++ `TheInGameUI->deselectDrawable`) and hide every draw
     /// module so the mesh and its shadow drop out of the scene.
     pub fn update_hidden_status(&mut self) {
-        let hidden = gamelogic::object::draw::leftover_hidden_status_deselects(
+        let hidden = generals_presentation::draw::drawable_is_hidden(
             self.hidden,
             self.hidden_by_stealth,
         );

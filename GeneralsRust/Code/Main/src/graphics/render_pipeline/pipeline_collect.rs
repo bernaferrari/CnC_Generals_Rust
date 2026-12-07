@@ -803,7 +803,7 @@ impl RenderPipeline {
                                 .find(|(module, _, _, _)| *module == draw_module_index)
                                 && let Some(receiver) = native_receiver.as_deref_mut()
                             {
-                                use gamelogic::object::draw::draw_module::InstalledStateParticleRow;
+                                use generals_presentation::draw::InstalledStateParticleRow;
                                 let state = self.native_draw_world.drawable_visual_states
                                     .get_mut(&(NativeDrawOwnerId::Actor(object_id.0), draw_module_index))
                                     .expect("the accepted Draw owns its installed particle pose");

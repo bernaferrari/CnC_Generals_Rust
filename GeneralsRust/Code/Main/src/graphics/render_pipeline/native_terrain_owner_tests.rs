@@ -131,7 +131,7 @@ fn two_actual_pipeline_terrain_owners_accept_canonical_bytes_without_global_sele
     a.clear_native_terrain();
     b.clear_native_terrain();
     let request =
-        |name: &str, position| gamelogic::object::draw::w3d_prop_draw::TerrainPropAddRequest {
+        |name: &str, position| generals_presentation::draw::TerrainPropAddRequest {
             drawable_id: 42,
             location: glam::Vec3::new(position, 2.0, 3.0),
             orientation: 0.5,

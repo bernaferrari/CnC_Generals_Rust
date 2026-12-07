@@ -112,14 +112,13 @@ impl TerrainVisualImpl {
     /// Admit one native W3DTreeDraw instance into the receiving terrain.
     pub fn admit_authored_tree(
         &mut self,
-        request: gamelogic::object::draw::w3d_tree_draw::TerrainTreeAddRequest,
+        request: generals_presentation::draw::TerrainTreeAddRequest,
         load_model: impl FnOnce(&str) -> Option<(crate::terrain::TreeTypeMesh, Vec3, Option<f32>)>,
         rng: &mut impl crate::terrain::TreeRandom,
     ) {
-        let data = crate::core::subsystems::tree_module_data_from_w3d(&request.module_data);
         let position = Vec3::new(request.position.x, request.position.y, request.position.z);
         self.tree_buffer.add_tree_from_model(
-            request.drawable_id, position, request.scale, request.angle, data, load_model, rng,
+            request.drawable_id, position, request.scale, request.angle, request.parameters, load_model, rng,
         );
     }
 

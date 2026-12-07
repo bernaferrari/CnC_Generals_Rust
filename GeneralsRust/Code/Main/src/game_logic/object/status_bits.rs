@@ -36,7 +36,7 @@ impl Object {
     /// C++ `Drawable::m_hidden || m_hiddenByStealth`.
     #[inline]
     pub fn drawable_is_effectively_hidden(&self) -> bool {
-        gamelogic::object::draw::leftover_hidden_status_deselects(
+        generals_presentation::draw::drawable_is_hidden(
             self.drawable_hidden,
             self.camo_stealth_look == 5,
         )

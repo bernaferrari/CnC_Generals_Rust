@@ -979,20 +979,6 @@ impl BasicDrawable {
             .is_some_and(|frame| frame != 0 && logic_frame >= frame)
     }
 
-    /// C++ `Drawable::getShouldAnimate(considerPower)`.
-    pub fn get_should_animate(&self, consider_power: bool) -> bool {
-        crate::drawable::ensure_logic_draw_hooks();
-        let Some(object_id) = self.object_id else {
-            return !self.presentation_disabled;
-        };
-        if let Some(object) = gamelogic::helpers::TheGameLogic::find_object_by_id(object_id) {
-            if let Ok(obj) = object.read() {
-                return gamelogic::object::draw::object_should_animate(&obj, consider_power);
-            }
-        }
-        !self.presentation_disabled
-    }
-
     pub fn set_tint_status(&mut self, status: TintStatus) {
         self.tint_status.set(status);
     }

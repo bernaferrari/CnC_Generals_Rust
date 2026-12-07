@@ -1,3 +1,4 @@
+use generals_presentation::draw::TerrainPropAddRequest;
 use super::draw_module::*;
 use crate::common::*;
 use crate::helpers::{TheGameLogic, TheTerrainVisual};
@@ -88,20 +89,6 @@ impl Snapshotable for W3DPropDrawModuleData {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct TerrainPropAddRequest {
-    /// Drawable id passed to `TheTerrainRenderObject->addProp`.
-    pub drawable_id: ObjectID,
-    /// Current drawable position.
-    pub location: Coord3D,
-    /// Current drawable orientation.
-    pub orientation: Real,
-    /// Current drawable scale.
-    pub scale: Real,
-    /// W3D model name from module data.
-    pub model_name: AsciiString,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,7 +126,7 @@ mod tests {
                 location: Coord3D::new(10.0, 20.0, 5.0),
                 orientation: 1.5,
                 scale: 2.0,
-                model_name: AsciiString::from("Tree01"),
+                model_name: "Tree01".into(),
             })
         );
         assert_eq!(draw.take_pending_prop_add(), None);
@@ -285,7 +272,7 @@ impl W3DPropDraw {
             location: position,
             orientation,
             scale,
-            model_name: data.model_name.clone(),
+            model_name: data.model_name.as_str().to_owned(),
         })
     }
 

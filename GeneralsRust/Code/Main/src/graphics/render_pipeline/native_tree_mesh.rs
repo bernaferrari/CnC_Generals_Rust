@@ -127,7 +127,7 @@ mod tests {
     use super::*;
     use crate::graphics::render_pipeline::{native_draw_world::NativeDrawWorld, pipeline_collect};
     use game_client::terrain::{TreeRandom, terrain_visual::TerrainVisualImpl};
-    use gamelogic::object::draw::w3d_tree_draw::{TerrainTreeAddRequest, W3DTreeDrawModuleData};
+    use generals_presentation::draw::{TerrainTreeAddRequest, TreeModuleData};
     use std::sync::{Arc, Mutex};
 
     #[derive(Default)]
@@ -173,10 +173,10 @@ mod tests {
                 position: glam::Vec3::new(5.0, 6.0, 4.0),
                 angle: 0.75,
                 scale: 1.25,
-                module_data: W3DTreeDrawModuleData {
+                parameters: TreeModuleData {
                     model_name: model.into(),
                     texture_name: texture.into(),
-                    ..W3DTreeDrawModuleData::new()
+                    ..TreeModuleData::default()
                 },
             };
             assert!(

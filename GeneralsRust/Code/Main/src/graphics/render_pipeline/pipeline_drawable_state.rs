@@ -511,38 +511,25 @@ fn recoil_controls_for_topology(
 }
 
 /// C++ `setPauseAnimation(!getDrawable()->getShouldAnimate(m_animationsRequirePower))`.
-fn leftover_should_animate_for_presentation(
+fn should_animate_for_presentation(
     object: Option<&crate::presentation_frame::RenderableObject>,
     consider_power: bool,
 ) -> bool {
-    let Some(ro) = object else {
-        // C++ Drawable.cpp:638 — no object returns TRUE.
+    let Some(object) = object else {
         return true;
     };
-    let produced_at_helipad =
-        crate::game_logic::host_helicopter_slow_death::is_helicopter_slow_death_template(
-            &ro.template_name,
-        );
-    let is_disabled = ro.disabled
-        || ro.disabled_emp
-        || ro.disabled_hacked
-        || ro.disabled_paralyzed
-        || ro.disabled_subdued
-        || ro.disabled_unmanned
-        || ro.disabled_underpowered
-        || ro.disabled_script_underpowered;
-    gamelogic::object::draw::object_should_animate_flags(
-        consider_power,
-        ro.disabled_script_underpowered,
-        is_disabled,
-        produced_at_helipad,
-        ro.disabled_hacked,
-        ro.disabled_paralyzed,
-        ro.disabled_emp,
-        ro.disabled_subdued,
-        ro.disabled_unmanned,
-        ro.disabled_underpowered,
-    )
+    generals_presentation::draw::DrawAnimationStatus {
+        script_underpowered: object.disabled_script_underpowered,
+        disabled: object.disabled,
+        produced_at_helipad: object.produced_at_helipad,
+        control_disabled: object.disabled_hacked
+            || object.disabled_paralyzed
+            || object.disabled_emp
+            || object.disabled_subdued
+            || object.disabled_unmanned,
+        underpowered: object.disabled_underpowered,
+    }
+    .should_animate(consider_power)
 }
 
 impl RenderPipeline {
@@ -818,7 +805,7 @@ impl RenderPipeline {
             return (None, 0.0, controls);
         }
         let Some(expected) = identity.animation.as_ref() else {
-            let should_animate = leftover_should_animate_for_presentation(
+            let should_animate = should_animate_for_presentation(
                 animation_object,
                 draw_model.animations_require_power.get(),
             );
@@ -903,7 +890,7 @@ impl RenderPipeline {
                 playback_mode: draw_model.animation_mode.clone(),
             });
         }
-        let should_animate = leftover_should_animate_for_presentation(
+        let should_animate = should_animate_for_presentation(
             animation_object,
             draw_model.animations_require_power.get(),
         );
@@ -1224,28 +1211,52 @@ End
     }
 
     #[test]
-    fn leftover_get_should_animate_pauses_emp_hacked_underpowered() {
-        assert!(!gamelogic::object::draw::object_should_animate_flags(
-            true, false, true, false, false, false, true, false, false, false
-        ));
-        assert!(!gamelogic::object::draw::object_should_animate_flags(
-            true, false, true, false, true, false, false, false, false, false
-        ));
-        assert!(!gamelogic::object::draw::object_should_animate_flags(
-            true, false, true, false, false, false, false, false, false, true
-        ));
-        assert!(leftover_should_animate_for_presentation(None, true));
+    fn frozen_animation_uses_authored_helipad_flag_for_equal_id_worlds() {
+        use crate::fixture_content::{FixtureObject, admit_fixture_objects};
+        use crate::game_logic::{GameLogic, Team};
+        use crate::presentation_frame::PresentationFrame;
+
+        fn world(kinds: &str) -> (GameLogic, crate::game_logic::ObjectId) {
+            let mut world = GameLogic::new();
+            admit_fixture_objects(
+                &mut world,
+                &[FixtureObject::new("AnimationProbe").kind_of(kinds).health(100.0)],
+            );
+            let id = world.create_object("AnimationProbe", Team::USA, glam::Vec3::ZERO)
+                .expect("admitted vehicle");
+            world.host_object_mut(id).expect("vehicle").status.disabled_emp = true;
+            (world, id)
+        }
+
+        let (mut helipad, id) = world("VEHICLE PRODUCED_AT_HELIPAD");
+        let (mut ordinary, ordinary_id) = world("VEHICLE");
+        assert_eq!(id, ordinary_id);
+        let helipad_frame = PresentationFrame::try_build_from_logic(&mut helipad, 0).unwrap();
+        let ordinary_frame = PresentationFrame::try_build_from_logic(&mut ordinary, 0).unwrap();
+        let a = helipad_frame.objects.iter().find(|object| object.id == id);
+        let b = ordinary_frame.objects.iter().find(|object| object.id == id);
+        assert!(a.is_some() && b.is_some());
+        assert!(should_animate_for_presentation(a, true));
+        assert!(!should_animate_for_presentation(b, false));
+
+        helipad.host_object_mut(id).unwrap().status.disabled_underpowered = true;
+        let low_power = PresentationFrame::try_build_from_logic(&mut helipad, 0).unwrap();
+        let low_power = low_power.objects.iter().find(|object| object.id == id);
+        assert!(!should_animate_for_presentation(low_power, true));
+        assert!(should_animate_for_presentation(low_power, false));
+        assert!(should_animate_for_presentation(a, true));
+        assert!(should_animate_for_presentation(None, true));
     }
 
     #[test]
-    fn leftover_hidden_status_deselects_hidden_or_stealth() {
-        assert!(gamelogic::object::draw::leftover_hidden_status_deselects(
+    fn effective_drawable_visibility_combines_hidden_and_stealth() {
+        assert!(generals_presentation::draw::drawable_is_hidden(
             true, false
         ));
-        assert!(gamelogic::object::draw::leftover_hidden_status_deselects(
+        assert!(generals_presentation::draw::drawable_is_hidden(
             false, true
         ));
-        assert!(!gamelogic::object::draw::leftover_hidden_status_deselects(
+        assert!(!generals_presentation::draw::drawable_is_hidden(
             false, false
         ));
     }

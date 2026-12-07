@@ -214,14 +214,7 @@ use crate::common::system::xfer::{Xfer, XferVersion};
 
 use super::{AsciiString, NameKeyType};
 
-/// Science/technology type identifier
-///
-/// Matches the legacy `ScienceType` definition which aliases the `NameKey`
-/// produced by `TheNameKeyGenerator`. `-1` (`SCIENCE_INVALID`) is reserved.
-pub type ScienceType = i32;
-
-/// Invalid science constant
-pub const SCIENCE_INVALID: ScienceType = -1;
+pub use generals_game_domain::primitives::{SCIENCE_INVALID, ScienceType};
 
 /// Vector of science types.
 ///

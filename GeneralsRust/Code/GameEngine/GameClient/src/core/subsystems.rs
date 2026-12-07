@@ -21,7 +21,7 @@ use crate::{
         beacon_display::{BEACON_MATCH_THRESHOLD, BeaconMarker},
     },
     terrain::{
-        TREE_RADIUS_APPROX, TerrainError, TerrainVisual, TreeModuleData, TreeSaveRecord,
+        TREE_RADIUS_APPROX, TerrainError, TerrainVisual, TreeSaveRecord,
         TreeSphere, W3DToppleState, W3DTreeBuffer,
     },
     video_player::{VideoPlayerHandle, VideoPlayerInterface as GlobalVideoPlayerInterface},
@@ -33,33 +33,12 @@ use game_engine::common::name_key_generator::NameKeyGenerator;
 use gamelogic::helpers::{
     TerrainTreeRegistration, TheFXList, TheGameLogic, TheScriptEngine,
 };
+#[cfg(test)]
 use gamelogic::object::draw::W3DTreeDrawModuleData;
 use glam::{Mat4, Vec3};
 
 use crate::core::game_client::{InGameUI, VideoPlayerInterface};
 use crate::gui::ingame_ui::MessageText;
-
-pub(crate) fn tree_module_data_from_w3d(data: &W3DTreeDrawModuleData) -> TreeModuleData {
-    TreeModuleData {
-        model_name: data.model_name.to_string(),
-        texture_name: data.texture_name.to_string(),
-        topple_fx: data.topple_fx.as_ref().map(|value| value.to_string()),
-        bounce_fx: data.bounce_fx.as_ref().map(|value| value.to_string()),
-        frames_to_move_outward: data.frames_to_move_outward,
-        frames_to_move_inward: data.frames_to_move_inward,
-        max_outward_movement: data.max_outward_movement,
-        darkening: data.darkening,
-        initial_velocity_percent: data.initial_velocity_percent,
-        initial_accel_percent: data.initial_accel_percent,
-        bounce_velocity_percent: data.bounce_velocity_percent,
-        minimum_topple_speed: data.minimum_topple_speed,
-        kill_when_toppled: data.kill_when_toppled,
-        do_topple: data.do_topple,
-        sink_frames: data.sink_frames,
-        sink_distance: data.sink_distance,
-        do_shadow: data.do_shadow,
-    }
-}
 
 fn default_tree_bounds() -> TreeSphere {
     TreeSphere {
@@ -78,7 +57,7 @@ fn with_live_tree_buffer(mut f: impl FnMut(&mut W3DTreeBuffer)) {
 }
 
 fn add_tree_to_buffer(buffer: &mut W3DTreeBuffer, tree: &TerrainTreeRegistration) {
-    let data = tree_module_data_from_w3d(&tree.module_data);
+    let data = tree.module_data.terrain_parameters();
     if !buffer.update_tree_position(tree.drawable_id, tree.location, tree.angle) {
         buffer.add_tree(
             tree.drawable_id,

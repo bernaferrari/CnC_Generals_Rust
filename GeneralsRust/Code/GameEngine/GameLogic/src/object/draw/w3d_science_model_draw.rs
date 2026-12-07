@@ -6,35 +6,8 @@ use game_engine::common::ini::{INI, INIError};
 use game_engine::common::rts::{SCIENCE_INVALID, ScienceType, get_science_store};
 use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
+use generals_presentation::draw::{ReceivingSciencePlayer, science_model_is_hidden};
 use std::any::Any;
-
-/// The full local player's science membership frozen by the receiving world.
-/// Shared immutable frame data; actual modules retain only their resulting bool.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ReceivingSciencePlayer {
-    active: bool,
-    sciences: Box<[ScienceType]>,
-}
-impl ReceivingSciencePlayer {
-    pub fn new(active: bool, sciences: impl IntoIterator<Item = ScienceType>) -> Self {
-        let mut sciences = sciences.into_iter().collect::<Vec<_>>();
-        sciences.sort_unstable();
-        sciences.dedup();
-        Self {
-            active,
-            sciences: sciences.into_boxed_slice(),
-        }
-    }
-    /// Exact receiving-session identities frozen with this presentation frame.
-    pub fn science_ids(&self) -> &[ScienceType] {
-        &self.sciences
-    }
-    /// W3DScienceModelDraw.cpp50-70: invalid always hides, inactive observers draw.
-    pub fn should_hide(&self, required: ScienceType) -> bool {
-        required == SCIENCE_INVALID
-            || (self.active && self.sciences.binary_search(&required).is_err())
-    }
-}
 
 #[derive(Debug, Clone)]
 pub struct W3DScienceModelDrawModuleData {
@@ -320,16 +293,17 @@ pub fn leftover_science_model_should_hide(science: ScienceType) -> bool {
         return true;
     }
     let __player_list_arc = ThePlayerList();
-        let has_science = __player_list_arc.read()
+        __player_list_arc.read()
         .ok()
         .and_then(|list| list.get_local_player().cloned())
-        .and_then(|p| {
-            p.read()
-                .ok()
-                .map(|g| (!g.is_player_active()) || g.has_science(science))
+        .and_then(|player| {
+            player.read().ok().map(|player| {
+                science_model_is_hidden(science, player.is_player_active(), || {
+                    player.has_science(science)
+                })
+            })
         })
-        .unwrap_or(true);
-    !has_science
+        .unwrap_or(false)
 }
 
 /// Leftover INI `RequiredScience` for a live presentation template.

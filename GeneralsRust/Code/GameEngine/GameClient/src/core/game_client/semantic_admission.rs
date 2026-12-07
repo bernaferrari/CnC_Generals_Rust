@@ -1231,7 +1231,7 @@ mod semantic_admission_tests {
     }
     #[test]
     fn owned_tree_registration_uses_each_drawables_first_nonzero_ground_pose() {
-        use gamelogic::object::draw::w3d_tree_draw::TerrainTreeAddRequest;
+        use generals_presentation::draw::TerrainTreeAddRequest;
 
         crate::test_support::ensure_ambient_host();
         let prepare = |model: &str, texture: &str| {
@@ -1308,10 +1308,10 @@ mod semantic_admission_tests {
         assert_eq!(fresh.position, glam::Vec3::new(21.0, 7.0, 13.0));
         assert_eq!((retained.angle, retained.scale), (0.375, 1.5));
         assert_eq!((fresh.angle, fresh.scale), (-0.75, 1.0));
-        assert_eq!(retained.module_data.model_name.as_str(), "PTDogwodHI1");
-        assert_eq!(retained.module_data.texture_name.as_str(), "PTDogwod01.tga");
-        assert_eq!(fresh.module_data.model_name.as_str(), "PTDogwodHI2");
-        assert_eq!(fresh.module_data.texture_name.as_str(), "PTDogwod02.tga");
+        assert_eq!(retained.parameters.model_name.as_str(), "PTDogwodHI1");
+        assert_eq!(retained.parameters.texture_name.as_str(), "PTDogwod01.tga");
+        assert_eq!(fresh.parameters.model_name.as_str(), "PTDogwodHI2");
+        assert_eq!(fresh.parameters.texture_name.as_str(), "PTDogwod02.tga");
 
         source.position = [27.0, 14.0, 6.0];
         peer_source.position = [18.0, 17.0, 5.0];

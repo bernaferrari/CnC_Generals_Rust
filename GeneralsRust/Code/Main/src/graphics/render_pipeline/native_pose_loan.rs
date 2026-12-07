@@ -98,7 +98,7 @@ impl NativeInstalledPoseLoan<'_> {
     #[cfg(feature = "game_client")]
     pub(crate) fn admit_tree_with_assets(
         terrain: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
-        request: gamelogic::object::draw::w3d_tree_draw::TerrainTreeAddRequest,
+        request: generals_presentation::draw::TerrainTreeAddRequest,
         assets: &std::sync::Mutex<crate::assets::AssetManager>,
         rng: &mut impl game_client::terrain::TreeRandom,
     ) {

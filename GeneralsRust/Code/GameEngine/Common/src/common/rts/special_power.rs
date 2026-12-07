@@ -21,8 +21,7 @@ use crate::common::ini::ini_science::get_science_store;
 /// Reference: C++ DEFAULT_DEFECTION_DETECTION_PROTECTION_TIME_LIMIT
 pub const DEFAULT_DEFECTION_DETECTION_PROTECTION_TIME_LIMIT: u32 = 30 * 10;
 
-/// Invalid science type constant
-pub const SCIENCE_INVALID: i32 = -1;
+pub use generals_game_domain::primitives::SCIENCE_INVALID;
 
 /// Academy classification type for tracking player behavior
 /// Reference: C++ AcademyClassificationType enum (AcademyStats.h)

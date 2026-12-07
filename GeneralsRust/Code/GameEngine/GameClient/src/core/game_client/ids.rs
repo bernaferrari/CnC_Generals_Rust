@@ -157,7 +157,7 @@ pub struct PresentationDrawableSync {
     pub module_admission: PresentationModuleAdmission,
     /// Full receiving local-player facts, independent of UI list caps.
     pub receiving_science_player: Option<
-        std::sync::Arc<gamelogic::object::draw::w3d_science_model_draw::ReceivingSciencePlayer>,
+        std::sync::Arc<generals_presentation::draw::ReceivingSciencePlayer>,
     >,
     /// Object custom/player day-or-night indicator color selected by the receiving world.
     pub draw_indicator_color: [u8; 3],
@@ -306,11 +306,11 @@ pub enum PresentationDrawableMutation<'a> {
     },
     TerrainPropAdded {
         source: &'a PresentationDrawableSync,
-        request: gamelogic::object::draw::w3d_prop_draw::TerrainPropAddRequest,
+        request: generals_presentation::draw::TerrainPropAddRequest,
     },
     TerrainTreeAdded {
         source: &'a PresentationDrawableSync,
-        request: gamelogic::object::draw::w3d_tree_draw::TerrainTreeAddRequest,
+        request: generals_presentation::draw::TerrainTreeAddRequest,
     },
     ConditionsMarked {
         source: &'a PresentationDrawableSync,

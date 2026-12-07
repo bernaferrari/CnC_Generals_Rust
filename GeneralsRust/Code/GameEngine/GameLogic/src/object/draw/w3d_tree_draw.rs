@@ -12,6 +12,7 @@ use crate::helpers::TheGameClient;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead};
+use generals_presentation::draw::{TerrainTreeAddRequest, TreeModuleData};
 use std::any::Any;
 
 #[derive(Debug, Clone)]
@@ -43,6 +44,29 @@ pub struct W3DTreeDrawModuleData {
 }
 
 impl W3DTreeDrawModuleData {
+    /// Freeze the fields used by the terrain tree buffer.
+    pub fn terrain_parameters(&self) -> TreeModuleData {
+        TreeModuleData {
+            model_name: self.model_name.to_string(),
+            texture_name: self.texture_name.to_string(),
+            topple_fx: self.topple_fx.as_ref().map(|value| value.to_string()),
+            bounce_fx: self.bounce_fx.as_ref().map(|value| value.to_string()),
+            frames_to_move_outward: self.frames_to_move_outward,
+            frames_to_move_inward: self.frames_to_move_inward,
+            max_outward_movement: self.max_outward_movement,
+            darkening: self.darkening,
+            initial_velocity_percent: self.initial_velocity_percent,
+            initial_accel_percent: self.initial_accel_percent,
+            bounce_velocity_percent: self.bounce_velocity_percent,
+            minimum_topple_speed: self.minimum_topple_speed,
+            kill_when_toppled: self.kill_when_toppled,
+            do_topple: self.do_topple,
+            sink_frames: self.sink_frames,
+            sink_distance: self.sink_distance,
+            do_shadow: self.do_shadow,
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             module_tag_name_key: 0,
@@ -385,17 +409,6 @@ impl Snapshotable for W3DTreeDrawModuleData {
     }
 }
 
-/// One C++ `addTree` request for the Drawable's receiving terrain.
-#[derive(Debug, Clone)]
-pub struct TerrainTreeAddRequest {
-    pub drawable_id: u32,
-    /// Original coordinates with X and Y on the ground plane.
-    pub position: Coord3D,
-    pub angle: Real,
-    pub scale: Real,
-    pub module_data: W3DTreeDrawModuleData,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TreeRegistrationOwner {
     Compatibility,
@@ -458,17 +471,17 @@ impl W3DTreeDraw {
         }
         self.registration = Some(TreeRegistrationOwner::ReceivingTerrain);
         let data = self.data.read();
-        let module_data = data
+        let parameters = data
             .as_any()
             .downcast_ref::<W3DTreeDrawModuleData>()
             .expect("W3DTreeDraw module data")
-            .clone();
+            .terrain_parameters();
         Some(TerrainTreeAddRequest {
             drawable_id,
             position,
             angle,
             scale,
-            module_data,
+            parameters,
         })
     }
 

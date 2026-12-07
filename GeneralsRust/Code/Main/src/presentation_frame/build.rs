@@ -913,6 +913,7 @@ impl PresentationFrame {
                 attacking: obj.status.attacking,
                 is_firing_weapon: obj.status.is_firing_weapon,
                 is_aiming_weapon: obj.status.is_aiming_weapon,
+                produced_at_helipad: obj.is_kind_of(KindOf::ProducedAtHelipad),
                 disabled_emp: obj.status.disabled_emp,
                 disabled_paralyzed: obj.status.disabled_paralyzed,
                 disabled_underpowered: obj.status.disabled_underpowered,
@@ -1290,19 +1291,7 @@ impl PresentationFrame {
             logic.host_physics_visuals.freeze(capture)
         };
         let local = logic.get_player(local_player_id);
-        let receiving_science_player = local.and_then(|player| {
-            logic.receiving_module_content.as_ref().map(|content| {
-                std::sync::Arc::new(
-                    gamelogic::object::draw::w3d_science_model_draw::ReceivingSciencePlayer::new(
-                        player.is_alive && !player.is_observer,
-                        player
-                            .unlocked_sciences
-                            .iter()
-                            .filter_map(|name| content.science_type(name)),
-                    ),
-                )
-            })
-        });
+        let receiving_science_player = logic.freeze_receiving_science_player(local_player_id);
         // local_team already resolved above for FOW residual (may fall back to
         // the first is_local non-Neutral team when the slot is Neutral/missing).
         let _local_team_check = local.map(|p| p.team).unwrap_or(Team::Neutral);

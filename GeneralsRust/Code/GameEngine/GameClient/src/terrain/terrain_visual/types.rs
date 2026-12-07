@@ -117,9 +117,9 @@ impl TerrainPropRecord {
 }
 
 pub type TerrainPropQueue =
-    TerrainRegistrationQueue<gamelogic::object::draw::w3d_prop_draw::TerrainPropAddRequest>;
+    TerrainRegistrationQueue<generals_presentation::draw::TerrainPropAddRequest>;
 pub type TerrainTreeQueue =
-    TerrainRegistrationQueue<gamelogic::object::draw::w3d_tree_draw::TerrainTreeAddRequest>;
+    TerrainRegistrationQueue<generals_presentation::draw::TerrainTreeAddRequest>;
 
 /// Terrain registrations awaiting the receiving draw world. Requests from
 /// another host epoch cannot be replayed into a replacement terrain.

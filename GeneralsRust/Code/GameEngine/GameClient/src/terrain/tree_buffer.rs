@@ -69,51 +69,7 @@ impl Default for TreeSphere {
     }
 }
 
-/// C++ `W3DTreeDrawModuleData` subset consumed by `W3DTreeBuffer`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TreeModuleData {
-    pub model_name: String,
-    pub texture_name: String,
-    pub topple_fx: Option<String>,
-    pub bounce_fx: Option<String>,
-    pub frames_to_move_outward: u32,
-    pub frames_to_move_inward: u32,
-    pub max_outward_movement: f32,
-    pub darkening: f32,
-    pub initial_velocity_percent: f32,
-    pub initial_accel_percent: f32,
-    pub bounce_velocity_percent: f32,
-    pub minimum_topple_speed: f32,
-    pub kill_when_toppled: bool,
-    pub do_topple: bool,
-    pub sink_frames: u32,
-    pub sink_distance: f32,
-    pub do_shadow: bool,
-}
-
-impl Default for TreeModuleData {
-    fn default() -> Self {
-        Self {
-            model_name: String::new(),
-            texture_name: String::new(),
-            topple_fx: None,
-            bounce_fx: None,
-            frames_to_move_outward: 1,
-            frames_to_move_inward: 1,
-            max_outward_movement: 1.0,
-            darkening: 0.0,
-            initial_velocity_percent: 0.2,
-            initial_accel_percent: 0.01,
-            bounce_velocity_percent: 0.3,
-            minimum_topple_speed: 0.5,
-            kill_when_toppled: true,
-            do_topple: false,
-            sink_frames: 10 * 30,
-            sink_distance: 20.0,
-            do_shadow: false,
-        }
-    }
-}
+pub use generals_presentation::draw::TreeModuleData;
 
 /// C++ W3D mesh snapshot consumed by `loadTreesInVertexAndIndexBuffers`.
 #[derive(Debug, Clone, PartialEq, Default)]

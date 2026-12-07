@@ -60,7 +60,7 @@ impl RenderPipeline {
     pub(crate) fn receive_native_prop(
         &mut self,
         host_epoch: u64,
-        request: gamelogic::object::draw::w3d_prop_draw::TerrainPropAddRequest,
+        request: generals_presentation::draw::TerrainPropAddRequest,
     ) {
         if !self
             .native_draw_world

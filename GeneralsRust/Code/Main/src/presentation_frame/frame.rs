@@ -102,7 +102,7 @@ pub struct PresentationFrame {
     /// Full native Draw science membership; transient immutable receiving facts.
     #[serde(skip)]
     pub(crate) receiving_science_player: Option<
-        std::sync::Arc<gamelogic::object::draw::w3d_science_model_draw::ReceivingSciencePlayer>,
+        std::sync::Arc<generals_presentation::draw::ReceivingSciencePlayer>,
     >,
     pub local_player_id: u32,
     /// C++ ControlBar beacon button decision from the receiving player and teams.

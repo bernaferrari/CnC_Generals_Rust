@@ -581,7 +581,7 @@ fn actual_receiving_ambient_damage_ignores_same_id_foreign_core_body() {
 fn authored_science_uses_received_player_and_definition_identity_with_foreign_factory_held() {
     crate::test_support::ensure_ambient_host();
     use game_engine::common::rts::science::{ScienceInfo, ScienceNameFacts, ScienceStore};
-    use gamelogic::object::draw::w3d_science_model_draw::ReceivingSciencePlayer;
+    use generals_presentation::draw::ReceivingSciencePlayer;
     fn required_science(client: &mut GameClient) -> (i32, Option<bool>) {
         let id = client.get_drawable_for_object(42).unwrap();
         let drawable = client
