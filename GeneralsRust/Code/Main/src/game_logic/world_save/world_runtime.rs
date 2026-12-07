@@ -418,12 +418,12 @@ impl GameLogic {
         self.refresh_receiving_client_templates();
         if matches!(admission, NewGamePlayerAdmission::Bootstrap) {
             self.create_default_players();
-            if matches!(mode, GameMode::Skirmish | GameMode::Replay) {
-                let _ = self.ensure_replay_observer_player();
-                self.install_replay_observer_side();
-                if matches!(mode, GameMode::Skirmish) {
-                    self.set_install_multiplayer_scripts(true);
-                }
+            // C++ GameLogic.cpp:1436-1459 always adds the ReplayObserver side
+            // regardless of mode (the GAME_REPLAY exclusion is commented out).
+            let _ = self.ensure_replay_observer_player();
+            self.install_replay_observer_side();
+            if matches!(mode, GameMode::Skirmish) {
+                self.set_install_multiplayer_scripts(true);
             }
         }
         if matches!(mode, GameMode::Replay) {

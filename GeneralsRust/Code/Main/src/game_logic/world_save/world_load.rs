@@ -1342,12 +1342,17 @@ impl GameLogic {
             decoded_map.as_ref(),
             map_script_difficulty,
         );
+        // C++ GameLogic.cpp:1436-1459 startNewGame always adds the ReplayObserver
+        // side (the GAME_REPLAY exclusion is commented out), and :1703-1705
+        // permanently reveals the map for it regardless of mode.
+        self.install_replay_observer_side();
+        self.reveal_replay_observer_map();
+        // C++ GameLogic.cpp:1714-1729 occupied observer-template slots get a
+        // permanent reveal; other slot players reveal when shroud is off in MP.
+        self.reveal_lobby_slot_players_after_map_load();
         if matches!(self.game_mode, GameMode::Skirmish | GameMode::Replay) {
-            // C++ startNewGame adds ReplayObserver after sides, then installs
-            // MultiplayerScripts.scb (numTeams>1) and permanently reveals the map.
-            self.install_replay_observer_side();
+            // C++ startNewGame installs MultiplayerScripts.scb (numTeams>1).
             self.install_multiplayer_scripts_if_needed();
-            self.reveal_replay_observer_map();
         }
         if matches!(self.game_mode, GameMode::Replay) {
             self.apply_replay_observer_as_local_player();

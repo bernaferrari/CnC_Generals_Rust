@@ -388,6 +388,37 @@ impl GameLogic {
         }
     }
 
+    /// C++ GameLogic.cpp:1714-1729 — after the map is loaded, every occupied
+    /// observer-template lobby slot gets a permanent reveal; the other slot
+    /// players get the non-permanent `revealMapForPlayer` when shroud is off
+    /// in multiplayer. `SkirmishRulesState::fog_of_war` is this port's
+    /// `MultiplayerSettings::isShroudInMultiplayer` observation.
+    /// Slot players carry the C++ `player<slotIndex>` map-side identity the
+    /// original loop looks up by name.
+    pub fn reveal_lobby_slot_players_after_map_load(&mut self) {
+        let shroud_off = !self.skirmish_rules().fog_of_war;
+        let slot_players: Vec<(u32, bool)> = self
+            .players
+            .values()
+            .filter(|player| {
+                player.map_side.map_player_name == format!("player{}", player.id)
+            })
+            .map(|player| (player.id, player.is_observer))
+            .collect();
+        if slot_players.is_empty() {
+            return;
+        }
+        if let Ok(mut shroud) = self.world_services.shroud().lock() {
+            for (id, is_observer) in slot_players {
+                if is_observer {
+                    let _ = shroud.reveal_map_for_player_permanently(id);
+                } else if shroud_off {
+                    let _ = shroud.reveal_map_for_player(id);
+                }
+            }
+        }
+    }
+
     /// C++ GameLogic.cpp:1436-1459 + PlayerList::newGame for ReplayObserver.
     pub fn install_replay_observer_side(&mut self) {
         let host_id = self.ensure_replay_observer_player();
