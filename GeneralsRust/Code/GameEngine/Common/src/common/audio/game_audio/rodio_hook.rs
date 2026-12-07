@@ -170,6 +170,10 @@ pub(super) struct RodioSinkState {
     // Each voice is owned by its registry; rodio shares its internal player controls.
     sink: RodioVoice,
     base_volume: Real,
+    /// Residual loudness from the one-time Miles occlusion decision at sample start.
+    /// `1.0` is unoccluded; an off-screen positional sample keeps `LowPassFreq` here
+    /// for its whole lifetime, independent of later base-volume refreshes.
+    occlusion_gain: Real,
     position: Option<Coord3D>,
     min_distance: Real,
     max_distance: Real,
@@ -181,6 +185,7 @@ impl RodioSinkState {
     fn new(
         sink: RodioVoice,
         base_volume: Real,
+        occlusion_gain: Real,
         position: Option<Coord3D>,
         ranges: (Real, Real),
         completed_music_loops: Option<Arc<AtomicI32>>,
@@ -189,6 +194,7 @@ impl RodioSinkState {
         Self {
             sink,
             base_volume,
+            occlusion_gain,
             position,
             min_distance,
             max_distance,
@@ -342,7 +348,7 @@ impl RodioPlaybackHook {
     }
 
     fn effective_volume(&self, state: &RodioSinkState) -> Real {
-        let base = state.base_volume;
+        let base = state.base_volume * state.occlusion_gain;
         if let Some(pos) = state.position.as_ref() {
             base * self.calculate_3d_volume_falloff(pos, state.min_distance, state.max_distance)
         } else {
@@ -454,7 +460,8 @@ impl RodioPlaybackHook {
         // C++ Miles getEffectiveVolume reads sliders already held by
         // AudioManager::update. Never re-lock THE_AUDIO from this hook.
         let sliders = Self::slider_observation(event);
-        let mut volume = miles_slider_volume(event, &sliders);
+        let volume = miles_slider_volume(event, &sliders);
+        let mut occlusion_gain = 1.0;
         let position = event
             .is_positional_audio()
             .then(|| miles_event_world_position(event));
@@ -468,8 +475,10 @@ impl RodioPlaybackHook {
                     #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
                     let on_screen = on_screen.unwrap_or(true);
                     if !on_screen {
-                        // C++ AIL_set_3D_sample_occlusion(sample, 1.0 - m_lowPassFreq)
-                        volume *= info.low_pass_freq.clamp(0.0, 1.0);
+                        // C++ AIL_set_3D_sample_occlusion(sample, 1.0 - m_lowPassFreq).
+                        // Miles owns that occlusion for the sample lifetime; keep the
+                        // residual gain separately so volume refreshes cannot erase it.
+                        occlusion_gain = info.low_pass_freq.clamp(0.0, 1.0);
                     }
                 }
             }
@@ -531,6 +540,7 @@ impl RodioPlaybackHook {
         let state = RodioSinkState::new(
             voice,
             volume,
+            occlusion_gain,
             position,
             (min_distance, max_distance),
             completed_music_loops,
@@ -629,9 +639,10 @@ impl SoundPlaybackHook for RodioPlaybackHook {
         let Some(state) = sinks.get_mut(&handle) else {
             return;
         };
-        // Miles receives the raw event × slider product, including gain above one.
+        // Miles receives the raw event × slider product as sample volume; occlusion
+        // remains a separate mixer term for the sample lifetime.
         state.base_volume = volume;
-        state.sink.set_volume(state.base_volume);
+        state.sink.set_volume(state.base_volume * state.occlusion_gain);
     }
 
     fn music_loop_count(&self, handle: AudioHandle) -> Int {

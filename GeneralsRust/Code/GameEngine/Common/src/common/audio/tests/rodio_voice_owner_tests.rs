@@ -249,6 +249,7 @@ fn offline_managers_keep_live_stream_sliders_and_pause_on_the_receiving_sinks() 
                 RodioSinkState::new(
                     RodioVoice::Flat(sink),
                     1.0,
+                    1.0,
                     None,
                     (10.0, 100.0),
                     None,
@@ -341,6 +342,7 @@ fn offline_flat_voice_preserves_pause_volume_completion_and_registry_removal() {
         RodioSinkState::new(
             RodioVoice::Flat(sink),
             0.5,
+            1.0,
             None,
             (10.0, 100.0),
             None,
@@ -389,6 +391,7 @@ fn offline_spatial_voice_preserves_listener_pan_and_volume_controls() {
         RodioSinkState::new(
             RodioVoice::Spatial(sink),
             0.5,
+            1.0,
             Some(Coord3D {
                 x: 1.0,
                 y: 0.0,
@@ -447,6 +450,7 @@ fn offline_voice_registry_serializes_concurrent_hook_controls() {
         RodioSinkState::new(
             RodioVoice::Flat(sink),
             0.5,
+            1.0,
             None,
             (10.0, 100.0),
             None,
@@ -522,13 +526,102 @@ fn offline_voice_registry_serializes_concurrent_hook_controls() {
 }
 
 #[test]
+fn offline_positional_occlusion_survives_volume_refreshes() {
+    if std::env::var_os(CHILD_MODE).is_none() {
+        run_exact_child("offline_positional_occlusion_survives_volume_refreshes");
+        return;
+    }
+
+    let _services = crate::common::common_services::CommonServicesScope::new();
+    let path = std::env::temp_dir().join(format!(
+        "generals-occluded-positional-{}.wav",
+        std::process::id()
+    ));
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 44_100,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    for _ in 0..44_100 {
+        writer.write_sample(13_000_i16).unwrap();
+    }
+    writer.finalize().unwrap();
+
+    let (mixer, mut output) = offline_mixer();
+    let mut hook = empty_hook();
+    hook.offline_mixer = Some(mixer);
+    let mut event = AudioEventRts::with_event_name("OccludedPositional");
+    event.set_playing_handle(1_004);
+    event.set_position(&Coord3D::ZERO);
+    event.set_audio_event_info(
+        AudioEventInfo {
+            audio_name: "OccludedPositional".into(),
+            sound_type: AudioType::SoundEffect,
+            type_field: crate::common::audio::audio_event_rts::ST_WORLD,
+            volume: 1.0,
+            low_pass_freq: 0.25,
+            min_distance: 10.0,
+            max_distance: 100.0,
+            ..Default::default()
+        }
+        .into(),
+    );
+    event.filename_to_load = path.to_string_lossy().into_owned();
+    event.set_volume(1.0);
+    event.set_volume_shift(1.0);
+    event.playback_sliders = Some(MilesVolumeSliders {
+        sound_3d_volume: 1.0,
+        ..Default::default()
+    });
+    hook.play_with_visibility(&event, false).unwrap();
+
+    fn steady_peak(output: &mut rodio::mixer::MixerSource) -> f32 {
+        // Rodio applies Player controls every 5 ms; discard the transition,
+        // then measure steady-state PCM.
+        for _ in output.by_ref().take(2_048) {}
+        output
+            .by_ref()
+            .take(4_096)
+            .map(f32::abs)
+            .fold(0.0, Real::max)
+    }
+    fn assert_same_gain(occluded: f32, refreshed: f32) {
+        assert!(
+            (refreshed - occluded).abs() < occluded * 0.2 + 1.0e-4,
+            "volume refresh changed occluded positional gain: before={occluded}, after={refreshed}"
+        );
+    }
+
+    let occluded = steady_peak(&mut output);
+    assert!(
+        occluded > 0.005,
+        "occluded positional playback produced no measurable PCM: {occluded}"
+    );
+
+    // The per-frame positional refresh must not erase the one-time occlusion term.
+    hook.set_event_volume(&event);
+    assert_same_gain(occluded, steady_peak(&mut output));
+
+    // Direct volume adjustment/fading paths use the same independent mixer term.
+    hook.set_sink_volume(1_004, 1.0);
+    assert_same_gain(occluded, steady_peak(&mut output));
+
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn music_loop_queries_follow_only_samples_consumed_by_the_receiving_mixer() {
     fn music() -> (RodioPlaybackHook, rodio::mixer::MixerSource) {
         let (mixer, output) = offline_mixer();
         let voice = RodioVoice::Flat(Player::connect_new(&mixer));
         let loops = voice.append_event(finite_pcm(0.25, 441), true);
         let hook = empty_hook();
-        hook.sinks.lock().unwrap().insert(1001, RodioSinkState::new(voice, 1.0, None, (0.0, 0.0), loops));
+        hook.sinks.lock().unwrap().insert(
+            1001,
+            RodioSinkState::new(voice, 1.0, 1.0, None, (0.0, 0.0), loops),
+        );
         (hook, output)
     }
     let (own, mut samples) = music();
