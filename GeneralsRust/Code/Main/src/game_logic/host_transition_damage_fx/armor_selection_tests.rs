@@ -255,68 +255,25 @@ fn standalone_hive_dispatches_hull_damage_fx() {
 #[test]
 fn no_view_armor_fx_dispatches_without_publishing_the_world() {
     use crate::game_logic::{GameLogic, object::BodyStateFx};
-    use game_engine::common::common_services::{CommonServices, common_services};
+    use game_engine::common::common_services::common_services;
     use game_engine::common::ini::{FxListObjRuntime, register_fx_list_obj_runtime};
-    use gamelogic::common::types::FXListManagerInterface;
     use gamelogic::system::engine_stores::{WorldServices, try_active_services};
-    use generals_game_domain::primitives::{Coord3D, FXListId, ThingId};
     use generals_sim::object::ObjectShroudStatus;
     use std::sync::{Arc, Mutex, Weak};
-
-    #[derive(Debug, PartialEq)]
-    enum Dispatch {
-        Armor(String, Option<u32>, Option<u32>),
-        Object(String, u32),
-        Position(String, [f32; 3]),
-    }
 
     #[derive(Debug)]
     struct Receiver {
         ambient_world: Weak<WorldServices>,
-        receiving_common: Weak<CommonServices>,
-        calls: Mutex<Vec<Dispatch>>,
-    }
-
-    impl Receiver {
-        fn record(&self, call: Dispatch) {
-            let active = try_active_services().unwrap();
-            assert!(Arc::ptr_eq(&active, &self.ambient_world.upgrade().unwrap()));
-            assert!(Arc::ptr_eq(&common_services(), active.common()));
-            self.calls.lock().unwrap().push(call);
-        }
+        calls: Mutex<Vec<(String, Option<u32>, Option<u32>)>>,
     }
 
     impl FxListObjRuntime for Receiver {
         fn do_fx_obj(&self, name: &str, primary: Option<u32>, secondary: Option<u32>) -> bool {
-            self.record(Dispatch::Armor(name.to_owned(), primary, secondary));
+            let active = try_active_services().unwrap();
+            assert!(Arc::ptr_eq(&active, &self.ambient_world.upgrade().unwrap()));
+            assert!(Arc::ptr_eq(&common_services(), active.common()));
+            self.calls.lock().unwrap().push((name.to_owned(), primary, secondary));
             true
-        }
-    }
-
-    impl FXListManagerInterface for Receiver {
-        fn do_fx_pos(&self, key: FXListId, position: &Coord3D, _: Option<&glam::Mat4>) {
-            let name = game_engine::common::name_key_generator::NameKeyGenerator::key_to_name_on(&self.receiving_common.upgrade().unwrap(), key)
-                .unwrap();
-            self.record(Dispatch::Position(name, [position.x, position.y, position.z]));
-        }
-
-        fn do_fx_obj(&self, key: FXListId, object: ThingId) {
-            let name = game_engine::common::name_key_generator::NameKeyGenerator::key_to_name_on(&self.receiving_common.upgrade().unwrap(), key)
-                .unwrap();
-            self.record(Dispatch::Object(name, object));
-        }
-
-        fn do_fx_for_object(&self, _: FXListId, _: &gamelogic::object::Object) {
-            panic!("expected a detached host effect");
-        }
-
-        fn do_fx_for_host_objects(
-            &self,
-            _: FXListId,
-            _: &gamelogic::helpers::HostFxObjectPose,
-            _: Option<&gamelogic::helpers::HostFxObjectPose>,
-        ) {
-            panic!("expected the registered standalone effect");
         }
     }
 
@@ -327,14 +284,12 @@ fn no_view_armor_fx_dispatches_without_publishing_the_world() {
             let peer = GameLogic::new();
             let receiver = Arc::new(Receiver {
                 ambient_world: Arc::downgrade(&peer.world_services),
-                receiving_common: Arc::downgrade(owner.world_services.common()),
                 calls: Mutex::default(),
             });
             let (mut victim, damage_fx) = owner.with_own_services(|| {
                 register_fx_list_obj_runtime(receiver.clone());
                 (body(), ini_damage_fx::get_damage_fx_store().unwrap().clone())
             });
-            gamelogic::helpers::register_fx_list_manager_on(&owner.world_services, receiver.clone());
             let id = victim.id.0;
             victim.set_position(glam::Vec3::new(11.0, 7.0, 22.0));
             let source = HostDamageFxVictim {
@@ -351,32 +306,20 @@ fn no_view_armor_fx_dispatches_without_publishing_the_world() {
                     .set_host_object_shroud_status(1, id, visibility);
             }
             peer.with_own_services(|| {
-                for effect in [
+                GameLogic::execute_body_state_fx_without_view(
+                    &mut victim,
                     BodyStateFx::ArmorDamage {
                         damage_type: DamageType::Explosive,
                         actual_damage: 10.0,
                         frame: 100,
                     },
-                    BodyStateFx::ObjectPhase {
-                        name: "FX_ObjectPhase".into(),
-                        at_object: true,
-                    },
-                    BodyStateFx::ObjectPhase {
-                        name: "FX_PointPhase".into(),
-                        at_object: false,
-                    },
-                ] {
-                    GameLogic::execute_body_state_fx_without_view(
-                        &mut victim,
-                        effect,
-                        Some(&source),
-                        &mut crate::game_logic::SessionAudio::default(),
-                        &game_engine::common::random_value::SessionRandom::default(),
-                        &damage_fx,
-                        Some(1),
-                        &owner.world_services,
-                    );
-                }
+                    Some(&source),
+                    &mut crate::game_logic::SessionAudio::default(),
+                    &game_engine::common::random_value::SessionRandom::default(),
+                    &damage_fx,
+                    Some(1),
+                    &owner.world_services,
+                );
                 assert!(gamelogic::helpers::host_fx_object_pose(id).is_none());
             });
             let pose = owner.with_own_services(|| gamelogic::helpers::host_fx_object_pose(id));
@@ -384,11 +327,7 @@ fn no_view_armor_fx_dispatches_without_publishing_the_world() {
             assert_eq!(victim.next_damage_fx_time, 130);
             assert_eq!(
                 *receiver.calls.lock().unwrap(),
-                [
-                    Dispatch::Armor("FX_ArmorCommitMajor".into(), Some(id), Some(9822)),
-                    Dispatch::Object("FX_ObjectPhase".into(), id),
-                    Dispatch::Position("FX_PointPhase".into(), [11.0, 22.0, 7.0]),
-                ]
+                [("FX_ArmorCommitMajor".into(), Some(id), Some(9822))]
             );
         },
     );
@@ -454,6 +393,89 @@ fn no_view_armor_fx_queues_visible_sound_in_the_receiving_session() {
             assert_eq!(victim.next_damage_fx_time, 160);
             assert!(owner.world_services.common().system.the_audio.lock().unwrap().is_none());
             assert!(peer.world_services.common().system.the_audio.lock().unwrap().is_none());
+        },
+    );
+}
+
+#[test]
+fn detached_phase_fx_queues_receiving_sound_with_cpp_visibility_and_identity() {
+    use crate::game_logic::{GameLogic, SessionAudio, object::BodyStateFx};
+    use game_engine::common::ini::ini_fx_list::{FXList, FXNugget};
+    use generals_sim::object::ObjectShroudStatus;
+
+    isolated(
+        "detached_phase_fx_queues_receiving_sound_with_cpp_visibility_and_identity",
+        || {
+            let owner = GameLogic::new();
+            let peer = GameLogic::new();
+            let (mut victim, damage_fx) = owner.with_own_services(|| {
+                (body(), ini_damage_fx::get_damage_fx_store().unwrap().clone())
+            });
+            let position = glam::Vec3::new(100., 7., 130.);
+            victim.set_position(position);
+            victim.owner_player_id = Some(2);
+            for (world, names) in [
+                (&owner, ["OwnerFirst", "NoSound", "OwnerLast"]),
+                (&peer, ["PeerFirst", "NoSound", "PeerLast"]),
+            ] {
+                let mut fx = FXList::new("FX_DetachedPhase".into());
+                for name in names {
+                    fx.add_nugget(FXNugget::Sound { name: name.into() });
+                }
+                world.world_services.common().ini.fx_list.write().add_fx_list(fx);
+            }
+            let shroud = owner.world_services.shroud_control();
+            shroud.init_grid(500., 500.).unwrap();
+            shroud.reveal(&glam::Vec3::new(100., 130., 7.), 15., 0b10).unwrap();
+            let random = game_engine::common::random_value::SessionRandom::default();
+            let mut audio = SessionAudio::default();
+
+            peer.with_own_services(|| {
+                for (status, at_object, viewer) in [
+                    (ObjectShroudStatus::Fogged, true, Some(1)),
+                    (ObjectShroudStatus::PartialClear, true, Some(1)),
+                    (ObjectShroudStatus::PartialClear, false, Some(1)),
+                    (ObjectShroudStatus::PartialClear, false, Some(0)),
+                    (ObjectShroudStatus::Clear, true, None),
+                ] {
+                    owner.world_services.shroud().lock().unwrap()
+                        .set_host_object_shroud_status(1, victim.id.0, status);
+                    GameLogic::execute_body_state_fx_without_view(
+                        &mut victim,
+                        BodyStateFx::ObjectPhase {
+                            name: "FX:FX_DetachedPhase".into(),
+                            at_object,
+                        },
+                        None,
+                        &mut audio,
+                        &random,
+                        &damage_fx,
+                        viewer,
+                        &owner.world_services,
+                    );
+                }
+                assert!(gamelogic::helpers::host_fx_object_pose(victim.id.0).is_none());
+            });
+            victim.set_position(glam::Vec3::new(1., 2., 3.));
+            victim.owner_player_id = Some(3);
+            let requests = audio.drain_requests();
+            let sounds = requests.iter()
+                .map(|request| (request.event_type.as_str(), request.player_index))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                sounds,
+                [
+                    ("OwnerFirst", Some(2)),
+                    ("OwnerLast", Some(2)),
+                    ("OwnerFirst", None),
+                    ("OwnerLast", None),
+                ]
+            );
+            for request in requests {
+                assert_eq!(request.position, Some(position));
+                assert_eq!(request.object_id, None);
+            }
+            assert!(owner.with_own_services(|| gamelogic::helpers::host_fx_object_pose(victim.id.0)).is_none());
         },
     );
 }

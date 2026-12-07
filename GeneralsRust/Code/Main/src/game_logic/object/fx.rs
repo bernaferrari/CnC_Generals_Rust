@@ -280,18 +280,21 @@ impl crate::game_logic::GameLogic {
         #[cfg(feature = "game_client")]
         let fx_operation_environment = self.observe_object_fx_environment();
         #[cfg(not(feature = "game_client"))]
-        if let Some(object) = self.objects.get_mut(&id) {
-            object.fire_fx_list_die_with_fx(&mut |name, object, at_object| {
-                if at_object {
-                    crate::game_logic::dispatch_fx_list_at_object(
+        {
+            let viewer = self.local_player_id();
+            if let Some(object) = self.objects.get_mut(&id) {
+                object.fire_fx_list_die_with_fx(&mut |name, object, at_object| {
+                    crate::game_logic::host_fx_list_dispatch::queue_detached_phase_fx(
                         name,
-                        object.id.0,
-                        source.map(|source| source.0),
+                        object,
+                        at_object,
+                        viewer,
+                        self.world_services.shroud(),
+                        &self.world_services.common().ini.fx_list,
+                        &mut self.queued_audio_events,
                     )
-                } else {
-                    crate::game_logic::dispatch_fx_list_at_pos(name, object.get_position())
-                }
-            });
+                });
+            }
         }
     }
 
@@ -305,6 +308,17 @@ impl crate::game_logic::GameLogic {
         player: Option<u32>,
         services: &gamelogic::system::engine_stores::WorldServices,
     ) {
+        let mut phase_fx = |name: &str, object: &Object, at_object: bool| {
+            crate::game_logic::host_fx_list_dispatch::queue_detached_phase_fx(
+                name,
+                object,
+                at_object,
+                player,
+                services.shroud(),
+                &services.common().ini.fx_list,
+                audio,
+            )
+        };
         match effect {
             BodyStateFx::ArmorDamage {
                 damage_type,
@@ -333,11 +347,16 @@ impl crate::game_logic::GameLogic {
                 Object::complete_flammable_ignition(object, frame, audio, random)
             }
             BodyStateFx::ObjectPhase { name, at_object } => {
-                crate::game_logic::host_fx_list_dispatch::dispatch_object_phase_on(
-                    &name, object, at_object, player, services,
-                );
+                phase_fx(&name, object, at_object);
             }
-            effect => Object::standalone_body_fx(object, effect, source),
+            BodyStateFx::FxListDie => object.fire_fx_list_die_with_fx(&mut phase_fx),
+            BodyStateFx::FxListDieSlot(mut config) => {
+                object.fire_fx_list_die_config_with_fx(&mut config, &mut phase_fx);
+            }
+            BodyStateFx::Transition(event) => object.queue_transition_damage_fx_event(event),
+            BodyStateFx::NativeVisualState(_)
+            | BodyStateFx::BodyParticleState
+            | BodyStateFx::BoneParticleRetirement(_) => {}
         }
     }
 

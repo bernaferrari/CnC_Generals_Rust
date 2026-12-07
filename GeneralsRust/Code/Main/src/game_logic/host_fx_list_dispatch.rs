@@ -121,38 +121,57 @@ pub fn dispatch_fx_list_at_object(name: &str, primary_id: u32, secondary_id: Opt
     gamelogic::helpers::get_fx_list_manager().is_some()
 }
 
-/// Dispatch a phase effect through the receiving world's registered runner.
-pub(in crate::game_logic) fn dispatch_object_phase_on(
+/// Admit Sound nuggets when the driving operation has no presentation receiver.
+pub(in crate::game_logic) fn queue_detached_phase_fx(
     name: &str,
     object: &crate::game_logic::Object,
     at_object: bool,
     viewer: Option<u32>,
-    services: &gamelogic::system::engine_stores::WorldServices,
-) {
+    shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
+    catalog: &parking_lot::RwLock<game_engine::common::ini::ini_fx_list::FXListStore>,
+    audio: &mut crate::game_logic::SessionAudio,
+) -> bool {
+    use game_engine::common::ini::ini_fx_list::FXNugget;
+    use generals_sim::shroud::ShroudState;
+
     let name = strip_fx_list_prefix(name);
-    if at_object {
-        gamelogic::helpers::set_host_fx_object_pose_on(
-            services,
-            standalone_host_fx_pose(object, viewer, services.shroud()),
-        );
-    }
     if is_none_fx_list(name) {
-        return;
+        return false;
     }
-    let Some(manager) = gamelogic::helpers::fx_list_manager_on(services) else {
-        return;
-    };
-    let key = game_engine::common::name_key_generator::NameKeyGenerator::name_to_key_on(
-        services.common(),
-        name,
-    );
-    if at_object {
-        manager.do_fx_obj_with_source(key, object.id.0, None);
+    let position = object.get_position();
+    // FXList.cpp:782–805: the point form observes a cell; the object form
+    // observes the primary's shroud and also binds its controlling player.
+    let visible = if at_object {
+        !crate::game_logic::GameLogic::host_fx_visibility_for(viewer, shroud, object.id.0)
     } else {
-        let position = host_to_leftover_coord(object.get_position());
-        let position = generals_game_domain::primitives::Coord3D::new(position.x, position.y, position.z);
-        manager.do_fx_pos_ex(key, &position, None, 0.0, None, 0.0);
+        viewer.is_some_and(|viewer| {
+            shroud.lock().is_ok_and(|shroud| {
+                shroud.get_shroud_state(viewer, &host_to_leftover_coord(position))
+                    == ShroudState::Visible
+            })
+        })
+    };
+    let catalog = catalog.read();
+    let Some(list) = catalog.find_fx_list(name) else {
+        return false;
+    };
+    if visible {
+        for nugget in &list.nuggets {
+            let FXNugget::Sound { name } = nugget else {
+                continue;
+            };
+            let name = name.as_str();
+            if !name.is_empty() && !name.eq_ignore_ascii_case("NoSound") {
+                let mut request = crate::game_logic::AudioEventRequest::new(name)
+                    .with_position(position);
+                if at_object {
+                    request.player_index = object.owner_player_id.map(|player| player as i32);
+                }
+                audio.push(request);
+            }
+        }
     }
+    true
 }
 
 /// Publish a live host object's leftover-space pose for `doFXObj`.

@@ -653,18 +653,21 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         let fx_operation_environment = self.observe_object_fx_environment();
         #[cfg(not(feature = "game_client"))]
-        if let Some(object) = self.objects.get_mut(&id) {
-            object.fire_fx_list_die_config_with_fx(config, &mut |name, object, at_object| {
-                if at_object {
-                    crate::game_logic::dispatch_fx_list_at_object(
+        {
+            let viewer = self.local_player_id();
+            if let Some(object) = self.objects.get_mut(&id) {
+                object.fire_fx_list_die_config_with_fx(config, &mut |name, object, at_object| {
+                    crate::game_logic::host_fx_list_dispatch::queue_detached_phase_fx(
                         name,
-                        object.id.0,
-                        source.map(|source| source.0),
+                        object,
+                        at_object,
+                        viewer,
+                        self.world_services.shroud(),
+                        &self.world_services.common().ini.fx_list,
+                        &mut self.queued_audio_events,
                     )
-                } else {
-                    crate::game_logic::dispatch_fx_list_at_pos(name, object.get_position())
-                }
-            });
+                });
+            }
         }
     }
 

@@ -399,15 +399,15 @@ impl GameLogic {
                     }
                     #[cfg(not(feature = "game_client"))]
                     {
-                        // The no-client production path still publishes the
-                        // event-time host pose before executing leftover FX.
-                        // Resolve its visibility from this receiving match;
-                        // the standalone Object adapter would consult Core's
-                        // active shroud service instead.
-                        let services = &self.world_services;
                         let mut dispatch = |name: &str, object: &Object, at_object: bool| {
-                            crate::game_logic::host_fx_list_dispatch::dispatch_object_phase_on(
-                                name, object, at_object, topple_viewer, services,
+                            crate::game_logic::host_fx_list_dispatch::queue_detached_phase_fx(
+                                name,
+                                object,
+                                at_object,
+                                topple_viewer,
+                                self.world_services.shroud(),
+                                &self.world_services.common().ini.fx_list,
+                                &mut self.queued_audio_events,
                             );
                         };
                         topple_kill = obj.tick_topple_with_fx(&mut dispatch);
