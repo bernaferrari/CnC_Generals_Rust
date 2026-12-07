@@ -429,6 +429,21 @@ impl GameLogic {
                     .map(|(x, y)| glam::IVec2::new(x, y))
                     .collect();
             }
+            if let Some(blend) = blend_tile_data.as_ref() {
+                // C++ WorldHeightMap carries BlendTileData with the heights; the
+                // logic terrain needs the same packed tile indices and texture
+                // classes for BuildAssistant restrict-construction sampling.
+                map_data.tile_ndxes = blend.tile_ndxes.clone();
+                map_data.texture_classes = blend
+                    .texture_classes
+                    .iter()
+                    .map(|class| game_engine::map_data::MapTextureClass {
+                        first_tile: class.first_tile,
+                        num_tiles: class.num_tiles,
+                        name: class.name.clone(),
+                    })
+                    .collect();
+            }
 
             let terrain_owner = self.world_services.terrain().clone();
             {

@@ -67,6 +67,18 @@ impl HeightMap {
     }
 }
 
+/// One terrain texture class range from the map's BlendTileData chunk.
+/// Matches C++ `TTextureClass` as used by `WorldHeightMap::getTerrainNameAt`.
+#[derive(Debug, Clone)]
+pub struct MapTextureClass {
+    /// First packed tile index (`tileNdx >> 2`) of this class range.
+    pub first_tile: i32,
+    /// Number of packed tile indices in this class range.
+    pub num_tiles: i32,
+    /// Terrain type name resolved through `TheTerrainTypes`.
+    pub name: String,
+}
+
 /// Complete map data loaded from .map files
 /// Matches data needed by TerrainLogic
 #[derive(Debug, Clone)]
@@ -93,6 +105,10 @@ pub struct MapData {
     pub waypoints: Vec<MapWaypoint>,
     /// Waypoint link pairs (id1, id2)
     pub waypoint_links: Vec<(u32, u32)>,
+    /// Packed per-cell tile indices from BlendTileData (full grid incl. border).
+    pub tile_ndxes: Vec<i16>,
+    /// Texture class ranges resolving packed tile indices to terrain type names.
+    pub texture_classes: Vec<MapTextureClass>,
 }
 
 impl MapData {
@@ -104,6 +120,8 @@ impl MapData {
             water_height: None,
             bridges: Vec::new(),
             texture_tiles: Vec::new(),
+            tile_ndxes: Vec::new(),
+            texture_classes: Vec::new(),
             boundaries: Vec::new(),
             border_size: 0,
             polygon_triggers: Vec::new(),

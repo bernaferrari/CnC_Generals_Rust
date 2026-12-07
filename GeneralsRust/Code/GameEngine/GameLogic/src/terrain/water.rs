@@ -46,6 +46,15 @@ impl TerrainLogic {
         self.map.geometry.height_map.is_cliff_cell(x, y)
     }
 
+    /// Terrain type name of the texture class at world position, matching C++
+    /// `TheTerrainVisual->getTerrainTile` name resolution
+    /// (`WorldHeightMap::getTerrainNameAt`). `None` when the map carries no
+    /// BlendTileData or the tile resolves to no texture class — the same
+    /// outcome as C++ returning a null `TerrainType`.
+    pub fn terrain_texture_name_at(&self, x: f32, y: f32) -> Option<&str> {
+        self.map.terrain_texture_name_at(x, y)
+    }
+
     /// Get water height
     pub fn get_water_height(&self, water: &WaterHandle) -> f32 {
         water.get_current_height()

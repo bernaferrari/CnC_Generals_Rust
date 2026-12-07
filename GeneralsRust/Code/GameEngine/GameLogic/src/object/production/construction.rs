@@ -259,6 +259,12 @@ impl FoundationValidator {
                         }
                     };
 
+                    // C++ BuildAssistant.cpp:479-488: the first per-sample test is
+                    // the terrain tile's restrict-construction flag, resolved
+                    // through `TheTerrainVisual->getTerrainTile` (texture class
+                    // name) and `TheTerrainTypes->findTerrain`. A missing tile or
+                    // unknown type is a null terrain pointer — no restriction.
+                    let sample_terrain_types = world.common().ini.terrain_types.read();
                     // C++ BuildAssistant.cpp:472-523 checkSampleBuildLocation also
                     // rejects pathfind CELL_WATER/CELL_CLIFF/CELL_IMPASSABLE (or a
                     // missing cell) at LAYER_GROUND and the
@@ -277,6 +283,14 @@ impl FoundationValidator {
                         .min_dist_from_edge_of_map_for_build;
 
                     let sample = |sample_x: f32, sample_y: f32, hi_z: &mut f32, lo_z: &mut f32| {
+                        if let Some(tile_name) =
+                            terrain.terrain_texture_name_at(sample_x, sample_y)
+                            && let Some(terrain_type) = sample_terrain_types
+                                .find_terrain(&game_engine::common::ascii_string::AsciiString::from(tile_name))
+                            && terrain_type.restrict_construction
+                        {
+                            return Err("Location on restricted terrain".to_string());
+                        }
                         if placement_highest_layer(terrain, &Coord3D::new(sample_x, sample_y, 0.0))
                             != PathfindLayerEnum::Ground
                         {

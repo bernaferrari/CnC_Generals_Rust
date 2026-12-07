@@ -125,6 +125,8 @@ pub struct MapLoader {
     waypoint_defs: Vec<MapWaypoint>,
     waypoint_links: Vec<(u32, u32)>,
     sides: Option<SidesList>,
+    tile_ndxes: Vec<i16>,
+    texture_classes: Vec<game_engine::map_data::MapTextureClass>,
 }
 
 impl MapLoader {
@@ -140,6 +142,8 @@ impl MapLoader {
             waypoint_defs: Vec::new(),
             waypoint_links: Vec::new(),
             sides: None,
+            tile_ndxes: Vec::new(),
+            texture_classes: Vec::new(),
         }
     }
 
@@ -171,7 +175,9 @@ impl MapLoader {
             heightmap: self.heightmap.data.clone(),
             water_height: self.extract_water_height(),
             bridges: self.bridges.clone(),
-            texture_tiles: Vec::new(), // Would be populated from additional map data
+            texture_tiles: Vec::new(),
+            tile_ndxes: self.tile_ndxes.clone(),
+            texture_classes: self.texture_classes.clone(),
             boundaries: self.heightmap.boundaries.clone(),
             border_size: self.heightmap.border_size,
             polygon_triggers: self.polygon_triggers.clone(),
@@ -322,6 +328,7 @@ impl MapLoader {
 
         let mut context = MapParseContext::new(script_templates, common);
         input.register_parser("HeightMapData", "", parse_heightmap_size_chunk);
+        input.register_parser("BlendTileData", "", parse_blend_tile_data_chunk);
         input.register_parser("WorldInfo", "", parse_world_info_chunk);
         if include_objects {
             input.register_parser("ObjectsList", "", parse_objects_list_chunk);
@@ -367,6 +374,8 @@ impl MapLoader {
         self.waypoint_defs = context.waypoint_defs;
         self.waypoint_links = context.waypoint_links;
         self.sides = context.sides;
+        self.tile_ndxes = context.tile_ndxes;
+        self.texture_classes = context.texture_classes;
 
         self.tech_positions.clear();
         self.supply_positions.clear();
@@ -453,6 +462,8 @@ impl MapLoader {
         self.waypoint_defs.clear();
         self.waypoint_links.clear();
         self.sides = None;
+        self.tile_ndxes.clear();
+        self.texture_classes.clear();
     }
 }
 
@@ -466,6 +477,8 @@ struct MapParseContext {
     waypoint_links: Vec<(u32, u32)>,
     bridges: Vec<BridgeEndpoints>,
     sides: Option<SidesList>,
+    tile_ndxes: Vec<i16>,
+    texture_classes: Vec<game_engine::map_data::MapTextureClass>,
     script_templates: Option<ScriptTemplateLookup>,
     bridge_markers: BridgeMarkers,
     common: Option<Arc<CommonServices>>,
@@ -486,10 +499,134 @@ impl MapParseContext {
             waypoint_links: Vec::new(),
             bridges: Vec::new(),
             sides: None,
+            tile_ndxes: Vec::new(),
+            texture_classes: Vec::new(),
             script_templates,
             bridge_markers: BridgeMarkers::default(),
             common,
         }
+    }
+}
+
+/// Parse the BlendTileData chunk for the two outputs BuildAssistant needs:
+/// packed per-cell tile indices and the texture class ranges naming each
+/// terrain type. Layout follows C++ `WorldHeightMap::ParseBlendTileData`
+/// (WorldHeightMap.cpp:1047-1167); trailing blend/cliff records are consumed
+/// with the chunk body but not decoded. A corrupt payload leaves the loader
+/// without tile data — the same outcome as a map lacking the chunk.
+fn parse_blend_tile_data_chunk(
+    input: &mut DataChunkInput,
+    info: &DataChunkInfo,
+    user_data: &mut dyn std::any::Any,
+) -> bool {
+    let Some(ctx) = map_parse_context(user_data) else {
+        return false;
+    };
+    let version = info.version;
+    let width = ctx.heightmap.width;
+    let height = ctx.heightmap.height;
+    let decoded = input.read_chunk_body(|bytes, _, _| {
+        decode_blend_tile_texture_data(bytes, version, width, height)
+    });
+    if let Some(Some((tile_ndxes, texture_classes))) = decoded {
+        ctx.tile_ndxes = tile_ndxes;
+        ctx.texture_classes = texture_classes;
+    }
+    true
+}
+
+fn decode_blend_tile_texture_data(
+    bytes: &[u8],
+    version: u16,
+    width: i32,
+    height: i32,
+) -> Option<(Vec<i16>, Vec<game_engine::map_data::MapTextureClass>)> {
+    let mut cursor = BlendTileCursor { bytes, pos: 0 };
+    let len = cursor.i32()?;
+    if len <= 0 {
+        return None;
+    }
+    let len = len as usize;
+    let tile_ndxes = cursor.i16_vec(len)?;
+    cursor.skip(len.checked_mul(2)?)?; // blend tile indexes
+    if version >= 6 {
+        cursor.skip(len.checked_mul(2)?)?; // extra blend tile indexes
+    }
+    if version >= 5 {
+        cursor.skip(len.checked_mul(2)?)?; // cliff info indexes
+    }
+    if version >= 7 {
+        let byte_width = if version == 7 {
+            (width + 1) / 8 // legacy incorrect length, C++ WorldHeightMap.cpp:1094
+        } else {
+            (width + 7) / 8
+        }
+        .max(0) as usize;
+        cursor.skip(byte_width.checked_mul(height.max(0) as usize)?)?;
+    }
+    cursor.i32()?; // num bitmap tiles
+    cursor.i32()?; // num blended tiles
+    if version >= 5 {
+        cursor.i32()?; // num cliff info
+    }
+    let class_count = cursor.i32()?.max(0) as usize;
+    let mut texture_classes = Vec::with_capacity(class_count);
+    for _ in 0..class_count {
+        let first_tile = cursor.i32()?;
+        let num_tiles = cursor.i32()?;
+        cursor.i32()?; // width
+        cursor.i32()?; // legacy GDF flag
+        let name = cursor.ascii_string()?;
+        texture_classes.push(game_engine::map_data::MapTextureClass {
+            first_tile,
+            num_tiles,
+            name,
+        });
+    }
+    Some((tile_ndxes, texture_classes))
+}
+
+struct BlendTileCursor<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> BlendTileCursor<'a> {
+    fn skip(&mut self, count: usize) -> Option<()> {
+        self.pos = self.pos.checked_add(count)?;
+        if self.pos > self.bytes.len() {
+            return None;
+        }
+        Some(())
+    }
+
+    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+        let end = self.pos.checked_add(count)?;
+        let slice = self.bytes.get(self.pos..end)?;
+        self.pos = end;
+        Some(slice)
+    }
+
+    fn i32(&mut self) -> Option<i32> {
+        let bytes = self.take(4)?;
+        Some(i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    }
+
+    fn i16_vec(&mut self, count: usize) -> Option<Vec<i16>> {
+        let bytes = self.take(count.checked_mul(2)?)?;
+        Some(
+            bytes
+                .chunks_exact(2)
+                .map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]))
+                .collect(),
+        )
+    }
+
+    fn ascii_string(&mut self) -> Option<String> {
+        let len_bytes = self.take(2)?;
+        let len = u16::from_le_bytes([len_bytes[0], len_bytes[1]]) as usize;
+        let bytes = self.take(len)?;
+        Some(String::from_utf8_lossy(bytes).into_owned())
     }
 }
 
