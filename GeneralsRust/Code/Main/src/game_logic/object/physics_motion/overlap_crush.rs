@@ -6,7 +6,6 @@ use super::super::*;
 pub(in crate::game_logic) enum OverlapCrushResume {
     Start,
     AfterInitialContact,
-    AfterSquish { crusher_xz: (f32, f32) },
     AfterFullCrush { crusher_xz: (f32, f32) },
 }
 impl OverlapCrushResume {
@@ -46,18 +45,13 @@ impl Object {
         &mut self,
         other: &mut Object,
         is_ally: bool,
+        other_sees_self_as_ally: bool,
         resume: OverlapCrushResume,
     ) -> OverlapCrushStep {
         use crate::game_logic::host_partition_collision_physics_residual::{
             CrushTarget, PHYSICS_HUGE_DAMAGE_AMOUNT_RESIDUAL, past_crush_point_residual,
         };
         match resume {
-            OverlapCrushResume::AfterSquish { .. } => {
-                // SquishCollide.cpp:106 follows attemptDamage even if rejected.
-                other.blow_defector_cover();
-                self.add_physics_overlap(other.id);
-                return OverlapCrushStep::Complete(true);
-            }
             OverlapCrushResume::AfterFullCrush { .. } => return OverlapCrushStep::Complete(true),
             OverlapCrushResume::Start => {
                 self.ensure_crush_levels();
@@ -65,95 +59,18 @@ impl Object {
                 if self.velocity_is_very_small() {
                     return OverlapCrushStep::Complete(false);
                 }
+                // C++ PhysicsUpdate.cpp:1431-1433 runs each direction through
+                // the crusher's own canCrushOrSquish, and Object.cpp:1096-1101
+                // reads the crusher's own view of the victim ("order matters").
+                // Undetected defectors are asymmetric: the reverse direction
+                // must use other's view of self, not reuse self's result.
                 let self_crushing_other = self.can_crush_only(other, is_ally);
-                let self_being_crushed = other.can_crush_only(self, is_ally);
+                let self_being_crushed = other.can_crush_only(self, other_sees_self_as_ally);
                 if self_crushing_other && self_being_crushed {
                     return OverlapCrushStep::Complete(false);
                 }
                 if self_being_crushed {
                     return OverlapCrushStep::Complete(true); // passive overlap
-                }
-                // C++ SquishCollide::onCollide is independent of TEST_CRUSH_ONLY.
-                // Instant-squish when the victim has the authored module.
-                if other.has_squish_collide {
-                    use crate::game_logic::host_squish_collide::{
-                        SQUISH_HUGE_DAMAGE, authored_crusher_geometry,
-                        should_skip_squish_for_goal_ability, squish_geom_collides_with,
-                        template_has_hijacker_update, velocity_toward_victim,
-                    };
-                    let has_hijacker = template_has_hijacker_update(&other.thing().template);
-                    let tnt_active = crate::game_logic::host_tank_hunter::is_tank_hunter_template(
-                        &other.template_name,
-                    ) && other.ai_state()
-                        == crate::game_logic::AIState::SpecialAbility
-                        && other.target == Some(self.id);
-                    if !is_ally
-                        && self.crusher_level > 0
-                        && !should_skip_squish_for_goal_ability(
-                            other.target,
-                            self.id,
-                            has_hijacker,
-                            tnt_active,
-                        )
-                    {
-                        let us = self.get_position();
-                        let them = other.get_position();
-                        let vel = self.movement.velocity;
-                        let toward =
-                            velocity_toward_victim((us.x, us.z), (them.x, them.z), (vel.x, vel.z));
-                        let crusher_g = &self.thing.geometry;
-                        let crusher_half_x =
-                            ((crusher_g.bounds_max.x - crusher_g.bounds_min.x).abs() * 0.5)
-                                .max(0.0);
-                        let fallback_major = crusher_g
-                            .radius
-                            .max(self.selection_radius)
-                            .max(crusher_half_x)
-                            .max(1.0);
-                        let fallback_h = (crusher_g.bounds_max.y - crusher_g.bounds_min.y)
-                            .abs()
-                            .max(crusher_g.radius)
-                            .max(1.0);
-                        let crusher_geom = authored_crusher_geometry(
-                            &(*self.geometry_info()),
-                            fallback_major,
-                            fallback_h,
-                        );
-                        let victim_g = &other.thing.geometry;
-                        let victim_h = if (*other.geometry_info()).authored {
-                            (*other.geometry_info()).height.max(0.01)
-                        } else {
-                            (victim_g.bounds_max.y - victim_g.bounds_min.y)
-                                .abs()
-                                .max(victim_g.radius)
-                                .max(1.0)
-                        };
-                        if toward
-                            && squish_geom_collides_with(
-                                (us.x, us.y, us.z),
-                                self.get_orientation(),
-                                crusher_geom,
-                                (them.x, them.y, them.z),
-                                other.get_orientation(),
-                                victim_h,
-                            )
-                        {
-                            // C++ SquishCollide.cpp:88-93: HUGE_DAMAGE + DEATH_CRUSHED.
-                            // The victim's die pipeline then runs CrushDie::onDie
-                            // (CrushDie.cpp:137-180), which stamps FRONT/BACK crushed
-                            // body flags from the dealer-relative crushLocationCheck.
-                            return OverlapCrushStep::Damage {
-                                request: OverlapCrushDamage::new(
-                                    self.id,
-                                    other.id,
-                                    SQUISH_HUGE_DAMAGE,
-                                ),
-                                resume: OverlapCrushResume::AfterSquish {
-                                    crusher_xz: (us.x, us.z),
-                                },
-                            };
-                        }
-                    }
                 }
                 if !self_crushing_other {
                     return OverlapCrushStep::Complete(false);
@@ -236,8 +153,7 @@ impl Object {
 impl Object {
     pub(super) fn finish_standalone_crush_damage(&mut self, resume: OverlapCrushResume) {
         let crusher_xz = match resume {
-            OverlapCrushResume::AfterSquish { crusher_xz }
-            | OverlapCrushResume::AfterFullCrush { crusher_xz } => crusher_xz,
+            OverlapCrushResume::AfterFullCrush { crusher_xz } => crusher_xz,
             _ => return,
         };
         if self.status.death_type != crate::game_logic::host_usa_pilot::HostDeathType::Crushed {

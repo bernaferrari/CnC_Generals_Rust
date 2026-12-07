@@ -324,7 +324,7 @@ fn initial_contact_continuation_rereads_crush_flags_and_current_geometry() {
             panic!("admitted pair")
         };
         let OverlapCrushStep::Damage { request, resume } =
-            crusher.step_overlap_crush(crushee, false, OverlapCrushResume::Start)
+            crusher.step_overlap_crush(crushee, false, false, OverlapCrushResume::Start)
         else {
             panic!("initial contact must yield its zero hit")
         };
@@ -341,7 +341,7 @@ fn initial_contact_continuation_rereads_crush_flags_and_current_geometry() {
         );
         crushee.front_crushed = callback_crushed_both;
         crushee.back_crushed = callback_crushed_both;
-        let next = crusher.step_overlap_crush(crushee, false, resume);
+        let next = crusher.step_overlap_crush(crushee, false, false, resume);
         if callback_crushed_both {
             assert!(matches!(next, OverlapCrushStep::Complete(true)));
         } else {
@@ -352,32 +352,25 @@ fn initial_contact_continuation_rereads_crush_flags_and_current_geometry() {
             assert_eq!(request.victim, victim);
         }
     }
+    // The victim-side collide-module dispatch delivers the squish itself:
+    // DAMAGE_CRUSH huge amount, then friend_setUndetectedDefector(FALSE)
+    // (SquishCollide.cpp:88-94), with no physics isVerySmall3D gate.
     let (mut world, victim) = world(true);
-    let [Some(crusher), Some(crushee)] = world.objects.get_disjoint_mut([&CRUSHER, &victim]) else {
-        panic!("admitted squish pair")
-    };
-    crusher.set_position_with_partition_owner(
-        Vec3::new(-0.5, 0., 0.),
-        0,
-        &mut Default::default(),
-        &mut world.partition_manager,
+    world.set_fixture_object_position(CRUSHER, Vec3::new(-0.5, 0., 0.));
+    {
+        let crusher = world.objects.get_mut(&CRUSHER).unwrap();
+        // Creeping below the physics VERY_SMALL_VEL gate: C++ still squishes
+        // because only the closing dot product is tested.
+        crusher.movement.velocity = Vec3::new(0.005, 0., 0.);
+    }
+    world
+        .dispatch_host_collide_modules(victim, CRUSHER)
+        .unwrap();
+    let crushee = world.objects.get(&victim).unwrap();
+    assert!(
+        crushee.status.destroyed || crushee.health.current <= 0.,
+        "victim-side squish must kill without the physics velocity gate"
     );
-    let OverlapCrushStep::Damage { resume, .. } =
-        crusher.step_overlap_crush(crushee, false, OverlapCrushResume::Start)
-    else {
-        panic!("eligible Squish must yield its damage request")
-    };
-    assert!(matches!(resume, OverlapCrushResume::AfterSquish { .. }));
-    // A completed damage callback can change cover. CPP106 clears it after
-    // attemptDamage returns, even when the Body rejected that damage.
-    crushee.begin_undetected_defection(0, 1000, true);
-    assert!(crushee.is_undetected_defector());
-    assert!(matches!(
-        crusher.step_overlap_crush(crushee, false, resume),
-        OverlapCrushStep::Complete(true)
-    ));
-    assert!(!crushee.is_undetected_defector());
-    assert_eq!(crushee.health.current, 100.);
 }
 
 #[test]

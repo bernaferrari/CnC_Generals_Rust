@@ -287,7 +287,8 @@ impl Object {
             player_effects: &mut ignored,
             body_fx: &mut Object::standalone_body_fx,
         };
-        self.check_for_overlap_collision_with_services(other, is_ally, &mut services)
+        // Test shorthand: symmetric alliance feeds both crush directions.
+        self.check_for_overlap_collision_with_services(other, is_ally, is_ally, &mut services)
     }
 
     /// Standalone/tool adapter drives the same caller phases, but cannot run
@@ -296,11 +297,12 @@ impl Object {
         &mut self,
         other: &mut Object,
         is_ally: bool,
+        other_sees_self_as_ally: bool,
         services: &mut super::PhysicsDamageServices<'_>,
     ) -> bool {
         let mut resume = OverlapCrushResume::Start;
         loop {
-            match self.step_overlap_crush(other, is_ally, resume) {
+            match self.step_overlap_crush(other, is_ally, other_sees_self_as_ally, resume) {
                 OverlapCrushStep::Complete(result) => return result,
                 OverlapCrushStep::Damage {
                     request,

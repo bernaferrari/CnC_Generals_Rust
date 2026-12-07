@@ -131,43 +131,53 @@ fn height_die_kills_when_low() {
 
 #[test]
 fn squish_requires_velocity_toward_victim() {
-    let mut health_events = crate::game_logic::HostHealthEvents::default();
-
     use crate::game_logic::host_squish_collide::velocity_toward_victim;
     assert!(velocity_toward_victim((0.0, 0.0), (5.0, 0.0), (2.0, 0.0)));
     assert!(!velocity_toward_victim((0.0, 0.0), (5.0, 0.0), (-2.0, 0.0)));
 
-    let mut vt = ThingTemplate::new("CrusherTank");
-    vt.add_kind_of(KindOf::Vehicle);
-    let mut tank = Object::new(vt, ObjectId(101), Team::USA);
-    tank.crusher_level = 1;
-    tank.set_orientation(0.0);
-    // Moving toward infantry (+X).
-    tank.movement.velocity = glam::Vec3::new(5.0, 0.0, 0.0);
-    tank.set_position(glam::Vec3::new(0.0, 0.0, 0.0));
-    tank.selection_radius = 8.0;
+    // C++ SquishCollide is victim-owned: the crusher-directed physics overlap
+    // routine never delivers it. Drive the victim-side onCollide module walk.
+    let build = |velocity: glam::Vec3| {
+        let mut vt = ThingTemplate::new("CrusherTank");
+        vt.add_kind_of(KindOf::Vehicle);
+        vt.set_health(100.0);
+        let mut tank = Object::new(vt, ObjectId(101), Team::USA);
+        tank.crusher_level = 1;
+        tank.set_orientation(0.0);
+        tank.movement.velocity = velocity;
+        tank.set_position(glam::Vec3::new(0.0, 0.0, 0.0));
+        tank.selection_radius = 8.0;
 
-    // SquishCollide surface (retail crates author Behavior = SquishCollide,
-    // Crate.ini:18297; C++ SquishCollide.cpp:79-93 gates the kill on velocity
-    // toward the victim). Dealer lands inside the victim center zone so
-    // CrushDie::onDie crushLocationCheck picks TOTAL (both body flags,
-    // CrushDie.cpp:60-72 + 171-172).
-    let mut it = ThingTemplate::new("CrushableInf");
-    it.add_kind_of(KindOf::Infantry);
-    let mut inf = Object::new(it, ObjectId(102), Team::GLA);
-    inf.crushable_level = 0;
-    inf.has_squish_collide = true;
-    inf.selection_radius = 5.0;
-    inf.set_position(glam::Vec3::new(1.0, 0.0, 0.0));
-    inf.health.current = 100.0;
-    inf.health.maximum = 100.0;
+        let mut it = ThingTemplate::new("CrushableInf");
+        it.add_kind_of(KindOf::Infantry);
+        it.set_health(100.0);
+        let mut inf = Object::new(it, ObjectId(102), Team::GLA);
+        inf.crushable_level = 255;
+        inf.has_squish_collide = true;
+        inf.selection_radius = 5.0;
+        inf.set_position(glam::Vec3::new(1.0, 0.0, 0.0));
 
+        let mut logic = crate::game_logic::GameLogic::new();
+        logic.objects.insert(ObjectId(101), tank);
+        logic.objects.insert(ObjectId(102), inf);
+        logic
+    };
+    let mut toward = build(glam::Vec3::new(5.0, 0.0, 0.0));
+    toward
+        .dispatch_host_collide_modules(ObjectId(102), ObjectId(101))
+        .unwrap();
+    let inf = toward.objects.get(&ObjectId(102)).unwrap();
     assert!(
-        tank.check_for_overlap_collision(0, &mut inf, false, &mut health_events),
+        inf.status.destroyed || inf.health.current <= 0.0,
         "squish must kill when moving toward infantry in tight radius"
     );
-    assert!(inf.front_crushed && inf.back_crushed);
-    assert!(!inf.is_alive() || inf.health.current <= 0.0);
+    let mut away = build(glam::Vec3::new(-5.0, 0.0, 0.0));
+    away.dispatch_host_collide_modules(ObjectId(102), ObjectId(101))
+        .unwrap();
+    assert!(
+        away.objects.get(&ObjectId(102)).unwrap().health.current > 0.0,
+        "no squish when the crusher moves away"
+    );
 }
 
 #[test]

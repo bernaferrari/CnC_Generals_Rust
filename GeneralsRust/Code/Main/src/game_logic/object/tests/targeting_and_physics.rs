@@ -736,12 +736,12 @@ fn crushable_car_uses_front_back_not_instant_squish() {
 
 #[test]
 fn squish_module_crushes_default_crushable_level() {
-    let mut health_events = crate::game_logic::HostHealthEvents::default();
-
-    // C++ TEST_SQUISH / SquishCollide: crushableLevel 255 still dies.
+    // C++ TEST_SQUISH / SquishCollide: crushableLevel 255 still dies, delivered
+    // by the victim-owned collide module — never the physics overlap routine.
     use crate::game_logic::host_usa_pilot::HostDeathType;
     let mut vt = ThingTemplate::new("SquishTank");
     vt.add_kind_of(KindOf::Vehicle);
+    vt.set_health(100.0);
     let mut tank = Object::new(vt, ObjectId(521), Team::USA);
     tank.crusher_level = 1;
     tank.set_orientation(0.0);
@@ -753,6 +753,7 @@ fn squish_module_crushes_default_crushable_level() {
 
     let mut it = ThingTemplate::new("SquishInf");
     it.add_kind_of(KindOf::Infantry);
+    it.set_health(100.0);
     let mut inf = Object::new(it, ObjectId(522), Team::GLA);
     inf.crushable_level = 255;
     inf.has_squish_collide = true;
@@ -768,7 +769,14 @@ fn squish_module_crushes_default_crushable_level() {
         "TEST_CRUSH_OR_SQUISH includes SquishCollide"
     );
     assert!(!tank.ai_blocked_by(&inf, false));
-    assert!(tank.check_for_overlap_collision(0, &mut inf, false, &mut health_events));
+    let mut logic = crate::game_logic::GameLogic::new();
+    logic.objects.insert(ObjectId(521), tank);
+    logic.objects.insert(ObjectId(522), inf);
+    // Victim-side Object::onCollide walk: SquishCollide.cpp:71-101.
+    logic
+        .dispatch_host_collide_modules(ObjectId(522), ObjectId(521))
+        .unwrap();
+    let inf = logic.objects.get(&ObjectId(522)).unwrap();
     assert!(inf.status.destroyed || inf.health.current <= 0.0);
     if inf.status.destroyed {
         assert_eq!(inf.status.death_type, HostDeathType::Crushed);

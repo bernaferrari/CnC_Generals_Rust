@@ -272,7 +272,13 @@ impl GameLogic {
             return Ok(true);
         }
         // Overlap crush (may handle the pair).
-        if self.apply_overlap_crush_check_with_effects(a_id, b_id, is_ally, presentation_effects)? {
+        if self.apply_overlap_crush_check_with_effects(
+            a_id,
+            b_id,
+            is_ally,
+            other_sees_us_as_ally,
+            presentation_effects,
+        )? {
             if let Some(a) = self.objects.get_mut(&a_id) {
                 a.collision_interaction.last_collidee = Some(b_id);
             }
@@ -746,7 +752,7 @@ impl GameLogic {
 
     /// C++ `Object::getRelationship(other) == ALLIES` for crush gates
     /// (Object.cpp:1096 — crusher's view of the victim, not faction Team).
-    fn crush_relationship_is_allies(&self, crusher_id: ObjectId, crushee_id: ObjectId) -> bool {
+    pub(in crate::game_logic) fn crush_relationship_is_allies(&self, crusher_id: ObjectId, crushee_id: ObjectId) -> bool {
         use game_engine::common::game_common::Relationship;
         let Some(crusher) = self.objects.get(&crusher_id) else {
             return false;
@@ -767,6 +773,10 @@ impl GameLogic {
             crusher_id,
             crushee_id,
             is_ally,
+            // Symmetric shorthand: direct callers pass one alliance fact, so it
+            // feeds both crush directions. The live pair path in
+            // try_physics_contact_with_effects threads both directed facts.
+            is_ally,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
     }
@@ -776,6 +786,7 @@ impl GameLogic {
         crusher_id: ObjectId,
         crushee_id: ObjectId,
         is_ally: bool,
+        crushee_sees_crusher_as_ally: bool,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         if crusher_id == crushee_id {
@@ -792,7 +803,7 @@ impl GameLogic {
                     // here. A genuinely absent identity cannot be borrowed again.
                     return Ok(resume.has_started());
                 };
-                crusher.step_overlap_crush(crushee, is_ally, resume)
+                crusher.step_overlap_crush(crushee, is_ally, crushee_sees_crusher_as_ally, resume)
             };
             match step {
                 OverlapCrushStep::Complete(result) => return Ok(result),

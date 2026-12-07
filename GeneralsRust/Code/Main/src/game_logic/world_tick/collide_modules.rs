@@ -50,6 +50,12 @@ impl super::super::GameLogic {
             let crate_collides = us.authored_crate_collides().cloned();
             (entering, is_crate, pilot_targets_other, crate_collides)
         };
+        // C++ SquishCollide::onCollide — victim-owned collide module
+        // (SquishCollide.cpp:71-101). It runs here in the victim's own
+        // onCollide module walk, independent of the crusher-directed
+        // PhysicsBehavior::checkForOverlapCollision and its isVerySmall3D
+        // velocity gate (PhysicsUpdate.cpp:1424-1429).
+        self.dispatch_squish_collide_with_effects(self_id, other_id, effects)?;
         if let Some(collides) = crate_collides
             && self.dispatch_owned_crate_contact(self_id, other_id, &collides, effects)?
         {
@@ -379,5 +385,146 @@ impl super::super::GameLogic {
             None,
             effects,
         );
+    }
+
+    /// C++ `SquishCollide::onCollide` (`SquishCollide.cpp:71-101`) — victim-owned
+    /// collide module. Fires in the victim's own onCollide regardless of either
+    /// object's speed: the only motion test is the crusher closing dot product.
+    /// No `crusherLevel > crushableLevel` comparison — crusherLevel > 0 suffices.
+    fn dispatch_squish_collide_with_effects(
+        &mut self,
+        victim_id: ObjectId,
+        crusher_id: ObjectId,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        use crate::game_logic::host_squish_collide::{
+            SQUISH_HUGE_DAMAGE, authored_crusher_geometry, should_skip_squish_for_goal_ability,
+            squish_geom_collides_with, template_has_hijacker_update, velocity_toward_victim,
+        };
+        // Snapshot every fact before the damage callback crosses an Object loan.
+        let (
+            victim_goal,
+            victim_pos,
+            victim_ori,
+            victim_h,
+            has_hijacker,
+            tnt_active,
+            crusher_level,
+            crusher_pos,
+            crusher_ori,
+            crusher_vel,
+            crusher_geom_info,
+            crusher_fallback_major,
+            crusher_fallback_h,
+        ) = {
+            let Some(victim) = self.objects.get(&victim_id) else {
+                return Ok(());
+            };
+            let Some(crusher) = self.objects.get(&crusher_id) else {
+                return Ok(());
+            };
+            if !victim.has_squish_collide {
+                return Ok(());
+            }
+            let has_hijacker = template_has_hijacker_update(&victim.thing().template);
+            let tnt_active = crate::game_logic::host_tank_hunter::is_tank_hunter_template(
+                &victim.template_name,
+            ) && victim.ai_state() == crate::game_logic::AIState::SpecialAbility
+                && victim.target == Some(crusher_id);
+            let victim_gi = *victim.geometry_info();
+            let victim_h = if victim_gi.authored {
+                victim_gi.height.max(0.01)
+            } else {
+                let victim_g = &victim.thing.geometry;
+                (victim_g.bounds_max.y - victim_g.bounds_min.y)
+                    .abs()
+                    .max(victim_g.radius)
+                    .max(1.0)
+            };
+            let crusher_gi = *crusher.geometry_info();
+            let crusher_g = &crusher.thing.geometry;
+            let crusher_half_x =
+                ((crusher_g.bounds_max.x - crusher_g.bounds_min.x).abs() * 0.5).max(0.0);
+            let crusher_fallback_major = crusher_g
+                .radius
+                .max(crusher.selection_radius)
+                .max(crusher_half_x)
+                .max(1.0);
+            let crusher_fallback_h = (crusher_g.bounds_max.y - crusher_g.bounds_min.y)
+                .abs()
+                .max(crusher_g.radius)
+                .max(1.0);
+            (
+                victim.target,
+                victim.get_position(),
+                victim.get_orientation(),
+                victim_h,
+                has_hijacker,
+                tnt_active,
+                crusher.crusher_level,
+                crusher.get_position(),
+                crusher.get_orientation(),
+                crusher.movement.velocity,
+                crusher_gi,
+                crusher_fallback_major,
+                crusher_fallback_h,
+            )
+        };
+        // SquishCollide.cpp:51-70 — hijacker/TNT goal-object skip.
+        if should_skip_squish_for_goal_ability(victim_goal, crusher_id, has_hijacker, tnt_active) {
+            return Ok(());
+        }
+        // SquishCollide.cpp:73 — "order matters: we want to know if IT
+        // considers ME to be an ally": the crusher's own view of the victim,
+        // which differs from the reverse for undetected defectors.
+        if crusher_level == 0 || self.crush_relationship_is_allies(crusher_id, victim_id) {
+            return Ok(());
+        }
+        // SquishCollide.cpp:96-104 — only squish while closing on the victim.
+        let toward = velocity_toward_victim(
+            (crusher_pos.x, crusher_pos.z),
+            (victim_pos.x, victim_pos.z),
+            (crusher_vel.x, crusher_vel.z),
+        );
+        if !toward {
+            return Ok(());
+        }
+        // SquishCollide.cpp:79-86 — crusher real geometry vs victim 1.0 disk.
+        let crusher_geom =
+            authored_crusher_geometry(&crusher_geom_info, crusher_fallback_major, crusher_fallback_h);
+        if !squish_geom_collides_with(
+            (crusher_pos.x, crusher_pos.y, crusher_pos.z),
+            crusher_ori,
+            crusher_geom,
+            (victim_pos.x, victim_pos.y, victim_pos.z),
+            victim_ori,
+            victim_h,
+        ) {
+            return Ok(());
+        }
+        // SquishCollide.cpp:88-93 — DAMAGE_CRUSH / DEATH_CRUSHED, huge amount.
+        use crate::game_logic::combat::DamageType;
+        use crate::game_logic::host_usa_pilot::HostDeathType;
+        let context = crate::game_logic::object::DamageHitContext::new(
+            self.objects.get(&crusher_id),
+            None,
+            DamageType::Crush,
+        );
+        self.apply_owned_damage_with_effects(
+            victim_id,
+            SQUISH_HUGE_DAMAGE,
+            Some(crusher_id),
+            DamageType::Crush,
+            HostDeathType::Crushed,
+            None,
+            &context,
+            effects,
+        )?;
+        // SquishCollide.cpp:94 — friend_setUndetectedDefector(FALSE) follows
+        // attemptDamage even when the damage itself was rejected.
+        if let Some(victim) = self.objects.get_mut(&victim_id) {
+            victim.blow_defector_cover();
+        }
+        Ok(())
     }
 }
