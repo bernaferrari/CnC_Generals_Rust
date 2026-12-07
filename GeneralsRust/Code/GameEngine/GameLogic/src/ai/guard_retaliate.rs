@@ -12,6 +12,9 @@ use crate::common::*;
 use crate::game_logic::ai_internal_move_to_state::AIInternalMoveToState;
 use crate::helpers::{TheGameLogic, ThePartitionManager, game_logic_random_value};
 use crate::modules::AIUpdateInterfaceExt;
+use crate::object::collide::partition_filters::{
+    reject_buildings_allows_object, reject_buildings_source_acquires_enemies,
+};
 use crate::object::*;
 use crate::state_machine::*;
 use crate::waypoint::WaypointId;
@@ -88,6 +91,8 @@ fn scan_guard_retaliate_inner_target(
     let is_enter_guard = owner_guard.get_template().is_enter_guard();
     let is_hijack_guard = owner_guard.get_template().is_hijack_guard();
 
+    let acquire_enemies = reject_buildings_source_acquires_enemies(&owner_guard);
+
     let vision_range = AIGuardRetaliateMachine::get_std_guard_range(owner_guard.get_id());
     let Some(partition) = ThePartitionManager::get() else {
         return None;
@@ -130,7 +135,7 @@ fn scan_guard_retaliate_inner_target(
         if owner_guard.relationship_to(candidate) != Relationship::Enemies {
             return false;
         }
-        if candidate.is_kind_of(KindOf::Structure) && !candidate.is_kind_of(KindOf::Defense) {
+        if !reject_buildings_allows_object(&owner_guard, candidate, acquire_enemies) {
             return false;
         }
         matches!(

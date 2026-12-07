@@ -945,6 +945,75 @@ impl Default for PartitionFilterOnMap {
 // PartitionFilterRejectBuildings
 // ---------------------------------------------------------------------------
 
+/// C++ `PartitionFilterRejectBuildings::m_acquireEnemies`: exactly computer
+/// players auto-acquire enemy structures.
+pub(crate) fn reject_buildings_source_acquires_enemies(source: &crate::object::Object) -> bool {
+    source
+        .with_controlling_player(|player| {
+            player.get_player_type() == crate::player::PlayerType::Computer
+        })
+        .unwrap_or(false)
+}
+
+/// Exact object-level decision of C++ `PartitionFilterRejectBuildings::allow`.
+///
+/// Structures resolve their apparent controlling player through their contain
+/// module before comparing the enemy relationship with the source player.
+/// Computer-controlled sources acquire every enemy structure; other sources
+/// acquire only faction base defenses and garrisoned structures that can
+/// attack. Non-structures always pass.
+pub(crate) fn reject_buildings_allows_object(
+    source: &crate::object::Object,
+    other: &crate::object::Object,
+    acquire_enemies: bool,
+) -> bool {
+    if !other.is_kind_of(KindOf::Structure) {
+        return true;
+    }
+
+    let Some(relationship) = source
+        .with_controlling_player(|my_player| {
+            let other_player = other
+                .get_contain()
+                .and_then(|contain| {
+                    contain.lock().ok().and_then(|contain_guard| {
+                        contain_guard.get_apparent_controlling_player(Some(my_player))
+                    })
+                })
+                .or_else(|| other.get_controlling_player());
+
+            let other_default_team = other_player.and_then(|player| {
+                player
+                    .read()
+                    .ok()
+                    .and_then(|player_guard| player_guard.get_default_team())
+            })?;
+
+            other_default_team
+                .read()
+                .ok()
+                .map(|other_team_guard| my_player.get_relationship_with_team(&other_team_guard))
+        })
+        .flatten()
+    else {
+        return false;
+    };
+
+    if relationship != Relationship::Enemies {
+        return false;
+    }
+
+    if acquire_enemies {
+        return true;
+    }
+
+    if other.is_kind_of(KindOf::FSBaseDefense) {
+        return true;
+    }
+
+    other.get_contain().is_some() && other.is_able_to_attack()
+}
+
 /// Reject buildings, unless they can attack or are owned by the enemy AI.
 /// Matches C++ PartitionFilterRejectBuildings.
 pub struct PartitionFilterRejectBuildings {
@@ -955,29 +1024,7 @@ pub struct PartitionFilterRejectBuildings {
 impl PartitionFilterRejectBuildings {
     pub fn new(obj_id: ObjectId) -> Self {
         let acquire_enemies = crate::object::registry::OBJECT_REGISTRY
-            .with_object(obj_id, |guard| {
-                // Query ThePlayerList to check if the controlling player is human (C++ uses
-                // Player::getPlayerType() == PLAYER_TYPE_COMPUTER). This replaces the
-                // previous hardcoded `player_id != 0` approximation.
-                if let Some(pid) = guard.get_player_id() {
-                    let __player_list_arc = ThePlayerList();
-        if let Ok(list) = __player_list_arc.read() {
-                        if let Some(player_arc) = list.get_player(pid.0 as i32) {
-                            if let Ok(player) = player_arc.read() {
-                                player.get_player_type() != crate::player::PlayerType::Human
-                            } else {
-                                false
-                            }
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                }
-            })
+            .with_object(obj_id, reject_buildings_source_acquires_enemies)
             .unwrap_or(false);
 
         Self {
@@ -996,77 +1043,21 @@ impl super::partition_manager::PartitionFilter for PartitionFilterRejectBuilding
 
         if let Some(other_handle) = obj.as_object_handle() {
             if let Ok(other_guard) = other_handle.read() {
-                // Non-structures always pass
+                // Non-structures pass before the source player is consulted,
+                // exactly as in C++.
                 if !other_guard.is_kind_of(KindOf::Structure) {
                     return true;
                 }
 
-                let accept = crate::object::registry::OBJECT_REGISTRY
+                return crate::object::registry::OBJECT_REGISTRY
                     .with_object(self.obj_id, |src_guard| {
-                        // `.flatten()`: the closure's `None` means "no resolvable
-                        // team" and rejects, on top of the accessor's own Option.
-                        let Some(rel) = src_guard
-                            .with_controlling_player(|my_guard| {
-                                let other_player = other_guard
-                                    .get_contain()
-                                    .and_then(|contain| {
-                                        contain.lock().ok().and_then(|guard| {
-                                            guard.get_apparent_controlling_player(Some(my_guard))
-                                        })
-                                    })
-                                    .or_else(|| other_guard.get_controlling_player());
-
-                                let Some(other_default_team) = other_player.and_then(|player| {
-                                    player
-                                        .read()
-                                        .ok()
-                                        .and_then(|guard| guard.get_default_team())
-                                }) else {
-                                    return None;
-                                };
-
-                                Some(
-                                    other_default_team
-                                        .read()
-                                        .ok()
-                                        .map(|other_team_guard| {
-                                            my_guard.get_relationship_with_team(&other_team_guard)
-                                        })
-                                        .unwrap_or(Relationship::Neutral),
-                                )
-                            })
-                            .flatten()
-                        else {
-                            return false;
-                        };
-
-                        if rel != Relationship::Enemies {
-                            return false;
-                        }
-
-                        // Computer players auto-acquire enemy buildings
-                        if self.acquire_enemies {
-                            return true;
-                        }
-
-                        // Don't reject faction base defenses.
-                        if other_guard.is_kind_of(KindOf::FSBaseDefense) {
-                            return true;
-                        }
-
-                        // Don't reject garrisoned buildings that can attack
-                        if other_guard.get_contain().is_some() && other_guard.is_able_to_attack() {
-                            return true;
-                        }
-
-                        false
+                        reject_buildings_allows_object(
+                            src_guard,
+                            &other_guard,
+                            self.acquire_enemies,
+                        )
                     })
                     .unwrap_or(false);
-                if accept {
-                    return true;
-                }
-
-                return false;
             }
         }
         true
@@ -2066,15 +2057,81 @@ mod tests {
             Arc::clone(&enemy_team),
         );
 
+        let garrisoned_attack_structure =
+            registered_object_with_kind_of(91_004, "STRUCTURE|CAN_ATTACK", Arc::clone(&enemy_team));
+        attach_garrison_contain(&garrisoned_attack_structure);
+
         let filter =
             PartitionFilterRejectBuildings::new(source.read().expect("source read lock").get_id());
 
         assert!(!filter.allow(&generic_defense));
         assert!(filter.allow(&fs_base_defense));
+        assert!(filter.allow(&garrisoned_attack_structure));
 
         OBJECT_REGISTRY.unregister_object(91_001);
         OBJECT_REGISTRY.unregister_object(91_002);
         OBJECT_REGISTRY.unregister_object(91_003);
+        OBJECT_REGISTRY.unregister_object(91_004);
+    }
+
+    #[test]
+    fn reject_buildings_computer_sources_acquire_plain_enemy_structures() {
+        if !isolated_filter_case(concat!(
+            module_path!(),
+            "::reject_buildings_computer_sources_acquire_plain_enemy_structures"
+        )) {
+            return;
+        }
+        OBJECT_REGISTRY.clear();
+
+        let player0 = Arc::new(RwLock::new(Player::new(0)));
+        let player1 = Arc::new(RwLock::new(Player::new(1)));
+        let player2 = Arc::new(RwLock::new(Player::new(2)));
+        let source_team = team_for_player("ComputerSourceTeam", 12, 0);
+        let enemy_team = team_for_player("ComputerEnemyTeam", 13, 1);
+        let neutral_team = team_for_player("NeutralTeam", 14, 2);
+
+        player0
+            .write()
+            .expect("player0 write lock")
+            .set_player_type(crate::player::PlayerType::Computer, false);
+        player0
+            .write()
+            .expect("player0 write lock")
+            .set_default_team(Some(Arc::clone(&source_team)));
+        player1
+            .write()
+            .expect("player1 write lock")
+            .set_default_team(Some(Arc::clone(&enemy_team)));
+        player0
+            .write()
+            .expect("player0 write lock")
+            .set_player_relationship_by_index(1, Relationship::Enemies);
+        player2
+            .write()
+            .expect("player2 write lock")
+            .set_default_team(Some(Arc::clone(&neutral_team)));
+        reset_player_list_with_players(&[
+            Arc::clone(&player0),
+            Arc::clone(&player1),
+            Arc::clone(&player2),
+        ]);
+
+        let source = registered_object_with_kind_of(91_101, "INFANTRY", Arc::clone(&source_team));
+        let plain_enemy_structure =
+            registered_object_with_kind_of(91_102, "STRUCTURE", Arc::clone(&enemy_team));
+        let unaffiliated_structure =
+            registered_object_with_kind_of(91_103, "STRUCTURE", Arc::clone(&neutral_team));
+
+        let filter =
+            PartitionFilterRejectBuildings::new(source.read().expect("source read lock").get_id());
+
+        assert!(filter.allow(&plain_enemy_structure));
+        assert!(!filter.allow(&unaffiliated_structure));
+
+        OBJECT_REGISTRY.unregister_object(91_101);
+        OBJECT_REGISTRY.unregister_object(91_102);
+        OBJECT_REGISTRY.unregister_object(91_103);
     }
 
     fn owned_filter_object(
