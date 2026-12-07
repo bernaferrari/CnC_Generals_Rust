@@ -2683,6 +2683,27 @@ fn detected_hero_wakes_idle_enemies() {
             && logic.host_object(tank).unwrap().randomly_offset_mood_check,
         "detection must wake the idle tank's mood check rather than force-targeting"
     );
+    {
+        let t = logic.host_object(tank).unwrap();
+        let b = logic.host_object(burton).unwrap();
+        let range = logic.adjusted_vision_range_for_mood(tank);
+        eprintln!(
+            "mooddiag owners=({:?},{:?}) rel={:?} objrel={:?} range={range} auto={} ai={:?} can={} able={:?} close9999={:?} closerange={:?} bstatus=({}, {}) weapon={}",
+            t.owner_player_id,
+            b.owner_player_id,
+            logic.player_relationship(2, 0),
+            logic.object_relationship(t, b),
+            t.auto_acquire_idle_bits,
+            t.get_template().authored_ai_update_interface(),
+            t.can_attack(),
+            logic.get_able_to_attack_specific_object(tank, burton, AbleToAttackType::NewTarget, false),
+            logic.find_closest_enemy(tank, 9999.0, crate::game_logic::find_enemy_flags::CAN_ATTACK),
+            logic.find_closest_enemy(tank, range, crate::game_logic::find_enemy_flags::CAN_ATTACK),
+            b.status.stealthed,
+            b.status.detected,
+            t.weapon.is_some(),
+        );
+    }
     // Canonical post-command update runs stealth/detection before idle mood
     // acquisition. This focused stealth entry point only performs the first
     // half, so advance that same frame's woken mood check explicitly.
