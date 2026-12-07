@@ -34,6 +34,12 @@ pub const MOAB_BOMB_OBJECT: &str = "MOAB";
 /// Retail MOAB DeliveryDistance residual.
 pub const MOAB_DELIVERY_DISTANCE: f32 = 160.0;
 
+/// Retail Daisy PreOpenDistance residual (not set → 0).
+pub const DAISY_PRE_OPEN_DISTANCE: f32 = 0.0;
+
+/// Retail MOAB PreOpenDistance residual (inbound-only band expansion).
+pub const MOAB_PRE_OPEN_DISTANCE: f32 = 160.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum DaisyFlightPayloadTier {
     #[default]
@@ -69,6 +75,15 @@ impl DaisyFlightPayloadTier {
         match self {
             DaisyFlightPayloadTier::DaisyCutter => DAISY_DELIVERY_DISTANCE,
             DaisyFlightPayloadTier::Moab => MOAB_DELIVERY_DISTANCE,
+        }
+    }
+
+    /// C++ DeliverPayloadData::m_preOpenDistance residual: only expands the
+    /// delivery band while inbound (DeliverPayloadAIUpdate.cpp:354-365).
+    pub fn pre_open_distance(self) -> f32 {
+        match self {
+            DaisyFlightPayloadTier::DaisyCutter => DAISY_PRE_OPEN_DISTANCE,
+            DaisyFlightPayloadTier::Moab => MOAB_PRE_OPEN_DISTANCE,
         }
     }
 

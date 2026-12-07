@@ -258,7 +258,12 @@ impl CargoDelivery {
             CargoPayload::DaisyCutter(tier) => (
                 150.0,
                 20.0,
-                DeliveryTrigger::Within(tier.delivery_distance() * 0.5),
+                // C++ DeliverPayloadAIUpdate.cpp:354-365: full DeliveryDistance,
+                // expanded by PreOpenDistance only while inbound (MOAB 160/160).
+                DeliveryTrigger::Inbound {
+                    distance: tier.delivery_distance(),
+                    pre_open_distance: tier.pre_open_distance(),
+                },
             ),
             CargoPayload::ClusterMines => (
                 150.0,
@@ -271,9 +276,13 @@ impl CargoDelivery {
             CargoPayload::EmpPulse { .. } => (
                 150.0,
                 18.0,
-                DeliveryTrigger::Within(
-                    crate::game_logic::host_emp_pulse::EMP_PULSE_DELIVERY_DISTANCE * 0.5,
-                ),
+                // C++: full EMP DeliveryDistance (150), no 0.5 factor;
+                // retail EMP Pulse sets no PreOpenDistance (0).
+                DeliveryTrigger::Inbound {
+                    distance: crate::game_logic::host_emp_pulse::EMP_PULSE_DELIVERY_DISTANCE,
+                    pre_open_distance:
+                        crate::game_logic::host_emp_pulse_flight::EMP_PULSE_PRE_OPEN_DISTANCE,
+                },
             ),
         };
         self.flight.advance(

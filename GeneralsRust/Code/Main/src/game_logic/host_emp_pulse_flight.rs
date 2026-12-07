@@ -12,6 +12,10 @@
 //!
 //! Fail-closed: not full pathfinder / spheroid GPU scale-tint residual.
 
+
+/// Retail SUPERWEAPON_EMPPulse does not set PreOpenDistance → 0 residual
+/// (C++ DeliverPayloadData::m_preOpenDistance; inbound-only band expansion).
+pub const EMP_PULSE_PRE_OPEN_DISTANCE: f32 = 0.0;
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostEmpPulseFlightRegistry {
