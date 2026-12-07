@@ -87,21 +87,55 @@ pub fn ambulance_heal_is_ally(same_team: bool, player_allies: Option<bool>) -> b
     }
 }
 
-/// Accumulate `dt` toward a 1-second AutoHeal pulse. Returns true when a pulse is due.
-pub fn ambulance_pulse_ready(accum: &mut f32, dt: f32) -> bool {
-    if dt <= 0.0 {
-        return false;
-    }
-    *accum += dt;
+/// Per-ambulance radius AutoHeal module clocks residual.
+///
+/// C++ AutoHealBehavior.cpp:94-104: each module instance randomizes its first
+/// wake frame at construction (`UPDATE_SLEEP(GameLogicRandomValue(1, delay))`)
+/// so ambulances do not pulse in lockstep, then sleeps `HealingDelay` after
+/// every pulse (AutoHealBehavior.cpp:269). AmericaVehicleMedic carries two
+/// independent modules — ModuleTag_22 (infantry) and ModuleTag_23 (vehicle) —
+/// each with its own randomized phase and sleep clock.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HostAmbulanceAutoHealData {
+    /// Seconds until the infantry module (ModuleTag_22) next pulses.
+    pub infantry_sleep_remaining: f32,
+    /// Seconds until the vehicle module (ModuleTag_23) next pulses.
+    pub vehicle_sleep_remaining: f32,
+}
 
-    if *accum + f32::EPSILON >= AMBULANCE_HEAL_DELAY_SEC {
-        *accum -= AMBULANCE_HEAL_DELAY_SEC;
-        if *accum < 0.0 {
-            *accum = 0.0;
+impl HostAmbulanceAutoHealData {
+    /// C++ ctor randomized first wake: independent uniform phase per module,
+    /// GameLogicRandomValue(1, HealingDelay) frames converted to seconds.
+    pub fn new_randomized(infantry_frames: i32, vehicle_frames: i32) -> Self {
+        let frame_sec = AMBULANCE_HEAL_DELAY_SEC / AMBULANCE_HEAL_DELAY_FRAMES as f32;
+        Self {
+            infantry_sleep_remaining: infantry_frames as f32 * frame_sec,
+            vehicle_sleep_remaining: vehicle_frames as f32 * frame_sec,
         }
-        true
-    } else {
-        false
+    }
+
+    /// Advance both module clocks by `dt`; returns (infantry_due, vehicle_due).
+    /// A due module pulses and then sleeps a full HealingDelay (C++ update
+    /// returns UPDATE_SLEEP(m_healingDelay)).
+    pub fn tick(&mut self, dt: f32) -> (bool, bool) {
+        if dt <= 0.0 {
+            return (false, false);
+        }
+        let mut advance = |remaining: &mut f32| {
+            *remaining -= dt;
+            if *remaining <= 0.0 {
+                *remaining += AMBULANCE_HEAL_DELAY_SEC;
+                if *remaining <= 0.0 {
+                    *remaining = AMBULANCE_HEAL_DELAY_SEC;
+                }
+                true
+            } else {
+                false
+            }
+        };
+        let infantry_due = advance(&mut self.infantry_sleep_remaining);
+        let vehicle_due = advance(&mut self.vehicle_sleep_remaining);
+        (infantry_due, vehicle_due)
     }
 }
 
@@ -721,14 +755,43 @@ mod tests {
     }
 
     #[test]
-    fn ambulance_pulse_and_ally_filter() {
-        let mut accum = 0.0;
-        assert!(!ambulance_pulse_ready(&mut accum, 1.0 / 30.0));
-        for _ in 0..28 {
-            assert!(!ambulance_pulse_ready(&mut accum, 1.0 / 30.0));
+    fn ambulance_module_clocks_and_ally_filter() {
+        // Per-module randomized phase: independent infantry/vehicle sleep clocks.
+        let mut clocks = HostAmbulanceAutoHealData::new_randomized(5, 25);
+        let frame = 1.0 / 30.0;
+        let mut inf_due_at = None;
+        let mut veh_due_at = None;
+        for tick in 1..=30 {
+            let (inf, veh) = clocks.tick(frame);
+            if inf && inf_due_at.is_none() {
+                inf_due_at = Some(tick);
+            }
+            if veh && veh_due_at.is_none() {
+                veh_due_at = Some(tick);
+            }
         }
-        assert!(ambulance_pulse_ready(&mut accum, 1.0 / 30.0));
+        let (inf, veh) = (inf_due_at.expect("infantry pulse"), veh_due_at.expect("vehicle pulse"));
+        assert!(inf < veh, "independent phases: infantry {inf} before vehicle {veh}");
+        assert!(
+            (4..=6).contains(&inf) && (24..=26).contains(&veh),
+            "module phases within a frame of their draw (inf={inf}, veh={veh})"
+        );
 
+        // After a pulse the module sleeps a full HealingDelay before pulsing again.
+        let mut clocks = HostAmbulanceAutoHealData::new_randomized(1, 1);
+        assert!(clocks.tick(frame).0);
+        let mut next = None;
+        for tick in 2..=33 {
+            if clocks.tick(frame).0 {
+                next = Some(tick);
+                break;
+            }
+        }
+        let next = next.expect("second pulse within HealingDelay");
+        assert!(
+            (29..=32).contains(&next),
+            "second pulse one HealingDelay after the first (tick {next})"
+        );
         assert!(ambulance_heal_is_ally(true, None));
         assert!(!ambulance_heal_is_ally(false, None));
         assert!(ambulance_heal_is_ally(false, Some(true)));

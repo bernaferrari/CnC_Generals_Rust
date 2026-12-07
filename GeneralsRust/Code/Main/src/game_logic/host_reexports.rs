@@ -172,8 +172,9 @@ pub use super::host_heal::{
     AMBULANCE_VEHICLE_HEAL_AMOUNT, AMBULANCE_VEHICLE_SKIP_SELF_FOR_HEALING,
     DEFAULT_AUTO_HEAL_AMOUNT, DEFAULT_AUTO_HEAL_DELAY_FRAMES, DEFAULT_AUTO_HEAL_START_DELAY_FRAMES,
     HOST_AMBULANCE_HEAL_RADIUS, HOST_AMBULANCE_INFANTRY_HEAL_HP_PER_SEC,
-    HOST_AMBULANCE_VEHICLE_HEAL_HP_PER_SEC, HostAmbulanceHealExclusivity, HostDefaultAutoHealData,
-    ambulance_embarked_heal_hp_per_sec, ambulance_heal_is_ally, ambulance_pulse_ready,
+    HOST_AMBULANCE_VEHICLE_HEAL_HP_PER_SEC, HostAmbulanceAutoHealData, HostAmbulanceHealExclusivity,
+    HostDefaultAutoHealData,
+    ambulance_embarked_heal_hp_per_sec, ambulance_heal_is_ally,
     is_ambulance_healer,
     is_legal_ambulance_infantry_heal_target, is_legal_ambulance_vehicle_heal_target,
 };

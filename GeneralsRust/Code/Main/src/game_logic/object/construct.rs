@@ -514,6 +514,7 @@ impl Object {
             fire_spread: None,
             base_regenerate: None,
             default_auto_heal: None,
+            ambulance_auto_heal: None,
 
             animation_steering: None,
             float_update: None,
@@ -1204,6 +1205,7 @@ impl Object {
             fire_spread: None,
             base_regenerate: None,
             default_auto_heal: None,
+            ambulance_auto_heal: None,
 
             animation_steering: None,
             float_update: None,

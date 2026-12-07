@@ -976,16 +976,6 @@ impl Object {
             self.max_health.max(1.0)
         };
 
-        // C++ BaseRegenerateUpdate::onDamage residual (delay before auto-heal).
-        if damage > 0.0 {
-            if let Some(br) = self.base_regenerate.as_mut() {
-                br.mark_damaged();
-            }
-            if let Some(ah) = self.default_auto_heal.as_mut() {
-                ah.mark_damaged();
-            }
-        }
-
         // C++ UndeadBody.cpp:58-68 / HighlanderBody.cpp:30-36 clamp
         // DamageInfo.in.m_amount PRE-armor, then ActiveBody applies armor
         // to the (possibly clamped) raw amount.
@@ -1140,6 +1130,19 @@ impl Object {
         // C++ ActiveBody.cpp:583-595 gates damage-module onDamage callbacks on
         // m_currentHealth < m_prevHealth (actual HP decrease), same as the flame
         // path below.
+        // C++ ActiveBody.cpp:583-595: damage-module onDamage callbacks —
+        // BaseRegenerateUpdate::onDamage and AutoHealBehavior::onDamage —
+        // fire only when health actually decreased, after armor/scalar and
+        // the indestructible early-return. Armor-zero or indestructible hits
+        // must not restart heal delays.
+        if self.health.current < prev_health {
+            if let Some(br) = self.base_regenerate.as_mut() {
+                br.mark_damaged();
+            }
+            if let Some(ah) = self.default_auto_heal.as_mut() {
+                ah.mark_damaged();
+            }
+        }
         if actual_damage > 0.0 && self.health.current < prev_health {
             if let Some(md) = self.mine_data.as_mut() {
                 md.on_damage_at(frame, actual_damage);

@@ -875,7 +875,10 @@ impl GameLogic {
         };
         let (unit_pos, unit_team, is_pilot) = snapshot;
 
-        // Nearest HealPad residual (C++ KINDOF_HEAL_PAD; host name/BuildingType residual).
+        // Nearest HealPad residual. C++ AutoFindHealingUpdate.cpp:139 accepts
+        // only the authored KINDOF_HEAL_PAD bit — not a name/BuildingType
+        // heuristic (retail TechHospital lacks the bit, so the AI must not
+        // path to it as a heal target).
         // Pure residual service-target acquire (heal pad choice phase).
         let candidates: Vec<_> = self
             .objects
@@ -883,16 +886,7 @@ impl GameLogic {
             .map(|(&hid, pad)| {
                 let under_construction =
                     pad.status.under_construction || pad.construction_percent + 0.001 < 1.0;
-                let is_heal_pad = pad
-                    .building_data
-                    .as_ref()
-                    .map(|b| b.building_type == BuildingType::HealPad)
-                    .unwrap_or_else(|| {
-                        let lower = pad.template_name.to_ascii_lowercase();
-                        lower.contains("hospital")
-                            || lower.contains("heal")
-                            || lower.contains("medic")
-                    });
+                let is_heal_pad = pad.is_kind_of(KindOf::HealPad);
                 generals_sim::target_acquisition::AcquisitionCandidate {
                     id: hid,
                     team: pad.team,

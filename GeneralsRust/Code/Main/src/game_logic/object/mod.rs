@@ -1553,6 +1553,11 @@ pub struct Object {
     /// C++ ModuleTag_DefaultAutoHealBehavior residual (trainable self-heal).
     #[serde(default)]
     pub default_auto_heal: Option<crate::game_logic::host_heal::HostDefaultAutoHealData>,
+    /// C++ AutoHealBehavior radius module clocks residual (ambulance
+    /// ModuleTag_22 infantry / ModuleTag_23 vehicle) — per-module randomized
+    /// first wake + independent HealingDelay sleeps.
+    #[serde(default)]
+    pub ambulance_auto_heal: Option<crate::game_logic::host_heal::HostAmbulanceAutoHealData>,
     /// C++ AnimationSteeringUpdate residual (Battle Bus turn anims).
     #[serde(default)]
     pub animation_steering:

@@ -463,7 +463,6 @@ pub struct GameLogic {
     /// ambulance: radius AutoHeal infantry HP ticks (AmericaVehicleMedic residual).
     /// heal_pad: SeekingHealing HP ticks at HealPad.
     pub(super) heal_residual_ambulance_heals: u32,
-    pub(super) ambulance_auto_heal_pulse_accum: f32,
     /// Authored whole-player AutoHeal module pulse clocks (tech hospital/repair bay).
     pub(crate) whole_player_auto_heal:
         crate::game_logic::host_whole_player_auto_heal::HostWholePlayerAutoHealRegistry,

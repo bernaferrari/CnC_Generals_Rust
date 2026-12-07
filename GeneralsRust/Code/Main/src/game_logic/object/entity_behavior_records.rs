@@ -51,6 +51,7 @@ pub(crate) struct ObjectBehaviorRecords {
     pub(crate) fire_spread: Option<crate::game_logic::host_fire_spread::HostFireSpreadData>,
     pub(crate) base_regenerate: Option<crate::game_logic::host_base_regenerate::HostBaseRegenerateData>,
     pub(crate) default_auto_heal: Option<crate::game_logic::host_heal::HostDefaultAutoHealData>,
+    pub(crate) ambulance_auto_heal: Option<crate::game_logic::host_heal::HostAmbulanceAutoHealData>,
     pub(crate) animation_steering: Option<AnimationSteering>,
     pub(crate) float_update: Option<generals_sim::object::float_update::FloatUpdateState>,
     pub(crate) prone_update: Option<generals_sim::object::prone_update::ProneUpdateState>,
@@ -120,6 +121,7 @@ impl ObjectBehaviorRecords {
             fire_spread: object.fire_spread.clone(),
             base_regenerate: object.base_regenerate.clone(),
             default_auto_heal: object.default_auto_heal.clone(),
+            ambulance_auto_heal: object.ambulance_auto_heal.clone(),
             animation_steering: object.animation_steering,
             float_update: object.float_update.clone(),
             prone_update: object.prone_update.clone(),
@@ -311,6 +313,9 @@ impl ObjectBehaviorRecords {
         }
         if let Some(saved) = self.default_auto_heal {
             object.default_auto_heal = Some(saved);
+        }
+        if let Some(saved) = self.ambulance_auto_heal {
+            object.ambulance_auto_heal = Some(saved);
         }
         if let Some(saved) = self.animation_steering {
             object.animation_steering = Some(saved);
