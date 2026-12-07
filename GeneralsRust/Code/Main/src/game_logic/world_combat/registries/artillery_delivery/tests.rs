@@ -3,6 +3,11 @@ use crate::command_system::SpecialPowerType;
 use crate::game_logic::special_power_strikes::HostStrikePhase;
 use crate::save_load::snapshot::{ WorldSnapshot};
 use crate::save_load::{SnapshotBuilder};
+// Map admission owns neutral0 and the synthetic ReplayObserver at the low
+// indices. Direct fixture participants use high valid indices, matching the
+// established map-fixture convention.
+const OWNER_PLAYER: u32 = 14;
+const TARGET_PLAYER: u32 = 15;
 
 fn world() -> GameLogic {
     world_with_delays(0, 0)
@@ -43,7 +48,12 @@ fn world_with_delivery_carrier(
             "Yes",
         )
     } else {
-        ("", "", "No")
+        (
+            "",
+            "MinSpeed = 0.01
+MinTurnSpeed = 0.01",
+            "No",
+        )
     };
     let inherit_velocity = if start_at_max_speed.is_some() {
         "Yes"
@@ -63,6 +73,7 @@ fn world_with_delivery_carrier(
             "Locomotor TestPayloadFlight
  Surfaces = AIR
  Speed = 450
+ MinSpeed = 0.01
  Acceleration = 600
  TurnRate = 360
  Appearance = THRUST
@@ -192,17 +203,17 @@ End
 "
         )])
         .unwrap();
-    world.add_player(Player::new(1, Team::China, "Owner", true));
-    world.add_player(Player::new(2, Team::GLA, "Target", false));
+    world.add_player(Player::new(OWNER_PLAYER, Team::China, "Owner", true));
+    world.add_player(Player::new(TARGET_PLAYER, Team::GLA, "Target", false));
     world
 }
 
 fn activate(world: &mut GameLogic, aim: Vec3) -> (u32, ObjectId, ObjectId) {
     let caster = world
-        .create_object_for_player("TestArtilleryCaster", 1, Vec3::ZERO)
+        .create_object_for_player("TestArtilleryCaster", OWNER_PLAYER, Vec3::ZERO)
         .unwrap();
     let victim = world
-        .create_object_for_player("TestArtilleryVictim", 2, aim)
+        .create_object_for_player("TestArtilleryVictim", TARGET_PLAYER, aim)
         .unwrap();
     let strike = world
         .queue_special_power_strike(&SpecialPowerType::Artillery, caster, aim)
@@ -265,7 +276,7 @@ fn authored_artillery_release_follows_carrier_through_save_load_and_destruction(
             assert!(projectile.position.y >= 300.0);
             assert!(projectile.missile_motion.is_some());
             assert_eq!(restored.objects[&id].producer_id, Some(carrier));
-            assert_eq!(restored.objects[&id].owner_player_id, Some(1));
+            assert_eq!(restored.objects[&id].owner_player_id, Some(OWNER_PLAYER));
             assert!(
                 restored.objects[&carrier]
                     .sub_object_visibility
@@ -391,8 +402,8 @@ fn authored_artillery_recovers_at_the_active_edge_after_loading_off_map() {
             let prepare = |path: &str| {
                 let mut world = world();
                 assert!(world.load_map(path));
-                world.add_player(Player::new(1, Team::China, "Owner", true));
-                world.add_player(Player::new(2, Team::GLA, "Target", false));
+                world.add_player(Player::new(OWNER_PLAYER, Team::China, "Owner", true));
+                world.add_player(Player::new(TARGET_PLAYER, Team::GLA, "Target", false));
                 world
             };
             let mut source = prepare(path.to_str().unwrap());
@@ -419,7 +430,7 @@ fn authored_artillery_recovers_at_the_active_edge_after_loading_off_map() {
             source.frame = 62;
             let outside = Vec3::new(390.0, 300.0, 82.0);
             source.set_fixture_object_position(carrier, outside);
-            source.apply_player_drawable_selection(1, &[carrier], true);
+            source.apply_player_drawable_selection(OWNER_PLAYER, &[carrier], true);
             source.objects.get_mut(&carrier).unwrap().physics_accel = Vec3::Y;
             source.update_artillery_barrage_flights().unwrap();
             let carrier_object = &source.objects[&carrier];
@@ -428,7 +439,7 @@ fn authored_artillery_recovers_at_the_active_edge_after_loading_off_map() {
                 "missed delivery withdraws off-map carrier"
             );
             assert!(!carrier_object.status.selected);
-            assert!(!source.players[&1].selected_objects.contains(&carrier));
+            assert!(!source.players[&OWNER_PLAYER].selected_objects.contains(&carrier));
             assert!(!source.partition_manager.is_registered(carrier.0));
             assert_eq!(carrier_object.physics_accel, Vec3::ZERO);
             assert_eq!(carrier_object.movement.velocity, Vec3::ZERO);
@@ -526,7 +537,7 @@ fn authored_artillery_uses_the_aircraft_quick_path_at_launch() {
 
     let mut blocked = world_with_carrier(0, 0, Some(true));
     let tower = blocked
-        .create_object_for_player("TestArtilleryFlightTower", 2, blocker)
+        .create_object_for_player("TestArtilleryFlightTower", TARGET_PLAYER, blocker)
         .unwrap();
     assert!(blocked.objects[&tower].is_kind_of(KindOf::AircraftPathAround));
     let (_, carrier, _) = activate(&mut blocked, aim);
@@ -559,8 +570,8 @@ fn authored_artillery_reserves_adjusted_approach_destinations_in_its_world() {
             let prepare = || {
                 let mut world = world_with_carrier(0, 0, Some(true));
                 assert!(world.load_map(path.to_str().unwrap()));
-                world.add_player(Player::new(1, Team::China, "Owner", true));
-                world.add_player(Player::new(2, Team::GLA, "Target", false));
+                world.add_player(Player::new(OWNER_PLAYER, Team::China, "Owner", true));
+                world.add_player(Player::new(TARGET_PLAYER, Team::GLA, "Target", false));
                 world
             };
             let mut claimed = prepare();
@@ -573,7 +584,7 @@ fn authored_artillery_reserves_adjusted_approach_destinations_in_its_world() {
                 let aircraft = world
                     .create_object_for_player(
                         "TestArtilleryCarrier",
-                        1,
+                        OWNER_PLAYER,
                         Vec3::new(180.0, 160.0, 140.0),
                     )
                     .unwrap();
@@ -636,7 +647,7 @@ fn authored_artillery_reserves_adjusted_approach_destinations_in_its_world() {
             detouring
                 .create_object_for_player(
                     "TestArtilleryFlightTower",
-                    2,
+                    TARGET_PLAYER,
                     Vec3::new(185.0, 20.0, 165.0),
                 )
                 .unwrap();
@@ -793,8 +804,8 @@ fn artillery_departure_uses_saved_3d_facing_and_kills_only_while_turning() {
             let prepare = |path: &str| {
                 let mut world = world_with_delivery_carrier(0, 0, Some(true), "No");
                 assert!(world.load_map(path));
-                world.add_player(Player::new(1, Team::China, "Owner", true));
-                world.add_player(Player::new(2, Team::GLA, "Target", false));
+                world.add_player(Player::new(OWNER_PLAYER, Team::China, "Owner", true));
+                world.add_player(Player::new(TARGET_PLAYER, Team::GLA, "Target", false));
                 world
             };
             let mut world = prepare(path.to_str().unwrap());
@@ -907,8 +918,8 @@ fn departing_artillery_refuses_external_ai_orders_across_save_load() {
             let prepare = || {
                 let mut world = world_with_delivery_carrier(0, 0, Some(true), "No");
                 assert!(world.load_map(path.to_str().unwrap()));
-                world.add_player(Player::new(1, Team::China, "Owner", true));
-                world.add_player(Player::new(2, Team::GLA, "Target", false));
+                world.add_player(Player::new(OWNER_PLAYER, Team::China, "Owner", true));
+                world.add_player(Player::new(TARGET_PLAYER, Team::GLA, "Target", false));
                 world
             };
             let aim = Vec3::new(80.0, 0.0, 82.0);
@@ -957,7 +968,7 @@ fn departing_artillery_refuses_external_ai_orders_across_save_load() {
                 assert!(!world.unit_command_patrol(carrier));
                 assert!(!world.unit_command_script_attack(carrier, victim).unwrap());
                 world.apply_owned_idle(carrier, HUNT_CMD_FROM_SCRIPT);
-                let mut commands = CommandExecutor::new(world, 1);
+                let mut commands = CommandExecutor::new(world, OWNER_PLAYER);
                 commands
                     .execute_script_team_move(&[carrier], diversion)
                     .unwrap();
@@ -997,8 +1008,8 @@ fn recovering_artillery_runs_wing_hold_and_restarts_approach_in_the_fixed_tick()
             let path = flat_recovery_map(temp.path());
             let mut world = world_with_carrier(0, 0, Some(true));
             assert!(world.load_map(path.to_str().unwrap()));
-            world.add_player(Player::new(1, Team::China, "Owner", true));
-            world.add_player(Player::new(2, Team::GLA, "Target", false));
+            world.add_player(Player::new(OWNER_PLAYER, Team::China, "Owner", true));
+            world.add_player(Player::new(TARGET_PLAYER, Team::GLA, "Target", false));
             let aim = Vec3::new(80.0, 0.0, 82.0);
             let (_, carrier, _) = activate(&mut world, aim);
             world.frame = 60;
@@ -1035,8 +1046,8 @@ fn recovering_artillery_runs_wing_hold_and_restarts_approach_in_the_fixed_tick()
             let decoded = saves.load_game_snapshot("quicksave").unwrap();
             let mut restored = world_with_carrier(0, 0, Some(true));
             assert!(restored.load_map(&decoded.save_info.map_name));
-            restored.add_player(Player::new(1, Team::China, "Owner", true));
-            restored.add_player(Player::new(2, Team::GLA, "Target", false));
+            restored.add_player(Player::new(OWNER_PLAYER, Team::China, "Owner", true));
+            restored.add_player(Player::new(TARGET_PLAYER, Team::GLA, "Target", false));
             saves
                 .restore_game_snapshot(&decoded.snapshot, &mut restored)
                 .unwrap();
