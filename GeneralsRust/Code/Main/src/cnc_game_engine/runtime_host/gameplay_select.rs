@@ -204,7 +204,7 @@ impl CnCGameEngine {
                     // Wave 583: selection residual via host_set_selection.
                     let alive_n = alive.len();
                     self.host_set_selection(self.current_player_id, alive);
-                    self.last_control_group_select = Some((group, Instant::now()));
+                    self.last_control_group_select = Some((group, self.game_logic.get_frame()));
                     self.runtime_host_last_gameplay_cmd =
                         format!("control_group_recall_ok:{}:{}", group, alive_n);
                 }

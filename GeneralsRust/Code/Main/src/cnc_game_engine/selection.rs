@@ -1348,7 +1348,7 @@ impl CnCGameEngine {
         }
         // Wave 583: selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, selection);
-        self.last_control_group_select = Some((group_num, Instant::now()));
+        self.last_control_group_select = Some((group_num, self.game_logic.get_frame()));
         self.play_sound_effect(SoundType::Select);
     }
 

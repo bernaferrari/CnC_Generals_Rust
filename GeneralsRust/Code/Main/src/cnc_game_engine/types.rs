@@ -1144,8 +1144,9 @@ pub struct CnCGameEngine {
 
     // Game state
     pub(crate) selected_objects: Vec<ObjectId>,
-    /// Last control-group digit select (group, Instant) for double-tap camera jump residual.
-    pub(crate) last_control_group_select: Option<(u8, Instant)>,
+    /// Last control-group digit select (group, logic frame) for the C++
+    /// `now - m_lastGroupSelTime < 20` double-tap camera jump residual.
+    pub(crate) last_control_group_select: Option<(u8, u32)>,
     /// Retail SAVE_VIEW1..8 / VIEW_VIEW1..8 camera bookmark residual (F1-F8).
     pub(crate) camera_view_bookmarks: [Option<Vec3>; 8],
     pub(crate) camera_rotate_left_held: bool,

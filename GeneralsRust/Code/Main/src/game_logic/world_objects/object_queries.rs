@@ -79,6 +79,10 @@ impl GameLogic {
                 infantry: object.is_kind_of(KindOf::Infantry),
                 vehicle: object.is_kind_of(KindOf::Vehicle),
                 aircraft: object.is_kind_of(KindOf::Aircraft),
+                template_name: object.template_name.clone(),
+                contained: object.contained_by.is_some(),
+                off_map: object.status.off_map,
+                car_bomb: object.status.is_carbomb,
             });
         }
         TranslatorPickObjectView {

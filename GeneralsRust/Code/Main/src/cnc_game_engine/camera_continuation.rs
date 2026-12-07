@@ -279,10 +279,11 @@ impl CnCGameEngine {
                 .as_ref()
                 .map(|mode| (mode.thing_template_name.clone(), mode.bone_name.clone())),
             cursor: self.last_context_cursor.map(str::to_owned),
+            // C++ `m_lastGroupSelTime` is a logic frame; unlike wall-clock
+            // input ages it serializes exactly, with no clock-epoch skew.
             control_group_click: self
                 .last_control_group_select
-                .map(|(group, time)| age(now, Some(time)).map(|value| (group, value.unwrap())))
-                .transpose()?,
+                .map(|(group, frame)| (group, u64::from(frame))),
             camera_position: self.game_logic.session_view.camera.camera_position.clone(),
             camera_target: view.target,
             scripted_camera_constraint_widen: self
@@ -529,7 +530,7 @@ impl CnCGameEngine {
         self.last_context_cursor = state.cursor.as_deref().and_then(cursor_name);
         self.last_control_group_select = state
             .control_group_click
-            .and_then(|(group, nanos)| restore_age(now, Some(nanos)).map(|when| (group, when)));
+            .map(|(group, frame)| (group, frame.min(u64::from(u32::MAX)) as u32));
 
         self.game_logic
             .session_view

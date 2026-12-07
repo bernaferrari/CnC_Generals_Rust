@@ -107,13 +107,16 @@ impl CnCGameEngine {
         })
     }
 
-    /// C++ `SelectionXlat.cpp` `now - m_lastGroupSelTime < 20` (30 Hz → 667ms).
+    /// C++ `SelectionXlat.cpp:1079-1086` — `now = TheGameLogic->getFrame()`,
+    /// double-tap when `now - m_lastGroupSelTime < 20` logic frames and the
+    /// group matches. Logic frames, not wall-clock ms, so fast-forward,
+    /// replay, and frame variance cannot diverge the window.
     fn note_control_group_double_tap(&mut self, group_num: u8) -> bool {
-        const DOUBLE_TAP_MS: u128 = 667;
-        let now = Instant::now();
+        const DOUBLE_TAP_FRAMES: u32 = 20;
+        let now = self.game_logic.get_frame();
         let tap = matches!(
             self.last_control_group_select,
-            Some((g, t)) if g == group_num && now.duration_since(t).as_millis() < DOUBLE_TAP_MS
+            Some((g, t)) if g == group_num && now.saturating_sub(t) < DOUBLE_TAP_FRAMES
         );
         self.last_control_group_select = Some((group_num, now));
         tap

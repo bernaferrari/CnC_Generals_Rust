@@ -115,6 +115,15 @@ pub struct SelectableDrawable {
     pub is_local_controlled: bool,
     pub kind_of_flags: u32,
     pub status_bits: u32,
+    /// Object template name residual for C++ `similarUnitSelection`
+    /// (`InGameUI.cpp:150-199`) template-equivalence matching.
+    pub template_name: String,
+    /// C++ `object->isContained()` — contained riders never mass-select.
+    pub is_contained: bool,
+    /// C++ `object->isOffMap()` — off-map objects never mass-select.
+    pub is_off_map: bool,
+    /// C++ `OBJECT_STATUS_IS_CARBOMB` residual for the car-bomb override.
+    pub is_car_bomb: bool,
 }
 
 impl SelectableDrawable {
@@ -195,11 +204,12 @@ impl SelectableDrawable {
     }
 
     /// Check if drawable is mass selectable (for double-click selection)
-    /// Matches C++ Drawable::isMassSelectable()
+    /// C++ `Object::isMassSelectable` (`Object.cpp:3024-3027`) via
+    /// `Drawable::isMassSelectable` (`Drawable.cpp:4717-4720`):
+    /// `isSelectable() && !isKindOf(KINDOF_STRUCTURE)` — not an
+    /// Infantry/Vehicle/Aircraft bucket (Dozers and Harvesters qualify).
     pub fn is_mass_selectable(&self) -> bool {
-        self.has_kindof(KINDOF_INFANTRY)
-            || self.has_kindof(KINDOF_VEHICLE)
-            || self.has_kindof(KINDOF_AIRCRAFT)
+        self.is_selectable && !self.has_kindof(KINDOF_STRUCTURE)
     }
 }
 
@@ -450,6 +460,10 @@ impl SelectionTranslator {
                     kind_of_flags,
                     status_bits: (if fact.unselectable { OBJECT_STATUS_UNSELECTABLE } else { 0 })
                         | (if fact.masked { OBJECT_STATUS_MASKED } else { 0 }),
+                    template_name: fact.template_name.clone(),
+                    is_contained: fact.contained,
+                    is_off_map: fact.off_map,
+                    is_car_bomb: fact.car_bomb,
                 })
             }).collect();
         }
@@ -533,6 +547,17 @@ impl SelectionTranslator {
                             }
                             bits
                         },
+                        template_name: entry.template_name.clone(),
+                        // Catalog residual carries no containment/off-map
+                        // evidence; car-bomb mirrors the InGameUI catalog peel
+                        // (CARBOMB kind name or active disguise).
+                        is_contained: false,
+                        is_off_map: false,
+                        is_car_bomb: entry.disguised
+                            || entry
+                                .kind_names
+                                .iter()
+                                .any(|k| k.eq_ignore_ascii_case("CARBOMB")),
                     });
                 }
             });
@@ -570,6 +595,10 @@ impl SelectionTranslator {
                         kind_of_flags,
                         status_bits: (if fact.unselectable { OBJECT_STATUS_UNSELECTABLE } else { 0 })
                             | (if fact.masked { OBJECT_STATUS_MASKED } else { 0 }),
+                        template_name: fact.template_name.clone(),
+                        is_contained: fact.contained,
+                        is_off_map: fact.off_map,
+                        is_car_bomb: fact.car_bomb,
                     }
                 })
                 .collect();
@@ -646,6 +675,10 @@ impl SelectionTranslator {
                 is_local_controlled: obj.is_locally_controlled(),
                 kind_of_flags,
                 status_bits,
+                template_name: obj.get_template_name().to_string(),
+                is_contained: obj.is_contained(),
+                is_off_map: obj.is_off_map(),
+                is_car_bomb: obj.test_status(generals_sim::object::ObjectStatusTypes::IsCarBomb),
             });
         }
 
@@ -1082,10 +1115,21 @@ impl SelectionTranslator {
                 return messages;
             }
 
+            // C++ SelectionXlat.cpp:480-483: the picked object must be locally
+            // controlled or the double click propagates without selecting.
+            if !clicked_drawable.is_local_controlled {
+                return messages;
+            }
+
             // Select all matching units
             // Matches C++ SelectionXlat.cpp:488-501
             let select_across_map = modifiers.contains(KeyModifiers::ALT);
-            let add_to_group = modifiers.contains(KeyModifiers::SHIFT);
+            // C++ snapshots the current selection in prefer-selection mode
+            // and re-adds it after the match pass (SelectionXlat.cpp:486-517);
+            // the single-click residual models both that snapshot and SHIFT
+            // as add-to-group, so the double-click path follows it.
+            let add_to_group =
+                modifiers.contains(KeyModifiers::SHIFT) || ui.is_in_prefer_selection_mode();
 
             let matching = if select_across_map {
                 self.collect_matching_across_map(clicked_drawable.object_id, window_query, ui)
@@ -1093,15 +1137,16 @@ impl SelectionTranslator {
                 self.collect_matching_across_screen(clicked_drawable.object_id, window_query, ui)
             };
 
-            if matching.is_empty() {
-                return messages;
-            }
-
             if !add_to_group {
                 self.deselect_all();
             }
 
             let mut added = Vec::new();
+            // C++ `selectSingleDrawableWithoutSound(picked)`: the picked unit
+            // is selected first even when no similar unit matches.
+            if self.current_selection.insert(clicked_drawable.object_id) {
+                added.push(clicked_drawable.object_id);
+            }
             for id in matching {
                 if self.selection_limit_reached(ui) {
                     self.warn_selection_limit_once(ui);
@@ -1474,24 +1519,72 @@ impl SelectionTranslator {
             .map(|(_, d)| d)
     }
 
+    /// C++ `ThingTemplate::isEquivalentTo` (`ThingTemplate.cpp:1454-1494`) by
+    /// template name through the active thing factory: identity, final
+    /// override, reskin chain, and build variations — not a prefix compare.
+    fn templates_equivalent_for_type_select(a: &str, b: &str) -> bool {
+        if a.eq_ignore_ascii_case(b) {
+            return true;
+        }
+        if a.is_empty() || b.is_empty() {
+            return false;
+        }
+        let Ok(factory_guard) = game_engine::common::thing::get_thing_factory() else {
+            return false;
+        };
+        let Some(factory) = factory_guard.as_ref() else {
+            return false;
+        };
+        let Some(ta) = factory.find_template(a, false) else {
+            return false;
+        };
+        let Some(tb) = factory.find_template(b, false) else {
+            return false;
+        };
+        ta.is_equivalent_to(&*tb)
+    }
+
+    /// C++ `similarUnitSelection` (`InGameUI.cpp:150-199`): a candidate matches
+    /// when its template is equivalent to the seed template — or when the seed
+    /// selection is a car bomb and the candidate also carries
+    /// `OBJECT_STATUS_IS_CARBOMB` — and it is locally controlled, not
+    /// contained, mass selectable, and not off-map. Already-selected drawables
+    /// are not re-added; the insertion into `current_selection` dedups them.
+    fn similar_unit_matches(
+        candidate: &SelectableDrawable,
+        seed_template: &str,
+        seed_car_bomb: bool,
+    ) -> bool {
+        if !candidate.is_local_controlled
+            || candidate.is_contained
+            || !candidate.is_mass_selectable()
+            || candidate.is_off_map
+        {
+            return false;
+        }
+        Self::templates_equivalent_for_type_select(seed_template, &candidate.template_name)
+            || (seed_car_bomb && candidate.is_car_bomb)
+    }
+
     fn collect_matching_across_map(
         &self,
         template_object_id: ObjectID,
         window_query: &mut dyn FnMut(i32, i32, &mut crate::message_stream::ReceivingUi<'_>) -> bool,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) -> Vec<ObjectID> {
+        let _ = window_query;
         let drawables = self.collect_drawables(ui);
         let Some(reference) = drawables.iter().find(|d| d.object_id == template_object_id) else {
             return Vec::new();
         };
-        let reference_kind_of_flags = reference.kind_of_flags;
+        let seed_template = reference.template_name.clone();
+        let seed_car_bomb = reference.is_car_bomb;
 
+        // C++ `selectMatchingAcrossRegion(NULL)` iterates the map drawables
+        // with `similarUnitSelection` only — no `CanSelectDrawable` pass.
         let mut matching: Vec<ObjectID> = drawables
             .into_iter()
-            .filter(|d| d.can_select(false, window_query, ui))
-            .filter(|d| d.is_local_controlled)
-            .filter(|d| d.is_mass_selectable())
-            .filter(|d| d.kind_of_flags == reference_kind_of_flags)
+            .filter(|d| Self::similar_unit_matches(d, &seed_template, seed_car_bomb))
             .map(|d| d.object_id)
             .collect();
 
@@ -1505,6 +1598,7 @@ impl SelectionTranslator {
         window_query: &mut dyn FnMut(i32, i32, &mut crate::message_stream::ReceivingUi<'_>) -> bool,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) -> Vec<ObjectID> {
+        let _ = window_query;
         let receiving_camera = ui.pick_object_view().map(|view| view.camera);
         let (screen_x, screen_y, screen_w, screen_h) = match receiving_camera {
             Some(Some(camera)) => (camera.viewport_origin[0], camera.viewport_origin[1], camera.viewport_size[0], camera.viewport_size[1]),
@@ -1515,14 +1609,14 @@ impl SelectionTranslator {
         let Some(reference) = drawables.iter().find(|d| d.object_id == template_object_id) else {
             return Vec::new();
         };
-        let reference_kind_of_flags = reference.kind_of_flags;
+        let seed_template = reference.template_name.clone();
+        let seed_car_bomb = reference.is_car_bomb;
 
+        // C++ `selectMatchingAcrossScreen` projects the screen region and
+        // iterates it with `similarUnitSelection` only.
         let mut matching: Vec<ObjectID> = drawables
             .into_iter()
-            .filter(|d| d.can_select(false, window_query, ui))
-            .filter(|d| d.is_local_controlled)
-            .filter(|d| d.is_mass_selectable())
-            .filter(|d| d.kind_of_flags == reference_kind_of_flags)
+            .filter(|d| Self::similar_unit_matches(d, &seed_template, seed_car_bomb))
             .filter(|d| {
                 let point = Point3::new(d.position.x, d.position.y, d.position.z);
                 let screen = match receiving_camera {
@@ -1780,6 +1874,7 @@ mod tests {
             destroyed: false, effectively_dead: false, unselectable: false, masked: false,
             hidden_for_local_player: false, structure: false, garrisonable: false,
             crate_object: false, always_selectable: false, infantry: true, vehicle: false, aircraft: false,
+            template_name: "SelectionTest".to_owned(), contained: false, off_map: false, car_bomb: false,
         };
         let mut owner_client = GameClient::new().unwrap();
         let mut peer_client = GameClient::new().unwrap();
@@ -1888,7 +1983,7 @@ mod tests {
         draw.set_object_id(Some(3));
         owner_client.register_drawable_with_template(Box::new(draw), Some("SelectionTest".into())).unwrap();
         let mut ordered = owner.clone();
-        ordered.objects.push(TranslatorPickObjectFact { object_id: 3, position: [0.08, 0.0, 0.0], ..ordered.objects[0] });
+        ordered.objects.push(TranslatorPickObjectFact { object_id: 3, position: [0.08, 0.0, 0.0], ..ordered.objects[0].clone() });
         ordered.native_drawables = owner_client.borrow_native_drawable_owner().translator_pick_drawables();
         assert!(interact(&ordered, true).iter().any(|message|
             matches!(message.get_type(), GameMessageType::CreateSelectedGroup(_, ids) if ids == &vec![3, 7])));
@@ -1928,6 +2023,10 @@ mod tests {
             is_local_controlled: true,
             kind_of_flags: KINDOF_SELECTABLE | KINDOF_INFANTRY,
             status_bits: 0,
+            template_name: String::new(),
+            is_contained: false,
+            is_off_map: false,
+            is_car_bomb: false,
         };
 
         // Can select normally
@@ -2019,6 +2118,10 @@ mod tests {
                 is_local_controlled: true,
                 kind_of_flags: KINDOF_SELECTABLE | KINDOF_INFANTRY,
                 status_bits: 0,
+                template_name: String::new(),
+                is_contained: false,
+                is_off_map: false,
+                is_car_bomb: false,
             });
             translator.register_drawable(SelectableDrawable {
                 id: 2,
@@ -2033,6 +2136,10 @@ mod tests {
                 is_local_controlled: false,
                 kind_of_flags: KINDOF_SELECTABLE | KINDOF_INFANTRY,
                 status_bits: 0,
+                template_name: String::new(),
+                is_contained: false,
+                is_off_map: false,
+                is_car_bomb: false,
             });
             translator.current_selection.insert(101);
 
@@ -2070,6 +2177,10 @@ mod tests {
                 is_local_controlled: true,
                 kind_of_flags: KINDOF_SELECTABLE | KINDOF_INFANTRY,
                 status_bits: 0,
+                template_name: String::new(),
+                is_contained: false,
+                is_off_map: false,
+                is_car_bomb: false,
             };
             translator.register_drawable(clicked.clone());
 
@@ -2109,6 +2220,10 @@ mod tests {
                 is_local_controlled: true,
                 kind_of_flags: KINDOF_SELECTABLE | KINDOF_INFANTRY,
                 status_bits: 0,
+                template_name: String::new(),
+                is_contained: false,
+                is_off_map: false,
+                is_car_bomb: false,
             };
             translator.register_drawable(clicked.clone());
             translator.current_selection.insert(404);
@@ -2141,6 +2256,10 @@ mod tests {
                 is_local_controlled: true,
                 kind_of_flags: KINDOF_SELECTABLE | KINDOF_INFANTRY,
                 status_bits: 0,
+                template_name: String::new(),
+                is_contained: false,
+                is_off_map: false,
+                is_car_bomb: false,
             });
             let clicked = SelectableDrawable {
                 id: 11,
@@ -2155,6 +2274,10 @@ mod tests {
                 is_local_controlled: false,
                 kind_of_flags: KINDOF_SELECTABLE | KINDOF_STRUCTURE,
                 status_bits: 0,
+                template_name: String::new(),
+                is_contained: false,
+                is_off_map: false,
+                is_car_bomb: false,
             };
             translator.register_drawable(clicked.clone());
             translator.current_selection.insert(500);
@@ -2431,6 +2554,10 @@ mod tests {
             is_local_controlled: true,
             kind_of_flags: KINDOF_SELECTABLE | KINDOF_INFANTRY,
             status_bits: 0,
+            template_name: String::new(),
+            is_contained: false,
+            is_off_map: false,
+            is_car_bomb: false,
         });
         translator.register_drawable(SelectableDrawable {
             id: 11,
@@ -2445,6 +2572,10 @@ mod tests {
             is_local_controlled: true,
             kind_of_flags: KINDOF_SELECTABLE | KINDOF_INFANTRY,
             status_bits: 0,
+            template_name: String::new(),
+            is_contained: false,
+            is_off_map: false,
+            is_car_bomb: false,
         });
 
         with_tactical_view(|view| {
@@ -2490,6 +2621,10 @@ mod tests {
             is_local_controlled: true,
             kind_of_flags: KINDOF_SELECTABLE | KINDOF_INFANTRY,
             status_bits: 0,
+            template_name: String::new(),
+            is_contained: false,
+            is_off_map: false,
+            is_car_bomb: false,
         });
         with_tactical_view(|view| {
             view.set_position(&Point3::new(0.0, 0.0, 0.0));
@@ -2701,6 +2836,10 @@ mod tests {
             is_local_controlled: true,
             kind_of_flags: catalog_kind_of_flags(&["AlwaysSelectable".into()]),
             status_bits: 0,
+            template_name: String::new(),
+            is_contained: false,
+            is_off_map: false,
+            is_car_bomb: false,
         };
         assert!(
             drawable.has_kindof(KINDOF_ALWAYS_SELECTABLE),

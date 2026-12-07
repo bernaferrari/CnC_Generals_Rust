@@ -49,6 +49,8 @@ pub struct ClientSelectionObjectFact {
     pub dozer: bool,
     pub mass_selectable: bool,
     pub off_map: bool,
+    /// C++ `OBJECT_STATUS_IS_CARBOMB` for the `similarUnitSelection` override.
+    pub car_bomb: bool,
 }
 
 /// Plain target chosen by select-next/previous cycling in one logic world.
@@ -1987,6 +1989,8 @@ impl ClientSelectionPort {
                         dozer: object.is_kind_of(KindOf::Dozer),
                         mass_selectable: object.is_mass_selectable(),
                         off_map: object.is_off_map(),
+                        car_bomb: object
+                            .test_status(crate::common::ObjectStatusTypes::IsCarBomb),
                     }
                 })
             })

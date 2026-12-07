@@ -13,7 +13,7 @@ use std::sync::{Arc, RwLock};
 /// Immutable, receiving-world facts used by point and marquee selection.
 /// Main builds this view in HostObjectStore registration order; GameClient
 /// never resolves gameplay objects through a process-wide registry.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TranslatorPickObjectFact {
     pub object_id: u32,
     pub position: [f32; 3],
@@ -34,6 +34,14 @@ pub struct TranslatorPickObjectFact {
     pub infantry: bool,
     pub vehicle: bool,
     pub aircraft: bool,
+    /// Object template name for C++ `similarUnitSelection` template matching.
+    pub template_name: String,
+    /// C++ `object->isContained()` — contained riders never mass-select.
+    pub contained: bool,
+    /// C++ `object->isOffMap()` — off-map objects never mass-select.
+    pub off_map: bool,
+    /// C++ `OBJECT_STATUS_IS_CARBOMB` for the car-bomb matching override.
+    pub car_bomb: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
