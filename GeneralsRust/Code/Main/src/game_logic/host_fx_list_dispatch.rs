@@ -142,18 +142,17 @@ pub(in crate::game_logic) fn dispatch_object_phase_on(
     let Some(manager) = gamelogic::helpers::fx_list_manager_on(services) else {
         return;
     };
-    // The registered legacy runner still consults Common for its name keys
-    // and audio. Its world/pose port is already bound at registration.
-    game_engine::common::common_services::with_common_services(services.common(), || {
-        let key = game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(name);
-        if at_object {
-            manager.do_fx_obj_with_source(key, object.id.0, None);
-        } else {
-            let position = host_to_leftover_coord(object.get_position());
-            let position = generals_game_domain::primitives::Coord3D::new(position.x, position.y, position.z);
-            manager.do_fx_pos_ex(key, &position, None, 0.0, None, 0.0);
-        }
-    });
+    let key = game_engine::common::name_key_generator::NameKeyGenerator::name_to_key_on(
+        services.common(),
+        name,
+    );
+    if at_object {
+        manager.do_fx_obj_with_source(key, object.id.0, None);
+    } else {
+        let position = host_to_leftover_coord(object.get_position());
+        let position = generals_game_domain::primitives::Coord3D::new(position.x, position.y, position.z);
+        manager.do_fx_pos_ex(key, &position, None, 0.0, None, 0.0);
+    }
 }
 
 /// Publish a live host object's leftover-space pose for `doFXObj`.

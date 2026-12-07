@@ -71,6 +71,13 @@ impl FXListManagerBridge {
     fn world(&self) -> Option<Arc<WorldServices>> {
         self.world.upgrade()
     }
+
+    fn name_for_key(&self, key: NameKeyType) -> Option<String> {
+        match self.world() {
+            Some(world) => NameKeyGenerator::key_to_name_on(world.common(), key),
+            None => NameKeyGenerator::key_to_name(key),
+        }
+    }
 }
 
 impl std::fmt::Debug for FXListManagerBridge {
@@ -81,7 +88,7 @@ impl std::fmt::Debug for FXListManagerBridge {
 
 impl FXListManagerInterface for FXListManagerBridge {
     fn do_fx_pos(&self, fx_list: FXListId, position: &Coord3D, matrix: Option<&glam::Mat4>) {
-        let Some(name) = NameKeyGenerator::key_to_name(fx_list as NameKeyType) else {
+        let Some(name) = self.name_for_key(fx_list as NameKeyType) else {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
             return;
         };
@@ -122,7 +129,7 @@ impl FXListManagerInterface for FXListManagerBridge {
         secondary: Option<&Coord3D>,
         override_radius: f32,
     ) {
-        let Some(name) = NameKeyGenerator::key_to_name(fx_list as NameKeyType) else {
+        let Some(name) = self.name_for_key(fx_list as NameKeyType) else {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
             return;
         };
@@ -155,7 +162,7 @@ impl FXListManagerInterface for FXListManagerBridge {
     }
 
     fn do_fx_obj(&self, fx_list: FXListId, object_id: generals_game_domain::primitives::ThingId) {
-        let Some(name) = NameKeyGenerator::key_to_name(fx_list as NameKeyType) else {
+        let Some(name) = self.name_for_key(fx_list as NameKeyType) else {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
             return;
         };
@@ -170,7 +177,7 @@ impl FXListManagerInterface for FXListManagerBridge {
     }
 
     fn do_fx_for_object(&self, fx_list: FXListId, object: &Object) {
-        let Some(name) = NameKeyGenerator::key_to_name(fx_list as NameKeyType) else {
+        let Some(name) = self.name_for_key(fx_list as NameKeyType) else {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
             return;
         };
@@ -191,7 +198,7 @@ impl FXListManagerInterface for FXListManagerBridge {
         primary: &generals_presentation::fx::HostFxObjectPose,
         secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
-        let Some(name) = NameKeyGenerator::key_to_name(fx_list as NameKeyType) else {
+        let Some(name) = self.name_for_key(fx_list as NameKeyType) else {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
             return;
         };
@@ -215,7 +222,7 @@ impl FXListManagerInterface for FXListManagerBridge {
         object_id: generals_game_domain::primitives::ThingId,
         source_id: Option<generals_game_domain::primitives::ThingId>,
     ) {
-        let Some(name) = NameKeyGenerator::key_to_name(fx_list as NameKeyType) else {
+        let Some(name) = self.name_for_key(fx_list as NameKeyType) else {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
             return;
         };
@@ -942,7 +949,7 @@ impl FXList {
         ) {
             return;
         }
-        with_tactical_fx_view_services(|view| {
+        view_services::with_world_tactical_fx_view_services(world, |view| {
             self.do_fx_pos_visible_with_view_in_world(
                 primary,
                 primary_mtx,
@@ -1013,7 +1020,7 @@ impl FXList {
         if !fx_obj_is_visible(primary, fx_local_player_index_in_world(world)) {
             return;
         }
-        with_tactical_fx_view_services(|view| {
+        view_services::with_world_tactical_fx_view_services(world, |view| {
             for nugget in &self.nuggets {
                 nugget.do_fx_obj_with_view_in_world(primary, secondary, view, world);
             }
@@ -1038,7 +1045,7 @@ impl FXList {
         if primary.is_shrouded {
             return;
         }
-        with_tactical_fx_view_services(|view| {
+        view_services::with_world_tactical_fx_view_services(world, |view| {
             for nugget in &self.nuggets {
                 nugget.do_fx_obj_host_with_view_in_world(primary, secondary, view, world);
             }

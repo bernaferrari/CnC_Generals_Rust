@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::common::ascii_string::AsciiString;
+use crate::common::common_services::CommonServices;
 use crate::common::game_common::ObjectShroudStatus;
 use crate::common::ini::ini::INI;
 
@@ -103,7 +104,10 @@ pub fn clear_fx_list_obj_runtime() {
 }
 
 pub fn fx_list_obj_runtime() -> Option<Arc<dyn FxListObjRuntime>> {
-    let services = crate::common::common_services::common_services();
+    fx_list_obj_runtime_on(&crate::common::common_services::common_services())
+}
+
+pub(super) fn fx_list_obj_runtime_on(services: &CommonServices) -> Option<Arc<dyn FxListObjRuntime>> {
     services
         .system
         .fx_list_obj_runtime
@@ -113,7 +117,13 @@ pub fn fx_list_obj_runtime() -> Option<Arc<dyn FxListObjRuntime>> {
 }
 
 pub fn record_dispatched_fx_nugget(nugget: DispatchedFxNugget) {
-    let services = crate::common::common_services::common_services();
+    record_dispatched_fx_nugget_on(&crate::common::common_services::common_services(), nugget);
+}
+
+pub(super) fn record_dispatched_fx_nugget_on(
+    services: &CommonServices,
+    nugget: DispatchedFxNugget,
+) {
     if let Ok(mut log) = services.system.dispatched_fx_nuggets.lock() {
         log.push(nugget);
     }
@@ -132,11 +142,19 @@ pub fn fx_obj_is_visible(
     primary_id: Option<u32>,
     primary_shroud: Option<ObjectShroudStatus>,
 ) -> bool {
+    fx_obj_is_visible_with_runtime(primary_id, primary_shroud, fx_list_obj_runtime)
+}
+
+pub(super) fn fx_obj_is_visible_with_runtime(
+    primary_id: Option<u32>,
+    primary_shroud: Option<ObjectShroudStatus>,
+    runtime: impl FnOnce() -> Option<Arc<dyn FxListObjRuntime>>,
+) -> bool {
     let Some(primary_id) = primary_id else {
         return true;
     };
     let status = primary_shroud.or_else(|| {
-        fx_list_obj_runtime().and_then(|runtime| runtime.object_shrouded_status(primary_id))
+        runtime().and_then(|runtime| runtime.object_shrouded_status(primary_id))
     });
     let Some(status) = status else {
         return true;
@@ -158,7 +176,7 @@ impl FXList {
 
 /// FX List store
 pub struct FXListStore {
-    fx_lists: FxCatalog<FXList, AsciiString>,
+    fx_lists: FxCatalog<Arc<FXList>, AsciiString>,
 }
 
 impl FXListStore {
@@ -169,11 +187,15 @@ impl FXListStore {
     }
 
     pub fn add_fx_list(&mut self, fx_list: FXList) {
-        self.fx_lists.insert(fx_list.name.clone(), fx_list);
+        self.fx_lists.insert(fx_list.name.clone(), Arc::new(fx_list));
     }
 
     pub fn find_fx_list(&self, name: &str) -> Option<&FXList> {
-        self.fx_lists.find(name)
+        self.fx_lists.find(name).map(Arc::as_ref)
+    }
+
+    pub(super) fn find_shared(&self, name: &str) -> Option<Arc<FXList>> {
+        self.fx_lists.find(name).cloned()
     }
 }
 

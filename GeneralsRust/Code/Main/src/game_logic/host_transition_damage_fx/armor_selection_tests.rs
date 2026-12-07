@@ -279,16 +279,9 @@ fn no_view_armor_fx_dispatches_without_publishing_the_world() {
 
     impl Receiver {
         fn record(&self, call: Dispatch) {
-            // The callback keeps the original outer world active. Only the
-            // legacy Common catalog is scoped to the receiving owner.
-            assert!(Arc::ptr_eq(
-                &try_active_services().unwrap(),
-                &self.ambient_world.upgrade().unwrap()
-            ));
-            assert!(Arc::ptr_eq(
-                &common_services(),
-                &self.receiving_common.upgrade().unwrap()
-            ));
+            let active = try_active_services().unwrap();
+            assert!(Arc::ptr_eq(&active, &self.ambient_world.upgrade().unwrap()));
+            assert!(Arc::ptr_eq(&common_services(), active.common()));
             self.calls.lock().unwrap().push(call);
         }
     }
@@ -302,13 +295,13 @@ fn no_view_armor_fx_dispatches_without_publishing_the_world() {
 
     impl FXListManagerInterface for Receiver {
         fn do_fx_pos(&self, key: FXListId, position: &Coord3D, _: Option<&glam::Mat4>) {
-            let name = game_engine::common::name_key_generator::NameKeyGenerator::key_to_name(key)
+            let name = game_engine::common::name_key_generator::NameKeyGenerator::key_to_name_on(&self.receiving_common.upgrade().unwrap(), key)
                 .unwrap();
             self.record(Dispatch::Position(name, [position.x, position.y, position.z]));
         }
 
         fn do_fx_obj(&self, key: FXListId, object: ThingId) {
-            let name = game_engine::common::name_key_generator::NameKeyGenerator::key_to_name(key)
+            let name = game_engine::common::name_key_generator::NameKeyGenerator::key_to_name_on(&self.receiving_common.upgrade().unwrap(), key)
                 .unwrap();
             self.record(Dispatch::Object(name, object));
         }

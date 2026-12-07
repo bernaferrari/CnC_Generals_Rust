@@ -116,12 +116,8 @@ fn receiving_world_resolves_live_objects_instead_of_foreign_active_world() {
     const PRIMARY_ID: u32 = 0x00F8_0B20;
     const SECONDARY_ID: u32 = 0x00F8_0B21;
     const FX: &str = "FX_ReceivingWorldLiveObjectResolution";
-    gamelogic::player::player_list()
-        .write()
-        .unwrap()
-        .set_local_player_index(0);
-
     let owner = gamelogic::system::engine_stores::new_world_services();
+    owner.players().write().unwrap().set_local_player_index(0);
     let foreign = gamelogic::system::engine_stores::new_world_services();
     let owner_primary_pos = Coord3D::new(10.0, 20.0, 0.0);
     let owner_secondary_pos = Coord3D::new(30.0, 40.0, 0.0);
@@ -146,23 +142,12 @@ fn receiving_world_resolves_live_objects_instead_of_foreign_active_world() {
     );
 
     let observations = install_resolution_fx(FX);
-    // The foreign world is deliberately active at the callback point. A legacy
-    // TheGameLogic lookup would resolve these same IDs to the foreign objects.
+    let manager = FXListManagerBridge::new(Some(&owner), owner.shroud_visibility());
+    let key = NameKeyGenerator::name_to_key_on(owner.common(), FX);
+    // Neither the FX key nor the object IDs should resolve through the peer.
     gamelogic::system::engine_stores::with_world_services(&foreign, || {
-        // The legacy visibility gate still reads the active world's local-player
-        // slot. Keep that orthogonal gate open so this test isolates object
-        // identity resolution rather than repartitioning FX visibility.
-        gamelogic::player::player_list()
-            .write()
-            .unwrap()
-            .set_local_player_index(0);
-        assert!(do_named_fx_obj_in_world(
-            FX,
-            Some(PRIMARY_ID),
-            Some(SECONDARY_ID),
-            None,
-            Some(&owner),
-        ));
+        assert!(NameKeyGenerator::key_to_name_on(foreign.common(), key).is_none());
+        manager.do_fx_obj_with_source(key, PRIMARY_ID, Some(SECONDARY_ID));
     });
 
     let events: Vec<_> = observations.try_iter().collect();

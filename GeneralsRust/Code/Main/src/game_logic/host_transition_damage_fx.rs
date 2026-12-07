@@ -892,11 +892,13 @@ pub(crate) fn dispatch_owned_armor_damage_fx(
         store,
         &mut |object, name, source| {
             gamelogic::helpers::set_host_fx_object_pose_on(services, armor_fx_pose(object, is_shrouded));
-            // Common still owns the standalone FXList runtime, its fallback
-            // nugget walker and audio manager. Bind just that catalog here.
-            game_engine::common::common_services::with_common_services(services.common(), || {
-                execute_selected_armor_fx(object, name, source);
-            });
+            let victim = snapshot_damage_fx_source(object);
+            game_engine::common::ini::ini_damage_fx::DamageFX::execute_selected_fx_list_on(
+                services.common(),
+                name,
+                source.map(|value| value as &dyn game_engine::common::ini::ini_damage_fx::Object),
+                Some(&victim),
+            );
         },
     )
 }

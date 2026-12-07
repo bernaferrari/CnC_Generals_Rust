@@ -62,6 +62,21 @@ pub(super) fn with_tactical_fx_view_services<R>(
     })
 }
 
+/// Legacy tactical callbacks still use Common for audio and fallback
+/// nuggets. Scope only execution, after callers resolve the receiving inputs.
+pub(super) fn with_world_tactical_fx_view_services<R>(
+    world: Option<&Arc<WorldServices>>,
+    run: impl FnOnce(&mut FxViewServices<'_>) -> R,
+) -> R {
+    if let Some(world) = world {
+        game_engine::common::common_services::with_common_services(world.common(), || {
+            with_tactical_fx_view_services(run)
+        })
+    } else {
+        with_tactical_fx_view_services(run)
+    }
+}
+
 impl FXList {
     /// Original positional visibility gate, then immediate authored order.
     /// No whole-list preflight, command extraction or deferred second pass.
