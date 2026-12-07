@@ -26,6 +26,7 @@ struct Observe {
     team_id: Option<u32>,
     calls: usize,
     reject: bool,
+    verify_retirement_scope: Option<Box<dyn FnOnce()>>,
     particles: Option<ParticleSystemManager>,
     /// `Some(count)` when this receiver is also lent to Object births.
     births: Option<usize>,
@@ -40,6 +41,7 @@ impl Observe {
             team_id: None,
             calls: 0,
             reject: false,
+            verify_retirement_scope: None,
             particles: None,
             births: Some(0),
         }
@@ -53,6 +55,7 @@ impl Observe {
             team_id: object.team_instance_id,
             calls: 0,
             reject,
+            verify_retirement_scope: None,
             particles: None,
             births: None,
         }
@@ -105,6 +108,9 @@ impl NativeViewEffects for Observe {
         source: &NativeObjectRetirement<'_>,
     ) -> Result<(), String> {
         self.calls += 1;
+        if let Some(verify_scope) = self.verify_retirement_scope.take() {
+            verify_scope();
+        }
         assert_eq!(source.identity.object_id(), self.id.0);
         assert_eq!(source.object.id, self.id);
         assert!(
@@ -219,13 +225,23 @@ fn physical_callback_loses_lookup_but_keeps_owned_identity_for_both_destroy_rout
                 let (peer, peer_id) = world();
                 assert_eq!(id, peer_id);
                 let mut probe = Observe::new(&owner, id, false);
+                let peer_world = Arc::clone(&peer.world_services);
+                let peer_main = Arc::clone(&peer.main_services);
+                probe.verify_retirement_scope = Some(Box::new(move || {
+                    assert!(gamelogic::system::engine_stores::is_services_active(&peer_world));
+                    assert!(crate::main_services::try_main_services()
+                        .is_some_and(|active| Arc::ptr_eq(&active, &peer_main)));
+                    assert!(game_engine::common::common_services::try_common_services()
+                        .is_some_and(|active| Arc::ptr_eq(&active, peer_world.common())));
+                }));
                 queue(&mut owner, id, death);
-                owner
-                    .process_destroy_list_with_effects_checked(&mut ScriptPresentationEffects {
+                peer.with_own_services(|| {
+                    owner.process_destroy_list_with_effects_checked(&mut ScriptPresentationEffects {
                         view: Some(&mut probe),
                         ..Default::default()
-})
-                    .unwrap();
+                    }).unwrap();
+                });
+                assert!(probe.verify_retirement_scope.is_none());
                 assert_eq!(probe.calls, 1);
                 assert!(owner.objects.get(&id).is_none());
                 assert!(!owner.objects.ordered_ids().contains(&id));
