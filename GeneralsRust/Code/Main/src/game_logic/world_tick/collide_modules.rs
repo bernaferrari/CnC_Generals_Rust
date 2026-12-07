@@ -5,7 +5,7 @@ use crate::game_logic::{AIState, ObjectId};
 impl super::super::GameLogic {
     /// C++ `Object::onCollide` — walk contain-enter, crate pickup, and
     /// `FireWeaponCollide::onCollide` (`FireWeaponCollide.cpp:52-67`).
-    pub(in super::super) fn dispatch_host_collide_modules(
+    pub(crate) fn dispatch_host_collide_modules(
         &mut self,
         self_id: ObjectId,
         other_id: ObjectId,
@@ -13,7 +13,7 @@ impl super::super::GameLogic {
         self.dispatch_host_collide_modules_with_effects(self_id, other_id, &mut Default::default())
     }
 
-    pub(in super::super) fn dispatch_host_collide_modules_with_effects(
+    pub(crate) fn dispatch_host_collide_modules_with_effects(
         &mut self,
         self_id: ObjectId,
         other_id: ObjectId,
@@ -22,7 +22,7 @@ impl super::super::GameLogic {
         self.dispatch_host_collide_modules_at(self_id, other_id, None, effects)
     }
 
-    pub(in super::super) fn dispatch_host_collide_modules_at(
+    pub(crate) fn dispatch_host_collide_modules_at(
         &mut self,
         self_id: ObjectId,
         other_id: ObjectId,

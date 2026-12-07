@@ -188,7 +188,14 @@ fn installed_overlap_completes_death_and_promotion_before_armor_in_both_crush_pa
                     CRUSHER,
                     Vec3::new(if squish { -0.5 } else { 2.2 }, 0., 0.),
                 );
-                assert!(owner.apply_overlap_crush_check(CRUSHER, victim, false).unwrap());
+                if squish {
+                    // SquishCollide is victim-owned (SquishCollide.cpp:71-101):
+                    // the kill arrives through the victim's own onCollide module
+                    // walk, never through PhysicsBehavior::checkForOverlapCollision.
+                    owner.dispatch_host_collide_modules(victim, CRUSHER).unwrap();
+                } else {
+                    assert!(owner.apply_overlap_crush_check(CRUSHER, victim, false).unwrap());
+                }
                 assert_eq!(
                     events.try_iter().collect::<Vec<_>>(),
                     vec![(DIE, Some(CRUSHER.0)), (VETERAN, Some(CRUSHER.0))],
