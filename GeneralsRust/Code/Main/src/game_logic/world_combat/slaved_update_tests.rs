@@ -244,7 +244,11 @@ fn missing_master_unmanned_debits_live_power_before_the_next_tick() {
     let slave = owner.host_object_mut(drone).unwrap();
     slave.experience.level = crate::game_logic::VeterancyLevel::Elite;
     slave.experience.current = 200.0;
-    slave.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData::new());
+    // Elite rank implies the veterancy upgrade already activated the module.
+    slave.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
+        upgrade_active: true,
+        ..crate::game_logic::host_heal::HostDefaultAutoHealData::new()
+    });
 
     owner.update_owned_slaved_object(drone).unwrap();
 

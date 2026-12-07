@@ -2807,6 +2807,9 @@ fn default_auto_heal_trainable_heals_after_start_delay() {
         "trainable units inherit ModuleTag_DefaultAutoHealBehavior"
     );
 
+    // Retail: the module is inactive until the TriggeredBy
+    // Upgrade_Veterancy_ELITE/HEROIC upgrade fires — an unpromoted unit never
+    // self-heals, even well past StartHealingDelay.
     {
         let o = logic.host_object_mut(id).unwrap();
         o.health.current = 50.0;
@@ -2816,18 +2819,39 @@ fn default_auto_heal_trainable_heals_after_start_delay() {
     }
     logic.set_current_frame(0);
     logic.update_default_auto_heal().unwrap();
-    let mid = logic.host_object(id).unwrap().health.current;
+    logic.set_current_frame(u64::from(DEFAULT_AUTO_HEAL_START_DELAY_FRAMES));
+    logic.update_default_auto_heal().unwrap();
+    let rookie_health = logic.host_object(id).unwrap().health.current;
     assert!(
-        (mid - 50.0).abs() < 0.01,
-        "no heal during StartHealingDelay, got {mid}"
+        (rookie_health - 50.0).abs() < 0.01,
+        "inactive module must never heal unpromoted units, got {rookie_health}"
     );
 
-    logic.set_current_frame(u64::from(DEFAULT_AUTO_HEAL_START_DELAY_FRAMES));
+    // Promotion to elite activates the module (C++ onVeterancyLevelChanged →
+    // updateUpgradeModules → upgradeImplementation); the wake is
+    // UPDATE_SLEEP_NONE — the activation frame itself cannot pulse.
+    let promote_frame = u64::from(DEFAULT_AUTO_HEAL_START_DELAY_FRAMES);
+    logic.host_object_mut(id).unwrap().experience.level =
+        crate::game_logic::VeterancyLevel::Elite;
+    logic.set_current_frame(promote_frame + 1);
+    logic.update_default_auto_heal().unwrap();
+    {
+        let activated = logic.host_object(id).unwrap();
+        assert!(
+            activated.default_auto_heal.as_ref().unwrap().upgrade_active,
+            "elite rank must activate the veterancy self-heal module"
+        );
+        assert!(
+            (activated.health.current - 50.0).abs() < 0.01,
+            "activation frame cannot pulse (UPDATE_SLEEP_NONE wake)"
+        );
+    }
+    logic.set_current_frame(promote_frame + 2);
     logic.update_default_auto_heal().unwrap();
     let after = logic.host_object(id).unwrap().health.current;
     assert!(
         (after - (50.0 + DEFAULT_AUTO_HEAL_AMOUNT)).abs() < 0.01,
-        "must pulse HealingAmount=2 after StartHealingDelay (after={after})"
+        "elite self-heal pulse one frame after activation (after={after})"
     );
 
     // Full health sleeps forever; later combat must restart StartHealingDelay.

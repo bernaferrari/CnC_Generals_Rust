@@ -1228,6 +1228,16 @@ impl GameLogic {
                 let Some(obj) = self.objects.get_mut(&id) else {
                     continue;
                 };
+                // C++ Object::onVeterancyLevelChanged → updateUpgradeModules →
+                // UpgradeMux::attemptUpgrade: the module is TriggeredBy
+                // Upgrade_Veterancy_ELITE + Upgrade_Veterancy_HEROIC, so reaching
+                // elite/heroic rank activates it (upgradeImplementation wakes with
+                // UPDATE_SLEEP_NONE). Retail demotion paths go through the explicit
+                // undoUpgrade hook (unmanned enter); a module reset that way stays
+                // inactive here because the rider-change reset drops the rank below
+                // elite in the same breath, and reactivation requires a fresh
+                // promotion — exactly the retail re-evaluation outcome.
+                let veterancy = obj.experience.level;
                 // CPP AutoHealBehavior::update reads the receiving Body values,
                 // including small/zero maxima; no bootstrap estimate belongs here.
                 // Reads hoist above the module loan: the ledger facade borrows
@@ -1237,6 +1247,15 @@ impl GameLogic {
                 let Some(ah) = obj.default_auto_heal.as_mut() else {
                     continue;
                 };
+                if !ah.upgrade_active
+                    && matches!(
+                        veterancy,
+                        crate::game_logic::VeterancyLevel::Elite
+                            | crate::game_logic::VeterancyLevel::Heroic
+                    )
+                {
+                    ah.activate(frame);
+                }
                 ah.prepare_heal_amount(frame, health_current, health_maximum)
             };
             if amount > 0.0 {

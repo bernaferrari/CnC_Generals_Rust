@@ -1,10 +1,14 @@
 //! Host AutoHeal leftovers: DefaultAutoHealBehavior + ambulance radius pulse.
 //!
 //! Residual slice (playability):
-//! - Trainable units: C++ `ModuleTag_DefaultAutoHealBehavior` — StartsActive=Yes,
-//!   HealingAmount=**2**, HealingDelay=**1000**ms, StartHealingDelay=**5000**ms,
-//!   radius 0. Ctor `giveSelfUpgrade`; `update()` self-heals then sleeps forever
-//!   at max health; `onDamage` restarts after StartHealingDelay. HELD still heals.
+//! - Trainable units: C++ `ModuleTag_DefaultAutoHealBehavior` — **inactive by
+//!   default** (`m_initiallyActive` default false; the INI module has no
+//!   StartsActive), TriggeredBy **Upgrade_Veterancy_ELITE + Upgrade_Veterancy_HEROIC**,
+//!   HealingAmount=**10**, HealingDelay=**1000**ms, StartHealingDelay=**5000**ms,
+//!   radius 0. Ctor sleeps forever; `upgradeImplementation` (veterancy upgrade
+//!   activation) wakes with UPDATE_SLEEP_NONE; `update()` self-heals then sleeps
+//!   forever at max health; `onDamage` restarts after StartHealingDelay.
+//!   HELD still heals.
 //! - AmericaVehicleMedic / Ambulance: C++ `AutoHealBehavior` radius **pulse** —
 //!   - ModuleTag_22 infantry: HealingAmount=**4**, HealingDelay=**1000**ms,
 //!     Radius=**100**, KindOf=INFANTRY, StartsActive=Yes.
@@ -63,8 +67,8 @@ pub const AMBULANCE_TRANSPORT_HEALTH_REGEN_PERCENT_PER_SEC: f32 = 25.0;
 /// Retail TransportContain DamagePercentToUnits residual (honesty pack).
 pub const AMBULANCE_TRANSPORT_DAMAGE_PERCENT_TO_UNITS: f32 = 0.10;
 
-/// Retail `ModuleTag_DefaultAutoHealBehavior` HealingAmount residual.
-pub const DEFAULT_AUTO_HEAL_AMOUNT: f32 = 2.0;
+/// Retail `ModuleTag_DefaultAutoHealBehavior` HealingAmount residual (10).
+pub const DEFAULT_AUTO_HEAL_AMOUNT: f32 = 10.0;
 /// Retail DefaultAutoHeal HealingDelay = 1000 ms.
 pub const DEFAULT_AUTO_HEAL_DELAY_MS: u32 = 1000;
 /// Retail DefaultAutoHeal HealingDelay in logic frames (30 fps).
@@ -103,9 +107,12 @@ pub fn ambulance_pulse_ready(accum: &mut f32, dt: f32) -> bool {
 
 /// Per-object leftover `ModuleTag_DefaultAutoHealBehavior` residual.
 ///
-/// C++: StartsActive=Yes, HealingAmount=2, HealingDelay=1000ms, StartHealingDelay=5000ms,
-/// radius 0. Ctor `giveSelfUpgrade`; `update()` self-heals then sleeps forever at max
-/// health; `onDamage` restarts after StartHealingDelay. HELD (garrisoned) still heals.
+/// C++: no StartsActive (inactive by default; ctor sleeps forever), TriggeredBy
+/// Upgrade_Veterancy_ELITE + Upgrade_Veterancy_HEROIC, HealingAmount=10,
+/// HealingDelay=1000ms, StartHealingDelay=5000ms, radius 0. `upgradeImplementation`
+/// (elite/heroic promotion upgrade activation) wakes with UPDATE_SLEEP_NONE;
+/// `update()` self-heals then sleeps forever at max health; `onDamage` restarts
+/// after StartHealingDelay. HELD (garrisoned) still heals.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HostDefaultAutoHealData {
     /// Frame when the next self-heal pulse may run.
@@ -113,7 +120,8 @@ pub struct HostDefaultAutoHealData {
     /// Guard so onDamage cannot force a heal before HealingDelay after a pulse.
     pub soonest_heal_frame: u32,
     pub stopped: bool,
-    /// C++ `giveSelfUpgrade` from StartsActive=Yes.
+    /// C++ UpgradeMux `m_upgradeExecuted` — StartsActive=No, so false until the
+    /// veterancy ELITE/HEROIC upgrade activation.
     pub upgrade_active: bool,
     /// Set by leftover damage path; consumed on next tick.
     pub pending_damage: bool,
@@ -125,7 +133,7 @@ impl Default for HostDefaultAutoHealData {
             wake_frame: 0,
             soonest_heal_frame: 0,
             stopped: false,
-            upgrade_active: true,
+            upgrade_active: false,
             pending_damage: false,
         }
     }
@@ -143,6 +151,21 @@ impl HostDefaultAutoHealData {
         } else {
             None
         }
+    }
+
+    /// C++ UpgradeMux activation of the TriggeredBy veterancy upgrade
+    /// (`UpgradeMux::attemptUpgrade` → `giveSelfUpgrade` +
+    /// `AutoHealBehavior::upgradeImplementation` → `setWakeFrame(UPDATE_SLEEP_NONE)`).
+    /// UPDATE_SLEEP_NONE is one frame, so the first post-activation update —
+    /// and any pulse — cannot land on the activation frame itself.
+    /// Re-activation after `undo_upgrade` (unmanned reset) mirrors
+    /// `Object::updateUpgradeModules` re-attempting the module.
+    pub fn activate(&mut self, current_frame: u32) {
+        if self.upgrade_active {
+            return;
+        }
+        self.upgrade_active = true;
+        self.wake_frame = current_frame.saturating_add(1);
     }
 
     /// C++ AutoHealBehavior::onDamage for radius==0: reset StartHealingDelay.
@@ -666,21 +689,35 @@ mod tests {
                 .is_none()
         );
 
+        // Inactive by default (no StartsActive): damage is ignored and no
+        // pulse is admitted until the veterancy upgrade activation.
         d.on_damage(10);
-        assert_eq!(d.wake_frame, 10 + DEFAULT_AUTO_HEAL_START_DELAY_FRAMES);
+        assert_eq!(d.wake_frame, 0);
+        assert_eq!(d.tick_heal_amount(10 + DEFAULT_AUTO_HEAL_START_DELAY_FRAMES, 50.0, 100.0), 0.0);
+
+        // Upgrade_Veterancy_ELITE/HEROIC activation wakes with UPDATE_SLEEP_NONE
+        // (frame + 1); the activation frame itself cannot pulse.
+        d.activate(10);
+        assert_eq!(d.wake_frame, 11);
+        assert_eq!(d.tick_heal_amount(10, 50.0, 100.0), 0.0);
+        assert_eq!(d.tick_heal_amount(11, 50.0, 100.0), DEFAULT_AUTO_HEAL_AMOUNT);
+
+        d.on_damage(20);
+        assert_eq!(d.wake_frame, 20 + DEFAULT_AUTO_HEAL_START_DELAY_FRAMES);
         assert_eq!(
-            d.tick_heal_amount(10 + DEFAULT_AUTO_HEAL_START_DELAY_FRAMES - 1, 50.0, 100.0),
+            d.tick_heal_amount(20 + DEFAULT_AUTO_HEAL_START_DELAY_FRAMES - 1, 50.0, 100.0),
             0.0
         );
         assert_eq!(
-            d.tick_heal_amount(10 + DEFAULT_AUTO_HEAL_START_DELAY_FRAMES, 50.0, 100.0),
+            d.tick_heal_amount(20 + DEFAULT_AUTO_HEAL_START_DELAY_FRAMES, 50.0, 100.0),
             DEFAULT_AUTO_HEAL_AMOUNT
         );
         // At max health: sleep forever until damaged again.
         assert_eq!(
-            d.tick_heal_amount(10 + DEFAULT_AUTO_HEAL_START_DELAY_FRAMES + 30, 100.0, 100.0),
+            d.tick_heal_amount(20 + DEFAULT_AUTO_HEAL_START_DELAY_FRAMES + 30, 100.0, 100.0),
             0.0
         );
+        assert_eq!(DEFAULT_AUTO_HEAL_AMOUNT, 10.0);
     }
 
     #[test]

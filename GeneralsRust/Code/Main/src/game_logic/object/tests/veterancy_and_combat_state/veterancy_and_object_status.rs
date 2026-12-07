@@ -481,7 +481,12 @@ fn unmanned_enter_wipes_veterancy_and_auto_heal() {
     let mut vehicle = make_test_object();
     vehicle.experience.level = VeterancyLevel::Elite;
     vehicle.experience.current = 200.0;
-    vehicle.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData::new());
+    // Elite rank implies the TriggeredBy veterancy upgrade already activated
+    // the module (retail AutoHealBehavior is inactive until promoted).
+    vehicle.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
+        upgrade_active: true,
+        ..crate::game_logic::host_heal::HostDefaultAutoHealData::new()
+    });
     assert!(
         vehicle
             .default_auto_heal

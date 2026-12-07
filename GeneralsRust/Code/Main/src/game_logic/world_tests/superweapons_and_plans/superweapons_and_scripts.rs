@@ -1082,7 +1082,11 @@ End
         assert!(!car.status.is_carbomb);
         car.experience.level = crate::game_logic::VeterancyLevel::Elite;
         car.experience.current = 200.0;
-        car.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData::new());
+        // Elite rank implies the veterancy upgrade already activated the module.
+        car.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
+            upgrade_active: true,
+            ..crate::game_logic::host_heal::HostDefaultAutoHealData::new()
+        });
     }
     unconverted.apply_neutron_blast_at(Vec3::new(20.0, 0.0, 0.0), Team::USA, None, false).unwrap();
     let car = unconverted.host_object(id).unwrap();

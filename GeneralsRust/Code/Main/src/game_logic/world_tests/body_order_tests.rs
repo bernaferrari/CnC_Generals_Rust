@@ -29,8 +29,13 @@ pub(super) fn admit_injured_body(mut world: GameLogic) -> (GameLogic, ObjectId) 
 #[test]
 fn fixed_frame_auto_heal_commits_before_publication() {
     let (mut world, id) = injured_world();
+    // Pre-activated as an elite/heroic promotion would leave it: the retail
+    // module is inactive until the TriggeredBy veterancy upgrade fires.
     world.host_object_mut(id).unwrap().default_auto_heal =
-        Some(crate::game_logic::host_heal::HostDefaultAutoHealData::new());
+        Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
+            upgrade_active: true,
+            ..crate::game_logic::host_heal::HostDefaultAutoHealData::new()
+        });
     let before = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let frame = world.get_frame();
     world.tick_logic_frame_with_boundary(1.0 / 30.0, None, None, |_| {});
@@ -38,20 +43,20 @@ fn fixed_frame_auto_heal_commits_before_publication() {
     let object = world.host_object(id).unwrap();
     assert_eq!(
         (object.health.current, object.previous_health),
-        (42.0, 40.0)
+        (50.0, 40.0)
     );
-    assert_eq!(world.health_events.snapshot_heal()[0].health, 42.0);
+    assert_eq!(world.health_events.snapshot_heal()[0].health, 50.0);
     world.complete_presentation_observations();
     world.complete_presentation_observations();
     let after = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     assert_eq!(before.objects[0].health_current, 40.0);
-    assert_eq!(after.objects[0].health_current, 42.0);
+    assert_eq!(after.objects[0].health_current, 50.0);
     assert_eq!(
         after
             .events
             .iter()
             .filter(|event| matches!(
-                event, PresentationEvent::HealApplied { target, health: 42.0 } if *target == id
+                event, PresentationEvent::HealApplied { target, health: 50.0 } if *target == id
             ))
             .count(),
         1

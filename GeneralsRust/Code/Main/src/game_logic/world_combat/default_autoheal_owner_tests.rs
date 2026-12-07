@@ -10,6 +10,16 @@ use crate::game_logic::host_heal::{DEFAULT_AUTO_HEAL_DELAY_FRAMES, HostDefaultAu
 use crate::game_logic::{GameLogic, ObjectId, Player, Team};
 use glam::Vec3;
 
+/// A module whose veterancy ELITE/HEROIC upgrade activation already fired:
+/// `upgrade_active` with the pulse due immediately. The retail module is
+/// inactive until promoted, so these pulse-mechanics tests activate explicitly.
+fn activated_auto_heal() -> HostDefaultAutoHealData {
+    HostDefaultAutoHealData {
+        upgrade_active: true,
+        ..HostDefaultAutoHealData::new()
+    }
+}
+
 fn world(maximum: f32, initial: f32) -> (GameLogic, ObjectId) {
     let source = format!(
         "Object ReceivingDefaultAutoHeal\n KindOf = INFANTRY\n IsTrainable = Yes\n Body = ActiveBody BodyTag\n MaxHealth = {maximum}\n InitialHealth = {initial}\n End\nEnd\n"
@@ -37,7 +47,7 @@ fn world(maximum: f32, initial: f32) -> (GameLogic, ObjectId) {
         "creation installs trainable default"
     );
     // Bounded pulse admission, independent of the separate damage-delay path.
-    object.default_auto_heal = Some(HostDefaultAutoHealData::new());
+    object.default_auto_heal = Some(activated_auto_heal());
     (owner, id)
 }
 
@@ -63,7 +73,7 @@ fn receiving_default_autoheal_commits_history_with_self_source_and_isolates_peer
     let object = owner.host_object(id).unwrap();
     assert_eq!(
         (object.previous_health, object.health.current),
-        (20.0, 22.0)
+        (20.0, 30.0)
     );
     assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
     assert_eq!(object.last_damage_source, Some(id));
@@ -104,7 +114,7 @@ fn held_default_autoheal_keeps_processing_the_receiving_body() {
     assert!(object.is_held_disabled());
     assert_eq!(
         (object.previous_health, object.health.current),
-        (20.0, 22.0)
+        (20.0, 30.0)
     );
     assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
     assert_eq!(object.last_damage_source, Some(id));
@@ -120,7 +130,7 @@ fn default_autoheal_admission_uses_native_effectively_dead_flag_not_hp_predicate
     owner.frame = 29;
     owner.update_default_auto_heal().unwrap();
     let object = owner.host_object(id).unwrap();
-    assert_eq!((object.previous_health, object.health.current), (0.0, 2.0));
+    assert_eq!((object.previous_health, object.health.current), (0.0, 10.0));
     assert!(!object.status.effectively_dead);
     assert_eq!(object.last_damage_source, Some(id));
     assert_eq!(object.last_healing_timestamp, Some(29));
@@ -174,7 +184,7 @@ fn default_autoheal_bypasses_indestructible_and_delivers_healing_filtered_state_
     let object = owner.host_object(id).unwrap();
     assert_eq!(
         (object.previous_health, object.health.current),
-        (69.0, 71.0)
+        (69.0, 79.0)
     );
     assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
     assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
@@ -216,12 +226,12 @@ fn default_autoheal_uses_strict_body_comparison_below_small_native_maximum() {
     // Independently expose the epsilon sleep error without the old world
     // driver's invented maximum-health floor masking it.
     assert_eq!(
-        HostDefaultAutoHealData::new().tick_heal_amount(41, below, 0.5),
+        activated_auto_heal().tick_heal_amount(41, below, 0.5),
         crate::game_logic::host_heal::DEFAULT_AUTO_HEAL_AMOUNT
     );
     // Pure comparison controls; native authored Body admission rejects NaN.
     for (current, maximum) in [(f32::NAN, 0.5), (0.49, f32::NAN)] {
-        let mut helper = HostDefaultAutoHealData::new();
+        let mut helper = activated_auto_heal();
         assert_eq!(helper.tick_heal_amount(41, current, maximum), 0.0);
         assert_eq!(helper.wake_frame, 0);
     }
@@ -269,9 +279,9 @@ fn default_autoheal_owner_and_pulse_deadline_survive_real_world_snapshot() {
             assert_eq!(
                 object.health.current,
                 if frame == 51 + DEFAULT_AUTO_HEAL_DELAY_FRAMES {
-                    24.0
+                    40.0
                 } else {
-                    22.0
+                    30.0
                 }
             );
             assert_eq!(object.last_damage_source, Some(id));
@@ -317,7 +327,7 @@ fn default_autoheal_pulse_clocks_commit_after_released_body_callback_phase() {
         .apply_owned_healing(id, amount, Some(id))
         .expect("receiving native Body pulse");
     let object = owner.host_object(id).unwrap();
-    assert_eq!(object.health.current, 22.0);
+    assert_eq!(object.health.current, 30.0);
     assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
     assert_eq!(object.last_damage_source, Some(id));
     let helper = object.default_auto_heal.as_ref().unwrap();
