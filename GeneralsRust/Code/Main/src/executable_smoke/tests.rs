@@ -40,30 +40,35 @@ mod tests {
             ..Default::default()
         };
         let mut result = ExecutableSmokeResult::default();
-        let mut status = StatusSnap {
-            last_gameplay_cmd: "construct_ok:AmericaBarracks@200,300".into(),
-            ..Default::default()
-        };
-        let mut advance = |status: &StatusSnap| {
+        let status_path = dir.path().join("status");
+        let mut advance = |construction: &str| {
+            // The unrelated same-faction scaffold remains in the diagnostic count.
+            fs::write(
+                &status_path,
+                format!("last_gameplay_cmd=construct_ok:AmericaBarracks@200,300\nunder_construction=1\nconstruction={construction}\n"),
+            ).unwrap();
+            let status = parse_status(&status_path).unwrap();
             smoke_drive_gameplay_chain(
                 &mut state,
                 &mut result,
-                status,
+                &status,
                 &control,
                 ExecutableSmokeLaunch::HeadlessHost,
-            )
+            );
         };
 
-        advance(&status);
+        advance("");
         assert!(!control.exists());
-        status.under_construction = 1;
-        advance(&status);
+        advance("12:building");
         assert!(!control.exists());
-        status.under_construction = 0;
-        advance(&status);
+        advance("34:ready");
+        assert!(!control.exists());
+        advance("12:lost");
+        assert!(!control.exists());
+        advance("12:ready");
         assert_eq!(
             fs::read_to_string(control).unwrap().trim(),
-            "train_unit|template=AmericaInfantryRanger|auto_target=1",
+            "train_unit|template=AmericaInfantryRanger|construction_id=12",
         );
         assert!(state.train_sent);
     }

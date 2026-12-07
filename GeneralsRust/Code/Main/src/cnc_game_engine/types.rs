@@ -1223,6 +1223,7 @@ pub struct CnCGameEngine {
     /// Sticky: open_skirmish_menu / Skirmish UI was entered this host session.
     pub(crate) runtime_host_saw_skirmish_menu: bool,
     pub(crate) runtime_host_last_gameplay_cmd: String,
+    pub(super) runtime_host_construction: Option<super::runtime::RuntimeHostConstruction>,
     /// Optional map input for the next campaign launch from the main menu.
     #[cfg(feature = "game_client")]
     pub(super) runtime_host_campaign_map_override: Option<String>,

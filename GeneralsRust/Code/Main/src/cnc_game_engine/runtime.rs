@@ -23,6 +23,15 @@ pub(super) struct RuntimeUpdateTimings {
     pub(super) hud_and_post_update: Duration,
 }
 
+/// A construction command's exact admitted Object and controlling player.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct RuntimeHostConstruction {
+    pub(super) id: crate::game_logic::ObjectId,
+    pub(super) player: u32,
+    pub(super) generation: u64,
+    pub(super) epoch: u64,
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct RuntimeHostSnapshot {
     pub(super) state: String,
@@ -43,6 +52,7 @@ pub(super) struct RuntimeHostSnapshot {
     pub(super) under_construction: u32,
     /// One friendly scaffold's template and frozen construction fraction.
     pub(super) construction_sample: String,
+    pub(super) construction: Option<crate::executable_smoke::ConstructionStatus>,
     /// Match damage applied residual (host combat honesty).
     pub(super) match_damage_applied: f32,
     /// Match kill events residual (host combat honesty).
@@ -398,6 +408,7 @@ impl RuntimeHostBridge {
             logic_steps: 0,
             under_construction: 0,
             construction_sample: "-".to_string(),
+            construction: None,
             match_damage_applied: 0.0,
             match_kills: 0,
             selected_count: 0,
@@ -530,6 +541,9 @@ impl RuntimeHostBridge {
             "construction_sample={}\n",
             snapshot.construction_sample
         ));
+        if let Some(construction) = snapshot.construction {
+            payload.push_str(&format!("construction={}\n", construction.encode()));
+        }
         payload.push_str(&format!(
             "match_damage_applied={:.3}\n",
             snapshot.match_damage_applied

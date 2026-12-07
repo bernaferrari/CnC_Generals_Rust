@@ -557,6 +557,17 @@ impl CnCGameEngine {
                 self.runtime_host_last_gameplay_cmd = "train_fail_no_player".into();
                 return;
             };
+            let exact_producer = if let Some(id) = args.get("construction_id") {
+                let Some(id) = id.parse::<u32>().ok().filter(|id| {
+                    self.runtime_host_construction_status().is_some_and(|status| status.is_ready_for(*id))
+                }) else {
+                    self.runtime_host_last_gameplay_cmd = "train_fail_no_ready_barracks".into();
+                    return;
+                };
+                Some(crate::game_logic::ObjectId(id))
+            } else {
+                None
+            };
             // Wave 718: force-complete unfinished barracks is opt-in only.
             // Default fail-closed: train against already-constructed producers
             // (honest retail timing). Enable with force_complete=1 arg or
@@ -578,7 +589,7 @@ impl CnCGameEngine {
                     },
                 );
             let mut force_completed: Vec<crate::game_logic::ObjectId> = Vec::new();
-            if allow_force_complete {
+            if allow_force_complete && exact_producer.is_none() {
                 let mut unfinished: Vec<crate::game_logic::ObjectId> = if let Some(frame) =
                     self.last_presentation_frame.as_ref()
                 {
@@ -638,7 +649,9 @@ impl CnCGameEngine {
             // Prefer force-completed + presentation constructed producers.
             // Live full dual-scan is boot residual or fail-open when presentation
             // still marks force-completed barracks under_construction.
-            let producer = {
+            let producer = if exact_producer.is_some() {
+                exact_producer
+            } else {
                 let mut barracks: Vec<crate::game_logic::ObjectId> = Vec::new();
                 let mut any: Vec<crate::game_logic::ObjectId> = Vec::new();
                 let push = |is_barracks: bool,

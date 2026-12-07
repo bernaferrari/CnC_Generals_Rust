@@ -13,7 +13,7 @@ struct StatusSnap {
     startup_phase: String,
     selected_count: u32,
     local_mobile_units: u32,
-    under_construction: u32,
+    construction: Option<ConstructionStatus>,
     match_damage_applied: f32,
     match_kills: u32,
     last_gameplay_cmd: String,
@@ -93,7 +93,7 @@ fn parse_status(path: &Path) -> Option<StatusSnap> {
             "update_cpu_ms" => snap.update_cpu_ms = v.trim().parse().unwrap_or(0.0),
             "selected_count" => snap.selected_count = v.trim().parse().unwrap_or(0),
             "local_mobile_units" => snap.local_mobile_units = v.trim().parse().unwrap_or(0),
-            "under_construction" => snap.under_construction = v.trim().parse().unwrap_or(0),
+            "construction" => snap.construction = ConstructionStatus::decode(v.trim()),
             "match_damage_applied" => {
                 snap.match_damage_applied = v.trim().parse().unwrap_or(0.0);
             }

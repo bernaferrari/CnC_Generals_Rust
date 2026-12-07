@@ -586,34 +586,83 @@ impl CnCGameEngine {
         self.runtime_host_last_gameplay_cmd = "request_capture_ok".into();
     }
 
-    /// G3EnemyHunt temp diagnostic: on-demand env-gated roster dump for the
-    /// DozerConstruct — the previous residual reported ok on a queued command
-    /// that never created a building.
-    fn construct_result_after_place(&self, template: &str, p: glam::Vec3, force: bool) -> String {
-        let team = self.local_team_for_ui();
-        let uc = self
+    pub(in crate::cnc_game_engine) fn runtime_host_construction_status(
+        &self,
+    ) -> Option<crate::executable_smoke::ConstructionStatus> {
+        use crate::executable_smoke::{ConstructionPhase, ConstructionStatus};
+        let construction = self.runtime_host_construction?;
+        let phase = self
             .game_logic
-            .host_objects()
-            .registered_values()
-            .filter(|o| {
-                o.team == team
-                    && o.is_alive()
-                    && o.status.under_construction
-                    && (o.template_name.eq_ignore_ascii_case(template)
-                        || o.template_name.to_ascii_lowercase().contains("barracks"))
+            .host_object(construction.id)
+            .filter(|object| {
+                object.is_alive()
+                    && !object.status.sold
+                    && object.owner_player_id == Some(construction.player)
+                    && construction.player == self.local_player_id_for_ui()
+                    && self.game_logic.spawn_identity_matches(
+                        construction.id,
+                        construction.generation,
+                        construction.epoch,
+                    )
             })
-            .count();
-        if uc == 0 {
-            return format!("construct_fail_no_building:{template}");
-        }
-        if force {
-            format!("construct_ok_force:{template}@{},{}", p.x, p.z)
+            .map_or(ConstructionPhase::Lost, |object| {
+                if object.is_constructed() && object.building_data.is_some() {
+                    ConstructionPhase::Ready
+                } else {
+                    ConstructionPhase::Building
+                }
+            });
+        Some(ConstructionStatus {
+            id: construction.id.0,
+            phase,
+        })
+    }
+
+    /// Read the admitted Build task after placement to capture the new scaffold.
+    fn runtime_host_place_and_record_construction(
+        &mut self,
+        template: &str,
+        position: glam::Vec3,
+        builder: crate::game_logic::ObjectId,
+        player: u32,
+        force: bool,
+    ) {
+        let previous = self
+            .game_logic
+            .host_object(builder)
+            .and_then(|object| object.dozer_task_build_target());
+        self.place_structure_from_ui(template, position);
+        self.runtime_host_construction = self
+            .game_logic
+            .host_object(builder)
+            .and_then(|object| object.dozer_task_build_target())
+            .filter(|id| Some(*id) != previous)
+            .and_then(|id| self.game_logic.host_object(id))
+            .filter(|scaffold| {
+                scaffold.owner_player_id == Some(player)
+                    && scaffold.is_alive()
+                    && scaffold.status.under_construction
+            })
+            .map(|scaffold| super::super::runtime::RuntimeHostConstruction {
+                id: scaffold.id,
+                player,
+                generation: scaffold.visual_object_generation,
+                epoch: self.game_logic.host_visual_world_epoch(),
+            });
+        self.runtime_host_last_gameplay_cmd = if self.runtime_host_construction.is_none() {
+            format!("construct_fail_no_building:{template}")
+        } else if force {
+            format!(
+                "construct_ok_force:{template}@{},{}",
+                position.x, position.z
+            )
         } else {
-            format!("construct_ok:{template}@{},{}", p.x, p.z)
-        }
+            format!("construct_ok:{template}@{},{}", position.x, position.z)
+        };
     }
 
     pub(super) fn runtime_host_cmd_construct(&mut self, args: &HashMap<String, String>) {
+        self.runtime_host_construction = None;
         if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
             self.runtime_host_last_gameplay_cmd = "construct_fail_not_ingame".into();
         } else {
@@ -682,23 +731,17 @@ impl CnCGameEngine {
                 self.runtime_host_last_gameplay_cmd = "construct_fail_no_player".into();
                 return;
             };
-            // Prefer selected worker; else first friendly dozer/worker.
-            let mut builders: Vec<crate::game_logic::ObjectId> = self
-                .selected_objects
-                .iter()
-                .copied()
-                .filter(|id| {
-                    if let Some(frame) = self.last_presentation_frame.as_ref() {
-                        frame.alive_construct_builder_ids(team).contains(id)
-                    } else {
-                        // Wave 217: presentation required for construct builder identity.
-                        false
-                    }
-                })
+            let player = self.local_player_id_for_ui();
+            let owned_builders: Vec<_> = self.last_presentation_frame.as_ref()
+                .map(|frame| frame.alive_construct_builder_ids(team))
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|id| self.game_logic.host_object(*id)
+                    .is_some_and(|object| object.owner_player_id == Some(player)))
                 .collect();
-            // Wave 729: auto-pick producer/builder when selection empty is opt-in only.
-            // Default fail-closed: retail requires a real selection.
-            // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
+            let mut builders: Vec<_> = self.selected_objects.iter().copied()
+                .filter(|id| owned_builders.contains(id))
+                .collect();
             let allow_auto_target = args
                 .get("auto_target")
                 .or_else(|| args.get("pick_any"))
@@ -715,18 +758,12 @@ impl CnCGameEngine {
                         || s.eq_ignore_ascii_case("no"))
                 });
             if builders.is_empty() && allow_auto_target {
-                builders = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                    frame.alive_construct_builder_ids(team)
-                } else {
-                    // Presentation required (no live get_objects dual-read).
-                    Vec::new()
-                };
+                builders = owned_builders;
             }
             // Wave 719: free dozer spawn is opt-in only (default fail-closed).
             // Retail construct requires an existing builder. Vertical-slice smoke
             // may set spawn_dozer=1 / GENERALS_RUNTIME_HOST_CONSTRUCT_SPAWN_DOZER=1.
             // Wave 227: remember spawn pose so construct location needs no live get_object.
-            let mut spawned_builder_pose: Option<(crate::game_logic::ObjectId, glam::Vec3)> = None;
             let allow_spawn_dozer = args
                 .get("spawn_dozer")
                 .or_else(|| args.get("force_spawn_dozer"))
@@ -746,12 +783,7 @@ impl CnCGameEngine {
                 );
             if builders.is_empty() && allow_spawn_dozer {
                 let spawn_at = {
-                    let cc = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                        frame.first_friendly_command_center_position(team)
-                    } else {
-                        // Presentation required (no live get_objects dual-read).
-                        None
-                    };
+                    let cc = self.game_logic.player_command_center_position(player);
                     cc.unwrap_or(glam::Vec3::new(100.0, 0.0, 100.0))
                         + glam::Vec3::new(25.0, 0.0, 0.0)
                 };
@@ -763,7 +795,6 @@ impl CnCGameEngine {
                     }
                     if let Some(id) = self.host_create_object(name, team, spawn_at) {
                         builders.push(id);
-                        spawned_builder_pose = Some((id, spawn_at));
                         break;
                     }
                 }
@@ -773,7 +804,7 @@ impl CnCGameEngine {
                 self.runtime_host_last_gameplay_cmd = "construct_fail_no_dozer".into();
                 return;
             };
-            self.host_set_selection(self.current_player_id, vec![builder]);
+            self.host_set_selection(player, vec![builder]);
 
             // Location: explicit xyz, else near builder / local CC.
             let loc = if let (Some(x), Some(z)) = (
@@ -786,26 +817,8 @@ impl CnCGameEngine {
                     .unwrap_or(0.0);
                 glam::Vec3::new(x, y, z)
             } else {
-                let base = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                    frame
-                        .first_friendly_command_center_position(team)
-                        .or_else(|| {
-                            frame
-                                .objects
-                                .iter()
-                                .find(|o| o.id == builder && !o.destroyed)
-                                .map(|o| o.position)
-                        })
-                } else {
-                    // Presentation required (no live get_objects dual-read).
-                    None
-                }
-                .or_else(|| {
-                    // Wave 227: newly spawned dozer pose from spawn residual (no live get_object).
-                    spawned_builder_pose
-                        .filter(|(id, _)| *id == builder)
-                        .map(|(_, pos)| pos)
-                })
+                let base = self.game_logic.player_command_center_position(player)
+                    .or_else(|| self.game_logic.host_object(builder).map(|object| object.get_position()))
                 .unwrap_or(glam::Vec3::ZERO);
                 base + glam::Vec3::new(40.0, 0.0, 0.0)
             };
@@ -847,9 +860,7 @@ impl CnCGameEngine {
                     }
                 }
                 if let Some(p) = found {
-                    self.place_structure_from_ui(&template, p);
-                    self.runtime_host_last_gameplay_cmd =
-                        self.construct_result_after_place(&template, p, false);
+                    self.runtime_host_place_and_record_construction(&template, p, builder, player, false);
                 } else if args
                     .get("auto_target")
                     .or_else(|| args.get("force_place"))
@@ -862,16 +873,12 @@ impl CnCGameEngine {
                     // Opt-in residual: place at builder-forward offset when LBC
                     // rejects the whole search (map clutter / footprint mismatch).
                     let p = loc + glam::Vec3::new(80.0, 0.0, 80.0);
-                    self.place_structure_from_ui(&template, p);
-                    self.runtime_host_last_gameplay_cmd =
-                        self.construct_result_after_place(&template, p, true);
+                    self.runtime_host_place_and_record_construction(&template, p, builder, player, true);
                 } else {
                     self.runtime_host_last_gameplay_cmd = format!("construct_fail_lbc:{lbc}");
                 }
             } else {
-                self.place_structure_from_ui(&template, loc);
-                self.runtime_host_last_gameplay_cmd =
-                    self.construct_result_after_place(&template, loc, false);
+                self.runtime_host_place_and_record_construction(&template, loc, builder, player, false);
             }
         }
     }

@@ -2,7 +2,10 @@
 // control file. Mirrors the original `phase 2` match arm verbatim; only the
 // loop locals are `st.`-prefixed SmokeRunState fields.
 
-const SMOKE_TRAIN_RANGER: &str = "train_unit|template=AmericaInfantryRanger|auto_target=1";
+fn train_ranger_at_scaffold(control: &Path, id: u32) {
+    let request = format!("train_unit|template=AmericaInfantryRanger|construction_id={id}");
+    let _ = write_control(control, &[&request]);
+}
 
 /// Phase 2: InGame host command chain (select + move, then exit).
 /// Not WND widget clicks — still not playable_claim.
@@ -19,9 +22,6 @@ fn smoke_drive_gameplay_chain(
     control_path: &Path,
     launch: ExecutableSmokeLaunch,
 ) {
-    if st.saw_construct_ok && snap.under_construction > 0 {
-        st.saw_construct_under_construction = true;
-    }
     // P0 orders gate: select → move → attack, then exit (no construct ladder).
     if st.orders_goal {
         smoke_drive_orders_only_chain(st, result, snap, control_path);
@@ -100,7 +100,10 @@ fn smoke_drive_gameplay_chain(
                 .unwrap_or(false))
     {
         if snap.last_gameplay_cmd.starts_with("construct_ok") {
-            st.saw_construct_ok = true;
+            if let Some(status) = snap.construction {
+                st.saw_construct_ok = true;
+                st.construction_target.get_or_insert(status.id);
+            }
         }
         if snap.last_gameplay_cmd.starts_with("construct_") {
             st.construct_detail = snap.last_gameplay_cmd.clone();
@@ -127,9 +130,8 @@ fn smoke_drive_gameplay_chain(
             .get_or_insert_with(Instant::now)
             .elapsed();
         match construction_wait(
-            st.saw_construct_ok,
-            st.saw_construct_under_construction,
-            snap.under_construction,
+            st.construction_target,
+            snap.construction,
             elapsed,
             construction_timeout(
                 std::env::var("EXECUTABLE_SMOKE_CONSTRUCTION_TIMEOUT_SECS")
@@ -138,8 +140,8 @@ fn smoke_drive_gameplay_chain(
             ),
         ) {
             ConstructionWait::Pending => {}
-            ConstructionWait::Ready => {
-                let _ = write_control(&control_path, &[SMOKE_TRAIN_RANGER]);
+            ConstructionWait::Ready(id) => {
+                train_ranger_at_scaffold(control_path, id);
                 st.train_sent = true;
                 st.train_retry_started = Some(Instant::now());
                 st.gameplay_step = 4;
@@ -178,7 +180,9 @@ fn smoke_drive_gameplay_chain(
                 .map(|t| t.elapsed() >= Duration::from_secs(4))
                 .unwrap_or(false)
             {
-                let _ = write_control(&control_path, &[SMOKE_TRAIN_RANGER]);
+                if let Some(id) = st.construction_target {
+                    train_ranger_at_scaffold(control_path, id);
+                }
                 st.commanded_at = Some(Instant::now());
             }
             // stay on step 4 — bounded by train_retry_started
@@ -1224,9 +1228,6 @@ fn smoke_drive_gameplay_chain(
         if snap.last_gameplay_cmd.starts_with("move_ok") {
             st.saw_move_ok = true;
         }
-        if snap.last_gameplay_cmd.starts_with("construct_ok") {
-            st.saw_construct_ok = true;
-        }
         if snap.last_gameplay_cmd.starts_with("construct_") {
             st.construct_detail = snap.last_gameplay_cmd.clone();
         }
@@ -1470,12 +1471,13 @@ fn smoke_drive_gameplay_chain(
         // A completed scaffold can arrive during the independent late checks.
         if !st.saw_train_ok
             && st.saw_construct_ok
-            && st.saw_construct_under_construction
-            && snap.under_construction == 0
+            && let Some(id) = st.construction_target.filter(|id| {
+                snap.construction.is_some_and(|status| status.is_ready_for(*id))
+            })
             && st.commanded_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(4))
             && st.train_retry_started.is_none_or(|t| t.elapsed() < Duration::from_secs(75))
         {
-            let _ = write_control(&control_path, &[SMOKE_TRAIN_RANGER]);
+            train_ranger_at_scaffold(control_path, id);
             let now = Instant::now();
             st.train_sent = true;
             st.train_retry_started.get_or_insert(now);

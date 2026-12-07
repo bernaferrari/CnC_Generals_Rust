@@ -1523,6 +1523,7 @@ impl CnCGameEngine {
             runtime_host_ui_screen_override: None,
             runtime_host_saw_skirmish_menu: false,
             runtime_host_last_gameplay_cmd: String::new(),
+            runtime_host_construction: None,
             #[cfg(feature = "game_client")]
             runtime_host_campaign_map_override: None,
 

@@ -138,7 +138,7 @@ struct SmokeRunState {
     request_capture_detail: String,
     saw_skirmish_start_wnd_ok: bool,
     train_sent: bool,
-    saw_construct_under_construction: bool,
+    construction_target: Option<u32>,
     construct_wait_started: Option<Instant>,
     train_retry_started: Option<Instant>,
     save_retry_started: Option<Instant>,

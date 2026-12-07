@@ -1333,6 +1333,7 @@ impl CnCGameEngine {
             logic_steps: self.presentation_or_boot_logic_steps(),
             under_construction,
             construction_sample,
+            construction: self.runtime_host_construction_status(),
             match_damage_applied: self.match_damage_applied,
             match_kills: self.match_kills,
             selected_count,
