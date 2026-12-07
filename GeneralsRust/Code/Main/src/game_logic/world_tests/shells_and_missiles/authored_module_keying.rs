@@ -394,8 +394,12 @@ fn pathfinder_reveal_response_comes_from_authored_stealth_update() {
         let victim = logic.create_object(name, Team::USA, Vec3::ZERO).expect("victim");
         let enemy = logic.create_object("TestChinaGrunt", Team::China, Vec3::new(20.0, 0.0, 0.0)).expect("enemy");
         logic.host_object_mut(enemy).unwrap().vision_range = 300.0;
+        logic.host_object_mut(enemy).unwrap().next_mood_check_time = 999;
         logic.order_idle_enemies_to_attack_on_reveal(victim);
-        logic.host_object(enemy).unwrap().target == Some(victim)
+        // C++ wakeUpAndAttemptToTarget only wakes the mood check; normal
+        // auto-acquire decides engagement. No direct force-targeting.
+        let after = logic.host_object(enemy).unwrap();
+        after.next_mood_check_time != 999 && after.randomly_offset_mood_check && after.target.is_none()
     };
     assert!(run("TestSniperInfantry", true));
     assert!(!run("AmericaInfantryPathfinder", false), "sniper weapon and name do not enable reveal response");

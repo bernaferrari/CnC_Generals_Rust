@@ -73,30 +73,12 @@ impl GameLogic {
             .collect();
 
         for eid in idle_in_vision {
+            // C++ `wakeUpAndAttemptToTarget` (AIUpdate.cpp:4428-4437) does NOT
+            // force-target: it only sets `m_nextMoodCheckTime = now + random
+            // offset`, then normal mood/auto-acquire decides engagement.
             if let Some(enemy) = self.objects.get_mut(&eid) {
                 enemy.next_mood_check_time = now;
-                let can_attack = enemy.weapon.is_some()
-                    || enemy.is_kind_of(KindOf::Attackable)
-                    || enemy.can_attack()
-                    || matches!(
-                        enemy.object_type,
-                        ObjectType::Infantry | ObjectType::Vehicle | ObjectType::Aircraft
-                    );
-                if !can_attack
-                    || enemy.is_kind_of(KindOf::Structure)
-                    || enemy.is_kind_of(KindOf::Worker)
-                    || enemy.is_worker()
-                {
-                    continue;
-                }
-                enemy.set_target_with_operation(
-                    Some(victim_id),
-                    &mut self.attack_events,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.frame,
-                    &mut crate::game_logic::ScriptPresentationEffects::default()
-                        .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                );
+                enemy.randomly_offset_mood_check = true;
             }
         }
     }

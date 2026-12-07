@@ -2428,10 +2428,14 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     game_logic.mark_stealth_detected(tunnel_id, 0);
     assert!(!game_logic.host_object(tunnel_id).unwrap().status.detected);
     assert!(game_logic.host_object(tunnel_id).unwrap().stealth_update.detection_expires_frame > game_logic.frame);
-    assert_eq!(
-        game_logic.host_object(enemy_id).unwrap().target,
-        Some(tunnel_id),
-        "OrderIdleEnemiesToAttackMeUponReveal wakes the idle enemy"
+    // C++ wakeUpAndAttemptToTarget only arms the mood check; normal
+    // auto-acquire decides engagement. No direct force-targeting.
+    let enemy_after = game_logic.host_object(enemy_id).unwrap();
+    assert!(
+        enemy_after.next_mood_check_time == game_logic.frame
+            && enemy_after.randomly_offset_mood_check
+            && enemy_after.target.is_none(),
+        "OrderIdleEnemiesToAttackMeUponReveal wakes the idle enemy mood check"
     );
 }
 
