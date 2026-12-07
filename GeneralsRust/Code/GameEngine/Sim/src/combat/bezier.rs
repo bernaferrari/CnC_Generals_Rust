@@ -171,17 +171,20 @@ impl BezierSegment {
             + target_vector.z * target_vector.z)
             .sqrt();
 
-        if target_distance < 0.001 {
-            // Degenerate case - all points the same
-            return Self::new(control_points);
-        }
-
-        // Normalize target vector (C++ line 407)
-        let normalized = Coord3D::new(
-            target_vector.x / target_distance,
-            target_vector.y / target_distance,
-            target_vector.z / target_distance,
-        );
+        // Normalize target vector (C++ line 407). C++ Vector3::Normalize leaves a
+        // zero vector unchanged — there is no degenerate early-out. For a
+        // coincident start/target the normalized vector stays zero, so the inner
+        // control points keep the shared start/target XY below and still receive
+        // the terrain-derived Z adjustment, exactly like the C++ fall-through.
+        let normalized = if target_distance != 0.0 {
+            Coord3D::new(
+                target_vector.x / target_distance,
+                target_vector.y / target_distance,
+                target_vector.z / target_distance,
+            )
+        } else {
+            target_vector
+        };
 
         // Calculate intermediate points along horizontal path (C++ lines 408-414)
         let first_point_along = Coord3D::new(
