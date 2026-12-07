@@ -686,12 +686,13 @@ fn particle_uplink_sound() {
             "PREPARING must note UnpackToIdleSoundLoop"
         );
     }
-    // Long impact window can also hit CHARGING → PoweringUpSoundLoop.
-    // begin_charge = impact - (ReadyDelay+RaiseAntenna+BeginCharge) =
-    // impact - 350; use impact_frame 350 so frame 0 is CHARGING.
-    // Default impact_delay (BeamTravelTime 75f) only covers PREPARING at activate.
+    // Long recharge window can also hit CHARGING → PoweringUpSoundLoop.
+    // begin_charge = ready_frame - (ReadyDelay+RaiseAntenna+BeginCharge) =
+    // ready_frame - 350; use particle_ready_frame 350 so frame 0 is CHARGING.
+    // Default ready-frame placeholder (BeamTravelTime 75f) only covers
+    // PREPARING at activate.
     if let Some(s) = reg.strikes.get_mut(&id) {
-        s.impact_frame = 350;
+        s.particle_ready_frame = 350;
         s.particle_status = ParticleUplinkStatus::Idle;
         s.particle_status_peak = ParticleUplinkStatus::Idle;
     }

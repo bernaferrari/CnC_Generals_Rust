@@ -1109,7 +1109,7 @@ fn particle_cannon_queues_charge_unpack_and_firing_loops() {
             .special_power_strikes_mut()
             .get_mut(id)
             .expect("strike");
-        strike.impact_frame = 350;
+        strike.particle_ready_frame = 350;
         strike.particle_status = ParticleUplinkStatus::Idle;
         strike.particle_status_peak = ParticleUplinkStatus::Idle;
     }

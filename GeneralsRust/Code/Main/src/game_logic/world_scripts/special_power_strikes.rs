@@ -2379,6 +2379,41 @@ impl GameLogic {
         );
     }
 
+    /// C++ ParticleUplinkCannonUpdate.cpp:398-401 — the not-attacking charge
+    /// staging anchors ready-to-fire at the owning structure's special-power
+    /// ready frame (`m_specialPowerModule->isReady() ? now : getReadyFrame()`),
+    /// not the strike impact frame. The host owns object special-power timers
+    /// (countdown seconds, 30 logic frames/sec); stamps every queued
+    /// ParticleCannon strike before the intensity schedule advances.
+    /// Retired/missing owners keep their last stamp (Sim resolver `None`).
+    fn stamp_particle_ready_frames(&mut self) {
+        let frame = self.frame;
+        let objects = &self.objects;
+        self.special_power_strikes
+            .stamp_particle_ready_frames(|source| {
+                let object = objects.get(&source)?;
+                for power in [
+                    crate::command_system::SpecialPowerType::SuperweaponParticleCannon,
+                    crate::command_system::SpecialPowerType::ParticleCannon,
+                ] {
+                    if object
+                        .thing()
+                        .template
+                        .special_power_module_for_command(&power)
+                        .is_some()
+                    {
+                        // Ready when remaining hits 0 → anchor `now` (C++ isReady);
+                        // paused/disabled countdowns freeze, so the frame slides
+                        // exactly like C++ pauseCountdown sliding availableOnFrame.
+                        let remaining = object.special_power_countdown_seconds(&power);
+                        let frames_left = (remaining.max(0.0) * 30.0).ceil() as u32;
+                        return Some(frame.saturating_add(frames_left));
+                    }
+                }
+                None
+            });
+    }
+
     /// Tick residual Particle Uplink continuous beam fields after charge residual.
     /// Manual drive + WidthGrow grow/hold/decay + outer-node honesty residual closed.
     /// Intensity schedule (CHARGING/PREPARING/ALMOST_READY/POSTFIRE/PACKING) +
@@ -2396,6 +2431,8 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let frame = self.frame;
+        // Recharge ready-countdown anchor (C++ 398-401) precedes both advance paths.
+        self.stamp_particle_ready_frames();
         if self.special_power_strikes.beam_fields().is_empty() {
             self.apply_pending_special_power_overrides();
             // Queued Particle Cannon charge audio and SCUD pre-attack still run.

@@ -585,8 +585,9 @@ pub fn particle_client_effects_for_status(status: ParticleUplinkStatus) -> Parti
 /// - `beginChargeFrame <= now` → CHARGING
 /// - else IDLE
 ///
-/// Host residual anchors `ready_to_fire_frame` at the ParticleCannon impact
-/// frame (beam spawn / orbital birth residual).
+/// `ready_to_fire_frame` is the owning structure's special-power ready frame
+/// (C++ `isReady() ? now : getReadyFrame()`); the host stamps it onto the
+/// strike each frame — see `apply_particle_charge_status`.
 pub fn particle_status_for_ready_countdown(
     now: u32,
     ready_to_fire_frame: u32,

@@ -701,6 +701,24 @@ impl HostSpecialPowerStrikeRegistry {
         self.strikes.get_mut(&id)
     }
 
+    /// Stamp the per-frame ready-countdown anchor for queued ParticleCannon
+    /// strikes (C++ ParticleUplinkCannonUpdate.cpp:398-401:
+    /// `isReady() ? now : getReadyFrame()` on the owning structure's special
+    /// power module). `resolve` maps a source object to that ready frame;
+    /// `None` (missing/retired owner) keeps the last stamp.
+    pub fn stamp_particle_ready_frames(&mut self, resolve: impl Fn(ObjectId) -> Option<u32>) {
+        for strike in self.strikes.values_mut() {
+            if strike.kind != HostSuperweaponKind::ParticleCannon
+                || strike.phase != HostStrikePhase::Queued
+            {
+                continue;
+            }
+            if let Some(frame) = resolve(strike.source_object) {
+                strike.particle_ready_frame = frame;
+            }
+        }
+    }
+
     /// Apply CarpetBomb faction residual and rebuild once-at-queue OCL points/frames.
     pub fn apply_carpet_tier(
         &mut self,
@@ -879,6 +897,9 @@ impl HostSpecialPowerStrikeRegistry {
             a10_formation_size_applications: 0,
             multi_strike_applied: 0,
             committed_deliveries: Vec::new(),
+            // Pre-stamp placeholder; the host stamps the owning structure's
+            // special-power ready frame before the schedule advances.
+            particle_ready_frame: impact_frame,
             particle_status: ParticleUplinkStatus::Idle,
             particle_status_peak: ParticleUplinkStatus::Idle,
             particle_intensity_transitions: 0,

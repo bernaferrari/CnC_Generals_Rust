@@ -57,6 +57,14 @@ pub struct HostSpecialPowerStrike {
     /// Formation indices already committed, independent of delivery order.
     #[serde(default)]
     pub committed_deliveries: Vec<u32>,
+    /// ParticleCannon ready-countdown anchor: absolute frame the owning
+    /// structure's special power becomes ready
+    /// (C++ `m_specialPowerModule->isReady() ? now : getReadyFrame()`).
+    /// Stamped by the host each frame before the intensity schedule advances;
+    /// initialized to `impact_frame` at queue as a pre-stamp placeholder.
+    /// Ignored for non-ParticleCannon kinds.
+    #[serde(default)]
+    pub particle_ready_frame: u32,
     /// ParticleCannon intensity-schedule status residual (pre-fire countdown).
     /// Ignored for non-ParticleCannon kinds.
     #[serde(default)]
@@ -367,7 +375,10 @@ pub struct HostStrikeImpactPlan {
 
 /// Apply pre-fire intensity schedule residual onto a ParticleCannon strike.
 ///
-/// Anchors ready-to-fire at `strike.impact_frame` (host beam spawn residual).
+/// C++ ParticleUplinkCannonUpdate.cpp:398-401: the not-attacking countdown
+/// staging anchors ready-to-fire at the owning structure's special-power
+/// ready frame (`isReady() ? now : getReadyFrame()`), stamped onto
+/// `strike.particle_ready_frame` by the host each frame.
 pub fn apply_particle_charge_status(
     strike: &mut HostSpecialPowerStrike,
     now: u32,
@@ -375,7 +386,7 @@ pub fn apply_particle_charge_status(
     if strike.kind != HostSuperweaponKind::ParticleCannon {
         return None;
     }
-    let next = particle_status_for_ready_countdown(now, strike.impact_frame);
+    let next = particle_status_for_ready_countdown(now, strike.particle_ready_frame);
     if next == strike.particle_status {
         return None;
     }
