@@ -296,9 +296,16 @@ mod tests {
             world.host_object(dozer).unwrap().ai_state(),
             AIState::Moving
         );
+        // AI-sourced moves (C++ aiMoveToPosition) defer path assignment to the
+        // object's movement update; the synchronous evidence is the machine goal.
         assert_eq!(
-            world.host_object(dozer).unwrap().path_goal_position,
-            Some(home)
+            world
+                .host_object(dozer)
+                .unwrap()
+                .capture_base_ai_continuation()
+                .goals
+                .position,
+            home
         );
         assert!(world.ai_manager.ai_players[&2].repair_dozer.is_none());
     }
