@@ -239,14 +239,24 @@ pub(super) fn on_collide(
 
     let other_immobile = other.is_kind_of(KindOf::Immobile);
 
-    // AI processCollision may refuse bounce. Dead/parachuting vs immobile still bounce.
-    // The dyn AIUpdateInterface has no process_collision; default is allow force
-    // (C++ returns true unless the locomotor refuses). Ignored-obstacle is handled above.
-    if obj.get_ai().is_some()
-        && !((obj.is_effectively_dead() || obj.test_status(ObjectStatusTypes::Parachuting))
+    // C++ PhysicsUpdate.cpp:1255-1267 — AI objects move under their own
+    // initiative, not by getting bounced. The AI processCollision veto decides
+    // blocked/stuck state and may shoo infantry aside; dead/parachuting units
+    // colliding with something immobile still bounce.
+    if let Some(ai) = obj.get_ai() {
+        if !((obj.is_effectively_dead() || obj.test_status(ObjectStatusTypes::Parachuting))
             && other_immobile)
-    {
-        // Continue — apply bounce unless collide force is off.
+        {
+            // C++ grants the force only when processCollision returns true,
+            // which is rare. Lock contention denies it, matching that majority.
+            let do_force = match ai.try_lock() {
+                Ok(mut ai) => ai.process_collision(&obj, &other),
+                Err(_) => false,
+            };
+            if !do_force {
+                return;
+            }
+        }
     }
 
     let Some(ContactOverlap {

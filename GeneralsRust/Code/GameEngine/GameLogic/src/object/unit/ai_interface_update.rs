@@ -2143,6 +2143,10 @@ impl UnitAIUpdate {
     pub(super) fn get_num_frames_blocked(&self) -> u32 {
         self.runtime.get_num_frames_blocked()
     }
+    /// C++ `m_blockedFrames` write — the collision veto owns this transition.
+    pub(super) fn set_num_frames_blocked(&mut self, frames: u32) {
+        self.runtime.data.blocked_frames = frames;
+    }
     pub(super) fn destroy_path(&mut self) {
         self.runtime.destroy_path()
     }

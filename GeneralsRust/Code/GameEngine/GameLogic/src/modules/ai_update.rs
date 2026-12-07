@@ -1495,4 +1495,438 @@ pub trait AIUpdateInterface: Send + Sync + std::fmt::Debug {
 
     /// C++ AIUpdateInterface::clearWaypointQueue — drop queued waypoints first.
     fn clear_waypoint_queue(&mut self) {}
+
+    /// C++ AIUpdateInterface::processCollision (AIUpdate.cpp:1410-1566).
+    /// Returns true if the physics collide should apply the force — normally
+    /// not. Also determines whether the unit is blocked and, if so, stuck,
+    /// and asks blocking infantry to move out of the way.
+    fn process_collision(&mut self, object: &Object, other: &Object) -> bool {
+        process_collision_impl(self, object, other)
+    }
+
+    /// C++ `m_blockedFrames` write (AIUpdate.cpp); pair of
+    /// [`AIUpdateInterface::get_num_frames_blocked`].
+    fn set_num_frames_blocked(&mut self, _frames: u32) {}
+}
+
+// ---------------------------------------------------------------------------
+// C++ AIUpdateInterface::processCollision support (AIUpdate.cpp:1234-1566).
+// The logic is object/AI state only, so it lives in free functions shared by
+// the trait default method above.
+// ---------------------------------------------------------------------------
+
+/// Read-only snapshot of one participant in a unit/unit collision, matching
+/// the state C++ reads through virtuals and Object accessors.
+struct CollisionObjectState {
+    id: ObjectID,
+    position: Coord3D,
+    direction: (Real, Real),
+    velocity: Vec3D,
+    has_physics: bool,
+    is_infantry: bool,
+    is_vehicle: bool,
+    is_dozer: bool,
+    moving: bool,
+    ground: bool,
+    dead: bool,
+    path_destination: Option<Coord3D>,
+    frames_blocked: u32,
+    formation_id: FormationID,
+}
+
+fn collision_object_state<A: AIUpdateInterface + ?Sized>(
+    obj: &Object,
+    ai: &A,
+) -> CollisionObjectState {
+    let (velocity, has_physics) = obj
+        .get_physics()
+        .and_then(|physics| physics.access().ok().map(|physics| physics.get_velocity()))
+        .map(|velocity| (velocity, true))
+        .unwrap_or((Vec3D::ZERO, false));
+    CollisionObjectState {
+        id: obj.get_id(),
+        position: *obj.get_position(),
+        direction: obj.get_unit_direction_vector_2d(),
+        velocity,
+        has_physics,
+        is_infantry: obj.is_kind_of(KindOf::Infantry),
+        is_vehicle: obj.is_kind_of(KindOf::Vehicle),
+        is_dozer: obj.is_kind_of(KindOf::Dozer),
+        moving: ai.is_moving(),
+        ground: ai.is_doing_ground_movement(),
+        dead: ai.is_ai_in_dead_state(),
+        path_destination: ai.get_path_destination(),
+        frames_blocked: ai.get_num_frames_blocked(),
+        formation_id: obj.get_formation_id(),
+    }
+}
+
+fn collision_relative_angle(direction: (Real, Real), vector_to_target: (Real, Real)) -> Real {
+    let facing_angle = direction.1.atan2(direction.0);
+    let target_angle = vector_to_target.1.atan2(vector_to_target.0);
+    let mut angle = target_angle - facing_angle;
+    while angle > std::f32::consts::PI {
+        angle -= std::f32::consts::PI * 2.0;
+    }
+    while angle < -std::f32::consts::PI {
+        angle += std::f32::consts::PI * 2.0;
+    }
+    angle
+}
+
+/// C++ AIUpdateInterface::hasHigherPathPriority (AIUpdate.cpp).
+fn collision_higher_path_priority(owner: &CollisionObjectState, other: &CollisionObjectState) -> bool {
+    if owner.is_dozer && !other.is_dozer {
+        return true;
+    }
+    if !owner.is_dozer && other.is_dozer {
+        return false;
+    }
+    if owner.is_vehicle && other.is_infantry {
+        return true;
+    }
+    if owner.is_infantry && other.is_vehicle {
+        return false;
+    }
+
+    let dot = owner.direction.0 * other.direction.0 + owner.direction.1 * other.direction.1;
+    if dot <= 0.0 {
+        return owner.id < other.id;
+    }
+
+    let combined = (
+        owner.direction.0 + other.direction.0,
+        owner.direction.1 + other.direction.1,
+    );
+    let vector_to_other = (
+        other.position.x - owner.position.x,
+        other.position.y - owner.position.y,
+    );
+    let dot_product = combined.0 * vector_to_other.0 + combined.1 * vector_to_other.1;
+    if dot_product > 0.0 {
+        return false;
+    }
+    if dot_product < 0.0 {
+        return true;
+    }
+    owner.id < other.id
+}
+
+/// C++ AIUpdateInterface::blockedBy (AIUpdate.cpp:1272-1398). `can_crush` is
+/// `obj->canCrushOrSquish(other, TEST_CRUSH_OR_SQUISH)` computed by the
+/// caller, which owns the object pair.
+fn collision_blocked_by(
+    owner: &CollisionObjectState,
+    other: &CollisionObjectState,
+    can_crush: bool,
+) -> bool {
+    if !owner.moving {
+        return false;
+    }
+    // C++ ignores obstacles when within one pathfind cell of the final goal.
+    if let Some(goal) = owner.path_destination {
+        let dx = (goal.x - owner.position.x).abs();
+        let dy = (goal.y - owner.position.y).abs();
+        if dx < crate::path::PATHFIND_CELL_SIZE_F && dy < crate::path::PATHFIND_CELL_SIZE_F {
+            return false;
+        }
+    }
+    if can_crush {
+        return false; // just run over them.
+    }
+    if !other.ground {
+        return false; // can't be blocked if the other is airborne.
+    }
+
+    let dx = owner.position.x - other.position.x;
+    let dy = owner.position.y - other.position.y;
+    let cur_dist_sqr = dx * dx + dy * dy;
+
+    let dot_dir = owner.direction.0 * other.direction.0 + owner.direction.1 * other.direction.1;
+    if owner.is_infantry && other.is_infantry {
+        // If we are crossing, just pass through.
+        if dot_dir <= 0.25 {
+            return false;
+        }
+    }
+
+    let same_cell = crate::path::PATHFIND_CELL_SIZE_F * crate::path::PATHFIND_CELL_SIZE_F * 0.0001;
+    if cur_dist_sqr < same_cell {
+        // Somehow 2 units ended up on the same grid. Lowest path priority wins.
+        return collision_higher_path_priority(owner, other);
+    }
+
+    if owner.frames_blocked > LOGICFRAMES_PER_SECOND && dot_dir <= 0.0 {
+        return false;
+    }
+
+    let vector_to_other = (
+        other.position.x - owner.position.x,
+        other.position.y - owner.position.y,
+    );
+    let collision_angle = collision_relative_angle(owner.direction, vector_to_other);
+    let other_angle = collision_relative_angle(other.direction, (-vector_to_other.0, -vector_to_other.1));
+    if collision_angle > std::f32::consts::PI / 2.0 || collision_angle < -std::f32::consts::PI / 2.0 {
+        return false; // we're moving away.
+    }
+
+    let mut angle_limit = std::f32::consts::PI / 4.0;
+    if !other.moving {
+        angle_limit *= 0.75;
+    }
+    if collision_angle > angle_limit || collision_angle < -angle_limit {
+        if dot_dir <= 0.0 {
+            return false;
+        }
+        if other.moving && (other_angle > angle_limit || other_angle < -angle_limit) {
+            // See if we're running into each other.
+            let adjusted_dx = dx + owner.direction.0 - other.direction.0;
+            let adjusted_dy = dy + owner.direction.1 - other.direction.1;
+            if cur_dist_sqr > adjusted_dx * adjusted_dx + adjusted_dy * adjusted_dy {
+                if collision_higher_path_priority(owner, other) {
+                    return false;
+                }
+            } else {
+                return false;
+            }
+        } else {
+            return false;
+        }
+    }
+
+    !other.dead
+}
+
+/// C++ AIUpdateInterface::calculateMaxBlockedSpeed (AIUpdate.cpp:1234-1268).
+fn collision_max_blocked_speed(
+    owner: &CollisionObjectState,
+    other: &CollisionObjectState,
+    cur_max_blocked_speed: Real,
+) -> Real {
+    let mut vector_to_other = (
+        other.position.x - owner.position.x,
+        other.position.y - owner.position.y,
+    );
+    let length =
+        (vector_to_other.0 * vector_to_other.0 + vector_to_other.1 * vector_to_other.1).sqrt();
+    if length > 0.0 {
+        vector_to_other.0 /= length;
+        vector_to_other.1 /= length;
+    }
+
+    let dot_product = vector_to_other.0 * other.direction.0 + vector_to_other.1 * other.direction.1;
+    if dot_product < 0.0 {
+        return 0.0; // They are running into us.
+    }
+    if !other.has_physics {
+        return cur_max_blocked_speed;
+    }
+
+    let mut other_velocity = other.velocity;
+    other_velocity.z = 0.0;
+    let away_speed = other_velocity.length() * dot_product;
+    let towards_dot = vector_to_other.0 * owner.direction.0 + vector_to_other.1 * owner.direction.1;
+    if towards_dot <= 0.0 {
+        // Unexpected — we are moving away. Shouldn't be blocked.
+        return cur_max_blocked_speed;
+    }
+
+    let mut max_speed = away_speed / towards_dot;
+    if other.formation_id != FormationID::NONE && owner.formation_id == other.formation_id {
+        max_speed *= 0.55; // don't let formations crowd each other.
+    }
+    max_speed.min(cur_max_blocked_speed)
+}
+
+/// C++ AIUpdateInterface::processCollision (AIUpdate.cpp:1410-1566). Generic
+/// over the concrete AI so the trait default method can delegate with `Self`.
+fn process_collision_impl<A: AIUpdateInterface + ?Sized>(
+    ai: &mut A,
+    object: &Object,
+    other: &Object,
+) -> bool {
+    if ai.get_ignore_collisions_until() > TheGameLogic::get_frame() {
+        return false;
+    }
+    if ai.get_can_path_through_units() {
+        return false;
+    }
+    let Some(other_ai_arc) = other.get_ai() else {
+        return false;
+    };
+    if !ai.is_doing_ground_movement() {
+        return false;
+    }
+
+    let object_id = object.get_id();
+    let self_moving = ai.is_moving();
+
+    // Commands deferred until the other AI's lock is released. C++ issues
+    // them inline; the Rust port cannot execute a command on one AI while
+    // holding the other's mutex without risking lock-order inversion.
+    let mut other_move_away_from_us = false;
+    let mut self_move_away_from_other = false;
+    let mut self_separate_idle = false;
+    let mut other_separate_idle = false;
+
+    {
+        let Ok(other_ai) = other_ai_arc.try_lock() else {
+            return false;
+        };
+        if !other_ai.is_doing_ground_movement() {
+            return false;
+        }
+        let other_moving = other_ai.is_moving();
+
+        if self_moving {
+            let can_crush =
+                object.can_crush_or_squish(other, crate::object::CrushSquishTestType::TestCrushOrSquish);
+            let us = collision_object_state(object, ai);
+            let them = collision_object_state(other, &*other_ai);
+            if collision_blocked_by(&us, &them, can_crush) {
+                // C++ panicking infantry bounce off other humans; the Rust
+                // port has no AI_PANIC state, so that branch cannot occur.
+                ai.set_is_blocked(true); // we are blocked.
+                if other_moving && other_ai.is_waiting_for_path() {
+                    return false; // let them get their path;
+                }
+
+                let max_speed =
+                    collision_max_blocked_speed(&us, &them, ai.get_cur_max_blocked_speed());
+                if max_speed < ai.get_cur_max_blocked_speed() {
+                    ai.set_cur_max_blocked_speed(max_speed);
+                }
+
+                let mut shooed_infantry = false;
+                if !other_ai.is_moving_away_from(object_id)
+                    && other.is_kind_of(KindOf::Infantry)
+                    && !object.is_kind_of(KindOf::Infantry)
+                {
+                    // Prevent busy units from being told to move out of the way!
+                    if other.test_status(ObjectStatusTypes::IsUsingAbility) || other_ai.is_busy() {
+                        return false;
+                    }
+                    other_move_away_from_us = true;
+                    shooed_infantry = true;
+                }
+
+                if !shooed_infantry {
+                    if ai.get_num_frames_blocked() == 0 {
+                        ai.set_num_frames_blocked(1);
+                    }
+                    if !ai.need_to_rotate() {
+                        // Already pointing in the right direction — may be stuck.
+                        if !other_moving {
+                            ai.set_blocked_and_stuck(true);
+                            return false;
+                        }
+                        // See if other is blocked by us.
+                        let other_crush =
+                            other.can_crush_or_squish(object, crate::object::CrushSquishTestType::TestCrushOrSquish);
+                        if collision_blocked_by(&them, &us, other_crush)
+                            && !other_ai.need_to_rotate()
+                        {
+                            // Deadlocked. Lowest path priority gets out of the way.
+                            if !collision_higher_path_priority(&us, &them) {
+                                self_move_away_from_other = true;
+                            }
+                        }
+                    } else {
+                        // We are rotating, so don't accumulate blocked frames.
+                        ai.set_num_frames_blocked(1);
+                    }
+                }
+            }
+        } else {
+            if ai.is_ai_in_dead_state() {
+                // Dead infantry get pushed around by crushers.
+                if object.is_kind_of(KindOf::Infantry)
+                    && other.can_crush_or_squish(object, crate::object::CrushSquishTestType::TestSquishOnly)
+                {
+                    return true;
+                }
+            }
+
+            let dx = object.get_position().x - other.get_position().x;
+            let dy = object.get_position().y - other.get_position().y;
+            let cur_d_sqr = dx * dx + dy * dy;
+            if !other_moving && cur_d_sqr < crate::path::PATHFIND_CELL_SIZE_F * crate::path::PATHFIND_CELL_SIZE_F * 0.25 {
+                // Units ended up on top of each other; shouldn't happen.
+                if ai.is_busy() {
+                    return false;
+                }
+                if object.test_status(ObjectStatusTypes::IsUsingAbility) {
+                    return false; // doing a special ability; shouldn't move now.
+                }
+                self_separate_idle = ai.is_idle();
+                other_separate_idle = other_ai.is_idle();
+            }
+        }
+    }
+
+    if other_move_away_from_us {
+        other_ai_arc.ai_move_away_from_unit(object_id, CommandSourceType::FromAi);
+        return false;
+    }
+    if self_move_away_from_other {
+        let mut params = AiCommandParams::new(AiCommandType::MoveAwayFromUnit, CommandSourceType::FromAi);
+        params.obj = Some(other.get_id());
+        let _ = ai.execute_command(&params);
+        return false;
+    }
+
+    if self_separate_idle {
+        let mut safe_position = *object.get_position();
+        collision_adjust_to_possible_destination(ai, object, &mut safe_position);
+        let mut params = AiCommandParams::new(AiCommandType::MoveToPosition, CommandSourceType::FromAi);
+        params.pos = safe_position;
+        let _ = ai.execute_command(&params);
+    }
+    if other_separate_idle {
+        let mut other_pos = *other.get_position();
+        if let Ok(other_ai) = other_ai_arc.try_lock() {
+            let locomotors = other_ai.get_locomotor_set_clone();
+            drop(other_ai);
+            collision_adjust_with_locomotors(other, locomotors, &mut other_pos);
+        }
+        other_ai_arc.ai_move_to_position(&other_pos, false, CommandSourceType::FromAi);
+    }
+
+    false
+}
+
+/// C++ `TheAI->pathfinder()->adjustToPossibleDestination` for the overlap
+/// separation branch. Best-effort: when no active world pathfinder or no
+/// locomotor set is available the destination is left unchanged.
+fn collision_adjust_to_possible_destination<A: AIUpdateInterface + ?Sized>(
+    ai: &A,
+    object: &Object,
+    destination: &mut Coord3D,
+) -> bool {
+    let locomotors = ai.get_locomotor_set_clone();
+    collision_adjust_with_locomotors(object, locomotors, destination)
+}
+
+fn collision_adjust_with_locomotors(
+    object: &Object,
+    locomotors: Option<crate::locomotor::LocomotorSet>,
+    destination: &mut Coord3D,
+) -> bool {
+    let Some(locomotors) = locomotors else {
+        return false;
+    };
+    let Some(handle) = crate::ai::active_pathfinder_handle() else {
+        return false;
+    };
+    let Ok(pathfinder) = handle.try_read() else {
+        return false;
+    };
+    pathfinder.adjust_possible_destination_for_object(
+        object,
+        &locomotors,
+        INVALID_ID,
+        false,
+        destination,
+        None,
+    )
 }

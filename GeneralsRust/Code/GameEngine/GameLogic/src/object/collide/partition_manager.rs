@@ -1044,8 +1044,20 @@ impl PartitionManager {
             .flags
             .contains(FindPositionFlags::IGNORE_ALL_OBJECTS)
         {
-            let probe_radius = 5.0; // small sphere radius matching C++
-            let nearby = self.find_objects_in_radius(&pos, probe_radius * 2.0, &[]);
+            // C++ PartitionManager.cpp:3759-3762 — probe the position with a
+            // small sphere geometry (radius 5) and iterate potential
+            // collisions. iteratePotentialCollisions (:3605-3625) queries
+            // FROM_BOUNDINGSPHERE_2D at 1.1x the probe's bounding sphere
+            // radius (~5.5) measured from each object's boundary, so large
+            // objects are candidates whenever their edge is close.
+            let probe_geometry = GeometryInfo::new_sphere(5.0, true);
+            let query_dist = probe_geometry.get_bounding_sphere_radius() * 1.1;
+            let nearby = self.find_objects_in_radius_dc(
+                &pos,
+                query_dist,
+                &[],
+                super::partition_distance::DistanceCalculationType::FromBoundingSphere2D,
+            );
 
             for &obj_id in &nearby {
                 // Skip ignored object
@@ -1116,13 +1128,28 @@ impl PartitionManager {
                     // conservatively reject the position.
                 }
 
-                // If we reach here the object blocks the position.
+                // If we reach here, reject only on a real collision:
+                // C++ PartitionFilterWouldCollide::allow (:5149-5177) — a
+                // one-sided z-overlap precheck, then the exact oriented
+                // geometry-vs-geometry test from the C++ dispatch table.
                 if let Some(pobj) = self.objects.get(&obj_id) {
-                    let dx = pobj.position.x - pos.x;
-                    let dy = pobj.position.y - pos.y;
-                    let dist2 = dx * dx + dy * dy;
-                    let combined_r = pobj.geometry.get_bounding_circle_radius() + probe_radius;
-                    if dist2 < combined_r * combined_r {
+                    let this_info = CollideInfo::new(pos, probe_geometry, 0.0);
+                    let that_info = CollideInfo::new(pobj.position, pobj.geometry, pobj.angle);
+                    let z_overlaps = this_info.position.z
+                        + probe_geometry.get_max_height_above_position()
+                        >= that_info.position.z
+                        && this_info.position.z
+                            <= that_info.position.z
+                                + pobj.geometry.get_max_height_above_position();
+                    if z_overlaps
+                        && collide_test_dispatch(
+                            probe_geometry.get_geom_type(),
+                            pobj.geometry.get_geom_type(),
+                            &this_info,
+                            &that_info,
+                            None,
+                        )
+                    {
                         return None;
                     }
                 }

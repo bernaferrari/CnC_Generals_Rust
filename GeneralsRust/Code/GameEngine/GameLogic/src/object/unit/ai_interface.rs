@@ -471,6 +471,10 @@ impl AIUpdateInterface for UnitAIUpdate {
         UnitAIUpdate::get_num_frames_blocked(self)
     }
 
+    fn set_num_frames_blocked(&mut self, frames: u32) {
+        UnitAIUpdate::set_num_frames_blocked(self, frames)
+    }
+
     fn destroy_path(&mut self) {
         UnitAIUpdate::destroy_path(self)
     }
