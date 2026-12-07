@@ -154,7 +154,6 @@ pub(super) fn object_condition_facts(
         continuous_fire_coast_until_frame: obj.continuous_fire_coast_until_frame,
         continuous_fire_level: obj.continuous_fire_level,
         destroyed: destroyed,
-        disabled: obj.is_disabled(),
         disguised: obj.status.disguised,
         dock_kind: obj.thing().template.dock_kind,
         enemy_near: obj.shows_enemy_near(),
@@ -197,7 +196,6 @@ pub(super) fn object_condition_facts(
             .as_ref()
             .map(|_| obj.get_transform_matrix()),
         topple_lean_radians: obj.presentation_topple_lean_radians(),
-        turret_angle_deg: obj.turret_ai.turret_angle_deg,
         under_construction: under_construction,
         user_1: obj.model_condition_bits
             & (1u128 << crate::game_logic::host_enum_table_residual::user_1_model_bit())

@@ -127,7 +127,6 @@ impl DrawConditionFacts {
             use crate::game_logic::host_enum_table_residual::{
                 continuous_fire_fast_model_bit, continuous_fire_mean_model_bit,
                 continuous_fire_slow_model_bit, preattack_a_model_bit, prone_model_bit,
-                turret_rotate_model_bit,
             };
             let slow_b = continuous_fire_slow_model_bit();
             let mean_b = continuous_fire_mean_model_bit();
@@ -173,15 +172,14 @@ impl DrawConditionFacts {
                     bits |= 1u128 << pre_b;
                 }
             }
-            let tur_b = turret_rotate_model_bit();
-            if !self.is_structure
-                && self.turret_angle_deg.is_finite()
-                && self.turret_angle_deg.abs() > 0.5
-            {
-                bits |= 1u128 << tur_b;
-            } else {
-                bits &= !(1u128 << tur_b);
-            }
+            // C++ TurretAI::friend_turnTowardsAngle (TurretAI.cpp:378-395) owns
+            // TURRET_ROTATE as persistent object condition state: set only in
+            // the branch where the turret actually moves this tick, cleared
+            // once |angleDiff| < turnRate snaps it centered. A turret parked at
+            // a non-zero aim angle is NOT rotating. The host bank bit is
+            // already synchronized from turret_ai.turret_rotating by
+            // apply_turret_rotate_fx; preserve it rather than re-deriving
+            // rotation from the persistent parked angle.
         }
         // Wave 513: jammed / dying / reloading / packing-unpack deploy residual bits.
         {

@@ -125,12 +125,17 @@ impl DrawConditionFacts {
             for b in [stun_b, flail_b, life_b, post_b, spec_b] {
                 bits &= !(1u128 << b);
             }
-            // Wave 523: shock stun frames => STUNNED_FLAILING; disabled => STUNNED.
+            // C++ shockwave stun model conditions (Object.cpp:1834,
+            // PhysicsUpdate.cpp:765-770, 671-682): applying the shock sets ONLY
+            // STUNNED_FLAILING; the first ground contact while stunned swaps it
+            // to STUNNED; settling clears it. EMP/paralyzed/hacked/underpowered
+            // disables never stamp STUNNED — their look is tint + lightning icon.
             if self.shock_stun_frames > 0 {
-                bits |= 1u128 << flail_b;
-                bits |= 1u128 << stun_b;
-            } else if self.disabled {
-                bits |= 1u128 << stun_b;
+                if self.shock_grounded_once {
+                    bits |= 1u128 << stun_b;
+                } else {
+                    bits |= 1u128 << flail_b;
+                }
             }
             if self.second_life {
                 bits |= 1u128 << life_b;
