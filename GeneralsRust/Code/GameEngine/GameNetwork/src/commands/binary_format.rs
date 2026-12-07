@@ -173,11 +173,12 @@ impl BinaryMessageCodec {
             | (CommandPayload::Ack(data), NetCommandType::AckStage1)
             | (CommandPayload::Ack(data), NetCommandType::AckStage2) => {
                 // Ack: command_id (2 bytes) + original_player_id (1 byte)
-                // Extract command ID from UUID (use first 2 bytes as approximation)
-                let bytes = data.command_id.as_bytes();
-                let cmd_id = u16::from_le_bytes([bytes[0], bytes[1]]);
+                // C++ FillBufferWithAckCommand (NetPacket.cpp:920-953).
+                // The stamped UUID is from_u128(id as u128), so the wire u16
+                // is the LOW 16 bits of the u128.
+                let cmd_id = (data.command_id.as_u128() & 0xFFFF) as u16;
                 buffer.write_u16::<LittleEndian>(cmd_id)?;
-                buffer.write_u8(0)?; // Original player ID (would need to track this properly)
+                buffer.write_u8(data.original_player_id)?;
                 Ok(())
             }
 
@@ -341,15 +342,15 @@ impl BinaryMessageCodec {
 
             NetCommandType::AckBoth | NetCommandType::AckStage1 | NetCommandType::AckStage2 => {
                 let command_id = cursor.read_u16::<LittleEndian>()?;
-                let _original_player_id = cursor.read_u8()?;
+                let original_player_id = cursor.read_u8()?;
 
-                // Generate UUID from command ID (approximate reverse of serialization)
-                let mut uuid_bytes = [0u8; 16];
-                uuid_bytes[0..2].copy_from_slice(&command_id.to_le_bytes());
-                let command_uuid = Uuid::from_bytes(uuid_bytes);
+                // Rebuild the exact pending-map key: wire u16 is the low 16
+                // bits of the stamped UUID (from_u128(id as u128)).
+                let command_uuid = Uuid::from_u128(command_id as u128);
 
                 Ok(CommandPayload::Ack(AckData {
                     command_id: command_uuid,
+                    original_player_id,
                 }))
             }
 

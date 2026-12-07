@@ -242,12 +242,20 @@ impl NetCommand {
     }
 
     /// Create an acknowledgment command
-    pub fn ack(player_id: u8, ack_type: NetCommandType, command_id: Uuid) -> Self {
+    pub fn ack(
+        player_id: u8,
+        ack_type: NetCommandType,
+        command_id: Uuid,
+        original_player_id: u8,
+    ) -> Self {
         Self::new(
             ack_type,
             player_id,
             0,
-            CommandPayload::Ack(AckData { command_id }),
+            CommandPayload::Ack(AckData {
+                command_id,
+                original_player_id,
+            }),
         )
     }
 
@@ -674,6 +682,10 @@ pub struct ChatData {
 pub struct AckData {
     /// ID of command being acknowledged
     pub command_id: Uuid,
+    /// Player who originally sent the acknowledged command
+    /// (C++ NetPacket.cpp:920-953 writes this as a byte after the commandID).
+    #[serde(default)]
+    pub original_player_id: u8,
 }
 
 /// Frame information data

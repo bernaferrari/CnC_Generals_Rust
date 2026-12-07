@@ -499,6 +499,7 @@ impl ReliabilityLayer {
                 self.local_player_id.load(Ordering::Relaxed),
                 NetCommandType::AckBoth,
                 command.id,
+                command.player_id,
             );
 
             {
@@ -833,7 +834,7 @@ mod tests {
         assert_eq!(layer.pending_count().await, 1);
 
         // Process acknowledgment
-        let ack = NetCommand::ack(1, NetCommandType::AckBoth, command_id);
+        let ack = NetCommand::ack(1, NetCommandType::AckBoth, command_id, 0);
         layer.process_acknowledgment(&ack).await.unwrap();
 
         // Should no longer be pending
@@ -982,7 +983,7 @@ mod tests {
         let command = NetCommand::keep_alive(0);
         layer.send_reliable(command.clone()).await.unwrap();
 
-        let ack = NetCommand::ack(1, NetCommandType::AckBoth, command.id);
+        let ack = NetCommand::ack(1, NetCommandType::AckBoth, command.id, 0);
         layer.process_acknowledgment(&ack).await.unwrap();
 
         let health = layer.health_check().await;

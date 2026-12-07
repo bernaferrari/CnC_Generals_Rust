@@ -237,11 +237,14 @@ fn append_command_data(cmd: &NetCommandRef, buf: &mut Vec<u8>) {
         (CommandPayload::GameCommand(data), NetCommandType::GameCommand) => {
             append_game_command_data(data, buf);
         }
-        (CommandPayload::Ack(_), NetCommandType::AckBoth)
-        | (CommandPayload::Ack(_), NetCommandType::AckStage1)
-        | (CommandPayload::Ack(_), NetCommandType::AckStage2) => {
-            // AckBoth: frame number (4 bytes)
-            buf.extend_from_slice(&cmd.execution_frame.to_le_bytes());
+        (CommandPayload::Ack(data), NetCommandType::AckBoth)
+        | (CommandPayload::Ack(data), NetCommandType::AckStage1)
+        | (CommandPayload::Ack(data), NetCommandType::AckStage2) => {
+            // C++ FillBufferWithAckCommand (NetPacket.cpp:920-953):
+            // commandID (UnsignedShort, 2 bytes LE) + originalPlayerID (UnsignedByte)
+            let wire_id = (data.command_id.as_u128() & 0xFFFF) as u16;
+            buf.extend_from_slice(&wire_id.to_le_bytes());
+            buf.push(data.original_player_id);
         }
         (CommandPayload::FrameInfo(data), NetCommandType::FrameInfo) => {
             // Frame: frame number (4 bytes) + CRC (4 bytes)
@@ -458,15 +461,21 @@ fn parse_command_data(cmd_type: NetCommandType, data: &[u8]) -> NetworkResult<Co
             Ok(CommandPayload::GameCommand(game_data))
         }
         NetCommandType::AckBoth | NetCommandType::AckStage1 | NetCommandType::AckStage2 => {
-            // Ack commands have frame number (4 bytes)
-            if data.len() < 4 {
+            // C++ readAckStage1/2/BothMessage (NetPacket.cpp:5327-5390):
+            // commandID (u16 LE) + originalPlayerID (u8). The wire u16 is the
+            // low 16 bits of the stamped UUID, so from_u128 reconstructs the
+            // exact pending-map key.
+            if data.len() < 3 {
                 return Ok(CommandPayload::Ack(AckData {
                     command_id: uuid::Uuid::nil(),
+                    original_player_id: 0,
                 }));
             }
-            // For C++ compat, acks just contain the frame - we don't have a UUID
+            let wire_id = u16::from_le_bytes([data[0], data[1]]);
+            let original_player_id = data[2];
             Ok(CommandPayload::Ack(AckData {
-                command_id: uuid::Uuid::nil(),
+                command_id: uuid::Uuid::from_u128(wire_id as u128),
+                original_player_id,
             }))
         }
         NetCommandType::FrameInfo => {
@@ -1536,6 +1545,101 @@ mod tests {
             assert_eq!(data.data[0], 0xAB);
         } else {
             panic!("Expected Wrapper payload");
+        }
+    }
+}
+
+#[cfg(test)]
+mod ack_roundtrip_tests {
+    use super::*;
+    use crate::net_command_messages::CommandIdGenerator;
+    use std::collections::HashMap;
+
+    /// Stamp a GameCommand from player 3 exactly the way the sender does,
+    /// returning the command (whose id is the pending-map key).
+    fn stamped_game_command(ids: &CommandIdGenerator) -> NetCommand {
+        let game_data = GameCommandData {
+            command_type: 1,
+            target_id: None,
+            position: None,
+            parameters: HashMap::new(),
+            checksum: 0,
+        };
+        let mut cmd = NetCommand::game_command(3, 10, game_data);
+        cmd.stamp_command_id(ids);
+        cmd
+    }
+
+    /// Index of the 'D' tag in the fixed T/F/R/P/C header layout.
+    const D_TAG_INDEX: usize = 14;
+    /// Index of the first payload byte (right after 'D').
+    const PAYLOAD_INDEX: usize = 15;
+
+    #[test]
+    fn test_ack_roundtrip_preserves_command_id_and_original_player_id() {
+        let ids = CommandIdGenerator::new();
+        let pending = stamped_game_command(&ids);
+        assert!(!pending.id.is_nil());
+        let wire_id = (pending.id.as_u128() & 0xFFFF) as u16;
+        assert_eq!(wire_id, CommandIdGenerator::FIRST_ID);
+
+        for ack_type in [
+            NetCommandType::AckBoth,
+            NetCommandType::AckStage1,
+            NetCommandType::AckStage2,
+        ] {
+            let ack = NetCommand::ack(1, ack_type, pending.id, 3);
+            let cmd_ref = NetCommandRef::from_net_command(&ack);
+            let serialized = serialize_command_cpp_compat(&cmd_ref);
+
+            // Exact wire bytes after 'D': commandID u16 LE + originalPlayerID byte
+            assert_eq!(serialized[D_TAG_INDEX], b'D');
+            assert_eq!(
+                serialized[PAYLOAD_INDEX..PAYLOAD_INDEX + 3],
+                [wire_id.to_le_bytes()[0], wire_id.to_le_bytes()[1], 3],
+                "ack type {:?} wire bytes",
+                ack_type
+            );
+            // Nothing else in the payload
+            assert_eq!(serialized.len(), PAYLOAD_INDEX + 3);
+
+            let parsed = deserialize_command_cpp_compat(&serialized).unwrap();
+            match parsed.payload {
+                CommandPayload::Ack(data) => {
+                    assert_eq!(
+                        data.command_id, pending.id,
+                        "ack type {:?} command_id must equal pending key",
+                        ack_type
+                    );
+                    assert!(!data.command_id.is_nil());
+                    assert_eq!(data.original_player_id, 3);
+                }
+                other => panic!("Expected Ack payload, got {:?}", other),
+            }
+        }
+    }
+
+    #[test]
+    fn test_ack_nil_command_id_serializes_zero() {
+        // Unstamped ack: nil UUID must serialize as commandID 0 on the wire.
+        let ack = NetCommand::ack(1, NetCommandType::AckBoth, uuid::Uuid::nil(), 0);
+        let cmd_ref = NetCommandRef::from_net_command(&ack);
+        let serialized = serialize_command_cpp_compat(&cmd_ref);
+
+        assert_eq!(serialized[D_TAG_INDEX], b'D');
+        assert_eq!(
+            serialized[PAYLOAD_INDEX..PAYLOAD_INDEX + 3],
+            [0, 0, 0],
+            "nil command id must serialize as zero u16"
+        );
+
+        let parsed = deserialize_command_cpp_compat(&serialized).unwrap();
+        match parsed.payload {
+            CommandPayload::Ack(data) => {
+                assert_eq!(data.command_id, uuid::Uuid::nil());
+                assert_eq!(data.original_player_id, 0);
+            }
+            other => panic!("Expected Ack payload, got {:?}", other),
         }
     }
 }

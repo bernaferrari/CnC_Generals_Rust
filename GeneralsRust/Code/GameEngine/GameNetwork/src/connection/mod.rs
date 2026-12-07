@@ -1140,6 +1140,7 @@ impl Connection {
                         self.config.local_player_id,
                         NetCommandType::AckBoth,
                         command.id,
+                        command.player_id,
                     );
                     self.send_command(ack).await?;
                 }
