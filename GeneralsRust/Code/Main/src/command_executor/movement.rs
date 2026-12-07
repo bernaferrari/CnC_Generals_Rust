@@ -13,7 +13,6 @@ use crate::game_logic::{
 use crate::localization;
 use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
-use gamelogic::system::game_logic::current_frame;
 use generals_sim::object::group_movement::{self, GroupMovementFacts};
 use generals_sim::pathfinding::group::{MIN_INFANTRY_FOR_COLUMN, MIN_VEHICLES_FOR_COLUMN};
 use glam::Vec3 as LogicCoord3D;
@@ -232,7 +231,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         destination: Vec3,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         self.execute_group_move_to_position(units, destination, true)
     }
 
@@ -244,7 +242,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         destination: Vec3,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         self.execute_group_move_to_position(units, destination, false)
     }
 
@@ -445,7 +442,6 @@ impl<'a> CommandExecutor<'a> {
         destination: Vec3,
         waypoints: &[Vec3],
     ) -> CommandResult {
-        let _bind = self.bind_services();
         self.execute_move_to_with_voice(units, destination, waypoints, true)
     }
 
@@ -457,7 +453,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         destination: Vec3,
     ) -> CommandResult {
-        let _bind = self.bind_services();
         let result = self.execute_move_to_with_voice(units, destination, &[], false);
         if matches!(result, CommandResult::Success) {
             self.play_salvage_or_move_voice(units);
@@ -609,7 +604,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         destination: Vec3,
     ) -> CommandResult {
-        let _bind = self.bind_services();
         if !destination.x.is_finite() || !destination.z.is_finite() {
             return CommandResult::InvalidLocation;
         }
@@ -642,7 +636,6 @@ impl<'a> CommandExecutor<'a> {
         exact: bool,
         as_team: bool,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         // `exact` → assign_unit_path_exact (C++ AIFollowWaypointPathExactState).
         if waypoints.is_empty() {
             return Ok(CommandResult::InvalidLocation);
@@ -712,7 +705,6 @@ impl<'a> CommandExecutor<'a> {
         destination: Vec3,
         max_shots: i32,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         // Wave 232: attack-move last-writes via GameLogic unit_command_attack_move_to_ex.
         // C++ AIGroup::groupAttackMoveToPosition (`AIGroup.cpp:2260-2273`):
         // every member gets the identical `pos` — no column/formation spread.
@@ -772,7 +764,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         destination: Vec3,
     ) -> CommandResult {
-        let _bind = self.bind_services();
         // Wave 232: force-move via GameLogic unit_command_force_move_to.
         self.apply_group_desired_speed(units, self.group_is_stamped_formation(units));
         let goals = self.group_move_destinations(units, destination);
@@ -807,7 +798,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         destination: Vec3,
     ) -> CommandResult {
-        let _bind = self.bind_services();
         // C++ groupMoveToPosition(addWaypoint=true): clamp first, then
         // isFormation=false / skip column packing / clear formation /
         // computeIndividualDestination. Held/immobile/no-AI members are
@@ -865,7 +855,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         destination: Vec3,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         // Wave 232: formation move via unit_command_force_move_to.
         if !destination.x.is_finite() || !destination.z.is_finite() {
             return Ok(CommandResult::InvalidLocation);
@@ -946,12 +935,10 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         path: &[Vec3],
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         self.execute_follow_waypoint_path(units, path, false, false)
     }
 
     pub(crate) fn execute_patrol(&mut self, units: &[ObjectId]) -> CommandResult {
-        let _bind = self.bind_services();
         // Wave 232: patrol last-writes via GameLogic unit_command_patrol.
         let mut any = false;
         for &unit_id in units {
@@ -975,7 +962,6 @@ impl<'a> CommandExecutor<'a> {
     }
 
     pub(crate) fn execute_scatter(&mut self, units: &[ObjectId]) -> CommandResult {
-        let _bind = self.bind_services();
         // C++ groupScatter far-to-near ordering, center nudging, direction
         // normalization, and four-radius push are sim decisions
         // (`AIGroup.cpp:1736-1785`); host only admits each move command.

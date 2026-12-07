@@ -14,7 +14,6 @@ use crate::localization;
 use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
 use glam::Vec3 as LogicCoord3D;
-use gamelogic::system::game_logic::current_frame;
 use glam::Vec3;
 use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
@@ -23,7 +22,6 @@ impl<'a> CommandExecutor<'a> {
     /// C++ `AIGroup::groupExecuteRailedTransport` →
     /// `RailedTransportAIUpdate::privateExecuteRailedTransport`.
     pub(crate) fn execute_railed_transport(&mut self, units: &[ObjectId]) -> CommandResult {
-        let _bind = self.bind_services();
         let mut any = false;
         for &unit_id in units {
             if self.game_logic.execute_railed_transport_for(unit_id) {
@@ -96,7 +94,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         // C++ JetAIUpdate::privateEnter → doLandingCommand.
         let jet_landed = units.iter().copied().any(|unit_id| {
             self.game_logic
@@ -235,7 +232,6 @@ impl<'a> CommandExecutor<'a> {
     }
 
     pub(super) fn execute_exit(&mut self, units: &[ObjectId]) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         let mut to_unload: Vec<(ObjectId, Option<ObjectId>, Vec3)> = Vec::new();
         let mut seen_units: HashSet<ObjectId> = HashSet::new();
         // Tunnel network residual: exit tunnel id for shared-pool bookkeeping.
@@ -756,7 +752,6 @@ impl<'a> CommandExecutor<'a> {
         &mut self,
         units: &[ObjectId],
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         // C++ AIGroup::groupEvacuate (AIGroup.cpp:2408-2440):
         //  - airborne aircraft: dest Z = terrain height, then aiMoveToAndEvacuate
         //  - structures without AI: orderAllPassengersToExit
@@ -848,7 +843,6 @@ impl<'a> CommandExecutor<'a> {
         destination: Vec3,
         and_exit: bool,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         self.execute_move_to_and_evacuate_with_source(
             units,
             destination,
@@ -866,7 +860,6 @@ impl<'a> CommandExecutor<'a> {
         and_exit: bool,
         source: u32,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         if !destination.x.is_finite() || !destination.y.is_finite() || !destination.z.is_finite() {
             return Ok(CommandResult::InvalidLocation);
         }
@@ -966,7 +959,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         let target_pos = match self.game_logic.host_object(target_id) {
             Some(target)
                 if target.is_alive()
@@ -1040,7 +1032,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         target: &DropTarget,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         // C++ ChinookAIUpdate::privateCombatDrop → MOVE_TO_COMBAT_DROP then
         // DO_COMBAT_DROP hover-rappel. Not MOVE_TO_AND_EVAC (land + dump).
         debug!("Executing combat drop at {:?}", target);

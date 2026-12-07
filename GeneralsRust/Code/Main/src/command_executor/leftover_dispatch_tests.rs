@@ -15,7 +15,6 @@ use crate::localization;
 use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
 use glam::Vec3 as LogicCoord3D;
-use gamelogic::system::game_logic::current_frame;
 use glam::Vec3;
 use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
@@ -111,8 +110,20 @@ fn leftover_dispatch_tick_posts_enable_retaliation() {
         .insert(0, Player::new(0, Team::USA, "P0", true));
     assert!(logic.select_local_player(Some(0)));
     logic.frame = 30;
-    game_engine::common::global_data::write().client_retaliation_mode_enabled = true;
-    logic.leftover_dispatch_tick();
+    let peer = GameLogic::new();
+    peer.world_services
+        .common()
+        .system
+        .runtime_global_data
+        .write()
+        .client_retaliation_mode_enabled = false;
+    logic.world_services
+        .common()
+        .system
+        .runtime_global_data
+        .write()
+        .client_retaliation_mode_enabled = true;
+    peer.with_own_services(|| logic.leftover_dispatch_tick());
     assert!(logic.has_pending_commands());
     logic.process_commands();
     assert!(

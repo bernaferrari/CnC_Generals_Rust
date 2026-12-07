@@ -14,7 +14,6 @@ use crate::localization;
 use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
 use glam::Vec3 as LogicCoord3D;
-use gamelogic::system::game_logic::current_frame;
 use glam::Vec3;
 use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
@@ -28,7 +27,6 @@ impl<'a> CommandExecutor<'a> {
         template_name: &str,
         quantity: u32,
     ) -> CommandResult {
-        let _bind = self.bind_services();
         let mut queued = false;
         for &unit_id in units {
             for _ in 0..quantity {
@@ -53,7 +51,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         template_name: &str,
     ) -> CommandResult {
-        let _bind = self.bind_services();
         // Resolve empty name → unit production head residual (not PRODUCTION_UPGRADE).
         let resolved = if template_name.trim().is_empty() {
             units.iter().find_map(|&unit_id| {

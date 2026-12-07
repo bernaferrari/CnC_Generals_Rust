@@ -14,7 +14,6 @@ use crate::localization;
 use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
 use glam::Vec3 as LogicCoord3D;
-use gamelogic::system::game_logic::current_frame;
 use glam::Vec3;
 use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
@@ -626,7 +625,6 @@ impl<'a> CommandExecutor<'a> {
     // === Formation Commands ===
 
     pub(crate) fn execute_create_formation(&mut self, units: &[ObjectId]) -> CommandResult {
-        let _bind = self.bind_services();
         // Wave 232: formation stamp via GameLogic unit_command_set_formation.
         // C++ AIGroup::groupCreateFormation — stamp formation id + offset from
         // centroid. Does NOT path units or enter GuardingArea.

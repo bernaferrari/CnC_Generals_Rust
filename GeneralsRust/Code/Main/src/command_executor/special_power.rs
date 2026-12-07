@@ -14,7 +14,6 @@ use crate::localization;
 use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
 use glam::Vec3 as LogicCoord3D;
-use gamelogic::system::game_logic::current_frame;
 use glam::Vec3;
 use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
@@ -166,7 +165,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         location: Vec3,
     ) -> CommandResult {
-        let _bind = self.bind_services();
         // Wave 233: special-power destination override via GameLogic authority API.
         if !location.x.is_finite() || !location.z.is_finite() {
             return CommandResult::InvalidLocation;
@@ -245,7 +243,6 @@ impl<'a> CommandExecutor<'a> {
         power_type: &crate::command_system::SpecialPowerType,
         location: Vec3,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         self.execute_special_power(
             units,
             power_type,
@@ -260,7 +257,6 @@ impl<'a> CommandExecutor<'a> {
         power_type: &crate::command_system::SpecialPowerType,
         target: ObjectId,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         self.execute_special_power(
             units,
             power_type,
@@ -286,7 +282,6 @@ impl<'a> CommandExecutor<'a> {
         target: &PowerTarget,
         forced_script_position: bool,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         // C++ CommandXlat.cpp:1055-1078 NEED_TARGET_POS: unit under the cursor
         // is only object-in-way. Leftover canDoSpecialPowerAtObject is FALSE;
         // leftover canDoSpecialPowerAtLocation is the gate.
@@ -1119,7 +1114,6 @@ impl<'a> CommandExecutor<'a> {
         max_shots_to_fire: i32,
         target: &WeaponTarget,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         let Some(slot) = weapon_slot.concrete() else {
             warn!(
                 "Rejecting unindexed weapon command {:?}: it has no host weapon-set slot",

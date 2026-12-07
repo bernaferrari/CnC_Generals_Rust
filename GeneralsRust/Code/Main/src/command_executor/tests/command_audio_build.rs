@@ -1779,3 +1779,83 @@ fn free_move_clamp_uses_geometry_not_selection_radius() {
         "free-move clamp must use geometry radius, ga={ga:?}"
     );
 }
+
+#[test]
+fn command_execution_preserves_foreign_scope_during_receiving_hint() {
+    use super::CommandExecutor;
+    use crate::command_system::{CommandResult, CommandType};
+    use crate::game_logic::{GameLogic, Player, ScriptPresentationEffects, ScriptUiEffects, Team};
+    use glam::Vec3;
+    use std::sync::Arc;
+
+    struct HintProbe<'a> {
+        peer: &'a GameLogic,
+        observations: Vec<(u32, bool, bool, bool)>,
+    }
+
+    impl ScriptUiEffects for HintProbe<'_> {
+        fn weather_visible(&mut self, _visible: bool) {}
+
+        fn letterbox(
+            &mut self,
+            _camera: &mut crate::presentation_frame::camera::SessionCamera,
+            _enabled: bool,
+            _replay: bool,
+            _upgrade_source: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<'_>,
+            _game_ending: bool,
+        ) {
+        }
+
+        fn command_hint(&mut self, _attack: bool, _position: Vec3, source: u32, _eligible: bool) {
+            self.observations.push((
+                source,
+                gamelogic::system::engine_stores::is_services_active(&self.peer.world_services),
+                crate::main_services::try_main_services()
+                    .is_some_and(|active| Arc::ptr_eq(&active, &self.peer.main_services)),
+                game_engine::common::common_services::try_common_services()
+                    .is_some_and(|active| Arc::ptr_eq(&active, self.peer.world_services.common())),
+            ));
+        }
+    }
+
+    fn make_world(client_retaliates: bool) -> (GameLogic, crate::game_logic::ObjectId) {
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        assert!(world.select_local_player(Some(0)));
+        world.world_services.common().system.runtime_global_data.write()
+            .client_retaliation_mode_enabled = client_retaliates;
+        crate::fixture_content::admit_fixture_content_with_actions(
+            &mut world,
+            &[crate::fixture_content::FixtureObject::new("RetaliationProbe")
+                .kind_of("INFANTRY SELECTABLE")
+                .health(100.0)
+                .walker()],
+            &[],
+            "",
+        );
+        let unit = world.create_object_for_player("RetaliationProbe", 0, Vec3::ZERO).unwrap();
+        (world, unit)
+    }
+
+    let (mut driving, unit) = make_world(true);
+    let (peer, peer_unit) = make_world(false);
+    assert_eq!(unit, peer_unit);
+    let mut probe = HintProbe { peer: &peer, observations: Vec::new() };
+    let destination = Vec3::new(40.0, 0.0, 40.0);
+    let result = peer.with_own_services(|| {
+        let mut executor = CommandExecutor::new_with_effects(
+            &mut driving,
+            0,
+            ScriptPresentationEffects { ui: Some(&mut probe), ..Default::default() },
+        );
+        executor.execute_command(dispatch_test_command(
+            CommandType::Move { destination },
+            0,
+            vec![unit],
+        ))
+    });
+    assert_eq!(result.unwrap(), CommandResult::Success);
+    assert_eq!(probe.observations, [(unit.0, true, true, true)]);
+    assert!(driving.get_player(0).unwrap().logical_retaliation_mode_enabled);
+    assert!(!peer.get_player(0).unwrap().logical_retaliation_mode_enabled);
+}

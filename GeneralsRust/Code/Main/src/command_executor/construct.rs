@@ -16,7 +16,6 @@ use crate::localization;
 use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
 use glam::Vec3 as LogicCoord3D;
-use gamelogic::system::game_logic::current_frame;
 use glam::Vec3;
 use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
@@ -37,7 +36,6 @@ impl<'a> CommandExecutor<'a> {
         location: Vec3,
         orientation: f32,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         Ok(self.execute_build_with_placement(
             units,
             template_name,
@@ -55,7 +53,6 @@ impl<'a> CommandExecutor<'a> {
         orientation: f32,
         collision_candidates: &HashSet<ObjectId>,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         Ok(self.execute_build_with_placement(
             &[builder],
             template_name,
@@ -233,7 +230,6 @@ impl<'a> CommandExecutor<'a> {
         location: Vec3,
         orientation: f32,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         Ok(self.execute_build(units, template_name, location, orientation)?)
     }
 
@@ -242,7 +238,6 @@ impl<'a> CommandExecutor<'a> {
         object_id: ObjectId,
         player_id: u32,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         let (template_name, base_supplies, reconstructing) = {
             let Some(obj) = self.game_logic.host_object(object_id) else {
                 return Ok(CommandResult::InvalidTarget);
@@ -300,7 +295,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         // C++ MSG_RESUME_CONSTRUCTION / groupResumeConstruction residual.
         if self.game_logic.resume_construction(units, target_id)? {
             // C++ CommandXlat.cpp:449-456 MSG_RESUME_CONSTRUCTION → VoiceBuildResponse.
@@ -315,12 +309,18 @@ impl<'a> CommandExecutor<'a> {
     }
 
     /// C++ BuildAssistant::isRemovableForConstruction (BuildAssistant.cpp:1331-1358).
-    fn is_removable_for_construction(obj: &crate::game_logic::Object) -> bool {
+    fn is_removable_for_construction(&self, obj: &crate::game_logic::Object) -> bool {
         use game_engine::common::system::kind_of::KindOfMask;
         if obj.is_kind_of(KindOf::Inert) {
             return false;
         }
-        let leftover = leftover_kindof_bits(&obj.template_name);
+        let leftover = self.game_logic.world_services.common().thing_factory.try_lock()
+            .and_then(|guard| {
+                guard.as_ref()?
+                    .find_effective_template(&obj.template_name)
+                    .map(|template| template.get_kindof_bits())
+            })
+            .unwrap_or(0);
         if leftover & KindOfMask::INERT.bits() != 0 {
             return false;
         }
@@ -365,7 +365,7 @@ impl<'a> CommandExecutor<'a> {
             if obj.is_kind_of(KindOf::AlwaysSelectable) {
                 continue;
             }
-            if !Self::is_removable_for_construction(obj) {
+            if !self.is_removable_for_construction(obj) {
                 continue;
             }
             let p = obj.get_position();
@@ -390,17 +390,4 @@ impl<'a> CommandExecutor<'a> {
             );
         }
     }
-}
-
-fn leftover_kindof_bits(template_name: &str) -> u128 {
-    let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() else {
-        return 0;
-    };
-    let Some(factory) = guard.as_ref() else {
-        return 0;
-    };
-    factory
-        .find_effective_template(template_name)
-        .map(|tmpl| tmpl.get_kindof_bits())
-        .unwrap_or(0)
 }

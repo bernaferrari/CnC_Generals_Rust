@@ -14,14 +14,12 @@ use crate::localization;
 use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
 use glam::Vec3 as LogicCoord3D;
-use gamelogic::system::game_logic::current_frame;
 use glam::Vec3;
 use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
 
 impl<'a> CommandExecutor<'a> {
     pub(super) fn execute_sell(&mut self, object_id: ObjectId, player_id: u32) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         if let Some(obj) = self.game_logic.host_object(object_id) {
             if obj.owner_player_id != Some(player_id)
                 || !obj.is_alive()
@@ -57,7 +55,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         player_id: u32,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         let mut any = false;
         for &id in units {
             if matches!(self.execute_sell(id, player_id)?, CommandResult::Success) {
@@ -160,7 +157,6 @@ impl<'a> CommandExecutor<'a> {
         player_id: u32,
         science_name: &str,
     ) -> CommandResult {
-        let _bind = self.bind_services();
         if science_name.trim().is_empty() {
             return CommandResult::InvalidCommand;
         }
@@ -191,7 +187,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         upgrade_name: &str,
     ) -> CommandResult {
-        let _bind = self.bind_services();
         if upgrade_name.trim().is_empty() {
             return CommandResult::InvalidCommand;
         }
@@ -355,7 +350,6 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         upgrade_name: &str,
     ) -> CommandResult {
-        let _bind = self.bind_services();
         // C++ cancel queue head residual: Command_CancelUpgrade may omit the name;
         // resolve from the first selected producer's PRODUCTION_UPGRADE head.
         let resolved_name = if upgrade_name.trim().is_empty() {

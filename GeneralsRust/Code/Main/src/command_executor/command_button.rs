@@ -14,7 +14,6 @@ use crate::localization;
 use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
 use glam::Vec3 as LogicCoord3D;
-use gamelogic::system::game_logic::current_frame;
 use glam::Vec3;
 use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
@@ -30,7 +29,6 @@ impl<'a> CommandExecutor<'a> {
         location: Option<Vec3>,
         target: Option<ObjectId>,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         if definition.command.eq_ignore_ascii_case("STOP") {
             return self.execute_stop(units);
         }
@@ -82,7 +80,6 @@ impl<'a> CommandExecutor<'a> {
         button: &str,
         waypoints: &[Vec3],
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         use crate::command_system::{CommandType, command_type_from_button_name};
 
         if waypoints.is_empty() {
@@ -125,7 +122,6 @@ impl<'a> CommandExecutor<'a> {
         location: Option<Vec3>,
         target: Option<ObjectId>,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let _bind = self.bind_services();
         use crate::command_system::{
             CommandType, DropTarget, GuardTarget, ModifierKeys, PowerTarget,
             command_type_from_button_name,
