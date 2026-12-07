@@ -490,6 +490,45 @@ fn parse_csf_from_install_archives() -> Option<HashMap<String, String>> {
     best
 }
 
+/// C++ `GameTextManager::stripSpaces` (GameText.cpp:415-456), exact port on
+/// the inverted UTF-16 code units before conversion: collapse runs of spaces
+/// to one, drop spaces immediately before or after `\n`/`\t`, and trim
+/// leading/trailing spaces. This is not Unicode whitespace trimming — only
+/// U+0020 is collapsed and `\n`/`\t` themselves are preserved.
+fn strip_spaces(code_units: &mut Vec<u16>) {
+    const SPACE: u16 = b' ' as u16;
+    const NEWLINE: u16 = b'\n' as u16;
+    const TAB: u16 = b'\t' as u16;
+    let mut write = 0usize;
+    let mut last: u16 = 0;
+    let mut skipall = true;
+    for read in 0..code_units.len() {
+        let ch = code_units[read];
+        if ch == SPACE && (last == SPACE || skipall) {
+            continue;
+        }
+        if ch == NEWLINE || ch == TAB {
+            // remove last space
+            if last == SPACE {
+                write -= 1;
+            }
+            skipall = true;
+            code_units[write] = ch;
+            write += 1;
+            last = ch;
+            continue;
+        }
+        code_units[write] = ch;
+        write += 1;
+        last = ch;
+        skipall = false;
+    }
+    if last == SPACE {
+        write -= 1;
+    }
+    code_units.truncate(write);
+}
+
 fn parse_csf_strings(bytes: &[u8]) -> Option<HashMap<String, String>> {
     let mut cursor = CsfCursor::new(bytes);
     if cursor.read_u32()? != CSF_ID {
@@ -524,7 +563,9 @@ fn parse_csf_strings(bytes: &[u8]) -> Option<HashMap<String, String>> {
             }
 
             if first_text.is_none() {
-                first_text = Some(String::from_utf16_lossy(&code_units).trim().to_string());
+                // C++ GameText.cpp:957 applies stripSpaces to the first string.
+                strip_spaces(&mut code_units);
+                first_text = Some(String::from_utf16_lossy(&code_units));
             }
 
             if string_id == CSF_STRING_WITH_WAVE {
@@ -544,6 +585,32 @@ fn parse_csf_strings(bytes: &[u8]) -> Option<HashMap<String, String>> {
 #[cfg(test)]
 mod csf_tests {
     use super::*;
+
+    fn strip(text: &str) -> String {
+        let mut units: Vec<u16> = text.encode_utf16().collect();
+        strip_spaces(&mut units);
+        String::from_utf16_lossy(&units)
+    }
+
+    #[test]
+    fn strip_spaces_matches_cpp_runs_newlines_and_trim() {
+        // Runs of spaces collapse to one.
+        assert_eq!(strip("a   b"), "a b");
+        // Leading/trailing spaces are dropped.
+        assert_eq!(strip("  ab  "), "ab");
+        // Spaces before and after newline/tab are dropped, the control
+        // characters themselves survive.
+        assert_eq!(strip("a \n b"), "a\nb");
+        assert_eq!(strip("a \t  b"), "a\tb");
+        // A newline resets the run so leading spaces after it are skipped.
+        assert_eq!(strip("a\n   b"), "a\nb");
+        // Non-space whitespace is not collapsed (only U+0020 is special).
+        assert_eq!(strip("a\u{00a0}\u{00a0}b"), "a\u{00a0}\u{00a0}b");
+        // Space-only input empties out.
+        assert_eq!(strip("   "), "");
+        // Trailing space after a newline is already gone.
+        assert_eq!(strip("ab\n"), "ab\n");
+    }
 
     #[test]
     fn csf_source_selection_keeps_the_complete_table() {
