@@ -3453,7 +3453,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let mut evac_now: Vec<(ObjectId, bool)> = Vec::new();
+        let mut evac_now: Vec<(ObjectId, bool, bool)> = Vec::new();
         for (id, obj) in self.objects.registered() {
             let transport = obj.transport_movement();
             if !transport.pending_evacuate {
@@ -3481,10 +3481,21 @@ impl GameLogic {
             let stream = transport.pending_stream
                 && !(obj.transport_delay_exit_in_air() && obj.is_above_terrain_for_exit());
             if stopped || stream {
-                evac_now.push((*id, transport.pending_exit));
+                evac_now.push((*id, transport.pending_exit, transport.activate_team_on_evacuate));
             }
         }
-        for (id, and_exit) in evac_now {
+        for (id, and_exit, activate_team) in evac_now {
+            if activate_team {
+                // AIMoveAndEvacuateState::update activates the team as soon as
+                // movement completes and evacuation is ordered, before rider
+                // exit delays or stream bookkeeping can finish.
+                self.activate_leftover_team_for_host_object_with_effects(id, effects);
+                if let Some(object) = self.objects.get_mut(&id) {
+                    object.unit_ai_runtime.update_transport_movement(|movement| {
+                        movement.activate_team_on_evacuate = false;
+                    });
+                }
+            }
             self.evacuate_container_now_with_effects(id, and_exit, effects)?;
         }
         Ok(())

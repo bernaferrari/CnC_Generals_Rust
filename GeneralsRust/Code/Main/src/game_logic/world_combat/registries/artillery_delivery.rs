@@ -364,7 +364,31 @@ impl GameLogic {
                 if !authored {
                     object.kill_delivery_radius_decal();
                 }
-                if let Some(shell) = self.release_artillery_payload(id, aim, payload, effects)? {
+                if matches!(payload, ArtilleryPayload::ReinforcementPassengers) {
+                    if self
+                        .release_reinforcement_payload(id, effects)?
+                        .is_some()
+                    {
+                        self.artillery_barrage_flight_reg.record_drop();
+                    }
+                    // DeliveringState keeps kicking one contained item out every
+                    // DropDelay until the carrier roster is empty.  The state
+                    // machine consumes its release token for each interval, so
+                    // restore that token while another passenger remains.
+                    let has_more_payload = self
+                        .objects
+                        .get(&id)
+                        .is_some_and(|carrier| !carrier.contained_unit_ids().is_empty());
+                    if has_more_payload {
+                        if let Some(data) = self
+                            .objects
+                            .get_mut(&id)
+                            .and_then(|carrier| carrier.artillery_barrage_transport.as_mut())
+                        {
+                            data.payload = Some(ArtilleryPayload::ReinforcementPassengers);
+                        }
+                    }
+                } else if let Some(shell) = self.release_artillery_payload(id, aim, payload, effects)? {
                     self.artillery_barrage_flight_reg.record_drop();
                     if let Some(strike) = strike {
                         self.special_power_strikes
@@ -508,7 +532,7 @@ impl GameLogic {
         Ok(())
     }
 
-    fn issue_artillery_aircraft_move(&mut self, id: ObjectId, destination: Vec3) {
+    pub(crate) fn issue_artillery_aircraft_move(&mut self, id: ObjectId, destination: Vec3) {
         let destination = self.prepare_aircraft_move_destination(id, destination);
         let Some(path) = self.aircraft_quick_route(id, destination) else {
             return;
@@ -717,6 +741,50 @@ impl GameLogic {
             object.reset_dynamic_physics();
         }
         Ok(())
+    }
+
+    /// DeliveringState's contained-payload release for scripted
+    /// reinforcements: command the front passenger to exit, then apply the
+    /// authored drop variance/offset to its exit position.  Unlike artillery,
+    /// nothing is spawned here; the payload already exists inside the carrier.
+    fn release_reinforcement_payload(
+        &mut self,
+        carrier: ObjectId,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
+        let Some((passenger, offset, variance)) = self.objects.get(&carrier).and_then(|object| {
+            let passenger = object.contained_unit_ids().first().copied()?;
+            let flight = object.artillery_barrage_transport.as_ref()?;
+            Some((
+                passenger,
+                flight.reinforcement_drop_offset,
+                flight.reinforcement_drop_variance,
+            ))
+        }) else {
+            return Ok(None);
+        };
+        if !self.unit_command_exit_via_open_contain_with_effects(passenger, carrier, effects) {
+            return Ok(None);
+        }
+        let Some(mut position) = self.objects.get(&passenger).map(|object| object.get_position())
+        else {
+            return Ok(None);
+        };
+        if variance.x > 0.0 {
+            position.x += self.logic_random.next_real(-variance.x, variance.x);
+        }
+        if variance.y > 0.0 {
+            position.y += self.logic_random.next_real(-variance.y, variance.y);
+        }
+        if variance.z > 0.0 {
+            position.z += self.logic_random.next_real(-variance.z, variance.z);
+        }
+        position += offset;
+        let frame = self.frame;
+        if !self.set_owned_object_position_with_effects(passenger, position, frame, effects) {
+            return Ok(None);
+        }
+        Ok(Some(passenger))
     }
 
     fn release_artillery_payload(

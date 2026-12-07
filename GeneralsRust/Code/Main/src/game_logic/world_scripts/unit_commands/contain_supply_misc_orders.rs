@@ -674,6 +674,12 @@ impl GameLogic {
             return true;
         }
         let mut movement = obj.transport_movement();
+        if prep_move {
+            // A newly entered move state replaces any prior move-and-evacuate
+            // continuation; the transport executor re-marks the continuation
+            // only after its path successfully enters.
+            movement.activate_team_on_evacuate = false;
+        }
         if prep_move && pending_evacuate_on_stop && obj.chinook_ai.is_none() {
             if !obj.is_mobile_for_ai_command() {
                 return false;

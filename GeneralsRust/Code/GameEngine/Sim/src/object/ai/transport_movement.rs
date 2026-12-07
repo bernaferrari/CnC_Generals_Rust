@@ -75,6 +75,11 @@ pub struct TransportMovement {
     pub pending_exit: bool,
     /// Riders already ordered out can stream one per ExitDelay while moving.
     pub pending_stream: bool,
+    /// C++ AIMoveAndEvacuateState::update activates the object's team when
+    /// movement completes and evacuation begins.  Direct evacuate/combat-drop
+    /// commands do not carry this continuation.
+    #[serde(default)]
+    pub activate_team_on_evacuate: bool,
 }
 
 impl UnitAiRuntime {

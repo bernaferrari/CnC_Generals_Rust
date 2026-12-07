@@ -937,6 +937,11 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
             if self.path_to_goal_with_state(unit_id, destination, AIState::Moving)? {
+                if let Some(object) = self.game_logic.host_object_mut(unit_id) {
+                    object.unit_ai_runtime.update_transport_movement(|movement| {
+                        movement.activate_team_on_evacuate = true;
+                    });
+                }
                 any = true;
             } else {
                 // A failed onEnter never invokes the state's update callback.

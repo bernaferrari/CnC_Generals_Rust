@@ -30,6 +30,9 @@ pub(crate) struct VisibleArtilleryPayload {
 pub(crate) enum ArtilleryPayload {
     Visible(VisibleArtilleryPayload),
     TemplateOnly,
+    /// Scripted reinforcements unload already-contained passengers one at a
+    /// time instead of firing or spawning a visible artillery payload.
+    ReinforcementPassengers,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -142,6 +145,12 @@ pub struct HostArtilleryBarrageFlightData {
     pub(crate) pre_open_distance: f32,
     pub(crate) speed_per_frame: f32,
     pub(crate) self_destruct_on_departure: bool,
+    /// Scripted reinforcement DropOffset, converted to host X/height/Z axes.
+    #[serde(default)]
+    pub(crate) reinforcement_drop_offset: Vec3,
+    /// Scripted reinforcement DropVariance, converted to host X/height/Z axes.
+    #[serde(default)]
+    pub(crate) reinforcement_drop_variance: Vec3,
     /// Previous 2D dist² for C++ isCloseEnoughToTarget inbound tracking
     /// (DeliverPayloadAIUpdate.cpp:99,356-357; starts at 0 like m_previousDistanceSqr).
     #[serde(default)]
@@ -171,6 +180,8 @@ impl HostArtilleryBarrageFlightData {
             pre_open_distance: ARTILLERY_BARRAGE_PRE_OPEN_DISTANCE,
             speed_per_frame: 14.0,
             self_destruct_on_departure: false,
+            reinforcement_drop_offset: Vec3::ZERO,
+            reinforcement_drop_variance: Vec3::ZERO,
             prev_dist_sq: 0.0,
             map_min: Vec3::ZERO,
             map_max: Vec3::ZERO,
