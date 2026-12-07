@@ -589,6 +589,7 @@ impl ProjectileFlightState {
         kinematics: &mut ProjectileKinematics,
         dt: f32,
         missile_was_armed: bool,
+        victim_position: Option<Vec3>,
     ) -> VirtualFlightStep {
         if kinematics.speed <= 0.0 {
             kinematics.position = kinematics.goal;
@@ -616,12 +617,15 @@ impl ProjectileFlightState {
             let was_kill = self.missile_phase == MissilePhase::Kill;
             // LAUNCH may fall through to IGNITION, but neither IGNITION nor
             // ATTACK dispatches the next state until the following update.
-            let lock_goal = if kinematics.homing {
-                kinematics.goal
+            let lock_goal = if kinematics.homing && victim_position.is_some() {
+                // MissileAIUpdate.cpp:510-512 measures a live tracked target
+                // against the goal object itself — the victim position without
+                // the MoveTo state's lead/height adjustment.
+                victim_position.unwrap_or(kinematics.goal)
             } else {
                 // MissileAIUpdate.cpp:513 reads the state-machine goal; for a
-                // coordinate Missile this runtime path end is that machine
-                // goal, not the MoveTo state's height-adjusted movement goal.
+                // Missile this runtime path end is that machine goal, not the
+                // MoveTo state's height-adjusted movement goal.
                 self.path_end
             };
             let entering_kill = missile_was_armed

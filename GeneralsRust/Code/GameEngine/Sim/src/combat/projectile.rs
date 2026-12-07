@@ -696,14 +696,21 @@ impl Projectile {
         // doAttackState (MissileAIUpdate.cpp:506-553) checks the retained
         // goal and returns on lock before it handles a vanished target.
         // Plan the transition here so lifecycle can still resolve fuel first.
-        let lock_goal =
-            if matches!(&self.flight, Some(ProjectileFlight::Missile(_))) && !has_goal_object {
-                // MissileAIUpdate.cpp:513 reads the state machine's goal position,
-                // not the MoveTo state's height-adjusted m_goalPosition.
-                self.flight_runtime.path_end
-            } else {
-                self.target_position
-            };
+        let is_missile_flight = matches!(&self.flight, Some(ProjectileFlight::Missile(_)));
+        let lock_goal = if is_missile_flight && has_goal_object {
+            // MissileAIUpdate.cpp:510-512 measures a live tracked target
+            // against the goal object itself — the victim position without
+            // the MoveTo state's lead/height adjustment.
+            homing_goal_target
+                .map(|facts| facts.position)
+                .unwrap_or(self.target_position)
+        } else if is_missile_flight {
+            // MissileAIUpdate.cpp:513 reads the state machine's goal position,
+            // not the MoveTo state's height-adjusted m_goalPosition.
+            self.flight_runtime.path_end
+        } else {
+            self.target_position
+        };
         let entering_kill = self.missile_motion.is_some()
             && missile_was_armed
             && !was_kill
@@ -735,16 +742,20 @@ impl Projectile {
                             .unwrap_or_else(|| Mat4::from_translation(self.position))
                     });
                     if let Some(motion) = &mut self.missile_motion {
+                        motion.set_machine_goal(self.flight_runtime.path_end);
                         let contact =
                             world.advance_held_missile(motion, self.target_position, physics_frame);
                         (self.position, self.velocity) = world
                             .missile_kinematics()
                             .expect("missile motion requires its world Object");
                         if contact && !self.missile_drawable_hidden() {
+                            // MissileAIUpdate.cpp:288-299 ignores a ground
+                            // contact only above/far from the persistent
+                            // state-machine goal position — even while an
+                            // object goal is installed, because StateMachine
+                            // snapshots that position at install time.
                             let contact_goal =
-                                if matches!(&self.flight, Some(ProjectileFlight::Missile(_)))
-                                    && !has_goal_object
-                                {
+                                if matches!(&self.flight, Some(ProjectileFlight::Missile(_))) {
                                     self.flight_runtime.path_end
                                 } else {
                                     self.target_position
@@ -841,6 +852,7 @@ impl Projectile {
                 pose.w_axis = position.extend(1.0);
                 pose
             });
+            motion.set_machine_goal(self.flight_runtime.path_end);
             let ground_contact =
                 world.advance_missile(motion, goal, true, !expired, steering, physics_frame);
             (self.position, self.velocity) = world
@@ -853,9 +865,11 @@ impl Projectile {
                 // MissileAIUpdate::projectileHandleCollision ignores a
                 // ground contact only when above and far from the state
                 // machine's goal position (MissileAIUpdate.cpp:288-299), not
-                // the MoveTo state's height-adjusted movement goal.
+                // the MoveTo state's height-adjusted movement goal. That
+                // machine goal is the persistent snapshot StateMachine.cpp:
+                // 740-747 freezes when an object goal is installed, so it
+                // applies equally to tracked victims.
                 let collision_goal = if matches!(&self.flight, Some(ProjectileFlight::Missile(_)))
-                    && !has_goal_object
                 {
                     self.flight_runtime.path_end
                 } else {
@@ -877,11 +891,17 @@ impl Projectile {
             speed: self.speed,
             homing: self.is_homing,
         };
+        let victim_position = if has_goal_object {
+            homing_goal_target.map(|facts| facts.position)
+        } else {
+            None
+        };
         let step = self.flight_runtime.advance_virtual(
             self.flight.as_ref(),
             &mut kinematics,
             dt,
             missile_was_armed,
+            victim_position,
         );
         self.position = kinematics.position;
         self.velocity = kinematics.velocity;

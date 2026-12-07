@@ -66,6 +66,15 @@ pub struct MissileMotion {
     /// The parent MoveTo state has finished and the locomotor is maintaining
     /// position. MissileAI observes this state on its next callback.
     idle_position: Option<Vec3>,
+    /// Persistent state-machine goal position for this frame's dive test.
+    /// MissileAIUpdate.cpp:535-543 measures dive distance against
+    /// `StateMachine::getGoalPosition`, which StateMachine.cpp:740-747
+    /// snapshots when the object goal is installed and never refreshes with
+    /// the victim. The owning projectile re-populates this transient value
+    /// from its machine-goal slot before every advance, so it is neither
+    /// serialized nor part of the bit-exact snapshot.
+    #[serde(skip, default)]
+    machine_goal: Vec3,
 }
 
 /// Saved missile controls and physics state, including the exact floating-point bits.
@@ -110,6 +119,7 @@ impl From<MissileMotionSnapshot> for MissileMotion {
             idle_position: motion
                 .idle_position_bits
                 .map(|bits| Vec3::from_array(bits.map(f32::from_bits))),
+            machine_goal: Vec3::ZERO,
         }
     }
 }
@@ -125,6 +135,7 @@ impl MissileMotion {
             physics_initialized: false,
             last_controls: None,
             idle_position: None,
+            machine_goal: Vec3::ZERO,
         }
     }
 
@@ -144,6 +155,13 @@ impl MissileMotion {
 
     pub fn restart_move(&mut self) {
         self.idle_position = None;
+    }
+
+    /// Re-populate the transient state-machine goal position before an
+    /// advance. The projectile owns the persistent machine goal; the motion
+    /// only borrows it for the MissileAIUpdate.cpp:535-543 dive test.
+    pub fn set_machine_goal(&mut self, machine_goal: Vec3) {
+        self.machine_goal = machine_goal;
     }
 
     pub fn update_move(&mut self, position: Vec3, goal: Vec3, close_enough_distance: f32) {
@@ -217,7 +235,11 @@ impl MissileMotion {
             movement.turn_rate_damaged = 0.0;
         }
         if steering == MissileSteering::Attack && state.preferred_height > 0.0 {
-            let horizontal = Vec3::new(goal.x - pos.x, 0.0, goal.z - pos.z);
+            // MissileAIUpdate.cpp:535-543 reads the persistent state-machine
+            // goal position here, not the MoveTo state's adjusted movement
+            // goal this advance otherwise steers toward.
+            let machine_goal = self.machine_goal;
+            let horizontal = Vec3::new(machine_goal.x - pos.x, 0.0, machine_goal.z - pos.z);
             if horizontal.length_squared() < self.dive_distance * self.dive_distance {
                 *state.precise_elevation = true;
             }
