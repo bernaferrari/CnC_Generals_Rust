@@ -846,26 +846,6 @@ impl ScriptEngine {
         self.restart_timer(name)
     }
 
-    // PARITY_NOTE: C++ ScriptEngine::setTimer with random/msec params
-    pub fn set_timer_with_params(
-        &mut self,
-        name: &str,
-        value: f32,
-        millisecond_timer: bool,
-        random: bool,
-        random_max: Option<f32>,
-    ) -> GameLogicResult<()> {
-        self.runtime.frame_mut().variables
-            .set_timer_from(name, millisecond_timer, || {
-                if random {
-                    let max = random_max.unwrap_or(value);
-                    crate::helpers::get_game_logic_random_value_real(value.min(max), value.max(max))
-                } else {
-                    value
-                }
-            })
-    }
-
     // PARITY_NOTE: C++ always returns FALSE (no case in switch)
     pub fn has_unit_completed_sequential_script(
         &self,
