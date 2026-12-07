@@ -538,7 +538,5 @@ pub(super) fn play_combat_drop_kill_fx(template_name: &str, building_id: ObjectI
                 err
             );
         }
-    } else {
-        fx.do_fx_obj(Some(building_id), None);
     }
 }

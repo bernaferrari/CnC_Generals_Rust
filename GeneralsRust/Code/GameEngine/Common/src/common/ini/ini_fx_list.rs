@@ -116,10 +116,12 @@ pub(super) fn fx_list_obj_runtime_on(services: &CommonServices) -> Option<Arc<dy
         .and_then(|slot| slot.clone())
 }
 
-pub fn record_dispatched_fx_nugget(nugget: DispatchedFxNugget) {
+#[cfg(test)]
+fn record_dispatched_fx_nugget(nugget: DispatchedFxNugget) {
     record_dispatched_fx_nugget_on(&crate::common::common_services::common_services(), nugget);
 }
 
+#[cfg(test)]
 pub(super) fn record_dispatched_fx_nugget_on(
     services: &CommonServices,
     nugget: DispatchedFxNugget,
@@ -129,6 +131,7 @@ pub(super) fn record_dispatched_fx_nugget_on(
     }
 }
 
+#[cfg(test)]
 pub fn take_dispatched_fx_nuggets() -> Vec<DispatchedFxNugget> {
     let services = crate::common::common_services::common_services();
     match services.system.dispatched_fx_nuggets.lock() {
@@ -162,8 +165,9 @@ pub(super) fn fx_obj_is_visible_with_runtime(
     (status as u32) <= (ObjectShroudStatus::PartialClear as u32)
 }
 
+#[cfg(test)]
 impl FXList {
-    /// C++ `FXList::doFXObj` (FXList.cpp:794-804): shroud gate, then every nugget.
+    /// Trace the C++ FXList.cpp:794–804 shroud gate and ordered nuggets.
     pub fn do_fx_obj(&self, primary_id: Option<u32>, primary_shroud: Option<ObjectShroudStatus>) {
         if !fx_obj_is_visible(primary_id, primary_shroud) {
             return;

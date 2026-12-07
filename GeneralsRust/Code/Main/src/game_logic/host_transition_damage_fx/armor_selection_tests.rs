@@ -253,58 +253,55 @@ fn standalone_hive_dispatches_hull_damage_fx() {
 }
 
 #[test]
-fn no_view_armor_fx_dispatches_without_publishing_the_world() {
-    use crate::game_logic::{GameLogic, object::BodyStateFx};
-    use game_engine::common::common_services::common_services;
+fn no_view_armor_fx_uses_session_audio_even_with_a_registered_standalone_runtime() {
+    use crate::game_logic::{GameLogic, SessionAudio, object::BodyStateFx};
+    use game_engine::common::ini::ini_fx_list::{FXList, FXNugget};
     use game_engine::common::ini::{FxListObjRuntime, register_fx_list_obj_runtime};
-    use gamelogic::system::engine_stores::{WorldServices, try_active_services};
     use generals_sim::object::ObjectShroudStatus;
-    use std::sync::{Arc, Mutex, Weak};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    #[derive(Debug)]
-    struct Receiver {
-        ambient_world: Weak<WorldServices>,
-        calls: Mutex<Vec<(String, Option<u32>, Option<u32>)>>,
-    }
+    #[derive(Default)]
+    struct StandaloneRuntime(AtomicUsize);
 
-    impl FxListObjRuntime for Receiver {
-        fn do_fx_obj(&self, name: &str, primary: Option<u32>, secondary: Option<u32>) -> bool {
-            let active = try_active_services().unwrap();
-            assert!(Arc::ptr_eq(&active, &self.ambient_world.upgrade().unwrap()));
-            assert!(Arc::ptr_eq(&common_services(), active.common()));
-            self.calls.lock().unwrap().push((name.to_owned(), primary, secondary));
+    impl FxListObjRuntime for StandaloneRuntime {
+        fn do_fx_obj(&self, _: &str, _: Option<u32>, _: Option<u32>) -> bool {
+            self.0.fetch_add(1, Ordering::Relaxed);
             true
         }
     }
 
     isolated(
-        "no_view_armor_fx_dispatches_without_publishing_the_world",
+        "no_view_armor_fx_uses_session_audio_even_with_a_registered_standalone_runtime",
         || {
             let owner = GameLogic::new();
             let peer = GameLogic::new();
-            let receiver = Arc::new(Receiver {
-                ambient_world: Arc::downgrade(&peer.world_services),
-                calls: Mutex::default(),
-            });
+            let runtime = Arc::new(StandaloneRuntime::default());
             let (mut victim, damage_fx) = owner.with_own_services(|| {
-                register_fx_list_obj_runtime(receiver.clone());
+                register_fx_list_obj_runtime(runtime.clone());
                 (body(), ini_damage_fx::get_damage_fx_store().unwrap().clone())
             });
             let id = victim.id.0;
-            victim.set_position(glam::Vec3::new(11.0, 7.0, 22.0));
+            let position = glam::Vec3::new(11.0, 7.0, 22.0);
+            victim.set_position(position);
+            victim.owner_player_id = Some(2);
             let source = HostDamageFxVictim {
                 name: "DetachedFxSource".into(),
                 id: 9822,
                 vet: 0,
                 pos: glam::Vec3::ZERO,
             };
-            for (world, visibility) in [
-                (&owner, ObjectShroudStatus::Fogged),
-                (&peer, ObjectShroudStatus::Clear),
+            for (world, sound, visibility) in [
+                (&owner, "ReceivingArmorSound", ObjectShroudStatus::PartialClear),
+                (&peer, "PeerArmorSound", ObjectShroudStatus::Fogged),
             ] {
+                let mut fx = FXList::new("FX_ArmorCommitMajor".into());
+                fx.add_nugget(FXNugget::Sound { name: sound.into() });
+                world.world_services.common().ini.fx_list.write().add_fx_list(fx);
                 world.world_services.shroud().lock().unwrap()
                     .set_host_object_shroud_status(1, id, visibility);
             }
+            let mut audio = SessionAudio::default();
             peer.with_own_services(|| {
                 GameLogic::execute_body_state_fx_without_view(
                     &mut victim,
@@ -314,7 +311,7 @@ fn no_view_armor_fx_dispatches_without_publishing_the_world() {
                         frame: 100,
                     },
                     Some(&source),
-                    &mut crate::game_logic::SessionAudio::default(),
+                    &mut audio,
                     &game_engine::common::random_value::SessionRandom::default(),
                     &damage_fx,
                     Some(1),
@@ -322,13 +319,16 @@ fn no_view_armor_fx_dispatches_without_publishing_the_world() {
                 );
                 assert!(gamelogic::helpers::host_fx_object_pose(id).is_none());
             });
-            let pose = owner.with_own_services(|| gamelogic::helpers::host_fx_object_pose(id));
-            assert!(pose.expect("receiving pose was published").is_shrouded);
+
+            let requests = audio.drain_requests();
+            assert_eq!(requests.len(), 1);
+            assert_eq!(requests[0].event_type, "ReceivingArmorSound");
+            assert_eq!(requests[0].position, Some(position));
+            assert_eq!(requests[0].player_index, Some(2));
+            assert_eq!(requests[0].object_id, None);
+            assert_eq!(runtime.0.load(Ordering::Relaxed), 0);
+            assert!(owner.with_own_services(|| gamelogic::helpers::host_fx_object_pose(id)).is_none());
             assert_eq!(victim.next_damage_fx_time, 130);
-            assert_eq!(
-                *receiver.calls.lock().unwrap(),
-                [("FX_ArmorCommitMajor".into(), Some(id), Some(9822))]
-            );
         },
     );
 }

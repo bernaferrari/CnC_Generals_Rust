@@ -17,8 +17,9 @@ use crate::common::game_common::ObjectShroudStatus;
 use crate::common::ini::ini::{FieldParse, INI, INIError, INIResult};
 use crate::common::ini::ini_fx_list::{
     FXNugget, fx_list_obj_runtime_on, fx_obj_is_visible_with_runtime,
-    record_dispatched_fx_nugget_on,
 };
+#[cfg(test)]
+use crate::common::ini::ini_fx_list::record_dispatched_fx_nugget_on;
 
 /// Damage types enum
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -225,22 +226,6 @@ impl DamageFX {
         source: Option<&dyn Object>,
         victim: Option<&dyn Object>,
     ) {
-        Self::execute_selected_fx_list_with_sound(services, fx_list_name, source, victim, &mut |name, target| {
-            // Only standalone admission still needs the legacy audio manager.
-            with_common_services(services, || Self::play_sound_nugget(name, target));
-        });
-    }
-
-    /// Run the receiving catalog and emit fallback sounds at their authored
-    /// nugget positions in the walk. A registered runtime that handles the
-    /// list owns playback and bypasses the fallback callback.
-    pub fn execute_selected_fx_list_with_sound(
-        services: &CommonServices,
-        fx_list_name: &str,
-        source: Option<&dyn Object>,
-        victim: Option<&dyn Object>,
-        emit_sound: &mut dyn FnMut(&str, Option<u32>),
-    ) {
         // C++ DamageFX.cpp:73 calls FXList::doFXObj with victim, then source.
         let victim_id = victim.map(|obj| obj.get_id());
         let source_id = source.map(|obj| obj.get_id());
@@ -267,31 +252,28 @@ impl DamageFX {
         }
 
         for nugget in &fx_list.nuggets {
-            Self::dispatch_nugget(services, nugget, source, victim, emit_sound);
+            Self::dispatch_nugget(services, nugget, source, victim);
         }
     }
 
     /// C++ `FXListAtBonePosFXNugget::doFXObj` (FXList.cpp:681-735): walk the
     /// victim's `BoneName` then `BoneName01`..`BoneName40` bone points and run
-    /// the nested FXList at each bone. Returns false when no bone runtime is
-    /// registered or the victim exposes no bones (caller falls back).
+    /// the nested FXList at each bone that the standalone drawable exposes.
     fn execute_fx_list_at_bones(
-        services: &CommonServices,
+        services: &Arc<CommonServices>,
         nested: &str,
         bone_name: &str,
         victim: Option<&dyn Object>,
-        emit_sound: &mut dyn FnMut(&str, Option<u32>),
-    ) -> bool {
+    ) {
         if bone_name.is_empty() {
-            return false;
+            return;
         }
         let Some(query) = fx_bone_pos_runtime_on(services) else {
-            return false;
+            return;
         };
         let Some(victim) = victim else {
-            return false;
+            return;
         };
-        let mut any = false;
         for start in [0, 1] {
             let bones = query(
                 victim.get_id(),
@@ -300,26 +282,25 @@ impl DamageFX {
                 FX_LIST_AT_BONE_POS_MAX_BONE_POINTS,
             );
             for _ in bones {
-                Self::execute_selected_fx_list_with_sound(services, nested, None, Some(victim), emit_sound);
-                any = true;
+                Self::execute_selected_fx_list_on(services, nested, None, Some(victim));
             }
         }
-        any
     }
 
     fn dispatch_nugget(
-        services: &CommonServices,
+        services: &Arc<CommonServices>,
         nugget: &FXNugget,
         source: Option<&dyn Object>,
         victim: Option<&dyn Object>,
-        emit_sound: &mut dyn FnMut(&str, Option<u32>),
     ) {
+        #[cfg(test)]
         record_dispatched_fx_nugget_on(services, nugget.dispatched_kind());
         match nugget {
             FXNugget::Sound { name } => {
                 let name = name.as_str();
                 if !name.is_empty() && !name.eq_ignore_ascii_case("NoSound") {
-                    emit_sound(name, victim.or(source).map(Object::get_id));
+                    let target = victim.or(source).map(Object::get_id);
+                    with_common_services(services, || Self::play_sound_nugget(name, target));
                 }
             }
             FXNugget::FXListAtBonePos {
@@ -332,9 +313,7 @@ impl DamageFX {
                     // C++ doFxAtBones only runs the nested list per bone point
                     // found on the drawable; no drawable / no bones runs nothing
                     // (no body-center substitute).
-                    let _ = Self::execute_fx_list_at_bones(
-                        services, nested, bone_name.as_str(), victim, emit_sound,
-                    );
+                    Self::execute_fx_list_at_bones(services, nested, bone_name.as_str(), victim);
                 }
             }
             FXNugget::Tracer { .. }
@@ -345,9 +324,8 @@ impl DamageFX {
             | FXNugget::ParticleSystem { .. } => {
                 // C++ runs these in FXList.cpp:799-803 (Tracer 137-191,
                 // RayEffect 260-288, LightPulse 304-338, ViewShake 341-381,
-                // TerrainScorch 384-441, ParticleSystem 474-662); every kind
-                // visits here and is recorded. Rendering stays owned by the
-                // registered GameClient FXList::doFXObj runner.
+                // TerrainScorch 384-441, ParticleSystem 474-662). The
+                // registered GameClient runner owns these effects.
             }
         }
     }

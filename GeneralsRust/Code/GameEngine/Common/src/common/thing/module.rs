@@ -13,7 +13,7 @@ pub use crate::common::rts::NameKeyType;
 use crate::common::{
     ascii_string::AsciiString,
     game_common::{AiCommandType, CommandSourceType},
-    ini::ini_fx_list::{fx_list_obj_runtime, get_fx_list_store},
+    ini::ini_fx_list::fx_list_obj_runtime,
     system::upgrade::{
         ObjectCreationUpgradeDefinition, UpgradeCenter, UpgradeTemplate, get_upgrade_center,
     },
@@ -1848,10 +1848,14 @@ impl UpgradeMuxData {
                 return;
             }
         }
-        // Fallback: walk the Common INI store (C++ FXList.cpp:794-804).
-        let fx_list = get_fx_list_store().find_fx_list(name.as_str()).cloned();
-        if let Some(fx_list) = fx_list {
-            fx_list.do_fx_obj(primary_id, None);
+        #[cfg(test)]
+        {
+            let fx_list = crate::common::ini::ini_fx_list::get_fx_list_store()
+                .find_fx_list(name.as_str())
+                .cloned();
+            if let Some(fx_list) = fx_list {
+                fx_list.do_fx_obj(primary_id, None);
+            }
         }
     }
 

@@ -873,48 +873,6 @@ pub fn dispatch_armor_damage_fx(
     )
 }
 
-pub(crate) fn dispatch_owned_armor_damage_fx(
-    obj: &mut crate::game_logic::Object,
-    damage_type: crate::game_logic::combat::DamageType,
-    actual_damage: f32,
-    now: u32,
-    source: Option<&HostDamageFxVictim>,
-    store: &game_engine::common::ini::ini_damage_fx::DamageFXStore,
-    is_shrouded: bool,
-    services: &gamelogic::system::engine_stores::WorldServices,
-    audio: &mut crate::game_logic::SessionAudio,
-) -> Option<String> {
-    dispatch_armor_damage_fx_with_store(
-        obj,
-        damage_type,
-        actual_damage,
-        now,
-        source,
-        store,
-        &mut |object, name, source| {
-            gamelogic::helpers::set_host_fx_object_pose_on(services, armor_fx_pose(object, is_shrouded));
-            let victim = snapshot_damage_fx_source(object);
-            game_engine::common::ini::ini_damage_fx::DamageFX::execute_selected_fx_list_with_sound(
-                services.common(),
-                name,
-                source.map(|value| value as &dyn game_engine::common::ini::ini_damage_fx::Object),
-                Some(&victim),
-                &mut |sound, _| {
-                    if !is_shrouded {
-                        // C++ SoundFXNugget snapshots the primary's position
-                        // and controlling player before submitting playback.
-                        // No ObjectID is attached to that positional one-shot.
-                        let mut request = crate::game_logic::AudioEventRequest::new(sound)
-                            .with_position(victim.pos);
-                        request.player_index = object.owner_player_id.map(|player| player as i32);
-                        audio.push(request);
-                    }
-                },
-            );
-        },
-    )
-}
-
 fn dispatch_standalone_armor_fx(
     obj: &mut crate::game_logic::Object,
     name: &str,
