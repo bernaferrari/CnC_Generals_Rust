@@ -165,50 +165,68 @@ impl BasicDrawable {
         }
 
         let use_presentation = dual_world_registry_unavailable() || self.object_id.is_none();
-        let (health, max_health, under_construction, disabled_not_held) = if use_presentation {
-            // Wave 1114: dual health-bar residual fail-closed on dead presentation.
-            if self.presentation_health_pct <= 0.0 {
-                return;
-            }
-            (
-                self.presentation_health_pct,
-                1.0,
-                self.presentation_under_construction,
-                self.presentation_disabled,
-            )
-        } else {
-            let Some(obj_id) = self.object_id else {
-                return;
+        let (health, max_health, under_construction, disabled_not_held, really_damaged, damaged) =
+            if use_presentation {
+                // Wave 1114: dual health-bar residual fail-closed on dead presentation.
+                if self.presentation_health_pct <= 0.0 {
+                    return;
+                }
+                // The presentation sync stamps the damage bits onto this drawable
+                // every frame via `react_to_body_damage_state_change`
+                // (impl_update.rs `stamp_presentation_object_residual`), so the
+                // model-condition flags are authoritative here, exactly like C++
+                // reading `m_conditionState`.
+                (
+                    self.presentation_health_pct,
+                    1.0,
+                    self.presentation_under_construction,
+                    self.presentation_disabled,
+                    self.model_condition_flags
+                        .test(ModelConditionFlags::REALLYDAMAGED),
+                    self.model_condition_flags.test(ModelConditionFlags::DAMAGED),
+                )
+            } else {
+                let Some(obj_id) = self.object_id else {
+                    return;
+                };
+                let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) else {
+                    return;
+                };
+                let Ok(obj_guard) = obj_arc.read() else {
+                    return;
+                };
+                let health = obj_guard.get_health();
+                let max_health = obj_guard.get_max_health();
+                if max_health == 0.0 || health == 0.0 {
+                    return;
+                }
+                use game_engine::common::thing::update_module::DisabledType;
+                use generals_sim::object::BodyDamageType;
+                let disabled_not_held =
+                    obj_guard.is_disabled() && !obj_guard.is_disabled_by_type(DisabledType::Held);
+                // C++ reads the Drawable's `m_conditionState` bits, which are written
+                // only by `reactToBodyDamageStateChange` from the object's body damage
+                // state. The legacy (non-dual-world) path never syncs those bits onto
+                // the client BasicDrawable, so derive them from the same source of
+                // truth: the body module's damage state. The bit mapping is exactly
+                // C++ TheDamageMap / reactToBodyDamageStateChange: Damaged -> DAMAGED,
+                // ReallyDamaged -> REALLY_DAMAGED, Pristine/Rubble -> neither of the
+                // two bits this color shift tests.
+                let body_damage_state = obj_guard
+                    .get_body_module()
+                    .and_then(|body| body.lock().ok().map(|guard| guard.get_damage_state()))
+                    .unwrap_or(BodyDamageType::Pristine);
+                (
+                    health,
+                    max_health,
+                    obj_guard.is_under_construction(),
+                    disabled_not_held,
+                    body_damage_state == BodyDamageType::ReallyDamaged,
+                    body_damage_state == BodyDamageType::Damaged,
+                )
             };
-            let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) else {
-                return;
-            };
-            let Ok(obj_guard) = obj_arc.read() else {
-                return;
-            };
-            let health = obj_guard.get_health();
-            let max_health = obj_guard.get_max_health();
-            if max_health == 0.0 || health == 0.0 {
-                return;
-            }
-            use game_engine::common::thing::update_module::DisabledType;
-            let disabled_not_held =
-                obj_guard.is_disabled() && !obj_guard.is_disabled_by_type(DisabledType::Held);
-            (
-                health,
-                max_health,
-                obj_guard.is_under_construction(),
-                disabled_not_held,
-            )
-        };
 
         let ratio = (health / max_health).clamp(0.0, 1.0);
-        let really_damaged = self
-            .model_condition_flags
-            .test(ModelConditionFlags::REALLYDAMAGED);
-        let damaged = self
-            .model_condition_flags
-            .test(ModelConditionFlags::DAMAGED);
         let (fill, outline) = health_bar_colors(
             ratio,
             under_construction || disabled_not_held,
