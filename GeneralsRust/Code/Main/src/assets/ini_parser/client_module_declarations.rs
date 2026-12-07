@@ -8,6 +8,7 @@ impl ObjectDefinition {
         create_overrides: bool,
     ) {
         self.client_module_operations.clear();
+        self.capture_behavior_module_operations(properties, create_overrides);
         self.capture_client_module_operations(properties, None, create_overrides);
         self.resolve_client_modules(&[], ClientModuleParseContext::default());
     }

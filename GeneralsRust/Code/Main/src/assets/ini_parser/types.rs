@@ -916,6 +916,39 @@ impl BehaviorModuleDefinition {
     }
 }
 
+/// Declaration-only behavioral module facts needed to replay C++'s
+/// copied-default clearing rules across Object inheritance. Runtime fields
+/// remain on `BehaviorModuleDefinition`; these flags describe how the module
+/// entered the template.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BehaviorModuleDeclaration {
+    pub class_name: String,
+    pub module_tag: Option<String>,
+    pub inheritable: bool,
+    pub overrideable_by_like_kind: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BehaviorModuleOperation {
+    Add {
+        declaration: BehaviorModuleDeclaration,
+        clear_copied: bool,
+    },
+    Remove(String),
+    KindOf(String),
+    Trainable(bool),
+}
+
+/// Provenance for a behavior module originally copied from
+/// DefaultThingTemplate. Parent-authored modules deliberately have no row here:
+/// C++ clears only entries marked copied-from-default on interface overlap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopiedDefaultBehaviorModule {
+    pub module_tag: String,
+    pub inheritable: bool,
+    pub overrideable_by_like_kind: bool,
+}
+
 /// Complete authored client module input, before native module-data decoding.
 /// Body lines retain repeated fields and nested End markers in authored order.
 #[derive(Debug, Clone, PartialEq, Eq)]

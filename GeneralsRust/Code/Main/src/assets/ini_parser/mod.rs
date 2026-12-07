@@ -15,6 +15,7 @@ use anyhow::Result;
 use log::{debug, trace};
 use std::collections::HashMap;
 
+mod behavior_module_declarations;
 mod captured_object_source;
 mod client_module_declarations;
 mod first_object_draw;

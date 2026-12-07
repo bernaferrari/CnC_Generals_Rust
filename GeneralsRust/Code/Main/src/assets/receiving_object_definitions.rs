@@ -418,6 +418,26 @@ mod tests {
         );
     }
     #[test]
+    fn boot_projection_inherits_default_destroy_die_until_die_overlap() {
+        let owner = ReceivingObjectDefinitions::from_boot_sources(&[(
+            "objects.ini".into(),
+            "Object DefaultThingTemplate\nBehavior = DestroyDie ModuleTag_DefaultDestroyDie\nEnd\nEnd\nObject Bare\nEnd\nObject AuthoredDie\nBehavior = KeepObjectDie ModuleTag_KeepObject\nEnd\nEnd"
+                .into(),
+        )])
+        .unwrap();
+        let classes = |name: &str| {
+            owner
+                .get(name)
+                .unwrap()
+                .behavior_modules
+                .iter()
+                .map(|module| module.class_name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(classes("Bare"), ["DestroyDie"]);
+        assert_eq!(classes("AuthoredDie"), ["KeepObjectDie"]);
+    }
+    #[test]
     fn parallel_boot_projection_preserves_missing_parent_and_scan_errors() {
         let missing_parent = match ReceivingObjectDefinitions::from_boot_sources(&[(
             "objects.ini".into(),

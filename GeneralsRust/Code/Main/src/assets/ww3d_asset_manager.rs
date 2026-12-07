@@ -1127,6 +1127,34 @@ impl WW3DAssetManager {
         }
         let inherited_client_modules = std::mem::take(&mut parent.client_modules);
         parent.client_module_operations = child.client_module_operations.clone();
+        let child_behavior_operations = child.behavior_operations_for_clearing();
+        let surviving_copied = ObjectDefinition::surviving_copied_default_behavior_modules(
+            &parent.behavior_modules,
+            &parent.copied_default_behavior_modules,
+            child_behavior_operations.as_ref(),
+            initial_context,
+        );
+        if !parent.copied_default_behavior_modules.is_empty() {
+            let copied_tags = parent
+                .copied_default_behavior_modules
+                .iter()
+                .map(|copied| copied.module_tag.clone())
+                .collect::<Vec<_>>();
+            parent.behavior_modules.retain(|module| {
+                let Some(tag) = module.module_tag.as_deref() else {
+                    return true;
+                };
+                let copied = copied_tags
+                    .iter()
+                    .any(|copied| copied.eq_ignore_ascii_case(tag));
+                !copied
+                    || surviving_copied
+                        .iter()
+                        .any(|copied| copied.module_tag.eq_ignore_ascii_case(tag))
+            });
+            parent.copied_default_behavior_modules = surviving_copied;
+        }
+        parent.behavior_module_operations = child.behavior_module_operations.clone();
         // Behavior module tags are the C++ INI override identity.  A child
         // with the same tag replaces that one parent module in place; a new
         // tag appends in source order.  Merging only raw field names would
@@ -1139,6 +1167,9 @@ impl WW3DAssetManager {
                         .as_deref()
                         .is_some_and(|parent_tag| parent_tag.eq_ignore_ascii_case(child_tag))
                 }) {
+                    parent.copied_default_behavior_modules.retain(|copied| {
+                        !copied.module_tag.eq_ignore_ascii_case(child_tag)
+                    });
                     parent.behavior_modules[index] = child_module;
                     continue;
                 }
@@ -1275,6 +1306,37 @@ impl WW3DAssetManager {
                 child.model_name = default.model_name.clone();
             }
         }
+        // ThingFactory.cpp copies DefaultThingTemplate wholesale before the
+        // Object body is parsed. Behavior rows therefore begin with the
+        // default rows, but each child module can clear a copied row whose
+        // registered interface mask overlaps it (ThingTemplate.cpp:382-455).
+        let copied_behavior_facts = default.copied_default_behavior_facts();
+        if !default.behavior_modules.is_empty() {
+            let child_behavior_operations = child.behavior_operations_for_clearing();
+            let surviving_copied = ObjectDefinition::surviving_copied_default_behavior_modules(
+                &default.behavior_modules,
+                &copied_behavior_facts,
+                child_behavior_operations.as_ref(),
+                default.client_module_parse_context,
+            );
+            let mut behavior_modules = default
+                .behavior_modules
+                .iter()
+                .filter(|module| {
+                    module.module_tag.is_none()
+                        || module.module_tag.as_deref().is_some_and(|tag| {
+                            surviving_copied
+                                .iter()
+                                .any(|copied| copied.module_tag.eq_ignore_ascii_case(tag))
+                        })
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            behavior_modules.extend(child.behavior_modules);
+            child.behavior_modules = behavior_modules;
+            child.copied_default_behavior_modules = surviving_copied;
+        }
+
         child.attributes = Self::overlay_ini_attributes(default.attributes, child.attributes);
 
         if child.weapon_sets.is_empty() {
@@ -1931,7 +1993,7 @@ End
     }
 
     #[test]
-    fn unauthored_object_copies_default_thing_template_without_default_modules() {
+    fn default_destroy_die_survives_until_die_interface_overlap() {
         let source = r#"
 Object DefaultThingTemplate
   VisionRange = 0.0
@@ -1965,6 +2027,24 @@ End
 Object UnauthoredUnit
   DisplayName = UNAUTHORED
 End
+
+Object NonDieUnit
+  Behavior = PhysicsBehavior ModuleTag_Physics
+  End
+End
+
+Object DieUnit
+  Behavior = KeepObjectDie ModuleTag_KeepObject
+  End
+End
+
+ChildObject ChildBareUnit BareUnit
+End
+
+ChildObject ChildDieUnit ChildBareUnit
+  Behavior = KeepObjectDie ModuleTag_ChildKeepObject
+  End
+End
 "#;
         let mut parser = IniParser::new();
         parser
@@ -1981,22 +2061,22 @@ End
             .cloned();
         let mut resolved = HashMap::new();
         let mut stack = HashSet::new();
-        let authored = WW3DAssetManager::resolve_inherited_definition_with_default(
-            "BareUnit",
-            &raw,
-            &mut resolved,
-            &mut stack,
-            default_name.as_deref(),
-        )
-        .expect("BareUnit");
-        let unauthored = WW3DAssetManager::resolve_inherited_definition_with_default(
-            "UnauthoredUnit",
-            &raw,
-            &mut resolved,
-            &mut stack,
-            default_name.as_deref(),
-        )
-        .expect("UnauthoredUnit");
+        let mut resolve = |name| {
+            WW3DAssetManager::resolve_inherited_definition_with_default(
+                name,
+                &raw,
+                &mut resolved,
+                &mut stack,
+                default_name.as_deref(),
+            )
+            .unwrap_or_else(|| panic!("missing {name}"))
+        };
+        let bare = resolve("BareUnit");
+        let unauthored = resolve("UnauthoredUnit");
+        let non_die = resolve("NonDieUnit");
+        let die = resolve("DieUnit");
+        let child_bare = resolve("ChildBareUnit");
+        let child_die = resolve("ChildDieUnit");
 
         fn attr<'a>(definition: &'a ObjectDefinition, key: &str) -> Option<&'a str> {
             definition
@@ -2004,10 +2084,17 @@ End
                 .iter()
                 .find_map(|(name, value)| name.eq_ignore_ascii_case(key).then(|| value.as_str()))
         }
+        fn classes(definition: &ObjectDefinition) -> Vec<&str> {
+            definition
+                .behavior_modules
+                .iter()
+                .map(|module| module.class_name.as_str())
+                .collect()
+        }
 
-        assert_eq!(attr(&authored, "visionrange"), Some("150.0"));
-        assert_eq!(attr(&authored, "geometry"), Some("SPHERE"));
-        assert_eq!(attr(&authored, "geometryissmall"), Some("Yes"));
+        assert_eq!(attr(&bare, "visionrange"), Some("150.0"));
+        assert_eq!(attr(&bare, "geometry"), Some("SPHERE"));
+        assert_eq!(attr(&bare, "geometryissmall"), Some("Yes"));
         assert_eq!(attr(&unauthored, "visionrange"), Some("0.0"));
         assert_eq!(attr(&unauthored, "shadow"), Some("NONE"));
         assert_eq!(attr(&unauthored, "transportslotcount"), Some("0"));
@@ -2015,11 +2102,137 @@ End
         assert_eq!(unauthored.weapon_sets.len(), 1);
         assert_eq!(unauthored.base_weapon_name(0), None);
         assert_eq!(unauthored.armor_sets.len(), 1);
+        assert_eq!(classes(&bare), ["DestroyDie"]);
+        assert_eq!(classes(&unauthored), ["DestroyDie"]);
+        assert_eq!(classes(&non_die), ["DestroyDie", "PhysicsBehavior"]);
+        assert_eq!(classes(&die), ["KeepObjectDie"]);
         assert!(
-            unauthored.behavior_modules.is_empty(),
-            "Default DestroyDie must not append onto an object that never authored modules"
+            unauthored
+                .copied_default_behavior_modules
+                .iter()
+                .any(|copied| copied.module_tag == "ModuleTag_DefaultDestroyDie")
         );
-        assert!(authored.behavior_modules.is_empty());
+        assert_eq!(classes(&child_bare), ["DestroyDie"]);
+        assert_eq!(classes(&child_die), ["KeepObjectDie"]);
+        assert!(child_die.copied_default_behavior_modules.is_empty());
+        assert!(die.copied_default_behavior_modules.is_empty());
+    }
+
+    #[test]
+    fn default_behavior_copy_preserves_cpp_wrapper_policy() {
+        let source = r#"
+Object DefaultThingTemplate
+  KindOf = NONE
+  IsTrainable = No
+  Body = InactiveBody ModuleTag_DefaultInactiveBody
+  End
+  Behavior = DestroyDie ModuleTag_DefaultDestroyDie
+  End
+  InheritableModule
+    Behavior = AutoHealBehavior ModuleTag_DefaultAutoHealBehavior
+    End
+  End
+  OverrideableByLikeKind
+    Behavior = StealthUpdate ModuleTag_DefaultStealthUpdate
+    End
+  End
+End
+
+Object BareCopy
+End
+
+Object BodyOnly
+  Body = ActiveBody ModuleTag_ActiveBody
+  End
+End
+
+Object StructureUpdate
+  KindOf = STRUCTURE
+  Behavior = LifetimeUpdate ModuleTag_Lifetime
+  End
+End
+
+Object VehicleUpdate
+  KindOf = VEHICLE
+  IsTrainable = Yes
+  Behavior = LifetimeUpdate ModuleTag_Lifetime
+  End
+End
+
+Object VehicleLateTrainable
+  KindOf = VEHICLE
+  Behavior = LifetimeUpdate ModuleTag_Lifetime
+  End
+  IsTrainable = Yes
+End
+"#;
+        let mut parser = IniParser::new();
+        parser.parse_ini_content(source, "default-behavior-policy.ini").unwrap();
+        let raw: HashMap<String, ObjectDefinition> = parser
+            .get_all_definitions()
+            .iter()
+            .map(|(name, definition)| (name.clone(), definition.clone()))
+            .collect();
+        let mut resolved = HashMap::new();
+        let mut stack = HashSet::new();
+        let mut resolve = |name| {
+            WW3DAssetManager::resolve_inherited_definition_with_default(
+                name,
+                &raw,
+                &mut resolved,
+                &mut stack,
+                Some("DefaultThingTemplate"),
+            )
+            .unwrap_or_else(|| panic!("missing {name}"))
+        };
+        let classes = |definition: &ObjectDefinition| {
+            definition
+                .behavior_modules
+                .iter()
+                .map(|module| module.class_name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            classes(&resolve("BareCopy")),
+            [
+                "InactiveBody",
+                "DestroyDie",
+                "AutoHealBehavior",
+                "StealthUpdate"
+            ]
+        );
+        assert_eq!(
+            classes(&resolve("BodyOnly")),
+            [
+                "DestroyDie",
+                "AutoHealBehavior",
+                "StealthUpdate",
+                "ActiveBody"
+            ]
+        );
+        assert_eq!(
+            classes(&resolve("StructureUpdate")),
+            ["InactiveBody", "DestroyDie", "LifetimeUpdate"]
+        );
+        assert_eq!(
+            classes(&resolve("VehicleUpdate")),
+            [
+                "InactiveBody",
+                "DestroyDie",
+                "AutoHealBehavior",
+                "StealthUpdate",
+                "LifetimeUpdate"
+            ]
+        );
+        assert_eq!(
+            classes(&resolve("VehicleLateTrainable")),
+            [
+                "InactiveBody",
+                "DestroyDie",
+                "StealthUpdate",
+                "LifetimeUpdate"
+            ]
+        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]

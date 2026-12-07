@@ -54,6 +54,12 @@ pub struct ObjectDefinition {
     /// legacy raw attribute map, repeated fields stay associated with their
     /// owning module.
     pub behavior_modules: Vec<BehaviorModuleDefinition>,
+    /// Ordered module/scalar declarations used to replay C++
+    /// clearCopiedFromDefaultEntries when this definition is inherited.
+    pub behavior_module_operations: Vec<BehaviorModuleOperation>,
+    /// DefaultThingTemplate-origin behavior rows still present in this effective
+    /// definition. The key is the module tag, which INI requires to be unique.
+    pub copied_default_behavior_modules: Vec<CopiedDefaultBehaviorModule>,
 
     /// Armor type
     pub armor_type: Option<String>,
@@ -291,6 +297,8 @@ impl ObjectDefinition {
             client_module_operations: Vec::new(),
             client_module_parse_context: ClientModuleParseContext::default(),
             behavior_modules: Vec::new(),
+            behavior_module_operations: Vec::new(),
+            copied_default_behavior_modules: Vec::new(),
             armor_type: None,
             hit_points: None,
             scale: 1.0,
@@ -750,6 +758,7 @@ impl ObjectDefinition {
         self.client_module_operations = all_operations[previous_operations..].to_vec();
         self.resolve_client_modules(&parent, self.client_module_parse_context);
         self.client_module_operations = all_operations;
+        self.capture_behavior_module_operations_in(properties, None, true);
         let mut replace_weapon_sets = true;
         let mut replace_armor_sets = true;
         self.apply_captured_create_override_fields(
@@ -968,6 +977,10 @@ impl ObjectDefinition {
                         });
                     }
                 }
+                if let Some(tag) = module.module_tag.as_deref() {
+                    self.copied_default_behavior_modules
+                        .retain(|copied| !copied.module_tag.eq_ignore_ascii_case(tag));
+                }
                 self.behavior_modules.push(module);
             }
             return;
@@ -992,6 +1005,8 @@ impl ObjectDefinition {
             if !tag.is_empty() {
                 self.behavior_modules
                     .retain(|existing| existing.module_tag.as_deref() != Some(tag));
+                self.copied_default_behavior_modules
+                    .retain(|copied| !copied.module_tag.eq_ignore_ascii_case(tag));
             }
             return;
         }

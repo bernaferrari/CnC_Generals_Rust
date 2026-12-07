@@ -908,7 +908,7 @@ impl ModuleFactory {
 
     /// Query immutable builtin masks without constructing a module catalog.
     /// Names and module types match an independent factory's builtin seed.
-    pub(crate) fn find_builtin_module_interface_mask(
+    pub fn find_builtin_module_interface_mask(
         name: &str,
         module_type: ModuleType,
     ) -> ModuleInterfaceType {
