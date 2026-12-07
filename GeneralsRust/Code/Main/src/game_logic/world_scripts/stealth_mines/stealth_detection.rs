@@ -236,10 +236,6 @@ impl GameLogic {
             // C++ StealthDetectorUpdate.cpp:139-166 — contained detectors
             // sleep unless CanDetectWhileGarrisoned / CanDetectWhileTransported.
             if o.is_contained() {
-                use crate::game_logic::host_radar_stealth_vision_residual::{
-                    DETECTOR_CAN_DETECT_WHILE_GARRISONED_CTOR_DEFAULT_RESIDUAL,
-                    DETECTOR_CAN_DETECT_WHILE_TRANSPORTED_CTOR_DEFAULT_RESIDUAL,
-                };
                 let garrisonable = o
                     .contained_by
                     .and_then(|cid| self.objects.get(&cid))
@@ -254,10 +250,7 @@ impl GameLogic {
                 let (can_garrison, can_contained) = o
                     .authored_stealth_detector()
                     .map(|d| (d.can_detect_while_garrisoned, d.can_detect_while_transported))
-                    .unwrap_or((
-                        DETECTOR_CAN_DETECT_WHILE_GARRISONED_CTOR_DEFAULT_RESIDUAL,
-                        DETECTOR_CAN_DETECT_WHILE_TRANSPORTED_CTOR_DEFAULT_RESIDUAL,
-                    ));
+                    .unwrap_or_default();
                 if !detector_can_scan_while_contained(
                     true,
                     garrisonable,
@@ -299,13 +292,6 @@ impl GameLogic {
         if detectors.is_empty() {
             self.play_stealth_transition_sounds(&stealth_snap);
             return Ok(());
-        }
-
-        // Leftover StealthDetectorUpdate::update clears IR grids at each scan
-        // wake, then re-creates them for every in-range detected target.
-        {
-            let scanning: Vec<ObjectId> = detectors.iter().map(|d| d.0).collect();
-            self.clear_detector_ir_grids_for(&scanning, effects);
         }
 
         // Collect stealthed targets first to avoid borrow conflicts. C++
@@ -419,14 +405,11 @@ impl GameLogic {
                     // Hero Enemy*/Own* EVA is inside doFeedback (tryEvent 10s).
                     self.fire_stealth_discover_feedback(sid, &spotting_detectors);
                 }
-                // C++ StealthDetectorUpdate.cpp:292-308 / leftover: IR grid is
-                // outside the !was_detected feedback gate — every scan refresh.
-                for det_id in &spotting_detectors {
-                    let Some(det_y) = detectors.iter().find(|d| d.0 == *det_id).map(|d| d.3.y)
-                    else {
-                        continue;
-                    };
-                    self.spawn_detector_ir_grid_at(s_pos, det_y, *det_id, effects);
+                // C++ creates one independent grid system per direct target
+                // on every scan, even if the target was already detected.
+                #[cfg(feature = "game_client")]
+                for &det_id in &spotting_detectors {
+                    self.spawn_detector_ir_grid_at(s_pos, det_id, effects);
                 }
             }
         }
@@ -568,64 +551,77 @@ impl GameLogic {
         }
     }
 
-    /// C++ StealthDetectorUpdate.cpp:338-394 IR ping / beacon after DetectionRate.
-    pub(super) fn play_detector_ir_scan_fx(
+    /// C++ StealthDetectorUpdate.cpp:338–394 sends the authored ping,
+    /// beacon and audio to the receiving presentation after each scan.
+    fn play_detector_ir_scan_fx(
         &mut self,
         detector_ids: &[ObjectId],
         spotted: &std::collections::HashSet<ObjectId>,
-        particle_owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        use crate::game_logic::combat_particles::CombatParticleKind;
-        use crate::game_logic::host_radar_stealth_vision_residual::{
-            DETECTOR_IR_BEACON_PARTICLE, DETECTOR_IR_BRIGHT_PARTICLE, DETECTOR_IR_LOUD_PING_SOUND,
-            DETECTOR_IR_PING_PARTICLE, DETECTOR_IR_PING_SOUND,
-        };
-        let frame = self.frame;
-        let mut events: Vec<(ObjectId, Vec3, bool)> = Vec::new();
-        for id in detector_ids {
-            if !self.detector_ir_fx_visible_to_local(*id) {
+        #[cfg(not(feature = "game_client"))]
+        let _ = effects;
+        for &id in detector_ids {
+            if !self.detector_ir_fx_visible_to_local(id) {
                 continue;
             }
-            let Some(pos) = self.objects.get(id).map(|o| o.get_position()) else {
+            let Some(object) = self.objects.get(&id) else {
                 continue;
             };
-            events.push((*id, pos, spotted.contains(id)));
-        }
-        for (id, pos, found) in events {
+            let Some(authored) = object.authored_stealth_detector() else {
+                continue;
+            };
+            let found = spotted.contains(&id);
             let sound = if found {
-                DETECTOR_IR_LOUD_PING_SOUND
+                &authored.loud_ping_sound
             } else {
-                DETECTOR_IR_PING_SOUND
+                &authored.ping_sound
             };
-            self.queue_audio_event(
-                AudioEventRequest::new(sound)
+            let audio = sound.as_deref().map(|name| {
+                AudioEventRequest::new(name)
                     .with_object(id)
-                    .with_position(pos)
-                    .with_priority(150),
-            );
-            let ping = if found {
-                DETECTOR_IR_BRIGHT_PARTICLE
-            } else {
-                DETECTOR_IR_PING_PARTICLE
-            };
-            let _ = self.combat_particles.spawn_named(
-                CombatParticleKind::ParticleSysBone,
-                ping,
-                pos,
-                frame,
-                Some(id),
-                None,
-                particle_owner,
-            );
-            let _ = self.combat_particles.spawn_named(
-                CombatParticleKind::ParticleSysBone,
-                DETECTOR_IR_BEACON_PARTICLE,
-                pos,
-                frame,
-                Some(id),
-                None,
-                particle_owner,
-            );
+                    .with_position(object.get_position())
+                    .with_priority(150)
+            });
+            #[cfg(feature = "game_client")]
+            {
+                let ping = if found {
+                    authored.ir_bright_particle_sys.as_deref()
+                } else {
+                    authored.ir_particle_sys.as_deref()
+                };
+                let beacon = authored.ir_beacon_particle_sys.as_deref();
+                if ping.is_some() || beacon.is_some() {
+                    let bone = &authored.ir_particle_sys_bone;
+                    // Pristine matrices and the original fallback are already Z-up.
+                    let position = if bone.is_empty() || effects.pristine_bones.is_none() {
+                        None
+                    } else {
+                        self.query_pristine_local_bone_transforms(
+                            object,
+                            effects.pristine_bones,
+                            bone,
+                            0,
+                            1,
+                            0,
+                            0,
+                        )
+                        .ok()
+                        .and_then(|poses| poses.first().map(|pose| pose.w_axis.truncate()))
+                    }
+                    .unwrap_or(Vec3::new(-1.66, 5.5, 15.0));
+                    let binding = effects.view.as_deref().and_then(|view| {
+                        view.current_drawable_binding(&self.live_draw_playback_identity(object))
+                    });
+                    for name in [ping, beacon].into_iter().flatten() {
+                        spawn_detector_particle(effects, name, position, Some(id), binding);
+                    }
+                }
+            }
+            drop(authored);
+            if let Some(audio) = audio {
+                self.queue_audio_event(audio);
+            }
         }
     }
 
@@ -660,53 +656,30 @@ impl GameLogic {
         }
     }
 
-    /// Leftover StealthDetectorUpdate::clear_grid_particles at each scan wake.
-    pub(super) fn clear_detector_ir_grids_for(
-        &mut self,
-        detector_ids: &[ObjectId],
-        particle_owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
-    ) {
-        use crate::game_logic::host_radar_stealth_vision_residual::DETECTOR_IR_GRID_PARTICLE;
-        let stale: Vec<u32> = self
-            .combat_particles
-            .active_systems()
-            .filter(|e| {
-                e.template_name == DETECTOR_IR_GRID_PARTICLE
-                    && e.source_object
-                        .is_some_and(|src| detector_ids.contains(&src))
-            })
-            .map(|e| e.id)
-            .collect();
-        for id in stale {
-            self.combat_particles.deactivate(id, particle_owner);
-        }
-    }
-
-    /// C++ StealthDetectorUpdate.cpp:292-308 IR grid each DetectionRate scan.
-    /// Host Y-up: snap XZ %12, height = detector Y + 17 (C++ detector z + 17).
-    pub(super) fn spawn_detector_ir_grid_at(
-        &mut self,
+    /// C++ StealthDetectorUpdate.cpp:292–308 releases the grid at a world
+    /// position and leaves its lifetime to the authored particle template.
+    #[cfg(feature = "game_client")]
+    fn spawn_detector_ir_grid_at(
+        &self,
         pos: Vec3,
-        detector_y: f32,
         detector_id: ObjectId,
-        particle_owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        use crate::game_logic::combat_particles::CombatParticleKind;
-        use crate::game_logic::host_radar_stealth_vision_residual::DETECTOR_IR_GRID_PARTICLE;
-        let grid = Vec3::new(
-            pos.x - pos.x.rem_euclid(12.0),
-            detector_y + 17.0,
-            pos.z - pos.z.rem_euclid(12.0),
+        let Some(detector) = self.objects.get(&detector_id) else {
+            return;
+        };
+        let Some(authored) = detector.authored_stealth_detector() else {
+            return;
+        };
+        let Some(name) = authored.ir_grid_particle_sys.as_deref() else {
+            return;
+        };
+        let grid_zup = Vec3::new(
+            pos.x - ((pos.x as i32) % 12) as f32,
+            pos.z - ((pos.z as i32) % 12) as f32,
+            detector.get_position().y + 17.0,
         );
-        let _ = self.combat_particles.spawn_named(
-            CombatParticleKind::ParticleSysBone,
-            DETECTOR_IR_GRID_PARTICLE,
-            grid,
-            self.frame,
-            Some(detector_id),
-            None,
-            particle_owner,
-        );
+        spawn_detector_particle(effects, name, grid_zup, None, None);
     }
 
     /// C++ StealthUpdate.cpp:748-751 `hintDetectableWhileUnstealthed` and
@@ -906,5 +879,262 @@ impl GameLogic {
                 self.try_eva_hero_detected_kind(target_id, true);
             }
         }
+    }
+}
+
+/// Submit directly to the receiving manager, which owns emission, lifetime
+/// and the existing particle archive. No host feedback row shadows this system.
+#[cfg(feature = "game_client")]
+fn spawn_detector_particle(
+    effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    name: &str,
+    position_zup: Vec3,
+    object: Option<ObjectId>,
+    binding: Option<game_client::core::PresentationDirectDrawableBindingKey>,
+) {
+    let Some(manager) = effects.particle_systems_mut() else {
+        return;
+    };
+    if manager.admit_effective_definitions().is_err() {
+        return;
+    }
+    let Some(template) = manager.find_template(name) else {
+        return;
+    };
+    let Ok(id) = manager.create_particle_system(&template, true) else {
+        return;
+    };
+    if let Some(system) = manager.find_particle_system_mut(id) {
+        if let Some(binding) = binding {
+            system.attach_to_drawable(binding.drawable_id);
+        } else if let Some(object) = object {
+            system.attach_to_object(object.0);
+        }
+        system.set_position(position_zup);
+    }
+}
+
+#[cfg(all(test, feature = "game_client"))]
+mod authored_scan_feedback_tests {
+    use super::*;
+    use crate::game_logic::ScriptPresentationEffects;
+    use game_client::effects::{ParticleSystemManager, ParticleSystemTemplate};
+    use std::sync::Arc;
+
+    fn receiving(effects: &str) -> (GameLogic, ObjectId, ObjectId) {
+        let mut world = GameLogic::new();
+        world
+            .admit_object_ini_sources([(
+                "detector-fx.ini".into(),
+                format!(
+                    "Object ScanDetector
+KindOf = VEHICLE
+Draw = W3DModelDraw ScanDraw
+  DefaultConditionState
+    Model = ScanFixture
+  End
+End
+Body = ActiveBody Body
+MaxHealth = 100
+InitialHealth = 100
+End
+Behavior = StealthDetectorUpdate ScanTag
+DetectionRange = 80
+DetectionRate = 500
+{effects}End
+End
+Object ScanTarget
+KindOf = INFANTRY
+Body = ActiveBody Body
+MaxHealth = 100
+InitialHealth = 100
+End
+Behavior = StealthUpdate Cloak
+GrantedBySpecialPower = Yes
+End
+End
+Object ScanTransport
+KindOf = VEHICLE
+Body = ActiveBody Body
+MaxHealth = 100
+InitialHealth = 100
+End
+Behavior = TransportContain Cargo
+Slots = 2
+End
+End"
+                ),
+            )])
+            .unwrap();
+        let detector = world
+            .create_object("ScanDetector", Team::USA, Vec3::new(0.0, 5.0, 0.0))
+            .unwrap();
+        let target = world
+            .create_object("ScanTarget", Team::GLA, Vec3::new(-25.4, 0.0, 13.8))
+            .unwrap();
+        (world, detector, target)
+    }
+
+    fn scan(
+        world: &mut GameLogic,
+        id: ObjectId,
+        frame: u32,
+        particles: &mut ParticleSystemManager,
+        bones: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
+    ) {
+        world.frame = frame;
+        world.host_object_mut(id).unwrap().detector.next_scan_frame = frame;
+        world.queued_audio_events.clear();
+        world
+            .update_stealth_and_detection_with_effects(&mut ScriptPresentationEffects {
+                headless_particles: Some(particles),
+                pristine_bones: bones,
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn authored_detector_scan_audio_and_particles_are_owned_by_the_receiver() {
+        let (mut first, id, target) = receiving(
+            "PingSound = QuietFixture\nLoudPingSound = LoudFixture\n\
+             IRParticleSysName = QuietPulse\nIRBrightParticleSysName = BrightPulse\n\
+             IRBeaconParticleSysName = Beacon\nIRGridParticleSysName = Grid\nIRParticleSysBone = ScanBone\n",
+        );
+        let (mut peer, other_id, _) = receiving("PingSound = PeerFixture\n");
+        assert_eq!(id, other_id);
+        let mut first_fx = ParticleSystemManager::new();
+        let mut peer_fx = ParticleSystemManager::new();
+        for name in ["QuietPulse", "BrightPulse", "Beacon", "Grid"] {
+            let mut template = ParticleSystemTemplate::new(name.into());
+            if name == "Grid" {
+                template.info_mut().system_lifetime = 3;
+            }
+            first_fx.register_template(Arc::new(template));
+        }
+
+        scan(&mut first, id, 1, &mut first_fx, None);
+        assert!(
+            first
+                .queued_audio_events
+                .iter()
+                .any(|event| event.event_type == "QuietFixture")
+        );
+        assert_eq!(first_fx.active_system_count(), 2);
+        let pulse = first_fx.find_particle_system(1).unwrap();
+        assert_eq!(pulse.template().name(), "QuietPulse");
+        assert_eq!(pulse.position(), Vec3::new(-1.66, 5.5, 15.0));
+        assert_eq!(pulse.attached_object_id(), id.0);
+        assert_eq!(
+            first_fx.find_particle_system(2).unwrap().template().name(),
+            "Beacon"
+        );
+
+        scan(&mut peer, other_id, 1, &mut peer_fx, None);
+        assert!(
+            peer.queued_audio_events
+                .iter()
+                .any(|event| event.event_type == "PeerFixture")
+        );
+        assert_eq!(peer_fx.active_system_count(), 0);
+
+        first
+            .host_object_mut(target)
+            .unwrap()
+            .apply_grant_stealth(2);
+        scan(&mut first, id, 2, &mut first_fx, Some(&ScanBones));
+        assert!(
+            first
+                .queued_audio_events
+                .iter()
+                .any(|event| event.event_type == "LoudFixture")
+        );
+        let grid = first_fx.find_particle_system(3).unwrap();
+        assert_eq!(grid.template().name(), "Grid");
+        assert!(
+            grid.position()
+                .abs_diff_eq(Vec3::new(-24.4, 12.8, 22.0), 1e-5)
+        );
+        assert!(!grid.is_system_forever());
+        let bright = first_fx.find_particle_system(4).unwrap();
+        assert_eq!(bright.template().name(), "BrightPulse");
+        assert_eq!(bright.position(), Vec3::new(7.0, 11.0, 13.0));
+
+        scan(&mut first, id, 3, &mut first_fx, None);
+        assert_eq!(
+            first_fx.find_particle_system(3).unwrap().template().name(),
+            "Grid"
+        );
+        assert_eq!(
+            first_fx.find_particle_system(6).unwrap().template().name(),
+            "Grid"
+        );
+        assert_eq!(peer_fx.active_system_count(), 0);
+
+        // The receiving ParticleSystemManager retires them after the authored
+        // system lifetime and particle drain, without a scan or an Object.
+        let _common = game_engine::common::common_services::CommonServicesScope::new();
+        for frame in 4..=45 {
+            first_fx.update(0, frame);
+        }
+        assert!(first_fx.find_particle_system(3).is_none());
+        assert!(first_fx.find_particle_system(6).is_none());
+    }
+
+    struct ScanBones;
+    impl crate::assets::pristine_bones::PristineBoneAssets for ScanBones {
+        fn pristine_bones_for_draws(
+            &self,
+            source: &crate::assets::pristine_bones::PristineBoneSource<'_>,
+            prefix: &str,
+            start: i32,
+            limit: usize,
+        ) -> Result<Vec<glam::Mat4>, String> {
+            assert_eq!((prefix, start, limit), ("ScanBone", 0, 1));
+            let draws = source
+                .drawings
+                .native_render_draws(source.condition_bits)
+                .unwrap();
+            assert!(draws[0].model_key.eq_ignore_ascii_case("ScanFixture"));
+            Ok(vec![glam::Mat4::from_translation(Vec3::new(
+                7.0, 11.0, 13.0,
+            ))])
+        }
+    }
+
+    #[test]
+    fn hidden_or_contained_detector_skips_authored_scan_feedback() {
+        let (mut world, detector, _) =
+            receiving("PingSound = FixtureQuiet\nIRParticleSysName = FixturePulse\n");
+        let container = world
+            .create_object("ScanTransport", Team::USA, Vec3::ZERO)
+            .unwrap();
+        let mut particles = ParticleSystemManager::new();
+        particles.register_template(Arc::new(ParticleSystemTemplate::new("FixturePulse".into())));
+
+        world.host_object_mut(detector).unwrap().contained_by = Some(container);
+        scan(&mut world, detector, 1, &mut particles, None);
+        assert!(world.queued_audio_events.is_empty());
+        assert_eq!(particles.active_system_count(), 0);
+        assert_eq!(
+            world
+                .host_object(detector)
+                .unwrap()
+                .detector
+                .next_scan_frame,
+            16
+        );
+
+        let object = world.host_object_mut(detector).unwrap();
+        object.contained_by = None;
+        object.set_status_stealthed(true);
+        scan(&mut world, detector, 2, &mut particles, None);
+        assert!(
+            !world
+                .queued_audio_events
+                .iter()
+                .any(|event| event.event_type == "FixtureQuiet")
+        );
+        assert_eq!(particles.active_system_count(), 0);
     }
 }

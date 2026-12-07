@@ -379,9 +379,16 @@ impl<'a> NativeRendererViewEffects<'a> {
 #[cfg(feature = "game_client")]
 impl NativeViewEffects for NativeRendererViewEffects<'_> {
     fn has_current_drawable(&self, identity: &crate::assets::LiveDrawPlaybackIdentity) -> bool {
+        self.current_drawable_binding(identity).is_some()
+    }
+
+    fn current_drawable_binding(
+        &self,
+        identity: &crate::assets::LiveDrawPlaybackIdentity,
+    ) -> Option<game_client::core::PresentationDirectDrawableBindingKey> {
         self.drawables
             .binding_key(self.host_epoch, identity.object_id())
-            .is_some_and(|key| self.poses.matches_object_drawable_binding(identity, key))
+            .filter(|&key| self.poses.matches_object_drawable_binding(identity, key))
     }
 
     fn apply_drawable_ambient(

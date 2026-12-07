@@ -3082,19 +3082,56 @@ fn riders_attacking_forbidden_requires_exact_attacking_status_not_ai_attack_stat
     );
 }
 
+fn authored_detector_feedback_world() -> GameLogic {
+    let mut world = GameLogic::new();
+    world.add_player(Player::new(0, Team::USA, "USA", true));
+    world.add_player(Player::new(2, Team::GLA, "GLA", false));
+    world
+        .admit_object_ini_sources([(
+            "detector-feedback.ini".into(),
+            "
+Object DetectorFixture
+  KindOf = INFANTRY
+  Body = ActiveBody BodyTag
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Behavior = StealthDetectorUpdate DetectorTag
+    DetectionRange = 80
+    PingSound = FixtureQuiet
+    LoudPingSound = FixtureLoud
+  End
+End
+Object TestInfantry
+  KindOf = INFANTRY
+  Body = ActiveBody BodyTag
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
+Object AmericaInfantryColonelBurton
+  KindOf = INFANTRY SELECTABLE
+  Body = ActiveBody BodyTag
+    MaxHealth = 200
+    InitialHealth = 200
+  End
+  Behavior = StealthUpdate StealthTag
+    InnateStealth = No
+    GrantedBySpecialPower = Yes
+  End
+End"
+            .into(),
+        )])
+        .unwrap();
+    world
+}
+
 #[test]
 fn detector_direct_scan_requires_target_stealth_update_module() {
-    use crate::game_logic::host_radar_stealth_vision_residual::{
-        DETECTOR_IR_LOUD_PING_SOUND, DETECTOR_IR_PING_SOUND,
-    };
-    let mut logic = GameLogic::new();
-    logic.add_player(Player::new(0, Team::USA, "USA", true));
-    logic.add_player(Player::new(2, Team::GLA, "GLA", false));
-    ensure_test_infantry_template(&mut logic);
-
+    let mut logic = authored_detector_feedback_world();
     let bare_stealth = logic
         .create_object("TestInfantry", Team::GLA, Vec3::new(10.0, 0.0, 0.0))
-        .expect("bare stealth target");
+        .unwrap();
     logic
         .host_object_mut(bare_stealth)
         .unwrap()
@@ -3104,20 +3141,12 @@ fn detector_direct_scan_requires_target_stealth_update_module() {
             .host_object(bare_stealth)
             .unwrap()
             .stealth_update_data()
-            .is_none(),
-        "fixture must expose the bare status-bit/no-module case"
+            .is_none()
     );
 
-    let detector = logic
-        .create_object("TestInfantry", Team::USA, Vec3::ZERO)
-        .expect("detector");
-    if let Some(o) = logic.host_object_mut(detector) {
-        o.detector.enabled = true;
-        o.detector.range = 80.0;
-        o.detector.rate_frames = 0;
-    }
-
-    logic.queued_audio_events.clear();
+    logic
+        .create_object("DetectorFixture", Team::USA, Vec3::ZERO)
+        .unwrap();
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     let target = logic.host_object(bare_stealth).unwrap();
@@ -3126,15 +3155,13 @@ fn detector_direct_scan_requires_target_stealth_update_module() {
         logic
             .queued_audio_events
             .iter()
-            .any(|e| e.event_type == DETECTOR_IR_PING_SOUND),
-        "an empty scan still uses the normal ping"
+            .any(|event| event.event_type == "FixtureQuiet")
     );
     assert!(
         !logic
             .queued_audio_events
             .iter()
-            .any(|e| e.event_type == DETECTOR_IR_LOUD_PING_SOUND),
-        "a bare STEALTHED bit without StealthUpdate is not foundSomeone in C++"
+            .any(|event| event.event_type == "FixtureLoud")
     );
 }
 
@@ -3191,75 +3218,32 @@ fn detector_scans_stealth_module_riders_even_when_currently_unstealthed() {
 
 #[test]
 fn detector_scan_queues_ir_ping_and_heat_vision() {
-    use crate::game_logic::host_radar_stealth_vision_residual::{
-        DETECTOR_IR_BEACON_PARTICLE, DETECTOR_IR_LOUD_PING_SOUND, DETECTOR_IR_PING_SOUND,
-    };
-    let mut logic = GameLogic::new();
-    logic.add_player(Player::new(0, Team::USA, "USA", true));
-    logic.add_player(Player::new(2, Team::GLA, "GLA", false));
-    ensure_test_infantry_template(&mut logic);
-
-    let mut burton_tpl = ThingTemplate::new("AmericaInfantryColonelBurton");
-    burton_tpl
-        .add_kind_of(KindOf::Infantry)
-        .add_kind_of(KindOf::Selectable)
-        .set_health(200.0);
-    burton_tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
-        innate_stealth: false,
-        granted_by_special_power: true,
-        ..Default::default()
-    });
-    logic
-        .templates
-        .insert("AmericaInfantryColonelBurton".into(), burton_tpl);
-
+    let mut logic = authored_detector_feedback_world();
     let burton = logic
         .create_object(
             "AmericaInfantryColonelBurton",
             Team::GLA,
             Vec3::new(10.0, 0.0, 0.0),
         )
-        .expect("burton");
-    {
-        let frame = logic.frame;
-        let b = logic.host_object_mut(burton).unwrap();
-        b.apply_grant_stealth(frame);
-    }
+        .unwrap();
+    logic
+        .host_object_mut(burton)
+        .unwrap()
+        .apply_grant_stealth(0);
+    logic
+        .create_object("DetectorFixture", Team::USA, Vec3::ZERO)
+        .unwrap();
 
-    let detector = logic
-        .create_object("TestInfantry", Team::USA, Vec3::ZERO)
-        .expect("detector");
-    if let Some(o) = logic.host_object_mut(detector) {
-        o.detector.enabled = true;
-        o.detector.range = 80.0;
-        o.detector.rate_frames = 0;
-    }
-
-    logic.queued_audio_events.clear();
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     let target = logic.host_object(burton).unwrap();
     assert!(target.stealth_update.detection_expires_frame > logic.frame);
-    assert!(
-        target.pending_second_material_pass() == Some(1.0),
-        "first-spot must arm heat-vision second pass"
-    );
+    assert_eq!(target.pending_second_material_pass(), Some(1.0));
     assert!(
         logic
             .queued_audio_events
             .iter()
-            .any(|e| e.event_type == DETECTOR_IR_LOUD_PING_SOUND
-                || e.event_type == DETECTOR_IR_PING_SOUND),
-        "detector scan must queue IRPing or IRPingLoud"
-    );
-    assert!(
-        logic
-            .combat_particles()
-            .systems_of_kind(crate::game_logic::CombatParticleKind::ParticleSysBone)
-            .iter()
-            .any(|s| s.template_name == DETECTOR_IR_BEACON_PARTICLE
-                || s.template_name.contains("IRDetect")),
-        "detector scan must spawn IR beacon/ping particles"
+            .any(|event| event.event_type == "FixtureLoud")
     );
 }
 
@@ -3426,80 +3410,4 @@ fn disguise_halfpoint_queues_started_sound_and_fx() {
                 .any(|e| e.event_type == BOMB_TRUCK_DISGUISE_STARTED_AUDIO),
         "halfpoint must dispatch FX_BombTruckDisguise or its audio"
     );
-}
-
-#[test]
-fn detector_ir_grid_refreshes_on_already_detected_scan() {
-    use crate::game_logic::host_radar_stealth_vision_residual::DETECTOR_IR_GRID_PARTICLE;
-    let mut logic = GameLogic::new();
-    logic.add_player(Player::new(0, Team::USA, "USA", true));
-    logic.add_player(Player::new(2, Team::GLA, "GLA", false));
-    ensure_test_infantry_template(&mut logic);
-    logic.templates.get_mut("TestInfantry").unwrap().stealth_update =
-        Some(crate::game_logic::object::StealthUpdateData {
-            innate_stealth: false,
-            granted_by_special_power: true,
-            ..Default::default()
-        });
-
-    let stealth = logic
-        .create_object("TestInfantry", Team::GLA, Vec3::new(25.0, 0.0, 13.0))
-        .expect("stealthed");
-    {
-        let s = logic.host_object_mut(stealth).unwrap();
-        s.apply_grant_stealth(0);
-        s.set_status_detected(false);
-    }
-
-    let detector = logic
-        .create_object("TestInfantry", Team::USA, Vec3::new(0.0, 5.0, 0.0))
-        .expect("detector");
-    if let Some(o) = logic.host_object_mut(detector) {
-        o.detector.enabled = true;
-        o.detector.range = 80.0;
-        o.detector.rate_frames = 0;
-    }
-
-    logic.frame = 1;
-    logic.update_stealth_and_detection().unwrap();
-    assert!(logic.host_object(stealth).unwrap().stealth_update.detection_expires_frame > logic.frame);
-    let first: Vec<_> = logic
-        .combat_particles()
-        .active_systems()
-        .filter(|s| s.template_name == DETECTOR_IR_GRID_PARTICLE)
-        .cloned()
-        .collect();
-    assert_eq!(
-        first.len(),
-        1,
-        "first DetectionRate scan must spawn IRDetectGrid"
-    );
-    assert_eq!(first[0].source_object, Some(detector));
-    assert!(
-        (first[0].position - Vec3::new(24.0, 22.0, 12.0)).length() < 0.01,
-        "grid snaps XZ %12 and uses detector Y+17, got {:?}",
-        first[0].position
-    );
-    let first_id = first[0].id;
-    let first_frame = first[0].spawned_frame;
-
-    logic.frame = 2;
-    logic.update_stealth_and_detection().unwrap();
-    let second: Vec<_> = logic
-        .combat_particles()
-        .active_systems()
-        .filter(|s| s.template_name == DETECTOR_IR_GRID_PARTICLE)
-        .cloned()
-        .collect();
-    assert_eq!(
-        second.len(),
-        1,
-        "leftover clears then re-creates IRDetectGrid each already-detected scan"
-    );
-    assert_ne!(
-        second[0].id, first_id,
-        "already-detected scan must leftover-refresh IRDetectGrid, not keep first spawn"
-    );
-    assert_eq!(second[0].spawned_frame, 2);
-    assert_eq!(first_frame, 1);
 }

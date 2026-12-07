@@ -264,6 +264,14 @@ pub(crate) trait NativeViewEffects {
     }
 
     #[cfg(feature = "game_client")]
+    fn current_drawable_binding(
+        &self,
+        _identity: &LiveDrawPlaybackIdentity,
+    ) -> Option<game_client::core::PresentationDirectDrawableBindingKey> {
+        None
+    }
+
+    #[cfg(feature = "game_client")]
     fn apply_drawable_ambient(
         &mut self,
         _identity: &LiveDrawPlaybackIdentity,
