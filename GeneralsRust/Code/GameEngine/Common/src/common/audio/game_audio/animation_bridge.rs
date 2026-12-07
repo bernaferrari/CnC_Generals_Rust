@@ -184,7 +184,16 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
 /// C++ `TheAudio` is null until the engine exists: no published engine means
 /// no manager (None), never a panic.
 pub fn get_global_audio_manager() -> Option<Arc<Mutex<AudioManager>>> {
-    crate::common::common_services::try_common_services()?
+    crate::common::common_services::try_common_services()
+        .as_deref()
+        .and_then(get_audio_manager_in)
+}
+
+/// Read the audio manager installed on the receiving services.
+pub fn get_audio_manager_in(
+    services: &crate::common::common_services::CommonServices,
+) -> Option<Arc<Mutex<AudioManager>>> {
+    services
         .system
         .the_audio
         .lock()

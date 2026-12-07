@@ -85,9 +85,8 @@ impl GameLogic {
         observer_look_at: Option<i32>,
         mut audio: Option<&mut dyn super::super::super::NativeAudioEffects>,
     ) -> Vec<crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest> {
-        use crate::game_logic::audio_dispatch_impl::{
-            admit_audio_request_with_info_lookup, lookup_audio_event_info,
-        };
+        use crate::game_logic::audio_dispatch_impl::admit_audio_request_with_info_lookup;
+        use game_engine::common::audio::game_audio::get_audio_manager_in;
 
         if let Some(service) = &mut audio {
             self.retry_dropped_ambient_sounds_with_receiving_audio(Some(&mut **service));
@@ -101,11 +100,19 @@ impl GameLogic {
         let locality = self.receiving_audio_locality(observer_look_at, &pending);
         let mut outgoing = Vec::new();
 
+        let receiving_audio = audio
+            .is_none()
+            .then(|| get_audio_manager_in(self.world_services.common()))
+            .flatten();
         for event in pending {
-            #[cfg(feature = "game_client")]
-            let names = self.resolve_owned_audio_event_names(&event.event_type);
-            #[cfg(not(feature = "game_client"))]
-            let names = crate::game_logic::resolve_audio_event_names(&event.event_type);
+            let names = if event.resolved_sound_event {
+                vec![event.event_type.clone()]
+            } else {
+                #[cfg(feature = "game_client")]
+                { self.resolve_owned_audio_event_names(&event.event_type) }
+                #[cfg(not(feature = "game_client"))]
+                { crate::game_logic::resolve_audio_event_names(&event.event_type) }
+            };
             for name in names {
                 let mut event = event.clone();
                 event.event_type = name;
@@ -123,7 +130,8 @@ impl GameLogic {
                     },
                     |name| match audio.as_deref() {
                         Some(service) => service.audio_event_info(name),
-                        None => lookup_audio_event_info(name),
+                        None => receiving_audio.as_ref()?.lock().ok()?.find_audio_event_info(name)
+                            .map(|info| (*info).clone()),
                     },
                 ) else {
                     continue;

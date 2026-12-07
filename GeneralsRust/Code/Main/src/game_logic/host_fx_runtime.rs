@@ -220,6 +220,14 @@ impl GameClientFxRuntime for HostFxRuntime<'_, '_> {
             .object
             .map(|object| object.player_index)
             .filter(|player| *player >= 0);
+        let Some(audio) = self.effects.audio.as_deref_mut() else {
+            self.world.queued_audio_events.push_fx_sound(
+                name,
+                input.primary.map(|position| Vec3::new(position.x, position.z, position.y)),
+                player,
+            );
+            return Ok(());
+        };
         let shroud_clear = self.world.local_player_id().zip(input.primary).map(
             |(local_player, position)| {
                 self.world.receiving_audio_cell_shroud_clear(
@@ -235,14 +243,6 @@ impl GameClientFxRuntime for HostFxRuntime<'_, '_> {
         let mut selection = FxAudioSelection {
             logic: &self.world.logic_random,
             audio: &mut self.world.session_view.audio_random,
-        };
-        let Some(audio) = self.effects.audio.as_deref_mut() else {
-            game_client::fx_list::submit_global_sound_fx(
-                name,
-                input.primary.as_ref(),
-                player,
-            );
-            return Ok(());
         };
         audio.submit_fx_sound(
             name,

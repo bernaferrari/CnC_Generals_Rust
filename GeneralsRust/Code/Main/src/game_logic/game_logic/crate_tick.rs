@@ -132,6 +132,8 @@ impl PendingSpecialAbility {
 /// These events are queued each frame and processed by the audio system
 #[derive(Debug, Clone)]
 pub struct AudioEventRequest {
+    /// A Sound nugget has already resolved this name to an audio event.
+    pub(crate) resolved_sound_event: bool,
     pub(crate) script_audio_policy:
         Option<game_engine::common::audio::script_policy::ScriptAudioPolicy>,
     pub event_type: String, // e.g., "WeaponFire", "UnitDie", "Explosion"
@@ -154,6 +156,7 @@ impl AudioEventRequest {
         Self {
             event_type: event_type.to_string(),
             script_audio_policy: None,
+            resolved_sound_event: false,
             object_id: None,
             position: None,
             priority: 128,

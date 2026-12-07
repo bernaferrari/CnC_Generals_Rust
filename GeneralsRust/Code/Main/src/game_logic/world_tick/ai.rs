@@ -267,7 +267,7 @@ impl GameLogic {
                 {
                     Self::with_object_fx_services(
                         &mut self.session_view,
-                        self.queued_audio_events.policy().clone(),
+                        &mut self.queued_audio_events,
                         fx_player,
                         self.world_services.shroud(),
                         presentation_effects,
@@ -375,7 +375,7 @@ impl GameLogic {
                         {
                             Self::with_object_fx_services(
                                 &mut self.session_view,
-                                self.queued_audio_events.policy().clone(),
+                                &mut self.queued_audio_events,
                                 fx_player,
                                 self.world_services.shroud(),
                                 presentation_effects,
@@ -539,7 +539,7 @@ impl GameLogic {
                         #[cfg(feature = "game_client")]
                         let _completed = Self::with_object_fx_services(
                             &mut self.session_view,
-                            self.queued_audio_events.policy().clone(),
+                            &mut self.queued_audio_events,
                             fx_player,
                             self.world_services.shroud(),
                             presentation_effects,
@@ -581,7 +581,7 @@ impl GameLogic {
                 if let Some(fx_operation_environment) = fx_operation_environment.as_ref() {
                     let _ = Self::with_object_fx_services(
                         &mut self.session_view,
-                        self.queued_audio_events.policy().clone(),
+                        &mut self.queued_audio_events,
                         fx_player,
                         self.world_services.shroud(),
                         presentation_effects,

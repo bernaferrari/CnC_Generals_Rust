@@ -220,9 +220,20 @@ impl Object {
         dispatch: &mut dyn FnMut(&str, &Object, bool),
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> (bool, bool) {
-        use crate::game_logic::host_battle_bus::{
-            BATTLE_BUS_MC_BIT_SECOND_LIFE, battle_bus_hit_ground_fx_name,
-        };
+        let result = self.advance_battle_bus_landing(current_frame, passenger_count);
+        if result.0 {
+            let fx = crate::game_logic::host_battle_bus::battle_bus_hit_ground_fx_name(&self.template_name);
+            dispatch(&fx, self, true);
+            self.complete_battle_bus_landing(current_frame, audio);
+        }
+        result
+    }
+
+    pub(crate) fn advance_battle_bus_landing(
+        &mut self,
+        current_frame: u32,
+        passenger_count: usize,
+    ) -> (bool, bool) {
         if self.battle_bus_body.is_none() {
             return (false, false);
         }
@@ -234,16 +245,6 @@ impl Object {
             .map(|b| b.try_land_first_death(current_frame, above))
             .unwrap_or(false);
         if landed {
-            // BattleBusSlowDeathBehavior::update plays hit-ground FX before
-            // SECOND_LIFE and stops movement before the caller applies HELD.
-            let fx = battle_bus_hit_ground_fx_name(&self.template_name);
-            dispatch(&fx, self, true);
-            self.model_condition_bits |= 1u128 << BATTLE_BUS_MC_BIT_SECOND_LIFE;
-            self.stop_moving(audio);
-            if self.ai_state() != AIState::Idle {
-                self.set_ai_state(AIState::Idle, current_frame, audio);
-            }
-            self.refresh_model_condition_bits();
             // The original landing branch returns before the empty-hulk check.
             return (true, false);
         }
@@ -253,6 +254,22 @@ impl Object {
             .map(|b| b.tick_empty_hulk(passenger_count, current_frame))
             .unwrap_or(false);
         (false, empty_kill)
+    }
+
+    /// BattleBusSlowDeathBehavior applies SECOND_LIFE and stops motion after
+    /// hit-ground FX, before the caller applies HELD.
+    pub(crate) fn complete_battle_bus_landing(
+        &mut self,
+        current_frame: u32,
+        audio: &mut crate::game_logic::ObjectAudio<'_>,
+    ) {
+        use crate::game_logic::host_battle_bus::BATTLE_BUS_MC_BIT_SECOND_LIFE;
+        self.model_condition_bits |= 1u128 << BATTLE_BUS_MC_BIT_SECOND_LIFE;
+        self.stop_moving(audio);
+        if self.ai_state() != AIState::Idle {
+            self.set_ai_state(AIState::Idle, current_frame, audio);
+        }
+        self.refresh_model_condition_bits();
     }
 
     /// True when UndeadBody should intercept a lethal hit (first life only).

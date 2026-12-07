@@ -207,7 +207,7 @@ impl ObjectFxEnvironment {
 }
 pub(crate) struct ObjectFxServices<'a, 's> {
     pub session: &'a mut crate::presentation_frame::SessionView,
-    pub audio_policy: game_engine::common::audio::script_policy::ScriptAudioPolicy,
+    pub audio: &'a mut crate::game_logic::SessionAudio,
     pub player: Option<u32>,
     pub shroud:
         &'a std::sync::Mutex<generals_sim::shroud::ShroudManager>,
@@ -473,6 +473,14 @@ impl GameClientFxRuntime for ObjectFxRuntime<'_, '_, '_, '_> {
             .object
             .map(|object| object.player_index)
             .filter(|player| *player >= 0);
+        let Some(audio) = self.services.effects.audio.as_deref_mut() else {
+            self.services.audio.push_fx_sound(
+                name,
+                input.primary.map(|position| Vec3::new(position.x, position.z, position.y)),
+                player,
+            );
+            return Ok(());
+        };
         let locality = self
             .services
             .environment
@@ -501,25 +509,14 @@ impl GameClientFxRuntime for ObjectFxRuntime<'_, '_, '_, '_> {
             logic: self.services.logic_random,
             audio: &mut self.services.session.audio_random,
         };
-        if let Some(audio) = self.services.effects.audio.as_deref_mut() {
-            audio.submit_fx_sound(
-                name,
-                input.primary.as_ref(),
-                player,
-                &locality,
-                &mut selection,
-                &self.services.audio_policy,
-            )
-        } else {
-            // Headless / fixture path: retain C++ SoundFXNugget → TheAudio so
-            // pending_play_events stay observable without a receiving owner.
-            game_client::fx_list::submit_global_sound_fx(
-                name,
-                input.primary.as_ref(),
-                player,
-            );
-            Ok(())
-        }
+        audio.submit_fx_sound(
+            name,
+            input.primary.as_ref(),
+            player,
+            &locality,
+            &mut selection,
+            self.services.audio.policy(),
+        )
     }
     fn particles(
         &mut self,

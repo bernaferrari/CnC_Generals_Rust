@@ -212,6 +212,56 @@ fn object_fx_uses_own_visibility_local_player_and_pose_with_reused_ids() {
 }
 
 #[test]
+fn sound_without_native_sink_is_queued_on_the_receiving_session() {
+    let (mut catalog, _, _) = install_fx();
+    let mut definition = game_engine::common::ini::ini_fx_list::FXList::new("FX_SoundEvent".into());
+    definition.add_nugget(game_engine::common::ini::ini_fx_list::FXNugget::Sound {
+        name: "FX_ActualSoundEvent".into(),
+    });
+    catalog.add_fx_list("FX_SoundEvent".into(), game_client::fx_list::FXList::from_definition(&definition));
+    let (mut owner, primary, _) = world(0, 10.0, &catalog);
+    let (peer, peer_primary, _) = world(7, 100.0, &catalog);
+    assert_eq!(primary, peer_primary);
+    status(&owner, 0, primary, ObjectShroudStatus::Clear);
+    owner.queued_audio_events.set_named_volume("OwnerVisibility_1", 0.25);
+    peer.with_own_services(|| {
+        assert!(owner.dispatch_fx_list_at_host_object("FX_OwnerVisibility", primary, None));
+        let environment = owner.observe_object_fx_environment_for(primary);
+        let object = owner.objects.get(&primary).unwrap();
+        GameLogic::with_object_fx_services(
+            &mut owner.session_view,
+            &mut owner.queued_audio_events,
+            Some(0),
+            owner.world_services.shroud(),
+            &mut Default::default(),
+            &environment,
+            owner.world_services.terrain(),
+            &owner.logic_random,
+            |effects| assert!(effects.object("FX_OwnerVisibility", object, None)),
+        );
+    });
+
+    let requests = owner.queued_audio_events.drain_requests();
+    let events: Vec<_> = requests.iter().map(|request| request.event_type.as_str()).collect();
+    assert_eq!(
+        events,
+        ["OwnerVisibility_1", "OwnerVisibility_2", "OwnerVisibility_1", "OwnerVisibility_2"],
+    );
+    for request in &requests {
+        assert_eq!(request.position, Some(Vec3::new(10.0, 4.0, 12.0)));
+        assert_eq!(request.player_index, Some(8));
+        assert_eq!(request.object_id, None);
+        assert_eq!(request.script_audio_policy.as_ref().unwrap().override_for("OwnerVisibility_1"), Some(0.25));
+    }
+    assert!(peer.queued_audio_events.is_empty());
+
+    assert!(owner.dispatch_fx_list_at_host_object("FX_SoundEvent", primary, None));
+    let admitted = owner.process_audio_events_with_receiving_audio(None, None);
+    assert_eq!(admitted.len(), 1);
+    assert_eq!(admitted[0].event_type, "FX_ActualSoundEvent");
+}
+
+#[test]
 fn object_fx_keeps_driving_visibility_after_foreign_construct_reset_and_restore() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

@@ -891,7 +891,7 @@ impl GameLogic {
                     let receiver = &mut self.special_power_strikes;
                     Self::with_object_fx_services(
                         &mut self.session_view,
-                        self.queued_audio_events.policy().clone(),
+                        &mut self.queued_audio_events,
                         player,
                         self.world_services.shroud(),
                         effects,
@@ -1172,7 +1172,7 @@ impl GameLogic {
                         #[cfg(feature = "game_client")]
                         Self::with_object_fx_services(
                             &mut self.session_view,
-                            self.queued_audio_events.policy().clone(),
+                            &mut self.queued_audio_events,
                             fx_player,
                             self.world_services.shroud(),
                             effects,
@@ -2427,7 +2427,7 @@ impl GameLogic {
                 let receiver = &mut self.special_power_strikes;
                 Self::with_object_fx_services(
                     &mut self.session_view,
-                    self.queued_audio_events.policy().clone(),
+                    &mut self.queued_audio_events,
                     player,
                     self.world_services.shroud(),
                     effects,
@@ -2459,7 +2459,7 @@ impl GameLogic {
                 let receiver = &mut self.special_power_strikes;
                 Self::with_object_fx_services(
                     &mut self.session_view,
-                    self.queued_audio_events.policy().clone(),
+                    &mut self.queued_audio_events,
                     player,
                     self.world_services.shroud(),
                     effects,
@@ -2503,7 +2503,7 @@ impl GameLogic {
             #[cfg(feature = "game_client")]
             Self::with_object_fx_services(
                 &mut self.session_view,
-                self.queued_audio_events.policy().clone(),
+                &mut self.queued_audio_events,
                 fx_operation_environment.player,
                 self.world_services.shroud(),
                 effects,

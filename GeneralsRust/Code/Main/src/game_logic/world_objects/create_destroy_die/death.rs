@@ -1720,7 +1720,7 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         let collapse_started = Self::with_object_fx_services(
             &mut self.session_view,
-            self.queued_audio_events.policy().clone(),
+            &mut self.queued_audio_events,
             fx_player,
             self.world_services.shroud(),
             presentation_effects,

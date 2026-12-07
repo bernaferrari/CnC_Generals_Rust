@@ -253,7 +253,7 @@ impl crate::game_logic::GameLogic {
                 });
             Self::with_object_fx_services(
                 &mut self.session_view,
-                self.queued_audio_events.policy().clone(),
+                &mut self.queued_audio_events,
                 player,
                 self.world_services.shroud(),
                 presentation_effects,
@@ -401,7 +401,6 @@ impl crate::game_logic::GameLogic {
         player: Option<u32>,
         shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
         particles: &mut crate::game_logic::combat_particles::CombatParticleHost,
-        audio: &mut crate::game_logic::SessionAudio,
         frame: u32,
         damage_fx: &game_engine::common::ini::ini_damage_fx::DamageFXStore,
         view: &mut crate::game_logic::host_fx_list_dispatch::ObjectFxServices<'_, '_>,
@@ -418,7 +417,7 @@ impl crate::game_logic::GameLogic {
             }
             BodyStateFx::BoneParticleRetirement(ids) => view.retire_particles(ids),
             BodyStateFx::VoiceFear(request) | BodyStateFx::MovementStop(request) => {
-                audio.push(request)
+                view.audio.push(request)
             }
             // Early native visual effects are handled by the driving receiver,
             // never by this later DamageModule/particle FX boundary.
@@ -427,7 +426,7 @@ impl crate::game_logic::GameLogic {
                 view.update_body_auto_particles(particles, object, object.body_damage_state, frame);
             }
             BodyStateFx::FlammableIgnition { frame } => {
-                Object::complete_flammable_ignition(object, frame, audio, view.logic_random);
+                Object::complete_flammable_ignition(object, frame, view.audio, view.logic_random);
             }
             BodyStateFx::Transition(event) => {
                 object.queue_transition_damage_fx_event_with_view(event, view);

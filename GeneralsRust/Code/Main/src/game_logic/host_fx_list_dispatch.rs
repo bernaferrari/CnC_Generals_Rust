@@ -187,13 +187,7 @@ pub(in crate::game_logic) fn queue_detached_fx(
             let FXNugget::Sound { name } = nugget else {
                 continue;
             };
-            let name = name.as_str();
-            if !name.is_empty() && !name.eq_ignore_ascii_case("NoSound") {
-                let mut request = crate::game_logic::AudioEventRequest::new(name)
-                    .with_position(position);
-                request.player_index = player_index;
-                audio.push(request);
-            }
+            audio.push_fx_sound(name.as_str(), Some(position), player_index);
         }
     }
     true
@@ -1089,7 +1083,7 @@ mod emission_player_owner_tests {
 impl crate::game_logic::GameLogic {
     pub(crate) fn with_object_fx_services<R>(
         session: &mut crate::presentation_frame::SessionView,
-        audio_policy: game_engine::common::audio::script_policy::ScriptAudioPolicy,
+        audio: &mut crate::game_logic::SessionAudio,
         player: Option<u32>,
         shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -1100,7 +1094,7 @@ impl crate::game_logic::GameLogic {
     ) -> R {
         run(&mut ObjectFxServices {
             session,
-            audio_policy,
+            audio,
             player,
             shroud,
             effects,

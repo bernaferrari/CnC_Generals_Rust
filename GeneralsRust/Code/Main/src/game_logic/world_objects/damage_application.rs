@@ -605,7 +605,7 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         let mut application = Self::with_object_fx_services(
             &mut self.session_view,
-            self.queued_audio_events.policy().clone(),
+            &mut self.queued_audio_events,
             begin_player,
             self.world_services.shroud(),
             effects,
@@ -637,7 +637,7 @@ impl GameLogic {
                         {
                             if let Some(native_view) = view.effects.view.as_mut() {
                                 let mut change = crate::game_logic::NativeBodyVisualChange {
-                                    audio_policy: view.audio_policy.clone(),
+                                    audio_policy: view.audio.policy().clone(),
                                     identity: native_body.0.clone(),
                                     state: generals_sim::object::BodyDamageType::Pristine,
                                     loading_map: native_body.1,
@@ -690,7 +690,6 @@ impl GameLogic {
                             begin_player,
                             self.world_services.shroud(),
                             &mut self.combat_particles,
-                            &mut self.queued_audio_events,
                             frame,
                             &self.damage_fx_definitions,
                             view,
@@ -820,7 +819,7 @@ impl GameLogic {
                 let environment = self.observe_object_fx_environment_for(victim_id);
                 Self::with_object_fx_services(
                     &mut self.session_view,
-                    self.queued_audio_events.policy().clone(),
+                    &mut self.queued_audio_events,
                     callback_player,
                     self.world_services.shroud(),
                     effects,
@@ -872,7 +871,6 @@ impl GameLogic {
                                     callback_player,
                                     self.world_services.shroud(),
                                     &mut self.combat_particles,
-                                    &mut self.queued_audio_events,
                                     frame,
                                     &self.damage_fx_definitions,
                                     view,
@@ -1008,7 +1006,7 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         Self::with_object_fx_services(
             &mut self.session_view,
-            self.queued_audio_events.policy().clone(),
+            &mut self.queued_audio_events,
             callback_player,
             self.world_services.shroud(),
             effects,
@@ -1030,7 +1028,6 @@ impl GameLogic {
                                 callback_player,
                                 self.world_services.shroud(),
                                 &mut self.combat_particles,
-                                &mut self.queued_audio_events,
                                 self.frame,
                                 &self.damage_fx_definitions,
                                 view,
@@ -1062,7 +1059,7 @@ impl GameLogic {
             let environment = self.observe_object_fx_environment_for(victim_id);
             Self::with_object_fx_services(
                 &mut self.session_view,
-                self.queued_audio_events.policy().clone(),
+                &mut self.queued_audio_events,
                 callback_player,
                 self.world_services.shroud(),
                 effects,
@@ -1084,7 +1081,6 @@ impl GameLogic {
                                     callback_player,
                                     self.world_services.shroud(),
                                     &mut self.combat_particles,
-                                    &mut self.queued_audio_events,
                                     self.frame,
                                     &self.damage_fx_definitions,
                                     view,
@@ -1276,7 +1272,7 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         let after_fx = Self::with_object_fx_services(
             &mut self.session_view,
-            self.queued_audio_events.policy().clone(),
+            &mut self.queued_audio_events,
             armor_player,
             self.world_services.shroud(),
             effects,
@@ -1300,7 +1296,6 @@ impl GameLogic {
                             armor_player,
                             self.world_services.shroud(),
                             &mut self.combat_particles,
-                            &mut self.queued_audio_events,
                             self.frame,
                             &self.damage_fx_definitions,
                             view,
@@ -1377,7 +1372,7 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         let destroyed = Self::with_object_fx_services(
             &mut self.session_view,
-            self.queued_audio_events.policy().clone(),
+            &mut self.queued_audio_events,
             finish_player,
             self.world_services.shroud(),
             effects,
@@ -1402,7 +1397,6 @@ impl GameLogic {
                             finish_player,
                             self.world_services.shroud(),
                             &mut self.combat_particles,
-                            &mut self.queued_audio_events,
                             self.frame,
                             &self.damage_fx_definitions,
                             view,
@@ -2430,7 +2424,7 @@ impl GameLogic {
             let fx_operation_environment = self.observe_object_fx_environment();
             Self::with_object_fx_services(
                 &mut self.session_view,
-                self.queued_audio_events.policy().clone(),
+                &mut self.queued_audio_events,
                 player,
                 shroud,
                 effects,

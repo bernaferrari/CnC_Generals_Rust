@@ -15,6 +15,17 @@ impl SessionAudio {
         request.script_audio_policy = Some(self.policy.clone());
         self.requests.push(request);
     }
+    /// The FXList already resolved this Sound nugget to its audio event.
+    pub(crate) fn push_fx_sound(&mut self, name: &str, position: Option<glam::Vec3>, player: Option<i32>) {
+        if name.is_empty() || name.eq_ignore_ascii_case("NoSound") {
+            return;
+        }
+        let mut request = AudioEventRequest::new(name);
+        request.position = position;
+        request.player_index = player;
+        request.resolved_sound_event = true;
+        self.push(request);
+    }
     /// Discard pending operations without changing the owning session's mix.
     pub fn clear(&mut self) {
         self.requests.clear();

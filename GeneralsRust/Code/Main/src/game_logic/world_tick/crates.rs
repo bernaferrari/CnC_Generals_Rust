@@ -1599,7 +1599,7 @@ impl GameLogic {
             #[cfg(feature = "game_client")]
             let (landed, empty_kill) = Self::with_object_fx_services(
                 &mut self.session_view,
-                self.queued_audio_events.policy().clone(),
+                &mut self.queued_audio_events,
                 fx_player,
                 self.world_services.shroud(),
                 presentation_effects,
@@ -1607,21 +1607,15 @@ impl GameLogic {
                 self.world_services.terrain(),
                 &self.logic_random,
                 |view| {
-                    bus.finish_battle_bus_slow_death_with_fx(
-                        frame,
-                        *passenger_count,
-                        &mut |name, object, at_object| {
-                            Self::dispatch_object_phase_fx_with_view(
-                                name,
-                                object,
-                                at_object,
-                                fx_player,
-                                self.world_services.shroud(),
-                                view,
-                            )
-                        },
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    )
+                    let result = bus.advance_battle_bus_landing(frame, *passenger_count);
+                    if result.0 {
+                        let fx = crate::game_logic::host_battle_bus::battle_bus_hit_ground_fx_name(&bus.template_name);
+                        Self::dispatch_object_phase_fx_with_view(
+                            &fx, bus, true, fx_player, self.world_services.shroud(), view,
+                        );
+                        bus.complete_battle_bus_landing(frame, &mut crate::game_logic::ObjectAudio::queue(view.audio));
+                    }
+                    result
                 },
             );
             #[cfg(not(feature = "game_client"))]

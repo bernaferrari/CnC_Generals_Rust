@@ -36,7 +36,7 @@ pub use browser::{BrowserAudioContent, BrowserAudioOutput};
 #[cfg(not(target_arch = "wasm32"))]
 pub use rodio_hook::register_rodio_playback_hook;
 pub use animation_bridge::{
-    get_global_audio_manager, initialize_global_audio_manager, load_audio_event_inis,
+    get_audio_manager_in, get_global_audio_manager, initialize_global_audio_manager, load_audio_event_inis,
     register_animation_sound_library,
 };
 use crate::common::random_value::RandomState;

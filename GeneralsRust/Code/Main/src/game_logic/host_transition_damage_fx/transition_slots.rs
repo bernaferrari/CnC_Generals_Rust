@@ -223,7 +223,6 @@ impl crate::game_logic::GameLogic {
         let environment = self.observe_object_fx_environment();
         let shroud = std::sync::Arc::clone(self.world_services.shroud());
         let terrain = std::sync::Arc::clone(self.world_services.terrain());
-        let audio_policy = self.queued_audio_events.policy().clone();
 
         let still_same_victim = |world: &Self| {
             world
@@ -243,7 +242,7 @@ impl crate::game_logic::GameLogic {
             }
             Self::with_object_fx_services(
                 &mut self.session_view,
-                audio_policy.clone(),
+                &mut self.queued_audio_events,
                 player,
                 &shroud,
                 effects,
@@ -291,7 +290,7 @@ impl crate::game_logic::GameLogic {
                     };
                     Self::with_object_fx_services(
                         &mut self.session_view,
-                        audio_policy.clone(),
+                        &mut self.queued_audio_events,
                         player,
                         &shroud,
                         effects,
@@ -377,7 +376,7 @@ impl crate::game_logic::GameLogic {
                     let mut created = None;
                     Self::with_object_fx_services(
                         &mut self.session_view,
-                        audio_policy.clone(),
+                        &mut self.queued_audio_events,
                         player,
                         &shroud,
                         effects,

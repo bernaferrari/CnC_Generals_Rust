@@ -40,13 +40,12 @@ impl GameLogic {
                 ),
             );
             let environment = self.observe_object_fx_environment_for(id);
-            let audio_policy = self.queued_audio_events.policy().clone();
             let shroud = self.world_services.shroud();
             let terrain = self.world_services.terrain();
             let logic_random = &self.logic_random;
             Self::with_object_fx_services(
                 &mut self.session_view,
-                audio_policy,
+                &mut self.queued_audio_events,
                 player,
                 shroud,
                 effects,
@@ -65,7 +64,7 @@ impl GameLogic {
                         {
                             if let Some(native_view) = view.effects.view.as_mut() {
                                 let mut change = crate::game_logic::NativeBodyVisualChange {
-                                    audio_policy: view.audio_policy.clone(),
+                                    audio_policy: view.audio.policy().clone(),
                                     identity: native_body.0.clone(),
                                     state: generals_sim::object::BodyDamageType::Pristine,
                                     loading_map: native_body.1,
@@ -94,7 +93,6 @@ impl GameLogic {
                                 player,
                                 shroud,
                                 &mut self.combat_particles,
-                                &mut self.queued_audio_events,
                                 frame,
                                 &self.damage_fx_definitions,
                                 view,
