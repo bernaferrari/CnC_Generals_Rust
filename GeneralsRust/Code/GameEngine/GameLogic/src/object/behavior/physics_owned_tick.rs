@@ -110,13 +110,13 @@ impl PhysicsBehaviorUpdate {
             || !state.mass.is_finite()
             || state.mass <= 0.0
             || !state.extra_friction.is_finite()
-            || !data.forward_friction.is_finite()
-            || !data.lateral_friction.is_finite()
-            || !data.aerodynamic_friction.is_finite()
-            || !data.pitch_roll_yaw_factor.is_finite()
-            || !data.center_of_mass_offset.is_finite()
-            || !data.min_fall_speed_for_damage.is_finite()
-            || !data.fall_height_damage_factor.is_finite()
+            || !data.definition.forward_friction.is_finite()
+            || !data.definition.lateral_friction.is_finite()
+            || !data.definition.aerodynamic_friction.is_finite()
+            || !data.definition.pitch_roll_yaw_factor.is_finite()
+            || !data.definition.center_of_mass_offset.is_finite()
+            || !data.definition.min_fall_speed_for_damage.is_finite()
+            || !data.definition.fall_height_damage_factor.is_finite()
             || !state.pitch_rate.is_finite()
             || !state.roll_rate.is_finite()
             || !state.yaw_rate.is_finite()
@@ -222,8 +222,8 @@ impl PhysicsBehaviorUpdate {
                     state.roll_rate * damping,
                     state.pitch_rate * damping,
                     state.yaw_rate * damping,
-                    data.pitch_roll_yaw_factor,
-                    data.center_of_mass_offset,
+                    data.definition.pitch_roll_yaw_factor,
+                    data.definition.center_of_mass_offset,
                 );
             }
             matrix.w_axis = pos.extend(1.0);
@@ -242,7 +242,7 @@ impl PhysicsBehaviorUpdate {
             bounce_first_transform: bounce.as_ref().and_then(|bounce| bounce.first_transform),
             bounce_expected: bounce.as_ref().is_some_and(|bounce| bounce.force.is_some()),
             resting_kill_expected: !obj.is_effectively_dead()
-                && data.kill_when_resting_on_ground
+                && data.definition.kill_when_resting_on_ground
                 && !GameObject::is_above_terrain_height(pos.z, ground)
                 && is_very_small3d(velocity)
                 && (!obj.is_kind_of(KindOf::Drone)
@@ -374,7 +374,7 @@ impl PhysicsBehaviorUpdate {
         velocity: Coord3D,
         mass: Real,
     ) -> Option<DamageInfo> {
-        let net_speed = -active_velocity_z - data.min_fall_speed_for_damage;
+        let net_speed = -active_velocity_z - data.definition.min_fall_speed_for_damage;
         if net_speed <= 0.0
             || !(velocity.x.abs() <= 0.01 || (active_velocity_z / velocity.x).abs() >= 3.0)
             || !(velocity.y.abs() <= 0.01 || (active_velocity_z / velocity.y).abs() >= 3.0)
@@ -382,7 +382,7 @@ impl PhysicsBehaviorUpdate {
             return None;
         }
         let mut damage = DamageInfo::with_simple(
-            net_speed * mass * data.fall_height_damage_factor,
+            net_speed * mass * data.definition.fall_height_damage_factor,
             owner_id,
             DamageType::Falling,
             DeathType::Splatted,
@@ -475,7 +475,7 @@ impl PhysicsBehaviorUpdate {
         obj: &GameObject,
         airborne: bool,
     ) -> bool {
-        self.module_data.read().kill_when_resting_on_ground
+        self.module_data.read().definition.kill_when_resting_on_ground
             && !airborne
             && is_very_small3d(self.physics_handle.state.vel)
             && (!obj.is_kind_of(KindOf::Drone)
@@ -528,9 +528,10 @@ mod tests {
         owner.geometry_info.position = Coord3D::new(0.0, 0.0, z);
         owner.transform_matrix.w_axis = owner.geometry_info.position.extend(1.0);
         owner.set_height_above_terrain(z);
-        let data = PhysicsBehaviorModuleData {
-            aerodynamic_friction: 0.2,
-            ..Default::default()
+        let data = {
+            let mut data = PhysicsBehaviorModuleData::default();
+            data.definition.aerodynamic_friction = 0.2;
+            data
         };
         let mut physics =
             PhysicsBehaviorUpdate::new_for_owner_id(owner.get_id(), ModuleDataHandle::new(data)).unwrap();

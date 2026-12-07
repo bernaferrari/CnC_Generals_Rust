@@ -435,6 +435,7 @@ fn native_behavior_data_keeps_physics_ai_contain_and_production_values() {
             .as_any()
             .downcast_ref::<PhysicsBehaviorModuleData>()
             .unwrap()
+            .definition
             .mass,
         12.5
     );

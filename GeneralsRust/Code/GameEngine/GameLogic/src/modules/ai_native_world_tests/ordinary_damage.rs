@@ -53,13 +53,14 @@ fn damage_actor_kinded(heals: bool, physics: bool, kind: KindOf) -> Arc<dyn Thin
             name: "PhysicsBehavior".into(),
             module_tag: "OwnedShockPhysics".into(),
             data: game_engine::common::thing::module::ModuleDataHandle::new(
-                crate::object::behavior::physics_update::PhysicsBehaviorModuleData {
-                    mass: 2.0,
-                    shock_resistance: 0.25,
-                    shock_max_yaw: 0.3,
-                    shock_max_pitch: 0.2,
-                    shock_max_roll: 0.1,
-                    ..Default::default()
+                {
+                    let mut data = crate::object::behavior::physics_update::PhysicsBehaviorModuleData::default();
+                    data.definition.mass = 2.0;
+                    data.definition.shock_resistance = 0.25;
+                    data.definition.shock_max_yaw = 0.3;
+                    data.definition.shock_max_pitch = 0.2;
+                    data.definition.shock_max_roll = 0.1;
+                    data
                 },
             ),
             interface_mask: ModuleInterfaceType::UPDATE,

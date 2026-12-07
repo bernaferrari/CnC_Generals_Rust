@@ -597,11 +597,16 @@ impl RailroadBehaviorModuleData {
         // C++ RailroadGuideAIUpdate.h:28-56 adds PhysicsUpdate.cpp:140-173's
         // table before Railroad's fields in one MultiIniFieldParse. Both use
         // the same owned base value and consume this body's single End.
-        ini.init_from_ini_with_inherited_fields(
+        ini.init_from_ini_with_fields_intercept(
             self,
-            |data| &mut data.base,
-            crate::object::behavior::physics_update::PHYSICS_BEHAVIOR_FIELDS,
             RAILROAD_BEHAVIOR_FIELDS,
+            |_, data, field, tokens| {
+                data.base.definition.parse_ini_tokens(
+                    field,
+                    tokens,
+                    crate::object::behavior::physics_update::physics_ini_gravity,
+                )
+            },
         )
     }
 }
@@ -737,7 +742,7 @@ impl RailroadBehavior {
 
         let is_locomotive = specific_data.is_locomotive;
         let physics_handle = Arc::new(Mutex::new(RailroadPhysicsHandle::new(
-            specific_data.base.mass,
+            specific_data.base.definition.mass,
         )));
         drop(data_guard);
         // Publish before install takes the object write guard. on_object_created

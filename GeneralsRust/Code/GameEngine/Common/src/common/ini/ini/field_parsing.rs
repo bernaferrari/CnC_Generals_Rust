@@ -12,7 +12,9 @@ impl INI {
         self.init_from_ini_with_fields_intercept(target, field_parse_table, |_, _, _, _| Ok(false))
     }
 
-    pub(crate) fn init_from_ini_with_fields_intercept<T>(
+    /// Dispatch a field handler before consulting the regular table.
+    /// Returning false lets the table process the same field.
+    pub fn init_from_ini_with_fields_intercept<T>(
         &mut self,
         target: &mut T,
         field_parse_table: &[FieldParse<T>],

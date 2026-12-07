@@ -32,34 +32,34 @@ fn strict_railroad_behavior_reads_physics_and_leaf_fields_in_one_owned_block() {
         .as_any()
         .downcast_ref::<RailroadBehaviorModuleData>()
         .expect("actual typed Railroad data, not a generic fallback");
-    assert_eq!(data.base.mass, 5.0, "later inherited field wins");
+    assert_eq!(data.base.definition.mass, 5.0, "later inherited field wins");
     assert_eq!(data.path_prefix_name.as_str(), "MainLine");
     for (actual, expected) in [
-        (data.base.forward_friction, 0.2),
-        (data.base.lateral_friction, 0.1),
-        (data.base.z_friction, 0.4),
-        (data.base.aerodynamic_friction, 0.3),
+        (data.base.definition.forward_friction, 0.2),
+        (data.base.definition.lateral_friction, 0.1),
+        (data.base.definition.z_friction, 0.4),
+        (data.base.definition.aerodynamic_friction, 0.3),
     ] {
         assert!((actual - expected).abs() < f32::EPSILON);
     }
-    assert_eq!(data.base.shock_resistance, 0.25);
-    assert_eq!(data.base.shock_max_yaw, 0.1);
-    assert_eq!(data.base.shock_max_pitch, 0.2);
-    assert_eq!(data.base.shock_max_roll, 0.3);
-    assert_eq!(data.base.center_of_mass_offset, -2.0);
-    assert!(data.base.allow_bouncing);
-    assert!(!data.base.allow_collide_force);
-    assert!(data.base.kill_when_resting_on_ground);
-    assert_eq!(data.base.fall_height_damage_factor, 1.25);
-    assert_eq!(data.base.pitch_roll_yaw_factor, 3.0);
+    assert_eq!(data.base.definition.shock_resistance, 0.25);
+    assert_eq!(data.base.definition.shock_max_yaw, 0.1);
+    assert_eq!(data.base.definition.shock_max_pitch, 0.2);
+    assert_eq!(data.base.definition.shock_max_roll, 0.3);
+    assert_eq!(data.base.definition.center_of_mass_offset, -2.0);
+    assert!(data.base.definition.allow_bouncing);
+    assert!(!data.base.definition.allow_collide_force);
+    assert!(data.base.definition.kill_when_resting_on_ground);
+    assert_eq!(data.base.definition.fall_height_damage_factor, 1.25);
+    assert_eq!(data.base.definition.pitch_roll_yaw_factor, 3.0);
     assert_eq!(
-        data.base
+        data.base.definition
             .vehicle_crashes_into_building_weapon_template
             .as_str(),
         "TrainBuildingHit"
     );
     assert_eq!(
-        data.base
+        data.base.definition
             .vehicle_crashes_into_non_building_weapon_template
             .as_str(),
         "TrainUnitHit"
@@ -106,14 +106,14 @@ fn strict_railroad_behavior_reads_physics_and_leaf_fields_in_one_owned_block() {
     assert_eq!(defaults.braking, 0.99);
     assert_eq!(defaults.friction, 0.97);
     assert_eq!(defaults.wait_at_station_time, 150);
-    assert_eq!(defaults.base.mass, 1.0);
-    assert_eq!(defaults.base.forward_friction, 0.15);
-    assert_eq!(defaults.base.lateral_friction, 0.15);
-    assert_eq!(defaults.base.z_friction, 0.8);
-    assert_eq!(defaults.base.aerodynamic_friction, 0.0);
-    assert!(!defaults.base.allow_bouncing);
-    assert!(defaults.base.allow_collide_force);
-    assert_eq!(defaults.base.pitch_roll_yaw_factor, 2.0);
+    assert_eq!(defaults.base.definition.mass, 1.0);
+    assert_eq!(defaults.base.definition.forward_friction, 0.15);
+    assert_eq!(defaults.base.definition.lateral_friction, 0.15);
+    assert_eq!(defaults.base.definition.z_friction, 0.8);
+    assert_eq!(defaults.base.definition.aerodynamic_friction, 0.0);
+    assert!(!defaults.base.definition.allow_bouncing);
+    assert!(defaults.base.definition.allow_collide_force);
+    assert_eq!(defaults.base.definition.pitch_roll_yaw_factor, 2.0);
     for (body, rejected) in [
         ("PathPrefixName = Railroad\nMass = 0\nEnd\n", "Mass = 0"),
         (
@@ -229,8 +229,8 @@ fn strict_railroad_behavior_admits_the_real_train_engine_declaration_and_rejects
             .collect::<Vec<_>>(),
         ["TrainCar03", "TrainCar03", "TrainCoal", "TrainCab"]
     );
-    assert_eq!(data.base.mass, 1.0, "unwritten inherited defaults survive");
-    assert_eq!(data.base.forward_friction, 0.15);
+    assert_eq!(data.base.definition.mass, 1.0, "unwritten inherited defaults survive");
+    assert_eq!(data.base.definition.forward_friction, 0.15);
     let rejected = BODY.replacen("  End", "    UnknownRailroadField = 73\n  End", 1);
     let error = parse(
         &mut factory,

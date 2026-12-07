@@ -308,7 +308,7 @@ pub(super) fn on_collide(
             if other.is_kind_of(KindOf::Structure) {
                 if obj.is_kind_of(KindOf::Vehicle) {
                     fire_crash_weapon(
-                        module_data
+                        module_data.definition
                             .vehicle_crashes_into_building_weapon_template
                             .as_str(),
                         &obj,
@@ -320,7 +320,7 @@ pub(super) fn on_collide(
                 return;
             } else if obj.is_kind_of(KindOf::Vehicle) {
                 fire_crash_weapon(
-                    module_data
+                    module_data.definition
                         .vehicle_crashes_into_non_building_weapon_template
                         .as_str(),
                     &obj,

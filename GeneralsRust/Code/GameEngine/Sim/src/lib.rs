@@ -45,6 +45,7 @@ pub mod object;
 pub mod object_creation_list;
 pub mod object_death;
 pub mod pathfinding;
+pub mod physics_definition;
 pub mod physics_motion;
 pub mod player_init;
 pub mod player_rank;

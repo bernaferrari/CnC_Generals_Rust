@@ -11,10 +11,10 @@ impl PhysicsBehaviorUpdate {
         }
         if !h.state.mass.is_finite()
             || h.state.mass <= 0.0
-            || !data.shock_resistance.is_finite()
-            || !data.shock_max_yaw.is_finite()
-            || !data.shock_max_pitch.is_finite()
-            || !data.shock_max_roll.is_finite()
+            || !data.definition.shock_resistance.is_finite()
+            || !data.definition.shock_max_yaw.is_finite()
+            || !data.definition.shock_max_pitch.is_finite()
+            || !data.definition.shock_max_roll.is_finite()
         {
             return Err("nonfinite shock Physics configuration".into());
         }
@@ -31,7 +31,7 @@ impl PhysicsBehaviorUpdate {
             return Err("nonfinite shock force".into());
         }
         let h = &mut self.physics_handle;
-        let resisted = *force * (1.0 - h.module_data.read().shock_resistance.clamp(0.0, 1.0));
+        let resisted = *force * (1.0 - h.module_data.read().definition.shock_resistance.clamp(0.0, 1.0));
         h.apply_force_with_obj_at(&resisted, Some(owner), frame, false);
         Ok(!h.state.has_flag(FLAG_IS_IN_UPDATE))
     }
@@ -47,9 +47,9 @@ impl PhysicsBehaviorUpdate {
         }
         h.state.set_flag(FLAG_ALLOW_BOUNCE, true);
         let data = h.module_data.read();
-        h.state.yaw_rate += data.shock_max_yaw * random.next_real(-1.0, 1.0);
-        h.state.pitch_rate += data.shock_max_pitch * random.next_real(-1.0, 1.0);
-        h.state.roll_rate += data.shock_max_roll * random.next_real(-1.0, 1.0);
+        h.state.yaw_rate += data.definition.shock_max_yaw * random.next_real(-1.0, 1.0);
+        h.state.pitch_rate += data.definition.shock_max_pitch * random.next_real(-1.0, 1.0);
+        h.state.roll_rate += data.definition.shock_max_roll * random.next_real(-1.0, 1.0);
         drop(data);
         h.update_pitch_roll_yaw_flag();
         Ok(!h.state.has_flag(FLAG_IS_IN_UPDATE))

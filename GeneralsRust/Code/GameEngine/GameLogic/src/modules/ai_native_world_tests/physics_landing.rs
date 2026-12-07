@@ -45,15 +45,16 @@ fn actor(
         TemplateModuleInfo {
             name: "PhysicsBehavior".into(),
             module_tag: "LandingPhysics".into(),
-            data: game_engine::common::thing::module::ModuleDataHandle::new(PhysicsBehaviorModuleData {
-                mass,
-                kill_when_resting_on_ground: resting,
-                forward_friction: 0.01,
-                lateral_friction: 0.01,
-                aerodynamic_friction: 0.0,
-                min_fall_speed_for_damage: 32.0,
-                fall_height_damage_factor: factor,
-                ..Default::default()
+            data: game_engine::common::thing::module::ModuleDataHandle::new({
+                let mut data = PhysicsBehaviorModuleData::default();
+                data.definition.mass = mass;
+                data.definition.kill_when_resting_on_ground = resting;
+                data.definition.forward_friction = 0.01;
+                data.definition.lateral_friction = 0.01;
+                data.definition.aerodynamic_friction = 0.0;
+                data.definition.min_fall_speed_for_damage = 32.0;
+                data.definition.fall_height_damage_factor = factor;
+                data
             }),
             interface_mask: ModuleInterfaceType::UPDATE | ModuleInterfaceType::COLLIDE,
         },

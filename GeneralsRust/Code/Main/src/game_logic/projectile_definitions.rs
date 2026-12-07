@@ -2,8 +2,22 @@
 //! Parsing constructs definitions only; it never publishes a simulation owner.
 use super::weapon_bootstrap::{HostProjectileFlight, HostProjectileLifecycle};
 use crate::assets::ini_parser::{BehaviorModuleDefinition, ObjectDefinition};
-use gamelogic::object::behavior::physics_update::PhysicsBehaviorModuleData;
+use generals_sim::physics_definition::PhysicsBehaviorDefinition;
 use std::collections::HashMap;
+
+fn parse_physics_definition(
+    name: &str,
+    module: &BehaviorModuleDefinition,
+    gravity: f32,
+) -> Result<PhysicsBehaviorDefinition, String> {
+    let mut physics = PhysicsBehaviorDefinition::with_gravity(gravity);
+    for (field, value) in &module.attributes {
+        physics
+            .apply_ini_field_with_gravity(field, value, gravity)
+            .map_err(|error| format!("{name}: PhysicsBehavior {field}: {error:?}"))?;
+    }
+    Ok(physics)
+}
 
 /// C++ module families whose behavior module returns a ProjectileUpdateInterface.
 /// MissileAIUpdate.h:50/70, DumbProjectileBehavior.h:53/66, and
@@ -48,7 +62,7 @@ pub(in crate::game_logic) fn projectile_update_family(
 #[derive(Debug, Clone)]
 pub(in crate::game_logic) struct ProjectileBehaviorDefinition {
     pub(in crate::game_logic) authored: BehaviorModuleDefinition,
-    pub(in crate::game_logic) physics: Option<PhysicsBehaviorModuleData>,
+    pub(in crate::game_logic) physics: Option<PhysicsBehaviorDefinition>,
 }
 /// An authored set and its members resolved only against the receiving store.
 #[derive(Debug, Clone)]
@@ -209,14 +223,11 @@ impl ProjectileDefinitions {
                     .class_name
                     .eq_ignore_ascii_case("PhysicsBehavior")
                 {
-                    let mut data = PhysicsBehaviorModuleData::with_gravity(gravity);
-                    for (field, value) in &module.authored.attributes {
-                        data.apply_ini_field_with_gravity(field, value, gravity)
-                            .map_err(|error| {
-                                format!("{name}: PhysicsBehavior {field}: {error:?}")
-                            })?;
-                    }
-                    module.physics = Some(data);
+                    module.physics = Some(parse_physics_definition(
+                        name,
+                        &module.authored,
+                        gravity,
+                    )?);
                 }
             }
         }
@@ -265,12 +276,7 @@ impl ProjectileDefinitions {
         }
         for (index, module) in definition.behavior_modules.iter().enumerate() {
             let physics = if module.class_name.eq_ignore_ascii_case("PhysicsBehavior") {
-                let mut data = PhysicsBehaviorModuleData::with_gravity(gravity);
-                for (field, value) in &module.attributes {
-                    data.apply_ini_field_with_gravity(field, value, gravity)
-                        .map_err(|error| format!("{name}: PhysicsBehavior {field}: {error:?}"))?;
-                }
-                Some(data)
+                Some(parse_physics_definition(name, module, gravity)?)
             } else {
                 None
             };

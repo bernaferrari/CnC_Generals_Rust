@@ -382,10 +382,11 @@ fn with_physics(
         name: "PhysicsBehavior".into(),
         module_tag: "OwnedRemovalPhysics".into(),
         data: game_engine::common::thing::module::ModuleDataHandle::new(
-            crate::object::behavior::physics_update::PhysicsBehaviorModuleData {
-                mass,
-                center_of_mass_offset: center,
-                ..Default::default()
+            {
+                let mut data = crate::object::behavior::physics_update::PhysicsBehaviorModuleData::default();
+                data.definition.mass = mass;
+                data.definition.center_of_mass_offset = center;
+                data
             },
         ),
         interface_mask: ModuleInterfaceType::UPDATE | ModuleInterfaceType::COLLIDE,

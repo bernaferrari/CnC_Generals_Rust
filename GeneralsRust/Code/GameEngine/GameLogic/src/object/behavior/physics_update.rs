@@ -41,7 +41,8 @@ use crate::modules::{
 use crate::object::Object as GameObject;
 use crate::object::behavior::behavior_module::BehaviorModuleData;
 use game_engine::common::global_data;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::{INI, INIError};
+use generals_sim::physics_definition::{DEFAULT_LATERAL_FRICTION, PhysicsBehaviorDefinition};
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataView};
 use glam::{Mat4, Quat, Vec3};
@@ -116,14 +117,6 @@ fn is_deck_taxiing(obj: &GameObject) -> bool {
     ai.get_cur_locomotor_set_type() == LocomotorSetType::Taxiing
 }
 
-const DEFAULT_MASS: Real = 1.0;
-const DEFAULT_SHOCK_YAW: Real = 0.05;
-const DEFAULT_SHOCK_PITCH: Real = 0.025;
-const DEFAULT_SHOCK_ROLL: Real = 0.025;
-const DEFAULT_FORWARD_FRICTION: Real = 0.15;
-const DEFAULT_LATERAL_FRICTION: Real = 0.15;
-const DEFAULT_Z_FRICTION: Real = 0.8;
-const DEFAULT_AERO_FRICTION: Real = 0.0;
 const MIN_AERO_FRICTION: Real = 0.0;
 const MIN_NON_AERO_FRICTION: Real = 0.01;
 const MAX_FRICTION: Real = 0.99;
@@ -137,33 +130,33 @@ const TINY_DELTA: Real = 0.01;
 #[derive(Clone, Debug)]
 pub struct PhysicsBehaviorModuleData {
     pub base: BehaviorModuleData,
-    pub mass: Real,
-    pub shock_resistance: Real,
-    pub shock_max_yaw: Real,
-    pub shock_max_pitch: Real,
-    pub shock_max_roll: Real,
-    pub forward_friction: Real,
-    pub lateral_friction: Real,
-    pub z_friction: Real,
-    pub aerodynamic_friction: Real,
-    pub center_of_mass_offset: Real,
-    pub kill_when_resting_on_ground: bool,
-    pub allow_bouncing: bool,
-    pub allow_collide_force: bool,
-    pub min_fall_speed_for_damage: Real,
-    pub fall_height_damage_factor: Real,
-    pub pitch_roll_yaw_factor: Real,
-    pub vehicle_crashes_into_building_weapon_template: AsciiString,
-    pub vehicle_crashes_into_non_building_weapon_template: AsciiString,
+    pub definition: PhysicsBehaviorDefinition,
 }
-
-mod data_defaults;
 
 crate::impl_behavior_module_data_via_base!(PhysicsBehaviorModuleData, base);
 
+pub(crate) fn physics_ini_gravity() -> Real {
+    global_data::read_safe()
+        .map(|data| data.gravity)
+        .unwrap_or(-1.0)
+}
+
+impl Default for PhysicsBehaviorModuleData {
+    fn default() -> Self {
+        Self {
+            base: BehaviorModuleData::default(),
+            definition: PhysicsBehaviorDefinition::with_gravity(physics_ini_gravity()),
+        }
+    }
+}
+
 impl PhysicsBehaviorModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, PHYSICS_BEHAVIOR_FIELDS)
+        ini.init_from_ini_with_fields_intercept(
+            &mut self.definition,
+            &[],
+            |_, definition, field, tokens| definition.parse_ini_tokens(field, tokens, physics_ini_gravity),
+        )
     }
 }
 
@@ -245,10 +238,10 @@ struct PhysicsBehaviorHandle {
 impl PhysicsBehaviorHandle {
     fn new(object: Weak<RwLock<GameObject>>, module_data: ModuleDataView<PhysicsBehaviorModuleData>) -> Self {
         let data = module_data.read();
-        let mut state = PhysicsBehaviorState::new(data.mass);
-        state.original_allow_bounce = data.allow_bouncing;
-        state.set_flag(FLAG_ALLOW_BOUNCE, data.allow_bouncing);
-        state.set_flag(FLAG_ALLOW_COLLIDE_FORCE, data.allow_collide_force);
+        let mut state = PhysicsBehaviorState::new(data.definition.mass);
+        state.original_allow_bounce = data.definition.allow_bouncing;
+        state.set_flag(FLAG_ALLOW_BOUNCE, data.definition.allow_bouncing);
+        state.set_flag(FLAG_ALLOW_COLLIDE_FORCE, data.definition.allow_collide_force);
         drop(data);
         Self {
             state,
@@ -304,7 +297,7 @@ impl PhysicsBehaviorHandle {
     }
 
     pub fn get_center_of_mass_offset(&self) -> Real {
-        self.module_data.read().center_of_mass_offset
+        self.module_data.read().definition.center_of_mass_offset
     }
 
     fn forward_dir_from_angles(&self) -> (Real, Real, Real) {
@@ -513,7 +506,7 @@ impl PhysicsBehaviorTrait for PhysicsBehaviorHandle {
     fn apply_angular_velocity(&mut self, angular_velocity: &Vec3) {
         // C++ applies angular rates via Rotate_X/Y/Z with pitchRollYawFactor scaling.
         // angular_velocity.x = roll rate, .y = pitch rate, .z = yaw rate (per frame).
-        let factor = self.module_data.read().pitch_roll_yaw_factor;
+        let factor = self.module_data.read().definition.pitch_roll_yaw_factor;
         self.state.roll_angle += angular_velocity.x * factor;
         self.state.pitch_angle += angular_velocity.y * factor;
         self.state.yaw_angle += angular_velocity.z * factor;
@@ -581,7 +574,7 @@ impl PhysicsBehaviorTrait for PhysicsBehaviorHandle {
     }
 
     fn apply_shock(&mut self, force: &Coord3D) {
-        let resistance = self.module_data.read().shock_resistance.clamp(0.0, 1.0);
+        let resistance = self.module_data.read().definition.shock_resistance.clamp(0.0, 1.0);
         let resisted = *force * (1.0 - resistance);
         self.apply_force(&resisted);
     }
@@ -597,9 +590,9 @@ impl PhysicsBehaviorTrait for PhysicsBehaviorHandle {
         let random_roll = crate::helpers::get_game_logic_random_value_real(-1.0, 1.0);
 
         let data = self.module_data.read();
-        self.state.yaw_rate += data.shock_max_yaw * random_yaw;
-        self.state.pitch_rate += data.shock_max_pitch * random_pitch;
-        self.state.roll_rate += data.shock_max_roll * random_roll;
+        self.state.yaw_rate += data.definition.shock_max_yaw * random_yaw;
+        self.state.pitch_rate += data.definition.shock_max_pitch * random_pitch;
+        self.state.roll_rate += data.definition.shock_max_roll * random_roll;
         drop(data);
         self.update_pitch_roll_yaw_flag();
 
@@ -808,7 +801,7 @@ impl PhysicsBehaviorUpdate {
         state: &PhysicsBehaviorState,
     ) -> Real {
         Self::clamp_friction(
-            module_data.aerodynamic_friction + state.extra_friction,
+            module_data.definition.aerodynamic_friction + state.extra_friction,
             MIN_AERO_FRICTION,
         )
     }
@@ -818,7 +811,7 @@ impl PhysicsBehaviorUpdate {
         state: &PhysicsBehaviorState,
     ) -> Real {
         Self::clamp_friction(
-            module_data.forward_friction + state.extra_friction,
+            module_data.definition.forward_friction + state.extra_friction,
             MIN_NON_AERO_FRICTION,
         )
     }
@@ -828,7 +821,7 @@ impl PhysicsBehaviorUpdate {
         state: &PhysicsBehaviorState,
     ) -> Real {
         Self::clamp_friction(
-            module_data.lateral_friction + state.extra_friction,
+            module_data.definition.lateral_friction + state.extra_friction,
             MIN_NON_AERO_FRICTION,
         )
     }
@@ -839,7 +832,7 @@ impl PhysicsBehaviorUpdate {
         state: &PhysicsBehaviorState,
     ) -> Real {
         Self::clamp_friction(
-            module_data.z_friction + state.extra_friction,
+            module_data.definition.z_friction + state.extra_friction,
             MIN_NON_AERO_FRICTION,
         )
     }
@@ -1083,11 +1076,11 @@ impl UpdateModuleInterface for PhysicsBehaviorUpdate {
             }
 
             if state.has_flag(FLAG_HAS_PITCHROLLYAW) {
-                let yaw_rate = state.yaw_rate * module_data.pitch_roll_yaw_factor;
-                let mut pitch_rate = state.pitch_rate * module_data.pitch_roll_yaw_factor;
-                let roll_rate = state.roll_rate * module_data.pitch_roll_yaw_factor;
+                let yaw_rate = state.yaw_rate * module_data.definition.pitch_roll_yaw_factor;
+                let mut pitch_rate = state.pitch_rate * module_data.definition.pitch_roll_yaw_factor;
+                let roll_rate = state.roll_rate * module_data.definition.pitch_roll_yaw_factor;
 
-                let offset = module_data.center_of_mass_offset;
+                let offset = module_data.definition.center_of_mass_offset;
                 if offset != 0.0 {
                     let remaining_angle = if offset > 0.0 {
                         (crate::common::PI / 2.0) - state.pitch_angle
@@ -1154,7 +1147,7 @@ impl UpdateModuleInterface for PhysicsBehaviorUpdate {
 
         let state = &mut handle.state;
         if was_airborne && !airborne_at_end && !immune_fall {
-            let net_speed = -active_vel_z - module_data.min_fall_speed_for_damage;
+            let net_speed = -active_vel_z - module_data.definition.min_fall_speed_for_damage;
             if net_speed > 0.0 && !obj.is_kind_of(KindOf::Projectile) {
                 if (state.vel.x.abs() <= TINY_DELTA
                     || (active_vel_z / state.vel.x).abs() >= MIN_ANGLE_TAN)
@@ -1162,7 +1155,7 @@ impl UpdateModuleInterface for PhysicsBehaviorUpdate {
                         || (active_vel_z / state.vel.y).abs() >= MIN_ANGLE_TAN)
                 {
                     let damage_amount =
-                        net_speed * cargo_mass * module_data.fall_height_damage_factor;
+                        net_speed * cargo_mass * module_data.definition.fall_height_damage_factor;
                     let mut damage = DamageInfo::with_simple(
                         damage_amount,
                         obj.get_id(),
@@ -1186,7 +1179,7 @@ impl UpdateModuleInterface for PhysicsBehaviorUpdate {
             obj.clear_model_condition_state(MODELCONDITION_FREEFALL);
         }
 
-        if module_data.kill_when_resting_on_ground && !airborne_at_end && is_very_small3d(state.vel)
+        if module_data.definition.kill_when_resting_on_ground && !airborne_at_end && is_very_small3d(state.vel)
         {
             if !obj.is_kind_of(KindOf::Drone)
                 || obj.is_effectively_dead()
@@ -1249,14 +1242,14 @@ impl BehaviorModuleInterface for PhysicsBehaviorUpdate {
 
     fn on_object_created(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let data = self.module_data.read();
-        self.physics_handle.state.mass = data.mass;
-        self.physics_handle.state.original_allow_bounce = data.allow_bouncing;
+        self.physics_handle.state.mass = data.definition.mass;
+        self.physics_handle.state.original_allow_bounce = data.definition.allow_bouncing;
         self.physics_handle
             .state
-            .set_flag(FLAG_ALLOW_BOUNCE, data.allow_bouncing);
+            .set_flag(FLAG_ALLOW_BOUNCE, data.definition.allow_bouncing);
         self.physics_handle.state.set_flag(
             FLAG_ALLOW_COLLIDE_FORCE,
-            data.allow_collide_force,
+            data.definition.allow_collide_force,
         );
         drop(data);
 
@@ -1419,191 +1412,19 @@ impl PhysicsBehaviorFactory {
     }
 }
 
-fn height_to_speed(height: Real) -> Real {
-    let gravity = global_data::read_safe()
-        .map(|data| data.gravity)
-        .unwrap_or(-1.0);
-    (2.0 * gravity.abs() * height).sqrt()
-}
-
-fn parse_height_to_speed(
-    _ini: &mut INI,
-    data: &mut PhysicsBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let height = INI::parse_real(required_value(tokens)?)?;
-    data.min_fall_speed_for_damage = height_to_speed(height);
-    Ok(())
-}
-
-fn parse_friction_per_sec(
-    _ini: &mut INI,
-    target: &mut Real,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let fric_per_sec = INI::parse_real(required_value(tokens)?)?;
-    *target = fric_per_sec * SECONDS_PER_LOGICFRAME_REAL;
-    Ok(())
-}
-
-fn parse_real_field(_ini: &mut INI, target: &mut Real, tokens: &[&str]) -> Result<(), INIError> {
-    *target = INI::parse_real(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_positive_non_zero_real(
-    _ini: &mut INI,
-    target: &mut Real,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = INI::parse_real(required_value(tokens)?)?;
-    if value <= 0.0 {
-        return Err(INIError::InvalidData);
-    }
-    *target = value;
-    Ok(())
-}
-
-fn parse_bool_field(_ini: &mut INI, target: &mut bool, tokens: &[&str]) -> Result<(), INIError> {
-    *target = INI::parse_bool(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_weapon_template_name(
-    _ini: &mut INI,
-    target: &mut AsciiString,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    *target = AsciiString::from(required_value(tokens)?);
-    Ok(())
-}
-
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
-
-pub(crate) const PHYSICS_BEHAVIOR_FIELDS: &[FieldParse<PhysicsBehaviorModuleData>] = &[
-    FieldParse {
-        token: "Mass",
-        parse: |ini, data, tokens| parse_positive_non_zero_real(ini, &mut data.mass, tokens),
-    },
-    FieldParse {
-        token: "ShockResistance",
-        parse: |ini, data, tokens| {
-            parse_positive_non_zero_real(ini, &mut data.shock_resistance, tokens)
-        },
-    },
-    FieldParse {
-        token: "ShockMaxYaw",
-        parse: |ini, data, tokens| {
-            parse_positive_non_zero_real(ini, &mut data.shock_max_yaw, tokens)
-        },
-    },
-    FieldParse {
-        token: "ShockMaxPitch",
-        parse: |ini, data, tokens| {
-            parse_positive_non_zero_real(ini, &mut data.shock_max_pitch, tokens)
-        },
-    },
-    FieldParse {
-        token: "ShockMaxRoll",
-        parse: |ini, data, tokens| {
-            parse_positive_non_zero_real(ini, &mut data.shock_max_roll, tokens)
-        },
-    },
-    FieldParse {
-        token: "ForwardFriction",
-        parse: |ini, data, tokens| parse_friction_per_sec(ini, &mut data.forward_friction, tokens),
-    },
-    FieldParse {
-        token: "LateralFriction",
-        parse: |ini, data, tokens| parse_friction_per_sec(ini, &mut data.lateral_friction, tokens),
-    },
-    FieldParse {
-        token: "ZFriction",
-        parse: |ini, data, tokens| parse_friction_per_sec(ini, &mut data.z_friction, tokens),
-    },
-    FieldParse {
-        token: "AerodynamicFriction",
-        parse: |ini, data, tokens| {
-            parse_friction_per_sec(ini, &mut data.aerodynamic_friction, tokens)
-        },
-    },
-    FieldParse {
-        token: "CenterOfMassOffset",
-        parse: |ini, data, tokens| parse_real_field(ini, &mut data.center_of_mass_offset, tokens),
-    },
-    FieldParse {
-        token: "AllowBouncing",
-        parse: |ini, data, tokens| parse_bool_field(ini, &mut data.allow_bouncing, tokens),
-    },
-    FieldParse {
-        token: "AllowCollideForce",
-        parse: |ini, data, tokens| parse_bool_field(ini, &mut data.allow_collide_force, tokens),
-    },
-    FieldParse {
-        token: "KillWhenRestingOnGround",
-        parse: |ini, data, tokens| {
-            parse_bool_field(ini, &mut data.kill_when_resting_on_ground, tokens)
-        },
-    },
-    FieldParse {
-        token: "MinFallHeightForDamage",
-        parse: parse_height_to_speed,
-    },
-    FieldParse {
-        token: "FallHeightDamageFactor",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut data.fall_height_damage_factor, tokens)
-        },
-    },
-    FieldParse {
-        token: "PitchRollYawFactor",
-        parse: |ini, data, tokens| parse_real_field(ini, &mut data.pitch_roll_yaw_factor, tokens),
-    },
-    FieldParse {
-        token: "VehicleCrashesIntoBuildingWeaponTemplate",
-        parse: |ini, data, tokens| {
-            parse_weapon_template_name(
-                ini,
-                &mut data.vehicle_crashes_into_building_weapon_template,
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "VehicleCrashesIntoNonBuildingWeaponTemplate",
-        parse: |ini, data, tokens| {
-            parse_weapon_template_name(
-                ini,
-                &mut data.vehicle_crashes_into_non_building_weapon_template,
-                tokens,
-            )
-        },
-    },
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn parse_field(data: &mut PhysicsBehaviorModuleData, token: &str, tokens: &[&str]) {
-        let field = PHYSICS_BEHAVIOR_FIELDS
-            .iter()
-            .find(|field| field.token == token)
-            .expect("field");
-        let mut ini = INI::new();
-        (field.parse)(&mut ini, data, tokens).expect("parse field");
+        assert!(data.definition.parse_ini_tokens(token, tokens, || -1.0).unwrap());
     }
 
     fn module_for_owner(owner: &Arc<RwLock<GameObject>>, mass: Real) -> PhysicsBehaviorUpdate {
-        let data = ModuleDataHandle::new(PhysicsBehaviorModuleData {
-            mass,
-            ..PhysicsBehaviorModuleData::default()
+        let data = ModuleDataHandle::new({
+            let mut data = PhysicsBehaviorModuleData::default();
+            data.definition.mass = mass;
+            data
         });
         PhysicsBehaviorUpdate::new(Arc::clone(owner), data).expect("real physics module")
     }
@@ -1795,11 +1616,11 @@ mod tests {
             &["=", "VehicleCrashesIntoBuildingWeapon"],
         );
 
-        assert!((data.mass - 2.5).abs() < f32::EPSILON);
-        assert!((data.forward_friction - 0.03).abs() < f32::EPSILON);
-        assert!((data.center_of_mass_offset + 0.25).abs() < f32::EPSILON);
+        assert!((data.definition.mass - 2.5).abs() < f32::EPSILON);
+        assert!((data.definition.forward_friction - 0.03).abs() < f32::EPSILON);
+        assert!((data.definition.center_of_mass_offset + 0.25).abs() < f32::EPSILON);
         assert_eq!(
-            data.vehicle_crashes_into_building_weapon_template.as_str(),
+            data.definition.vehicle_crashes_into_building_weapon_template.as_str(),
             "VehicleCrashesIntoBuildingWeapon"
         );
     }
@@ -1807,16 +1628,11 @@ mod tests {
     #[test]
     fn physics_bool_fields_reject_unknown_values_like_cpp_parse_bool() {
         let mut data = PhysicsBehaviorModuleData::default();
-        let field = PHYSICS_BEHAVIOR_FIELDS
-            .iter()
-            .find(|field| field.token == "AllowBouncing")
-            .expect("field");
-        let mut ini = INI::new();
-
-        (field.parse)(&mut ini, &mut data, &["=", "yes"]).expect("parse yes");
-        assert!(data.allow_bouncing);
-
-        let err = (field.parse)(&mut ini, &mut data, &["maybe"]).expect_err("invalid bool");
+        parse_field(&mut data, "AllowBouncing", &["=", "yes"]);
+        assert!(data.definition.allow_bouncing);
+        let err = data.definition
+            .parse_ini_tokens("AllowBouncing", &["maybe"], || -1.0)
+            .expect_err("invalid bool");
         assert!(matches!(err, INIError::InvalidData));
     }
 }
