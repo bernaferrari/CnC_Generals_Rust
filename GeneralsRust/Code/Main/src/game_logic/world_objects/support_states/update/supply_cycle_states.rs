@@ -310,13 +310,25 @@ impl GameLogic {
             self.mark_object_for_destruction_with_effects(source_id, None, effects)?;
         }
 
-        if source_is_warehouse && (is_full || depleted) {
+        // C++ AIDock.cpp:585-598: the dock session ends only when a
+        // scheduled action invocation returns FALSE. A successful transfer
+        // always returns TRUE — even the box that fills the truck or empties
+        // a non-deleting warehouse — so the session survives this tick and a
+        // later invocation (after another authored SupplyWarehouseActionDelay)
+        // discovers no transfer possible: the warehouse is empty or
+        // gainOneBox rejects an already full truck. Only a DeleteWhenEmpty
+        // warehouse fails its own final action as it destroys itself.
+        let session_failed_same_tick = source_is_warehouse
+            && depleted
+            && delete_when_empty
+            && collector_metadata.is_some();
+        if session_failed_same_tick {
             self.release_dock_if_holder(source_id, object_id);
         }
 
-        if is_full {
+        if is_full && !source_is_warehouse {
             self.begin_return_to_supply_center(object_id, team, owner_player_id, position, effects)?;
-        } else if depleted && delete_when_empty && collector_metadata.is_some() {
+        } else if session_failed_same_tick {
             // The last successful action ends a DeleteWhenEmpty dock session
             // immediately. Its destruction can clear the old target before
             // another warehouse action would route the partial load home.

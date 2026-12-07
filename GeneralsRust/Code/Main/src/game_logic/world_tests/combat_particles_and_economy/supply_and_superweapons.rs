@@ -939,7 +939,11 @@ fn chinook_collects_and_deposits_while_hovering_at_supply_docks() {
     assert_eq!(world.host_object(warehouse).expect("warehouse object").warehouse_boxes(), 10);
 
     world.host_object_mut(chinook).expect("collector").close_enough_dist_3d = false;
-    for _ in 0..2 {
+    // C++ AIDock.cpp:585-598: the box that fills the collector is a
+    // successful action, so the dock session ends one invocation later —
+    // the next scheduled action discovers gainOneBox rejecting the full
+    // load. The third tick covers that discovery.
+    for _ in 0..3 {
         world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
     }
     assert_eq!(world.host_object(warehouse).expect("warehouse object").warehouse_boxes(), 9);

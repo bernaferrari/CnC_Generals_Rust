@@ -43,6 +43,43 @@ impl GameLogic {
         if !eligible {
             return false;
         }
+        // C++ ActionManager::canTransferSuppliesAt (ActionManager.cpp:247-255):
+        // a warehouse whose shrouded status for the collector's controlling
+        // player is OBJECTSHROUD_SHROUDED is illegal for HUMAN controllers;
+        // fogged stays legal and AI controllers are exempt. Enforced through
+        // ResourceGatheringManager.cpp:75-86,126-145 computeRelativeCost
+        // FLT_MAX rejection.
+        let shrouded_for_human_controller = {
+            let Some((warehouse, collector)) = self
+                .objects
+                .get(&warehouse_id)
+                .zip(self.objects.get(&collector_id))
+            else {
+                return false;
+            };
+            // Object::getShroudedStatus (Object.cpp:1778-1788): always-visible
+            // objects and objects missing shroud records read CLEAR.
+            if warehouse.get_template().always_visible {
+                false
+            } else if let Some(player_id) = self.player_owner_for_host_object(collector) {
+                if !self.player_is_human(player_id) {
+                    false
+                } else {
+                    let shroud_manager = self.world_services.shroud();
+                    match shroud_manager.lock() {
+                        Ok(shroud) => shroud
+                            .get_host_object_shroud_status(player_id, warehouse_id.0)
+                            == Some(generals_sim::object::ObjectShroudStatus::Shrouded),
+                        Err(_) => false,
+                    }
+                }
+            } else {
+                false
+            }
+        };
+        if shrouded_for_human_controller {
+            return false;
+        }
         self.sync_host_dock_queue_cancellations_for_dock(warehouse_id);
         self.host_dock_approach_queues
             .is_clear_to_approach(warehouse_id, collector_id)
