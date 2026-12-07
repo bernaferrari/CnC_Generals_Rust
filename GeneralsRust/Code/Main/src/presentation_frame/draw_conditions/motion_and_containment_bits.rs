@@ -111,14 +111,12 @@ impl DrawConditionFacts {
         }
         // DozerAIUpdate and BuildAssistant own the construction phase bits.
         // They can change before the percent moves, and also during selling.
-        // Wave 504/507: garrisoned residual for structures; transports use RIDER bits.
-        // Wave 521: stamp RIDER1..n from occupant_count; DOCKING_* from ai_state_ordinal.
+        // Wave 504/507: garrisoned residual for structures.
+        // DOCKING_* from ai_state_ordinal.
         {
             use crate::game_logic::host_enum_table_residual::{
                 docking_active_model_bit, docking_beginning_model_bit, docking_ending_model_bit,
-                docking_model_bit, garrisoned_model_bit, rider1_model_bit, rider2_model_bit,
-                rider3_model_bit, rider4_model_bit, rider5_model_bit, rider6_model_bit,
-                rider7_model_bit, rider8_model_bit,
+                docking_model_bit, garrisoned_model_bit,
             };
             let g_b = garrisoned_model_bit();
             if self.is_structure && self.occupant_count > 0 {
@@ -126,29 +124,18 @@ impl DrawConditionFacts {
             } else {
                 bits &= !(1u128 << g_b);
             }
-            let riders = [
-                rider1_model_bit(),
-                rider2_model_bit(),
-                rider3_model_bit(),
-                rider4_model_bit(),
-                rider5_model_bit(),
-                rider6_model_bit(),
-                rider7_model_bit(),
-                rider8_model_bit(),
-            ];
-            for b in riders {
-                bits &= !(1u128 << b);
-            }
-            // Transports / non-structures: RIDER1..n for each occupant (cap 8).
-            if !self.is_structure && self.occupant_count > 0 {
-                let n = (self.occupant_count as usize).min(8);
-                for i in 0..n {
-                    bits |= 1u128 << riders[i];
-                }
-            } else if !self.is_structure && self.combat_cycle_rider > 0 {
-                let idx = (self.combat_cycle_rider as usize).saturating_sub(1).min(7);
-                bits |= 1u128 << riders[idx];
-            }
+            // cnc-7nw: RIDER1..8 are owned by the logic host object and pass
+            // through untouched here.  C++ never derives them from occupancy:
+            // RiderChangeContain.cpp:199 sets the exact per-slot authored
+            // `m_modelConditionFlagType` for the entering rider's RiderN
+            // template slot, and RiderChangeContain.cpp:269 clears exactly
+            // that slot's mask when it leaves (WeaponSet.h:74-81 maps
+            // WEAPONSET_RIDER1..8 onto MODELCONDITION_RIDER1..8).  Riders in
+            // non-contiguous slots therefore accumulate non-contiguous bits
+            // (slots 1+3 → RIDER1+RIDER3) in Object::model_condition_bits —
+            // never RIDER1..n contiguously from occupant count, and ordinary
+            // transports never raise RIDER bits at all.
+            let _ = self.combat_cycle_rider;
             let d_b = docking_model_bit();
             let d_beg = docking_beginning_model_bit();
             let d_act = docking_active_model_bit();

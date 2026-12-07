@@ -555,6 +555,35 @@ impl GameLogic {
                 self.combat_cycle_residual_rider_switches.saturating_add(1);
             return true;
         }
+        // cnc-7nw / C++ RiderChangeContain.cpp:199,269 + WeaponSet.h:74-81:
+        // the container object owns the exact per-slot RIDER model condition
+        // of its active rider class.  Clear the whole bank, then raise only
+        // the active rider's slot bit — never contiguously by occupant
+        // count.  (Parsed RiderChange bikes return above: their containment
+        // transaction owns the authored per-slot mask instead.)
+        {
+            use crate::game_logic::host_enum_table_residual::{
+                rider1_model_bit, rider2_model_bit, rider3_model_bit, rider4_model_bit,
+                rider5_model_bit, rider6_model_bit, rider7_model_bit, rider8_model_bit,
+            };
+            let rider_bits = [
+                rider1_model_bit(),
+                rider2_model_bit(),
+                rider3_model_bit(),
+                rider4_model_bit(),
+                rider5_model_bit(),
+                rider6_model_bit(),
+                rider7_model_bit(),
+                rider8_model_bit(),
+            ];
+            for b in rider_bits {
+                obj.model_condition_bits &= !(1u128 << b);
+            }
+            let slot = rider.as_u8();
+            if slot > 0 {
+                obj.model_condition_bits |= 1u128 << rider_bits[(slot as usize - 1).min(7)];
+            }
+        }
         if let Some(name) =
             crate::game_logic::host_combat_cycle::combat_cycle_weapon_name_for_rider(rider)
         {
