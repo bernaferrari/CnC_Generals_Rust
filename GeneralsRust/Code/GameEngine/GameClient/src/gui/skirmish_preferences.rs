@@ -123,6 +123,13 @@ impl SkirmishPreferences {
             store
                 .get_nth_player_template(parsed as usize)
                 .filter(|template| !template.starting_building.is_empty())
+                .filter(|template| {
+                    game_engine::common::ini::get_authored_general_by_template_name(
+                        template.get_name(),
+                    )
+                    .map(|general| general.is_starting_enabled())
+                    .unwrap_or(true)
+                })
                 .map(|_| parsed)
                 .unwrap_or(PLAYERTEMPLATE_RANDOM)
         } else {

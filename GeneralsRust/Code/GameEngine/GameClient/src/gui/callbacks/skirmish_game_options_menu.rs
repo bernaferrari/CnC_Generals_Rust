@@ -8,6 +8,7 @@ pub use skirmish_battle_honor_display::battle_honor_tooltip_at;
 #[path = "skirmish_map_preview.rs"]
 mod skirmish_map_preview;
 use crate::display::image::get_mapped_image_collection;
+use crate::gui::callbacks::online_callback_support::challenge_general_starts_enabled;
 use crate::game_text::GameText;
 use crate::gui::game_window::Image as WindowImage;
 use crate::gui::game_window::WindowEventEffects;
@@ -26,6 +27,7 @@ use crate::shell_hooks::{
 use game_engine::common::ini::ini_map_cache::{
     Coord3D, MapMetaData, get_map_cache_mut, init_global_map_cache,
 };
+use game_engine::common::ini::ini_multiplayer::with_multiplayer_settings;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(target_arch = "wasm32")]
@@ -41,6 +43,7 @@ use crate::gui::skirmish_setup::{
 use gamelogic::helpers::TheGameLogic;
 use generals_game_domain::primitives::{GAME_SHELL, GAME_SINGLE_PLAYER, GAME_SKIRMISH};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 // Import global state helpers from mod.rs - matches C++ static globals
@@ -342,11 +345,14 @@ fn ensure_default_slots(setup: &std::sync::Mutex<crate::gui::skirmish_setup::Ski
         .get_slot(0)
         .map(|slot| slot.is_human() || slot.is_occupied())
         .unwrap_or(false);
-    if !has_human {
-        if let Some(slot) = info.get_slot_mut(0) {
-            slot.set_state(SlotState::Player, GameText::fetch("GUI:Player"), 0);
-            slot.set_color(0);
-        }
+    if has_human {
+        // A configured lobby is authoritative: C++ never replaces Open or
+        // Closed opponent slots with AI merely because Start was pressed.
+        return;
+    }
+    if let Some(slot) = info.get_slot_mut(0) {
+        slot.set_state(SlotState::Player, GameText::fetch("GUI:Player"), 0);
+        slot.set_color(0);
     }
     // C++ SkirmishGameOptionsMenuInit always seeds slot 1 as AI.
     let has_ai = info
@@ -356,13 +362,6 @@ fn ensure_default_slots(setup: &std::sync::Mutex<crate::gui::skirmish_setup::Ski
     if !has_ai {
         if let Some(slot) = info.get_slot_mut(1) {
             slot.set_state(SlotState::MedAI, GameText::fetch("GUI:Computer"), 0);
-        }
-    }
-    for index in 2..MAX_SLOTS {
-        if let Some(slot) = info.get_slot_mut(index) {
-            if !slot.is_occupied() {
-                slot.set_state(SlotState::Open, String::new(), 0);
-            }
         }
     }
 }
@@ -404,16 +403,6 @@ fn combo_selected_id(
 }
 
 
-fn local_player_name(state: &SkirmishGameOptionsState) -> String {
-    if let Some(text_entry) = state.text_entry_player_name.as_ref() {
-        if let Some(widget) = text_entry.borrow().widget() {
-            if let crate::gui::WindowWidget::TextEntry(entry) = widget {
-                return entry.text().to_string();
-            }
-        }
-    }
-    GameText::fetch("GUI:Player")
-}
 
 fn populate_player_combo(
     window_id: i32,
@@ -425,23 +414,17 @@ fn populate_player_combo(
             return;
         };
         combo.clear();
-        for state in [
-            SlotState::Open,
-            SlotState::Closed,
-            SlotState::EasyAI,
-            SlotState::MedAI,
-            SlotState::BrutalAI,
-            SlotState::Player,
+        for (state, label_key) in [
+            (SlotState::Open, "GUI:Open"),
+            (SlotState::Closed, "GUI:Closed"),
+            (SlotState::EasyAI, "GUI:EasyAI"),
+            (SlotState::MedAI, "GUI:MediumAI"),
+            (SlotState::BrutalAI, "GUI:HardAI"),
         ] {
-            let label = match state {
-                SlotState::Open => GameText::fetch("GUI:Open"),
-                SlotState::Closed => GameText::fetch("GUI:Closed"),
-                SlotState::EasyAI => GameText::fetch("GUI:EasyAI"),
-                SlotState::MedAI => GameText::fetch("GUI:MediumAI"),
-                SlotState::BrutalAI => GameText::fetch("GUI:HardAI"),
-                SlotState::Player => GameText::fetch("GUI:Player"),
-            };
-            combo.add_item(crate::gui::gadgets::ComboBoxItem::new(state as u32, label));
+            combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
+                state as u32,
+                GameText::fetch(label_key),
+            ));
         }
     });
 }
@@ -474,43 +457,11 @@ fn populate_color_combo(
     });
 }
 
-fn faction_menu_label(
-    label: &str,
-    manager: &crate::gui::window_manager::WindowManager,
-) -> String {
-    let Some(faction) = label.strip_prefix("INI:Faction") else {
-        return label.to_owned();
-    };
-    let localized = manager.fetch_game_text(label);
-    if localized != label && !localized.is_empty() && !localized.starts_with("MISSING:") {
-        return localized;
-    }
-    let (family, suffix) = [
-        ("America", "USA"),
-        ("China", "China"),
-        ("GLA", "GLA"),
-    ]
-    .into_iter()
-    .find_map(|(prefix, family)| faction.strip_prefix(prefix).map(|suffix| (family, suffix)))
-    .unwrap_or(("", faction));
-    let mut display = family.to_owned();
-    if !display.is_empty() && !suffix.is_empty() {
-        display.push(' ');
-    }
-    let mut previous_lowercase = false;
-    for character in suffix.chars() {
-        if character.is_uppercase() && previous_lowercase {
-            display.push(' ');
-        }
-        display.push(character);
-        previous_lowercase = character.is_lowercase();
-    }
-    display
-}
 
 fn populate_template_combo(
     window_id: i32,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    old_factions_only: bool,
 ) {
     (|manager: &mut crate::gui::window_manager::WindowManager| manager.get_window_by_id(window_id))(receiving_manager).map(|window| {
         let mut guard = window.borrow_mut();
@@ -531,20 +482,26 @@ fn populate_template_combo(
                 ));
             }
         } else {
+            let mut seen_sides = HashSet::new();
             for index in 0..store.len() {
                 if let Some(template) = store.get_nth_player_template(index) {
-                    if !template.playable {
+                    if template.starting_building.is_empty() {
                         continue;
                     }
-                    let mut item = crate::gui::gadgets::ComboBoxItem::new(
-                        index as u32,
-                        faction_menu_label(template.get_display_name(), receiving_manager),
-                    );
-                    let badge = template.get_side_icon_image();
-                    if !badge.is_empty() {
-                        item.icon = Some(badge.to_owned());
+                    if old_factions_only && !template.old_faction {
+                        continue;
                     }
-                    combo.add_item(item);
+                    if !challenge_general_starts_enabled(template.name.as_str()) {
+                        continue;
+                    }
+                    let side_key = format!("SIDE:{}", template.side);
+                    if !seen_sides.insert(side_key.clone()) {
+                        continue;
+                    }
+                    combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
+                        index as u32,
+                        GameText::fetch(&side_key),
+                    ));
                 }
             }
         }
@@ -561,18 +518,15 @@ fn populate_team_combo(
             return;
         };
         combo.clear();
-        combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
-            0,
-            "None".to_string(),
-        ));
-        let base_label = GameText::fetch("GUI:Team");
-        for i in 1..=MAX_SLOTS {
-            let label = if base_label.starts_with("GUI:") {
-                format!("Team {}", i)
-            } else {
-                format!("{} {}", base_label, i)
-            };
-            combo.add_item(crate::gui::gadgets::ComboBoxItem::new(i as u32, label));
+        combo.add_item(
+            crate::gui::gadgets::ComboBoxItem::new(0, GameText::fetch("Team:0")).with_data(-1),
+        );
+        for team in 0..(MAX_SLOTS / 2) {
+            let label = GameText::fetch(&format!("Team:{}", team + 1));
+            combo.add_item(
+                crate::gui::gadgets::ComboBoxItem::new((team + 1) as u32, label)
+                    .with_data(team as i32),
+            );
         }
     });
 }
@@ -582,10 +536,19 @@ fn populate_slot_controls(
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut WindowEventEffects<'_>,
 ) {
+    let old_factions_only = {
+        let setup_handle = state.setup_handle();
+        let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+        setup.lobby().old_factions_only()
+    };
     for i in 0..MAX_SLOTS {
         populate_player_combo(state.combo_box_player_ids[i], receiving_manager);
         populate_color_combo(state.combo_box_color_ids[i], receiving_manager);
-        populate_template_combo(state.combo_box_template_ids[i], receiving_manager);
+        populate_template_combo(
+            state.combo_box_template_ids[i],
+            receiving_manager,
+            old_factions_only,
+        );
         populate_team_combo(state.combo_box_team_ids[i], receiving_manager);
         update_slot_selection(state, i, receiving_manager, None, effects);
         for id in [
@@ -656,6 +619,20 @@ fn update_slot_selection(
     }
 }
 
+fn starting_money_combo_amounts() -> Vec<u32> {
+    with_multiplayer_settings(|settings| {
+        if settings.starting_money_choices.is_empty() {
+            SKIRMISH_STARTING_CASH_AMOUNTS.to_vec()
+        } else {
+            settings
+                .starting_money_choices
+                .iter()
+                .map(|choice| choice.money.count_money())
+                .collect()
+        }
+    })
+}
+
 fn populate_global_controls(
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
@@ -668,20 +645,38 @@ fn populate_global_controls(
     {
         let mut guard = window.borrow_mut();
         if let Some(combo) = guard.combo_box_mut() {
-            combo.clear();
-            for amount in [10000u32, 20000, 30000, 40000, 50000] {
-                combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
-                    amount,
-                    format!("${}", amount),
-                ));
-            }
             let setup_handle = get_skirmish_setup(effects.window_manager_owner);
+            let selected = {
+                let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                setup.lobby().get_starting_cash()
+            };
 
-            let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-            let selected = setup
-                .lobby()
-                .get_starting_cash();
-            let _ = combo.select_item(selected);
+            combo.clear();
+            let mut selected_index = None;
+            for (index, amount) in starting_money_combo_amounts().into_iter().enumerate() {
+                let label = GameText::fetch("GUI:StartingMoneyFormat")
+                    .replace("%d", &amount.to_string());
+                combo.add_item(
+                    crate::gui::gadgets::ComboBoxItem::new(index as u32, label)
+                        .with_data(amount as i32),
+                );
+                if amount == selected {
+                    selected_index = Some(index);
+                }
+            }
+            if selected_index.is_none() {
+                let index = combo.items().len();
+                let label = GameText::fetch("GUI:StartingMoneyFormat")
+                    .replace("%d", &selected.to_string());
+                combo.add_item(
+                    crate::gui::gadgets::ComboBoxItem::new(index as u32, label)
+                        .with_data(selected as i32),
+                );
+                selected_index = Some(index);
+            }
+            if let Some(index) = selected_index {
+                let _ = combo.select_index(index);
+            }
         }
         guard.initialize_combobox_value_text();
     }
@@ -724,11 +719,6 @@ fn sync_map_metadata(
 
 fn sync_map_to_game_info(state: &SkirmishGameOptionsState) {
     if let Some(map) = state.selected_map.as_ref() {
-        let max_players = {
-            let cache = get_map_cache_manager();
-            let cache = cache.lock().unwrap_or_else(|error| error.into_inner());
-            cache.find_map(map).map_or(0, |meta| meta.num_players)
-        };
         {
             let setup_handle = state.setup_handle();
 
@@ -736,7 +726,6 @@ fn sync_map_to_game_info(state: &SkirmishGameOptionsState) {
             let info = setup.lobby_mut();
             info.set_map(map.clone());
             info.reset_start_spots();
-            info.adjust_slots_for_map(max_players);
         }
         sync_map_metadata(&state.setup, map);
     }
@@ -1027,12 +1016,7 @@ fn handle_combo_selection(
                 if let Some(slot) = setup.lobby_mut().get_slot_mut(index) {
                     let state_value = SlotState::from_ordinal(selected as i32)
                         .unwrap_or(SlotState::Open);
-                    let name = if state_value == SlotState::Player {
-                        local_player_name(state)
-                    } else {
-                        String::new()
-                    };
-                    slot.set_state(state_value, name, 0);
+                    slot.set_state(state_value, String::new(), 0);
                 }
             }
             return true;
@@ -1094,17 +1078,29 @@ fn handle_combo_selection(
     }
 
     if control_id == state.combo_box_starting_cash_id {
-        if let Some(selected) = combo_selected_id(control_id, receiving_manager, receiving_window, effects) {
+        let selected = with_menu_window(
+            control_id,
+            receiving_manager,
+            receiving_window,
+            effects,
+            |window| {
+                window.widget().and_then(|widget| match widget {
+                    crate::gui::WindowWidget::ComboBox(combo) => combo.selected_item_data(),
+                    _ => None,
+                })
+            },
+        )
+        .flatten();
+        if let Some(selected) = selected.filter(|cash| *cash >= 0) {
             let setup_handle = state.setup_handle();
 
             let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
             setup
                 .lobby_mut()
-                .set_starting_cash(selected);
+                .set_starting_cash(selected as u32);
         }
         return true;
     }
-
     false
 }
 
@@ -1284,10 +1280,9 @@ fn apply_skirmish_preferences(state: &mut SkirmishGameOptionsState) {
                 SlotState::EasyAI
             };
             if let Some(slot) = info.get_slot_mut(1) {
-                // C++ copies slot0 base values into slot1, then mutates state to AI.
+                // GameSlot::setState resets color/startPos/template/team when the
+                // copied slot becomes AI, leaving the default opponent Random.
                 slot.set_state(ai_state, user_name.clone(), 0);
-                slot.set_color(preferred_color);
-                slot.set_player_template(preferred_faction);
             }
 
             if let Some(slots) = prefs.lobby_slots() {
@@ -2139,7 +2134,6 @@ pub fn skirmish_slot_state_from_ai_label(label: &str) -> Option<SlotState> {
         "GUI:EasyAI" | "EasyAI" | "Easy" => Some(SlotState::EasyAI),
         "GUI:MediumAI" | "MediumAI" | "Medium" | "MedAI" => Some(SlotState::MedAI),
         "GUI:HardAI" | "HardAI" | "Hard" | "BrutalAI" | "Brutal" => Some(SlotState::BrutalAI),
-        "GUI:Player" | "Player" => Some(SlotState::Player),
         _ => None,
     }
 }
@@ -2221,10 +2215,10 @@ pub fn skirmish_slot_combo_control_names(index: usize) -> Option<[String; 4]> {
     ])
 }
 
-/// Retail starting-cash combo amounts residual (PopulateStartingCash list).
-pub const SKIRMISH_STARTING_CASH_AMOUNTS: &[u32] = &[10000, 20000, 30000, 40000, 50000];
+/// Retail starting-cash combo amounts residual (MultiplayerStartingMoneyChoice order).
+pub const SKIRMISH_STARTING_CASH_AMOUNTS: &[u32] = &[5000, 10000, 20000, 50000];
 
-/// Retail default starting cash residual (`Money::default` / multiplayer default).
+/// Retail default starting cash residual (`MultiplayerStartingMoneyChoice Default = Yes`).
 pub const SKIRMISH_DEFAULT_STARTING_CASH: u32 = 10000;
 
 /// Retail game-speed slider residual bounds.
@@ -2240,12 +2234,17 @@ pub const SKIRMISH_RULES_CONTROL_NAMES: &[&str] = &[
 ];
 
 /// Residual: set starting cash on skirmish setup (ComboBoxStartingCash path).
-/// Amount must be one of the retail combo entries.
+/// Amount must be one of the authored INI choices (or the retail fallback when
+/// no INI catalog is loaded), matching the choices offered by the menu.
 pub fn simulate_skirmish_set_starting_cash(owner: &crate::gui::window_manager::WindowManagerOwner, amount: u32) -> bool {
-    if !SKIRMISH_STARTING_CASH_AMOUNTS.contains(&amount) {
+    let setup_handle = owner.skirmish_setup();
+    let current = {
+        let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+        setup.lobby().get_starting_cash()
+    };
+    if amount != current && !starting_money_combo_amounts().contains(&amount) {
         return false;
     }
-    let setup_handle = owner.skirmish_setup();
 
     let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
     setup

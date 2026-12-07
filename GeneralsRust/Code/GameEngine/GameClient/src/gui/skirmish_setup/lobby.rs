@@ -439,6 +439,15 @@ impl SkirmishLobby {
     }
 
     pub(crate) fn restore_preferences(&mut self, preferences: LobbyPreferences) {
+        // ParseAsciiStringToGameInfo rejects the complete saved slot list when
+        // an occupied slot carries a team outside C++'s four-team range.
+        let max_teams = (CHALLENGE_MAX_SLOTS / 2) as i32;
+        if preferences.slots.iter().any(|slot| {
+            slot.is_occupied()
+                && (slot.get_team_number() < -1 || slot.get_team_number() >= max_teams)
+        }) {
+            return;
+        }
         self.slots = preferences.slots;
         // C++ GameInfo::setSlot automatically accepts slot zero.
         self.slots[0].fields.is_accepted = true;
