@@ -2591,10 +2591,21 @@ fn overlapping_detectors_each_refresh_detection() {
 #[test]
 fn detected_hero_wakes_idle_enemies() {
     let mut logic = GameLogic::new();
-    logic.add_player(Player::new(0, Team::USA, "USA", true));
-    logic.add_player(Player::new(2, Team::GLA, "GLA", false));
+    let mut usa = Player::new(0, Team::USA, "USA", true);
+    usa.alliance_team = 0;
+    logic.add_player(usa);
+    let mut gla = Player::new(2, Team::GLA, "GLA", false);
+    gla.alliance_team = 1;
+    logic.add_player(gla);
     ensure_test_tank_template(&mut logic);
     ensure_test_infantry_template(&mut logic);
+    // C++ mood acquisition requires an authored AIUpdateInterface whose
+    // AutoAcquireEnemiesWhenIdle bits permit idle acquisition; the bare shared
+    // tank fixture authors neither by default.
+    let test_tank = logic.templates.get_mut("TestTank").unwrap();
+    test_tank.set_authored_ai_update_interface(Some(true));
+    test_tank.auto_acquire_enemies_when_idle =
+        game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
 
     let mut burton_tpl = ThingTemplate::new("AmericaInfantryColonelBurton");
     burton_tpl
@@ -2657,18 +2668,30 @@ fn detected_hero_wakes_idle_enemies() {
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(!logic.host_object(burton).unwrap().status.detected);
-    logic.host_object_mut(detector).unwrap().detector.enabled = false;
+    // The first continuous scan only starts the detection timer; the owning
+    // StealthUpdate reconciles OBJECT_STATUS_DETECTED on the next frame. Keep
+    // the detector enabled so that frame's repeated scan performs the C++ wake
+    // after the target has become acquireable.
     logic.frame = 2;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         logic.host_object(burton).unwrap().status.detected,
         "detector must mark Burton DETECTED"
     );
+    assert!(
+        logic.host_object(tank).unwrap().next_mood_check_time == logic.frame
+            && logic.host_object(tank).unwrap().randomly_offset_mood_check,
+        "detection must wake the idle tank's mood check rather than force-targeting"
+    );
+    // Canonical post-command update runs stealth/detection before idle mood
+    // acquisition. This focused stealth entry point only performs the first
+    // half, so advance that same frame's woken mood check explicitly.
+    logic.tick_mood_auto_acquire_for_test(&[tank]);
     let tank = logic.host_object(tank).unwrap();
     assert_eq!(
         tank.target,
         Some(burton),
-        "idle tank must acquire revealed hero"
+        "woken idle tank must mood-acquire the detected hero"
     );
     assert_eq!(tank.ai_state(), AIState::Attacking);
 }
