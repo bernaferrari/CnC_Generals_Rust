@@ -1582,6 +1582,7 @@ impl GameLogic {
         // and skip-slots break outright, so the FIRST selected unit that resolves
         // the picked voice supplies the event, its ObjectID (voice-stepping
         // suppression) and the speaker position — never the last.
+        let mut chosen = None;
         for &id in unit_ids {
             let Some(obj) = self.objects.get(&id) else {
                 continue;
