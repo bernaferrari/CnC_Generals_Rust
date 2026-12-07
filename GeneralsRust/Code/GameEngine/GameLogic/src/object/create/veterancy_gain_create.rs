@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use crate::common::VeterancyLevel;
-use crate::experience::ExperienceTracker;
 use crate::helpers::TheGameLogic;
 use crate::object::create::{CreateModule, CreateModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
@@ -100,16 +99,19 @@ impl VeterancyGainCreate {
             return;
         }
 
+        // C++ ExperienceTracker.cpp:75 seeds XP from the owner template's
+        // ExperienceRequired, not a global default table. Read the table off
+        // the already-borrowed object (the tracker's ambient owner lookup
+        // would re-lock this object while we hold its write lock).
+        let required: [i32; 4] =
+            std::array::from_fn(|level| object.get_template().get_experience_required(level));
         let promotion = object
             .with_experience_tracker_mut(|tracker| {
                 if !tracker.is_trainable() {
                     return None;
                 }
                 tracker
-                    .set_min_veterancy_level(
-                        starting_level,
-                        &ExperienceTracker::DEFAULT_EXPERIENCE_REQUIRED,
-                    )
+                    .set_min_veterancy_level(starting_level, &required)
                     .map(|old_level| (old_level, tracker.get_veterancy_level()))
             })
             .flatten();
@@ -255,5 +257,10 @@ mod tests {
         assert!(actor.get_controlling_player().is_some());
         create.on_create_with_owner(&mut *actor);
         assert_eq!(actor.get_veterancy_level(), VeterancyLevel::Elite);
+        // C++ ExperienceTracker.cpp:75: XP is seeded from the template's
+        // ExperienceRequired (fixture Elite threshold 600), never the
+        // hardcoded DEFAULT_EXPERIENCE_REQUIRED fallback table (300).
+        let seeded = actor.with_experience_tracker(|tracker| tracker.get_current_experience());
+        assert_eq!(seeded, Some(600));
     }
 }
