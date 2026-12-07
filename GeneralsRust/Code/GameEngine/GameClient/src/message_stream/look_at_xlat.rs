@@ -523,10 +523,14 @@ impl LookAtTranslator {
                 if playback && use_camera {
                     let observed = camera(CameraInputAction::Observe, ui);
                     if observed.movement_finished {
+                        let pitch = match msg.get_argument(2) {
+                            Some(GameMessageArgumentType::Real(value)) => *value,
+                            _ => observed.location.pitch,
+                        };
                         let location = CameraLocation {
                             position: [pos.x, pos.y, pos.z],
                             angle: *angle,
-                            pitch: observed.location.pitch,
+                            pitch,
                             zoom: *zoom,
                             valid: true,
                         };
