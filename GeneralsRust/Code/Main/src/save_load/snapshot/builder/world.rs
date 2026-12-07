@@ -248,10 +248,6 @@ impl SnapshotBuilder {
                 snapshot::garrison_team_identity_persist::capture(game_logic)?,
             ),
             player_academy: Some(snapshot::player_academy_persist::capture(game_logic)),
-            combat_particle_attachments: Some(
-                CombatParticleAttachmentsFooterSnapshot::capture(game_logic.combat_particles())
-                    .map_err(SaveLoadError::Corrupted)?,
-            ),
             construction_completion: Some(
                 snapshot::construction_completion_persist::capture(game_logic),
             ),
@@ -265,6 +261,9 @@ impl SnapshotBuilder {
         } else {
             Default::default()
         };
+
+        let combat_particles = game_logic.combat_particles().snapshot_for_save();
+        combat_particles.validate().map_err(SaveLoadError::Corrupted)?;
 
         // Create the world snapshot with actual game state
         let mut snapshot = WorldSnapshot {
@@ -283,7 +282,7 @@ impl SnapshotBuilder {
             ai_players: self.snapshot_ai_players(game_logic)?,
             session_clock: game_logic.snapshot_session_clock(),
             special_power_strikes: self.snapshot_special_power_strikes(game_logic)?,
-            combat_particles: self.snapshot_combat_particles(game_logic)?,
+            combat_particles,
             host_upgrades: self.snapshot_host_upgrades(game_logic)?,
             // Direct GameLogic-owned allocator; zero is never a valid next
             // sequence and the getter preserves that invariant for v4 saves.
@@ -581,11 +580,6 @@ impl SnapshotBuilder {
                 "snapshot replacement requires the actual live receiving particle manager".into(),
             ));
         }
-        let particle_attachments = CombatParticleAttachmentsFooterSnapshot::decode_and_validate(
-            &snapshot.combat_particles.systems,
-            snapshot.lifecycle_footers.combat_particle_attachments.as_ref(),
-        )
-        .map_err(SaveLoadError::Corrupted)?;
         let projectile_continuation = snapshot.combat_projectile.decode(Some(&snapshot.objects))?;
         let mut pending = std::borrow::Cow::Borrowed(&snapshot.pending_combat);
         if let Some(statuses) = &projectile_continuation.queued_statuses {
@@ -860,11 +854,7 @@ impl SnapshotBuilder {
         // already owns build permissions, and each saved AI owns difficulty.
         self.restore_ai_players(&snapshot.ai_players, game_logic)?;
         self.restore_special_power_strikes(&snapshot.special_power_strikes, game_logic)?;
-        self.restore_combat_particles(
-            &snapshot.combat_particles,
-            &particle_attachments,
-            game_logic,
-        )?;
+        self.restore_combat_particles(&snapshot.combat_particles, game_logic)?;
         self.restore_host_upgrades(&snapshot.host_upgrades, game_logic)?;
         super::super::player_upgrade_persist::apply_completed_upgrades(snapshot, game_logic);
         // The v4 counter is the next unused logical accepted-discharge ID.

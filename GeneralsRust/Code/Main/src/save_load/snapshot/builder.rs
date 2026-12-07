@@ -1346,18 +1346,6 @@ impl SnapshotBuilder {
         Ok(snapshot)
     }
 
-    /// Capture host combat particle registry residual (not full GPU particles).
-    fn snapshot_combat_particles(
-        &self,
-        game_logic: &GameLogic,
-    ) -> SaveLoadResult<CombatParticleRegistrySnapshot> {
-        let reg = game_logic.combat_particles();
-        Ok(CombatParticleRegistrySnapshot {
-            next_id: reg.next_id(),
-            systems: reg.systems_snapshot(),
-        })
-    }
-
     /// Capture pending/completed host upgrade research so mid-flight loads
     /// still complete with unlocks after restore.
     fn snapshot_host_upgrades(

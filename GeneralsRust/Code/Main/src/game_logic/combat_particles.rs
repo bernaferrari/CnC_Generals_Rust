@@ -10,7 +10,7 @@
 use super::ObjectId;
 pub use generals_game_domain::CombatParticleKind;
 pub use generals_sim::combat_particles::{
-    CombatParticleAttachment, CombatParticleAttachmentRow, CombatParticleAttachmentsFooterSnapshot,
+    CombatParticleAttachment,
     CombatParticleReceiptSink, CombatParticleRegistry, CombatParticleRegistrySnapshot,
     CombatParticleSystemEntry,
 };
@@ -136,12 +136,6 @@ pub trait CombatParticleRegistryMainExt {
         &mut self,
         next_id: u32,
         systems: impl IntoIterator<Item = CombatParticleSystemEntry>,
-    ) -> Result<(), String>;
-    fn restore_from_snapshot_with_attachments(
-        &mut self,
-        next_id: u32,
-        systems: Vec<CombatParticleSystemEntry>,
-        attachments: &HashMap<u32, CombatParticleAttachment>,
     ) -> Result<(), String>;
     fn clear_frame_events(&mut self);
     fn sweep_expired_systems(&mut self, frame: u32);
@@ -364,20 +358,6 @@ impl CombatParticleRegistryMainExt for CombatParticleHost {
         }
         self.receipts.clear();
         self.registry.restore_core(next_id, systems)
-    }
-
-    fn restore_from_snapshot_with_attachments(
-        &mut self,
-        next_id: u32,
-        systems: Vec<CombatParticleSystemEntry>,
-        attachments: &HashMap<u32, CombatParticleAttachment>,
-    ) -> Result<(), String> {
-        if !self.receipts.can_clear() {
-            return Err("particle registry requires its actual live receiving manager".into());
-        }
-        self.receipts.clear();
-        self.registry
-            .restore_with_attachments(next_id, systems, attachments)
     }
 
     fn clear_frame_events(&mut self) {

@@ -814,7 +814,6 @@ fn versioned_archive_roundtrip_preserves_schema66_typed_lifecycle_footers() {
     let typed = snapshot.lifecycle_footers.clone();
     for (name, present) in [
         ("APRO", typed.player_academy.is_some()),
-        ("CPAT", typed.combat_particle_attachments.is_some()),
         ("CPAD", typed.construction_completion.is_some()),
         ("SLSR", typed.side_script_lists.is_some()),
     ] {
@@ -846,20 +845,6 @@ fn malformed_typed_footer_rows_are_rejected_before_restore() {
                 .players;
             let stats = game_engine::common::rts::academy_stats::AcademyStats::new();
             players.extend([(1, stats.clone()), (1, stats)]);
-        },
-        |bad: &mut WorldSnapshot| {
-            let rows = &mut bad.lifecycle_footers
-                .combat_particle_attachments
-                .as_mut()
-                .unwrap()
-                .rows;
-            rows.push(crate::save_load::snapshot::CombatParticleAttachmentRow {
-                particle_id: 0,
-                owner: crate::game_logic::ObjectId(1),
-                offset_bits: [0; 3],
-                lifetime: None,
-                rotation_bits: 0,
-            });
         },
         |bad: &mut WorldSnapshot| {
             let rows = &mut bad.lifecycle_footers

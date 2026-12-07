@@ -48,6 +48,11 @@ stores its firing deadlines, FX deadline, and barrel cursor with its slot.
 A queued shot carries the stream name and slot resolved when the weapon
 fired. The same binding follows the projectile into flight.
 
+Each active combat particle system stores its attachment directly, including
+the source object, local offset and rotation, lifetime, and authored bone
+name. Pending attachments to deleted objects resume their normal detach on
+the receiving particle manager's next attachment check.
+
 The session camera record stores the current view, motion, rotation, settings,
 and pending camera commands. The archive can also carry native input state.
 

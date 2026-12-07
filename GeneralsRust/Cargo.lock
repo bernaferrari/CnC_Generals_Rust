@@ -3524,7 +3524,6 @@ dependencies = [
  "glam",
  "gloo-timers",
  "gpui-kit",
- "hex",
  "image",
  "js-sys",
  "libc",

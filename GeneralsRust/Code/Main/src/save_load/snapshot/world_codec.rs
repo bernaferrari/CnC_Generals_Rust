@@ -24,6 +24,7 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
     )?;
     snapshot.validate_pending_countermeasure_flares()?;
     snapshot.special_power_strikes.validate_particle_settings()?;
+    snapshot.combat_particles.validate().map_err(SaveLoadError::Corrupted)?;
     let mut generated_mines = std::collections::HashSet::new();
     for (&id, object) in &snapshot.objects {
         if object.id != id || id.0 == 0 {

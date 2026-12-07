@@ -4,12 +4,9 @@ use super::a10_flight_persist::A10FlightSnapshot;
 use super::body_rules_persist::BodyRulesSnapshot;
 use super::ObjectGarrisonOriginalTeamSnapshot;
 use super::ai_player_queue_persist::AiPlayerQueueSnapshot;
-use generals_sim::combat_particles::{
-    CombatParticleAttachmentRow, CombatParticleAttachmentsFooterSnapshot,
-};
 use super::construction_completion_persist::ConstructionCompletionRow;
 use super::initial_skirmish::InitialAdmissionRecord;
-use crate::save_load::{SaveLoadError, SaveLoadResult};
+use crate::save_load::SaveLoadResult;
 use game_engine::common::rts::academy_stats::AcademyStats;
 use generals_sim::scripting::side_scripts::SideScriptContinuation;
 use serde::{Deserialize, Serialize};
@@ -26,8 +23,7 @@ pub struct ConstructionCompletionFooterSnapshot {
     pub rows: Vec<ConstructionCompletionRow>,
 }
 
-/// Footer continuations promoted out of `lifecycle_tail`, in canonical legacy
-/// wire order as fields are added module by module.
+/// Additional typed continuations admitted with the version-zero world.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LifecycleFooterSnapshots {
     /// Schema-62 typed AIQF/AITQ continuation.
@@ -45,9 +41,6 @@ pub struct LifecycleFooterSnapshots {
     /// Academy counters stored directly since schema 117.
     #[serde(default)]
     pub player_academy: Option<PlayerAcademyFooterSnapshot>,
-    /// Particle attachment rows stored directly since schema 117.
-    #[serde(default)]
-    pub combat_particle_attachments: Option<CombatParticleAttachmentsFooterSnapshot>,
     /// Construction completion rows stored directly since schema 117.
     #[serde(default)]
     pub construction_completion: Option<ConstructionCompletionFooterSnapshot>,
@@ -76,9 +69,6 @@ impl LifecycleFooterSnapshots {
         }
         if let Some(academy) = &self.player_academy {
             super::player_academy_persist::validate(academy)?;
-        }
-        if let Some(attachments) = &self.combat_particle_attachments {
-            attachments.validate().map_err(SaveLoadError::Corrupted)?;
         }
         if let Some(completion) = &self.construction_completion {
             super::construction_completion_persist::validate(completion)?;
@@ -134,11 +124,3 @@ mod tests {
         assert!(typed.validate().is_err());
     }
 }
-
-#[cfg(test)]
-#[path = "combat_particle_attachment_snapshot_tests.rs"]
-mod combat_particle_attachment_snapshot_tests;
-
-#[cfg(all(test, feature = "game_client"))]
-#[path = "combat_particle_attachment_owner_tests.rs"]
-mod combat_particle_attachment_owner_tests;

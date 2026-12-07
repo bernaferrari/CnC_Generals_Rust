@@ -1,23 +1,8 @@
 use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
 use crate::game_logic::{CombatParticleKind, GameLogic, ObjectId, Team, ThingTemplate};
 use crate::save_load::{SnapshotBuilder, WorldSnapshot};
-use generals_sim::combat_particles::{
-    CombatParticleAttachment, CombatParticleAttachmentRow, CombatParticleAttachmentsFooterSnapshot,
-};
+use generals_sim::combat_particles::{CombatParticleAttachment, CombatParticleSystemEntry};
 use glam::Vec3;
-use std::collections::HashMap;
-
-fn decode_and_validate(
-    snapshot: &WorldSnapshot,
-) -> Result<HashMap<u32, CombatParticleAttachment>, String> {
-    CombatParticleAttachmentsFooterSnapshot::decode_and_validate(
-        &snapshot.combat_particles.systems,
-        snapshot
-            .lifecycle_footers
-            .combat_particle_attachments
-            .as_ref(),
-    )
-}
 
 fn fixture() -> (GameLogic, u32, CombatParticleAttachment) {
     let mut world = GameLogic::new();
@@ -28,7 +13,7 @@ fn fixture() -> (GameLogic, u32, CombatParticleAttachment) {
         .create_object("AttachmentOwner", Team::USA, Vec3::new(11.0, 12.0, 13.0))
         .unwrap();
     let id = world.combat_particles_mut().spawn(
-        CombatParticleKind::DeathExplosion,
+        CombatParticleKind::ParticleSysBone,
         Vec3::new(91.0, 92.0, 93.0),
         7,
         Some(owner),
@@ -39,7 +24,7 @@ fn fixture() -> (GameLogic, u32, CombatParticleAttachment) {
         local_offset: Vec3::new(2.5, -3.25, -0.0),
         lifetime: Some(45),
         local_z_rotation: 0.75,
-        bone_name: None,
+        bone_name: Some("SMOKE01".into()),
     };
     let registry = world.combat_particles_mut();
     let mut saved = registry.systems_snapshot();
@@ -54,176 +39,77 @@ fn fixture() -> (GameLogic, u32, CombatParticleAttachment) {
     (world, id, attachment)
 }
 
-fn copied_snapshot(snapshot: &WorldSnapshot) -> WorldSnapshot {
-    bincode_legacy::deserialize(&bincode_legacy::serialize(snapshot).unwrap()).unwrap()
-}
-
 #[test]
-fn combat_particle_attachment_native_and_serde_round_trip_preserve_exact_descriptor() {
+fn combat_particle_attachment_roundtrip_preserves_authored_bone_and_local_pose() {
     let (world, id, expected) = fixture();
-    let snapshot = SnapshotBuilder::new()
-        .create_world_snapshot(&world)
-        .unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
-    assert!(
-        decoded
-            .combat_particles
-            .systems
-            .iter()
-            .find(|entry| entry.id == id)
-            .unwrap()
-            .attachment
-            .is_none(),
-        "nested positional entry must retain historical shape"
-    );
-    let attachments = decode_and_validate(&decoded).unwrap();
-    assert_eq!(attachments[&id], expected);
-    assert_eq!(
-        attachments[&id].local_offset.z.to_bits(),
-        (-0.0f32).to_bits()
-    );
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&world).unwrap();
+    let decoded = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
     let mut restored = GameLogic::new();
     restored.templates = world.templates.clone();
-    SnapshotBuilder::new()
-        .restore_from_snapshot(&decoded, &mut restored)
-        .unwrap();
+    builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
+
     let entry = restored.combat_particles().get(id).unwrap();
-    assert_eq!(entry.attachment, Some(expected.clone()));
+    let attachment = entry.attachment.as_ref().unwrap();
+    assert_eq!(attachment, &expected);
+    assert_eq!(attachment.local_offset.z.to_bits(), (-0.0f32).to_bits());
     assert_eq!(
         entry.position,
         Vec3::new(91.0, 92.0, 93.0),
         "world XYZ is independent from the saved local attachment"
     );
-    // Logic never recreates client systems after a load: the client's
-    // ParticleSystemManager::xfer restores its own systems (ParticleSys.cpp),
-    // adopted through adopt_loaded_client_systems.
 }
 
 #[test]
-fn combat_particle_attachment_absent_rows_keep_unattached_semantics() {
+fn combat_particle_without_attachment_roundtrips_as_unattached() {
     let (world, _, _) = fixture();
-    let mut snapshot = SnapshotBuilder::new()
-        .create_world_snapshot(&world)
-        .unwrap();
-    snapshot.lifecycle_footers.combat_particle_attachments = None;
-    assert!(decode_and_validate(&snapshot).unwrap().is_empty());
+    let mut snapshot = SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
+    snapshot.combat_particles.systems[0].attachment = None;
+    let decoded = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
+    assert!(decoded.combat_particles.systems[0].attachment.is_none());
 }
 
 #[test]
-fn combat_particle_attachment_rejects_malformed_keyed_descriptors_before_restore() {
+fn malformed_combat_particle_save_leaves_the_receiving_world_unchanged() {
     let (world, _, _) = fixture();
-    let baseline = SnapshotBuilder::new()
-        .create_world_snapshot(&world)
-        .unwrap();
-    let changes: [fn(&mut CombatParticleAttachmentRow); 4] = [
-        |row| row.particle_id = u32::MAX,
-        |row| row.owner = ObjectId(u32::MAX),
-        |row| row.offset_bits[0] = f32::NAN.to_bits(),
-        |row| row.rotation_bits = f32::INFINITY.to_bits(),
+    let (mut receiver, peer_id, peer_attachment) = fixture();
+    receiver.set_current_frame(77);
+    let builder = SnapshotBuilder::new();
+    let changes: [fn(&mut CombatParticleSystemEntry); 6] = [
+        |entry| entry.id = 0,
+        |entry| entry.active = false,
+        |entry| entry.source_object = None,
+        |entry| entry.attachment.as_mut().unwrap().owner = ObjectId(0),
+        |entry| entry.attachment.as_mut().unwrap().local_offset.x = f32::NAN,
+        |entry| entry.attachment.as_mut().unwrap().local_z_rotation = f32::INFINITY,
     ];
     for change in changes {
-        let mut snapshot = copied_snapshot(&baseline);
-        let rows = &mut snapshot
-            .lifecycle_footers
-            .combat_particle_attachments
-            .as_mut()
-            .unwrap()
-            .rows;
-        change(&mut rows[0]);
-        assert!(decode_and_validate(&snapshot).is_err());
+        let mut corrupt = builder.create_world_snapshot(&world).unwrap();
+        change(&mut corrupt.combat_particles.systems[0]);
+        assert!(corrupt.to_bytes().is_err());
+        let encoded = bincode_legacy::serialize(&corrupt).unwrap();
+        assert!(WorldSnapshot::from_bytes(&encoded).is_err());
+        assert!(builder.restore_from_snapshot(&corrupt, &mut receiver).is_err());
+        assert_eq!(receiver.get_current_frame(), 77);
+        assert_eq!(
+            receiver.combat_particles().get(peer_id).unwrap().attachment.as_ref(),
+            Some(&peer_attachment),
+        );
     }
-    let mut duplicate_entry = copied_snapshot(&baseline);
-    duplicate_entry
-        .combat_particles
-        .systems
-        .push(duplicate_entry.combat_particles.systems[0].clone());
-    assert!(decode_and_validate(&duplicate_entry).is_err());
+    let mut duplicate = builder.create_world_snapshot(&world).unwrap();
+    let entries = &mut duplicate.combat_particles.systems;
+    entries.push(entries[0].clone());
+    assert!(duplicate.to_bytes().is_err());
+    assert!(builder.restore_from_snapshot(&duplicate, &mut receiver).is_err());
 }
 
 #[test]
-fn combat_particle_attachment_rejects_duplicate_records() {
-    let (world, _, _) = fixture();
-    let mut baseline = SnapshotBuilder::new()
-        .create_world_snapshot(&world)
-        .unwrap();
-    let rows = &mut baseline
-        .lifecycle_footers
-        .combat_particle_attachments
-        .as_mut()
-        .unwrap()
-        .rows;
-    rows.push(rows[0].clone());
-    assert!(decode_and_validate(&baseline).is_err());
-}
-
-#[test]
-fn combat_particle_attachment_positional_xfer_preserves_tail_descriptor_not_runtime_handle() {
-    let (world, id, expected) = fixture();
-    let mut snapshot = SnapshotBuilder::new()
-        .create_world_snapshot(&world)
-        .unwrap();
-    let bytes = snapshot.to_bytes().unwrap();
-    let mut restored = crate::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
-    assert_eq!(decode_and_validate(&restored).unwrap()[&id], expected);
-    assert!(
-        restored
-            .combat_particles
-            .systems
-            .iter()
-            .find(|entry| entry.id == id)
-            .unwrap()
-            .attachment
-            .is_none()
-    );
-}
-
-#[test]
-fn combat_particle_world_snapshot_wire_bytes_match_version_zero() {
-    use crate::game_logic::CombatParticleSystemEntry;
-    use generals_sim::combat_particles::CombatParticleAttachmentRow;
-    use std::time::UNIX_EPOCH;
-
-    const GOLDEN_HEX: &str = "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000011027000001010000001027000000000000000000000000000000000000000000000006000000000000006e6f726d616c0000000000000000000000000100000000000000000000000000000000010000000000000000000000010000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000010000000000000000000000000000000000000001000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000008000000010000000000000003000000000000000e00000000000000476f6c64656e5061727469636c650000b6420000b8420000ba42010700000000070000000101130000000c00000000000000476f6c64656e4669726546580900000000000000476f6c64656e4f434c0000803f0000004000004040000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e803000000000000000000000101010000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ffffffff0000000000000000000000000000000000000000000000000000000000000000803f000000000000000000000000000000000000000000000000000000000000000000560e2df2e92631882fdd24c69cc402077d3f359e643bdf6f0100000000000000000000000000000000000000a08601000000000000000000000000000000000000010000803f0000803f0000803f0000803f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000001000000000000000000010100000000000000030000000700000000002040000050c000000080012d0000000000403f000000";
-
-    let owner = ObjectId(7);
-    let attachment = CombatParticleAttachment {
-        owner,
-        local_offset: Vec3::new(2.5, -3.25, -0.0),
-        lifetime: Some(45),
-        local_z_rotation: 0.75,
-        bone_name: Some("FIRE01".to_string()),
-    };
-    let mut snapshot = WorldSnapshot::default();
-    snapshot.timestamp = UNIX_EPOCH;
-    snapshot.combat_particles.next_id = 8;
-    snapshot.combat_particles.systems = vec![CombatParticleSystemEntry {
-        id: 3,
-        kind: CombatParticleKind::DeathExplosion,
-        template_name: "GoldenParticle".to_string(),
-        position: Vec3::new(91.0, 92.0, 93.0),
-        source_object: Some(owner),
-        target_object: None,
-        spawned_frame: 7,
-        active: true,
-        client_system_id: Some(19),
-        fx_list_name: "GoldenFireFX".to_string(),
-        ocl_list_name: "GoldenOCL".to_string(),
-        attach_offset: Vec3::new(1.0, 2.0, 3.0),
-        attachment: Some(attachment.clone()),
-    }];
-    snapshot.lifecycle_footers.combat_particle_attachments =
-        Some(CombatParticleAttachmentsFooterSnapshot {
-            rows: vec![CombatParticleAttachmentRow {
-                particle_id: 3,
-                owner,
-                offset_bits: attachment.local_offset.to_array().map(f32::to_bits),
-                lifetime: attachment.lifetime,
-                rotation_bits: attachment.local_z_rotation.to_bits(),
-            }],
-        });
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let golden = hex::decode(GOLDEN_HEX).unwrap();
-    assert_eq!(bytes.len(), golden.len(), "wire length drifted");
-    assert_eq!(bytes, golden, "wire bytes drifted");
+fn combat_particle_save_rejects_a_live_attachment_with_a_different_owner() {
+    let (mut world, _, _) = fixture();
+    let mut particles = world.combat_particles_mut();
+    let mut entries = particles.systems_snapshot();
+    entries[0].attachment.as_mut().unwrap().owner = ObjectId(u32::MAX);
+    let next_id = particles.next_id();
+    particles.restore_from_snapshot(next_id, entries).unwrap();
+    assert!(SnapshotBuilder::new().create_world_snapshot(&world).is_err());
 }

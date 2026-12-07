@@ -120,7 +120,6 @@ bincode = {workspace = true}
 crc32fast = {workspace = true}
 thiserror = {workspace = true}
 serde_json = { workspace = true }
-hex = { workspace = true }
 parking_lot = { workspace = true }
 
 # Save/Load system dependencies

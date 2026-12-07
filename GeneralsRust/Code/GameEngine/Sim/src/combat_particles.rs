@@ -1,8 +1,8 @@
 //! Combat-particle registry state, behavior, and save-wire types.
 //!
 //! The client receipt namespace and presentation pose/bone resolution remain
-//! host-owned. This module owns the canonical registry and every positional
-//! save representation; client resources enter core behavior only through the
+//! host-owned. This module owns the canonical registry and its saved records.
+//! Client resources enter core behavior only through the
 //! foreign-type-free [`CombatParticleReceiptSink`] seam.
 
 use crate::damage::DeathOutcome;
@@ -52,7 +52,6 @@ pub struct CombatParticleAttachment {
     pub lifetime: Option<u32>,
     pub local_z_rotation: f32,
     /// Authored ParticleSysBone row identity for the live Draw binding.
-    #[serde(skip)]
     pub bone_name: Option<String>,
 }
 
@@ -79,8 +78,7 @@ pub struct CombatParticleSystemEntry {
     /// C++ `ParticleSystem::setPosition` + `attachToObject` local bone space.
     #[serde(default)]
     pub attach_offset: Vec3,
-    /// Rebound from receiving save metadata; not positional historical bytes.
-    #[serde(skip)]
+    /// Attachment carried by this system, including its authored bone identity.
     pub attachment: Option<CombatParticleAttachment>,
 }
 
@@ -102,112 +100,25 @@ impl Default for CombatParticleRegistrySnapshot {
     }
 }
 
-/// One saved particle attachment row, with floating-point values stored as
-/// their exact IEEE bit patterns.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CombatParticleAttachmentRow {
-    pub particle_id: u32,
-    pub owner: ObjectId,
-    pub offset_bits: [u32; 3],
-    pub lifetime: Option<u32>,
-    pub rotation_bits: u32,
-}
-
-/// Particle attachment descriptors in particle-ID order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CombatParticleAttachmentsFooterSnapshot {
-    pub rows: Vec<CombatParticleAttachmentRow>,
-}
-
-fn invalid_saved_particle_attachment() -> String {
-    "invalid saved particle attachment".into()
-}
-
-impl CombatParticleAttachmentsFooterSnapshot {
-    /// Capture attached active systems in canonical particle-ID order. The
-    /// footer struct is produced even when it has no rows; elision is owned by
-    /// the enclosing snapshot, not by this subsystem.
-    pub fn capture(registry: &CombatParticleRegistry) -> Result<Self, String> {
-        let mut rows = Vec::new();
-        for particle in registry
-            .systems_in_id_order()
-            .filter(|particle| particle.active)
-        {
-            let Some(attachment) = &particle.attachment else {
-                continue;
-            };
-            if particle.source_object != Some(attachment.owner) {
-                return Err(invalid_saved_particle_attachment());
-            }
-            rows.push(CombatParticleAttachmentRow {
-                particle_id: particle.id,
-                owner: attachment.owner,
-                offset_bits: attachment.local_offset.to_array().map(f32::to_bits),
-                lifetime: attachment.lifetime,
-                rotation_bits: attachment.local_z_rotation.to_bits(),
-            });
-        }
-        let saved = Self { rows };
-        saved.validate()?;
-        Ok(saved)
-    }
-
-    /// Validate row ordering, owner identity, and exact floating-point bits
-    /// before any receiving registry mutation.
+impl CombatParticleRegistrySnapshot {
+    /// Validate the canonical system rows before admitting the receiving world.
     pub fn validate(&self) -> Result<(), String> {
-        let mut last_id = 0;
-        for row in &self.rows {
-            if row.particle_id <= last_id
-                || row.owner.0 == 0
-                || row
-                    .offset_bits
-                    .iter()
-                    .any(|&bits| !f32::from_bits(bits).is_finite())
-                || !f32::from_bits(row.rotation_bits).is_finite()
-            {
-                return Err(invalid_saved_particle_attachment());
+        let mut ids = HashSet::with_capacity(self.systems.len());
+        for particle in &self.systems {
+            if particle.id == 0 || !ids.insert(particle.id) {
+                return Err("invalid or duplicate saved particle ID".into());
             }
-            last_id = row.particle_id;
+            if let Some(attachment) = &particle.attachment
+                && (!particle.active
+                    || attachment.owner.0 == 0
+                    || particle.source_object != Some(attachment.owner)
+                    || !attachment.local_offset.is_finite()
+                    || !attachment.local_z_rotation.is_finite())
+            {
+                return Err("invalid saved particle attachment".into());
+            }
         }
         Ok(())
-    }
-
-    /// Decode attachment rows after validating them against the positional
-    /// system entries they key. Sim never names the host snapshot type.
-    pub fn decode_and_validate(
-        systems: &[CombatParticleSystemEntry],
-        footer: Option<&Self>,
-    ) -> Result<HashMap<u32, CombatParticleAttachment>, String> {
-        let Some(saved) = footer else {
-            return Ok(HashMap::new());
-        };
-        saved.validate()?;
-        let mut particles = HashMap::with_capacity(systems.len());
-        for particle in systems {
-            if particle.id == 0 || particles.insert(particle.id, particle).is_some() {
-                return Err(invalid_saved_particle_attachment());
-            }
-        }
-        let mut records = HashMap::with_capacity(saved.rows.len());
-        for row in &saved.rows {
-            let particle = particles
-                .get(&row.particle_id)
-                .ok_or_else(invalid_saved_particle_attachment)?;
-            if !particle.active || particle.source_object != Some(row.owner) {
-                return Err(invalid_saved_particle_attachment());
-            }
-            records.insert(
-                row.particle_id,
-                CombatParticleAttachment {
-                    owner: row.owner,
-                    local_offset: Vec3::from_array(row.offset_bits.map(f32::from_bits)),
-                    lifetime: row.lifetime,
-                    local_z_rotation: f32::from_bits(row.rotation_bits),
-                    bone_name: None,
-                },
-            );
-        }
-        Ok(records)
     }
 }
 
@@ -335,22 +246,6 @@ impl CombatParticleRegistry {
         Ok(())
     }
 
-    /// Restore positional entries merged with their decoded footer attachment
-    /// rows. This is the same attachment stitching the host restore pipeline
-    /// performed before calling the registry core.
-    pub fn restore_with_attachments(
-        &mut self,
-        next_id: u32,
-        systems: impl IntoIterator<Item = CombatParticleSystemEntry>,
-        attachments: &HashMap<u32, CombatParticleAttachment>,
-    ) -> Result<(), String> {
-        let mut systems: Vec<_> = systems.into_iter().collect();
-        for system in &mut systems {
-            system.attachment = attachments.get(&system.id).cloned();
-        }
-        self.restore_core(next_id, systems)
-    }
-
     /// Allocator cursor for next system id (survives save/load).
     pub fn next_id(&self) -> u32 {
         self.next_id
@@ -444,6 +339,19 @@ impl CombatParticleRegistry {
 
     pub fn systems_snapshot(&self) -> Vec<CombatParticleSystemEntry> {
         self.systems_in_id_order().cloned().collect()
+    }
+
+    pub fn snapshot_for_save(&self) -> CombatParticleRegistrySnapshot {
+        let mut systems = self.systems_snapshot();
+        for entry in systems.iter_mut().filter(|entry| !entry.active) {
+            // Retired entries are history. The snapshot carries continuations
+            // only for the systems that can advance after restore.
+            entry.attachment = None;
+        }
+        CombatParticleRegistrySnapshot {
+            next_id: self.next_id,
+            systems,
+        }
     }
 
     pub fn systems_of_kind(&self, kind: CombatParticleKind) -> Vec<&CombatParticleSystemEntry> {
@@ -2281,11 +2189,12 @@ mod tests {
         );
     }
 
-    fn attached_fixture() -> (CombatParticleRegistry, u32, CombatParticleAttachment) {
+    #[test]
+    fn archived_attachment_retains_exact_coordinates_and_authored_bone() {
         let owner = ObjectId(77);
         let mut registry = CombatParticleRegistry::new();
         let id = registry.spawn(
-            CombatParticleKind::DeathExplosion,
+            CombatParticleKind::ParticleSysBone,
             Vec3::new(91.0, 92.0, 93.0),
             7,
             Some(owner),
@@ -2296,102 +2205,23 @@ mod tests {
             local_offset: Vec3::new(2.5, -3.25, -0.0),
             lifetime: Some(45),
             local_z_rotation: 0.75,
-            bone_name: None,
+            bone_name: Some("SMOKE01".to_owned()),
         };
-        let mut saved = registry.systems_snapshot();
-        saved
-            .iter_mut()
-            .find(|entry| entry.id == id)
-            .unwrap()
-            .attachment = Some(attachment.clone());
-        registry.restore_core(registry.next_id(), saved).unwrap();
-        (registry, id, attachment)
-    }
+        registry.get_active_mut(id).unwrap().attachment = Some(attachment.clone());
+        let bytes = bincode_legacy::serialize(&registry.snapshot_for_save()).unwrap();
+        let saved: CombatParticleRegistrySnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        saved.validate().unwrap();
 
-    #[test]
-    fn attachment_capture_and_decode_round_trip_preserves_exact_ieee_bits() {
-        let (registry, id, expected) = attached_fixture();
-        let footer = CombatParticleAttachmentsFooterSnapshot::capture(&registry).unwrap();
-        assert_eq!(footer.rows.len(), 1);
-        assert_eq!(footer.rows[0].offset_bits[2], (-0.0f32).to_bits());
-        let decoded = CombatParticleAttachmentsFooterSnapshot::decode_and_validate(
-            &registry.systems_snapshot(),
-            Some(&footer),
-        )
-        .unwrap();
-        assert_eq!(decoded[&id], expected);
-        assert_eq!(decoded[&id].local_offset.z.to_bits(), (-0.0f32).to_bits());
-        assert_eq!(decoded[&id].local_offset.y.to_bits(), (-3.25f32).to_bits());
-    }
+        let mut receiver = CombatParticleRegistry::new();
+        receiver.restore_core(saved.next_id, saved.systems).unwrap();
+        let restored = receiver.get_active(id).unwrap().attachment.as_ref().unwrap();
+        assert_eq!(restored, &attachment);
+        assert_eq!(restored.local_offset.z.to_bits(), (-0.0f32).to_bits());
 
-    #[test]
-    fn attachment_absent_rows_keep_unattached_semantics() {
-        let (registry, _, _) = attached_fixture();
-        let decoded = CombatParticleAttachmentsFooterSnapshot::decode_and_validate(
-            &registry.systems_snapshot(),
-            None,
-        )
-        .unwrap();
-        assert!(decoded.is_empty());
-    }
-
-    #[test]
-    fn attachment_rejects_malformed_keyed_descriptors_before_restore() {
-        let (registry, _, _) = attached_fixture();
-        let baseline = CombatParticleAttachmentsFooterSnapshot::capture(&registry).unwrap();
-        let changes: [fn(&mut CombatParticleAttachmentRow); 4] = [
-            |row| row.particle_id = u32::MAX,
-            |row| row.owner = ObjectId(u32::MAX),
-            |row| row.offset_bits[0] = f32::NAN.to_bits(),
-            |row| row.rotation_bits = f32::INFINITY.to_bits(),
-        ];
-        for change in changes {
-            let mut footer = baseline.clone();
-            change(&mut footer.rows[0]);
-            assert!(
-                CombatParticleAttachmentsFooterSnapshot::decode_and_validate(
-                    &registry.systems_snapshot(),
-                    Some(&footer),
-                )
-                .is_err()
-            );
-        }
-    }
-
-    #[test]
-    fn attachment_rejects_duplicate_records_and_duplicate_positional_entries() {
-        let (registry, _, _) = attached_fixture();
-        let mut footer = CombatParticleAttachmentsFooterSnapshot::capture(&registry).unwrap();
-        footer.rows.push(footer.rows[0].clone());
-        assert!(
-            CombatParticleAttachmentsFooterSnapshot::decode_and_validate(
-                &registry.systems_snapshot(),
-                Some(&footer),
-            )
-            .is_err()
-        );
-
-        let footer = CombatParticleAttachmentsFooterSnapshot::capture(&registry).unwrap();
-        let mut systems = registry.systems_snapshot();
-        systems.push(systems[0].clone());
-        assert!(
-            CombatParticleAttachmentsFooterSnapshot::decode_and_validate(&systems, Some(&footer),)
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn attachment_capture_rejects_owner_mismatch_before_save() {
-        let (registry, _, _) = attached_fixture();
-        let mut systems = registry.systems_snapshot();
-        let entry = &mut systems[0];
-        let mut attachment = entry.attachment.clone().unwrap();
-        attachment.owner = ObjectId(u32::MAX);
-        entry.attachment = Some(attachment);
-        let mut mismatched = CombatParticleRegistry::new();
-        mismatched
-            .restore_core(registry.next_id(), systems)
-            .unwrap();
-        assert!(CombatParticleAttachmentsFooterSnapshot::capture(&mismatched).is_err());
+        registry.retire_system(id).unwrap();
+        assert!(registry.get(id).unwrap().attachment.is_some());
+        let retired = registry.snapshot_for_save();
+        retired.validate().unwrap();
+        assert!(retired.systems[0].attachment.is_none());
     }
 }

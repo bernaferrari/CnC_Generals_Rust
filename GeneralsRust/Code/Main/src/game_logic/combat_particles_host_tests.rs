@@ -2,7 +2,7 @@ use super::*;
 use crate::game_logic::Team;
 
 #[test]
-fn particle_sys_bones_keep_distinct_systems_for_shared_particle_templates() {
+fn particle_sys_bones_keep_distinct_saved_systems_for_shared_particle_templates() {
     struct MistBones;
 
     impl ParticleBindingAccess for MistBones {
@@ -31,48 +31,59 @@ fn particle_sys_bones_keep_distinct_systems_for_shared_particle_templates() {
         }
     }
 
-    let mut world = crate::game_logic::GameLogic::new();
-    world
-            .admit_object_ini_sources([(
-                "mist-bones.ini".into(),
-                "Object MistTransport\n Draw = W3DModelDraw ModuleTag_Draw\n  DefaultConditionState\n   Model = MistModel\n  End\n End\nEnd\n".into(),
-            )])
-            .unwrap();
+    use crate::game_logic::GameLogic;
+    use crate::save_load::{SnapshotBuilder, WorldSnapshot};
+
+    let admit = || {
+        let mut world = GameLogic::new();
+        world.admit_object_ini_sources([(
+            "mist-bones.ini".into(),
+            "Object MistTransport\n Draw = W3DModelDraw ModuleTag_Draw\n  DefaultConditionState\n   Model = MistModel\n  End\n End\nEnd\n".into(),
+        )]).unwrap();
+        world
+    };
     let origin = Vec3::new(20.0, 0.0, 10.0);
-    let owner = world
-        .create_object("MistTransport", Team::USA, origin)
-        .unwrap();
-    let source = world.current_native_slave_source(owner, 0).unwrap();
-    // Retail AmphibiousTransport authors both Mist01 and Mist02 with
-    // AmphibMist. W3DModelDraw creates one system per row in source order.
-    let bones = [
-        ("Mist01".into(), "AmphibMist".into()),
-        ("Mist02".into(), "AmphibMist".into()),
-    ];
-    let mut registry = CombatParticleHost::new();
-    for frame in 1..=3 {
-        registry.sync_particle_sys_bones(
-            frame,
-            owner,
-            origin,
-            if frame < 3 { &bones } else { &[] },
+    let mut world = admit();
+    let owner = world.create_object("MistTransport", Team::USA, origin).unwrap();
+    let sync = |world: &mut GameLogic, frame, bones: &[(String, String)]| {
+        let source = world.current_native_slave_source(owner, 0).unwrap();
+        world.combat_particles_mut().sync_particle_sys_bones(
+            frame, owner, origin, bones,
             BodyAutoParticlePose::new("MistModel", 1.0, 0.0),
             Some(&source),
             &mut MistBones,
         );
-        if frame < 3 {
-            assert_eq!(registry.get(1).unwrap().position, origin - 2.0 * Vec3::X);
-            assert_eq!(registry.get(2).unwrap().position, origin + 2.0 * Vec3::X);
-            assert_eq!(
-                registry
-                    .systems_of_kind(CombatParticleKind::ParticleSysBone)
-                    .len(),
-                2,
-            );
-        }
-    }
-    assert!(!registry.get(1).unwrap().active);
-    assert!(!registry.get(2).unwrap().active);
+    };
+    let assert_positions = |world: &GameLogic| {
+        let registry = world.combat_particles();
+        assert_eq!(registry.get(1).unwrap().position, origin - 2.0 * Vec3::X);
+        assert_eq!(registry.get(2).unwrap().position, origin + 2.0 * Vec3::X);
+        assert_eq!(registry.systems_of_kind(CombatParticleKind::ParticleSysBone).len(), 2);
+    };
+    // Retail AmphibiousTransport authors both Mist01 and Mist02 with
+    // AmphibMist. W3DModelDraw creates one system per row in source order.
+    let mut bones = [
+        ("Mist01".into(), "AmphibMist".into()),
+        ("Mist02".into(), "AmphibMist".into()),
+    ];
+    sync(&mut world, 1, &bones);
+    assert_positions(&world);
+
+    let builder = SnapshotBuilder::new();
+    let bytes = builder.create_world_snapshot(&world).unwrap().to_bytes().unwrap();
+    let snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
+    let mut receiving = admit();
+    builder.restore_from_snapshot(&snapshot, &mut receiving).unwrap();
+
+    // The two systems share one template. The saved bone names identify
+    // each system when the receiving Draw reports the rows in reverse order.
+    bones.reverse();
+    sync(&mut receiving, 2, &bones);
+    assert_positions(&receiving);
+    sync(&mut receiving, 3, &[]);
+    assert!(!receiving.combat_particles().get(1).unwrap().active);
+    assert!(!receiving.combat_particles().get(2).unwrap().active);
+    assert_eq!(world.combat_particles().active_count(), 2);
 }
 
 #[test]

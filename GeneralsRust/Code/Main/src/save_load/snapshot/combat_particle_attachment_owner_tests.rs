@@ -2,21 +2,7 @@
 use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
 use crate::game_logic::{CombatParticleKind, GameLogic, ObjectId, Team, ThingTemplate};
 use crate::save_load::{SnapshotBuilder, WorldSnapshot};
-use generals_sim::combat_particles::{
-    CombatParticleAttachment, CombatParticleAttachmentsFooterSnapshot,
-};
 use glam::Vec3;
-use std::collections::HashMap;
-
-fn decode_and_validate(
-    snapshot: &WorldSnapshot,
-) -> Result<HashMap<u32, CombatParticleAttachment>, String> {
-    CombatParticleAttachmentsFooterSnapshot::decode_and_validate(
-        &snapshot.combat_particles.systems,
-        snapshot.lifecycle_footers.combat_particle_attachments.as_ref(),
-    )
-}
-
 use game_client::effects::particle_manager::GameClientRandomVariable;
 use game_client::effects::particle_system::{Particle, ParticleInfo};
 use game_client::effects::{ParticleSystemManager, ParticleSystemTemplate};
@@ -87,9 +73,8 @@ fn raw_missing_owner_save_roundtrip_preserves_pending_descriptor_before_actual_u
         .unwrap();
     // The client manager saves its own systems beside the logic snapshot.
     let client_archive = manager.capture_archive();
-    assert_eq!(decode_and_validate(&snapshot).unwrap()[&host].owner, owner);
-    let decoded: WorldSnapshot =
-        bincode_legacy::deserialize(&bincode_legacy::serialize(&snapshot).unwrap()).unwrap();
+    assert_eq!(snapshot.combat_particles.systems[0].attachment.as_ref().unwrap().owner, owner);
+    let decoded = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
     let mut restored = GameLogic::new();
     restored.templates = world.templates.clone();
     SnapshotBuilder::new()
@@ -128,7 +113,7 @@ fn raw_missing_owner_save_roundtrip_preserves_pending_descriptor_before_actual_u
         let after = SnapshotBuilder::new()
             .create_world_snapshot(receiving)
             .unwrap();
-        assert!(decode_and_validate(&after).unwrap().is_empty());
+        assert!(after.combat_particles.systems.iter().all(|entry| entry.attachment.is_none()));
     }
     assert_eq!(manager.system_count(), 0);
     assert_eq!(restored_manager.system_count(), 0);

@@ -152,7 +152,9 @@ mod w3d_ghost_save;
 #[cfg(test)]
 mod test_snapshot_defaults;
 #[cfg(test)]
-mod railroad_cave_wire_bytes_tests;
+mod combat_particle_attachment_snapshot_tests;
+#[cfg(all(test, feature = "game_client"))]
+mod combat_particle_attachment_owner_tests;
 
 #[cfg(test)]
 mod lifecycle_save_file;
@@ -192,10 +194,7 @@ pub use subdual_persist::SubdualRecordSnapshot;
 pub use supply_drop_persist::{
     SupplyDropZoneNextDropSnapshot, SupplyDropZoneRegistrySnapshot,
 };
-pub use generals_sim::combat_particles::{
-    CombatParticleAttachmentRow, CombatParticleAttachmentsFooterSnapshot,
-    CombatParticleRegistrySnapshot,
-};
+pub use generals_sim::combat_particles::CombatParticleRegistrySnapshot;
 pub use construction_completion_persist::ConstructionCompletionRow;
 pub use a10_flight_persist::A10FlightSnapshot;
 pub use ai_player_queue_persist::AiPlayerQueueSnapshot;

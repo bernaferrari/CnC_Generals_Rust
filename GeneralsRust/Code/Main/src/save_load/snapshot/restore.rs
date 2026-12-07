@@ -1480,18 +1480,12 @@ impl SnapshotBuilder {
     pub(super) fn restore_combat_particles(
         &self,
         snapshot: &CombatParticleRegistrySnapshot,
-        attachments: &HashMap<u32, crate::game_logic::combat_particles::CombatParticleAttachment>,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
         game_logic
             .combat_particles_mut()
-            .restore_from_snapshot_with_attachments(
-                snapshot.next_id,
-                snapshot.systems.clone(),
-                attachments,
-            )
-            .map_err(SaveLoadError::Corrupted)?;
-        Ok(())
+            .restore_from_snapshot(snapshot.next_id, snapshot.systems.clone())
+            .map_err(SaveLoadError::Corrupted)
     }
 
     pub(super) fn restore_host_upgrades(
