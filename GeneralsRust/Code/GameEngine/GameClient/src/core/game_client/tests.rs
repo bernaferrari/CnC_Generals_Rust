@@ -2713,6 +2713,12 @@ use crate::message_stream::game_message::GameMessageType;
     #[test]
     fn test_replay_update_culls_local_network_commands_but_keeps_crc() {
         crate::test_support::ensure_ambient_host();
+        if crate::core::game_client::global_boundary_fixture::run_in_private_child(
+            module_path!(),
+            "test_replay_update_culls_local_network_commands_but_keeps_crc",
+        ) {
+            return;
+        }
         let temp = tempfile::tempdir().expect("temp dir should be created");
         if let Some(global) = get_global_data() {
             let mut data = global.write();
@@ -2802,6 +2808,12 @@ use crate::message_stream::game_message::GameMessageType;
     #[test]
     fn test_recorder_update_records_network_commands_from_source() {
         crate::test_support::ensure_ambient_host();
+        if crate::core::game_client::global_boundary_fixture::run_in_private_child(
+            module_path!(),
+            "test_recorder_update_records_network_commands_from_source",
+        ) {
+            return;
+        }
         let temp = tempfile::tempdir().expect("temp dir should be created");
         if let Some(global) = get_global_data() {
             let mut data = global.write();
@@ -2968,6 +2980,12 @@ use crate::message_stream::game_message::GameMessageType;
     #[test]
     fn test_replay_version_playback_detects_combined_header_mismatches() {
         crate::test_support::ensure_ambient_host();
+        if crate::core::game_client::global_boundary_fixture::run_in_private_child(
+            module_path!(),
+            "test_replay_version_playback_detects_combined_header_mismatches",
+        ) {
+            return;
+        }
         let temp = tempfile::tempdir().expect("temp dir should be created");
         if let Some(global) = get_global_data() {
             let mut data = global.write();
