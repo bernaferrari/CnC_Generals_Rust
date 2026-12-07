@@ -153,7 +153,12 @@ impl GameLogic {
                 o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
-            if !dest_off_map && dist <= LEAFLET_DELIVERY_DISTANCE * 0.5 {
+            // C++ DeliverPayloadAIUpdate.cpp:354-365 releases within the full
+            // DeliveryDistance (retail SUPERWEAPON_LeafletDrop = 160), expanded
+            // by PreOpenDistance only while inbound. Retail LeafletDrop sets no
+            // PreOpenDistance (→ 0 residual), so the band is the full delivery
+            // distance with no 0.5 factor.
+            if !dest_off_map && dist <= LEAFLET_DELIVERY_DISTANCE {
                 let team = o.team;
                 // C++ ObjectCreationList.cpp:437/453 creates the payload and
                 // its container with the same owner as the transport at spawn;
