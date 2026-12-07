@@ -195,6 +195,7 @@ pub struct DebrisDrawState {
     pub final_stopped: bool,
 }
 
+/// The receiving LaserUpdate’s live state and its typed continuation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LaserUpdateState {
     pub start_pos: [f32; 3],
@@ -212,6 +213,28 @@ pub struct LaserUpdateState {
     pub parent_id: Option<u32>,
     pub target_id: Option<u32>,
     pub parent_bone_name: String,
+}
+
+impl Default for LaserUpdateState {
+    fn default() -> Self {
+        Self {
+            dirty: false,
+            start_pos: [0.0; 3],
+            end_pos: [0.0; 3],
+            particle_system_id: None,
+            target_particle_system_id: None,
+            widening: false,
+            widen_start_frame: 0,
+            widen_finish_frame: 0,
+            current_width_scalar: 1.0,
+            decaying: false,
+            decay_start_frame: 0,
+            decay_finish_frame: 0,
+            parent_id: None,
+            target_id: None,
+            parent_bone_name: String::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

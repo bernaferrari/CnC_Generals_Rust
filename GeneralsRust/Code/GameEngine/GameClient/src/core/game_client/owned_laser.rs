@@ -2,9 +2,9 @@
 // throughout callbacks; only final owner pose/destruction follows its loan.
 use game_engine::common::random_value::RandomState;
 use gamelogic::object::update::laser_update::{
-    LaserDrawableObservation, LaserExecution, LaserObjectObservation, LaserUpdateModule,
-    LaserUpdateModuleData,
+    LaserUpdateModule, LaserUpdateModuleData,
 };
+use generals_presentation::laser_update::{LaserDrawableObservation, LaserExecution, LaserObjectObservation};
 
 pub struct ClientLaserServices<'a> {
     pub frame: u32,
@@ -52,10 +52,6 @@ impl LaserExecution for ClientLaserPhase<'_, '_> {
             return Ok(());
         };
         system.set_position(glam::Vec3::new(pos.x, pos.y, pos.z));
-        Ok(())
-    }
-    fn destroy_particle(&mut self, id: u32) -> Result<(), String> {
-        self.services.particles.destroy_particle_system(id);
         Ok(())
     }
     fn position_owner(&mut self, id: u32, pos: &glam::Vec3) -> Result<(), String> {

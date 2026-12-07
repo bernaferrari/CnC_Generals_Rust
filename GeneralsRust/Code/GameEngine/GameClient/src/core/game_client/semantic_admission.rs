@@ -1451,7 +1451,7 @@ mod semantic_admission_tests {
         let mut random = game_engine::common::random_value::RandomState::default();
         assert!(owner.initialize_direct_assist_laser(
             laser,
-            gamelogic::object::update::laser_update::LaserObjectObservation {
+            generals_presentation::laser_update::LaserObjectObservation {
                 position: glam::Vec3::new(10.0, 18.0, 14.0),
                 drawable: Some(parent.drawable_id.0),
                 visible_to_local_player: true,

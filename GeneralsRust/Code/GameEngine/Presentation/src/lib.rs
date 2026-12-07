@@ -1,7 +1,7 @@
-//! Shared, frozen data contracts between simulation construction and presentation consumers.
+//! Backend-independent presentation state and contracts shared by the game and clients.
 //!
-//! This crate owns values that may cross the simulation/UI/render boundary. It contains no frame
-//! builder, simulation adapter, UI behavior, renderer behavior, or dependency on `generals_main`.
+//! Presentation transitions use explicit observations and effects. Simulation adapters,
+//! frame builders, UI, and renderer backends live in their driving crates.
 
 #![cfg_attr(not(test), deny(dead_code, clippy::unwrap_used))]
 
@@ -13,6 +13,7 @@ pub mod events;
 pub mod fx;
 pub mod hooks;
 pub mod hud;
+pub mod laser_update;
 pub mod objective;
 pub mod shroud;
 pub mod supply_draw;

@@ -396,7 +396,7 @@ impl NativeViewEffects for NativeRendererViewEffects<'_> {
         seed: crate::game_logic::NativeAssistLaser,
         random: &mut game_engine::common::random_value::RandomState,
     ) -> Result<bool, String> {
-        use gamelogic::object::update::laser_update::LaserObjectObservation;
+        use generals_presentation::laser_update::LaserObjectObservation;
 
         let Some(key) = self.current_drawable_binding(&seed.owner) else {
             return Ok(false);
