@@ -489,6 +489,32 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def load_manifest(manifest_path: Path) -> dict:
+    if not manifest_path.is_file():
+        raise ValueError(
+            f"Missing provenance manifest: {manifest_path}. "
+            "Run `python3 GeneralsRust/Code/Main/scripts/generate_port_provenance.py` to generate it."
+        )
+    raw = manifest_path.read_text(encoding="utf-8")
+    if not raw.strip():
+        raise ValueError(
+            f"Empty provenance manifest: {manifest_path} (0 bytes). "
+            "Run `python3 GeneralsRust/Code/Main/scripts/generate_port_provenance.py` to regenerate it."
+        )
+    try:
+        manifest = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"Invalid JSON in provenance manifest {manifest_path}: {exc}. "
+            "Run `python3 GeneralsRust/Code/Main/scripts/generate_port_provenance.py` to regenerate it."
+        ) from exc
+    if not isinstance(manifest, dict):
+        raise ValueError(
+            f"Invalid provenance manifest {manifest_path}: expected top-level JSON object."
+        )
+    return manifest
+
+
 def main() -> int:
     args = parse_args()
     repo = args.repo_root.resolve()
@@ -503,9 +529,11 @@ def main() -> int:
         evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
     else:
         evidence = None
-    manifest = json.loads(
-        (repo / "PORT_PROVENANCE_MANIFEST.json").read_text(encoding="utf-8")
-    )
+    try:
+        manifest = load_manifest(repo / "PORT_PROVENANCE_MANIFEST.json")
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
     dashboard = build_dashboard(
         repo,
         manifest,

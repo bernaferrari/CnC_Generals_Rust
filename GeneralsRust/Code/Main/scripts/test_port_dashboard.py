@@ -464,6 +464,37 @@ esac
             dashboard = json.loads(dashboard_path.read_text(encoding="utf-8"))
             self.assertEqual("fail", dashboard["grades"]["build_and_tests"])
 
+    def test_missing_or_empty_manifest_returns_clean_error_without_traceback(self) -> None:
+        script = Path(__file__).resolve().with_name("port_dashboard.py")
+        for label, content in (
+            ("missing", None),
+            ("empty", ""),
+            ("invalid_json", "{not-json"),
+        ):
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                (root / "GeneralsRust").mkdir()
+                if content is not None:
+                    (root / "PORT_PROVENANCE_MANIFEST.json").write_text(
+                        content, encoding="utf-8"
+                    )
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(script),
+                        "--repo-root",
+                        str(root),
+                        "--output",
+                        str(root / "dashboard.json"),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                )
+                self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn("generate_port_provenance.py", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
