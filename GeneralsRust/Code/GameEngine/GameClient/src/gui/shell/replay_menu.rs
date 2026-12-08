@@ -131,11 +131,10 @@ impl SystemTimeValue {
         system_time_to_value(SystemTime::now())
     }
 
+    /// ReplayMenu.cpp:149 displays only `getUnicodeTimeBuffer(header.timeVal)`:
+    /// the locale-appropriate time of day, with no date or seconds.
     pub fn to_display_string(&self) -> String {
-        format!(
-            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-            self.year, self.month, self.day, self.hour, self.minute, self.second
-        )
+        game_engine::System::SaveGame::format_system_locale_time(self.hour, self.minute)
     }
 }
 
@@ -781,8 +780,8 @@ impl ReplayMenu {
                         display_name = GameText::fetch("GUI:LastReplay");
                     }
 
-                    // Format date/time
-                    let date_str = header.time_val.to_display_string();
+                    // Format the time-of-day column (ReplayMenu.cpp:149).
+                    let date_str = get_unicode_time_buffer(&header.time_val);
 
                     // Map column: MapCache display name (C++ ReplayMenu.cpp:157-165)
                     let map_str = Self::replay_map_display_name(game_info.get_map(), &cache_guard);
@@ -1415,11 +1414,19 @@ mod tests {
     }
 
     #[test]
-    fn test_system_time_value() {
+    fn replay_time_display_is_time_of_day_only_like_cpp() {
         crate::test_support::ensure_ambient_host();
-        let time = SystemTimeValue::now();
+        let time = SystemTimeValue {
+            year: 2003,
+            month: 11,
+            day: 20,
+            hour: 16,
+            minute: 35,
+            second: 58,
+        };
         let display = time.to_display_string();
-        assert!(display.contains(':'));
+        assert!(!display.contains("2003"), "date leaked into replay time: {display}");
+        assert!(!display.contains("58"), "seconds leaked into replay time: {display}");
     }
 
     #[test]

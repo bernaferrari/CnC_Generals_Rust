@@ -10,7 +10,7 @@ pub mod game_state;
 
 pub use game_state::{
     GameState, SaveFileType, SaveLoadLayoutType, format_mission_save_description,
-    format_save_list_date_time,
+    format_save_list_date_time, format_system_locale_date, format_system_locale_time,
 };
 
 pub use campaign_state::{
