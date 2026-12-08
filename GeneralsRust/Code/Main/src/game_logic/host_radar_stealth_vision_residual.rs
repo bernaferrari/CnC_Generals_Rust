@@ -592,7 +592,7 @@ pub const fn live_kind_of_cpp_mask(kind: crate::game_logic::KindOf) -> u128 {
         KindOf::SpawnsAreTheWeapons => M::SPAWNS_ARE_THE_WEAPONS.bits(),
         KindOf::PortableStructure => M::PORTABLE_STRUCTURE.bits(),
         KindOf::BoobyTrap => M::BOOBY_TRAP.bits(),
-        KindOf::ProducedAtHelipad => 0, // gameplay-only
+        KindOf::ProducedAtHelipad => M::PRODUCED_AT_HELIPAD.bits(),
         KindOf::EmpHardened => M::EMP_HARDENED.bits(),
         KindOf::RevealsEnemyPaths => M::REVEALS_ENEMY_PATHS.bits(),
         KindOf::IgnoreDockingBones => 1u128 << super::host_enum_table_residual::KINDOF_IGNORE_DOCKING_BONES,

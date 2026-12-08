@@ -1648,10 +1648,6 @@ pub(in super::super) fn apply_logic_player_list_relationships(
         let Ok(mut player) = player_arc.write() else {
             continue;
         };
-        player.set_player_relationship_by_index(index, game_engine::common::game_common::Relationship::Allies);
-        if index != 0 {
-            player.set_player_relationship_by_index(0, game_engine::common::game_common::Relationship::Neutral);
-        }
         for token in dict
             .get_ascii_string(key_player_enemies())
             .split_whitespace()
@@ -1674,6 +1670,13 @@ pub(in super::super) fn apply_logic_player_list_relationships(
                 );
             }
         }
+        // C++ PlayerList.cpp:196-199: self & neutral are applied last, after
+        // the authored enemy/ally lists, so they always win.
+        player.set_player_relationship_by_index(index, game_engine::common::game_common::Relationship::Allies);
+        if index != 0 {
+            player.set_player_relationship_by_index(0, game_engine::common::game_common::Relationship::Neutral);
+        }
+
     }
 }
 

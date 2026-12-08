@@ -433,6 +433,28 @@ impl GameMessageList {
         self.messages.push_back(msg);
     }
 
+    /// Insert a message at `index` (0-based), shifting later messages back.
+    /// C++ GameMessageList::insertMessage (MessageStream.cpp:721-740) splices
+    /// the message into the linked list immediately after its anchor.
+    pub fn insert_message_at(&mut self, msg: GameMessage, index: usize) {
+        debug!("Inserting message: {}", msg.get_command_as_string());
+        if index >= self.messages.len() {
+            self.messages.push_back(msg);
+            return;
+        }
+        let mut msg = Some(msg);
+        let mut new_list = LinkedList::new();
+        for (i, existing) in self.messages.split_off(0).into_iter().enumerate() {
+            if i == index {
+                if let Some(msg) = msg.take() {
+                    new_list.push_back(msg);
+                }
+            }
+            new_list.push_back(existing);
+        }
+        self.messages = new_list;
+    }
+
     /// Insert message after a specific message
     pub fn insert_message(
         &mut self,
@@ -742,10 +764,26 @@ impl MessageStream {
                 };
 
                 if !emitted.is_empty() {
-                    // C++ appends to the list tail; later iterations of this
-                    // translator's pass see the newly appended messages.
+                    // C++ MetaEvent.cpp:578-596 synthesizes mouse clicks with
+                    // insertMessage, splicing them immediately after the raw
+                    // button-up; every other emission uses appendMessage (list
+                    // tail) and later iterations of this pass see them there.
+                    let mut insert_at = idx + 1;
                     for new_message in emitted {
-                        self.base.append_message(new_message);
+                        if matches!(
+                            new_message.get_type(),
+                            GameMessageType::MouseLeftClick(..)
+                                | GameMessageType::MouseLeftDoubleClick(..)
+                                | GameMessageType::MouseMiddleClick(..)
+                                | GameMessageType::MouseMiddleDoubleClick(..)
+                                | GameMessageType::MouseRightClick(..)
+                                | GameMessageType::MouseRightDoubleClick(..)
+                        ) {
+                            self.base.insert_message_at(new_message, insert_at);
+                            insert_at += 1;
+                        } else {
+                            self.base.append_message(new_message);
+                        }
                     }
                 }
 

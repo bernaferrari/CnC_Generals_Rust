@@ -690,11 +690,13 @@ impl ScriptActionDispatcher<'_> {
             return Ok(ScriptActionResult::Success);
         };
 
+        // C++ ScriptActions.cpp:2789-2800 doNamedTransferAssetsToPlayer:
+        // setTeam + updateTeamAndPlayerStuff, which only refreshes upgrade
+        // modules and the indicator color — no capture semantics (no AI
+        // idle, no capture score, no module/contain onCapture, no auto-sell).
         if let Ok(mut unit_guard) = unit_obj.write() {
-            let old_owner = unit_guard.get_controlling_player();
             let _ = unit_guard.set_team(Some(destination_team));
-            let new_owner = unit_guard.get_controlling_player();
-            unit_guard.on_capture(old_owner, new_owner);
+            unit_guard.update_upgrade_modules_from_player();
         }
 
         Ok(ScriptActionResult::Success)

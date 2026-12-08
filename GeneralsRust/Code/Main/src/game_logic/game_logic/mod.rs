@@ -104,11 +104,13 @@ impl GameLogic {
     }
 
     fn update_player_alive_state(&mut self) {
+        // C++ Player.cpp:2035/3919-3928: m_isPlayerDead is per player, not per
+        // side; liveness is owned-object census for this player alone.
         for player in self.players.values_mut() {
             player.is_alive = self
                 .objects
                 .registered_values()
-                .any(|obj| obj.team == player.team && obj.is_alive());
+                .any(|obj| obj.owner_player_id == Some(player.id) && obj.is_alive());
         }
     }
 

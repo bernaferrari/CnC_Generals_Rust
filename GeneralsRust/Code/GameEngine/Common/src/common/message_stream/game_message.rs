@@ -6,6 +6,7 @@
 //! throughout the message stream system.
 
 use std::fmt;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 /// Invalid translator ID constant
 pub const TRANSLATOR_ID_INVALID: i32 = -1;
@@ -47,6 +48,19 @@ impl Default for IRegion2D {
 
 /// Wide character type
 pub type WideChar = char;
+
+/// C++ MessageStream.cpp:38: the GameMessage constructor stamps
+/// `ThePlayerList->getLocalPlayer()->getPlayerIndex()`. Common cannot depend
+/// on the GameLogic player list, so the player list publishes the local
+/// player index here and the constructor reads it.
+static LOCAL_PLAYER_INDEX: AtomicI32 = AtomicI32::new(0);
+
+/// Publish the index of the receiving session's local player (C++
+/// `ThePlayerList->getLocalPlayer()->getPlayerIndex()`).
+pub fn set_message_local_player_index(index: i32) {
+    LOCAL_PLAYER_INDEX.store(index, Ordering::Relaxed);
+}
+
 
 /// Union of possible data types for game message arguments
 #[derive(Debug, Clone)]
@@ -478,7 +492,7 @@ impl GameMessage {
             shell_map_launch: None,
             skirmish_launch: None,
             owned_new_game_map: None,
-            player_index: 0, // Default to local player
+            player_index: LOCAL_PLAYER_INDEX.load(Ordering::Relaxed),
         }
     }
 

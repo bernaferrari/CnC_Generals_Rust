@@ -88,6 +88,10 @@ impl PlayerList {
 
     pub fn set_local_player_index(&mut self, index: PlayerIndex) {
         self.local_player_index = index;
+        // C++ MessageStream.cpp:38: new GameMessages are stamped with
+        // ThePlayerList->getLocalPlayer()->getPlayerIndex(); publish the local
+        // index to the Common message constructor.
+        game_engine::common::message_stream::set_message_local_player_index(index);
     }
 
     pub fn get_local_player_index(&self) -> PlayerIndex {

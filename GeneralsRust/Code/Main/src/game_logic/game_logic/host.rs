@@ -1537,3 +1537,37 @@ impl GameLogic {
         Ok(())
     }
 }
+
+impl GameLogic {
+    /// C++ GameLogicDispatch.cpp:1762-1787 (MSG_SELF_DESTRUCT): walk players in
+    /// slot-index order and pick the first mutual ally for whom
+    /// `TheVictoryConditions->hasSinglePlayerBeenDefeated(otherPlayer)` is false.
+    pub(crate) fn living_mutual_ally_in_slot_order(&self, player_id: u32) -> Option<u32> {
+        use game_engine::common::game_common::Relationship;
+        let mut ids: Vec<u32> = self.players.keys().copied().collect();
+        ids.sort_unstable();
+        for other in ids {
+            if other == player_id {
+                continue;
+            }
+            let Some(other_player) = self.players.get(&other) else {
+                continue;
+            };
+            if self.player_relationship(player_id, other) == Relationship::Allies
+                && self.player_relationship(other, player_id) == Relationship::Allies
+            {
+                if crate::game_logic::victory_conditions::host_has_single_player_been_defeated(
+                    &self.victory_conditions,
+                    other_player,
+                    &self.players,
+                    self.objects.read(),
+                    self.player_template_definitions.as_ref(),
+                ) {
+                    continue;
+                }
+                return Some(other);
+            }
+        }
+        None
+    }
+}

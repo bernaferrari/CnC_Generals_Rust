@@ -110,9 +110,20 @@ impl ShroudManager {
             .shroud_grid
             .as_mut()
             .ok_or("boundary change requires a shroud grid")?;
+        // C++ PartitionManager.cpp:4848-4880 restoreFoggedCells: rows are
+        // scanned over the *store's* height; hitting a row beyond the new
+        // grid returns from the whole function, abandoning the restore for
+        // every remaining player, and columns beyond the new grid width are
+        // thrown away per row.
         for player in 0..MAX_PLAYER_COUNT {
-            for y in 0..store.height.min(grid.height) {
-                for x in 0..store.width.min(grid.width) {
+            for y in 0..store.height {
+                if y >= grid.height {
+                    return Ok(());
+                }
+                for x in 0..store.width {
+                    if x >= grid.width {
+                        break;
+                    }
                     let saved = &store.cells[y * store.width + x];
                     let cell = &mut grid.cells[y * grid.width + x];
                     if saved[player] == kind {

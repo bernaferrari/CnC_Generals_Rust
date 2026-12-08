@@ -204,10 +204,17 @@ impl GameLogic {
     ) {
         // C++ GameLogic.cpp:1606 startNewGame always calls
         // TheVictoryConditions->setVictoryConditions(VICTORY_NOBUILDINGS)
-        // after the map is loaded. Skirmish is short-game: razing every
+        // after the map is loaded, in every competitive mode: razing every
         // KINDOF_STRUCTURE that counts for victory defeats that player
         // even if units remain. Campaign maps keep scripted / INI rules.
-        let rules = if matches!(self.game_mode, GameMode::Skirmish) {
+        let rules = if matches!(
+            self.game_mode,
+            GameMode::Skirmish
+                | GameMode::Multiplayer
+                | GameMode::Replay
+                | GameMode::Internet
+                | GameMode::Lan
+        ) {
             VictoryType::NO_BUILDINGS
         } else {
             victory_rules_for_map(map_name, Some(campaign_context))

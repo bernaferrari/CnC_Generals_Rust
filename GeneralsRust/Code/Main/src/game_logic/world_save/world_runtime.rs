@@ -407,7 +407,14 @@ impl GameLogic {
         self.apply_aidata_enable_repulsors();
         self.game_mode = mode;
         // C++ GameLogic.cpp:1606 TheVictoryConditions->setVictoryConditions(VICTORY_NOBUILDINGS)
-        if matches!(mode, GameMode::Skirmish) {
+        if matches!(
+            mode,
+            GameMode::Skirmish
+                | GameMode::Multiplayer
+                | GameMode::Replay
+                | GameMode::Internet
+                | GameMode::Lan
+        ) {
             self.victory_conditions
                 .set_victory_conditions(VictoryType::NO_BUILDINGS);
         }

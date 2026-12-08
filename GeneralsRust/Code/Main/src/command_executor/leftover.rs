@@ -1105,7 +1105,7 @@ impl<'a> CommandExecutor<'a> {
             return Ok(CommandResult::InvalidCommand);
         }
         if transfer_to_ally {
-            if let Some(ally_id) = host_living_mutual_ally(self.game_logic, player_id) {
+            if let Some(ally_id) = self.game_logic.living_mutual_ally_in_slot_order(player_id) {
                 host_transfer_assets_from(self.game_logic, ally_id, player_id)?;
             }
         }
@@ -1216,27 +1216,6 @@ fn host_object_is_bridge_or_tower(obj: &crate::game_logic::Object) -> bool {
     obj.is_kind_of(KindOf::Bridge) || obj.is_kind_of(KindOf::BridgeTower)
 }
 
-fn host_living_mutual_ally(logic: &GameLogic, player_id: u32) -> Option<u32> {
-    use game_engine::common::game_common::Relationship;
-    let ids: Vec<u32> = logic.get_players().keys().copied().collect();
-    for other in ids {
-        if other == player_id {
-            continue;
-        }
-        let Some(other_player) = logic.get_player(other) else {
-            continue;
-        };
-        if !other_player.is_alive {
-            continue;
-        }
-        if logic.player_relationship(player_id, other) == Relationship::Allies
-            && logic.player_relationship(other, player_id) == Relationship::Allies
-        {
-            return Some(other);
-        }
-    }
-    None
-}
 
 fn host_transfer_assets_from(
     logic: &mut GameLogic,

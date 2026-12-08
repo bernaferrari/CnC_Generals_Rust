@@ -154,15 +154,30 @@ impl ScriptActionDispatcher<'_> {
             }
         }
 
+        // C++ Player.cpp:2100-2144 transferAssetsFromThat: the transfer is a
+        // plain Object::setTeam plus the money move. Beacons never transfer,
+        // and none of the capture semantics run (no AI idle, no capture
+        // score, no module/contain onCapture, no auto-sell).
+        let beacon_template = source_player
+            .read()
+            .ok()
+            .and_then(|player| {
+                player
+                    .get_player_template()
+                    .map(|template| template.get_beacon_template().to_string())
+            })
+            .unwrap_or_default();
         for object_id in source_object_ids {
             let Some(obj_arc) = TheGameLogic::find_object_by_id(object_id) else {
                 continue;
             };
             if let Ok(mut obj_guard) = obj_arc.write() {
-                let old_owner = obj_guard.get_controlling_player();
+                if !beacon_template.is_empty()
+                    && obj_guard.get_template().get_name().as_str() == beacon_template.as_str()
+                {
+                    continue;
+                }
                 let _ = obj_guard.set_team(Some(destination_team.clone()));
-                let new_owner = obj_guard.get_controlling_player();
-                obj_guard.on_capture(old_owner, new_owner);
             };
         }
 
