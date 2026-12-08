@@ -351,7 +351,6 @@ impl StealthDetectorUpdate {
                 let self_id = obj.get_id();
                 // Get object position (C++ line 179)
                 let position = *obj.get_position();
-                let self_team_id = obj.get_team_id();
 
                 let data = self.module_data.read();
                 // Use detection range or vision range (C++ lines 172-176)
@@ -402,15 +401,30 @@ impl StealthDetectorUpdate {
                                 return None;
                             }
 
-                            // C++ applies CanDetectWhile* only to the detector (lines 139-162).
+                            // C++ StealthDetectorUpdate.cpp:105-118 — the scan
+                            // filter admits stealthed objects, or garrisonable
+                            // containers whose stealth-garrison count is nonzero.
+                            let stealth_garrison = target
+                                .get_contain()
+                                .and_then(|contain| {
+                                    contain.lock().ok().map(|contain_guard| {
+                                        contain_guard.is_garrisonable()
+                                            && contain_guard.get_stealth_units_contained() > 0
+                                    })
+                                })
+                                .unwrap_or(false);
+                            if !target.is_stealthed() && !stealth_garrison {
+                                return None;
+                            }
 
-                            // Check if stealthed (C++ line 187)
-                            if target.is_stealthed() {
+                            // C++ lines 187-310 branch on the stealth module,
+                            // not on the object's current STEALTHED status.
+                            let stealth = target.get_stealth_module();
+                            if stealth.is_some() {
                                 let distance = (*target.get_position() - position).length();
                                 if distance > vision_range {
                                     return None;
                                 }
-                                let stealth = target.get_stealth_module();
                                 let was_detected = target
                                     .get_status_bits()
                                     .contains(ObjectStatusMaskType::DETECTED);
@@ -422,9 +436,10 @@ impl StealthDetectorUpdate {
                                 return Some((true, stealth, *target.get_position(), None));
                             }
 
-                            // Check if container holds stealthed units
-                            if let Some(contain) = target.get_contain() {
-                                return Some((false, None, *target.get_position(), Some(contain)));
+                            if stealth_garrison {
+                                if let Some(contain) = target.get_contain() {
+                                    return Some((false, None, *target.get_position(), Some(contain)));
+                                }
                             }
 
                             None
@@ -482,24 +497,30 @@ impl StealthDetectorUpdate {
                             (false, _, _, Some(contain)) => {
                                 if let Ok(contain_guard) = contain.lock() {
                                     for &rider_id in contain_guard.get_contained_objects().iter() {
-                                        if let Some(stealth_module) =
+                                        if let Some((stealth_module, reveal_rider)) =
                                             crate::object::registry::OBJECT_REGISTRY
                                                 .with_object(rider_id, |rider_guard| {
-                                                    if rider_guard.is_stealthed()
-                                                        && rider_guard.get_team_id() != self_team_id
-                                                    {
-                                                        found_someone = true;
-                                                        rider_guard.get_stealth_module()
-                                                    } else {
-                                                        None
-                                                    }
+                                                    rider_guard.get_stealth_module().map(|module| {
+                                                        let reveal_rider = rider_guard
+                                                            .get_controlling_player_id()
+                                                            != obj.get_controlling_player_id()
+                                                            && obj.relationship_to(rider_guard)
+                                                                != crate::common::Relationship::Allies;
+                                                        (module, reveal_rider)
+                                                    })
                                                 })
                                                 .flatten()
                                         {
-                                            if let Ok(mut stealth_guard) = stealth_module.lock() {
-                                                stealth_guard.mark_as_detected_for(
-                                                    data.update_rate.saturating_add(2),
-                                                );
+                                            // C++ lines 321-329 count every rider
+                                            // with a stealth module, but reveal only
+                                            // another player's non-allied rider.
+                                            found_someone = true;
+                                            if reveal_rider {
+                                                if let Ok(mut stealth_guard) = stealth_module.lock() {
+                                                    stealth_guard.mark_as_detected_for(
+                                                        data.update_rate.saturating_add(2),
+                                                    );
+                                                }
                                             }
                                         }
                                     }

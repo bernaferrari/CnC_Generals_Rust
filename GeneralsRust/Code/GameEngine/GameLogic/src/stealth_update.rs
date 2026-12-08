@@ -25,7 +25,7 @@ use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType, StealthDisguiseControlInterface, Thing,
 };
-use log::{trace, warn};
+use log::trace;
 use std::f32::consts::PI;
 
 /// Wave 283: host-only path has no dual-world factory objects.
@@ -321,6 +321,18 @@ impl StealthController {
             return Ok(());
         }
 
+        // C++ StealthUpdate.cpp:674-693 — reveal-distance detection precedes
+        // the temporary-grant countdown and returns before either is reconciled.
+        let reveal_too_close = OBJECT_REGISTRY
+            .with_object(self.object_id, |obj_guard| {
+                self.is_too_close_to_current_target(obj_guard)
+            })
+            .unwrap_or(false);
+        if reveal_too_close {
+            self.mark_as_detected();
+            return Ok(());
+        }
+
         if self.runtime.frames_granted > 0 {
             let expired = self.runtime.tick_grant();
             let from_player = OBJECT_REGISTRY
@@ -341,33 +353,29 @@ impl StealthController {
         let stealth_owner_id = self.calc_stealth_owner();
         let stealth_delay = self.stealth_rules_for(stealth_owner_id).0;
 
-        let (allowed, reveal_too_close, was_stealthed, was_detected, locally_controlled) =
-            OBJECT_REGISTRY
-                .with_object(self.object_id, |obj_guard| {
-                    let status = obj_guard.get_status_bits();
-                    (
-                        self.allowed_to_stealth_runtime(obj_guard, now, stealth_owner_id),
-                        self.is_too_close_to_current_target(obj_guard),
-                        status.contains(ObjectStatusMaskType::STEALTHED),
-                        status.contains(ObjectStatusMaskType::DETECTED),
-                        obj_guard.is_locally_controlled(),
-                    )
-                })
-                .unwrap_or((false, false, false, false, false));
-
-        if reveal_too_close {
-            self.mark_as_detected();
-            return Ok(());
-        }
+        let (allowed, was_stealthed, was_detected, locally_controlled) = OBJECT_REGISTRY
+            .with_object(self.object_id, |obj_guard| {
+                let status = obj_guard.get_status_bits();
+                (
+                    self.allowed_to_stealth_runtime(obj_guard, now, stealth_owner_id),
+                    status.contains(ObjectStatusMaskType::STEALTHED),
+                    status.contains(ObjectStatusMaskType::DETECTED),
+                    obj_guard.is_locally_controlled(),
+                )
+            })
+            .unwrap_or((false, false, false, false));
 
         if allowed {
-            if now >= self.runtime.allowed_frame {
-                // C++ StealthUpdate.cpp:727-731 — SoundStealthOn when gaining STEALTHED.
-                if !was_stealthed {
-                    play_object_stealth_sound(self.object_id, true);
-                }
-                self.set_status_flag(ObjectStatusMaskType::STEALTHED, true)?;
+            // C++ StealthUpdate.cpp:719-723 — while the re-stealth delay is
+            // pending, leave DETECTED and every downstream side effect frozen.
+            if self.runtime.allowed_frame > now {
+                return Ok(());
             }
+            // C++ StealthUpdate.cpp:727-731 — SoundStealthOn when gaining STEALTHED.
+            if !was_stealthed {
+                play_object_stealth_sound(self.object_id, true);
+            }
+            self.set_status_flag(ObjectStatusMaskType::STEALTHED, true)?;
         } else {
             self.runtime.allowed_frame = now.saturating_add(stealth_delay);
             // C++ StealthUpdate.cpp:742-746 — destalth still plays SoundStealthOn.
@@ -696,9 +704,10 @@ impl StealthController {
                     owner.reschedule_installed_update(self.data.handle(), frame.saturating_add(1));
                 }
             }
-        } else if self.disguised || self.is_disguised() {
+        } else if self.disguised {
+            // C++ keeps m_disguised set through the reveal transition and
+            // clears it only in the halfpoint visual swap.
             self.begin_disguise_reveal();
-            self.disguised = false;
         }
     }
 
@@ -781,8 +790,10 @@ impl StealthController {
         let owner_id = self.calc_stealth_owner();
         let (stealth_delay, _, order_idles) = self.stealth_rules_for(owner_id);
 
-        // C++ StealthUpdate.cpp:875-878 — permanently strip an active disguise.
-        if self.is_disguised() || self.disguised {
+        // C++ StealthUpdate.cpp:875-878 calls disguiseAsObject(NULL) whenever
+        // a disguise template exists; that call only starts the reveal once
+        // the disguise itself is installed (m_disguised).
+        if self.is_disguised() {
             self.set_disguise(None, TheGameLogic::get_frame());
         }
 
@@ -793,19 +804,9 @@ impl StealthController {
             self.runtime.detection_expires_frame = now.saturating_add(num_frames);
         }
 
-        self.set_detected_status();
 
         if order_idles {
             self.order_idle_enemies_to_attack();
-        }
-    }
-
-    fn set_detected_status(&self) {
-        if let Err(err) = self.set_status_flag(ObjectStatusMaskType::DETECTED, true) {
-            warn!(
-                "Failed to mark object {} as detected: {}",
-                self.object_id, err
-            );
         }
     }
 
@@ -1014,9 +1015,13 @@ impl StealthController {
         if (flags & STEALTH_ONLY_WITH_BLACK_MARKET) != 0
             && self.runtime.next_black_market_check_frame < current_frame
         {
-            self.runtime.next_black_market_check_frame = current_frame
-                .saturating_add(self.data.read().tuning.black_market_check_frames)
-                .saturating_add(game_logic_random_value(0, 10));
+            // C++ StealthUpdate.cpp:283 advances the prior schedule rather
+            // than re-anchoring the cadence at the current frame.
+            self.runtime.next_black_market_check_frame = self
+                .runtime
+                .next_black_market_check_frame
+                .wrapping_add(self.data.read().tuning.black_market_check_frames)
+                .wrapping_add(game_logic_random_value(0, 10));
 
             if !self.check_black_market_available(object) {
                 return false;
@@ -1129,10 +1134,9 @@ impl StealthController {
                         for rider_id in contain_guard.get_contained_objects().iter() {
                             let Some(attacking) =
                                 OBJECT_REGISTRY.with_object(*rider_id, |rider_guard| {
-                                    let rider_status = rider_guard.get_status_bits();
-                                    rider_status.contains(ObjectStatusMaskType::IS_ATTACKING)
-                                        || rider_status
-                                            .contains(ObjectStatusMaskType::IS_FIRING_WEAPON)
+                                    rider_guard
+                                        .get_status_bits()
+                                        .contains(ObjectStatusMaskType::IS_ATTACKING)
                                 })
                             else {
                                 continue;
@@ -1787,9 +1791,13 @@ mod tests {
                 object.is_stealthed(),
             )
         };
+        let deadline = module.lock().unwrap().runtime.detection_expires_frame;
         OBJECT_REGISTRY.unregister_object(object_id);
 
-        assert!(detected);
+        // C++ markAsDetected only extends the detection deadline; the next
+        // StealthUpdate tick reconciles OBJECT_STATUS_DETECTED.
+        assert!(!detected);
+        assert!(deadline > 0);
         assert!(!cloaked);
     }
 
@@ -1927,6 +1935,7 @@ mod tests {
             player_index: 3,
         }), 0);
         assert!(controller.is_disguised());
+        controller.disguised = true;
 
         controller.mark_as_detected();
         assert!(!controller.is_disguised());
