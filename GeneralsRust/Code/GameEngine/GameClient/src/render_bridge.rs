@@ -34,6 +34,7 @@ use generals_sim::w3d_ghost::{
     RenderSubObjectSnapshot, W3DGhostSceneId, W3DGhostSnapshotCapture, W3DGhostSnapshotKey,
 };
 use ww3d_assets::AssetManager;
+use ww3d_assets::assets::RenderObj as _;
 use ww3d_assets::prototypes::MeshPrototype;
 use ww3d_core::animation::{AnimationController, AnimationMode, Hierarchy, Pivot};
 use ww3d_core::lighting::{Light, LightEnvironment, LightType};
