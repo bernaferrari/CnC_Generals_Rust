@@ -54,12 +54,8 @@ impl GameLogic {
         producer: Option<ObjectId>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Vec<ObjectId> {
-        use crate::game_logic::host_mines::{
-            apply_cluster_mines_drop_variance, cluster_mines_drop_unit_samples,
-        };
-        let seed = producer.map(|p| p.0).unwrap_or(0).wrapping_add(self.frame);
-        let (ux, uy) = cluster_mines_drop_unit_samples(seed);
-        let center = apply_cluster_mines_drop_variance(center, ux, uy);
+        use crate::game_logic::host_mines::apply_cluster_mines_drop_variance;
+        let center = apply_cluster_mines_drop_variance(center, &self.logic_random);
         self.place_cluster_mines_unvaried_with_effects(team, center, producer, None, effects)
     }
 

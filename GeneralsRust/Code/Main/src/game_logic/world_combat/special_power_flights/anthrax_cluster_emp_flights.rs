@@ -445,12 +445,8 @@ impl GameLogic {
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects)?;
         }
         for (team, owner_player_id, target, producer, plane_pos, plane_vel) in drops {
-            use crate::game_logic::host_mines::{
-                apply_cluster_mines_drop_variance, cluster_mines_drop_unit_samples,
-            };
-            let seed = producer.0.wrapping_add(self.frame);
-            let (ux, uy) = cluster_mines_drop_unit_samples(seed);
-            let target = apply_cluster_mines_drop_variance(target, ux, uy);
+            use crate::game_logic::host_mines::apply_cluster_mines_drop_variance;
+            let target = apply_cluster_mines_drop_variance(target, &self.logic_random);
             let drop_pos = cluster_mines_payload_drop_pos(plane_pos);
             // C++ ObjectCreationList.cpp:437: `newObject(payloadTmpl, owner)` —
             // the bomb joins the controlling player's default Team, not a

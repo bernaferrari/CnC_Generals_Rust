@@ -1888,24 +1888,23 @@ fn bored_dozer_arms_mine_clearing_weaponset() {
 
 #[test]
 fn cluster_mines_drop_variance_offsets_field() {
-    use crate::game_logic::host_mines::cluster_smart_border_positions;
     let mut logic = GameLogic::new();
+    // C++ DeliverPayloadAIUpdate.cpp:721-726 consumes the shared logic stream
+    // X then Y. Script the first draw high and the second low; C++ horizontal
+    // Y is host horizontal Z.
+    logic.logic_random.script_unit_real(1.0);
+    logic.logic_random.script_unit_real(0.0);
     let click = Vec3::new(100.0, 0.0, 200.0);
     let ids = logic.place_cluster_mines(Team::China, click, Some(ObjectId(7)));
     assert!(!ids.is_empty());
-    let raw = cluster_smart_border_positions(click);
-    let placed: Vec<Vec3> = ids
-        .iter()
-        .filter_map(|id| logic.host_object(*id).map(|o| o.get_position()))
-        .collect();
-    let raw_cx: f32 = raw.iter().map(|p| p.x).sum::<f32>() / raw.len() as f32;
-    let pl_cx: f32 = placed.iter().map(|p| p.x).sum::<f32>() / placed.len() as f32;
-    let raw_cz: f32 = raw.iter().map(|p| p.z).sum::<f32>() / raw.len() as f32;
-    let pl_cz: f32 = placed.iter().map(|p| p.z).sum::<f32>() / placed.len() as f32;
-    assert!(
-        (raw_cx - pl_cx).abs() > 0.05 || (raw_cz - pl_cz).abs() > 0.05,
-        "DropVariance must offset the SmartBorder field from the click"
-    );
+    assert_eq!(logic.logic_random.script_remaining(), 0);
+    for id in ids {
+        let pos = logic.host_object(id).expect("placed mine").get_position();
+        assert!(
+            (pos.x - 120.0).abs() < 0.01 && (pos.z - 180.0).abs() < 0.01,
+            "scripted shared-stream draws must place the field at +20 host X / -20 host Z, got {pos:?}"
+        );
+    }
 }
 
 #[test]

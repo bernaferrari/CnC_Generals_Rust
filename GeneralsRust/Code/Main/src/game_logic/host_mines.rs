@@ -1067,13 +1067,6 @@ pub fn mine_clear_pre_attack_frames(is_worker: bool, template_name: &str) -> u32
     }
 }
 
-/// Deterministic DropVariance unit samples in [0, 1] (not a fixed 0.5).
-pub fn cluster_mines_drop_unit_samples(seed: u32) -> (f32, f32) {
-    let ux = crate::game_logic::host_rng_residual::pure_logic_random_real(seed, 0, 0.0, 1.0);
-    let uy = crate::game_logic::host_rng_residual::pure_logic_random_real(seed, 1, 0.0, 1.0);
-    (ux, uy)
-}
-
 /// Retail ClusterMinesBomb GenerateMinefieldBehavior DistanceAroundObject residual.
 pub const CLUSTER_MINES_DISTANCE_AROUND_OBJECT: f32 = 80.0;
 
@@ -1572,19 +1565,27 @@ pub fn can_place_timed_charge(active_timed_count: u32) -> bool {
     active_timed_count < BURTON_MAX_TIMED_CHARGES
 }
 
-/// Apply SUPERWEAPON_ClusterMines DropVariance residual to a delivery center.
+/// Apply SUPERWEAPON_ClusterMines DropVariance from the shared logic stream.
 ///
-/// Unit-sample residual (not full GameLogicRandom stream): sample in [-var, +var]
-/// via a deterministic host unit sample in [0, 1].
-pub fn apply_cluster_mines_drop_variance(center: Vec3, unit_x: f32, unit_y: f32) -> Vec3 {
+/// C++ DeliverPayloadAIUpdate.cpp:721-726 draws X, then Y, then Z whenever
+/// each axis variance is positive. Host vectors are Y-up: C++ X/Y horizontal
+/// map to host X/Z and C++ Z vertical maps to host Y.
+pub fn apply_cluster_mines_drop_variance(
+    center: Vec3,
+    random: &game_engine::common::random_value::SessionRandom,
+) -> Vec3 {
     let (vx, vy, vz) = CLUSTER_MINES_DROP_VARIANCE;
-    let ux = unit_x.clamp(0.0, 1.0);
-    let uy = unit_y.clamp(0.0, 1.0);
-    Vec3::new(
-        center.x + (ux * 2.0 - 1.0) * vx,
-        center.y + 0.0 * vz, // Z variance residual is 0 in retail OCL
-        center.z + (uy * 2.0 - 1.0) * vy,
-    )
+    let mut out = center;
+    if vx > 0.0 {
+        out.x += random.next_real(-vx, vx);
+    }
+    if vy > 0.0 {
+        out.z += random.next_real(-vy, vy);
+    }
+    if vz > 0.0 {
+        out.y += random.next_real(-vz, vz);
+    }
+    out
 }
 
 /// Positions for a residual cluster-mine ring around `center`.
@@ -2080,22 +2081,27 @@ mod tests {
     }
 
     #[test]
-    fn cluster_mines_drop_variance_behavior() {
+    fn cluster_mines_drop_variance_uses_shared_logic_stream_in_cpp_axis_order() {
         let center = Vec3::new(100.0, 0.0, 200.0);
-        // unit 0.5 → no offset residual mid-sample
-        let mid = apply_cluster_mines_drop_variance(center, 0.5, 0.5);
-        assert!((mid.x - 100.0).abs() < 0.01);
-        assert!((mid.z - 200.0).abs() < 0.01);
-        // unit 1.0 → +variance on X/Y residual
-        let hi = apply_cluster_mines_drop_variance(center, 1.0, 1.0);
-        assert!((hi.x - 120.0).abs() < 0.01);
-        assert!((hi.z - 220.0).abs() < 0.01);
-        // unit 0.0 → -variance
-        let lo = apply_cluster_mines_drop_variance(center, 0.0, 0.0);
-        assert!((lo.x - 80.0).abs() < 0.01);
-        assert!((lo.z - 180.0).abs() < 0.01);
-        // Z variance residual is 0
-        assert!((hi.y - center.y).abs() < 0.01);
+        let random = game_engine::common::random_value::SessionRandom::default();
+
+        // Evidence: C++ DeliverPayloadAIUpdate.cpp:721-726 draws X first,
+        // then Y; Z variance is zero for SUPERWEAPON_ClusterMines and draws
+        // nothing. Reproduce those two shared-stream steps independently.
+        let mut expected = random.snapshot();
+        let expected_x = expected.next_real(-20.0, 20.0);
+        let expected_cpp_y = expected.next_real(-20.0, 20.0);
+
+        let varied = apply_cluster_mines_drop_variance(center, &random);
+        assert!((varied.x - (center.x + expected_x)).abs() < 0.001);
+        // C++ horizontal Y is the host Y-up vector's horizontal Z component.
+        assert!((varied.z - (center.z + expected_cpp_y)).abs() < 0.001);
+        assert!((varied.y - center.y).abs() < f32::EPSILON);
+        assert_eq!(
+            random.snapshot(),
+            expected,
+            "cluster DropVariance must consume exactly the live X/Y logic draws"
+        );
     }
 
     #[test]
@@ -2356,18 +2362,6 @@ mod tests {
         );
         assert_eq!(mine_clear_pre_attack_frames(true, "GLAInfantryWorker"), 30);
         assert_eq!(mine_clear_pre_attack_frames(true, "TestDozer"), 36);
-    }
-
-    #[test]
-    fn cluster_drop_samples_are_not_always_midpoint() {
-        let (a, b) = cluster_mines_drop_unit_samples(1);
-        let (c, d) = cluster_mines_drop_unit_samples(99);
-        assert!((0.0..=1.0).contains(&a) && (0.0..=1.0).contains(&b));
-        assert!(
-            (a - 0.5).abs() > 1e-3 || (b - 0.5).abs() > 1e-3 || (c - 0.5).abs() > 1e-3,
-            "DropVariance samples must scatter"
-        );
-        let _ = d;
     }
 
     #[test]
