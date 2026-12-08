@@ -7,6 +7,7 @@ use gamelogic::object::registry::OBJECT_REGISTRY;
 
 struct ObjectNugget {
     calls: std::sync::mpsc::Sender<String>,
+    catalog: Arc<RwLock<FXListStore>>,
 }
 
 impl FXNugget for ObjectNugget {
@@ -28,8 +29,8 @@ impl FXNugget for ObjectNugget {
         let name = owner.get_template().get_name().as_str().to_owned();
         // A synchronous nugget can admit another FX definition. The bridge
         // must retain the immutable FX Arc, not the catalog read guard.
-        let catalog = super::fx_list_store_handle();
-        let _catalog = catalog
+        let _catalog = self
+            .catalog
             .try_write()
             .expect("FX definition lookup guard must end before callback");
         self.calls.send(name).unwrap();
@@ -52,7 +53,14 @@ fn actual_bridge_uses_borrowed_owner_and_never_relocks_admitted_owner() {
     const OBJECT_ID: u32 = 0x00F8_0B10;
     const FX_NAME: &str = "FX_BorrowedOwnerContract";
     assert!(OBJECT_REGISTRY.get_object(OBJECT_ID).is_none());
-    assert!(with_fx_list_store(|s| s.find_fx_list(FX_NAME).is_none()));
+    let catalog = Arc::new(RwLock::new(FXListStore::new()));
+    assert!(
+        catalog
+            .read()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .find_fx_list(FX_NAME)
+            .is_none()
+    );
     gamelogic::player::player_list()
         .write()
         .unwrap()
@@ -60,11 +68,21 @@ fn actual_bridge_uses_borrowed_owner_and_never_relocks_admitted_owner() {
     let (recorded, calls) = std::sync::mpsc::channel();
     let mut observed = Vec::new();
     let mut fx = FXList::new();
-    fx.add_fx_nugget(Box::new(ObjectNugget { calls: recorded }));
-    with_fx_list_store_mut(|s| s.add_fx_list(FX_NAME.into(), fx));
+    fx.add_fx_nugget(Box::new(ObjectNugget {
+        calls: recorded,
+        catalog: Arc::clone(&catalog),
+    }));
+    catalog
+        .write()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .add_fx_list(FX_NAME.into(), fx);
     let fx_id = NameKeyGenerator::name_to_key(FX_NAME) as FXListId;
     let shroud = Arc::new(Mutex::new(generals_sim::shroud::ShroudManager::new()));
-    let bridge = FXListManagerBridge::new_fixture(None, generals_sim::shroud::ShroudVisibility::new(shroud));
+    let bridge = FXListManagerBridge::new_fixture(
+        None,
+        generals_sim::shroud::ShroudVisibility::new(shroud),
+        catalog,
+    );
 
     let foreign = Arc::new(RwLock::new(Object::new_raw(
         Arc::new(DefaultThingTemplate::new("FX_ForeignOwner".into())),

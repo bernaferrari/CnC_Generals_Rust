@@ -77,9 +77,10 @@ impl FXListManagerBridge {
     fn new_fixture(
         world: Option<&Arc<WorldServices>>,
         shroud_visibility: generals_sim::shroud::ShroudVisibility,
+        catalog: Arc<RwLock<FXListStore>>,
     ) -> Self {
         let mut bridge = Self::new(world, shroud_visibility);
-        bridge.fixture_catalog = Some(fx_list_store_handle());
+        bridge.fixture_catalog = Some(catalog);
         bridge
     }
 
@@ -289,18 +290,6 @@ fn host_fx_obj_is_visible(
     }
 }
 
-#[cfg(test)]
-fn do_named_fx_obj(
-    name: &str,
-    primary_id: Option<u32>,
-    secondary_id: Option<u32>,
-    shroud_visibility: Option<&generals_sim::shroud::ShroudVisibility>,
-) -> bool {
-    let Some(fx) = with_fx_list_store(|store| store.find_fx_list(name)) else {
-        return false;
-    };
-    do_resolved_fx_obj_in_world(&fx, primary_id, secondary_id, shroud_visibility, None)
-}
 
 fn do_resolved_fx_obj_in_world(
     fx: &FXList,
@@ -1106,48 +1095,6 @@ impl Default for FXListStore {
 }
 
 
-// Test-only fallback when no live GameClient is bound. C++ `TheFXListStore`
-// is one persistent singleton; an ephemeral per-call store would drop every
-// `add_fx_list` in tests (hq-2qedt.39). Kept behind cfg(test) so production
-// stays free of process-wide TLS (globals budget).
-#[cfg(test)]
-thread_local! {
-    static TEST_FX_LIST_STORE: std::cell::RefCell<Option<std::sync::Arc<RwLock<FXListStore>>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// Handle to the FX catalog for this client (or a test/ephemeral fallback).
-pub fn fx_list_store_handle() -> std::sync::Arc<RwLock<FXListStore>> {
-    #[cfg(test)]
-    {
-        return TEST_FX_LIST_STORE.with(|slot| {
-            slot.borrow_mut()
-                .get_or_insert_with(|| std::sync::Arc::new(RwLock::new(FXListStore::new())))
-                .clone()
-        });
-    }
-    #[cfg(not(test))]
-    {
-        std::sync::Arc::new(RwLock::new(FXListStore::new()))
-    }
-}
-
-pub fn with_fx_list_store<R>(f: impl FnOnce(&FXListStore) -> R) -> R {
-    let handle = fx_list_store_handle();
-    let guard = handle.read().unwrap_or_else(|e| e.into_inner());
-    f(&*guard)
-}
-
-pub fn with_fx_list_store_mut<R>(f: impl FnOnce(&mut FXListStore) -> R) -> R {
-    let handle = fx_list_store_handle();
-    let mut guard = handle.write().unwrap_or_else(|e| e.into_inner());
-    f(&mut *guard)
-}
-
-/// C++ `SoundFXNugget::m_soundName` values authored inside `name`.
-pub fn sound_names_for_fx_list(name: &str) -> Vec<String> {
-    with_fx_list_store(|s| s.sound_names(name))
-}
 
 pub fn init_fx_list_store() -> Result<(), Box<dyn std::error::Error>> {
     // Idempotent per Common bag (each engine registers into its own INI).
@@ -1211,10 +1158,6 @@ fn parse_fx_list_entry(
 
 fn parse_fx_list_definition(ini: &mut INI) -> INIResult<()> {
     let (_name, definition) = parse_fx_list_entry(ini)?;
-    #[cfg(test)]
-    with_fx_list_store_mut(|store| {
-        store.add_fx_list(_name, FXList::from_definition(&definition));
-    });
     game_engine::common::ini::ini_fx_list::get_fx_list_store_mut().add_fx_list(definition);
     Ok(())
 }
@@ -2530,7 +2473,9 @@ mod tests {
     #[test]
     fn dispatch_releases_catalog_guard_before_nugget_callbacks() {
         crate::test_support::ensure_ambient_host();
-        struct WritesCatalog;
+        struct WritesCatalog {
+            catalog: Arc<RwLock<FXListStore>>,
+        }
         impl FXNugget for WritesCatalog {
             fn do_fx_pos(
                 &self,
@@ -2540,24 +2485,39 @@ mod tests {
                 _: Option<&Coord3D>,
                 _: f32,
             ) {
-                let handle = fx_list_store_handle();
-                let mut store = handle
+                let mut store = self
+                    .catalog
                     .try_write()
                     .expect("dispatch must release catalog read guard before callbacks");
                 store.add_fx_list("FX_CallbackAdmitted".into(), FXList::new());
             }
         }
+        let catalog = Arc::new(RwLock::new(FXListStore::new()));
         let mut fx = FXList::new();
-        fx.add_fx_nugget(Box::new(WritesCatalog));
-        with_fx_list_store_mut(|s| { s.add_fx_list("FX_CallbackSource".into(), fx); });
-        assert!(do_named_fx_obj("FX_CallbackSource", None, None, None));
+        fx.add_fx_nugget(Box::new(WritesCatalog {
+            catalog: Arc::clone(&catalog),
+        }));
+        catalog
+            .write()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .add_fx_list("FX_CallbackSource".into(), fx);
+        let fx = catalog
+            .read()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .find_fx_list("FX_CallbackSource")
+            .expect("source fx");
+        assert!(do_resolved_fx_obj_in_world(&fx, None, None, None, None));
         assert!(
-            with_fx_list_store(|s| s.find_fx_list("FX_CallbackAdmitted")).is_some()
+            catalog
+                .read()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .find_fx_list("FX_CallbackAdmitted")
+                .is_some()
         );
     }
 
     #[test]
-    fn shared_rules_feed_client_and_logic_without_consuming_rng() {
+    fn shared_rules_feed_explicit_client_catalog_and_logic_without_consuming_rng() {
         crate::test_support::ensure_ambient_host();
         use game_engine::common::ini::ini_fx_list::{
             Distribution, FXNugget as Rule, get_fx_list_store as authored_store,
@@ -2569,8 +2529,11 @@ mod tests {
             parse_fx_list_definition(ini)
         })
         .unwrap();
+
+        let mut client_catalog = FXListStore::new();
+        assert_eq!(client_catalog.apply_source(source).unwrap(), 1);
         assert_eq!(
-            sound_names_for_fx_list("FX_SharedRulesAdapter"),
+            client_catalog.sound_names("FX_SharedRulesAdapter"),
             ["Before", "After"]
         );
         assert!(
@@ -2585,7 +2548,11 @@ mod tests {
         assert_eq!((radius.minimum, radius.maximum), (3.0, 17.0));
         assert_eq!(height.distribution, Distribution::Gaussian);
         assert_eq!(
-            with_fx_list_store(|s| s.find_fx_list("FX_SharedRulesAdapter").unwrap().nuggets.len()),
+            client_catalog
+                .find_fx_list("FX_SharedRulesAdapter")
+                .unwrap()
+                .nuggets
+                .len(),
             3
         );
     }
@@ -2651,12 +2618,14 @@ mod tests {
         ini.with_inline_source(&source, |ini| ini.parse_current_file())
             .unwrap_or_else(|error| panic!("retail {} must parse: {error:?}", path.display()));
 
-        let tank = with_fx_list_store(|store| {
-            store
-                .find_fx_list("WeaponFX_GenericTankGun")
-                .expect("known retail runtime FXList stored")
-                .clone()
-        });
+        let mut catalog = FXListStore::new();
+        catalog
+            .apply_source(&source)
+            .unwrap_or_else(|error| panic!("retail {} must parse: {error:?}", path.display()));
+        let tank = catalog
+            .find_fx_list("WeaponFX_GenericTankGun")
+            .expect("known retail runtime FXList stored")
+            .clone();
         assert!(tank.nuggets.len() >= 4);
     }
 

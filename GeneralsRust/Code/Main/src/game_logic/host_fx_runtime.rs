@@ -95,12 +95,6 @@ impl crate::game_logic::GameLogic {
     pub(crate) fn reset_fx_definitions(&mut self) {
         self.session_view.fx.catalog = self.session_view.fx.baseline.clone();
     }
-    #[cfg(test)]
-    pub(crate) fn admit_fx_definitions(&mut self) {
-        // Compatibility for older test fixtures; native startup admits an owner.
-        let catalog = game_client::fx_list::with_fx_list_store(|s| s.clone());
-        self.admit_fx_catalog(catalog);
-    }
 }
 impl HostFxRuntime<'_, '_> {
     fn view(&mut self) -> Result<&mut (dyn crate::game_logic::NativeViewEffects + '_), String> {

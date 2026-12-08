@@ -736,19 +736,11 @@ mod owner_tests;
 
 /// Sound nugget names (`m_soundName`) authored inside `name`.
 ///
-/// Prefers the live GameClient FXList store (the runner's source of truth).
-/// Falls back to the Common INI store when the client store has no entry.
+/// Reads the Common INI catalog directly.
 pub fn sound_names_for_fx_list(name: &str) -> Vec<String> {
     let name = strip_fx_list_prefix(name);
     if is_none_fx_list(name) {
         return Vec::new();
-    }
-    #[cfg(feature = "game_client")]
-    {
-        let names = game_client::fx_list::sound_names_for_fx_list(name);
-        if !names.is_empty() {
-            return names;
-        }
     }
     common_ini_sound_names(name)
 }

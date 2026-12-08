@@ -39,7 +39,6 @@ impl game_client::fx_list::FXNugget for Nugget {
     }
     fn do_fx_obj_host(&self, primary: &HostFxObjectPose, _: Option<&HostFxObjectPose>) {
         // No catalog lock may span a callback. This is the real client nugget.
-        game_client::fx_list::with_fx_list_store_mut(|_| {});
         self.events
             .send(Effect {
                 name: self.name,

@@ -170,12 +170,18 @@ impl FXNugget for ResolutionNugget {
     }
 }
 
-fn install_resolution_fx(name: &str) -> mpsc::Receiver<ResolutionObservation> {
+fn install_resolution_fx(
+    name: &str,
+) -> (Arc<RwLock<FXListStore>>, mpsc::Receiver<ResolutionObservation>) {
     let (sender, receiver) = mpsc::channel();
     let mut fx = FXList::new();
     fx.add_fx_nugget(Box::new(ResolutionNugget(sender)));
-    with_fx_list_store_mut(|store| store.add_fx_list(name.into(), fx));
-    receiver
+    let catalog = Arc::new(RwLock::new(FXListStore::new()));
+    catalog
+        .write()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .add_fx_list(name.into(), fx);
+    (catalog, receiver)
 }
 
 fn live_object(id: u32, template: &str, position: Coord3D) -> Arc<RwLock<Object>> {
@@ -249,8 +255,8 @@ fn receiving_world_resolves_live_objects_instead_of_foreign_active_world() {
         &live_object(SECONDARY_ID, "FX_ForeignSecondary", foreign_secondary_pos),
     );
 
-    let observations = install_resolution_fx(FX);
-    let manager = FXListManagerBridge::new_fixture(Some(&owner), owner.shroud_visibility());
+    let (catalog, observations) = install_resolution_fx(FX);
+    let manager = FXListManagerBridge::new_fixture(Some(&owner), owner.shroud_visibility(), catalog);
     let key = NameKeyGenerator::name_to_key_on(owner.common(), FX);
     // Neither the FX key nor the object IDs should resolve through the peer.
     gamelogic::system::engine_stores::with_world_services(&foreign, || {
@@ -287,12 +293,16 @@ impl FXNugget for PositionalNugget {
     }
 }
 
-fn install_positional_fx(name: &str) -> mpsc::Receiver<()> {
+fn install_positional_fx(name: &str) -> (Arc<RwLock<FXListStore>>, mpsc::Receiver<()>) {
     let (sender, receiver) = mpsc::channel();
     let mut fx = FXList::new();
     fx.add_fx_nugget(Box::new(PositionalNugget(sender)));
-    with_fx_list_store_mut(|store| store.add_fx_list(name.into(), fx));
-    receiver
+    let catalog = Arc::new(RwLock::new(FXListStore::new()));
+    catalog
+        .write()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .add_fx_list(name.into(), fx);
+    (catalog, receiver)
 }
 
 fn shrouded_positional_world(local_index: i32, reveal_mask: u32, pos: Coord3D) -> Arc<WorldServices> {
@@ -308,8 +318,17 @@ fn shrouded_positional_world(local_index: i32, reveal_mask: u32, pos: Coord3D) -
     world
 }
 
-fn run_positional_fx_in_owner(fx_name: &str, owner: &Arc<WorldServices>, pos: &Coord3D) {
-    let fx = with_fx_list_store(|store| store.find_fx_list(fx_name)).expect("positional fx");
+fn run_positional_fx_in_owner(
+    catalog: &Arc<RwLock<FXListStore>>,
+    fx_name: &str,
+    owner: &Arc<WorldServices>,
+    pos: &Coord3D,
+) {
+    let fx = catalog
+        .read()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .find_fx_list(fx_name)
+        .expect("positional fx");
     fx.do_fx_pos_with_visibility_in_world(
         Some(pos),
         None,
@@ -330,10 +349,10 @@ fn fx_visibility_exact_world_uses_owner_local_player_with_foreign_active() {
     // incorrectly suppress the owner-world FX.
     let owner = shrouded_positional_world(1, 0b10, pos);
     let foreign = shrouded_positional_world(0, 0b01, pos);
-    let observations = install_positional_fx(FX);
+    let (catalog, observations) = install_positional_fx(FX);
 
     gamelogic::system::engine_stores::with_world_services(&foreign, || {
-        run_positional_fx_in_owner(FX, &owner, &pos);
+        run_positional_fx_in_owner(&catalog, FX, &owner, &pos);
     });
 
     assert_eq!(
@@ -352,10 +371,10 @@ fn fx_visibility_exact_world_empty_owner_roster_fails_closed() {
     // invalid-viewer shroud result is fail-closed.
     let owner = shrouded_positional_world(-1, 0b01, pos);
     let foreign = shrouded_positional_world(0, 0b01, pos);
-    let observations = install_positional_fx(FX);
+    let (catalog, observations) = install_positional_fx(FX);
 
     gamelogic::system::engine_stores::with_world_services(&foreign, || {
-        run_positional_fx_in_owner(FX, &owner, &pos);
+        run_positional_fx_in_owner(&catalog, FX, &owner, &pos);
     });
 
     assert_eq!(
@@ -395,12 +414,16 @@ fn receiving_world_resolves_host_poses_instead_of_foreign_active_world() {
         host_pose(SECONDARY_ID, foreign_secondary_pos),
     );
 
-    let observations = install_resolution_fx(FX);
+    let (catalog, observations) = install_resolution_fx(FX);
     // No live objects are admitted for these IDs. The fallback host-pose
     // resolution must still read the receiving world's publication map rather
     // than the active foreign world's map.
     gamelogic::system::engine_stores::with_world_services(&foreign, || {
-        let fx = with_fx_list_store(|store| store.find_fx_list(FX)).unwrap();
+        let fx = catalog
+            .read()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .find_fx_list(FX)
+            .unwrap();
         assert!(do_resolved_fx_obj_in_world(
             &fx,
             Some(PRIMARY_ID),
@@ -459,7 +482,8 @@ fn world_registered_damage_fx_runtime_resolves_receiving_world_live_objects() {
         host_pose(SECONDARY_ID, foreign_secondary_pos),
     );
 
-    FXListManagerBridge::new_fixture(Some(&owner), owner.shroud_visibility()).install(&owner);
+    let (catalog, observations) = install_resolution_fx(FX);
+    FXListManagerBridge::new_fixture(Some(&owner), owner.shroud_visibility(), catalog).install(&owner);
     let runtime = owner
         .common()
         .system
@@ -468,7 +492,6 @@ fn world_registered_damage_fx_runtime_resolves_receiving_world_live_objects() {
         .unwrap()
         .clone()
         .expect("receiving world DamageFX runtime");
-    let observations = install_resolution_fx(FX);
     // The foreign world is deliberately active when the owner's Common runtime
     // entry is invoked. The runtime object itself must carry the receiving
     // world instead of falling through to the process-active pose registry.

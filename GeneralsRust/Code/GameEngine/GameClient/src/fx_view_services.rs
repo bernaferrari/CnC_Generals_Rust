@@ -50,11 +50,7 @@ pub(super) fn with_world_tactical_fx_view_services<R>(
         });
     };
     let mut find_list = |name: &str| {
-        if let Some(world) = world {
-            find_world_fx_list(world, name)
-        } else {
-            with_fx_list_store(|store| store.find_fx_list(name))
-        }
+        world.and_then(|world| find_world_fx_list(world, name))
     };
     // This retained Core entrypoint has no receiving GameClient borrow.
     // Leave bone lookup absent; FXListAtBonePos keeps its GameLogic Drawable fallback.

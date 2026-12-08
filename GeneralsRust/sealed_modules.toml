@@ -324,7 +324,7 @@ note = "GeneralsExp residuals persist on WindowManagerOwner; no test TLS; ownerl
 [[module]]
 path = "Code/GameEngine/GameClient/src/fx_list.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/FXList.cpp"
-note = "FXListStore ownerless calls receive a fresh empty store; no GameClient catalog, live-client peel, or test TLS."
+note = "FXListStore catalogs are explicit receiving/session owners; no GameClient catalog facade, live-client peel, ownerless store, or test TLS."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/replay_menu.rs"

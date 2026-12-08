@@ -42,7 +42,11 @@ fn actual_bridge_consumes_host_visibility_without_selecting_ambient_world() {
     let (captured, observations) = mpsc::channel();
     let mut fx = FXList::new();
     fx.add_fx_nugget(Box::new(ObjectNugget(captured)));
-    with_fx_list_store_mut(|s| s.add_fx_list(FX.into(), fx));
+    let catalog = Arc::new(RwLock::new(FXListStore::new()));
+    catalog
+        .write()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .add_fx_list(FX.into(), fx);
     let fx_id = NameKeyGenerator::name_to_key(FX) as FXListId;
     let mut pose = HostFxObjectPose {
         id: ID,
@@ -58,7 +62,7 @@ fn actual_bridge_consumes_host_visibility_without_selecting_ambient_world() {
     foreign_control
         .set_host_object_status(0, ID, generals_sim::object::ObjectShroudStatus::Clear)
         .unwrap();
-    let bridge = FXListManagerBridge::new_fixture(None, foreign_visibility);
+    let bridge = FXListManagerBridge::new_fixture(None, foreign_visibility, catalog);
     let mut foreign_pose = pose;
     foreign_pose.position = Coord3D::new(900.0, 901.0, 902.0);
     foreign_pose.is_shrouded = false;
