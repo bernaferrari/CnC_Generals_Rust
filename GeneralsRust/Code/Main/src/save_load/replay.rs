@@ -211,8 +211,12 @@ fn replay_event_type_for_command(command_type: &CommandType) -> ReplayEventType 
         CommandType::Stop => ReplayEventType::StopCommand,
         CommandType::Guard { .. } => ReplayEventType::GuardCommand,
         CommandType::CreateSelectedGroup { .. }
+        | CommandType::CreateSelectedGroupNoSound { .. }
         | CommandType::DestroySelectedGroup { .. }
-        | CommandType::RemoveFromSelectedGroup { .. } => ReplayEventType::SelectCommand,
+        | CommandType::RemoveFromSelectedGroup { .. }
+        | CommandType::CreateTeamSlot { .. }
+        | CommandType::SelectTeamSlot { .. }
+        | CommandType::AddTeamSlot { .. } => ReplayEventType::SelectCommand,
         CommandType::PurchaseScience { .. }
         | CommandType::QueueUpgrade { .. }
         | CommandType::CancelUpgrade { .. } => ReplayEventType::Upgrade,

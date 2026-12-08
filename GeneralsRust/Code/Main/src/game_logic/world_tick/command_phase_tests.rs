@@ -564,3 +564,69 @@ fn repeated_source_newgame_then_clear_cancels_guard_only_after_actual_reset() {
         },
     );
 }
+
+#[test]
+fn queued_selection_and_control_group_messages_execute_in_admission_order() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "queued_selection_and_control_group_messages_execute_in_admission_order",
+        || {
+            use crate::command_system::{CommandType, GameCommand, ModifierKeys};
+            use crate::game_logic::{KindOf, ObjectId, Player, Team, ThingTemplate};
+
+            fn command(command_type: CommandType) -> GameCommand {
+                GameCommand {
+                    command_type,
+                    player_id: 0,
+                    command_id: 0,
+                    timestamp: std::time::UNIX_EPOCH,
+                    selected_units: Vec::new(),
+                    modifier_keys: ModifierKeys::default(),
+                }
+            }
+
+            fn roster() -> (GameLogic, ObjectId, ObjectId) {
+                let mut world = GameLogic::new();
+                let mut template = ThingTemplate::new("OrderedSelectionProbe");
+                template
+                    .set_health(100.0)
+                    .add_kind_of(KindOf::Infantry)
+                    .add_kind_of(KindOf::Selectable);
+                world.templates.insert(template.name.clone(), template);
+                world.add_player(Player::new(0, Team::USA, "OrderedSelection", true));
+                let clicked = world
+                    .create_object_for_player("OrderedSelectionProbe", 0, glam::Vec3::new(0.0, 0.0, 0.0))
+                    .expect("clicked object");
+                let grouped = world
+                    .create_object_for_player("OrderedSelectionProbe", 0, glam::Vec3::new(10.0, 0.0, 0.0))
+                    .expect("grouped object");
+                world.process_player_create_team(0, 3, &[grouped]);
+                (world, clicked, grouped)
+            }
+
+            // Selection admitted before the team operation is already in the
+            // Player selection when AddTeam reads it at command execution time.
+            let (mut world, clicked, grouped) = roster();
+            world.queue_command(command(CommandType::CreateSelectedGroup {
+                create_new: true,
+                units: vec![clicked],
+            }));
+            world.queue_command(command(CommandType::AddTeamSlot { slot: 3 }));
+            world.process_commands();
+            assert_eq!(world.player_selected_objects(0), vec![clicked, grouped]);
+
+            // The reverse admission order must reverse the authoritative result:
+            // AddTeam first appends its member, then the later full selection
+            // replaces it. This is the ordering a single user-input FIFO must
+            // preserve rather than applying selection synchronously at input time.
+            let (mut world, clicked, grouped) = roster();
+            world.queue_command(command(CommandType::AddTeamSlot { slot: 3 }));
+            world.queue_command(command(CommandType::CreateSelectedGroup {
+                create_new: true,
+                units: vec![clicked],
+            }));
+            world.process_commands();
+            assert_eq!(world.player_selected_objects(0), vec![clicked]);
+        },
+    );
+}

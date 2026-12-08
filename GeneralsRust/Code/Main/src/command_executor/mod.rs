@@ -542,13 +542,39 @@ impl<'a> CommandExecutor<'a> {
 
             // Selection commands
             CommandType::CreateSelectedGroup { create_new, units } => {
-                self.execute_selection(command.player_id, *create_new, units)
+                self.execute_selection(command.player_id, *create_new, units, true)
+            }
+            CommandType::CreateSelectedGroupNoSound { create_new, units } => {
+                self.execute_selection(command.player_id, *create_new, units, false)
             }
             CommandType::DestroySelectedGroup { team_id } => {
                 self.execute_destroy_group(command.player_id, *team_id)
             }
             CommandType::RemoveFromSelectedGroup { units } => {
                 self.execute_remove_from_selection(command.player_id, units)
+            }
+            CommandType::CreateTeamSlot { slot, units } => {
+                if self.game_logic.get_player(command.player_id).is_some() {
+                    self.game_logic
+                        .process_player_create_team(command.player_id, *slot, units);
+                    CommandResult::Success
+                } else {
+                    CommandResult::InvalidCommand
+                }
+            }
+            CommandType::SelectTeamSlot { slot } => {
+                if self.game_logic.process_player_select_team(command.player_id, *slot) {
+                    CommandResult::Success
+                } else {
+                    CommandResult::InvalidCommand
+                }
+            }
+            CommandType::AddTeamSlot { slot } => {
+                if self.game_logic.process_player_add_team(command.player_id, *slot) {
+                    CommandResult::Success
+                } else {
+                    CommandResult::InvalidCommand
+                }
             }
             CommandType::ViewLastRadarEvent => self.execute_view_last_radar_event(),
             CommandType::ViewCommandCenter => {

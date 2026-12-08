@@ -426,6 +426,27 @@ pub enum CommandType {
     SetProductionPaused {
         paused: bool,
     },
+    /// `MSG_CREATE_SELECTED_GROUP_NO_SOUND`: identical authoritative selection
+    /// writeback, without the client VoiceSelect response. New variants are
+    /// appended to preserve every existing bincode discriminant.
+    CreateSelectedGroupNoSound {
+        create_new: bool,
+        units: Vec<ObjectId>,
+    },
+    /// `MSG_CREATE_TEAM0..9`; object ids are the live squad members captured
+    /// from the client drawable selection at input time.
+    CreateTeamSlot {
+        slot: u8,
+        units: Vec<ObjectId>,
+    },
+    /// `MSG_SELECT_TEAM0..9`.
+    SelectTeamSlot {
+        slot: u8,
+    },
+    /// `MSG_ADD_TEAM0..9`.
+    AddTeamSlot {
+        slot: u8,
+    },
 }
 
 /// Target types for guard command

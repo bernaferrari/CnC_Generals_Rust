@@ -354,8 +354,8 @@ impl CnCGameEngine {
             return;
         }
         // C++ SelectionXlat.cpp:734-739 always posts MSG_CREATE_SELECTED_GROUP.
-        // host_set_selection skips SelectObjects when residuals already match,
-        // so re-click must still pickAndPlay VoiceSelect (hq-bb8in).
+        // host_set_selection skips another admitted selection when residuals
+        // already match, so re-click must still pickAndPlay VoiceSelect (hq-bb8in).
         let replay_voice = self.selected_objects.as_slice() == [object_id]
             && self.host_match_selected_ids.as_deref() == Some(&[object_id][..]);
         // Wave 583: selection residual via host_set_selection.

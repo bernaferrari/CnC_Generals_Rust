@@ -1127,8 +1127,43 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 579: host selection residual — keep GameLogic selection and engine
-    /// `selected_objects` in lockstep.
+    /// Admit the authoritative half of a selection change without executing it.
+    /// The command queue is the single user-input FIFO, so this selection keeps
+    /// its exact position relative to move/attack/control-bar commands admitted
+    /// before or after it; the logic-frame command phase performs the writeback.
+    fn host_admit_selection_command(
+        &mut self,
+        player_id: u32,
+        ids: Vec<crate::game_logic::ObjectId>,
+        play_voice: bool,
+    ) {
+        let command_type = if play_voice {
+            crate::command_system::CommandType::CreateSelectedGroup {
+                create_new: true,
+                units: ids,
+            }
+        } else {
+            crate::command_system::CommandType::CreateSelectedGroupNoSound {
+                create_new: true,
+                units: ids,
+            }
+        };
+        self.host_admit_user_command(crate::command_system::GameCommand {
+            command_type,
+            player_id,
+            command_id: 0,
+            timestamp: crate::platform::wall_time_now(),
+            // Ownership validation must not reject enemy/civilian point selection;
+            // CreateSelectedGroup carries its authoritative object list in the
+            // command payload, not in the issuing-selection capture.
+            selected_units: Vec::new(),
+            modifier_keys: crate::command_system::ModifierKeys::default(),
+        });
+    }
+
+    /// C++ `SelectionXlat`: drawable/UI selection is synchronous client
+    /// feedback, while `MSG_CREATE_SELECTED_GROUP` is only admitted here and
+    /// executes authoritatively in the logic-frame command phase.
     #[inline]
     pub(super) fn host_set_selection(
         &mut self,
@@ -1138,17 +1173,10 @@ impl CnCGameEngine {
         let ids = self.remap_angry_mob_selection_ids(ids);
         let ids = self.cap_selection_ids(ids);
         self.cancel_armed_gui_command_on_selection_change(&ids);
-        // Wave 579/866/913/933: selection residual via session-control authority.
-        // Skip authority select_objects when residual already matches.
         let already =
             self.selected_objects == ids && self.host_match_selected_ids.as_ref() == Some(&ids);
         if !already {
-            self.host_game_logic_mut().apply_session_control_op(
-                crate::game_logic::SessionControlOp::SelectObjects {
-                    player_id,
-                    ids: ids.clone(),
-                },
-            ).expect("selection session operation cannot fail");
+            self.host_admit_selection_command(player_id, ids.clone(), true);
         }
         self.host_write_selection_residuals(player_id, ids);
     }
@@ -1166,8 +1194,7 @@ impl CnCGameEngine {
         let already =
             self.selected_objects == ids && self.host_match_selected_ids.as_ref() == Some(&ids);
         if !already {
-            self.host_game_logic_mut()
-                .select_objects_no_sound(player_id, ids.clone());
+            self.host_admit_selection_command(player_id, ids.clone(), false);
         }
         self.host_write_selection_residuals(player_id, ids);
     }

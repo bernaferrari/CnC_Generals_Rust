@@ -26,6 +26,7 @@ impl<'a> CommandExecutor<'a> {
         player_id: u32,
         create_new: bool,
         units: &[ObjectId],
+        play_voice: bool,
     ) -> CommandResult {
         // Selection is controlled by player identity; faction equality is not
         // ownership in a same-faction skirmish.
@@ -34,7 +35,11 @@ impl<'a> CommandExecutor<'a> {
         }
         if create_new {
             // Full replace (includes empty clear): deselect previous + select new.
-            self.game_logic.select_objects(player_id, units.to_vec());
+            if play_voice {
+                self.game_logic.select_objects(player_id, units.to_vec());
+            } else {
+                self.game_logic.select_objects_no_sound(player_id, units.to_vec());
+            }
             return CommandResult::Success;
         }
         // Additive selection residual (shift-click style).

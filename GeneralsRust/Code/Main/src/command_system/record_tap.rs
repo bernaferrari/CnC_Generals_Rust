@@ -361,6 +361,13 @@ fn apply_replay_messages(state: &mut ReplayPendingState, messages: &[GameMessage
 fn game_command_to_message(command: &GameCommand) -> Option<GameMessage> {
     use CommandType::*;
     let player = command.player_id as i32;
+    if let CreateTeamSlot { slot, units } = &command.command_type {
+        let mut message = GameMessage::with_player(GameMessageType::CreateTeamSlot(*slot), player);
+        for id in units {
+            message.append_object_id_argument(object_id_to_message(*id));
+        }
+        return Some(message);
+    }
     let message_type = match &command.command_type {
         Move { destination } | MoveTo { destination, .. } | ForceMoveTo { destination } => {
             GameMessageType::DoMoveTo(coord_from_vec3(*destination))
@@ -392,6 +399,14 @@ fn game_command_to_message(command: &GameCommand) -> Option<GameMessage> {
             *create_new,
             units.iter().copied().map(object_id_to_message).collect(),
         ),
+        CreateSelectedGroupNoSound { create_new, units } => {
+            GameMessageType::CreateSelectedGroupNoSound(
+                *create_new,
+                units.iter().copied().map(object_id_to_message).collect(),
+            )
+        },
+        SelectTeamSlot { slot } => GameMessageType::SelectTeamSlot(*slot),
+        AddTeamSlot { slot } => GameMessageType::AddTeamSlot(*slot),
         Enter { target_id } => GameMessageType::Enter(0, object_id_to_message(*target_id)),
         Dock { target_id } => GameMessageType::Dock(object_id_to_message(*target_id)),
         Repair { target_id } => GameMessageType::DoRepair(object_id_to_message(*target_id)),
@@ -625,12 +640,20 @@ fn game_message_to_host_command(message: &GameMessage) -> Option<GameCommand> {
             target: GuardTarget::Object(object_id_from_message(*id)),
             mode: guard_mode_from_i32(*mode),
         },
-        CreateSelectedGroup(create_new, units) | CreateSelectedGroupNoSound(create_new, units) => {
-            CommandType::CreateSelectedGroup {
-                create_new: *create_new,
-                units: units.iter().copied().map(object_id_from_message).collect(),
-            }
-        }
+        CreateSelectedGroup(create_new, units) => CommandType::CreateSelectedGroup {
+            create_new: *create_new,
+            units: units.iter().copied().map(object_id_from_message).collect(),
+        },
+        CreateSelectedGroupNoSound(create_new, units) => CommandType::CreateSelectedGroupNoSound {
+            create_new: *create_new,
+            units: units.iter().copied().map(object_id_from_message).collect(),
+        },
+        CreateTeamSlot(slot) => CommandType::CreateTeamSlot {
+            slot: *slot,
+            units: object_ids_from_message(message),
+        },
+        SelectTeamSlot(slot) => CommandType::SelectTeamSlot { slot: *slot },
+        AddTeamSlot(slot) => CommandType::AddTeamSlot { slot: *slot },
         Enter(_selector, id) => CommandType::Enter {
             target_id: object_id_from_message(*id),
         },

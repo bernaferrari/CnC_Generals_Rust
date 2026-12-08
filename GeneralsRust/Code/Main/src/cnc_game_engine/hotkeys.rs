@@ -55,21 +55,18 @@ impl CnCGameEngine {
         }
     }
 
-    /// C++ `Player::processSelectTeamGameMessage` / `processAddTeamGameMessage`.
-    fn record_control_group_select(&mut self, group_num: u8, add: bool) {
-        use crate::command_system::TeamSlotAction;
-
-        if let Some(local_player) = self.game_logic.local_player_id() {
-            self.game_logic.replay_pending.record_team_slot_owned(
-                local_player as i32,
-                group_num,
-                if add {
-                    TeamSlotAction::Add
-                } else {
-                    TeamSlotAction::Select
-                },
-            );
-        }
+    /// Admit a control-group operation in the same user-input FIFO as selection
+    /// and object orders. Its authoritative Player/squad mutation waits for the
+    /// logic-frame command phase; the caller only mirrors drawables synchronously.
+    fn admit_control_group_command(&mut self, command_type: crate::command_system::CommandType) {
+        self.host_admit_user_command(crate::command_system::GameCommand {
+            command_type,
+            player_id: self.current_player_id,
+            command_id: 0,
+            timestamp: crate::platform::wall_time_now(),
+            selected_units: Vec::new(),
+            modifier_keys: crate::command_system::ModifierKeys::default(),
+        });
     }
 
     /// C++ `getLiveObjects()` last member: `objlist[numObjs-1]->getDrawable()->getPosition()`.
@@ -128,13 +125,11 @@ impl CnCGameEngine {
     /// C++ `MSG_META_CREATE_TEAM` + `Player::processCreateTeamGameMessage`.
     fn create_control_group(&mut self, group_num: u8) {
         let ids = self.locally_controlled_selected_ids();
-        self.game_logic
-            .process_player_create_team(self.current_player_id, group_num, &ids);
-        self.record_control_group_create(group_num, &ids);
-        let count = self
-            .game_logic
-            .player_hotkey_squad_ids(self.current_player_id, group_num)
-            .len();
+        self.admit_control_group_command(crate::command_system::CommandType::CreateTeamSlot {
+            slot: group_num,
+            units: ids.clone(),
+        });
+        let count = ids.len();
         if count == 0 {
             info!("Cleared control group {}", group_num);
             return;
@@ -159,10 +154,11 @@ impl CnCGameEngine {
             self.host_set_selection(self.current_player_id, Vec::new());
         }
         // C++ Player::processAddTeamGameMessage updates canonical Player
-        // selection from GameLogic objects; the presentation list below only
-        // mirrors drawable selection and does not write back to that state.
-        self.game_logic
-            .process_player_add_team(self.current_player_id, group_num);
+        // selection from GameLogic objects in the ordered logic command phase;
+        // the presentation list below only mirrors drawable selection.
+        self.admit_control_group_command(crate::command_system::CommandType::AddTeamSlot {
+            slot: group_num,
+        });
         let stored = self
             .game_logic
             .live_player_hotkey_squad_ids(self.current_player_id, group_num)
@@ -185,7 +181,6 @@ impl CnCGameEngine {
         if !live_ui.is_empty() {
             self.play_sound_effect(SoundType::Select);
         }
-        self.record_control_group_select(group_num, true);
     }
 
     /// C++ `MSG_META_VIEW_TEAM`: `if (group >= 1 && group <= 10) getHotkeySquad(group)`.
@@ -230,10 +225,12 @@ impl CnCGameEngine {
         }
 
         // Player::processSelectTeamGameMessage selects all selectable objects
-        // in the squad. SelectionXlat separately filters which local drawables
-        // appear selected; that projection never mutates Player selection.
-        self.game_logic
-            .process_player_select_team(self.current_player_id, group_num);
+        // in the squad during the ordered logic command phase. SelectionXlat
+        // separately filters which local drawables appear selected; that
+        // projection never mutates Player selection.
+        self.admit_control_group_command(crate::command_system::CommandType::SelectTeamSlot {
+            slot: group_num,
+        });
         let selection = self
             .last_presentation_frame
             .as_ref()
@@ -250,7 +247,6 @@ impl CnCGameEngine {
         if !stored.is_empty() {
             self.play_sound_effect(SoundType::Select);
         }
-        self.record_control_group_select(group_num, false);
         if stored.is_empty() {
             info!("Control group {} is empty", group_num);
         }
