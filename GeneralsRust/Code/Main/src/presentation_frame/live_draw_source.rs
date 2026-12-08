@@ -86,20 +86,21 @@ pub(super) fn receiving_local_team(logic: &GameLogic, local_player_id: u32) -> T
     local_team
 }
 
-pub(super) fn current_condition_facts(
+/// C++ garrison visibility for one receiving viewer: the first occupant's
+/// DETECTED state reveals it; otherwise a concealed garrison remains visible
+/// to players whose relationship with the current controller is ALLIES.
+pub(super) fn hide_garrison_from_viewer(
     logic: &GameLogic,
     obj: &crate::game_logic::Object,
+    contained: &[crate::game_logic::ObjectId],
     local_player_id: u32,
-) -> super::draw_conditions::DrawConditionFacts {
-    let (world_is_snow, world_is_night) = super::world_env::current_model_environment(logic);
-    let first_detected = obj
-        .contained_units()
+) -> bool {
+    let first_detected = contained
         .first()
         .and_then(|id| logic.host_object(*id))
         .is_some_and(|o| o.status.detected);
     let controlling_owner = logic.player_owner_for_host_object(obj);
-    let hide_garrison = obj
-        .building_data
+    obj.building_data
         .as_ref()
         .is_some_and(|b| b.hide_garrisoned_state)
         && !first_detected
@@ -108,7 +109,17 @@ pub(super) fn current_condition_facts(
                 Some(source_owner),
                 local_player_id,
             ) != game_engine::common::game_common::Relationship::Allies
-        });
+        })
+}
+
+pub(super) fn current_condition_facts(
+    logic: &GameLogic,
+    obj: &crate::game_logic::Object,
+    local_player_id: u32,
+) -> super::draw_conditions::DrawConditionFacts {
+    let (world_is_snow, world_is_night) = super::world_env::current_model_environment(logic);
+    let hide_garrison =
+        hide_garrison_from_viewer(logic, obj, obj.contained_unit_ids(), local_player_id);
     object_condition_facts(
         obj,
         logic.get_current_frame() as u32,

@@ -50,24 +50,6 @@ impl RiderChangeRosters {
     }
 }
 
-/// Visibility of the receiving world from this local player.
-pub(super) fn hide_garrison_from_local(
-    logic: &GameLogic,
-    object: &crate::game_logic::Object,
-    local_team: crate::game_logic::Team,
-    contained: &[crate::game_logic::ObjectId],
-) -> bool {
-    let first_detected = contained
-        .first()
-        .and_then(|id| logic.host_object(*id))
-        .is_some_and(|occupant| occupant.status.detected);
-    object
-        .building_data
-        .as_ref()
-        .is_some_and(|building| building.hide_garrisoned_state)
-        && !first_detected
-        && object.team != local_team
-}
 
 /// Freeze only the source facts C++ resolves for a direct Object-backed
 /// Drawable. Host object FOW is the PartitionData COI mix stored by
@@ -624,8 +606,12 @@ impl PresentationFrame {
                 });
             // C++ GarrisonContain.cpp:1231-1236 — MODELCONDITION_GARRISONED if
             // first occupant is DETECTED or local player is apparent controller.
-            let garrison_hide_from_local =
-                hide_garrison_from_local(logic, obj, local_team, &authoritative_contained);
+            let garrison_hide_from_local = super::live_draw_source::hide_garrison_from_viewer(
+                logic,
+                obj,
+                &authoritative_contained,
+                local_player_id,
+            );
             let authoritative_contained_count = authoritative_contained.len();
             let garrison_apparent_team = if garrison_hide_from_local {
                 obj.building_data
