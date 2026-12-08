@@ -1,4 +1,6 @@
-use gamelogic::object::{draw::W3DModelDraw, drawable::with_native_terrain_track_model};
+use gamelogic::object::drawable::{
+    bind_native_receiving_track, native_receiving_track_binding, with_native_receiving_track,
+};
 use generals_presentation::draw::NativeTerrainTrackBinding;
 
 use super::BasicDrawable;
@@ -7,26 +9,21 @@ impl BasicDrawable {
     pub(crate) fn receiving_track_bindings(&mut self) -> Vec<NativeTerrainTrackBinding> {
         self.draw_modules
             .iter_mut()
-            .filter_map(|slot| {
-                with_native_terrain_track_model(slot.logic_module_mut()?, |model| {
-                    model.receiving_terrain_track().cloned()
-                })
-                .flatten()
-            })
+            .filter_map(|slot| native_receiving_track_binding(slot.logic_module_mut()?))
             .collect()
     }
 
-    pub(crate) fn with_receiving_track_model<R>(
+    pub(crate) fn bind_receiving_track(
         &mut self,
         tag: &str,
-        visit: impl FnOnce(&mut W3DModelDraw) -> R,
-    ) -> Option<R> {
+        bind: impl FnMut(&str) -> Option<NativeTerrainTrackBinding>,
+    ) -> Option<bool> {
         let module = self
             .draw_modules
             .iter_mut()
             .find(|module| module.snapshot_module_identifier() == Some(tag))?
             .logic_module_mut()?;
-        with_native_terrain_track_model(module, visit)
+        Some(bind_native_receiving_track(module, bind))
     }
 
     pub(crate) fn visit_receiving_tracks(
@@ -35,10 +32,8 @@ impl BasicDrawable {
     ) {
         for slot in &mut self.draw_modules {
             if let Some(module) = slot.logic_module_mut() {
-                let _ = with_native_terrain_track_model(module, |model| {
-                    if let Some(binding) = model.receiving_terrain_track() {
-                        visit(binding, model.track_obscured_by_shroud());
-                    }
+                let _ = with_native_receiving_track(module, |binding, obscured| {
+                    visit(binding, obscured);
                 });
             }
         }

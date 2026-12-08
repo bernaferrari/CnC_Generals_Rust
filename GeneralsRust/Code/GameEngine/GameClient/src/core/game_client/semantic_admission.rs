@@ -358,15 +358,14 @@ impl NativeDrawableOwner<'_> {
         else {
             return Ok(false);
         };
-        let bound = drawable.with_receiving_track_model(module_tag, |model| {
-            model.bind_receiving_terrain_track(|texture| {
-                let width = installed_width()?;
-                terrain.terrain_tracks_mut().bind_receiving_track(
-                    width,
-                    game_engine::map_object::MAP_XY_FACTOR,
-                    texture,
-                )
-            })
+        let mut installed_width = Some(installed_width);
+        let bound = drawable.bind_receiving_track(module_tag, |texture| {
+            let width = installed_width.take().and_then(|probe| probe())?;
+            terrain.terrain_tracks_mut().bind_receiving_track(
+                width,
+                game_engine::map_object::MAP_XY_FACTOR,
+                texture,
+            )
         });
         Ok(bound.unwrap_or(false))
     }
