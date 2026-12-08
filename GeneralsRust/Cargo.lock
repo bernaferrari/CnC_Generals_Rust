@@ -3260,7 +3260,6 @@ dependencies = [
  "env_logger",
  "event-listener",
  "flate2",
- "fontdb 0.24.0",
  "fontdue",
  "futures",
  "game_engine",
