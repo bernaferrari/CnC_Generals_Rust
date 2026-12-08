@@ -246,7 +246,7 @@ impl CnCGameEngine {
             if waypoint {
                 let selected = self.ui_selected_ids(self.current_player_id);
                 if !selected.is_empty() {
-                    self.host_queue_and_process_command_silent(
+                    self.host_admit_user_command(
                         crate::command_system::GameCommand {
                             command_type: crate::command_system::CommandType::AddWaypoint {
                                 destination: mouse_pos,
@@ -466,7 +466,7 @@ impl CnCGameEngine {
         } else {
             crate::command_system::CommandType::ForceAttackGround { location }
         };
-        self.host_queue_command(crate::command_system::GameCommand {
+        self.host_admit_user_command(crate::command_system::GameCommand {
             command_type,
             player_id: self.current_player_id,
             command_id: 0,
@@ -478,7 +478,6 @@ impl CnCGameEngine {
                 alt: false,
             },
         });
-        self.host_process_commands_with_command_sound();
     }
 
     fn host_note_right_double_click(&mut self) -> bool {
@@ -543,7 +542,7 @@ impl CnCGameEngine {
 
         let selected = self.ui_selected_ids(self.current_player_id);
         if !selected.is_empty() {
-            self.host_queue_command(crate::command_system::GameCommand {
+            self.host_admit_user_command(crate::command_system::GameCommand {
                 command_type: crate::command_system::CommandType::Guard {
                     target: crate::command_system::GuardTarget::Position(self.mouse_world_position),
                     mode: crate::game_logic::GuardMode::Normal,
@@ -558,7 +557,6 @@ impl CnCGameEngine {
                     alt: false,
                 },
             });
-            self.host_process_commands_with_command_sound();
         }
         #[cfg(feature = "game_client")]
         self.game_client
@@ -925,7 +923,7 @@ impl CnCGameEngine {
             // C++ `SelectionInfo.cpp:203-205` / `SelectionXlat.cpp:601-610`:
             // leave the click as context garrison-enter instead of replacing
             // the infantry selection with an empty box.
-            self.host_queue_command(crate::command_system::GameCommand {
+            self.host_admit_user_command(crate::command_system::GameCommand {
                 command_type: crate::command_system::CommandType::Enter { target_id },
                 player_id: self.current_player_id,
                 command_id: 0,
@@ -933,7 +931,6 @@ impl CnCGameEngine {
                 selected_units: current,
                 modifier_keys: crate::command_system::ModifierKeys::default(),
             });
-            self.host_process_commands_with_command_sound();
             return;
         }
 
@@ -1106,7 +1103,7 @@ impl CnCGameEngine {
                     };
                 }
             }
-            self.host_queue_and_process_context_click_command(
+            self.host_admit_context_click_command(
                 command,
                 origin,
                 physical_context_gesture,
@@ -1125,7 +1122,7 @@ impl CnCGameEngine {
         // Fail-closed terrain fallback residual: move if the context path did
         // not synthesize a command. Factories set rally instead (CommandXlat.cpp:2180).
         if self.host_selection_can_set_rally() {
-            self.host_queue_and_process_command_silent(crate::command_system::GameCommand {
+            self.host_admit_user_command(crate::command_system::GameCommand {
                 command_type: crate::command_system::CommandType::SetRallyPoint {
                     location: mouse_pos,
                 },
@@ -1176,11 +1173,11 @@ impl CnCGameEngine {
         }
     }
 
-    /// Run the normal synchronous command authority path, then bind a physical
-    /// Gather attempt to its executor-confirmed carrier subset. Injected,
-    /// runtime-host, and AI commands have no physical attempt and are consumed
-    /// without ever entering `physical_gather_carrier_ids`.
-    fn host_queue_and_process_context_click_command(
+    /// Admit a context-click command, then bind a physical Gather attempt to
+    /// its executor-confirmed carrier subset when acceptance evidence exists.
+    /// Injected, runtime-host, and AI commands have no physical attempt and are
+    /// consumed without ever entering `physical_gather_carrier_ids`.
+    fn host_admit_context_click_command(
         &mut self,
         command: crate::command_system::GameCommand,
         origin: MouseInputOrigin,
@@ -1191,11 +1188,15 @@ impl CnCGameEngine {
             origin,
             physical_context_gesture,
         );
-        self.host_queue_and_process_command(command);
+        self.host_admit_user_command(command);
 
-        // `host_queue_and_process_command` is synchronous. Always consume the
-        // transient events, even for nonphysical clicks, so background/AI
-        // Gather traffic cannot accumulate or be matched by a later input.
+        // Command execution is now deferred to the logic-frame command phase,
+        // so no acceptance emitted by this command can already be present here.
+        // Keep consuming transient events, even for nonphysical clicks, so
+        // background/AI Gather traffic cannot accumulate or be matched by a
+        // later input. Wave 6 owns re-correlating deferred acceptance with the
+        // physical attempt; until then this drain is tolerant but the physical
+        // gather proof can miss the command admitted above.
         let accepted_gathers = self.host_game_logic_mut().take_accepted_gather_commands();
         let Some(attempt) = physical_attempt else {
             return;
@@ -1225,8 +1226,9 @@ impl CnCGameEngine {
         tracked_carriers: &HashSet<ObjectId>,
         playability: &mut InteractivePlayabilityEvidence,
     ) {
-        // Physical input consumes its own acceptance synchronously; drain any
-        // simulation-origin acceptances even when physical evidence is ineligible.
+        // Deferred user commands cannot have their acceptance consumed at the
+        // input gesture yet; drain simulation-origin acceptances even when
+        // physical evidence is ineligible. Wave 6 owns re-correlation.
         let _ = logic.take_accepted_gather_commands();
         let dropoffs = logic.take_supply_dropoff_events();
         if dropoffs.is_empty() || !eligible {

@@ -800,7 +800,7 @@ impl CnCGameEngine {
         if builders.is_empty() {
             return;
         }
-        self.host_queue_command(crate::command_system::GameCommand {
+        self.host_admit_user_command(crate::command_system::GameCommand {
             command_type: crate::command_system::CommandType::ResumeConstruction { target_id },
             player_id,
             command_id: 0,
@@ -808,7 +808,6 @@ impl CnCGameEngine {
             selected_units: builders,
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });
-        self.host_process_commands_with_command_sound();
         // C++ resume construction has no invented HUD toast.
     }
 
@@ -1215,7 +1214,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        self.host_queue_command(crate::command_system::GameCommand {
+        self.host_admit_user_command(crate::command_system::GameCommand {
             command_type: crate::command_system::CommandType::Stop,
             player_id: self.current_player_id,
             command_id: 0,
@@ -1227,7 +1226,6 @@ impl CnCGameEngine {
                 alt: false,
             },
         });
-        self.host_process_commands_with_command_sound();
     }
 
     pub(super) fn select_all_friendly_moving(&mut self) {

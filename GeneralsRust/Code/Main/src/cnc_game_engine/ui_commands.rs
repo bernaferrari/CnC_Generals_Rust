@@ -499,7 +499,7 @@ impl CnCGameEngine {
                 }
             }
         };
-        self.host_queue_and_process_command_silent(crate::command_system::GameCommand {
+        self.host_admit_user_command(crate::command_system::GameCommand {
             command_type,
             player_id,
             command_id: 0,
@@ -507,7 +507,6 @@ impl CnCGameEngine {
             selected_units: selected,
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });
-        self.host_process_commands_with_command_sound();
     }
 
     const NEED_TARGET_ENEMY_OBJECT: u32 = 0x0000_0001;
@@ -1812,6 +1811,12 @@ impl CnCGameEngine {
             .apply_command_pipeline_op_with_effects(op, &mut effects)
     }
 
+    /// Legacy/test-only explicit command drain with Command SFX feedback.
+    ///
+    /// Real user input must use [`Self::host_admit_user_command`] instead:
+    /// C++ admits translated commands at input time but executes them only in
+    /// the logic-frame command phase. Keep this drain for tests and runtime
+    /// harnesses that intentionally exercise the pre-cutover synchronous path.
     pub(super) fn host_process_commands_with_command_sound(&mut self) {
         // Wave 576/870/914/915/918/932: process + Command SFX via command-pipeline authority.
         // Empty queue skips process dual-write and Command SFX (no has_pending dual-read).
@@ -1837,19 +1842,30 @@ impl CnCGameEngine {
             .apply_command_pipeline_op(crate::game_logic::CommandPipelineOp::Queue { command });
     }
 
-    /// Wave 576: queue a GameCommand then flush with Command SFX.
+    /// Admit one real user command without executing it.
+    ///
+    /// This is the input-time-safe half of the C++ seam: validation, cursor or
+    /// target arming, UI selection mirroring, feedback, and single-use greying
+    /// may happen synchronously at the callsite, while authoritative command
+    /// execution waits for the logic-frame command phase.
+    #[inline]
+    pub(super) fn host_admit_user_command(&mut self, command: crate::command_system::GameCommand) {
+        self.host_queue_command(command);
+    }
+
+    /// Legacy/test-only: queue a GameCommand then flush with Command SFX.
     #[inline]
     pub(super) fn host_queue_and_process_command(
         &mut self,
         command: crate::command_system::GameCommand,
     ) {
-        // Wave 576/874: queue + process + Command SFX residual via host helpers.
+        // Legacy synchronous residual retained for tests/runtime harnesses.
         self.host_queue_command(command);
         self.host_process_commands_with_command_sound();
     }
 
-    /// Wave 576/578: queue + process without Command SFX (upgrade/honesty/UI residual paths).
-    /// Wave 578: force_attack/construct/science residual peels use this helper.
+    /// Legacy/test-only: queue + process without Command SFX.
+    /// Real user input belongs on [`Self::host_admit_user_command`].
     #[inline]
     pub(super) fn host_queue_and_process_command_silent(
         &mut self,
@@ -2443,7 +2459,7 @@ impl CnCGameEngine {
                     self.cancel_structure_placement_from_ui();
                     return;
                 };
-                self.host_queue_and_process_command_silent(crate::command_system::GameCommand {
+                self.host_admit_user_command(crate::command_system::GameCommand {
                     command_type: crate::command_system::CommandType::DoSpecialPowerWithMetadata {
                         power_type,
                         special_power_name: pending.special_power_name,
@@ -2487,7 +2503,7 @@ impl CnCGameEngine {
                 orientation,
             },
         };
-        self.host_queue_and_process_command_silent(crate::command_system::GameCommand {
+        self.host_admit_user_command(crate::command_system::GameCommand {
             command_type,
             player_id,
             command_id: 0,
@@ -2674,7 +2690,7 @@ impl CnCGameEngine {
         // by name on the single UI producer. Do not also cancel_at_index:
         // execute_cancel_upgrade already refunds and strips the queue entry.
         if let Some(&id) = targets.first() {
-            self.host_queue_and_process_command_silent(crate::command_system::GameCommand {
+            self.host_admit_user_command(crate::command_system::GameCommand {
                 command_type: crate::command_system::CommandType::CancelUpgrade {
                     upgrade_name: upgrade_name.to_string(),
                 },
@@ -2717,7 +2733,7 @@ impl CnCGameEngine {
         } else {
             producers
         };
-        self.host_queue_and_process_command_silent(crate::command_system::GameCommand {
+        self.host_admit_user_command(crate::command_system::GameCommand {
             command_type: crate::command_system::CommandType::QueueUnitCreate {
                 template_name: template_name.to_string(),
                 quantity,
@@ -2851,7 +2867,7 @@ impl CnCGameEngine {
                     if selected.is_empty() {
                         return;
                     }
-                    self.host_queue_and_process_command_silent(
+                    self.host_admit_user_command(
                         crate::command_system::GameCommand {
                             command_type: crate::command_system::CommandType::DoSpecialPower {
                                 power_type: power,
@@ -2954,7 +2970,7 @@ impl CnCGameEngine {
                     self.try_purchase_next_generals_science();
                 } else {
                     let player_id = self.current_player_id;
-                    self.host_queue_command(crate::command_system::GameCommand {
+                    self.host_admit_user_command(crate::command_system::GameCommand {
                         command_type: crate::command_system::CommandType::PurchaseScience {
                             science_name: science_name.clone(),
                         },
@@ -3038,7 +3054,7 @@ impl CnCGameEngine {
                 }
             }
         }
-        self.host_queue_and_process_command_silent(crate::command_system::GameCommand {
+        self.host_admit_user_command(crate::command_system::GameCommand {
             command_type,
             player_id,
             command_id: 0,

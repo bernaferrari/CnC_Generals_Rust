@@ -697,7 +697,9 @@ impl GameLogic {
         std::mem::take(&mut self.new_script_messages)
     }
 
-    /// Queue a command from the UI
+    /// Admit a command from user/UI input into the authoritative queue.
+    /// Admission records the input but does not execute it; the logic-frame
+    /// command phase (or an explicit test/harness drain) owns execution.
     pub fn queue_command(&mut self, command: crate::command_system::GameCommand) {
         log::trace!("Queuing command: {:?}", command.command_type);
         self.replay_pending.record_command_owned(&command);
@@ -731,7 +733,9 @@ impl GameLogic {
         true
     }
 
-    /// Wave 922: queue one command then process if the queue is non-empty.
+    /// Legacy/test-only convenience: queue one command and synchronously drain
+    /// the queue. Real user input must use queue-only admission so execution
+    /// remains in the logic-frame command phase.
     #[inline]
     pub fn queue_and_process_command(
         &mut self,
@@ -740,6 +744,8 @@ impl GameLogic {
         self.queue_and_process_command_with_effects(command, &mut Default::default())
     }
 
+    /// Legacy/test-only effects-lending implementation of the synchronous
+    /// queue-and-drain compatibility path. Never use it for real user input.
     pub(crate) fn queue_and_process_command_with_effects(
         &mut self,
         command: crate::command_system::GameCommand,
@@ -749,6 +755,9 @@ impl GameLogic {
         self.process_commands_if_needed_with_effects(ui)
     }
 
+    /// Explicit synchronous command drain for tests and runtime harnesses.
+    /// The driving frame schedule calls the command-phase path instead of
+    /// treating input-time admission as execution authority.
     pub fn process_commands(&mut self) {
         self.process_commands_with_effects(&mut Default::default());
     }

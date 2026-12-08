@@ -1011,13 +1011,16 @@ impl CnCGameEngine {
         )
     }
 
+    /// Admit a Control Bar user command without executing it at input time.
+    /// Validation, selection mirroring, target arming, and single-use greying
+    /// remain synchronous in the caller; the logic-frame command phase executes.
     fn host_control_bar_queue_command(
         &mut self,
         player_id: u32,
         selected_units: Vec<crate::game_logic::ObjectId>,
         command_type: crate::command_system::CommandType,
     ) {
-        self.host_queue_and_process_command(crate::command_system::GameCommand {
+        self.host_admit_user_command(crate::command_system::GameCommand {
             command_type,
             player_id,
             command_id: 0,

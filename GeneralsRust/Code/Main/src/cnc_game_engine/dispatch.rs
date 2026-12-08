@@ -480,7 +480,7 @@ impl CnCGameEngine {
             &selected,
         );
         for command in commands {
-            self.host_queue_and_process_command_silent(command);
+            self.host_admit_user_command(command);
         }
     }
 

@@ -452,7 +452,7 @@ impl CnCGameEngine {
                         self.update_mouse_world_position();
                     }
                     let loc = self.mouse_world_position;
-                    self.host_queue_and_process_command_silent(
+                    self.host_admit_user_command(
                         crate::command_system::GameCommand {
                             command_type: crate::command_system::CommandType::ForceAttackGround {
                                 location: loc,
@@ -468,7 +468,6 @@ impl CnCGameEngine {
                             },
                         },
                     );
-                    self.host_process_commands_with_command_sound();
                     // C++ CommandXlat MSG_DO_FORCE_ATTACK_GROUND is silent.
                 }
             }
