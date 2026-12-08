@@ -190,12 +190,12 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
         };
         let is_model = first.with_module(|module| {
             let mut is_model = false;
-            let _ = with_draw_module_kind(module, |draw| match draw {
-                DrawModuleKindMut::Model(model) => {
-                    model.set_terrain_decal_type_for_object(decal_type, owner);
+            with_draw_module_mut(module, |draw| {
+                if draw.set_terrain_decal_type_for_object(decal_type, owner) {
                     is_model = true;
+                } else {
+                    draw.set_terrain_decal(decal_type);
                 }
-                other => other.set_terrain_decal(decal_type),
             });
             is_model
         });
@@ -226,10 +226,8 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
         // C++ CACHE_ATTACH_BONE preserves the existing first-query cache.
         let attachment = first.with_module(|module| {
             let mut query = None;
-            let _ = with_draw_module_kind(module, |draw| {
-                if let DrawModuleKindMut::Model(model) = draw {
-                    query = model.terrain_decal_attachment_query();
-                }
+            with_draw_module_mut(module, |draw| {
+                query = draw.terrain_decal_attachment_query();
             });
             query
         });
@@ -243,12 +241,9 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
         });
         let command = first.with_module(|module| {
             let mut command = None;
-            let _ = with_draw_module_kind(module, |draw| match draw {
-                DrawModuleKindMut::Model(model) => {
-                    command = model
-                        .prepare_terrain_decal_for_object(decal_type, owner, &transform, offset);
-                }
-                _ => unreachable!("first terrain-decal draw module changed kind"),
+            with_draw_module_mut(module, |draw| {
+                command =
+                    draw.prepare_terrain_decal_for_object(decal_type, owner, &transform, offset);
             });
             command
         });

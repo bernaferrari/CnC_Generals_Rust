@@ -201,7 +201,7 @@ impl Drawable {
             .and_then(|weak| weak.upgrade())
             .is_some();
         if is_bound {
-            let _ = with_draw_module_kind(module.as_mut(), |draw| {
+            with_draw_module_mut(module.as_mut(), |draw| {
                 draw.bind_owner_id(self.object_id);
             });
             module.on_drawable_bound_to_object();

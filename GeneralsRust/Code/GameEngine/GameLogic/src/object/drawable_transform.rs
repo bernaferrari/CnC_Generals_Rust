@@ -321,7 +321,7 @@ impl Drawable {
                     handled = draw.on_drawable_bound_to_object_with_context(binding, facts);
                 });
                 if !handled {
-                    let _ = with_draw_module_kind(module, |draw| {
+                    with_draw_module_mut(module, |draw| {
                         draw.bind_owner_id(binding.owner_id);
                     });
                     module.on_drawable_bound_to_object();
@@ -349,7 +349,7 @@ impl Drawable {
         // INVALID_ID and the factory path may construct before this callback.
         for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
             module_handle.with_module(|module| {
-                let _ = with_draw_module_kind(module, |draw| {
+                with_draw_module_mut(module, |draw| {
                     draw.bind_owner_id(self.object_id);
                 });
                 module.on_drawable_bound_to_object();
@@ -466,17 +466,8 @@ impl Drawable {
     pub fn set_animation_loop_duration(&mut self, num_frames: u32) {
         for module_handle in self.modules() {
             module_handle.with_module(|module| {
-                let _ = with_draw_module_kind(module, |draw| match draw {
-                    DrawModuleKindMut::Model(w3d_draw) => {
-                        w3d_draw.set_animation_loop_duration(num_frames)
-                    }
-                    DrawModuleKindMut::Tank(w3d_draw) => {
-                        w3d_draw.set_animation_loop_duration(num_frames)
-                    }
-                    DrawModuleKindMut::TankTruck(w3d_draw) => {
-                        w3d_draw.set_animation_loop_duration(num_frames)
-                    }
-                    _ => {}
+                with_draw_module_mut(module, |draw| {
+                    draw.set_animation_loop_duration(num_frames);
                 });
             });
         }
@@ -492,17 +483,8 @@ impl Drawable {
     pub fn set_animation_completion_time(&mut self, num_frames: u32) {
         for module_handle in self.modules() {
             module_handle.with_module(|module| {
-                let _ = with_draw_module_kind(module, |draw| match draw {
-                    DrawModuleKindMut::Model(w3d_draw) => {
-                        w3d_draw.set_animation_completion_time(num_frames)
-                    }
-                    DrawModuleKindMut::Tank(w3d_draw) => {
-                        w3d_draw.set_animation_completion_time(num_frames)
-                    }
-                    DrawModuleKindMut::TankTruck(w3d_draw) => {
-                        w3d_draw.set_animation_completion_time(num_frames)
-                    }
-                    _ => {}
+                with_draw_module_mut(module, |draw| {
+                    draw.set_animation_completion_time(num_frames);
                 });
             });
         }
@@ -516,11 +498,8 @@ impl Drawable {
     pub fn set_animation_frame(&mut self, frame: i32) {
         for module_handle in self.modules() {
             module_handle.with_module(|module| {
-                let _ = with_draw_module_kind(module, |draw| match draw {
-                    DrawModuleKindMut::Model(w3d_draw) => w3d_draw.set_animation_frame(frame),
-                    DrawModuleKindMut::Tank(w3d_draw) => w3d_draw.set_animation_frame(frame),
-                    DrawModuleKindMut::TankTruck(w3d_draw) => w3d_draw.set_animation_frame(frame),
-                    _ => {}
+                with_draw_module_mut(module, |draw| {
+                    draw.set_animation_frame(frame);
                 });
             });
         }
@@ -531,11 +510,8 @@ impl Drawable {
     pub fn show_sub_object(&mut self, name: &str, show: bool) {
         for module_handle in self.modules() {
             module_handle.with_module(|module| {
-                let _ = with_draw_module_kind(module, |draw| match draw {
-                    DrawModuleKindMut::Model(w3d_draw) => w3d_draw.show_sub_object(name, show),
-                    DrawModuleKindMut::Tank(w3d_draw) => w3d_draw.show_sub_object(name, show),
-                    DrawModuleKindMut::TankTruck(w3d_draw) => w3d_draw.show_sub_object(name, show),
-                    _ => {}
+                with_draw_module_mut(module, |draw| {
+                    draw.show_sub_object(name, show);
                 });
             });
         }
@@ -601,22 +577,11 @@ impl Drawable {
             .filter(|entry| (entry.mask().0 & ModuleInterfaceType::DRAW.0) != 0)
         {
             entry.with_module(|module| {
-                let _ = with_draw_module_kind(module, |draw| {
+                with_draw_module_mut(module, |draw| {
                     if bone_name.is_some() {
                         return;
                     }
-                    bone_name = match draw {
-                        DrawModuleKindMut::Model(model) => {
-                            model.fx_bone_name_for_shot(slot_index, barrel_index)
-                        }
-                        DrawModuleKindMut::Tank(model) => {
-                            model.fx_bone_name_for_shot(slot_index, barrel_index)
-                        }
-                        DrawModuleKindMut::TankTruck(model) => {
-                            model.fx_bone_name_for_shot(slot_index, barrel_index)
-                        }
-                        _ => None,
-                    };
+                    bone_name = draw.fx_bone_name_for_shot(slot_index, barrel_index);
                 });
             });
         }
@@ -654,11 +619,8 @@ impl Drawable {
     pub fn update_sub_objects(&mut self) {
         for module_handle in self.modules() {
             module_handle.with_module(|module| {
-                let _ = with_draw_module_kind(module, |draw| match draw {
-                    DrawModuleKindMut::Model(w3d_draw) => w3d_draw.update_sub_objects(),
-                    DrawModuleKindMut::Tank(w3d_draw) => w3d_draw.update_sub_objects(),
-                    DrawModuleKindMut::TankTruck(w3d_draw) => w3d_draw.update_sub_objects(),
-                    _ => {}
+                with_draw_module_mut(module, |draw| {
+                    draw.update_sub_objects();
                 });
             });
         }

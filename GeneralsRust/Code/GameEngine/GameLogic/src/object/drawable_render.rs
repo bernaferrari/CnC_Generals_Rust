@@ -76,20 +76,21 @@ impl crate::drawable::Drawable for Drawable {
                 );
             }
             entry.with_module(|module| {
-                with_draw_module_kind(module, |draw| match draw {
-                    DrawModuleKindMut::Laser(laser) => {
+                with_draw_module_mut(module, |draw| {
+                    if let Some(laser) = draw.get_laser_draw_interface_mut() {
                         if let Some(input) = self.laser_draw_input(entry, laser.is_self_dirty()) {
                             laser.draw_from_update(
                                 input,
                                 Some(&DrawableRenderOwner::new(self, entry)),
                             );
                         }
+                    } else {
+                        draw.do_draw_module_for_owner(
+                            &transform_mtx,
+                            Some(&DrawableRenderOwner::new(self, entry)),
+                            time,
+                        );
                     }
-                    draw => draw.into_draw_module().do_draw_module_for_owner(
-                        &transform_mtx,
-                        Some(&DrawableRenderOwner::new(self, entry)),
-                        time,
-                    ),
                 });
             });
             if let Some(client) = TheGameClient::get() {

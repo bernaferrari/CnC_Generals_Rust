@@ -469,7 +469,6 @@ enum DrawModuleKindMut<'a> {
     Tracer(&'a mut crate::object::draw::W3DTracerDraw),
     Laser(&'a mut crate::object::draw::W3DLaserDraw),
     Rope(&'a mut crate::object::draw::W3DRopeDraw),
-    Projectile(&'a mut crate::object::draw::W3DProjectileDraw),
     ProjectileStream(&'a mut crate::object::draw::W3DProjectileStreamDraw),
     Tree(&'a mut crate::object::draw::W3DTreeDraw),
     Prop(&'a mut crate::object::draw::W3DPropDraw),
@@ -494,7 +493,6 @@ impl<'a> DrawModuleKindMut<'a> {
             Self::Tracer(draw) => draw,
             Self::Laser(draw) => draw,
             Self::Rope(draw) => draw,
-            Self::Projectile(draw) => draw,
             Self::ProjectileStream(draw) => draw,
             Self::Tree(draw) => draw,
             Self::Prop(draw) => draw,
@@ -504,53 +502,6 @@ impl<'a> DrawModuleKindMut<'a> {
         }
     }
 
-    fn set_terrain_decal(self, decal_type: TerrainDecalType) {
-        match self {
-            Self::Model(draw) => draw.set_terrain_decal(decal_type),
-            Self::Tank(draw) => draw.set_terrain_decal(decal_type),
-            Self::TankTruck(draw) => draw.set_terrain_decal(decal_type),
-            Self::OverlordAircraft(draw) => draw.set_terrain_decal(decal_type),
-            Self::OverlordTank(draw) => draw.set_terrain_decal(decal_type),
-            Self::OverlordTruck(draw) => draw.set_terrain_decal(decal_type),
-            Self::Truck(draw) => draw.set_terrain_decal(decal_type),
-            Self::PoliceCar(draw) => draw.set_terrain_decal(decal_type),
-            Self::ScienceModel(draw) => draw.set_terrain_decal(decal_type),
-            Self::DependencyModel(draw) => draw.set_terrain_decal(decal_type),
-            Self::Tracer(draw) => draw.set_terrain_decal(decal_type),
-            Self::Laser(draw) => draw.set_terrain_decal(decal_type),
-            Self::Rope(draw) => draw.set_terrain_decal(decal_type),
-            Self::Projectile(draw) => draw.set_terrain_decal(decal_type),
-            Self::ProjectileStream(draw) => draw.set_terrain_decal(decal_type),
-            Self::Tree(draw) => draw.set_terrain_decal(decal_type),
-            Self::Prop(draw) => draw.set_terrain_decal(decal_type),
-            Self::Debris(draw) => draw.set_terrain_decal(decal_type),
-            Self::Supply(draw) => draw.set_terrain_decal(decal_type),
-            Self::Default(draw) => draw.set_terrain_decal(decal_type),
-        }
-    }
-
-    fn bind_owner_id(self, object_id: ObjectID) {
-        match self {
-            Self::OverlordAircraft(draw) => draw.bind_owner_id(object_id),
-            Self::OverlordTank(draw) => draw.bind_owner_id(object_id),
-            Self::OverlordTruck(draw) => draw.bind_owner_id(object_id),
-            Self::Truck(draw) => draw.bind_owner_id(object_id),
-            Self::PoliceCar(draw) => draw.bind_owner_id(object_id),
-            Self::ScienceModel(draw) => draw.bind_owner_id(object_id),
-            Self::DependencyModel(draw) => draw.bind_owner_id(object_id),
-            Self::Model(draw) => draw.bind_owner_id(object_id),
-            Self::Tank(draw) => draw.bind_owner_id(object_id),
-            Self::TankTruck(draw) => draw.bind_owner_id(object_id),
-            Self::Laser(draw) => draw.bind_owner_id(object_id),
-            Self::ProjectileStream(draw) => draw.bind_owner_id(object_id),
-            Self::Debris(draw) => draw.bind_owner_id(object_id),
-            Self::Supply(draw) => draw.bind_owner_id(object_id),
-            Self::Projectile(draw) => draw.bind_owner_id(object_id),
-            Self::Default(draw) => draw.bind_owner_id(object_id),
-            Self::Prop(draw) => draw.bind_owner_id(object_id),
-            Self::Tracer(_) | Self::Rope(_) | Self::Tree(_) => {}
-        }
-    }
 }
 
 fn with_draw_module_kind(
@@ -622,12 +573,7 @@ fn with_draw_module_kind(
     {
         func(DrawModuleKindMut::Rope(module));
         true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DProjectileDraw>()
-    {
-        func(DrawModuleKindMut::Projectile(module));
-        true
-    } else if let Some(module) =
+        } else if let Some(module) =
         (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DProjectileStreamDraw>()
     {
         func(DrawModuleKindMut::ProjectileStream(module));
@@ -680,23 +626,10 @@ pub fn create_native_draw_module_unbound(
     landing_sound: Option<&str>,
     powerslide_sound: Option<&str>,
 ) {
-    if let Some(draw) =
-        Module::as_any_mut(module).downcast_mut::<crate::object::draw::W3DTruckDraw>()
-    {
-        draw.on_created_with_receiving_sounds(landing_sound, powerslide_sound);
-    } else if let Some(draw) =
-        Module::as_any_mut(module).downcast_mut::<crate::object::draw::W3DOverlordTruckDraw>()
-    {
-        draw.on_created_with_receiving_sounds(landing_sound, powerslide_sound);
-    } else if let Some(draw) =
-        Module::as_any_mut(module).downcast_mut::<crate::object::draw::W3DPoliceCarDraw>()
-    {
-        draw.on_created_with_receiving_sounds(landing_sound, powerslide_sound);
-    } else if let Some(draw) =
-        Module::as_any_mut(module).downcast_mut::<crate::object::draw::W3DTankTruckDraw>()
-    {
-        draw.on_created_with_receiving_sounds(landing_sound, powerslide_sound);
-    } else {
+    if !with_draw_module_kind(module, |draw| {
+        draw.into_draw_module()
+            .on_created_with_receiving_sounds(landing_sound, powerslide_sound);
+    }) {
         module.on_object_created();
     }
 }
@@ -780,7 +713,7 @@ pub fn update_client_particle_bones(
 }
 
 fn set_decal_on_draw_module(module: &mut dyn Module, decal_type: TerrainDecalType) {
-    let _ = with_draw_module_kind(module, |draw| {
+    with_draw_module_mut(module, |draw| {
         draw.set_terrain_decal(decal_type);
     });
 }
@@ -808,15 +741,39 @@ where
     });
 }
 
-/// Operate on the installed ModelDraw reached through its native Draw wrapper.
-pub fn with_native_terrain_track_model<R>(
+/// Clone the installed receiving terrain-track binding, if this module owns one.
+pub fn native_receiving_track_binding(
     module: &mut dyn Module,
-    visit: impl FnOnce(&mut crate::object::draw::W3DModelDraw) -> R,
+) -> Option<generals_presentation::draw::NativeTerrainTrackBinding> {
+    let mut result = None;
+    with_object_draw_interface_mut(module, |interface| {
+        result = interface.receiving_terrain_track().cloned();
+    });
+    result
+}
+
+/// Bind the receiving terrain track through the interface-erased native module.
+pub fn bind_native_receiving_track(
+    module: &mut dyn Module,
+    mut bind: impl FnMut(&str) -> Option<generals_presentation::draw::NativeTerrainTrackBinding>,
+) -> bool {
+    let mut bound = false;
+    with_object_draw_interface_mut(module, |interface| {
+        bound = interface.bind_receiving_terrain_track(&mut bind);
+    });
+    bound
+}
+
+/// Visit the installed receiving track binding with its shroud-obscured state.
+pub fn with_native_receiving_track<R>(
+    module: &mut dyn Module,
+    visit: impl FnOnce(&generals_presentation::draw::NativeTerrainTrackBinding, bool) -> R,
 ) -> Option<R> {
     let mut result = None;
     with_object_draw_interface_mut(module, |interface| {
-        if let Some(model) = interface.receiving_track_model() {
-            result = Some(visit(model));
+        if let Some(binding) = interface.receiving_terrain_track() {
+            let obscured = interface.receiving_track_obscured_by_shroud();
+            result = Some(visit(binding, obscured));
         }
     });
     result
