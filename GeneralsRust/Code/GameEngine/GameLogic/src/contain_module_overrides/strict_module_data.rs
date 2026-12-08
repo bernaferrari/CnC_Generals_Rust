@@ -211,13 +211,6 @@ pub(super) fn register_native_data_parsers(factory: &mut impl DataParserRegistra
     register_parsed!(factory, Draw, "W3DTruckDraw", W3DTruckDrawModuleData, new);
     register_parsed!(factory, Draw, "W3DLaserDraw", W3DLaserDrawModuleData, new);
     register_empty!(factory, Draw, "W3DDebrisDraw", W3DDebrisDrawModuleData);
-    register_parsed!(
-        factory,
-        ClientUpdate,
-        "LaserUpdate",
-        LaserClientUpdateModuleData,
-        default
-    );
     register_empty!(factory, Behavior, "InactiveBody", BodyModuleData);
     register_parsed!(
         factory,

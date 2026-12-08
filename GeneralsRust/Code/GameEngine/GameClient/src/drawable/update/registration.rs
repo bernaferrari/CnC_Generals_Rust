@@ -1,10 +1,12 @@
 //! Type-erased factory registration for GameClient-owned client update modules.
 //!
-//! C++ W3DModuleFactory::init registers these classes in this exact order:
-//! AnimatedParticleSysBoneClientUpdate, SwayClientUpdate, BeaconClientUpdate.
+//! C++ W3DModuleFactory::init registers AnimatedParticleSysBoneClientUpdate,
+//! SwayClientUpdate, and BeaconClientUpdate; LaserUpdate is the GameLogic-era
+//! client update now owned by this same receiving factory surface.
 
 use super::{
-    AnimatedParticleSysBoneClientUpdateModule, BeaconClientUpdateModule, SwayClientUpdateModule,
+    AnimatedParticleSysBoneClientUpdateModule, BeaconClientUpdateModule, LaserUpdateModule,
+    LaserUpdateModuleData, SwayClientUpdateModule,
 };
 use gamelogic::common::INVALID_ID;
 use game_engine::common::{
@@ -43,6 +45,20 @@ fn beacon_client_update_module_data_factory(ini: Option<&mut INI>) -> Box<dyn Mo
     Box::new(data)
 }
 
+fn laser_update_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
+    let mut data = LaserUpdateModuleData::default();
+    if let Some(ini) = ini {
+        if let Err(err) = data.parse_from_ini(ini) {
+            warn!(
+                "Failed to parse LaserUpdate module data at line {}: {}",
+                ini.get_line_num(),
+                err
+            );
+        }
+    }
+    Box::new(data)
+}
+
 fn base_client_update_module_data_factory(_ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     Box::new(BaseModuleData::new())
 }
@@ -69,6 +85,17 @@ fn sway_client_update_module_factory(
     ))
 }
 
+fn laser_update_module_factory(
+    thing: Arc<dyn ModuleThing>,
+    module_data: ModuleDataHandle,
+) -> Box<dyn Module> {
+    Box::new(LaserUpdateModule::new_owned_with_module_data(
+        NameKeyGenerator::name_to_key("LaserUpdate"),
+        module_data,
+        resolve_owner_id(&thing),
+    ))
+}
+
 fn animated_particle_sys_bone_client_update_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
@@ -90,6 +117,16 @@ fn parse_beacon_data(
     Ok(Box::new(data))
 }
 
+fn parse_laser_data(
+    ini: Option<&mut INI>,
+) -> Result<Box<dyn ModuleData>, game_engine::common::ini::INIError> {
+    let mut data = LaserUpdateModuleData::default();
+    if let Some(ini) = ini {
+        data.parse_from_ini(ini)?;
+    }
+    Ok(Box::new(data))
+}
+
 fn parse_empty_base_data(
     ini: Option<&mut INI>,
 ) -> Result<Box<dyn ModuleData>, game_engine::common::ini::INIError> {
@@ -102,7 +139,7 @@ fn parse_empty_base_data(
     Ok(Box::new(data))
 }
 
-/// Install the three GameClient-owned client-update classes on one factory.
+/// Install the GameClient-owned client-update classes on one factory.
 ///
 /// This uses only the existing type-erased factory ABI. Registration order is
 /// the C++/compatibility key order; data admission order remains determined by
@@ -158,5 +195,68 @@ pub fn register_native_client_update_modules(factory: &mut ModuleFactory) -> Res
         ModuleType::ClientUpdate,
         parse_beacon_data,
     );
+
+    factory.ensure_module_entry(
+        ModuleType::ClientUpdate,
+        "LaserUpdate",
+        ModuleInterfaceType::CLIENT_UPDATE,
+    );
+    factory.register_override(
+        "LaserUpdate",
+        ModuleType::ClientUpdate,
+        laser_update_module_factory,
+        laser_update_module_data_factory,
+    )?;
+    factory.register_fallible_data_constructor(
+        "LaserUpdate",
+        ModuleType::ClientUpdate,
+        parse_laser_data,
+    );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use game_engine::common::name_key_generator::NameKeyNamespace;
+
+    fn parse_laser(body: &str) -> Result<ModuleDataHandle, String> {
+        let mut factory = ModuleFactory::new_receiving(NameKeyNamespace::new());
+        register_native_client_update_modules(&mut factory).unwrap();
+        INI::new()
+            .with_inline_source(body, |ini| {
+                Ok(factory
+                    .new_module_data_from_ini(
+                        Some(ini),
+                        "LaserUpdate",
+                        ModuleType::ClientUpdate,
+                        "Laser",
+                    )
+                    .map_err(|error| error.to_string()))
+            })
+            .expect("owned inline source")
+    }
+
+    #[test]
+    fn laser_registration_owns_strict_authored_data() {
+        let data = parse_laser(
+            "MuzzleParticleSystem = StartFX\n\
+             TargetParticleSystem = EndFX\n\
+             PunchThroughScalar = 2.5\nEnd\n",
+        )
+        .expect("typed laser data");
+        let data = data.read();
+        let data = data
+            .as_any()
+            .downcast_ref::<LaserUpdateModuleData>()
+            .expect("GameClient laser data");
+        assert_eq!(data.particle_system_name, "StartFX");
+        assert_eq!(data.target_particle_system_name, "EndFX");
+        assert_eq!(data.punch_through_scalar, 2.5);
+    }
+
+    #[test]
+    fn laser_strict_parser_rejects_invalid_numeric_fields() {
+        assert!(parse_laser("PunchThroughScalar = invalid\nEnd\n").is_err());
+    }
 }

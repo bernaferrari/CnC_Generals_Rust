@@ -1,9 +1,7 @@
 // Receiving GameClient LaserUpdate operations. The update remains installed
 // throughout callbacks; only final owner pose/destruction follows its loan.
 use game_engine::common::random_value::RandomState;
-use gamelogic::object::update::laser_update::{
-    LaserUpdateModule, LaserUpdateModuleData,
-};
+use crate::drawable::update::{LaserUpdateModule, LaserUpdateModuleData};
 use generals_presentation::laser_update::{LaserDrawableObservation, LaserExecution, LaserObjectObservation};
 
 pub struct ClientLaserServices<'a> {
@@ -502,9 +500,7 @@ impl crate::fx_list::FxDrawableExecution for ClientFxDrawables<'_> {
         }
         let guard = updates[0].data.read();
         let data = guard.as_any();
-        if !data.is::<LaserUpdateModuleData>()
-            && !data.is::<gamelogic::object::behavior::laser_update::LaserUpdateModuleData>()
-        {
+        if !data.is::<LaserUpdateModuleData>() {
             return Err("ray LaserUpdate data type mismatch".into());
         }
         if !template

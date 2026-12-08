@@ -2,11 +2,11 @@
 // Author: Kris Morness, July 2002
 // Ported to Rust
 
-use crate::helpers::{TheGameClient, TheGameLogic, TheParticleSystemManager};
-use crate::object::ObjectArcExt;
-use crate::object::drawable::DrawableArcExt;
-use crate::player::ThePlayerList;
-use crate::prelude::*;
+use gamelogic::helpers::{TheGameClient, TheGameLogic, TheParticleSystemManager};
+use gamelogic::object::ObjectArcExt;
+use gamelogic::object::drawable::DrawableArcExt;
+use gamelogic::player::ThePlayerList;
+use gamelogic::prelude::*;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
@@ -67,7 +67,19 @@ impl Snapshotable for LaserUpdateModuleData {
     }
 }
 
-crate::impl_legacy_module_data_with_key_field!(LaserUpdateModuleData, module_tag_name_key);
+impl ModuleData for LaserUpdateModuleData {
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
 
 fn parse_muzzle_particle_field(
     _ini: &mut INI,
@@ -152,8 +164,7 @@ impl LaserUpdateModule {
         owner: Option<ThingId>,
     ) -> Self {
         assert!(
-            module_data.is::<LaserUpdateModuleData>()
-                || module_data.is::<crate::object::behavior::laser_update::LaserUpdateModuleData>(),
+            module_data.is::<LaserUpdateModuleData>(),
             "invalid LaserUpdate module data"
         );
         let update = LaserUpdate::with_module_data(owner.unwrap_or(0), module_data.clone());
@@ -171,8 +182,7 @@ impl LaserUpdateModule {
         owner: ThingId,
     ) -> Self {
         assert!(
-            module_data.is::<LaserUpdateModuleData>()
-                || module_data.is::<crate::object::behavior::laser_update::LaserUpdateModuleData>(),
+            module_data.is::<LaserUpdateModuleData>(),
             "invalid LaserUpdate module data"
         );
         let mut update = LaserUpdate::with_module_data(owner, module_data.clone());
@@ -299,7 +309,7 @@ impl LaserUpdateInterface for LaserUpdateModule {
     }
 }
 
-use crate::object::draw::drawable_archive::DrawableContinuation;
+use gamelogic::object::draw::drawable_archive::DrawableContinuation;
 use generals_presentation::drawable_state::{DrawableModuleState, LaserUpdateState};
 
 impl DrawableContinuation for LaserUpdateModule {
@@ -441,13 +451,15 @@ impl LaserUpdate {
 
     fn with_data<R>(data: &ModuleDataHandle, f: impl FnOnce(&str, &str, f32) -> R) -> R {
         let data = data.read();
-        if let Some(data) = data.as_any().downcast_ref::<LaserUpdateModuleData>() {
-            f(&data.particle_system_name, &data.target_particle_system_name, data.punch_through_scalar)
-        } else {
-            let data = data.as_any().downcast_ref::<crate::object::behavior::laser_update::LaserUpdateModuleData>()
-                .expect("invalid LaserUpdate module data");
-            f(&data.particle_system_name, &data.target_particle_system_name, data.punch_through_scalar)
-        }
+        let data = data
+            .as_any()
+            .downcast_ref::<LaserUpdateModuleData>()
+            .expect("invalid LaserUpdate module data");
+        f(
+            &data.particle_system_name,
+            &data.target_particle_system_name,
+            data.punch_through_scalar,
+        )
     }
 
     pub fn init_laser(
@@ -648,29 +660,72 @@ impl Drop for LaserUpdate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::Matrix3D;
-    use crate::object::drawable::{Drawable, DrawableType};
     use game_engine::common::system::xfer_load::XferLoad;
     use game_engine::common::system::xfer_save::XferSave;
+    use generals_presentation::laser_update::{LaserDrawableObservation, LaserExecution};
+    use std::collections::HashMap;
     use std::io::Cursor;
-    use std::sync::{Mutex, RwLock};
 
-    static DRAWABLE_TEST_LOCK: Mutex<()> = Mutex::new(());
+    struct TestLaserExecution {
+        frame: u32,
+        drawables: HashMap<(u32, String), LaserDrawableObservation>,
+        owner_positions: HashMap<u32, Coord3D>,
+        next_particle: u32,
+    }
 
-    fn register_test_drawable(id: u32, position: Coord3D) {
-        let drawable = Arc::new(RwLock::new(Drawable::new(
-            id,
-            0x0bad_f00d,
-            "TestDrawable".to_string(),
-            DrawableType::Animated,
-        )));
-        drawable
-            .write()
-            .unwrap()
-            .set_transform(Matrix3D::from_translation(position));
-        TheGameClient::get()
-            .unwrap()
-            .register_drawable_arc_for_test(id, drawable);
+    impl TestLaserExecution {
+        fn new(frame: u32) -> Self {
+            Self {
+                frame,
+                drawables: HashMap::new(),
+                owner_positions: HashMap::new(),
+                next_particle: 100,
+            }
+        }
+
+        fn observe_drawable(&mut self, id: u32, position: Coord3D) {
+            self.drawables.insert(
+                (id, String::new()),
+                LaserDrawableObservation {
+                    position,
+                    effectively_dead: false,
+                    bone_position: None,
+                },
+            );
+        }
+    }
+
+    impl LaserExecution for TestLaserExecution {
+        fn frame(&self) -> u32 {
+            self.frame
+        }
+
+        fn drawable(
+            &self,
+            id: u32,
+            bone: &str,
+        ) -> Result<Option<LaserDrawableObservation>, String> {
+            Ok(self.drawables.get(&(id, bone.to_owned())).copied())
+        }
+
+        fn create_particle(&mut self, _name: &str) -> Result<Option<u32>, String> {
+            let id = self.next_particle;
+            self.next_particle += 1;
+            Ok(Some(id))
+        }
+
+        fn position_particle(&mut self, _id: u32, _position: &Coord3D) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn position_owner(&mut self, id: u32, position: &Coord3D) -> Result<(), String> {
+            self.owner_positions.insert(id, *position);
+            Ok(())
+        }
+
+        fn destroy_owner(&mut self, _id: u32) -> Result<(), String> {
+            Ok(())
+        }
     }
 
     #[test]
@@ -787,57 +842,45 @@ mod tests {
 
     #[test]
     fn laser_update_start_position_tracks_parent_drawable_id() {
-        let _guard = DRAWABLE_TEST_LOCK.lock().unwrap();
-        let client = TheGameClient::get().unwrap();
         let drawable_id = 0x0100_0001;
-        client.destroy_drawable(drawable_id);
-
         let parent_position = Coord3D::new(12.0, -4.0, 7.5);
-        register_test_drawable(drawable_id, parent_position);
+        let mut services = TestLaserExecution::new(10);
+        services.observe_drawable(drawable_id, parent_position);
 
         let mut update = LaserUpdate::new(99, LaserUpdateModuleData::default());
         update.state.start_pos = Coord3D::new(0.0, 0.0, 0.0).to_array();
         update.state.parent_id = Some(drawable_id);
         update.state.dirty = false;
 
-        update.client_update();
+        update.client_update_with_services(&mut services).unwrap();
 
         assert_eq!(update.get_start_pos(), parent_position);
         assert!(update.state.dirty);
-
-        client.destroy_drawable(drawable_id);
     }
 
     #[test]
     fn laser_update_end_position_tracks_target_drawable_id() {
-        let _guard = DRAWABLE_TEST_LOCK.lock().unwrap();
-        let client = TheGameClient::get().unwrap();
         let drawable_id = 0x0100_0002;
-        client.destroy_drawable(drawable_id);
-
         let target_position = Coord3D::new(-8.0, 3.25, 11.0);
-        register_test_drawable(drawable_id, target_position);
+        let mut services = TestLaserExecution::new(10);
+        services.observe_drawable(drawable_id, target_position);
 
         let mut update = LaserUpdate::new(99, LaserUpdateModuleData::default());
         update.state.end_pos = Coord3D::new(0.0, 0.0, 0.0).to_array();
         update.state.target_id = Some(drawable_id);
         update.state.dirty = false;
 
-        update.client_update();
+        update.client_update_with_services(&mut services).unwrap();
 
         assert_eq!(update.get_end_pos(), target_position);
         assert_eq!(update.state.target_id, Some(drawable_id));
         assert!(update.state.dirty);
-
-        client.destroy_drawable(drawable_id);
     }
 
     #[test]
     fn laser_update_missing_target_drawable_clears_id_and_punches_through() {
-        let _guard = DRAWABLE_TEST_LOCK.lock().unwrap();
-        let client = TheGameClient::get().unwrap();
         let drawable_id = 0x0100_0003;
-        client.destroy_drawable(drawable_id);
+        let mut services = TestLaserExecution::new(10);
 
         let mut data = LaserUpdateModuleData::default();
         data.punch_through_scalar = 2.0;
@@ -847,7 +890,7 @@ mod tests {
         update.state.target_id = Some(drawable_id);
         update.state.dirty = false;
 
-        update.client_update();
+        update.client_update_with_services(&mut services).unwrap();
 
         assert_eq!(update.state.target_id, None);
         assert_eq!(update.get_end_pos(), Coord3D::new(7.0, 10.0, 3.0));
@@ -872,23 +915,28 @@ mod tests {
 
     #[test]
     fn init_laser_parentless_sets_drawable_to_midpoint() {
-        let _guard = DRAWABLE_TEST_LOCK.lock().unwrap();
-        let client = TheGameClient::get().unwrap();
         let drawable_id = 0x0100_0004;
-        client.destroy_drawable(drawable_id);
-        register_test_drawable(drawable_id, Coord3D::ZERO);
+        let mut services = TestLaserExecution::new(10);
 
         let mut update = LaserUpdate::new(drawable_id, LaserUpdateModuleData::default());
         let start = Coord3D::new(0.0, 0.0, 0.0);
         let end = Coord3D::new(10.0, 4.0, 2.0);
-        update.init_laser(None, None, Some(&start), Some(&end), String::new(), 0);
+        update
+            .init_laser_with_services(
+                None,
+                None,
+                Some(&start),
+                Some(&end),
+                String::new(),
+                0,
+                &mut services,
+            )
+            .unwrap();
 
-        let pos = client
-            .find_drawable_by_id(drawable_id)
-            .expect("drawable")
-            .position;
-        assert_eq!(pos, Coord3D::new(5.0, 2.0, 1.0));
-        client.destroy_drawable(drawable_id);
+        assert_eq!(
+            services.owner_positions.get(&drawable_id),
+            Some(&Coord3D::new(5.0, 2.0, 1.0))
+        );
     }
 
     #[test]
@@ -901,7 +949,18 @@ mod tests {
         update.state.target_particle_system_id = Some(43);
         let start = Coord3D::new(1.0, 2.0, 3.0);
         let end = Coord3D::new(4.0, 5.0, 6.0);
-        update.init_laser(None, None, Some(&start), Some(&end), String::new(), 0);
+        let mut services = TestLaserExecution::new(10);
+        update
+            .init_laser_with_services(
+                None,
+                None,
+                Some(&start),
+                Some(&end),
+                String::new(),
+                0,
+                &mut services,
+            )
+            .unwrap();
         assert_eq!(update.state.particle_system_id, Some(42));
         assert_eq!(update.state.target_particle_system_id, Some(43));
     }

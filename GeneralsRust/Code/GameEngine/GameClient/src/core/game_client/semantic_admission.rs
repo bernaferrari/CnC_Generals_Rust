@@ -1091,6 +1091,7 @@ mod semantic_admission_tests {
         let mut factory = ModuleFactory::new_receiving(NameKeyNamespace::new());
         gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory)
             .unwrap();
+        crate::drawable::register_native_client_update_modules(&mut factory).unwrap();
         let source = format!("Draw = W3DTankDraw TankTag\nTreadAnimationRate = {rate}\nEnd\nEnd");
         let lines = source.lines().collect::<Vec<_>>();
         let fields = ObjectIniFields::capture_body(&lines, 0).0;
@@ -1112,6 +1113,7 @@ mod semantic_admission_tests {
         let mut factory = ModuleFactory::new_receiving(NameKeyNamespace::new());
         gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory)
             .unwrap();
+        crate::drawable::register_native_client_update_modules(&mut factory).unwrap();
         let source = "Object SemanticTank\nSoundAmbient = MapAmbient\nDraw = W3DTankDraw TankTag\nTreadAnimationRate = 2.0\nEnd\nEnd";
         let mut content = ReceivingModuleContent::new(factory);
         content

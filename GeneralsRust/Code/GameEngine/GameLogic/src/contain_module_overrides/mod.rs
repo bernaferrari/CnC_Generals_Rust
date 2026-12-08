@@ -365,10 +365,6 @@ use crate::object::update::slaved_update::{
 use crate::object::update::spy_vision_update::{
     SpyVisionUpdate, SpyVisionUpdateModule, SpyVisionUpdateModuleData,
 };
-use crate::object::update::{
-    LaserUpdateModule as LaserClientUpdateModule,
-    LaserUpdateModuleData as LaserClientUpdateModuleData,
-};
 use crate::object::upgrade::{
     ActiveShroudUpgrade, ActiveShroudUpgradeModuleData, ArmorUpgrade, ArmorUpgradeModuleData,
     CommandSetUpgrade, CommandSetUpgradeModuleData, CostModifierUpgrade,

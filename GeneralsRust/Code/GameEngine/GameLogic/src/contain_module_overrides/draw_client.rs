@@ -310,28 +310,3 @@ owner_bound_draw_factory!(
     "W3DDebrisDraw"
 );
 
-pub(super) fn laser_update_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
-    let mut data = LaserClientUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse LaserUpdate module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
-    }
-    Box::new(data)
-}
-
-pub(super) fn laser_update_module_factory(
-    thing: Arc<dyn ModuleThing>,
-    module_data: ModuleDataHandle,
-) -> Box<dyn Module> {
-    Box::new(LaserClientUpdateModule::new_owned_with_module_data(
-        NameKeyGenerator::name_to_key("LaserUpdate"),
-        module_data,
-        resolve_owner_id(&thing),
-    ))
-}
-

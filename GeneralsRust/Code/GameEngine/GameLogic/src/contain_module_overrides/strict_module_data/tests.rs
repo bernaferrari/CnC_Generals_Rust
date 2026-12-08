@@ -23,7 +23,6 @@ const MODULES: &[(ModuleType, &str)] = &[
     (ModuleType::Draw, "W3DTruckDraw"),
     (ModuleType::Draw, "W3DLaserDraw"),
     (ModuleType::Draw, "W3DDebrisDraw"),
-    (ModuleType::ClientUpdate, "LaserUpdate"),
     (ModuleType::Behavior, "InactiveBody"),
     (ModuleType::Behavior, "ActiveBody"),
     (ModuleType::Behavior, "StructureBody"),
@@ -294,21 +293,6 @@ fn strict_data_keeps_real_typed_values_and_independent_receiving_catalogs() {
             .max_health,
         123.5
     );
-    let client = parse(
-        &mut a,
-        ModuleType::ClientUpdate,
-        "LaserUpdate",
-        "PunchThroughScalar = 2.5\nEnd\n",
-    )
-    .expect("typed client update");
-    assert_eq!(
-        client
-            .as_any()
-            .downcast_ref::<LaserClientUpdateModuleData>()
-            .unwrap()
-            .punch_through_scalar,
-        2.5
-    );
 }
 
 #[test]
@@ -326,11 +310,6 @@ fn strict_numeric_errors_do_not_change_compatibility_constructor_behavior() {
             ModuleType::Behavior,
             "ActiveBody",
             "MaxHealth = invalid\nEnd\n",
-        ),
-        (
-            ModuleType::ClientUpdate,
-            "LaserUpdate",
-            "PunchThroughScalar = invalid\nEnd\n",
         ),
     ] {
         assert!(parse(&mut factory, kind, name, body).is_err(), "{name}");

@@ -2,7 +2,7 @@
 use super::*;
 use gamelogic::object::draw::W3DLaserDraw;
 use generals_presentation::draw::LaserDrawInput;
-use gamelogic::object::update::laser_update::LaserUpdateModule;
+use crate::drawable::update::LaserUpdateModule;
 
 impl BasicDrawable {
     pub(super) fn native_laser_updates(&mut self) -> impl Iterator<Item = &mut LaserUpdateModule> {

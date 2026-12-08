@@ -108,7 +108,7 @@ impl LaserExecution for AmbientLaserExecution {
             if id != 0 {
                 client.set_drawable_position(id, position);
             }
-            let _ = crate::object::registry::OBJECT_REGISTRY.with_object(id, |object| {
+            let _ = gamelogic::object::registry::OBJECT_REGISTRY.with_object(id, |object| {
                 if let Some(drawable) = object.get_drawable() {
                     client.set_drawable_position(drawable.get_id(), position);
                 }

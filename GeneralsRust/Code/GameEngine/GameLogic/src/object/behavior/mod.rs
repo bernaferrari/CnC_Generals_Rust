@@ -71,7 +71,6 @@ pub mod enemy_near_update;
 pub mod fire_spread_update;
 pub mod flammable_update;
 pub mod hijacker_update;
-pub mod laser_update;
 pub mod leaflet_drop_behavior;
 pub mod physics_update;
 pub mod pilot_find_vehicle_update;
@@ -339,7 +338,6 @@ pub use firestorm_dynamic_geometry_info_update::{
     FirestormDynamicGeometryInfoUpdateModuleData, MAX_FIRESTORM_SYSTEMS,
 };
 pub use float_update::{FloatUpdate, FloatUpdateFactory, FloatUpdateModule};
-pub use laser_update::{LaserUpdate, LaserUpdateFactory, LaserUpdateModule, LaserUpdateModuleData};
 pub use leaflet_drop_behavior::{
     LeafletDropBehavior, LeafletDropBehaviorFactory, LeafletDropBehaviorModuleData,
 };

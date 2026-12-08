@@ -25,7 +25,7 @@ macro_rules! with_stateful_module {
             W3DOverlordTankDraw, W3DOverlordTruckDraw, W3DPoliceCarDraw, W3DRopeDraw,
             W3DScienceModelDraw, W3DSupplyDraw, W3DTankDraw, W3DTankTruckDraw, W3DTruckDraw,
         };
-        use gamelogic::object::update::laser_update::LaserUpdateModule;
+        use crate::drawable::update::LaserUpdateModule;
         dispatch_continuation!($module, $downcast, $run;
             BeaconClientUpdateModule,
             LaserUpdateModule,

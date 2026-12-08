@@ -173,7 +173,7 @@ impl ClientDrawModule for ConditionProbe {
 fn receiving_retirement_rejects_classic_cu_without_flushing_dirty_model() {
     crate::test_support::ensure_ambient_host();
     use crate::drawable::drawable::LogicDrawModuleSnapshotAdapter;
-    use gamelogic::object::update::laser_update::{LaserUpdateModule, LaserUpdateModuleData};
+    use crate::drawable::update::{LaserUpdateModule, LaserUpdateModuleData};
     let mut client = GameClient::new().unwrap();
     let id = client.create_drawable_from_template(&template()).unwrap();
     let observations = Arc::new(AtomicU32::new(0));

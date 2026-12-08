@@ -1252,12 +1252,6 @@ fn register_module_constructors(
         w3d_debris_draw_module_data_factory,
     )?;
     register_module_override(
-        "LaserUpdate",
-        ModuleType::ClientUpdate,
-        laser_update_module_factory,
-        laser_update_module_data_factory,
-    )?;
-    register_module_override(
         "BaikonurLaunchPower",
         ModuleType::Behavior,
         baikonur_launch_power_module_factory,

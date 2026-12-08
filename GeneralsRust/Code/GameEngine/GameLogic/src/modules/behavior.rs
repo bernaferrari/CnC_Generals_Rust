@@ -310,11 +310,6 @@ pub trait BehaviorModuleInterface: Send + Sync + AsAny + Any + 'static {
     ) -> Option<&mut dyn ProjectileStreamUpdateInterface> {
         None
     }
-    fn get_laser_behavior_control_interface(
-        &mut self,
-    ) -> Option<&mut dyn LaserBehaviorControlInterface> {
-        None
-    }
 }
 
 /// Interface for AssistedTargetingUpdate (matching C++ logic)

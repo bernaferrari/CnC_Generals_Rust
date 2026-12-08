@@ -67,5 +67,6 @@ pub use shroud_state::{
 };
 pub use update::{
     AnimatedParticleSysBoneClientUpdateModule, BeaconClientUpdateModule,
-    BeaconClientUpdateModuleData, SwayClientUpdateModule, register_native_client_update_modules,
+    BeaconClientUpdateModuleData, LaserUpdateModule, LaserUpdateModuleData, SwayClientUpdateModule,
+    register_native_client_update_modules,
 };

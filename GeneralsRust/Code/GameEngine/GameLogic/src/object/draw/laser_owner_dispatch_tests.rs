@@ -5,13 +5,178 @@
 use super::*;
 use crate::drawable::Drawable as DrawableTrait;
 use crate::object::drawable::{Drawable, DrawableModuleHandle, DrawableType};
-use crate::object::update::laser_update::{LaserUpdateModule, LaserUpdateModuleData};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::xfer_load::XferLoad;
 use game_engine::common::system::xfer_save::XferSave;
-use game_engine::common::thing::module::{ModuleDataHandle, ModuleInterfaceType};
+use game_engine::common::thing::module::{
+    BaseModuleData, ClientUpdateInterface, LaserUpdateInterface, Module, ModuleDataHandle,
+    ModuleDataRead, ModuleInterfaceType, NameKeyType,
+};
 use std::io::Cursor;
 use std::sync::{Arc, RwLock};
+
+/// Interface-level laser probe. GameLogic drawing consumes LaserUpdate through
+/// the type-erased interface; the concrete client update is owned by GameClient.
+struct LaserUpdateProbe {
+    start_pos: Coord3D,
+    end_pos: Coord3D,
+    width_scale: Real,
+    dirty: bool,
+}
+
+impl LaserUpdateProbe {
+    fn set_loaded_segment(&mut self, start: Coord3D, end: Coord3D, dirty: bool) {
+        self.start_pos = start;
+        self.end_pos = end;
+        self.dirty = dirty;
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    fn init_laser(
+        &mut self,
+        _parent: Option<&crate::object::Object>,
+        _target: Option<&crate::object::Object>,
+        start_pos: Option<&Coord3D>,
+        end_pos: Option<&Coord3D>,
+        _parent_bone_name: String,
+        size_delta_frames: i32,
+    ) {
+        if let Some(start) = start_pos {
+            self.start_pos = *start;
+        }
+        if let Some(end) = end_pos {
+            self.end_pos = *end;
+        }
+        self.width_scale = if size_delta_frames > 0 { 0.0 } else { 1.0 };
+        self.dirty = true;
+    }
+}
+
+struct LaserUpdateProbeModule {
+    module_name_key: NameKeyType,
+    module_data: ModuleDataHandle,
+    update: LaserUpdateProbe,
+}
+
+impl LaserUpdateProbeModule {
+    fn new_with_module_data(
+        module_name_key: NameKeyType,
+        module_data: ModuleDataHandle,
+        _owner: Option<crate::common::ObjectID>,
+    ) -> Self {
+        Self {
+            module_name_key,
+            module_data,
+            update: LaserUpdateProbe {
+                start_pos: Coord3D::ZERO,
+                end_pos: Coord3D::ZERO,
+                width_scale: 1.0,
+                dirty: false,
+            },
+        }
+    }
+
+    fn update_mut(&mut self) -> &mut LaserUpdateProbe {
+        &mut self.update
+    }
+}
+
+impl Module for LaserUpdateProbeModule {
+    fn get_module_name_key(&self) -> NameKeyType {
+        self.module_name_key
+    }
+
+    fn get_module_name_key_with_namespace(
+        &self,
+        keys: &mut game_engine::common::name_key_generator::NameKeyNamespace,
+    ) -> NameKeyType {
+        keys.name_to_key("LaserUpdate")
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_data.read().get_module_tag_name_key()
+    }
+
+    fn get_module_data(&self) -> ModuleDataRead<'_> {
+        ModuleDataRead::shared(&self.module_data)
+    }
+
+    fn get_client_update_interface(&mut self) -> Option<&mut dyn ClientUpdateInterface> {
+        Some(self)
+    }
+
+    fn get_laser_update_interface(&mut self) -> Option<&mut dyn LaserUpdateInterface> {
+        Some(self)
+    }
+}
+
+impl ClientUpdateInterface for LaserUpdateProbeModule {
+    fn client_update(&mut self) -> bool {
+        true
+    }
+}
+
+impl LaserUpdateInterface for LaserUpdateProbeModule {
+    fn is_dirty(&self) -> bool {
+        self.update.dirty
+    }
+
+    fn set_dirty(&mut self, dirty: bool) {
+        self.update.dirty = dirty;
+    }
+
+    fn get_start_pos(&self) -> [f32; 3] {
+        self.update.start_pos.to_array()
+    }
+
+    fn get_end_pos(&self) -> [f32; 3] {
+        self.update.end_pos.to_array()
+    }
+
+    fn get_width_scale(&self) -> f32 {
+        self.update.width_scale
+    }
+
+    fn init_laser(
+        &mut self,
+        _parent_id: Option<crate::common::ObjectID>,
+        _target_id: Option<crate::common::ObjectID>,
+        start_pos: Option<[f32; 3]>,
+        end_pos: Option<[f32; 3]>,
+        parent_bone_name: String,
+        size_delta_frames: i32,
+    ) {
+        let start = start_pos.map(Coord3D::from_array);
+        let end = end_pos.map(Coord3D::from_array);
+        self.update.init_laser(
+            None,
+            None,
+            start.as_ref(),
+            end.as_ref(),
+            parent_bone_name,
+            size_delta_frames,
+        );
+    }
+
+    fn set_decay_frames(&mut self, _decay_frames: u32) {}
+}
+
+impl game_engine::common::system::Snapshotable for LaserUpdateProbeModule {
+    fn crc(&self, _xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn xfer(&mut self, _xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn load_post_process(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+}
 
 fn add_update(
     drawable: &mut Drawable,
@@ -21,8 +186,8 @@ fn add_update(
     end: Coord3D,
     dirty: bool,
 ) -> DrawableModuleHandle {
-    let data = ModuleDataHandle::new(LaserUpdateModuleData::default());
-    let mut update = LaserUpdateModule::new_with_module_data(
+    let data = ModuleDataHandle::new(BaseModuleData::new());
+    let mut update = LaserUpdateProbeModule::new_with_module_data(
         NameKeyGenerator::name_to_key(name),
         data.clone(),
         None,
@@ -67,13 +232,13 @@ fn segments(draw: &DrawableModuleHandle) -> Vec<(Coord3D, Coord3D, Real)> {
 
 fn is_dirty(update: &DrawableModuleHandle) -> bool {
     update
-        .with_module_downcast::<LaserUpdateModule, _, _>(|module| module.update_mut().is_dirty())
+        .with_module_downcast::<LaserUpdateProbeModule, _, _>(|module| module.update_mut().is_dirty())
         .expect("canonical LaserUpdate")
 }
 
 fn set_segment(update: &DrawableModuleHandle, start: Coord3D, end: Coord3D, dirty: bool) {
     update
-        .with_module_downcast::<LaserUpdateModule, _, _>(|module| {
+        .with_module_downcast::<LaserUpdateProbeModule, _, _>(|module| {
             module.update_mut().set_loaded_segment(start, end, dirty);
         })
         .expect("canonical LaserUpdate");
@@ -226,8 +391,8 @@ fn laser_lookup_uses_named_client_update_bucket() {
     );
     // Descriptor names are diagnostic metadata. CPP lookup compares the
     // canonical module's getModuleNameKey rather than the descriptor label.
-    let data = ModuleDataHandle::new(LaserUpdateModuleData::default());
-    let mut module = LaserUpdateModule::new_with_module_data(
+    let data = ModuleDataHandle::new(BaseModuleData::new());
+    let mut module = LaserUpdateProbeModule::new_with_module_data(
         NameKeyGenerator::name_to_key("LaserUpdate"),
         data.clone(),
         None,
@@ -333,7 +498,7 @@ fn laser_width_reset_consumes_current_canonical_update_width() {
     );
     let draw = add_draw(&mut owner, "Laser");
     update
-        .with_module_downcast::<LaserUpdateModule, _, _>(|module| {
+        .with_module_downcast::<LaserUpdateProbeModule, _, _>(|module| {
             module
                 .update_mut()
                 .init_laser(None, None, Some(&start), Some(&end), String::new(), 10);
@@ -348,7 +513,7 @@ fn laser_width_reset_consumes_current_canonical_update_width() {
     // Negative duration starts decay at full width and marks the real update
     // dirty; the next draw must read that width, even with unchanged endpoints.
     update
-        .with_module_downcast::<LaserUpdateModule, _, _>(|module| {
+        .with_module_downcast::<LaserUpdateProbeModule, _, _>(|module| {
             module.update_mut().init_laser(
                 None,
                 None,

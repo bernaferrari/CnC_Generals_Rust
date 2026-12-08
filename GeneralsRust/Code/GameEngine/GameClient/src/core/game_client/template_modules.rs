@@ -121,11 +121,7 @@ impl ClientData {
         match entry.name.as_str() {
             "LaserUpdate" => {
                 let data = entry.data.read();
-                if !data.as_any().is::<LaserUpdateModuleData>()
-                    && !data
-                        .as_any()
-                        .is::<gamelogic::object::behavior::laser_update::LaserUpdateModuleData>()
-                {
+                if !data.as_any().is::<LaserUpdateModuleData>() {
                     return Err(invalid_entry(entry, "LaserUpdate module data type mismatch"));
                 }
                 Ok(Self::Laser(entry.data.clone()))
