@@ -149,6 +149,11 @@ pub struct AudioEventRequest {
     pub(crate) object_loop_stop_only: bool,
     /// C++ `AudioEventRTS::setPlayerIndex` — VoiceEject and other owner-local voices.
     pub player_index: Option<i32>,
+    /// C++ `CommandXlat.cpp:687-688` voice variation writeback: identifies the
+    /// persistent template-owned `AudioEventRTS` memory (`template\x1fslot`).
+    /// The drain seeds the fresh playback copy from this memory and writes the
+    /// chosen index back, so consecutive plays avoid immediate repeats.
+    pub(crate) variation_memory_key: Option<String>,
 }
 
 impl AudioEventRequest {
@@ -165,6 +170,7 @@ impl AudioEventRequest {
             stop: false,
             object_loop_stop_only: false,
             player_index: None,
+            variation_memory_key: None,
         }
     }
 
@@ -190,6 +196,12 @@ impl AudioEventRequest {
 
     pub fn with_player_index(mut self, player_index: i32) -> Self {
         self.player_index = Some(player_index);
+        self
+    }
+
+    /// Bind the persistent template-slot variation memory this voice plays from.
+    pub(crate) fn with_variation_memory(mut self, template: &str, slot_key: &str) -> Self {
+        self.variation_memory_key = Some(format!("{template}\u{1f}{slot_key}"));
         self
     }
 

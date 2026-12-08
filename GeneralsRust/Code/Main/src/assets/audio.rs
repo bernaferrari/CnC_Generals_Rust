@@ -208,7 +208,8 @@ pub(crate) fn play_admitted_sound_at(
     locality: &game_engine::common::audio::AudioSubmissionLocality,
     policy: &game_engine::common::audio::script_policy::ScriptAudioPolicy,
     selection: &mut dyn game_engine::common::audio::audio_event_rts::AudioEventSelection,
-) -> Option<u32> {
+    variation_seed: Option<i32>,
+) -> (Option<u32>, i32) {
     let mut event = game_engine::common::audio::AudioEventRts::new();
     event.admit_instance(instance);
     event.set_event_name(event_name.to_owned());
@@ -230,8 +231,19 @@ pub(crate) fn play_admitted_sound_at(
     if let Some(volume) = volume {
         event.set_volume(volume);
     }
+    if let Some(seed) = variation_seed {
+        // C++ copies the template-owned AudioEventRTS before playing, so the
+        // persistent variation index seeds the fresh playback copy.
+        event.set_playing_audio_index(seed);
+    }
     let handle = manager.add_audio_event_with_policy(&event, locality, selection, policy, false);
-    (1000..0xFFFF_FFF0).contains(&handle).then_some(handle)
+    // GameAudio.cpp:424 already wrote the chosen index back onto this event;
+    // the caller stores it as the template-slot memory for the next play.
+    let written_index = event.get_playing_audio_index();
+    (
+        (1000..0xFFFF_FFF0).contains(&handle).then_some(handle),
+        written_index,
+    )
 }
 
 /// C++ `MilesAudioManager::getEffectiveVolume` for the live host drain.

@@ -751,6 +751,93 @@ fn salvage_click_plays_voice_salvage_not_voice_move() {
 }
 
 #[test]
+fn move_voice_upgrades_follow_selection_order_not_global_priority() {
+    // The template-voice hook is process-wide test state: run alone.
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(module_path!(), "move_voice_upgrades_follow_selection_order_not_global_priority", || {
+        // C++ CommandXlat.cpp:403-440 — one pass in selection order; the first
+        // object with any applicable upgrade owns the voice. Worker-shoes does
+        // NOT preempt an earlier object's valid VoiceSalvage.
+        use crate::game_logic::audio_dispatch_impl::{
+            UnitVoiceSlot, clear_test_template_voices, set_test_template_voice,
+        };
+        use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
+        use glam::Vec3;
+
+        clear_test_template_voices();
+        set_test_template_voice("ORD_SAL", UnitVoiceSlot::Move, "TestOrderVoiceMove");
+        set_test_template_voice("ORD_SAL", UnitVoiceSlot::Salvage, "TestOrderVoiceSalvage");
+        set_test_template_voice("ORD_WRK", UnitVoiceSlot::Move, "TestOrderVoiceMove");
+
+        let build = |with_shoes: bool| {
+            let mut logic = GameLogic::new();
+            let mut player = Player::new(0, Team::GLA, "P0", true);
+            if with_shoes {
+                player
+                    .completed_upgrades
+                    .insert("Upgrade_GLAWorkerShoes".to_string());
+            }
+            logic.get_players_mut().insert(0, player);
+            let mut sal = ThingTemplate::new("ORD_SAL");
+            sal.add_kind_of(KindOf::Vehicle)
+                .add_kind_of(KindOf::Selectable)
+                .add_kind_of(KindOf::Salvager)
+                .set_health(100.0);
+            logic.templates.insert("ORD_SAL".into(), sal);
+            let mut wrk = ThingTemplate::new("ORD_WRK");
+            wrk.add_kind_of(KindOf::Infantry)
+                .add_kind_of(KindOf::Dozer)
+                .add_kind_of(KindOf::Harvester)
+                .add_kind_of(KindOf::Selectable)
+                .set_health(100.0);
+            logic.templates.insert("ORD_WRK".into(), wrk);
+            let salvager = logic
+                .create_object("ORD_SAL", Team::GLA, Vec3::ZERO)
+                .unwrap();
+            let worker = logic
+                .create_object("ORD_WRK", Team::GLA, Vec3::ZERO)
+                .unwrap();
+            for id in [salvager, worker] {
+                if let Some(obj) = logic.host_object_mut(id) {
+                    obj.owner_player_id = Some(0);
+                }
+            }
+            (logic, salvager, worker)
+        };
+        let names = |logic: &GameLogic| {
+            logic
+                .queued_audio_events
+                .iter()
+                .map(|e| e.event_type.as_str().to_string())
+                .collect::<Vec<_>>()
+        };
+
+        // Salvager first in selection order: its valid VoiceSalvage wins even
+        // though a later worker has the shoes upgrade complete.
+        let (mut logic, salvager, worker) = build(true);
+        logic.queued_audio_events.clear();
+        logic.queue_input_move_voice(&[salvager, worker], false, None, true);
+        let first = names(&logic);
+        assert!(
+            first.contains(&"TestOrderVoiceSalvage".to_string()),
+            "first-in-selection salvager must own the voice over a later shoes worker: {first:?}"
+        );
+
+        // Worker first in selection order: shoes skip wins even when the
+        // authored VoiceMoveUpgraded cue is absent — silence, no salvage.
+        let (mut logic, salvager, worker) = build(true);
+        logic.queued_audio_events.clear();
+        logic.queue_input_move_voice(&[worker, salvager], false, None, true);
+        let second = names(&logic);
+        assert!(
+            !second.contains(&"TestOrderVoiceSalvage".to_string())
+                && !second.contains(&"TestOrderVoiceMove".to_string()),
+            "first-in-selection shoes worker must suppress later salvage and move: {second:?}"
+        );
+        clear_test_template_voices();
+    });
+}
+
+#[test]
 fn context_attack_plays_voice_attack_and_air() {
     // The template-voice hook is process-wide test state: run alone.
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(module_path!(), "context_attack_plays_voice_attack_and_air", || {

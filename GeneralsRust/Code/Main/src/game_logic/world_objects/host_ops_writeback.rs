@@ -1540,39 +1540,72 @@ impl GameLogic {
         if units.is_empty() {
             return;
         }
-        if self.try_queue_picked_voice_move_upgraded(units) {
-            return;
-        }
-        if salvage {
-            use crate::game_logic::audio_dispatch_impl::{
-                UnitVoiceSlot, resolve_receiving_unit_voice,
+        use crate::game_logic::audio_dispatch_impl::{
+            UnitVoiceSlot, resolve_receiving_unit_voice,
+        };
+        // C++ `CommandXlat.cpp:403-440` — ONE pass over the selection in
+        // iteration order. Within each object the crush, salvage and
+        // worker-shoes checks run sequentially, each overwriting the previous
+        // candidate; the first object with any applicable upgrade owns the
+        // voice and ends the scan (`skip = true`). There is no global
+        // cross-selection priority between the three upgrades.
+        let crush_target =
+            force_move_destination.and_then(|dest| self.input_dest_drawable_at(dest));
+        for &id in units {
+            let Some(obj) = self.objects.get(&id) else {
+                continue;
             };
-            if units.iter().any(|&id| {
-                self.objects
-                    .get(&id)
-                    .and_then(|object| {
-                        resolve_receiving_unit_voice(object.get_template(), UnitVoiceSlot::Salvage)
-                    })
-                    .is_some()
-            }) {
-                self.queue_picked_unit_voice(units, UnitVoiceSlot::Salvage);
-                return;
+            if obj.is_kind_of(KindOf::IgnoredInGui) {
+                continue;
+            }
+            let mut crush = false;
+            if let Some(target_id) = crush_target {
+                if id != target_id {
+                    if let Some(target) = self.objects.get(&target_id) {
+                        use game_engine::common::game_common::Relationship;
+                        let ally =
+                            self.object_relationship(obj, target) == Relationship::Allies;
+                        crush = obj.can_crush_or_squish(target, ally);
+                    }
+                }
+            }
+            // C++ checks the authored VoiceSalvage cue before skipping.
+            let salvage_valid = salvage
+                && resolve_receiving_unit_voice(obj.get_template(), UnitVoiceSlot::Salvage)
+                    .is_some();
+            let shoes = self.worker_shoes_voice_applies(obj);
+            enum InputMoveUpgrade {
+                Crush,
+                Salvage,
+                MoveUpgraded,
+            }
+            let mut upgrade = None;
+            if crush {
+                upgrade = Some(InputMoveUpgrade::Crush);
+            }
+            if salvage_valid {
+                upgrade = Some(InputMoveUpgrade::Salvage);
+            }
+            if shoes {
+                upgrade = Some(InputMoveUpgrade::MoveUpgraded);
+            }
+            match upgrade {
+                Some(InputMoveUpgrade::Crush) => {
+                    self.queue_picked_unit_voice(&[id], UnitVoiceSlot::Crush);
+                    return;
+                }
+                Some(InputMoveUpgrade::Salvage) => {
+                    self.queue_picked_unit_voice(&[id], UnitVoiceSlot::Salvage);
+                    return;
+                }
+                Some(InputMoveUpgrade::MoveUpgraded) => {
+                    self.queue_worker_move_upgraded_voice(id);
+                    return;
+                }
+                None => {}
             }
         }
-        if let Some(destination) = force_move_destination {
-            let crushers = self.input_force_move_crushers(units, destination);
-            if !crushers.is_empty() {
-                self.queue_picked_unit_voice(
-                    &crushers,
-                    crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Crush,
-                );
-                return;
-            }
-        }
-        self.queue_picked_unit_voice(
-            units,
-            crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Move,
-        );
+        self.queue_picked_unit_voice(units, UnitVoiceSlot::Move);
     }
 
     /// Input-translation object-attack feedback. `forced` intentionally has
@@ -1632,30 +1665,6 @@ impl GameLogic {
         );
     }
 
-    fn input_force_move_crushers(&self, units: &[ObjectId], dest: Vec3) -> Vec<ObjectId> {
-        use game_engine::common::game_common::Relationship;
-        let Some(target_id) = self.input_dest_drawable_at(dest) else {
-            return Vec::new();
-        };
-        let Some(target) = self.objects.get(&target_id) else {
-            return Vec::new();
-        };
-        units
-            .iter()
-            .copied()
-            .filter(|&unit_id| {
-                if unit_id == target_id {
-                    return false;
-                }
-                let Some(unit) = self.objects.get(&unit_id) else {
-                    return false;
-                };
-                let ally = self.object_relationship(unit, target) == Relationship::Allies;
-                unit.can_crush_or_squish(target, ally)
-            })
-            .collect()
-    }
-
     fn input_dest_drawable_at(&self, dest: Vec3) -> Option<ObjectId> {
         let mut best: Option<(ObjectId, f32)> = None;
         for other in self.objects.registered_values() {
@@ -1693,53 +1702,66 @@ impl GameLogic {
     /// C++ `CommandXlat.cpp:433-443` — first matching worker wins (`skip=true`).
     /// Missing VoiceMoveUpgraded is silent but still suppresses default VoiceMove.
     pub fn try_queue_picked_voice_move_upgraded(&mut self, unit_ids: &[ObjectId]) -> bool {
-        use crate::game_logic::audio_dispatch_impl::resolve_admitted_per_unit_sound;
-        use crate::game_logic::host_gla_worker::{
-            WORKER_VOICE_MOVE_UPGRADED, is_worker_for_voice_move_upgraded,
-            worker_shoes_voice_upgrade_complete,
-        };
         for &id in unit_ids {
             let Some(obj) = self.objects.get(&id) else {
                 continue;
             };
-            if obj.is_kind_of(KindOf::IgnoredInGui) {
+            if !self.worker_shoes_voice_applies(obj) {
                 continue;
             }
-            if !is_worker_for_voice_move_upgraded(
-                obj.is_kind_of(KindOf::Infantry),
-                obj.is_kind_of(KindOf::Dozer),
-                obj.is_kind_of(KindOf::Harvester),
-            ) {
-                continue;
-            }
-            let player_names = |p: &crate::game_logic::Player| {
-                worker_shoes_voice_upgrade_complete(p.completed_upgrades.iter())
-            };
-            let player_has_shoes = obj
-                .owner_player_id
-                .and_then(|pid| self.players.get(&pid))
-                .map(player_names)
-                .unwrap_or(false);
-            if !player_has_shoes {
-                continue;
-            }
-            if let Some(event) =
-                resolve_admitted_per_unit_sound(obj.get_template(), WORKER_VOICE_MOVE_UPGRADED)
-            {
-                let pos = obj.get_position();
-                self.queue_audio_event(
-                    AudioEventRequest::new(&event)
-                        .with_object(id)
-                        .with_position(pos)
-                        .with_priority(100),
-                );
-            }
+            self.queue_worker_move_upgraded_voice(id);
             // C++ sets `skip = true` for the upgraded worker even when the
             // per-unit cue is absent; the final null-sound check is silent and
             // suppresses the ordinary VoiceMove fallback.
             return true;
         }
         false
+    }
+
+    /// C++ `CommandXlat.cpp:433-443` — GLA worker-shoes upgrade holder:
+    /// controlling player has the upgrade complete and only Workers are
+    /// infantry + dozer + harvester at once.
+    fn worker_shoes_voice_applies(&self, obj: &Object) -> bool {
+        use crate::game_logic::host_gla_worker::{
+            is_worker_for_voice_move_upgraded, worker_shoes_voice_upgrade_complete,
+        };
+        if obj.is_kind_of(KindOf::IgnoredInGui) {
+            return false;
+        }
+        if !is_worker_for_voice_move_upgraded(
+            obj.is_kind_of(KindOf::Infantry),
+            obj.is_kind_of(KindOf::Dozer),
+            obj.is_kind_of(KindOf::Harvester),
+        ) {
+            return false;
+        }
+        obj.owner_player_id
+            .and_then(|pid| self.players.get(&pid))
+            .map(|player| worker_shoes_voice_upgrade_complete(player.completed_upgrades.iter()))
+            .unwrap_or(false)
+    }
+
+    /// Queue one object's VoiceMoveUpgraded; authored silence stays silent
+    /// while still owning the response (C++ `skip = true`).
+    fn queue_worker_move_upgraded_voice(&mut self, id: ObjectId) {
+        use crate::game_logic::audio_dispatch_impl::resolve_admitted_per_unit_sound;
+        use crate::game_logic::host_gla_worker::WORKER_VOICE_MOVE_UPGRADED;
+        let Some(obj) = self.objects.get(&id) else {
+            return;
+        };
+        if let Some(event) =
+            resolve_admitted_per_unit_sound(obj.get_template(), WORKER_VOICE_MOVE_UPGRADED)
+        {
+            let pos = obj.get_position();
+            let template_name = obj.get_template().name.clone();
+            self.queue_audio_event(
+                AudioEventRequest::new(&event)
+                    .with_object(id)
+                    .with_position(pos)
+                    .with_priority(100)
+                    .with_variation_memory(&template_name, WORKER_VOICE_MOVE_UPGRADED),
+            );
+        }
     }
 
     /// C++ `pickAndPlayUnitVoiceResponse` — authored Voice.ini plus carbomb extra.
@@ -1767,22 +1789,26 @@ impl GameLogic {
                 continue;
             }
             let event = resolve_receiving_unit_voice(obj.get_template(), slot);
+            let template_name = obj.get_template().name.clone();
             if first_unit_wins {
-                chosen = Some((event, id, obj.get_position(), obj.status.is_carbomb));
+                chosen = Some((event, id, obj.get_position(), obj.status.is_carbomb, template_name));
                 break;
             }
             if let Some(event) = event {
-                chosen = Some((Some(event), id, obj.get_position(), obj.status.is_carbomb));
+                chosen = Some((Some(event), id, obj.get_position(), obj.status.is_carbomb, template_name));
                 break;
             }
         }
-        if let Some((event, id, pos, is_carbomb)) = chosen {
+        if let Some((event, id, pos, is_carbomb, template_name)) = chosen {
             if let Some(event) = event {
                 self.queue_audio_event(
                     AudioEventRequest::new(&event)
                         .with_object(id)
                         .with_position(pos)
-                        .with_priority(100),
+                        .with_priority(100)
+                        // C++ CommandXlat.cpp:687-688 — the template-owned voice
+                        // keeps the played variation index across responses.
+                        .with_variation_memory(&template_name, slot.ini_key()),
                 );
             }
             if is_carbomb {

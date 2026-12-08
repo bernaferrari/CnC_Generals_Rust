@@ -643,6 +643,9 @@ pub struct AudioManagerSubsystem {
         Option<std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>>,
     audio_instance: game_engine::common::audio::AudioInstance,
     common_audio_handles: Vec<u32>,
+    /// C++ template-owned `AudioEventRTS::m_playingAudioIndex` persistence
+    /// (`CommandXlat.cpp:687-688`): `template\x1fslot` -> last played variation.
+    voice_variation_indexes: HashMap<String, i32>,
 }
 
 impl Default for AudioManagerSubsystem {
@@ -663,6 +666,7 @@ impl AudioManagerSubsystem {
             sound_effects_table: None,
             common_audio_device: None,
             audio_instance: game_engine::common::audio::AudioInstance::default(),
+            voice_variation_indexes: HashMap::new(),
             common_audio_handles: Vec::new(),
         }
     }
@@ -909,7 +913,11 @@ impl AudioManagerSubsystem {
                     // Leftover addAudioEvent already applied mute / not-for-local.
                     // C++ has no second backend — do not replay on rodio.
                     if self.common_audio_device.is_some() {
-                        let handle = self.common_audio_device.as_ref().and_then(|manager| {
+                        let variation_key = event.variation_memory_key.clone();
+                        let variation_seed = variation_key.as_ref().map(|key| {
+                            self.voice_variation_indexes.get(key).copied().unwrap_or(-1)
+                        });
+                        let outcome = self.common_audio_device.as_ref().map(|manager| {
                             let mut manager = manager
                                 .lock()
                                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -927,22 +935,35 @@ impl AudioManagerSubsystem {
                                     .as_ref()
                                     .expect("native semantic audio captured its receiving policy"),
                                 &mut ReceivingAudioSelection { audio: random },
+                                variation_seed,
                             )
                         });
-                        if let Some(handle) = handle {
-                            self.common_audio_handles.push(handle);
-                            if event.is_looping {
+                        if let Some((handle, written_index)) = outcome {
+                            // C++ CommandXlat.cpp:687-688 writes the played
+                            // variation index back onto the template-owned
+                            // event so the next play avoids an immediate repeat.
+                            if let Some(key) = variation_key {
+                                self.voice_variation_indexes.insert(key, written_index);
+                            }
+                            if let Some(handle) = handle {
+                                self.common_audio_handles.push(handle);
+                                if event.is_looping {
+                                    if let Some(id) = event.object_id {
+                                        self.track_looping_object_audio(
+                                            id.0,
+                                            event.event_type.clone(),
+                                            handle,
+                                        );
+                                    }
+                                }
+                            } else if event.is_looping {
                                 if let Some(id) = event.object_id {
                                     self.track_looping_object_audio(
                                         id.0,
                                         event.event_type.clone(),
-                                        handle,
+                                        0,
                                     );
                                 }
-                            }
-                        } else if event.is_looping {
-                            if let Some(id) = event.object_id {
-                                self.track_looping_object_audio(id.0, event.event_type.clone(), 0);
                             }
                         }
                         continue;
