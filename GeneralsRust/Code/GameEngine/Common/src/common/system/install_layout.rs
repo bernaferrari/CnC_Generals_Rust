@@ -152,6 +152,58 @@ pub fn discovery_roots() -> Vec<PathBuf> {
     discovery_roots_uncached()
 }
 
+/// Resolve the primary checkout root when `seed` lives inside a linked git
+/// worktree (`.git` is a file, not a directory).
+///
+/// Retail asset bundles (`windows_game/` installs, extracted BIG trees) are
+/// commonly symlinked or placed only in the primary checkout. Tests and asset
+/// discovery running in a worktree (`git worktree add`, CI scratch checkouts)
+/// walk ancestors that never contain those assets, so discovery fails even
+/// though the machine has them. The worktree's `.git` file names its gitdir;
+/// the gitdir's `commondir` file points back at the shared `.git` directory,
+/// whose parent is the primary checkout root.
+///
+/// Returns `None` in a normal checkout, outside any repository, or when the
+/// git metadata is unreadable — discovery then behaves exactly as before.
+pub fn worktree_main_checkout_root(seed: &Path) -> Option<PathBuf> {
+    for dir in seed.ancestors().take(10) {
+        let dotgit = dir.join(".git");
+        if dotgit.is_dir() {
+            // Ordinary checkout root: no separate primary checkout to find.
+            return None;
+        }
+        if !dotgit.is_file() {
+            continue;
+        }
+        let content = fs::read_to_string(&dotgit).ok()?;
+        let gitdir_line = content
+            .lines()
+            .find_map(|line| line.strip_prefix("gitdir:"))?;
+        let gitdir = gitdir_line.trim();
+        let gitdir = if Path::new(gitdir).is_absolute() {
+            PathBuf::from(gitdir)
+        } else {
+            dir.join(gitdir)
+        };
+        let main_git = match fs::read_to_string(gitdir.join("commondir")) {
+            Ok(commondir) => {
+                let commondir = commondir.trim();
+                if Path::new(commondir).is_absolute() {
+                    PathBuf::from(commondir)
+                } else {
+                    gitdir.join(commondir)
+                }
+            }
+            // No commondir file: a `.git` *file* never belongs to the primary
+            // checkout itself, so treat the gitdir as-is; its parent is still
+            // the best available guess.
+            Err(_) => gitdir,
+        };
+        let main_git = main_git.canonicalize().unwrap_or(main_git);
+        return main_git.parent().map(|parent| parent.to_path_buf());
+    }
+    None
+}
 fn discovery_roots_uncached() -> Vec<PathBuf> {
     let mut seeds = Vec::new();
     for env_name in [
@@ -174,6 +226,15 @@ fn discovery_roots_uncached() -> Vec<PathBuf> {
     if let Some(manifest) = option_env!("CARGO_MANIFEST_DIR") {
         seeds.push(PathBuf::from(manifest));
     }
+
+    // A linked worktree never contains the primary checkout's asset symlinks;
+    // seed discovery with the primary checkout root as well so machines that
+    // have retail assets still resolve them.
+    let main_checkouts: Vec<PathBuf> = seeds
+        .iter()
+        .filter_map(|seed| worktree_main_checkout_root(seed))
+        .collect();
+    seeds.extend(main_checkouts);
 
     let mut out = Vec::new();
     let mut seen = HashSet::new();

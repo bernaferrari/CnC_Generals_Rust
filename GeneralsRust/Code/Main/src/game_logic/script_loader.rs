@@ -92,6 +92,16 @@ fn locate_map_file(map_name: &str) -> Option<PathBuf> {
             }
         }
     }
+    // A linked git worktree never contains the primary checkout's
+    // windows_game assets; probe the primary checkout root as well.
+    if let Some(main_root) =
+        game_engine::common::system::install_layout::worktree_main_checkout_root(
+            &std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+        )
+    {
+        search_roots.push(main_root);
+    }
+
     // Code/Main manifest → repo root.
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     search_roots.push(manifest.clone());

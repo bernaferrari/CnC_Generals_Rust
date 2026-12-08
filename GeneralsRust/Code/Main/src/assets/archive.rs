@@ -936,6 +936,16 @@ fn discovery_seed_dirs() -> Vec<PathBuf> {
         }
     }
     seeds.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    // Linked worktrees never contain the primary checkout's windows_game
+    // assets; include the primary checkout root as a seed so its
+    // windows_game/ subtree is probed exactly as in the main checkout.
+    let main_checkouts: Vec<PathBuf> = seeds
+        .iter()
+        .filter_map(|seed| {
+            game_engine::common::system::install_layout::worktree_main_checkout_root(seed)
+        })
+        .collect();
+    seeds.extend(main_checkouts);
     seeds
 }
 

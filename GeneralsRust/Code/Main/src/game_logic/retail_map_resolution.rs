@@ -54,6 +54,16 @@ pub fn resolve_retail_map_path(map_name: &str) -> Option<PathBuf> {
     // resolves map names through TheFileSystem's engine-fixed search paths
     // (FileSystem.cpp:164-178), never the transient process CWD — bare names
     // must resolve the same way from any launch directory.
+    // A linked git worktree never contains the primary checkout's
+    // windows_game assets; probe the primary checkout root as well.
+    if let Some(main_root) =
+        game_engine::common::system::install_layout::worktree_main_checkout_root(
+            &std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+        )
+    {
+        bases.push(main_root);
+    }
+
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     bases.push(manifest);
     for ancestor in PathBuf::from(env!("CARGO_MANIFEST_DIR"))

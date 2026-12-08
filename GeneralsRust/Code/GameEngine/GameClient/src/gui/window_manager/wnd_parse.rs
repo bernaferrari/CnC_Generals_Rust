@@ -118,6 +118,13 @@ fn window_script_candidates(
     for base in manifest_dir.ancestors() {
         push_base_candidates(&mut candidates, base, filename);
     }
+    // A linked git worktree never contains the primary checkout's
+    // windows_game assets; probe the primary checkout root as well.
+    if let Some(main_root) =
+        game_engine::common::system::install_layout::worktree_main_checkout_root(manifest_dir)
+    {
+        push_base_candidates(&mut candidates, &main_root, filename);
+    }
     candidates
         .push(Path::new("windows_game/extracted_big_files_v2/WindowZH/Window").join(filename));
     candidates.push(

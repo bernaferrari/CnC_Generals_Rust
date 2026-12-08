@@ -96,6 +96,16 @@ fn ensure_game_fs_backends() {
                 roots.push(parent.to_path_buf());
             }
         }
+        // A linked git worktree never contains the primary checkout's
+        // windows_game assets; probe the primary checkout root as well.
+        if let Some(main_root) =
+            game_engine::common::system::install_layout::worktree_main_checkout_root(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
+            )
+        {
+            roots.push(main_root.join("windows_game/Command & Conquer Generals Zero Hour"));
+            roots.push(main_root.join("windows_game/Command & Conquer Generals Zero Hour/Data"));
+        }
         if let Ok(assets) = std::env::var("GENERALS_ASSETS_DIR") {
             let assets = std::path::PathBuf::from(assets);
             roots.push(assets.clone());

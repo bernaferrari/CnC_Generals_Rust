@@ -48,7 +48,24 @@ pub(crate) fn retail_content_root() -> std::path::PathBuf {
     std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../windows_game")
+            let default =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../windows_game");
+            if default.exists() {
+                return default;
+            }
+            // A linked git worktree never contains the primary checkout's
+            // windows_game assets; use the primary checkout's copy instead.
+            if let Some(main_root) =
+                game_engine::common::system::install_layout::worktree_main_checkout_root(
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
+                )
+            {
+                let primary = main_root.join("windows_game");
+                if primary.exists() {
+                    return primary;
+                }
+            }
+            default
         })
 }
 

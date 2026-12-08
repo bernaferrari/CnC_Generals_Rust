@@ -25,6 +25,14 @@ mod tests {
                 return dir;
             }
             if !dir.pop() {
+                let seed = std::env::current_dir().expect("current_dir");
+                if let Some(root) =
+                    game_engine::common::system::install_layout::worktree_main_checkout_root(&seed)
+                {
+                    if root.join("GeneralsMD").is_dir() && root.join("windows_game").is_dir() {
+                        return root;
+                    }
+                }
                 panic!("failed to locate repository root");
             }
         }

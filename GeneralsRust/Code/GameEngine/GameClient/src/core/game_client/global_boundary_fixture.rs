@@ -33,10 +33,26 @@ pub(crate) fn retail_assets_root() -> Option<PathBuf> {
             "/Users/bernardoferrari/Downloads/CnC_Generals_Zero_Hour-main/windows_game/Command & Conquer Generals Zero Hour",
         ),
     ];
+    // In a linked git worktree none of the relative candidates above resolve:
+    // the windows_game assets live only in the primary checkout. Probe the
+    // primary checkout root before giving up.
+    let worktree_candidates: Vec<PathBuf> =
+        game_engine::common::system::install_layout::worktree_main_checkout_root(
+            &std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+        )
+        .into_iter()
+        .flat_map(|root| {
+            [
+                root.join("windows_game/extracted_big_files_v2/INIZH"),
+                root.join("windows_game/Command & Conquer Generals Zero Hour"),
+            ]
+        })
+        .collect();
     candidates
         .iter()
+        .chain(worktree_candidates.iter())
         .find(|path| path.join(particle_rel).is_file())
-        .or_else(|| candidates.iter().find(|path| path.is_dir()))
+        .or_else(|| candidates.iter().chain(worktree_candidates.iter()).find(|path| path.is_dir()))
         .cloned()
         .or(inherited)
 }

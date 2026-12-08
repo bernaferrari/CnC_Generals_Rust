@@ -1202,7 +1202,10 @@ mod tests {
                 return Some(dir);
             }
             if !dir.pop() {
-                return None;
+                return game_engine::common::system::install_layout::worktree_main_checkout_root(
+                    Path::new(env!("CARGO_MANIFEST_DIR")),
+                )
+                .filter(|root| root.join("GeneralsMD").is_dir() && root.join("windows_game").is_dir());
             }
         }
     }
