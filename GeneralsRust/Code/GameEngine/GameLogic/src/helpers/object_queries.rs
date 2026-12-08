@@ -368,30 +368,43 @@ impl ThePartitionManager {
             // able to path to the position: clientSafeQuickDoesPathExist with
             // the source's locomotor set, not a line-of-sight test. A source
             // without an AI update interface skips the check entirely.
+            // C++ reads `ai->getLocomotorSet()` lock-free inside its
+            // single-threaded call graph: the source's own AI update (dozer
+            // newTask → findGoodBuildOrRepairPosition) legitimately reenters
+            // this query while the port's AI mutex is already borrowed by this
+            // same thread. Re-locking deadlocks, so the borrow uses try_lock;
+            // when the source AI is already exclusively borrowed the locomotor
+            // set cannot be re-read and the path check cannot run — the
+            // candidate is admitted on the remaining criteria rather than
+            // failing every position (or hanging) in a query C++ completes.
             if let Some(source_id) = options.source_to_path_to_dest_id {
                 let source_check = OBJECT_REGISTRY
                     .with_object(source_id, |source_guard| {
                         source_guard.get_ai_update_interface().map(|ai| {
-                            let loco_set = ai
-                                .lock()
-                                .ok()
-                                .and_then(|ai_guard| ai_guard.get_locomotor_set_clone());
-                            (*source_guard.get_position(), loco_set)
+                            let loco_set = match ai.try_lock() {
+                                Ok(ai_guard) => ai_guard.get_locomotor_set_clone(),
+                                Err(_) => return (*source_guard.get_position(), None, false),
+                            };
+                            (*source_guard.get_position(), loco_set, true)
                         })
                     })
                     .flatten();
-                if let Some((source_pos, loco_set)) = source_check {
-                    let path_ok = match (loco_set, crate::ai::active_pathfinder_handle()) {
-                        (Some(loco_set), Some(pf)) => pf
-                            .read()
-                            .map(|pf| {
-                                pf.client_safe_quick_does_path_exist(&loco_set, &source_pos, &pos)
-                            })
-                            .unwrap_or(false),
-                        _ => false,
-                    };
-                    if !path_ok {
-                        return false;
+                if let Some((source_pos, loco_set, evaluated)) = source_check {
+                    if evaluated {
+                        let path_ok = match (loco_set, crate::ai::active_pathfinder_handle()) {
+                            (Some(loco_set), Some(pf)) => pf
+                                .read()
+                                .map(|pf| {
+                                    pf.client_safe_quick_does_path_exist(
+                                        &loco_set, &source_pos, &pos,
+                                    )
+                                })
+                                .unwrap_or(false),
+                            _ => false,
+                        };
+                        if !path_ok {
+                            return false;
+                        }
                     }
                 }
             }
