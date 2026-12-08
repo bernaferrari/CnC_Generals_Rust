@@ -85,11 +85,11 @@ impl GameLogic {
             return;
         }
         if skill != 0 {
-            let rank_level_limit = self.rank_level_limit();
-            let ranks = self.authored_ranks();
-            if let Some(player) = self.players.get_mut(&owner) {
-                player.add_skill_points(skill, &ranks, rank_level_limit);
-            }
+            // Player::addSkillPointsForKill feeds the same addSkillPoints path as
+            // every other award.  The result is not decorative: each crossed rank
+            // synchronously acquires sciences, wakes/readies their power modules,
+            // notifies scripts, and emits rank feedback.
+            self.add_player_skill_points_with_rank_effects(owner, skill);
         }
         let bounty = self
             .players

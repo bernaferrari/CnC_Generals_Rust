@@ -386,6 +386,83 @@ impl PlayerTemplateIdentity {
 }
 
 impl GameLogic {
+    /// C++ `Player::addSkillPoints` with the synchronous side effects of every
+    /// crossed `setRankLevel`: rank-science `addScience`, special-power wake,
+    /// script acquisition notification, and GeneralLevelUp feedback.
+    ///
+    /// Pure point/rank arithmetic remains identical to `Player::add_skill_points`;
+    /// world-owned effects cannot live on `Player` because they need the object
+    /// roster, receiving science catalog, and script interpreter.
+    pub(crate) fn add_player_skill_points_with_rank_effects(&mut self, id: u32, points: i32) -> bool {
+        let ranks = self.authored_ranks();
+        let count = ranks.rank_level_count();
+        let rank_level_limit = self.rank_level_limit();
+        let level_cap = (rank_level_limit.max(1) as u32).min(count);
+        let point_cap = ranks.get(level_cap).map_or(i32::MAX, |rank| rank.skill_points_needed);
+        let Some(player) = self.players.get(&id) else {
+            return false;
+        };
+        let Some(points) = generals_sim::player_rank::skill_points_after_award(
+            player.skill_points,
+            points,
+            player.skill_points_modifier,
+            point_cap,
+        ) else {
+            return false;
+        };
+        self.players.get_mut(&id).expect("admitted player").skill_points = points;
+        if count == 0 {
+            return false;
+        }
+
+        let mut level_gained = false;
+        loop {
+            let (old_rank, skill_points) = match self.players.get(&id) {
+                Some(player) => (player.rank_level.max(1), player.skill_points),
+                None => return level_gained,
+            };
+            if skill_points < ranks.level_up_threshold(old_rank) {
+                break;
+            }
+            let new_rank = old_rank.saturating_add(1);
+            if new_rank > count || new_rank > rank_level_limit.max(1) as u32 {
+                break;
+            }
+            let Some(rank) = ranks.get(new_rank).cloned() else {
+                break;
+            };
+
+            let mut acquired_sciences = Vec::new();
+            {
+                let player = self.players.get_mut(&id).expect("admitted player");
+                player.science_purchase_points = player
+                    .science_purchase_points
+                    .saturating_add(rank.science_purchase_points_granted)
+                    .max(0);
+                player.skill_points = player.skill_points.max(rank.skill_points_needed);
+                for science in rank.sciences_granted {
+                    if player.unlock_science(&science) {
+                        acquired_sciences.push(science);
+                    }
+                }
+                player.rank_level = new_rank;
+            }
+
+            for science_name in acquired_sciences {
+                self.on_special_power_science_creation(id, &science_name);
+                let science_id = self.receiving_module_content.as_ref().and_then(|content| {
+                    content.science_facts_ref().science(&science_name)
+                });
+                if let (Some(science), Some(interpreter)) = (science_id, self.script_interpreter()) {
+                    interpreter.events().record_science(id as usize, science);
+                }
+            }
+            self.try_eva_general_level_up(id);
+            level_gained = true;
+        }
+        level_gained
+    }
+
     /// Apply a science to the native player and deliver its immediate
     /// special-power and script callbacks in the receiving world.
     fn add_receiving_science(
