@@ -12,6 +12,8 @@ fn stream_contains_clear_game_data() -> bool {
     )
 }
 
+use crate::commands::command::CommandType;
+
 /// Collision snapshot lifted out of the object guard so neither the
 /// GameLogic map borrow nor the registry scoped borrow has to span the
 /// collision-system calls.
@@ -1015,12 +1017,109 @@ impl GameLogic {
         }
     }
 
+    /// Capture the issuing player's selection before executing a network command.
+    ///
+    /// C++ GameLogicDispatch.cpp:338-367 copies the selection into a temporary
+    /// AIGroup, drops empty groups, and removes members not controlled by the
+    /// issuing player.  The copy is intentionally pre-command: replay playback
+    /// later re-applies this selection even if the command changed game state.
+    fn capture_pre_command_selection(
+        &self,
+        msg: &crate::messages::GameMessage,
+        command_type: crate::commands::command::CommandType,
+    ) -> Option<Vec<ObjectID>> {
+        if self.game_mode == GAME_NONE {
+            return None;
+        }
+        let message_id = command_type as u16;
+        let in_network_range = message_id >= CommandType::BeginNetworkMessages as u16
+            && message_id <= CommandType::EndNetworkMessages as u16;
+        if !in_network_range
+            || matches!(command_type, CommandType::LogicCrc | CommandType::SetReplayCamera)
+        {
+            return None;
+        }
+
+        let player = {
+            let players = player_list();
+            let players = players.read().ok()?;
+            players.get_player(msg.player_id).cloned()
+        }?;
+        let selected_ids = player
+            .read()
+            .ok()
+            .map(|player| player.get_current_selection_ids())
+            .unwrap_or_default();
+        if selected_ids.is_empty() {
+            return None;
+        }
+
+        let selected_ids: Vec<ObjectID> = selected_ids
+            .into_iter()
+            .filter(|object_id| {
+                let Some(object) = self.objects.get(object_id) else {
+                    return false;
+                };
+                let Ok(object) = object.read() else {
+                    return false;
+                };
+                let can_enter_ai_group = object.get_ai_update_interface().is_some()
+                    || object.is_any_kind_of(&[KindOf::Structure, KindOf::AlwaysSelectable]);
+                object.is_selectable()
+                    && can_enter_ai_group
+                    && object
+                        .get_controlling_player()
+                        .is_some_and(|owner| Arc::ptr_eq(&owner, &player))
+            })
+            .collect();
+        (!selected_ids.is_empty()).then_some(selected_ids)
+    }
+
+    /// Mirror the observed replay player's pre-command selection in the viewer's
+    /// drawables (C++ GameLogicDispatch.cpp:1969-1985).  This deliberately does
+    /// not alter any player's logical selection; it is presentation state only.
+    fn mirror_replay_selection(&self, selected_ids: &[ObjectID]) {
+        let world = self.owning_world_services();
+        let world = world.as_deref();
+
+        // C++ `TheInGameUI->deselectAllDrawables()`.  Rust has no authoritative
+        // selected-drawable list in this logic-side port, so inspect this world's
+        // object drawables and clear exactly those currently carrying the visual
+        // selected state.
+        let selected_drawables: Vec<_> = self
+            .objects
+            .values()
+            .filter_map(|object| {
+                let drawable = object.read().ok()?.get_drawable()?;
+                drawable
+                    .read()
+                    .ok()
+                    .is_some_and(|drawable| drawable.is_selected())
+                    .then_some(drawable)
+            })
+            .collect();
+        for drawable in selected_drawables {
+            crate::helpers::TheInGameUI::set_drawable_visual_selected(world, &drawable, false);
+        }
+
+        // C++ iterates `currentlySelectedGroup->getAllIDs()`, finds each object,
+        // and selects its drawable when both still exist.
+        for object_id in selected_ids {
+            let Some(object) = self.objects.get(object_id) else {
+                continue;
+            };
+            let drawable = object.read().ok().and_then(|object| object.get_drawable());
+            if let Some(drawable) = drawable {
+                crate::helpers::TheInGameUI::set_drawable_visual_selected(world, &drawable, true);
+            }
+        }
+    }
+
     /// C++ parity: GameLogic::logicMessageDispatcher() (GameLogicDispatch.cpp line 328)
     ///
     /// Central command router that switches on the message type and dispatches
     /// to the appropriate handler. Matches the C++ switch statement exactly.
     pub fn logic_message_dispatcher(&mut self, msg: &crate::messages::GameMessage) {
-        use crate::commands::command::CommandType;
 
         let command_type = match CommandType::try_from(msg.id as u16) {
             Ok(ct) => ct,
@@ -1029,6 +1128,11 @@ impl GameLogic {
                 return;
             }
         };
+        // C++ GameLogicDispatch.cpp:338-367 — copy the issuer's current
+        // selection before the command runs. Replay playback re-applies this
+        // pre-command selection after the dispatch below.
+        let pre_command_selection = self.capture_pre_command_selection(msg, command_type);
+
 
         match command_type {
             CommandType::NewGame => {
@@ -1312,6 +1416,28 @@ impl GameLogic {
                     "logic_message_dispatcher: unhandled command type {:?}",
                     command_type
                 );
+            }
+        }
+
+        // C++ GameLogicDispatch.cpp:1969-1985 — while observing a replay with
+        // replay-camera mode enabled, the viewer sees the observed player's
+        // selection as it was immediately before each command.
+        if let Some(selected_ids) = pre_command_selection {
+            let playback = game_engine::common::recorder::with_recorder(|recorder| {
+                recorder.is_playback()
+            })
+            .unwrap_or(false);
+            let use_camera = game_engine::common::global_data::read().use_camera_in_replay;
+            let observer_look_at = self.owning_world_services().and_then(|services| {
+                services
+                    .client_visuals()
+                    .observer_look_at
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone()
+            });
+            if playback && use_camera && observer_look_at == Some(msg.player_id) {
+                self.mirror_replay_selection(&selected_ids);
             }
         }
     }

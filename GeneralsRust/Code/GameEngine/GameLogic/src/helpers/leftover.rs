@@ -53,7 +53,39 @@ struct SuperweaponEntry {
 /// TheInGameUI singleton - in-game user interface (matching C++ TheInGameUI)
 pub struct TheInGameUI;
 
+
 impl TheInGameUI {
+    /// Apply only the visual selection transition used by `InGameUI::selectDrawable`
+    /// / `deselectDrawable`: update the Drawable and the world-local selection-change
+    /// frame. Unlike the legacy compatibility methods below, this does not mutate a
+    /// player's logical selection. Replay playback uses this to mirror the observed
+    /// player's UI selection without making it the viewer's own selection.
+    pub(crate) fn set_drawable_visual_selected(
+        world: Option<&crate::system::engine_stores::WorldServices>,
+        drawable: &Arc<RwLock<crate::object::drawable::Drawable>>,
+        selected: bool,
+    ) {
+        let changed = if let Ok(mut guard) = drawable.write() {
+            if guard.is_selected() == selected {
+                false
+            } else {
+                guard.set_selected(selected);
+                if selected {
+                    // C++ Drawable::onSelected() calls flashAsSelected().
+                    guard.flash_as_selected();
+                }
+                true
+            }
+        } else {
+            false
+        };
+        if changed {
+            if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
+                state.last_selection_frame = TheGameLogic::get_frame();
+            }
+        }
+    }
+
     /// Select drawable object.
     pub fn select_drawable(world: Option<&crate::system::engine_stores::WorldServices>, drawable: &Arc<RwLock<crate::object::drawable::Drawable>>) {
         if let Ok(mut guard) = drawable.write() {
