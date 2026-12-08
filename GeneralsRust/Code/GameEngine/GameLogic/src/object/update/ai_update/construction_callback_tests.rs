@@ -1568,7 +1568,12 @@ fn installed_dozer_enters_parent_movement_from_its_authored_start_dock() {
         let ai = parent.lock().unwrap();
         assert!(!ai.is_waiting_for_path());
         assert!(ai.get_path().is_some());
-        assert_eq!(ai.get_path_destination(), Some(dock));
+        // C++ buildActualPath stores grid-cell positions and trims a pinched goal
+        // cell; only ultra-accurate locomotors rewrite the final node to the exact
+        // request, and dozers are not ultra-accurate (DozerAIUpdate.cpp:1558-1564
+        // is commented out). The authored dock therefore remains the AI goal, but
+        // the installed path ends at its grid approximation.
+        assert!(ai.get_path_destination().is_some_and(|endpoint| endpoint.distance(dock) < crate::path::PATHFIND_CELL_SIZE_F));
         let scaffold = receiving.game_logic_mutex().lock().unwrap().find_object_by_id(scaffold).unwrap();
         assert_eq!(scaffold.read().unwrap().get_construction_percent(), 0.);
     });
@@ -1975,7 +1980,10 @@ fn assert_physical_construction_action(worker: bool) {
             if progress > 0.0 {
                 assert!(idle);
                 assert_eq!(build_dock, DozerBuildSubTask::DoBuildAtDock);
-                assert!(position.distance(dock) < 2.0, "{position:?}, dock {dock:?}");
+                // A dock beside the scaffold footprint is pinched in C++; the
+                // reconstructed path stops one grid cell short, while action
+                // arrival uses a much larger tolerance (DozerAIUpdate.cpp:318-323).
+                assert!(position.distance(dock) < 2.0 * crate::path::PATHFIND_CELL_SIZE_F, "{position:?}, dock {dock:?}");
                 contribution = Some((frame, position, progress));
                 break;
             }
@@ -2104,7 +2112,7 @@ fn assert_physical_powered_construction_end(worker: bool, damage_during_construc
             if let Some((_, goal)) = completed {
                 ai.update().unwrap();
                 let worker_returned_to_idle = worker && !ai.is_waiting_for_path() && ai.is_idle();
-                let dozer_path_installed = !worker && ai.get_path_destination() == Some(goal);
+                let dozer_path_installed = !worker && ai.get_path_destination().is_some_and(|endpoint| endpoint.distance(goal) < 2.0 * crate::path::PATHFIND_CELL_SIZE_F);
                 drop(ai);
                 logic.lock().unwrap().update(frame, || None).unwrap();
                 if worker_returned_to_idle
@@ -2144,7 +2152,7 @@ fn assert_physical_powered_construction_end(worker: bool, damage_during_construc
                 let goal = ai.get_goal_position().expect("native retreat path goal");
                 assert!(goal.distance(authored_end) < crate::path::PATHFIND_CELL_SIZE_F);
                 if worker {
-                    assert!(approach.distance(goal) < crate::path::PATHFIND_CELL_SIZE_F);
+                    assert!(approach.distance(goal) < 2.0 * crate::path::PATHFIND_CELL_SIZE_F);
                     assert!(ai.get_worker_ai_update_interface_mut().unwrap().construction_order_for_test().is_none());
                 } else {
                     assert!(approach.distance(goal) > 35.0);
@@ -2161,7 +2169,7 @@ fn assert_physical_powered_construction_end(worker: bool, damage_during_construc
         assert!(construction.active_tasks().is_empty());
         let final_pose = *actor.read().unwrap().get_position();
         if worker {
-            assert!(final_pose.distance(goal) < crate::path::PATHFIND_CELL_SIZE_F);
+            assert!(final_pose.distance(goal) < 2.0 * crate::path::PATHFIND_CELL_SIZE_F);
             assert_eq!(pathfinder.write().unwrap().pathfinding_system_mut().pending_path_request_count(), 0);
         } else {
             assert!(final_pose.distance(approach) > 30.0);
