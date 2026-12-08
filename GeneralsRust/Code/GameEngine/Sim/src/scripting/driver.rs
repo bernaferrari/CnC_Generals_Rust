@@ -8,7 +8,7 @@ use super::object_appearance_actions::ObjectAppearanceAction;
 use super::object_control_actions::{ForceSelection, NamedSpecialPower};
 use super::object_status_actions::ObjectStatusAction;
 use super::presentation_actions::ScriptPresentationWorld;
-use super::program::{ComparisonType, Script};
+use super::program::ComparisonType;
 use super::special_power_actions::NamedSpecialPowerCountdown;
 use super::program_execution::ScriptDifficulty;
 use super::radar::RadarEventTarget;

@@ -217,7 +217,6 @@ impl BezierSegment {
     /// Uses De Casteljau subdivision algorithm
     pub fn subdivide(&self, t: Real) -> (BezierSegment, BezierSegment) {
         let t = t.clamp(0.0, 1.0);
-        let one_minus_t = 1.0 - t;
 
         // First level interpolation
         let p01 = lerp_coord(&self.control_points[0], &self.control_points[1], t);

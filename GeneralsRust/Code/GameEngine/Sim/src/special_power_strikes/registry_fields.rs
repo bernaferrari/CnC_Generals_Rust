@@ -694,7 +694,7 @@ impl HostSpecialPowerStrikeRegistry {
             // One hit entry per (target, stream); howitzer blast and gattling
             // pick are separate typed applications (C++ EXPLOSION vs GATTLING).
             let mut hits: Vec<HostSpectreOrbitDamageHit> = Vec::new();
-            let mut add_damage =
+            let add_damage =
                 |hits: &mut Vec<HostSpectreOrbitDamageHit>,
                  target_id: ObjectId,
                  damage: f32,

@@ -147,6 +147,7 @@ pub enum KindOf {
 
 impl KindOf {
     /// Legacy script alias used by original C++ script actions.
+    #[allow(non_upper_case_globals)]
     pub const CanRepair: KindOf = KindOf::RepairPad;
 
     /// Retail ZH `KindOf.h` bit with `ALLOW_SURRENDER` undefined.

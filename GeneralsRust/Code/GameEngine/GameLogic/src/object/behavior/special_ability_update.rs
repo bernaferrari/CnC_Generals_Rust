@@ -893,7 +893,7 @@ impl SpecialAbilityUpdate {
                 {
                     if let Some(ai) = obj_guard.get_ai_update_interface() {
                         let _ = ai.lock().map(|mut ai_guard| {
-                            ai_guard.ignore_obstacle(Some(target_id));
+                            let _ = ai_guard.ignore_obstacle(Some(target_id));
                         });
                         ai.ai_move_to_object(target_id, CMD_FROM_AI);
                         return true;
@@ -1398,13 +1398,13 @@ impl SpecialAbilityUpdate {
                     .map(|money| money.clamp(0, 1000) as u32)
                     .unwrap_or(0);
                 if cash > 0 {
-                    target_guard.with_controlling_player_mut(|p| {
-                        p.get_money_mut().withdraw(cash);
+                    let _ = target_guard.with_controlling_player_mut(|p| {
+                        let _ = p.get_money_mut().withdraw(cash);
                     });
-                    self.with_object(|owner_guard| {
+                    let _ = self.with_object(|owner_guard| {
                         owner_guard.with_controlling_player_mut(|p| {
-                            p.get_money_mut().deposit(cash);
-                        })
+                            let _ = p.get_money_mut().deposit(cash);
+                        });
                     });
 
                     // C++ TheGameText / TheInGameUI of the engine running this

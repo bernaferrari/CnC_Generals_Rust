@@ -182,20 +182,6 @@ impl<T: AnimationTarget> AnimateWindowManager<T> {
         }
     }
 
-    fn process_for(&self, anim_type: AnimationType) -> &dyn ProcessAnimateWindow<T> {
-        match anim_type {
-            AnimationType::SlideRight => &self.slide_from_right,
-            AnimationType::SlideRightFast => &self.slide_from_right_fast,
-            AnimationType::SlideLeft => &self.slide_from_left,
-            AnimationType::SlideTop => &self.slide_from_top,
-            AnimationType::SlideTopFast => &self.slide_from_top_fast,
-            AnimationType::SlideBottom => &self.slide_from_bottom,
-            AnimationType::SlideBottomTimed => &self.slide_from_bottom_timed,
-            AnimationType::Spiral => &self.spiral,
-            AnimationType::None => &self.no_op,
-        }
-    }
-
     fn process_for_mut(&mut self, anim_type: AnimationType) -> &mut dyn ProcessAnimateWindow<T> {
         match anim_type {
             AnimationType::SlideRight => &mut self.slide_from_right,

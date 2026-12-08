@@ -10,7 +10,6 @@
 
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
 use wgpu::{CommandBuffer, Queue};
 
 /// Env var: when `1`/`true`/`yes`, log per-frame owned submit count.

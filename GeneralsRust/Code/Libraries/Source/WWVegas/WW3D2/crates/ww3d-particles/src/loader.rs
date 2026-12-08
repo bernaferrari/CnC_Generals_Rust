@@ -156,7 +156,7 @@ impl ParticleLoader {
             let values = Self::read_vec3_array(reader, num_color_frames)?;
             ParticleColorProperty::with_keyframes(Vec3::ONE, Vec3::ZERO, times, values)
         } else {
-            let color_arr: [f32; 3] = reader.read_le()?;
+            let color_arr: [f32; 3] = BinReaderExt::read_le(reader)?;
             let color = Vec3::from(color_arr);
             ParticleColorProperty::with_start(color)
         };
@@ -167,7 +167,7 @@ impl ParticleLoader {
             let values = Self::read_f32_array(reader, num_opacity_frames)?;
             ParticleOpacityProperty::with_keyframes(1.0, 0.0, times, values)
         } else {
-            let opacity = reader.read_le::<f32>()?;
+            let opacity = BinReaderExt::read_le::<f32>(reader)?;
             ParticleOpacityProperty::with_start(opacity)
         };
 
@@ -177,7 +177,7 @@ impl ParticleLoader {
             let values = Self::read_f32_array(reader, num_size_frames)?;
             ParticleSizeProperty::with_keyframes(1.0, 0.0, times, values)
         } else {
-            let size = reader.read_le::<f32>()?;
+            let size = BinReaderExt::read_le::<f32>(reader)?;
             ParticleSizeProperty::with_start(size)
         };
 
@@ -187,7 +187,7 @@ impl ParticleLoader {
             let values = Self::read_f32_array(reader, num_rotation_frames)?;
             ParticleRotationProperty::with_keyframes(0.0, 0.0, 0.0, times, values)
         } else {
-            let rotation = reader.read_le::<f32>()?;
+            let rotation = BinReaderExt::read_le::<f32>(reader)?;
             ParticleRotationProperty::with_start(rotation)
         };
 
@@ -197,7 +197,7 @@ impl ParticleLoader {
             let values = Self::read_f32_array(reader, num_frame_frames)?;
             ParticleFrameProperty::with_keyframes(0.0, 0.0, times, values)
         } else {
-            let frame = reader.read_le::<f32>()?;
+            let frame = BinReaderExt::read_le::<f32>(reader)?;
             ParticleFrameProperty::with_start(frame)
         };
 
@@ -207,7 +207,7 @@ impl ParticleLoader {
             let values = Self::read_f32_array(reader, num_blur_frames)?;
             ParticleBlurTimeProperty::with_keyframes(0.0, 0.0, times, values)
         } else {
-            let blur_time = reader.read_le::<f32>()?;
+            let blur_time = BinReaderExt::read_le::<f32>(reader)?;
             ParticleBlurTimeProperty::with_start(blur_time)
         };
 
@@ -228,7 +228,7 @@ impl ParticleLoader {
     ) -> Result<Vec<f32>, Box<dyn std::error::Error>> {
         let mut values = Vec::with_capacity(count as usize);
         for _ in 0..count {
-            values.push(reader.read_le::<f32>()?);
+            values.push(BinReaderExt::read_le::<f32>(reader)?);
         }
         Ok(values)
     }
@@ -240,7 +240,7 @@ impl ParticleLoader {
     ) -> Result<Vec<Vec3>, Box<dyn std::error::Error>> {
         let mut values = Vec::with_capacity(count as usize);
         for _ in 0..count {
-            let arr: [f32; 3] = reader.read_le()?;
+            let arr: [f32; 3] = BinReaderExt::read_le(reader)?;
             values.push(Vec3::from(arr));
         }
         Ok(values)

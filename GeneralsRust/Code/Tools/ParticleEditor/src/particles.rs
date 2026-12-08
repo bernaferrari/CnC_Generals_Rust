@@ -524,7 +524,7 @@ pub struct Particle {
 }
 
 impl Particle {
-    pub fn new(system: &ParticleSystem, data: &ParticleInfo) -> Self {
+    pub fn new(_system: &ParticleSystem, data: &ParticleInfo) -> Self {
         Self {
             info: data.clone(),
             current_alpha: 1.0,

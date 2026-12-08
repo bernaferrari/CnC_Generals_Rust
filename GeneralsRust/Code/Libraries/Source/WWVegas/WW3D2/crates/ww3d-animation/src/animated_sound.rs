@@ -40,7 +40,7 @@ impl Default for AnimSoundList {
 }
 
 #[derive(Default)]
-struct AnimatedSoundMgrState {
+pub(crate) struct AnimatedSoundMgrState {
     animation_map: HashMap<String, Arc<AnimSoundList>>,
     sound_library: Option<Arc<dyn SoundLibraryBridge>>,
 }

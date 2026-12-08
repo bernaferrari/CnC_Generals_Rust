@@ -166,23 +166,6 @@ macro_rules! upgrade_factories {
     };
 }
 
-macro_rules! empty_upgrade_factories {
-    ($data_factory:ident, $module_factory:ident, $data_ty:ty, $module_ty:ty, $module_name:literal) => {
-        pub(super) fn $data_factory(_ini: Option<&mut INI>) -> Box<dyn ModuleData> {
-            Box::new(<$data_ty>::default())
-        }
-
-        pub(super) fn $module_factory(
-            thing: Arc<dyn ModuleThing>,
-            module_data: ModuleDataHandle,
-        ) -> Box<dyn Module> {
-            let module_name_key = NameKeyGenerator::name_to_key($module_name);
-            let owner_id = resolve_owner_id(&thing);
-            Box::new(<$module_ty>::new(module_name_key, module_data, owner_id))
-        }
-    };
-}
-
 upgrade_factories!(
     armor_upgrade_data_factory,
     armor_upgrade_module_factory,

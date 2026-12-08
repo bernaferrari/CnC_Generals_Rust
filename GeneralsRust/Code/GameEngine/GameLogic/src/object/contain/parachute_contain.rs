@@ -567,7 +567,7 @@ impl ParachuteContain {
                                             if exit.use_spawn_rally_point() {
                                                 let rider_id = rider.get_id();
                                                 drop(rider);
-                                                exit.exit_object_via_door(
+                                                let _ = exit.exit_object_via_door(
                                                     rider_id,
                                                     crate::modules::ExitDoorType::Primary,
                                                 );

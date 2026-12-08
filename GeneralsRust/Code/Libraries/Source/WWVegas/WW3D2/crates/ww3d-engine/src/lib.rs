@@ -857,7 +857,7 @@ pub struct Engine {
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
     gpu_device: Arc<GpuDevice>,
-    device_authority: DeviceAuthority,
+    _device_authority: DeviceAuthority,
     surface: SurfaceMode,
     settings: EngineSettings,
     /// Owned frame-submit bookkeeping (C++ one in-flight WW3D device frame).
@@ -1005,7 +1005,7 @@ impl Engine {
             device,
             queue,
             gpu_device,
-            device_authority,
+            _device_authority: device_authority,
             surface: SurfaceMode::Windowed(surface_state),
             settings: EngineSettings::default(),
             frame_submit: Arc::new(Mutex::new(frame_submit::FrameSubmitState::new())),
@@ -1116,7 +1116,7 @@ impl Engine {
             device,
             queue,
             gpu_device,
-            device_authority,
+            _device_authority: device_authority,
             surface: SurfaceMode::Headless(target),
             settings: EngineSettings::default(),
             frame_submit: Arc::new(Mutex::new(frame_submit::FrameSubmitState::new())),
@@ -1990,6 +1990,7 @@ impl Engine {
         Ok(())
     }
 
+    #[cfg(test)]
     fn finish_screenshot_readback(&self, pending: ScreenshotReadback) -> EngineResult<()> {
         let buffer_slice = pending.buffer.slice(..);
         let data = buffer_slice.get_mapped_range().map_err(|err| {

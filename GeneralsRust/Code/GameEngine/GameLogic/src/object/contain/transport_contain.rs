@@ -927,7 +927,7 @@ impl TransportContain {
                 if let Some(ai) = rider.get_ai() {
                     drop(rider);
                     if let Ok(mut ai_guard) = ai.try_lock() {
-                        ai_guard.set_attitude(AIAttitudeType::Aggressive);
+                        let _ = ai_guard.set_attitude(AIAttitudeType::Aggressive);
                     }
                 }
             }

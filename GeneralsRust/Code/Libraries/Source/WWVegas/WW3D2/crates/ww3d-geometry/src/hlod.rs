@@ -394,7 +394,7 @@ impl HLod {
     }
 
     /// Calculate cost/value arrays and clamp current LOD to minlod.
-    fn calculate_and_select_best_lod(&mut self, screen_area: f32) {
+    pub fn calculate_and_select_best_lod(&mut self, screen_area: f32) {
         let minlod = self.calculate_cost_value_arrays_internal(screen_area);
         if self.current_lod < minlod {
             self.set_lod_level(minlod);

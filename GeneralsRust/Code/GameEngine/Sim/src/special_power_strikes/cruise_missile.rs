@@ -1,5 +1,4 @@
 //! CruiseMissile / MOAB / DaisyCutter residual constants.
-use super::types::*;
 // --- Cruise Missile residual (retail SupW_CruiseMissile / MOABDetonationWeapon) ---
 
 /// Retail `MOABDetonationWeapon` PrimaryDamage (CruiseMissile FireWeaponWhenDead).

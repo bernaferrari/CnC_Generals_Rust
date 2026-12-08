@@ -722,7 +722,7 @@ impl SpawnBehavior {
                 .ok()
                 .map(|guard| guard.get_id())
                 .unwrap_or(crate::common::INVALID_ID);
-            self.with_object(|obj_guard| {
+            let _ = self.with_object(|obj_guard| {
                 obj_guard.with_controlling_player_mut(|player_guard| {
                     player_guard.on_unit_created_id(producer_id, unit_id);
                 })

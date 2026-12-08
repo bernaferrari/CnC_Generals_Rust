@@ -14,9 +14,9 @@ use ww3d_core::{
     W3D_CHUNK_ANIMATION, W3D_CHUNK_COMPRESSED_ANIMATION, W3D_CHUNK_HIERARCHY, W3D_CHUNK_HMODEL,
     W3D_CHUNK_MESH, W3DChunkType, W3DError,
     w3d_format::{
-        W3dMaterialInfoStruct, W3dMeshHeader3Struct, W3dRGBAStruct, W3dShaderStruct,
+        W3dMaterialInfoStruct, W3dMeshHeader3Struct, W3dRGBAStruct,
         W3dTexCoordStruct, W3dTextureInfoStruct, W3dTextureStruct, W3dTriangleStruct,
-        W3dVectorStruct, W3dVertexMaterialNameStruct, W3dVertexMaterialStruct,
+        W3dVectorStruct, W3dVertexMaterialNameStruct,
     },
     w3d_string_from_bytes,
 };

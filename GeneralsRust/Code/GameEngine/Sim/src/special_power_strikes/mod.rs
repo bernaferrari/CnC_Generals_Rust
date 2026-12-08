@@ -38,8 +38,6 @@ pub use particle_uplink::*;
 pub use particle_uplink_updates::particle_waypoint_initial_override;
 pub use radiation::*;
 pub use registry::*;
-pub use registry_fields::*;
-pub use registry_impact::*;
 pub use scud_storm::*;
 pub use spectre::*;
 pub use spectre_science::*;

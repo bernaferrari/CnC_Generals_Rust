@@ -7,7 +7,6 @@
 
 pub use generals_game_domain::primitives::Coord3D;
 use serde::{Deserialize, Serialize};
-use std::f32::consts::PI;
 
 /// Geometry type for collision shapes
 /// Matches C++ GeometryType enum

@@ -1,6 +1,6 @@
 //! Owned particles session state. Host constructs [`ParticlesRuntime`] and passes `&` / `Arc`.
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 pub struct ParticlesRuntime {
     pub default_remove_on_complete: AtomicBool,

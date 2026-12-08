@@ -166,7 +166,7 @@ impl UpdateScheduleContext for UpdateExecutionContext<'_> {
         let Some(owner) = self.objects.get(&self.owner_id) else {
             return false;
         };
-        owner
+        let _ = owner
             .write()
             .expect("production model owner poisoned")
             .clear_and_set_model_condition_flags(

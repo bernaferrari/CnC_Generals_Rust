@@ -127,7 +127,7 @@ pub fn load_w3d_animation<R: Read + Seek>(
     reader.seek(SeekFrom::Start(0))?;
 
     while reader.stream_position()? + 8 <= file_len {
-        let header: W3dChunkHeader = reader.read_le()?;
+        let header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
         let chunk_start = reader.stream_position()?;
         let chunk_end = chunk_start + header.actual_size() as u64;
 
@@ -206,7 +206,7 @@ pub fn parse_compressed_animation_chunk<R: Read + Seek>(
         if chunk_end - reader.stream_position()? < 8 {
             return Err(W3DAnimationError::InvalidData("truncated compressed subchunk header".into()));
         }
-        let sub_header: W3dChunkHeader = reader.read_le()?;
+        let sub_header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
         let sub_start = reader.stream_position()?;
         let sub_end = sub_start + sub_header.actual_size() as u64;
         if sub_end > chunk_end {
@@ -217,7 +217,7 @@ pub fn parse_compressed_animation_chunk<R: Read + Seek>(
             if sub_header.actual_size() < 44 {
                 return Err(W3DAnimationError::InvalidData("truncated compressed animation header".into()));
             }
-            header = Some(reader.read_le()?);
+            header = Some(BinReaderExt::read_le(reader)?);
             break;
         }
 
@@ -257,7 +257,7 @@ pub fn parse_compressed_animation_chunk<R: Read + Seek>(
         if chunk_end - reader.stream_position()? < 8 {
             return Err(W3DAnimationError::InvalidData("truncated compressed subchunk header".into()));
         }
-        let sub_header: W3dChunkHeader = reader.read_le()?;
+        let sub_header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
         let sub_start = reader.stream_position()?;
         let sub_end = sub_start + sub_header.actual_size() as u64;
         if sub_end > chunk_end {
@@ -340,10 +340,10 @@ fn parse_timecoded_motion_channel<R: Read + Seek>(
         )));
     }
 
-    let num_timecodes: u32 = reader.read_le()?;
-    let pivot: u16 = reader.read_le()?;
-    let vector_len_raw: u8 = reader.read_le()?;
-    let flags: u8 = reader.read_le()?;
+    let num_timecodes: u32 = BinReaderExt::read_le(reader)?;
+    let pivot: u16 = BinReaderExt::read_le(reader)?;
+    let vector_len_raw: u8 = BinReaderExt::read_le(reader)?;
+    let flags: u8 = BinReaderExt::read_le(reader)?;
     let vector_len = usize::from(vector_len_raw);
     let remaining_bytes = (chunk_size - HEADER_SIZE) as usize;
     if remaining_bytes % 4 != 0 {
@@ -352,7 +352,7 @@ fn parse_timecoded_motion_channel<R: Read + Seek>(
     let data_u32_count = remaining_bytes / 4;
     let mut data = Vec::with_capacity(data_u32_count);
     for _ in 0..data_u32_count {
-        let value: u32 = reader.read_le()?;
+        let value: u32 = BinReaderExt::read_le(reader)?;
         data.push(value);
     }
 
@@ -378,11 +378,11 @@ fn parse_adaptive_delta_motion_channel<R: Read + Seek>(
         )));
     }
 
-    let channel_num_frames: u32 = reader.read_le()?;
-    let pivot: u16 = reader.read_le()?;
-    let vector_len_raw: u8 = reader.read_le()?;
-    let flags: u8 = reader.read_le()?;
-    let scale: f32 = reader.read_le()?;
+    let channel_num_frames: u32 = BinReaderExt::read_le(reader)?;
+    let pivot: u16 = BinReaderExt::read_le(reader)?;
+    let vector_len_raw: u8 = BinReaderExt::read_le(reader)?;
+    let flags: u8 = BinReaderExt::read_le(reader)?;
+    let scale: f32 = BinReaderExt::read_le(reader)?;
     let vector_len = usize::from(vector_len_raw);
     let remaining_bytes = (chunk_size - HEADER_SIZE) as usize;
 
@@ -415,11 +415,11 @@ fn parse_timecoded_bit_channel<R: Read + Seek>(
         )));
     }
 
-    let num_timecodes: u32 = reader.read_le()?;
-    let pivot: u16 = reader.read_le()?;
-    let flags: u8 = reader.read_le()?;
+    let num_timecodes: u32 = BinReaderExt::read_le(reader)?;
+    let pivot: u16 = BinReaderExt::read_le(reader)?;
+    let flags: u8 = BinReaderExt::read_le(reader)?;
     // Compressed visibility holds its keys; the header default is unused.
-    let _default_val: u8 = reader.read_le()?;
+    let _default_val: u8 = BinReaderExt::read_le(reader)?;
     let remaining_bytes = (chunk_size - HEADER_SIZE) as usize;
     if remaining_bytes % 4 != 0 {
         return Err(W3DAnimationError::InvalidData("unaligned compressed bit payload".into()));
@@ -428,7 +428,7 @@ fn parse_timecoded_bit_channel<R: Read + Seek>(
     let num_words = remaining_bytes / 4;
     let mut bits = Vec::with_capacity(num_words);
     for _ in 0..num_words {
-        let value: u32 = reader.read_le()?;
+        let value: u32 = BinReaderExt::read_le(reader)?;
         bits.push(value);
     }
 
@@ -472,7 +472,7 @@ fn parse_morph_channel_chunk<R: Read + Seek>(
     let mut keyframes: Vec<W3DMorphKey> = Vec::new();
 
     while reader.stream_position()? < chunk_end {
-        let sub_header: W3dChunkHeader = reader.read_le()?;
+        let sub_header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
         let sub_start = reader.stream_position()?;
         let sub_end = sub_start + sub_header.actual_size() as u64;
 
@@ -487,7 +487,7 @@ fn parse_morph_channel_chunk<R: Read + Seek>(
                 let num_keyframes = sub_header.actual_size() as usize
                     / std::mem::size_of::<ww3d_core::W3dMorphAnimKeyStruct>();
                 for _ in 0..num_keyframes {
-                    let key: ww3d_core::W3dMorphAnimKeyStruct = reader.read_le()?;
+                    let key: ww3d_core::W3dMorphAnimKeyStruct = BinReaderExt::read_le(reader)?;
                     keyframes.push(W3DMorphKey {
                         morph_frame: key.morph_frame,
                         pose_frame: key.pose_frame,
@@ -521,7 +521,7 @@ pub fn load_w3d_hmodel<R: Read + Seek>(reader: &mut R) -> Result<W3DHModelData, 
     reader.seek(SeekFrom::Start(0))?;
 
     while reader.stream_position()? + 8 <= file_len {
-        let header: W3dChunkHeader = reader.read_le()?;
+        let header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
         let chunk_start = reader.stream_position()?;
         let chunk_end = chunk_start + header.actual_size() as u64;
 
@@ -551,18 +551,18 @@ fn parse_hmodel_chunk<R: Read + Seek>(
     let mut nodes: Vec<W3DHModelNode> = Vec::new();
 
     while reader.stream_position()? < chunk_end {
-        let sub_header: W3dChunkHeader = reader.read_le()?;
+        let sub_header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
         let sub_start = reader.stream_position()?;
         let sub_end = sub_start + sub_header.actual_size() as u64;
 
         match sub_header.chunk_type() {
             Some(W3DChunkType::HmodelHeader) => {
-                header = Some(reader.read_le()?);
+                header = Some(BinReaderExt::read_le(reader)?);
             }
             Some(W3DChunkType::Node)
             | Some(W3DChunkType::CollisionNode)
             | Some(W3DChunkType::SkinNode) => {
-                let node: W3dHModelNodeStruct = reader.read_le()?;
+                let node: W3dHModelNodeStruct = BinReaderExt::read_le(reader)?;
                 nodes.push(W3DHModelNode {
                     render_obj_name: ww3d_core::w3d_string_from_bytes(&node.render_obj_name),
                     pivot_idx: node.pivot_idx,
@@ -617,7 +617,7 @@ pub fn load_w3d_hierarchy<R: Read + Seek>(reader: &mut R) -> Result<HTreeClass, 
     reader.seek(SeekFrom::Start(0))?;
 
     while reader.stream_position()? + 8 <= file_len {
-        let header: W3dChunkHeader = reader.read_le()?;
+        let header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
         let chunk_start = reader.stream_position()?;
         let chunk_end = chunk_start + header.actual_size() as u64;
 
@@ -647,18 +647,18 @@ pub(crate) fn parse_hierarchy_chunk<R: Read + Seek>(
     let mut pivots: Vec<W3dPivotStruct> = Vec::new();
 
     while reader.stream_position()? < chunk_end {
-        let sub_header: W3dChunkHeader = reader.read_le()?;
+        let sub_header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
         let sub_start = reader.stream_position()?;
         let sub_end = sub_start + sub_header.actual_size() as u64;
 
         match sub_header.chunk_type() {
             Some(W3DChunkType::HierarchyHeader) => {
-                header = Some(reader.read_le()?);
+                header = Some(BinReaderExt::read_le(reader)?);
             }
             Some(W3DChunkType::Pivots) => {
                 if let Some(ref hdr) = header {
                     for _ in 0..hdr.num_pivots {
-                        let pivot: W3dPivotStruct = reader.read_le()?;
+                        let pivot: W3dPivotStruct = BinReaderExt::read_le(reader)?;
                         pivots.push(pivot);
                     }
                 }
@@ -725,7 +725,7 @@ pub fn load_w3c_from_reader<R: Read + Seek>(
 
     // W3C files are just concatenated W3D chunks
     while reader.stream_position()? + 8 <= file_len {
-        let header: W3dChunkHeader = reader.read_le()?;
+        let header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
         let chunk_start = reader.stream_position()?;
         let chunk_end = chunk_start + header.actual_size() as u64;
 
@@ -788,13 +788,13 @@ fn parse_morph_animation_data<R: Read + Seek>(
     let mut pivot_channels: Vec<u32> = Vec::new();
 
     while reader.stream_position()? < chunk_end {
-        let sub_header: W3dChunkHeader = reader.read_le()?;
+        let sub_header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
         let sub_start = reader.stream_position()?;
         let sub_end = sub_start + sub_header.actual_size() as u64;
 
         match sub_header.chunk_type() {
             Some(W3DChunkType::MorphanimHeader) => {
-                header = Some(reader.read_le()?);
+                header = Some(BinReaderExt::read_le(reader)?);
             }
             Some(W3DChunkType::MorphanimChannel) => {
                 if let Ok(channel) = parse_morph_channel_chunk(reader, sub_header.actual_size()) {
@@ -804,7 +804,7 @@ fn parse_morph_animation_data<R: Read + Seek>(
             Some(W3DChunkType::MorphanimPivotchanneldata) => {
                 let count = sub_header.actual_size() as usize / std::mem::size_of::<u32>();
                 for _ in 0..count {
-                    pivot_channels.push(reader.read_le()?);
+                    pivot_channels.push(BinReaderExt::read_le(reader)?);
                 }
             }
             _ => {

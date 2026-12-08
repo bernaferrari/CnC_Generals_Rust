@@ -193,7 +193,7 @@ impl UpdateModuleInterface for PowerPlantUpdate {
                 .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id))
         }) {
             if let Ok(mut obj) = object.write() {
-                obj.clear_and_set_model_condition_flags(
+                let _ = obj.clear_and_set_model_condition_flags(
                     ModelConditionFlags::POWER_PLANT_UPGRADING,
                     ModelConditionFlags::POWER_PLANT_UPGRADED,
                 );

@@ -392,7 +392,6 @@ impl PathRoute {
                     let node_layer = layer_of(&nodes[node_idx]);
                     if node_layer != cur_layer {
                         layer = node_layer;
-                        cur_layer = layer;
                         if count > ALLOWED_STEPS {
                             break;
                         }

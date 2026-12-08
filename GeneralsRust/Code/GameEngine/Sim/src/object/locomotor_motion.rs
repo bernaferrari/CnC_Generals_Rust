@@ -375,11 +375,8 @@ pub fn evaluate_approach_brake(facts: ApproachBrakeFacts) -> ApproachBrakeDecisi
                 is_braking = true;
             }
             if is_braking {
-                braking_factor = slow_down_dist / facts.on_path_dist;
-                braking_factor *= braking_factor;
-                if braking_factor > MAX_BRAKING_FACTOR {
-                    braking_factor = MAX_BRAKING_FACTOR;
-                }
+                // C++ Locomotor.cpp:1415-1420 computes & clamps brakingFactor then unconditionally
+                // overwrites it with 1.0 immediately afterward.
                 braking_factor = 1.0;
                 if slow_down_dist > facts.on_path_dist {
                     let mut frame_goal = actual_frame_speed - braking;

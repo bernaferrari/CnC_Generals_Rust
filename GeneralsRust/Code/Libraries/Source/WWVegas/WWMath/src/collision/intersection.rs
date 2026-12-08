@@ -6,7 +6,6 @@
  */
 
 use super::*;
-use crate::EPSILON;
 
 impl CollisionMath {
     /// Test intersection between two axis-aligned bounding boxes

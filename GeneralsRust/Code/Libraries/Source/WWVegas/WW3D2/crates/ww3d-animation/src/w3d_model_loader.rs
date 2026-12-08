@@ -228,20 +228,20 @@ impl W3DModel {
 
         // Read all sub-chunks
         while reader.stream_position()? < chunk_end {
-            let sub_header: W3dChunkHeader = reader.read_le()?;
+            let sub_header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
             let sub_start = reader.stream_position()?;
             let sub_end = sub_start + sub_header.actual_size() as u64;
 
             match sub_header.chunk_type() {
                 Some(W3DChunkType::MeshHeader3) => {
-                    header = Some(reader.read_le()?);
+                    header = Some(BinReaderExt::read_le(reader)?);
                 }
                 Some(W3DChunkType::Vertices) => {
                     let count =
                         sub_header.actual_size() / std::mem::size_of::<W3dVectorStruct>() as u32;
                     vertices.reserve(count as usize);
                     for _ in 0..count {
-                        vertices.push(reader.read_le()?);
+                        vertices.push(BinReaderExt::read_le(reader)?);
                     }
                 }
                 Some(W3DChunkType::VertexNormals) => {
@@ -249,7 +249,7 @@ impl W3DModel {
                         sub_header.actual_size() / std::mem::size_of::<W3dVectorStruct>() as u32;
                     normals.reserve(count as usize);
                     for _ in 0..count {
-                        normals.push(reader.read_le()?);
+                        normals.push(BinReaderExt::read_le(reader)?);
                     }
                 }
                 Some(W3DChunkType::Triangles) => {
@@ -257,7 +257,7 @@ impl W3DModel {
                         / std::mem::size_of::<ww3d_core::W3dTriangleStruct>() as u32;
                     indices.reserve(count as usize * 3);
                     for _ in 0..count {
-                        let tri: ww3d_core::W3dTriangleStruct = reader.read_le()?;
+                        let tri: ww3d_core::W3dTriangleStruct = BinReaderExt::read_le(reader)?;
                         indices.push(tri.vindex[0]);
                         indices.push(tri.vindex[1]);
                         indices.push(tri.vindex[2]);
@@ -268,7 +268,7 @@ impl W3DModel {
                         / std::mem::size_of::<ww3d_core::W3dTexCoordStruct>() as u32;
                     tex_coords.reserve(count as usize);
                     for _ in 0..count {
-                        tex_coords.push(reader.read_le()?);
+                        tex_coords.push(BinReaderExt::read_le(reader)?);
                     }
                 }
                 Some(W3DChunkType::VertexInfluences) => {
@@ -277,7 +277,7 @@ impl W3DModel {
                         sub_header.actual_size() / std::mem::size_of::<W3dVertInfStruct>() as u32;
                     bone_influences.reserve(count as usize);
                     for _ in 0..count {
-                        bone_influences.push(reader.read_le()?);
+                        bone_influences.push(BinReaderExt::read_le(reader)?);
                     }
                 }
                 _ => {
@@ -347,18 +347,18 @@ impl W3DModel {
         let mut connections: Vec<HModelConnection> = Vec::new();
 
         while reader.stream_position()? < chunk_end {
-            let sub_header: W3dChunkHeader = reader.read_le()?;
+            let sub_header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
             let sub_start = reader.stream_position()?;
             let sub_end = sub_start + sub_header.actual_size() as u64;
 
             match sub_header.chunk_type() {
                 Some(W3DChunkType::HmodelHeader) => {
-                    header = Some(reader.read_le()?);
+                    header = Some(BinReaderExt::read_le(reader)?);
                 }
                 Some(W3DChunkType::Node)
                 | Some(W3DChunkType::CollisionNode)
                 | Some(W3DChunkType::SkinNode) => {
-                    let node: W3dHModelNodeStruct = reader.read_le()?;
+                    let node: W3dHModelNodeStruct = BinReaderExt::read_le(reader)?;
                     connections.push(HModelConnection {
                         render_obj_name: w3d_string_from_bytes(&node.render_obj_name),
                         pivot_idx: node.pivot_idx,
@@ -395,19 +395,19 @@ impl W3DModel {
         let mut lods: Vec<LODLevel> = Vec::new();
 
         while reader.stream_position()? < chunk_end {
-            let sub_header: W3dChunkHeader = reader.read_le()?;
+            let sub_header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
             let sub_start = reader.stream_position()?;
             let sub_end = sub_start + sub_header.actual_size() as u64;
 
             match sub_header.chunk_type() {
                 Some(W3DChunkType::HlodHeader) => {
-                    header = Some(reader.read_le()?);
+                    header = Some(BinReaderExt::read_le(reader)?);
                 }
                 Some(W3DChunkType::HlodLodArray) => {
                     // Read LOD entries
                     if let Some(ref hdr) = header {
                         for _ in 0..hdr.num_lods {
-                            let lod: W3dLodStruct = reader.read_le()?;
+                            let lod: W3dLodStruct = BinReaderExt::read_le(reader)?;
                             lods.push(LODLevel {
                                 render_obj_name: w3d_string_from_bytes(&lod.render_obj_name),
                                 min_distance: lod.lod_min,

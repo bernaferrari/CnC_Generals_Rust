@@ -2,9 +2,9 @@
 
 use crate::{
     object::Movement,
-    time::{LOGIC_FRAME_TIMESTEP, LOGIC_FRAMES_PER_SECOND},
+    time::LOGIC_FRAMES_PER_SECOND,
 };
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use super::projectile_flight::projectile_forward_transform;

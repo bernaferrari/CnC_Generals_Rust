@@ -257,12 +257,12 @@ impl Camera {
     }
 
     fn update_view_matrix(&mut self) {
-        self.view_matrix = Mat4::look_at_rh(self.position, self.target, self.up);
+        self.view_matrix = glam::camera::rh::view::look_at_mat4(self.position, self.target, self.up);
     }
 
     fn update_projection_matrix(&mut self) {
         self.projection_matrix =
-            Mat4::perspective_rh(self.fov, self.aspect_ratio, self.near, self.far);
+            glam::camera::rh::proj::directx::perspective(self.fov, self.aspect_ratio, self.near, self.far);
     }
 }
 

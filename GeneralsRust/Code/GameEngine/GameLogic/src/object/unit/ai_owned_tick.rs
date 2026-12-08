@@ -221,7 +221,7 @@ impl UnitAIUpdate {
                 world: Some(world),
                 command_target: None,
             };
-            machine.driver().clear_with_ai(&mut runtime);
+            let _ = machine.driver().clear_with_ai(&mut runtime);
             let entered = machine
                 .driver()
                 .set_state_with_ai(AIStateType::Dead as u32, &mut runtime);

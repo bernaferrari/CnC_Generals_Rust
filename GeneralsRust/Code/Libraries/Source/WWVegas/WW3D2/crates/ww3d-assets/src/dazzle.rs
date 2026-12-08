@@ -14,12 +14,11 @@
 // - Temporal smoothing for smooth intensity transitions
 // - Blinking support for periodic on/off effects
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::texture::{MipCount, TextureBase, TextureFormat, TextureManager};
+use crate::texture::TextureBase;
 
 // ============================================================================
 // Type Aliases for Math (replace with your math library)
@@ -946,7 +945,6 @@ impl DazzleVisibilityHandler for DefaultDazzleVisibilityHandler {
 pub struct DazzleRuntime {
     visibility_handler: std::sync::Mutex<Arc<dyn DazzleVisibilityHandler>>,
     texture_provider: std::sync::Mutex<Arc<dyn DazzleTextureProvider>>,
-    texture_manager: std::sync::Mutex<TextureManager>,
     dazzle_types: std::sync::Mutex<HashMap<String, DazzleTypeClass>>,
     lensflare_types: std::sync::Mutex<HashMap<String, LensflareTypeClass>>,
     rendering_enabled: AtomicBool,
@@ -957,7 +955,6 @@ impl Default for DazzleRuntime {
         Self {
             visibility_handler: std::sync::Mutex::new(Arc::new(DefaultDazzleVisibilityHandler)),
             texture_provider: std::sync::Mutex::new(Arc::new(DefaultDazzleTextureProvider)),
-            texture_manager: std::sync::Mutex::new(TextureManager::new()),
             dazzle_types: std::sync::Mutex::new(HashMap::new()),
             lensflare_types: std::sync::Mutex::new(HashMap::new()),
             rendering_enabled: AtomicBool::new(true),

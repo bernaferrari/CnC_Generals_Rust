@@ -12,7 +12,6 @@ use glam::{Mat4, Vec3, Vec4};
 use std::collections::VecDeque;
 
 use ww3d_collision::SphereClass;
-use ww3d_core::ww3d::WW3D;
 
 /// Structure for passing new particles from emitter to buffer
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -135,7 +135,7 @@ pub fn matrix_from_euler(pitch: f32, yaw: f32, roll: f32) -> Mat4 {
 /// # C++ Reference
 /// `matrix3d.cpp`: `Matrix3D::Look_At`
 pub fn matrix_look_at(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
-    Mat4::look_at_rh(eye, target, up)
+    glam::camera::rh::view::look_at_mat4(eye, target, up)
 }
 
 /// Decomposes a transformation matrix into translation, rotation, and scale components.

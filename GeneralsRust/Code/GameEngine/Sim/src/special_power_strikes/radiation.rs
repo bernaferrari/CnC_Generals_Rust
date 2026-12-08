@@ -1,5 +1,4 @@
 //! Nuke radiation / NuclearMissile residual constants.
-use super::types::*;
 // --- Nuke radiation residual (retail NukeRadiationFieldWeapon / LifetimeUpdate) ---
 
 /// Retail `NukeRadiationFieldWeapon` PrimaryDamage.

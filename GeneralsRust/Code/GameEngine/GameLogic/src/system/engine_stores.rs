@@ -913,12 +913,12 @@ impl PublishedOwner {
     }
 }
 
-/// Built-in per-thread publication stack for transitional free-function bridges.
-///
-/// Long-term: delete this TLS and pass `&WorldServices` / `&mut GameLogic`
-/// explicitly (C++ ownership-through-the-engine). Host/runtime paths in Main
-/// already prefer owned `world_services`; nested GameLogic-crate free functions
-/// still resolve here until those call sites are migrated.
+// Built-in per-thread publication stack for transitional free-function bridges.
+//
+// Long-term: delete this TLS and pass `&WorldServices` / `&mut GameLogic`
+// explicitly (C++ ownership-through-the-engine). Host/runtime paths in Main
+// already prefer owned `world_services`; nested GameLogic-crate free functions
+// still resolve here until those call sites are migrated.
 thread_local! {
     static SCOPED_ACTIVE: std::cell::RefCell<Vec<PublishedOwner>> =
         const { std::cell::RefCell::new(Vec::new()) };

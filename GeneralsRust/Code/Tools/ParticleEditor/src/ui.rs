@@ -669,15 +669,6 @@ impl ParticleEditorUI {
         });
     }
 
-    fn show_parameter_group(
-        &self,
-        ui: &mut egui::Ui,
-        title: &str,
-        add_contents: impl FnOnce(&mut egui::Ui),
-    ) {
-        ui.collapsing(title, add_contents);
-    }
-
     fn show_preview_panel(&mut self, ui: &mut egui::Ui, system: &Option<ParticleSystem>) {
         ui.group(|ui| {
             ui.heading("Particle Preview");

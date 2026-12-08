@@ -150,7 +150,7 @@ impl ParticlePreview {
         &self,
         painter: &eframe::egui::Painter,
         rect: eframe::egui::Rect,
-        ui: &eframe::egui::Ui,
+        _ui: &eframe::egui::Ui,
     ) {
         let center = rect.center();
         let grid_size = 10;
@@ -200,7 +200,7 @@ impl ParticlePreview {
         &self,
         painter: &eframe::egui::Painter,
         rect: eframe::egui::Rect,
-        ui: &eframe::egui::Ui,
+        _ui: &eframe::egui::Ui,
     ) {
         let center = rect.center();
         let axis_length = 50.0;
@@ -255,7 +255,7 @@ impl ParticlePreview {
         painter: &eframe::egui::Painter,
         rect: eframe::egui::Rect,
         system: &ParticleSystem,
-        ui: &eframe::egui::Ui,
+        _ui: &eframe::egui::Ui,
     ) {
         let center = rect.center();
         let scale = 20.0 / self.camera_distance;

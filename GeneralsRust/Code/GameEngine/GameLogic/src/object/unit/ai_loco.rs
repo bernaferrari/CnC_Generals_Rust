@@ -723,7 +723,7 @@ impl UnitAIUpdate {
         // getStateMachine()->clear(); setGoalWaypoint(NULL);
         if let Some(machine) = self.ai_state_machine.as_mut() {
             let mut runtime = super::UnitAiStateRuntime::new(&mut self.runtime, true);
-            machine.driver().clear_with_ai(&mut runtime);
+            let _ = machine.driver().clear_with_ai(&mut runtime);
             machine.set_goal_waypoint(None);
         }
 
@@ -1310,7 +1310,7 @@ impl UnitAIUpdate {
                 return;
             }
         };
-        object.set_orientation(new_angle);
+        let _ = object.set_orientation(new_angle);
         if let Some(mut physics) = physics.as_ref().and_then(|physics| physics.access().ok()) {
             let mut yaw_delta = new_angle - angle;
             let two_pi = std::f32::consts::PI * 2.0;

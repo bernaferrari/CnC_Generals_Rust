@@ -9,7 +9,6 @@ use super::properties::*;
 // use super::streak::*;
 // use super::line_renderer::*;
 use glam::{Mat4, Quat, Vec3, Vec4Swizzles};
-use ww3d_core::ww3d::WW3D;
 
 /// Vec3 randomizer for position and velocity randomization
 #[derive(Debug, Clone)]
@@ -556,7 +555,7 @@ impl ParticleEmitter {
 /// over the C++ original. This allows safe concurrent access if the game engine
 /// spawns particle emitters from multiple threads. The atomic load/store with
 /// Relaxed ordering has minimal performance overhead while eliminating race conditions.
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
 impl ParticleEmitter {
     /// Get default remove on complete setting

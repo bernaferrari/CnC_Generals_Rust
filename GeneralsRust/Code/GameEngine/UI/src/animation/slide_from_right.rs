@@ -89,7 +89,7 @@ impl<T: AnimationTarget> ProcessAnimateWindow<T> for ProcessAnimateWindowSlideFr
         cur_pos.x += vel.x as i32;
 
         if cur_pos.x < end_pos.x {
-            cur_pos.x = end_pos.x;
+            // C++ ProcessAnimateWindow.cpp clamps local curPos.x then returns TRUE without writing back.
             anim_win.finished = true;
             return true;
         }

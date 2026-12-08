@@ -26,7 +26,7 @@ impl<T: AnimationTarget> ProcessAnimateWindow<T> for ProcessAnimateWindowSlideFr
         let (screen_width, _) = screen_size;
         let rest_pos = anim_win.rest_pos;
         let start_pos = rest_pos;
-        let mut cur_pos = start_pos;
+        let cur_pos = start_pos;
         let end_pos = Coord2D::new(rest_pos.x, rest_pos.y + screen_width);
         {
             let win = &mut anim_win.window;

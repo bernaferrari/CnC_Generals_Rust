@@ -1376,7 +1376,7 @@ pub fn spawn_attached_system<P: CombatParticleReceiptSink + ?Sized>(
     frame: u32,
     lifetime: Option<u32>,
     local_z_rot: f32,
-    is_shrouded: bool,
+    _is_shrouded: bool,
     receipts: &mut P,
 ) -> u32 {
     let world = rotate_yaw_host(origin, yaw, local);

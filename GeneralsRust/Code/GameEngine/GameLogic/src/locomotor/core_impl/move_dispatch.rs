@@ -943,7 +943,7 @@ fn set_locomotor_position(
     if let Some(observations) = observations {
         (observations.change_pose)(owner, LocomotorPoseChange::Position(*position))
     } else {
-        owner.set_position(position);
+        let _ = owner.set_position(position);
         Ok(())
     }
 }

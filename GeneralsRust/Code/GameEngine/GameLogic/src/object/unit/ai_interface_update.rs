@@ -1079,7 +1079,7 @@ impl UnitAIUpdate {
             if runtime.runtime.data.ai_dead
                 && machine.get_current_state_id() != Some(AIStateType::Dead as u32)
             {
-                machine.driver().clear_with_ai(&mut runtime);
+                let _ = machine.driver().clear_with_ai(&mut runtime);
                 let _ = machine
                     .driver()
                     .set_state_with_ai(AIStateType::Dead as u32, &mut runtime);

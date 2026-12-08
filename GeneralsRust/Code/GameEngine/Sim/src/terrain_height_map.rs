@@ -488,10 +488,10 @@ impl TerrainHeightMap {
             .max(bottom_right_y)
             .max(bottom_left_y);
 
-        let i_min_x = source_height_cell_floor((min_x / MAP_XY_FACTOR))?;
-        let _i_min_y = source_height_cell_floor((min_y / MAP_XY_FACTOR))?;
-        let i_max_x = source_height_cell_floor((max_x / MAP_XY_FACTOR))?;
-        let i_max_y = source_height_cell_floor((max_y / MAP_XY_FACTOR))?;
+        let i_min_x = source_height_cell_floor(min_x / MAP_XY_FACTOR)?;
+        let _i_min_y = source_height_cell_floor(min_y / MAP_XY_FACTOR)?;
+        let i_max_x = source_height_cell_floor(max_x / MAP_XY_FACTOR)?;
+        let i_max_y = source_height_cell_floor(max_y / MAP_XY_FACTOR)?;
 
         let mut total_height: f32 = 0.0;
         let mut num_samples: i32 = 0;
@@ -529,10 +529,10 @@ impl TerrainHeightMap {
             return Ok(());
         }
         let avg_height = total_height / num_samples as f32;
-        let mut raw_data_height = source_height_cell_floor((0.5 + avg_height / MAP_HEIGHT_SCALE))?;
+        let mut raw_data_height = source_height_cell_floor(0.5 + avg_height / MAP_HEIGHT_SCALE)?;
 
         let center_height =
-            source_height_cell_floor((self.get_ground_height(x, y, None) / MAP_HEIGHT_SCALE))?;
+            source_height_cell_floor(self.get_ground_height(x, y, None) / MAP_HEIGHT_SCALE)?;
         if raw_data_height > center_height {
             raw_data_height = center_height;
         }
@@ -581,9 +581,9 @@ impl TerrainHeightMap {
             return Ok(());
         }
         let radius_sqr = radius * radius;
-        let i_min_x = source_height_cell_floor(((x - radius) / MAP_XY_FACTOR))?;
-        let i_max_x = source_height_cell_floor(((x + radius) / MAP_XY_FACTOR))?;
-        let i_max_y = source_height_cell_floor(((y + radius) / MAP_XY_FACTOR))?;
+        let i_min_x = source_height_cell_floor((x - radius) / MAP_XY_FACTOR)?;
+        let i_max_x = source_height_cell_floor((x + radius) / MAP_XY_FACTOR)?;
+        let i_max_y = source_height_cell_floor((y + radius) / MAP_XY_FACTOR)?;
         let mut total_height: f32 = 0.0;
         let mut num_samples: i32 = 0;
         for i in i_min_x..=i_max_x {
@@ -602,7 +602,7 @@ impl TerrainHeightMap {
             return Ok(());
         }
         let avg_height = total_height / num_samples as f32;
-        let raw_data_height = source_height_cell_floor((0.5 + avg_height / MAP_HEIGHT_SCALE))?;
+        let raw_data_height = source_height_cell_floor(0.5 + avg_height / MAP_HEIGHT_SCALE)?;
         for i in i_min_x..=i_max_x {
             for j in 0..=i_max_y {
                 let test_pt_x = i as f32 * MAP_XY_FACTOR;

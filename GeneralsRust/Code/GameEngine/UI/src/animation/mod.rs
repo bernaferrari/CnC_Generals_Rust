@@ -72,6 +72,10 @@ impl<T: AnimationTarget> AnimateWindow<T> {
         }
     }
 
+    pub fn needs_to_finish(&self) -> bool {
+        self.needs_to_finish
+    }
+
     pub fn set_anim_data(
         &mut self,
         start_pos: Coord2D,
