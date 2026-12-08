@@ -193,15 +193,19 @@ fn enter_update_frame_for(
 /// frame WITHOUT locking the singleton (the lock is held by the update
 /// itself; locking again would self-deadlock).
 pub fn try_current_frame() -> Result<UnsignedInt, String> {
-    let services = session_flags();
-    let plus = services
-        .session_flags()
-        .in_update_frame_plus_one
-        .load(std::sync::atomic::Ordering::Relaxed);
-    if plus != 0 {
-        return Ok(plus - 1);
+    if let Some(services) = crate::system::engine_stores::try_active_services() {
+        let plus = services
+            .session_flags()
+            .in_update_frame_plus_one
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if plus != 0 {
+            return Ok(plus - 1);
+        }
     }
-    game_logic_mutex()
+    let mutex = try_game_logic_mutex().ok_or_else(|| {
+        "GameLogic mutex requires with_active_stores / with_world_services (no process bag)".to_string()
+    })?;
+    mutex
         .lock()
         .map(|logic| logic.get_frame())
         .map_err(|_| "GameLogic mutex poisoned".to_string())
