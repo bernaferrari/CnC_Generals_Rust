@@ -74,7 +74,7 @@ impl Default for FormationConfig {
 /// # Examples
 ///
 /// ```
-/// use gamelogic::ai::formations::{FormationConfig, FormationType, calculate_formation_offset};
+/// use generals_sim::formations::{FormationConfig, FormationType, calculate_formation_offset};
 /// use std::f32::consts::PI;
 ///
 /// let config = FormationConfig::default();
@@ -263,8 +263,8 @@ pub fn calculate_group_center(positions: &[Coord3D]) -> Coord3D {
 /// # Examples
 ///
 /// ```
-/// use gamelogic::ai::formations::calculate_group_spread;
-/// use gamelogic::common::Coord3D;
+/// use generals_sim::formations::calculate_group_spread;
+/// use glam::Vec3 as Coord3D;
 ///
 /// let positions = vec![
 ///     Coord3D::new(0.0, 0.0, 0.0),
@@ -314,8 +314,8 @@ pub fn calculate_group_spread(positions: &[Coord3D]) -> Real {
 /// # Examples
 ///
 /// ```
-/// use gamelogic::ai::formations::is_group_too_spread;
-/// use gamelogic::common::Coord3D;
+/// use generals_sim::formations::is_group_too_spread;
+/// use glam::Vec3 as Coord3D;
 ///
 /// let positions = vec![
 ///     Coord3D::new(0.0, 0.0, 0.0),
