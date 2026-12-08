@@ -85,8 +85,19 @@ impl TerrainLogic {
     }
 
     /// Get largest pathfind boundary in world coordinates.
+    ///
+    /// C++ terrains always carry authored boundaries, so the extent is never
+    /// degenerate there. A boundary-less admitted height map (headless
+    /// fixtures) falls back to the including-border extent, matching the
+    /// helper semantics in helpers/math.rs; otherwise the pathfinder grid
+    /// allocates 1x1 and every cell lookup fails.
     pub fn get_maximum_pathfind_extent(&self) -> Region3D {
-        self.map.geometry.maximum_pathfind_extent()
+        let extent = self.map.geometry.maximum_pathfind_extent();
+        if extent.hi.x > extent.lo.x && extent.hi.y > extent.lo.y {
+            extent
+        } else {
+            self.map.geometry.extent_including_border()
+        }
     }
 
     /// C++ TerrainLogic::getExtent returns the playable area.
