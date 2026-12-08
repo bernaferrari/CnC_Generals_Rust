@@ -344,7 +344,7 @@ mod tests {
             {
                 let object = object.read().unwrap();
                 let apparent = InGameUI::apparent_disguise_for_object(&object);
-                assert_eq!(apparent, Some(identity));
+                assert_eq!(apparent, Some(identity.clone()));
                 let player = InGameUI::mouseover_tooltip_player_for_object(
                     &object,
                     apparent.map(|identity| identity.player_index),
@@ -360,7 +360,14 @@ mod tests {
             viewer.write().unwrap().set_defeated(false);
 
             module.get_stealth_disguise_control_interface().unwrap().set_disguise(None, 1);
-            assert_eq!(InGameUI::apparent_disguise_for_object(&object.read().unwrap()), None);
+            // C++ disguiseAsObject(NULL) is a no-op until m_disguised is
+            // installed, and InGameUI reads the pending template through
+            // isDisguised()/getDisguisedTemplate(). The apparent identity
+            // therefore survives this mid-transition reveal request.
+            assert_eq!(
+                InGameUI::apparent_disguise_for_object(&object.read().unwrap()),
+                Some(identity)
+            );
         });
     }
 
