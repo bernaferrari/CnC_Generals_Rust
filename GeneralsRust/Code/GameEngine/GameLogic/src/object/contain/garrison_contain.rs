@@ -1160,17 +1160,7 @@ impl GarrisonContain {
                 if let Some(first) = self.base.objects().get_object(first_id) {
                     if let Ok(rider) = first.read() {
                         let detected = rider.test_status(ObjectStatusTypes::Detected);
-                        let stealth_count = contained_ids
-                            .iter()
-                            .filter(|&&id| {
-                                self.base.objects()
-                                    .with_object(id, |guard| {
-                                        guard.test_status(ObjectStatusTypes::Stealthed)
-                                            && !guard.test_status(ObjectStatusTypes::Detected)
-                                    })
-                                    .unwrap_or(false)
-                            })
-                            .count();
+                        let stealth_count = self.base.get_stealth_units_contained() as usize;
                         hide_garrison = !detected && stealth_count == contain_count;
 
                         rider_team = rider.get_controlling_player().and_then(|player| {

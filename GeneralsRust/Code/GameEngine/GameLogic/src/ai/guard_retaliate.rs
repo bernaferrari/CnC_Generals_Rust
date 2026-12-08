@@ -114,7 +114,12 @@ fn scan_guard_retaliate_inner_target(
                 if owner_guard.relationship_to(candidate) != Relationship::Enemies {
                     return false;
                 }
-                return TheActionManager::can_hijack_vehicle(
+                return TheActionManager::can_enter_object(
+                    &owner_guard,
+                    candidate,
+                    CommandSourceType::FromAi,
+                    CanEnterType::DontCheckCapacity,
+                ) && TheActionManager::can_hijack_vehicle(
                     &owner_guard,
                     candidate,
                     CommandSourceType::FromAi,
@@ -128,7 +133,7 @@ fn scan_guard_retaliate_inner_target(
                 &owner_guard,
                 candidate,
                 CommandSourceType::FromAi,
-                CanEnterType::CheckCapacity,
+                CanEnterType::DontCheckCapacity,
             );
         }
 

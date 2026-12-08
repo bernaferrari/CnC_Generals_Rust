@@ -27,6 +27,7 @@ fn receiving_world(case: u8) -> GameLogic {
             obj.health.current = 40.0;
         }
         3 => {
+            obj.owner_player_id = Some(1);
             obj.passengers_allowed_to_fire = true;
             obj.stored_resources.supplies = 12;
             obj.combat_cycle_rider = 2;
@@ -163,6 +164,10 @@ fn current_slave_source_reports_missing_metadata_without_template_or_frame_fallb
 #[test]
 fn live_camera_conditions_use_explicit_receiving_viewer_for_hidden_garrison() {
     let mut world = receiving_world(3);
+    world.get_player_mut(1).unwrap().alliance_team = 7;
+    let mut cross_faction_ally = Player::new(2, Team::GLA, "CrossFactionAlly", false);
+    cross_faction_ally.alliance_team = 7;
+    world.add_player(cross_faction_ally);
     assert_eq!(
         world.host_object(ObjectId(42)).unwrap().contained_units(),
         vec![ObjectId(43)]
@@ -174,10 +179,12 @@ fn live_camera_conditions_use_explicit_receiving_viewer_for_hidden_garrison() {
     assert!(!world.host_object(ObjectId(43)).unwrap().status.detected);
     let hidden = world.current_native_slave_source(ObjectId(42), 0).unwrap();
     let apparent = world.current_native_slave_source(ObjectId(42), 1).unwrap();
+    let allied = world.current_native_slave_source(ObjectId(42), 2).unwrap();
     let garrisoned = 1u128 << crate::game_logic::host_enum_table_residual::garrisoned_model_bit();
     assert_eq!(hidden.condition_bits & garrisoned, 0);
     assert_ne!(apparent.condition_bits & garrisoned, 0);
-    for (viewer, live) in [(0, hidden), (1, apparent)] {
+    assert_ne!(allied.condition_bits & garrisoned, 0);
+    for (viewer, live) in [(0, hidden), (1, apparent), (2, allied)] {
         let frame = PresentationFrame::try_build_from_logic(&mut world, viewer).unwrap();
         let input = frame
             .native_resident_drawable_inputs()

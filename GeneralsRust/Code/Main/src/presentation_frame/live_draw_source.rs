@@ -97,12 +97,18 @@ pub(super) fn current_condition_facts(
         .first()
         .and_then(|id| logic.host_object(*id))
         .is_some_and(|o| o.status.detected);
+    let controlling_owner = logic.player_owner_for_host_object(obj);
     let hide_garrison = obj
         .building_data
         .as_ref()
         .is_some_and(|b| b.hide_garrisoned_state)
         && !first_detected
-        && obj.team != receiving_local_team(logic, local_player_id);
+        && controlling_owner.is_some_and(|source_owner| {
+            logic.owner_relationship_to_player_default_team(
+                Some(source_owner),
+                local_player_id,
+            ) != game_engine::common::game_common::Relationship::Allies
+        });
     object_condition_facts(
         obj,
         logic.get_current_frame() as u32,

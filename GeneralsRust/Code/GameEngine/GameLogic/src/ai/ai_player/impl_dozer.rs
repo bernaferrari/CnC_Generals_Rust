@@ -6,6 +6,187 @@
 use super::*;
 use crate::object::contain::transport_contain::selected_locomotor_is_airborne;
 
+/// C++ `BuildAssistant::isPossibleToMakeUnit`: scan the constructor's live
+/// CommandSet for an equivalent UNIT_BUILD/DOZER_CONSTRUCT button, then test
+/// the controlling player's production prerequisites.
+fn is_possible_to_make_unit(
+    builder: &Object,
+    what_to_build: &dyn ThingTemplate,
+) -> bool {
+    let Some(control_bar) = crate::control_bar::control_bar_bridge_for(builder) else {
+        return false;
+    };
+    let Some(command_set) = control_bar.find_command_set_by_name(builder.get_command_set_string())
+    else {
+        return false;
+    };
+
+    let mut found_template = None;
+    for slot in 0..crate::command_button::MAX_COMMANDS_PER_SET {
+        let Some(button) = command_set.get_command_button(slot) else {
+            continue;
+        };
+        if !matches!(
+            button.get_command_type(),
+            crate::commands::command::CommandType::QueueUnitCreate
+                | crate::commands::command::CommandType::DozerConstruct
+        ) {
+            continue;
+        }
+        let Some(button_template) = button.get_thing_template() else {
+            continue;
+        };
+        if button_template.is_equivalent_to(what_to_build) {
+            found_template = Some(Arc::clone(button_template));
+        }
+    }
+    let Some(found_template) = found_template else {
+        return false;
+    };
+
+    builder
+        .with_controlling_player(|player| player.can_build_template(found_template.as_ref()))
+        .unwrap_or(false)
+}
+
+/// C++ `BuildAssistant::isRemovableForConstruction`.
+fn is_removable_for_construction(object: &Object) -> bool {
+    if object.is_kind_of(KindOf::Inert) {
+        return false;
+    }
+    object.is_kind_of(KindOf::Shrubbery)
+        || object.is_kind_of(KindOf::ClearedByBuild)
+        || object.is_effectively_dead()
+}
+
+fn construction_collision_objects(
+    world: &crate::system::engine_stores::WorldServices,
+    pos: &Coord3D,
+    geometry: &crate::common::GeometryInfo,
+    _angle: Real,
+) -> Vec<(ObjectID, Arc<RwLock<Object>>)> {
+    ThePartitionManager::iterate_construction_collisions_in_world(
+        world,
+        pos,
+        geometry,
+        INVALID_ID,
+    )
+    .into_iter()
+    .filter_map(|id| {
+        world
+            .object_registry()
+            .get_object(id)
+            .map(|object| (id, object))
+    })
+    .collect()
+}
+
+/// Object portion of C++ `BuildAssistant::clearRemovableForConstruction`.
+/// TerrainVisual tree/prop removal is a client-side visual operation and has
+/// no GameLogic object-state effect.
+fn clear_removable_for_construction(
+    world: &crate::system::engine_stores::WorldServices,
+    template: &dyn ThingTemplate,
+    pos: &Coord3D,
+    angle: Real,
+) {
+    let geometry = template.get_template_geometry_info();
+    for (id, object) in construction_collision_objects(world, pos, &geometry, angle) {
+        let removable = object
+            .read()
+            .ok()
+            .map(|guard| {
+                !guard.is_kind_of(KindOf::AlwaysSelectable)
+                    && is_removable_for_construction(&guard)
+            })
+            .unwrap_or(false);
+        if removable {
+            let _ = world.destroy_logic_object(id);
+        }
+    }
+}
+
+fn move_objects_query_geometry(template: &dyn ThingTemplate) -> crate::common::GeometryInfo {
+    let geometry = template.get_template_geometry_info();
+    if geometry.get_geometry_type() == game_engine::system::geometry::GeometryType::Box {
+        return geometry;
+    }
+    let mut query = crate::common::GeometryInfo::default();
+    // C++ uses a box with height 10 and both radii equal to the major radius
+    // unless the authored template is already a box.
+    query.shape = game_engine::system::geometry::GeometryInfo::new(
+        game_engine::system::geometry::GeometryType::Box,
+        false,
+        geometry.get_major_radius(),
+        10.0,
+        geometry.get_major_radius(),
+    );
+    query
+}
+
+/// C++ `BuildAssistant::moveObjectsForConstruction`.
+fn move_objects_for_construction(
+    world: &crate::system::engine_stores::WorldServices,
+    template: &dyn ThingTemplate,
+    pos: &Coord3D,
+    angle: Real,
+    player_to_build: &Player,
+) -> bool {
+    let geometry = move_objects_query_geometry(template);
+    let radius = (geometry.get_major_radius() * geometry.get_major_radius()
+        + geometry.get_minor_radius() * geometry.get_minor_radius())
+    .sqrt()
+        * 1.4;
+    let mut any_unmovables = false;
+
+    for (_id, object) in construction_collision_objects(world, pos, &geometry, angle) {
+        let candidate = object.read().ok().map(|guard| {
+            if guard.is_kind_of(KindOf::Mine)
+                || guard.is_kind_of(KindOf::Inert)
+                || guard.is_kind_of(KindOf::AlwaysSelectable)
+                || is_removable_for_construction(&guard)
+            {
+                return None;
+            }
+            let relationship = guard
+                .get_team()
+                .and_then(|team| {
+                    team.read()
+                        .ok()
+                        .map(|team_guard| player_to_build.get_relationship_with_team(&team_guard))
+                })
+                .unwrap_or(Relationship::Neutral);
+            Some((relationship, guard.get_ai_update_interface()))
+        });
+        let Some(Some((relationship, ai))) = candidate else {
+            continue;
+        };
+
+        if relationship == Relationship::Neutral || relationship == Relationship::Allies {
+            if let Some(ai) = ai {
+                let varied_radius =
+                    crate::helpers::get_game_logic_random_value_real(0.5, 1.5) * radius;
+                let direction = crate::helpers::get_game_logic_random_value_real(
+                    -std::f32::consts::PI,
+                    std::f32::consts::PI,
+                );
+                let destination = Coord3D::new(
+                    pos.x + varied_radius * direction.cos(),
+                    pos.y + varied_radius * direction.sin(),
+                    pos.z,
+                );
+                ai.ai_move_to_position_even_if_sleeping(&destination, CommandSourceType::FromAi);
+            } else {
+                any_unmovables = true;
+            }
+        } else {
+            any_unmovables = true;
+        }
+    }
+
+    !any_unmovables
+}
+
 impl AIPlayer {
     /// C++ `AIPlayer::buildStructureWithDozer` (AIPlayer.cpp) — core path residual.
     ///
@@ -207,9 +388,49 @@ impl AIPlayer {
             });
         }
 
+
+        // Release the roster/player read locks before BuildAssistant moves
+        // occupants; those AI commands may re-enter owner/team queries.
         let team = player_guard.get_default_team();
         drop(player_guard);
         drop(list);
+
+        // C++ BuildAssistant::buildObjectNow runs these three gates/actions
+        // inside the construction call, after the AIPlayer path-teleport
+        // residual and before the scaffold is created.
+        let Some(construction_world) = OBJECT_REGISTRY
+            .with_object(dozer_id, |dozer| dozer.owning_world_services())
+            .flatten()
+        else {
+            return Ok(None);
+        };
+        let possible_to_make = OBJECT_REGISTRY
+            .with_object(dozer_id, |dozer| {
+                is_possible_to_make_unit(dozer, template.as_ref())
+            })
+            .unwrap_or(false);
+        if !possible_to_make {
+            return Ok(None);
+        }
+        clear_removable_for_construction(
+            &construction_world,
+            template.as_ref(),
+            &pos,
+            angle,
+        );
+        // AI owners proceed even when this returns false (BuildAssistant.cpp:
+        // the false result rejects only PLAYER_HUMAN construction).
+        let Ok(ai_player_guard) = player_arc.read() else {
+            return Ok(None);
+        };
+        let _ = move_objects_for_construction(
+            &construction_world,
+            template.as_ref(),
+            &pos,
+            angle,
+            &ai_player_guard,
+        );
+        drop(ai_player_guard);
 
         let Some(team_arc) = team else {
             return Ok(None);

@@ -265,6 +265,28 @@ impl GameLogic {
         )
     }
 
+    /// C++ `sourcePlayer->getRelationship(observerPlayer->getDefaultTeam())`.
+    /// The observer default Team identity preserves team-specific overrides;
+    /// ordinary player relations still come from the two controlling players.
+    pub(crate) fn owner_relationship_to_player_default_team(
+        &self,
+        source_owner: Option<u32>,
+        observer_player_id: u32,
+    ) -> game_engine::common::game_common::Relationship {
+        let observer_team_id = self
+            .players
+            .get(&observer_player_id)
+            .and_then(|player| player.default_team_id);
+        Self::object_relationship_from_owner_to_team_identity(
+            &self.team_factory,
+            &self.players,
+            source_owner,
+            Some(observer_player_id),
+            observer_team_id,
+            "",
+        )
+    }
+
     pub(crate) fn object_relationship_from_identities(
         team_factory: &gamelogic::team::TeamFactoryHandle,
         players: &std::collections::HashMap<u32, crate::game_logic::Player>,
