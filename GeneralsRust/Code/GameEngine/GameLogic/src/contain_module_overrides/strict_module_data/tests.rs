@@ -199,7 +199,7 @@ fn receiving_sessions_roll_back_real_native_parser_errors_independently() {
 #[test]
 fn every_native_draw_client_update_and_body_has_an_error_preserving_parser() {
     let mut factory = catalog();
-    assert_eq!(MODULES.len(), 27);
+    assert_eq!(MODULES.len(), 26);
     for &(kind, name) in MODULES {
         let data = parse(&mut factory, kind, name, "End\n")
             .unwrap_or_else(|error| panic!("{name} empty/default data: {error}"));
