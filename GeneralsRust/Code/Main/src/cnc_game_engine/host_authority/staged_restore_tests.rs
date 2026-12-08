@@ -1686,6 +1686,30 @@ fn main_services_start_and_stage_leave_foreign_core_ai_installed() {
             );
             map.write_dict(&properties);
             map.close_data_chunk();
+            // C++ placeNetworkBuildingsForPlayer only births starters at an
+            // authored Player_N_Start waypoint; the saved roster this fixture
+            // stages must come from that exact spawn, not a fallback position.
+            map.open_data_chunk("Object", 3);
+            for value in [40.0, 40.0, 0.0, 0.0] {
+                map.write_real(value);
+            }
+            map.write_int(0);
+            map.write_ascii_string("Waypoint");
+            let mut start_properties = game_engine::common::dict::Dict::new();
+            start_properties.set_int(
+                game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(
+                    "waypointID",
+                ),
+                1,
+            );
+            start_properties.set_ascii_string(
+                game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(
+                    "waypointName",
+                ),
+                "Player_1_Start",
+            );
+            map.write_dict(&start_properties);
+            map.close_data_chunk();
             map.close_data_chunk();
             map.open_data_chunk("GlobalLighting", 1);
             map.write_int(2);
