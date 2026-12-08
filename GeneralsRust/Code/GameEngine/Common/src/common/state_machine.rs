@@ -281,22 +281,46 @@ impl StateMachine {
         self.internal_set_state(self.default_state_id, StateExitType::Reset)
     }
 
-    fn internal_set_state(&mut self, id: StateId, exit: StateExitType) -> StateReturnType {
+    fn internal_set_state(&mut self, mut id: StateId, exit: StateExitType) -> StateReturnType {
+        // C++ StateMachine.cpp:543: anytime the state changes, stop sleeping.
+        self.sleep_till = 0;
+
+        let done = id == MACHINE_DONE_STATE_ID;
+        if !done {
+            // C++ StateMachine.cpp:551-559: INVALID falls back to the machine
+            // default state; if that is also invalid, fail BEFORE exiting the
+            // current state.
+            if id == INVALID_STATE_ID {
+                id = self.default_state_id;
+                if id == INVALID_STATE_ID {
+                    return StateReturnType::Failure;
+                }
+            }
+            // C++ internalGetState: an unknown id recovers to the default state.
+            if !self.states.contains_key(&id) {
+                if self.states.contains_key(&self.default_state_id) {
+                    id = self.default_state_id;
+                } else {
+                    return StateReturnType::Failure;
+                }
+            }
+        }
+
         if let Some(current_id) = self.current_state {
             if let Some(current) = self.states.get_mut(&current_id) {
                 current.state.on_exit(exit);
             }
         }
 
-        if !self.states.contains_key(&id) {
+        if done {
             self.current_state = None;
-            self.current_state_id = INVALID_STATE_ID;
-            return StateReturnType::Failure;
+            self.current_state_id = MACHINE_DONE_STATE_ID;
+            return StateReturnType::Continue;
         }
 
         self.current_state = Some(id);
         self.current_state_id = id;
-        self.sleep_till = 0;
+
 
         let enter_status = if let Some(new_state) = self.states.get_mut(&id) {
             new_state.state.on_enter()
@@ -354,29 +378,31 @@ impl StateMachine {
         match status {
             StateReturnType::Success => {
                 let next = registered.success_state_id;
+                // C++ StateMachine.cpp:108-122: machine-exit ids transition to
+                // MACHINE_DONE_STATE_ID; every other id — including INVALID —
+                // goes through internalSetState unconditionally, which maps
+                // INVALID to the machine default state.
                 if next == EXIT_MACHINE_WITH_SUCCESS {
+                    let _ = self.internal_set_state(MACHINE_DONE_STATE_ID, StateExitType::Normal);
                     return StateReturnType::Success;
                 }
                 if next == EXIT_MACHINE_WITH_FAILURE {
+                    let _ = self.internal_set_state(MACHINE_DONE_STATE_ID, StateExitType::Normal);
                     return StateReturnType::Failure;
                 }
-                if next != INVALID_STATE_ID {
-                    return self.internal_set_state(next, StateExitType::Normal);
-                }
-                StateReturnType::Success
+                self.internal_set_state(next, StateExitType::Normal)
             }
             StateReturnType::Failure => {
                 let next = registered.failure_state_id;
                 if next == EXIT_MACHINE_WITH_SUCCESS {
+                    let _ = self.internal_set_state(MACHINE_DONE_STATE_ID, StateExitType::Normal);
                     return StateReturnType::Success;
                 }
                 if next == EXIT_MACHINE_WITH_FAILURE {
+                    let _ = self.internal_set_state(MACHINE_DONE_STATE_ID, StateExitType::Normal);
                     return StateReturnType::Failure;
                 }
-                if next != INVALID_STATE_ID {
-                    return self.internal_set_state(next, StateExitType::Normal);
-                }
-                StateReturnType::Failure
+                self.internal_set_state(next, StateExitType::Normal)
             }
             StateReturnType::Continue => {
                 let conditions = registered.conditions.clone();

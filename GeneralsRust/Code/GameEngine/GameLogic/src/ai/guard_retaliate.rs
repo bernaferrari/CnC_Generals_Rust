@@ -1549,7 +1549,27 @@ impl AIGuardRetaliateReturnState {
             let Some(owner) = machine.friend_owner_arc() else {
                 return StateReturnType::Failure;
             };
-            if let Some(target_id) = scan_guard_retaliate_inner_target(&owner, &self.goal_position)
+            // C++ AIGuardRetaliate.cpp:198-215: lookForInnerTarget first adopts
+            // the team's common target before scanning.
+            {
+                if let Ok(owner_guard) = owner.read() {
+                    if let Some(team_arc) = owner_guard.get_team() {
+                        if let Ok(team_guard) = team_arc.read() {
+                            if team_guard.attack_common_target() {
+                                let team_target = team_guard.get_team_target_object();
+                                if team_target != crate::common::INVALID_ID {
+                                    machine.friend_set_nemesis_to_attack(team_target);
+                                    return StateReturnType::Failure;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // C++ centers the scan on the live position-to-guard, not the
+            // stale goal position captured on enter.
+            let center = machine.friend_position_to_guard();
+            if let Some(target_id) = scan_guard_retaliate_inner_target(&owner, &center)
             {
                 machine.friend_set_nemesis_to_attack(target_id);
                 return StateReturnType::Failure;

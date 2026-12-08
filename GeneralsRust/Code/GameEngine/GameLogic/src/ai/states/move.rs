@@ -1756,11 +1756,15 @@ impl AIMoveToState {
                     .get_max_height_above_position()
                     * 0.5;
                 new_goal.z += half_height;
-                if goal_guard.get_position().z < new_goal.z {
-                    new_goal.z += half_height;
+                // C++ AIStates.cpp:2078-2081: boost by the height deficit
+                // between the aim point and the missile's own position.
+                let z_delta = new_goal.z - owner_guard.get_position().z;
+                if z_delta > 0.0 {
+                    new_goal.z += z_delta;
                 }
             }
             if owner_guard.is_kind_of(KindOf::Projectile)
+                && owner_guard.get_physics().is_some()
                 && goal_guard.get_physics().is_some()
                 && !goal_guard.is_kind_of(KindOf::Immobile)
             {
@@ -1794,6 +1798,28 @@ impl AIMoveToState {
                 &new_goal,
             ) {
                 goal_moved = true;
+            }
+        } else {
+            // C++ AIStates.cpp:2102-2109: position-goal missiles re-read the
+            // machine goal position each frame and boost the aim height by the
+            // height deficit so they can clear hills.
+            let owner_guard = owner.read().map_err(|_| "movement owner poisoned")?;
+            if owner_guard.is_kind_of(KindOf::Projectile) {
+                if let Some(machine_goal) = self.base.get_machine_goal_position() {
+                    let mut new_goal = machine_goal;
+                    let z_delta = new_goal.z - owner_guard.get_position().z;
+                    if z_delta > 0.0 {
+                        new_goal.z += z_delta;
+                    }
+                    self.goal_position = new_goal;
+                    if !self.is_same_position(
+                        owner_guard.get_position(),
+                        &self.path_goal_position,
+                        &new_goal,
+                    ) {
+                        goal_moved = true;
+                    }
+                }
             }
         }
         let frames_blocked = ai.get_num_frames_blocked();
