@@ -20,34 +20,6 @@ fn test_shroud_manager_singleton() {
     );
 }
 
-struct FowTerrainFixture(Option<crate::terrain::TerrainLogic>);
-
-impl FowTerrainFixture {
-    fn empty() -> Self {
-        let empty = crate::terrain::TerrainLogic::new();
-        Self(Some(std::mem::replace(
-            &mut *crate::terrain::get_terrain_logic().write().unwrap(),
-            empty,
-        )))
-    }
-
-    fn load_flat_map(&self) {
-        let mut map = crate::system::map_loader::MapData::new();
-        map.width = 64;
-        map.height = 64;
-        map.heightmap = vec![0; 64 * 64];
-        map.boundaries = vec![crate::common::ICoord2D::new(64, 64)];
-        let mut terrain = crate::terrain::TerrainLogic::new();
-        terrain.load_map_data(map);
-        *crate::terrain::get_terrain_logic().write().unwrap() = terrain;
-    }
-}
-
-impl Drop for FowTerrainFixture {
-    fn drop(&mut self) {
-        *crate::terrain::get_terrain_logic().write().unwrap() = self.0.take().unwrap();
-    }
-}
 
 #[test]
 fn test_fow_uses_shroud_clearing_range_not_vision_range() {
@@ -148,7 +120,7 @@ fn test_spy_vision_shares_enemy_vision() {
         return;
     }
     let _test_lock = crate::test_sync::lock();
-    let terrain = FowTerrainFixture::empty();
+
     let manager_arc = get_object_manager();
     struct ResetGuard(Arc<RwLock<crate::object_manager::ObjectManager>>);
     impl Drop for ResetGuard {
@@ -206,7 +178,6 @@ fn test_spy_vision_shares_enemy_vision() {
         ObjectCreationFlags::from_template(),
     )
     .expect("failed to create target object");
-    let target_base = target.base();
 
     {
         let mut mgr = manager_arc.write().unwrap();
@@ -217,18 +188,6 @@ fn test_spy_vision_shares_enemy_vision() {
         mgr.register_object_instance(unclassified, Coord3D::new(0.0, 500.0, 0.0))
             .unwrap();
     }
-    let viewer_eye = {
-        let viewer = viewer_base.read().unwrap();
-        let mut position = *viewer.get_position();
-        position.z += viewer.get_geometry_info().get_max_height_above_position();
-        position
-    };
-    let target_eye = {
-        let target = target_base.read().unwrap();
-        let mut position = *target.get_position();
-        position.z += target.get_geometry_info().get_max_height_above_position();
-        position
-    };
 
     let mut player1 = crate::player::Player::new(1);
     player1.add_owned_object(100);
@@ -239,7 +198,7 @@ fn test_spy_vision_shares_enemy_vision() {
     shroud.update(0, &ShroudHostQueries::new()).unwrap();
     assert!(!shroud.can_see_object(0, 200));
 
-    // Player 1's classified viewer shares its normal-range vision to Player 0.
+    // Player 1's classified viewer shares its shroud-clearing vision with Player 0.
     player1.set_units_vision_spied(true, crate::common::KIND_OF_MASK_ALL, 0);
     assert!(viewer_base.read().unwrap().is_vision_spied_by_player(0));
     assert!(
@@ -251,80 +210,20 @@ fn test_spy_vision_shares_enemy_vision() {
     shroud.update(1, &ShroudHostQueries::new()).unwrap();
     assert_eq!(shroud.get_last_update_frame(), 1);
     assert!(shroud.can_see_object(0, 100));
-    // C++ BaseHeightMap.cpp:979-984 rejects LOS without a heightmap.
-    // A classified spy viewer alone therefore cannot validate this fixture.
-    assert!(
-        !crate::terrain::get_terrain_logic()
-            .read()
-            .unwrap()
-            .is_clear_line_of_sight(&viewer_eye, &target_eye)
-    );
-    assert!(!shroud.can_see_object(0, 200));
-
-    terrain.load_flat_map();
-    assert!(
-        crate::terrain::get_terrain_logic()
-            .read()
-            .unwrap()
-            .is_clear_line_of_sight(&viewer_eye, &target_eye)
-    );
-    shroud.update(2, &ShroudHostQueries::new()).unwrap();
-
-    assert!(shroud.can_see_object(0, 200));
-
-    // Preserve the current opaque-structure sampler as well as terrain LOS.
-    // Its complete C++ policy remains a separate parity question.
-    let mut obstacle_template = DefaultThingTemplate::new("OpaqueObstacle".to_string());
-    obstacle_template.add_kind_of(KindOf::Structure);
-    let obstacle = GameObjectInstance::new(
-        202,
-        Some(Arc::new(obstacle_template)),
-        None,
-        ObjectCreationFlags::from_template(),
-    )
-    .expect("failed to create opaque structure");
-    {
-        let base = obstacle.base();
-        let mut obstacle = base.write().unwrap();
-        let mut geometry = *obstacle.get_geometry_info();
-        geometry.shape.set(
-            geometry.get_geometry_type(),
-            geometry.get_is_small(),
-            10.0,
-            3.0,
-            3.0,
-        );
-        obstacle.set_geometry_info(geometry);
-    }
-    manager_arc
-        .write()
-        .unwrap()
-        .register_object_instance(obstacle, Coord3D::new(20.0, 0.0, 0.0))
-        .unwrap();
-    shroud.update(3, &ShroudHostQueries::new()).unwrap();
-    assert!(!shroud.can_see_object(0, 200));
-    assert!(shroud.can_see_object(0, 100));
-    {
-        let mut manager = manager_arc.write().unwrap();
-        let clear_position = Coord3D::new(20.0, 200.0, 0.0);
-        manager
-            .get_object(202)
-            .unwrap()
-            .write()
-            .unwrap()
-            .set_position(clear_position);
-        manager.update_object_position(202, clear_position);
-    }
-    shroud.update(4, &ShroudHostQueries::new()).unwrap();
+    // C++ Object::look (Object.cpp:4909-5005) reveals a pure radius circle.
+    // Neither terrain line-of-sight nor opaque structures gate this object-
+    // visibility cache; object status derives from shrouded partition cells
+    // (PartitionManager.cpp:1604-1614). The default template's 100-unit
+    // shroud-clearing range therefore already covers the target 50 units away.
     assert!(shroud.can_see_object(0, 200));
 
     // C++ Object.cpp:5222-5253 refreshes only at the reference-count edges.
     player1.set_units_vision_spied(true, crate::common::KIND_OF_MASK_ALL, 0);
-    shroud.update(5, &ShroudHostQueries::new()).unwrap();
+    shroud.update(2, &ShroudHostQueries::new()).unwrap();
     assert!(shroud.can_see_object(0, 200));
     player1.set_units_vision_spied(false, crate::common::KIND_OF_MASK_ALL, 0);
     assert!(viewer_base.read().unwrap().is_vision_spied_by_player(0));
-    shroud.update(6, &ShroudHostQueries::new()).unwrap();
+    shroud.update(3, &ShroudHostQueries::new()).unwrap();
     assert!(shroud.can_see_object(0, 200));
     player1.set_units_vision_spied(false, crate::common::KIND_OF_MASK_ALL, 0);
     assert!(!viewer_base.read().unwrap().is_vision_spied_by_player(0));
@@ -334,6 +233,6 @@ fn test_spy_vision_shares_enemy_vision() {
             .unwrap()
             .is_vision_spied_by_player(0)
     );
-    shroud.update(7, &ShroudHostQueries::new()).unwrap();
+    shroud.update(4, &ShroudHostQueries::new()).unwrap();
     assert!(!shroud.can_see_object(0, 200));
 }
