@@ -15,7 +15,7 @@ use gamelogic::object::draw::{
     W3DPropDraw, W3DPropDrawModuleData, W3DRopeDraw, W3DRopeDrawModuleData, W3DSupplyDraw,
     W3DSupplyDrawModuleData, W3DTracerDraw, W3DTracerDrawModuleData,
 };
-use gamelogic::object::update::BeaconClientUpdateModuleData;
+use game_engine::common::thing::beacon_client_update::BeaconClientUpdateModuleData;
 use std::collections::HashSet;
 
 /// Original Drawable constructor options, captured from the receiving application.

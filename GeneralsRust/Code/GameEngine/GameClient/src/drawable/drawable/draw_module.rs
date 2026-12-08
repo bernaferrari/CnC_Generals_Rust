@@ -4,9 +4,6 @@ use super::*;
 use game_engine::common::bit_flags::ModelConditionBitFlags;
 use game_engine::common::system::game_common::WhichTurretType;
 use game_engine::common::thing::module::Module;
-use gamelogic::object::draw::drawable_archive::{
-    capture_drawable_module_state, restore_drawable_module_state,
-};
 use generals_presentation::drawable_state::DrawableModuleState;
 use generals_sim::weapon::WeaponSlotType;
 pub use generals_presentation::drawable_archive::TerrainDecalType;

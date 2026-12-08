@@ -7,7 +7,7 @@ use game_engine::common::thing::{
     ThingTemplate,
     module::{BaseModuleData, ModuleInterfaceType},
 };
-use gamelogic::object::update::AnimatedParticleSysBoneClientUpdateModule;
+use crate::drawable::update::AnimatedParticleSysBoneClientUpdateModule;
 use std::sync::{
     Arc,
     atomic::{AtomicU32, AtomicU64, Ordering},

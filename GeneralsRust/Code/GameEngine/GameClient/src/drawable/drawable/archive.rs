@@ -483,7 +483,7 @@ mod tests {
         use gamelogic::object::draw::{
             W3DDefaultDraw, W3DDefaultDrawModuleData, W3DRopeDraw, W3DRopeDrawModuleData,
         };
-        use gamelogic::object::update::sway_client_update::SwayClientUpdateModule;
+        use crate::drawable::update::SwayClientUpdateModule;
 
         drawable.add_draw_module(Box::new(LogicDrawModuleSnapshotAdapter::draw_module(
             "ModuleTag_Default",

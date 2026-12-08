@@ -2810,6 +2810,7 @@ mod strict_receiving_source_tests {
         let mut factory = ModuleFactory::new();
         gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory)
             .unwrap();
+        game_client::drawable::register_native_client_update_modules(&mut factory).unwrap();
         factory
     }
 

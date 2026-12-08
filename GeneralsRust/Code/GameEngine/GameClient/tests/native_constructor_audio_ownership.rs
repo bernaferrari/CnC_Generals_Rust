@@ -1764,7 +1764,7 @@ fn beacon_authored_admission_uses_receiving_logic_frame_and_archive_restores_it(
     let _services = CommonServicesScope::new();
     use game_client_rust::drawable::BasicDrawable;
     use game_client_rust::drawable::BeaconClientUpdateModule;
-    use gamelogic::object::draw::drawable_archive::{
+    use game_client_rust::drawable::{
         capture_drawable_module_state, restore_drawable_module_state,
     };
     use generals_presentation::drawable_state::{BeaconUpdateState, DrawableModuleState};
@@ -1773,6 +1773,7 @@ fn beacon_authored_admission_uses_receiving_logic_frame_and_archive_restores_it(
         let mut factory = ModuleFactory::new_receiving(NameKeyNamespace::new());
         gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory)
             .unwrap();
+        game_client_rust::drawable::register_native_client_update_modules(&mut factory).unwrap();
         let mut content = ReceivingModuleContent::new(factory);
         content.load_ini_text(
             "Object OwnedBeacon\nClientUpdate = BeaconClientUpdate BeaconTag\nRadarPulseFrequency = 1s\nRadarPulseDuration = 500ms\nEnd\nEnd\n",

@@ -118,9 +118,6 @@ use gamelogic::object::draw::{
     tick_live_host_science_model_hide,
 };
 use gamelogic::object::registry::OBJECT_REGISTRY;
-use gamelogic::object::update::{
-    AnimatedParticleSysBoneClientUpdateModule, BeaconClientUpdateModule, SwayClientUpdateModule,
-};
 use ww3d_core::w3d_io::{W3DChunk, W3DReader};
 
 // Live `crate::core::game_client` module (C++ GameClient.cpp).

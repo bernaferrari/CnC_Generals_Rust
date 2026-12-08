@@ -24,12 +24,6 @@ const MODULES: &[(ModuleType, &str)] = &[
     (ModuleType::Draw, "W3DLaserDraw"),
     (ModuleType::Draw, "W3DDebrisDraw"),
     (ModuleType::ClientUpdate, "LaserUpdate"),
-    (ModuleType::ClientUpdate, "BeaconClientUpdate"),
-    (ModuleType::ClientUpdate, "SwayClientUpdate"),
-    (
-        ModuleType::ClientUpdate,
-        "AnimatedParticleSysBoneClientUpdate",
-    ),
     (ModuleType::Behavior, "InactiveBody"),
     (ModuleType::Behavior, "ActiveBody"),
     (ModuleType::Behavior, "StructureBody"),
@@ -206,7 +200,7 @@ fn receiving_sessions_roll_back_real_native_parser_errors_independently() {
 #[test]
 fn every_native_draw_client_update_and_body_has_an_error_preserving_parser() {
     let mut factory = catalog();
-    assert_eq!(MODULES.len(), 30);
+    assert_eq!(MODULES.len(), 27);
     for &(kind, name) in MODULES {
         let data = parse(&mut factory, kind, name, "End\n")
             .unwrap_or_else(|error| panic!("{name} empty/default data: {error}"));
@@ -303,17 +297,17 @@ fn strict_data_keeps_real_typed_values_and_independent_receiving_catalogs() {
     let client = parse(
         &mut a,
         ModuleType::ClientUpdate,
-        "BeaconClientUpdate",
-        "RadarPulseFrequency = 2000ms\nEnd\n",
+        "LaserUpdate",
+        "PunchThroughScalar = 2.5\nEnd\n",
     )
     .expect("typed client update");
     assert_eq!(
         client
             .as_any()
-            .downcast_ref::<BeaconClientUpdateModuleData>()
+            .downcast_ref::<LaserClientUpdateModuleData>()
             .unwrap()
-            .frames_between_radar_pulses,
-        60
+            .punch_through_scalar,
+        2.5
     );
 }
 
@@ -335,8 +329,8 @@ fn strict_numeric_errors_do_not_change_compatibility_constructor_behavior() {
         ),
         (
             ModuleType::ClientUpdate,
-            "BeaconClientUpdate",
-            "RadarPulseFrequency = invalid\nEnd\n",
+            "LaserUpdate",
+            "PunchThroughScalar = invalid\nEnd\n",
         ),
     ] {
         assert!(parse(&mut factory, kind, name, body).is_err(), "{name}");

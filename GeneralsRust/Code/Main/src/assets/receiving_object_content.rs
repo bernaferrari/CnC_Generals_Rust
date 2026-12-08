@@ -108,6 +108,8 @@ impl ReceivingObjectContent {
             let mut factory =
                 ModuleFactory::new_receiving_with_sciences(NameKeyNamespace::new(), sciences);
             gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory)?;
+            #[cfg(feature = "game_client")]
+            game_client::drawable::register_native_client_update_modules(&mut factory)?;
             let mut modules = ReceivingModuleContent::new(factory);
             modules.admit_action_definitions(actions);
             let shared =

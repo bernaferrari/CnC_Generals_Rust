@@ -5,7 +5,7 @@ use crate::effects::particle_manager::ParticleSystemManager;
 use game_engine::common::bit_flags::{
     ModelConditionBitFlags, ModelConditionFlags, create_model_condition_flags,
 };
-use gamelogic::object::draw::drawable_archive::{
+use crate::drawable::{
     capture_drawable_module_state, restore_drawable_module_state,
 };
 use generals_presentation::drawable_state::DrawableModuleState;

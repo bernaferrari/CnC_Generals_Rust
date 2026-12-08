@@ -3,7 +3,7 @@ use super::*;
 use crate::drawable::drawable::{BasicDrawableArchive, DisabledIconContent};
 use crate::effects::particle_manager::{ParticleSystemManager, get_particle_system_manager_mut};
 use game_engine::common::thing::module::{BaseModuleData, ModuleInterfaceType};
-use gamelogic::object::update::AnimatedParticleSysBoneClientUpdateModule;
+use crate::drawable::update::AnimatedParticleSysBoneClientUpdateModule;
 
 fn expiration_template() -> ThingTemplate {
     let mut template = ThingTemplate::new();

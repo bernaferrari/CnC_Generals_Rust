@@ -1,6 +1,6 @@
 use super::*;
 use game_engine::common::thing::module::{BaseModuleData, ModuleInterfaceType};
-use gamelogic::object::update::AnimatedParticleSysBoneClientUpdateModule;
+use crate::drawable::update::AnimatedParticleSysBoneClientUpdateModule;
 
 fn template() -> ThingTemplate {
     let mut template = ThingTemplate::new();

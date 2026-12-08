@@ -56,7 +56,7 @@ pub use drawable::{
     DrawableId, DrawableOverlayData, DrawableStatus, DrawableType, DrawableXferVisualSnapshot,
     EnvelopeState, FXListRef, ICoord2D, INVALID_DRAWABLE_ID, IRegion2D, Icon, IconInfo, IconType,
     LocoInfo, LogicDrawModuleSnapshotAdapter, Matrix4, StealthLook, TerrainDecalType, TintEnvelope,
-    TintStatus, Vector3, WheelInfo,
+    TintStatus, Vector3, WheelInfo, capture_drawable_module_state, restore_drawable_module_state,
 };
 
 pub use drawable_manager::{DrawLayer, DrawableManager, Frustum, RenderPass, RenderStats, Vector4};
@@ -67,5 +67,5 @@ pub use shroud_state::{
 };
 pub use update::{
     AnimatedParticleSysBoneClientUpdateModule, BeaconClientUpdateModule,
-    BeaconClientUpdateModuleData, SwayClientUpdateModule,
+    BeaconClientUpdateModuleData, SwayClientUpdateModule, register_native_client_update_modules,
 };

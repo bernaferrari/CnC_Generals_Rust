@@ -62,6 +62,7 @@
 //! // let object = factory.new_object(&template, Some(team), status_bits)?;
 //! ```
 
+pub mod beacon_client_update;
 pub mod draw_module;
 pub mod ai_update_data;
 pub mod builder_ai_data;

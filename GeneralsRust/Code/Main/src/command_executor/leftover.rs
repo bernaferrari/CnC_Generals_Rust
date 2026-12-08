@@ -1408,7 +1408,9 @@ pub fn tick_live_beacon_client_updates_with_effects(
     logic: &mut GameLogic,
     effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
 ) {
-    use gamelogic::object::update::{BeaconClientUpdateModule, BeaconClientUpdateModuleData};
+    use game_engine::common::thing::beacon_client_update::{
+        BeaconClientUpdateModuleData, resolve_beacon_smoke_template_with_lookup,
+    };
 
     let frame = logic.frame;
     let pulse_data = BeaconClientUpdateModuleData::default();
@@ -1436,12 +1438,12 @@ pub fn tick_live_beacon_client_updates_with_effects(
             #[cfg(feature = "game_client")]
             let smoke_template = {
                 let manager = crate::game_logic::combat_particles::ParticleBindingAccess::particle_systems_mut(effects);
-                BeaconClientUpdateModule::resolve_smoke_template_with_lookup(color, |name| {
+                resolve_beacon_smoke_template_with_lookup(color, |name| {
                     manager.as_deref().is_some_and(|manager| manager.find_template(name).is_some())
                 })
             };
             #[cfg(not(feature = "game_client"))]
-            let smoke_template = BeaconClientUpdateModule::resolve_smoke_template_with_lookup(color, |_| false);
+            let smoke_template = resolve_beacon_smoke_template_with_lookup(color, |_| false);
             let (template, tint) = smoke_template.unwrap_or_else(|| {
                 (
                     format!("BeaconSmoke{:02X}{:02X}{:02X}", rgb.0, rgb.1, rgb.2),

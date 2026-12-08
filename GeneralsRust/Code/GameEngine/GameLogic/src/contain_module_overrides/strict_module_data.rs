@@ -218,20 +218,6 @@ pub(super) fn register_native_data_parsers(factory: &mut impl DataParserRegistra
         LaserClientUpdateModuleData,
         default
     );
-    register_parsed!(
-        factory,
-        ClientUpdate,
-        "BeaconClientUpdate",
-        BeaconClientUpdateModuleData,
-        default
-    );
-    register_empty!(factory, ClientUpdate, "SwayClientUpdate", BaseModuleData);
-    register_empty!(
-        factory,
-        ClientUpdate,
-        "AnimatedParticleSysBoneClientUpdate",
-        BaseModuleData
-    );
     register_empty!(factory, Behavior, "InactiveBody", BodyModuleData);
     register_parsed!(
         factory,

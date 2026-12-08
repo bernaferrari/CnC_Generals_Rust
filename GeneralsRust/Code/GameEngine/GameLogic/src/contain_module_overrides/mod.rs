@@ -366,9 +366,8 @@ use crate::object::update::spy_vision_update::{
     SpyVisionUpdate, SpyVisionUpdateModule, SpyVisionUpdateModuleData,
 };
 use crate::object::update::{
-    AnimatedParticleSysBoneClientUpdateModule, BeaconClientUpdateModule,
-    BeaconClientUpdateModuleData, LaserUpdateModule as LaserClientUpdateModule,
-    LaserUpdateModuleData as LaserClientUpdateModuleData, SwayClientUpdateModule,
+    LaserUpdateModule as LaserClientUpdateModule,
+    LaserUpdateModuleData as LaserClientUpdateModuleData,
 };
 use crate::object::upgrade::{
     ActiveShroudUpgrade, ActiveShroudUpgradeModuleData, ArmorUpgrade, ArmorUpgradeModuleData,

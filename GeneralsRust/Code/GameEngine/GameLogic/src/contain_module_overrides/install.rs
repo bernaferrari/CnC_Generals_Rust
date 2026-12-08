@@ -1258,24 +1258,6 @@ fn register_module_constructors(
         laser_update_module_data_factory,
     )?;
     register_module_override(
-        "BeaconClientUpdate",
-        ModuleType::ClientUpdate,
-        beacon_client_update_module_factory,
-        beacon_client_update_module_data_factory,
-    )?;
-    register_module_override(
-        "SwayClientUpdate",
-        ModuleType::ClientUpdate,
-        sway_client_update_module_factory,
-        base_client_update_module_data_factory,
-    )?;
-    register_module_override(
-        "AnimatedParticleSysBoneClientUpdate",
-        ModuleType::ClientUpdate,
-        animated_particle_sys_bone_client_update_module_factory,
-        base_client_update_module_data_factory,
-    )?;
-    register_module_override(
         "BaikonurLaunchPower",
         ModuleType::Behavior,
         baikonur_launch_power_module_factory,

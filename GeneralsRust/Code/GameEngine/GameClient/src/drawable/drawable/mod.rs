@@ -18,12 +18,14 @@ use gamelogic::object::registry::OBJECT_REGISTRY;
 mod ambient_load_tests;
 mod ambient_services;
 mod archive;
+mod archive_dispatch;
 mod basic_core;
 pub use ambient_services::{NativeAmbientAudio, NativeAmbientChange, NativeAmbientUpdate};
 pub use archive::{
     BasicDrawableArchive, CustomAmbientArchive, DrawableModuleArchive,
     DynamicAudioOverrideArchive,
 };
+pub use archive_dispatch::{capture_drawable_module_state, restore_drawable_module_state};
 mod basic_drawable_trait;
 mod basic_modules;
 mod basic_overlay;
