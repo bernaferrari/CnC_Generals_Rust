@@ -190,23 +190,21 @@ impl ThePartitionManager {
 
         const TWO_PI: Real = std::f32::consts::PI * 2.0;
 
-        fn try_position<F>(
+        fn try_position(
             center: &Coord3D,
             mut pos: Coord3D,
             terrain: Option<&TheTerrainLogic>,
-            in_extent: &F,
+            angle: Real,
             options: &FindPositionOptions,
             result: &mut Coord3D,
-        ) -> bool
-        where
-            F: Fn(&Coord3D) -> bool,
-        {
-            if !in_extent(&pos) {
-                return false;
-            }
+        ) -> bool {
+            use crate::object::collide::collision_geometry::{
+                CollideInfo, GeometryInfo as SimGeometryInfo, collide_test_dispatch,
+            };
 
+            // C++ PartitionManager.cpp:3684-3701 — layer and terrain height.
+            let mut layer = PathfindLayerEnum::Ground;
             if let Some(terrain) = terrain {
-                let mut layer = PathfindLayerEnum::Ground;
                 if (options.flags & FPF_USE_HIGHEST_LAYER) != 0 {
                     pos.z = 99999.0;
                     layer = terrain.get_highest_layer_for_destination(&pos);
@@ -222,34 +220,57 @@ impl ThePartitionManager {
                     return false;
                 }
 
-                if terrain.is_cliff_cell(pos.x, pos.y) {
+                // C++: no positions on cliffs (ground layer only).
+                if terrain.is_cliff_cell(pos.x, pos.y) && layer == PathfindLayerEnum::Ground {
                     return false;
                 }
 
+                // C++ PartitionManager.cpp:3737-3751 — water rules, layer-aware.
                 if (options.flags & FPF_IGNORE_WATER) == 0 {
                     let underwater = terrain.is_underwater(pos.x, pos.y, None, None);
                     if (options.flags & FPF_WATER_ONLY) != 0 {
-                        if !underwater {
+                        if !underwater || layer != PathfindLayerEnum::Ground {
                             return false;
                         }
-                    } else if underwater {
+                    } else if underwater && layer == PathfindLayerEnum::Ground {
                         return false;
                     }
                 }
+            }
 
-                if (options.flags & FPF_CLEAR_CELLS_ONLY) != 0 {
-                    if let Some(pathfinder) = crate::ai::active_pathfinder_handle() {
-                        if let Ok(pf) = pathfinder.read() {
-                            if !pf.is_cell_clear_at(&pos, layer) {
-                                return false;
-                            }
-                        }
-                    }
+            // C++ PartitionManager.cpp:3715-3728 — the pathfind cell is always
+            // fetched at REAL_TO_INT_FLOOR(pos / PATHFIND_CELL_SIZE); a missing
+            // cell or CELL_IMPASSABLE rejects regardless of flags, and
+            // FPF_CLEAR_CELLS_ONLY additionally requires CELL_CLEAR.
+            {
+                use generals_sim::pathfinding::PathfindCellType;
+                let cell_size = crate::path::PATHFIND_CELL_SIZE_F;
+                let cell_x = (pos.x / cell_size).floor() as i32;
+                let cell_y = (pos.y / cell_size).floor() as i32;
+                let sim_layer =
+                    generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32);
+                let cell_type = crate::ai::active_pathfinder_handle().and_then(|pf| {
+                    pf.read()
+                        .ok()
+                        .and_then(|pf| pf.get_cell_type_at_cell(sim_layer, cell_x, cell_y))
+                });
+                match cell_type {
+                    None | Some(PathfindCellType::Impassable) => return false,
+                    _ => {}
+                }
+                if (options.flags & FPF_CLEAR_CELLS_ONLY) != 0
+                    && cell_type != Some(PathfindCellType::Clear)
+                {
+                    return false;
                 }
             }
 
             if (options.flags & FPF_IGNORE_ALL_OBJECTS) == 0 {
                 let relation_id = options.relationship_object_id;
+
+                // C++ PartitionManager.cpp:3757-3762 — probe with a small sphere
+                // geometry (radius 5) like iteratePotentialCollisions.
+                let probe = SimGeometryInfo::new_sphere(5.0, true);
 
                 // Host path: empty dual-world registry — no object residual for path find.
                 if !OBJECT_REGISTRY.is_empty() {
@@ -310,26 +331,67 @@ impl ThePartitionManager {
                             }
                         }
 
-                        let obj_pos = obj_guard.get_position();
-                        let dx = obj_pos.x - pos.x;
-                        let dy = obj_pos.y - pos.y;
-                        let radius =
-                            obj_guard.get_geometry_info().get_bounding_circle_radius() + 5.0;
-                        if dx * dx + dy * dy <= radius * radius {
+                        // C++ PartitionManager.cpp:3754-3805 via
+                        // PartitionFilterWouldCollide (:5149-5177): reject only on
+                        // a real collision — the one-sided z-overlap precheck,
+                        // then the exact oriented geometry-vs-geometry test, not
+                        // a 2D bounding-circle distance.
+                        let obj_geom = SimGeometryInfo::from_engine_geometry(
+                            &obj_guard.get_geometry_info().shape,
+                        );
+                        let obj_pos = *obj_guard.get_position();
+                        let obj_angle = obj_guard.get_orientation();
+                        let this_info = CollideInfo::new(pos, probe, angle);
+                        let that_info = CollideInfo::new(obj_pos, obj_geom, obj_angle);
+                        let z_ok = this_info.position.z
+                            + probe.get_max_height_above_position()
+                            >= that_info.position.z
+                            && this_info.position.z
+                                <= that_info.position.z
+                                    + obj_geom.get_max_height_above_position();
+                        if z_ok
+                            && collide_test_dispatch(
+                                probe.get_geom_type(),
+                                obj_geom.get_geom_type(),
+                                &this_info,
+                                &that_info,
+                                None,
+                            )
+                        {
                             return false;
                         }
                     }
                 }
             }
 
+            // C++ PartitionManager.cpp:3818-3833 — the source object must be
+            // able to path to the position: clientSafeQuickDoesPathExist with
+            // the source's locomotor set, not a line-of-sight test. A source
+            // without an AI update interface skips the check entirely.
             if let Some(source_id) = options.source_to_path_to_dest_id {
-                if let Some(source_pos) = OBJECT_REGISTRY
-                    .with_object(source_id, |source_guard| *source_guard.get_position())
-                {
-                    if let Some(terrain) = terrain {
-                        if !terrain.is_clear_line_of_sight(&source_pos, &pos) {
-                            return false;
-                        }
+                let source_check = OBJECT_REGISTRY
+                    .with_object(source_id, |source_guard| {
+                        source_guard.get_ai_update_interface().map(|ai| {
+                            let loco_set = ai
+                                .lock()
+                                .ok()
+                                .and_then(|ai_guard| ai_guard.get_locomotor_set_clone());
+                            (*source_guard.get_position(), loco_set)
+                        })
+                    })
+                    .flatten();
+                if let Some((source_pos, loco_set)) = source_check {
+                    let path_ok = match (loco_set, crate::ai::active_pathfinder_handle()) {
+                        (Some(loco_set), Some(pf)) => pf
+                            .read()
+                            .map(|pf| {
+                                pf.client_safe_quick_does_path_exist(&loco_set, &source_pos, &pos)
+                            })
+                            .unwrap_or(false),
+                        _ => false,
+                    };
+                    if !path_ok {
+                        return false;
                     }
                 }
             }
@@ -343,14 +405,15 @@ impl ThePartitionManager {
             .map(|t| t.get_maximum_pathfind_extent())
             .unwrap_or_else(|| crate::common::Region3D::new(*center, *center));
 
-        let in_extent = |pos: &Coord3D| {
-            pos.x >= extent.lo.x
-                && pos.x <= extent.hi.x
-                && pos.y >= extent.lo.y
-                && pos.y <= extent.hi.y
-        };
+        // C++ PartitionManager.cpp:3852-3858 — the extent is checked only for
+        // the center (off-map scripted setups return the center); ring samples
+        // are never extent-rejected.
+        let in_extent_center = center.x >= extent.lo.x
+            && center.x <= extent.hi.x
+            && center.y >= extent.lo.y
+            && center.y <= extent.hi.y;
 
-        if !in_extent(center) {
+        if !in_extent_center {
             *result = *center;
             return true;
         }
@@ -359,11 +422,9 @@ impl ThePartitionManager {
             return false;
         }
 
-        let max_radius = if options.max_radius < options.min_radius {
-            options.min_radius
-        } else {
-            options.max_radius
-        };
+        // C++ PartitionManager.cpp:3873 — for (dist = minRadius; dist <= maxRadius; …):
+        // an inverted range (max < min) performs no search at all.
+        let max_radius = options.max_radius;
         let start_angle = options
             .start_angle
             .unwrap_or_else(|| GameLogicRandomValueReal!(0.0, TWO_PI));
@@ -373,9 +434,9 @@ impl ThePartitionManager {
             options.min_radius,
             max_radius,
             start_angle,
-            |pos, _angle| {
+            |pos, angle| {
                 let mut candidate = *result;
-                try_position(center, pos, terrain, &in_extent, options, &mut candidate)
+                try_position(center, pos, terrain, angle, options, &mut candidate)
                     .then_some(candidate)
             },
         );
