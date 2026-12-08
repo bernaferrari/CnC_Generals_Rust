@@ -395,6 +395,7 @@ impl UnitAIUpdate {
                 Snapshotable::xfer(chinook_ai, xfer)?;
             } else if let Some(worker_ai) = self.runtime.components.worker_ai.as_mut() {
                 Snapshotable::xfer(worker_ai, xfer)?;
+                worker_ai.xfer_construction_tail(xfer)?;
             } else if let Some(supply_truck_ai) = self.runtime.components.supply_truck_ai.as_mut() {
                 Snapshotable::xfer(supply_truck_ai, xfer)?;
             }
