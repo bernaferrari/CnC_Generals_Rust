@@ -87,6 +87,24 @@ impl SleepyUpdateQueue {
             self.heap.reschedule(key, packed);
         }
     }
+    /// C++ update completion rewrites the finished module, then rebalances the
+    /// literal heap root even when callback scheduling moved that module away.
+    pub(super) fn complete_root_update(
+        &mut self,
+        module: &UpdateModulePtr,
+        wake_frame: UnsignedInt,
+        phase: Option<SleepyUpdatePhase>,
+    ) {
+        let key = ModuleIdentity::of(module);
+        if let Some(entry) = self.heap.value_mut(key) {
+            entry.wake_frame = wake_frame;
+            if let Some(phase) = phase {
+                entry.phase = phase;
+            }
+            let packed = priority(wake_frame, entry.phase);
+            self.heap.complete_root_update(key, packed);
+        }
+    }
     pub(super) fn rebalance_parent(&mut self, index: usize) -> usize {
         self.heap.rebalance_parent(index)
     }

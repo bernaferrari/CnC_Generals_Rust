@@ -264,9 +264,9 @@ impl Object {
         }
 
         let wake_frame = match sleep {
-            UpdateSleepTime::None => 0,
-            UpdateSleepTime::Forever => UpdateSleepTime::Forever.to_u32(),
-            UpdateSleepTime::Frames(frames) => current_frame.saturating_add(frames),
+            UpdateSleepTime::None => current_frame.saturating_add(1).min(FOREVER),
+            UpdateSleepTime::Forever => FOREVER,
+            UpdateSleepTime::Frames(frames) => current_frame.saturating_add(frames).min(FOREVER),
         };
 
         for registration in &self.update_module_registrations {

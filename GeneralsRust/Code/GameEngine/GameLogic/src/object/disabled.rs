@@ -108,7 +108,7 @@ impl Object {
             self.handle_unmanned_disable_side_effects();
         }
 
-        if edge_case && self.is_disabled() {
+        if edge_case {
             self.on_disabled_edge(true);
         }
     }

@@ -423,7 +423,7 @@ fn finish_borrowed_scheduled_sleep(
             .min(UPDATE_SLEEP_FOREVER_FRAMES),
     };
     let phase = update.get_update_phase();
-    queue.reschedule(module, next_wake, Some(phase));
+    queue.complete_root_update(module, next_wake, Some(phase));
     update.record_scheduled_wake(next_wake, phase);
 }
 
@@ -433,7 +433,7 @@ impl GameLogic {
         current_frame: UnsignedInt,
     ) -> Option<(ObjectID, UpdateModulePtr)> {
         let entry = self.sleepy_updates.peek()?;
-        if entry.wake_frame == UPDATE_SLEEP_FOREVER_FRAMES || entry.wake_frame > current_frame {
+        if entry.wake_frame > current_frame {
             return None;
         }
         Some((entry.object_id, Arc::clone(&entry.module)))
@@ -1123,7 +1123,7 @@ impl GameLogic {
         // the current frame, or 1 when the world is still on frame 0, so the module
         // can tick in the same frame it was registered.
         let wake = if wake_frame == 0 {
-            self.frame.max(1)
+            self.frame.clamp(1, UPDATE_SLEEP_FOREVER_FRAMES)
         } else {
             wake_frame.min(UPDATE_SLEEP_FOREVER_FRAMES)
         };

@@ -757,13 +757,10 @@ impl TheGameLogic {
             .lock()
             .map_err(|err| format!("Failed to lock GameLogic: {}", err))?;
 
-        logic.unregister_update_module(object_id, module.clone());
-
-        if wake_frame == 0 {
-            logic.register_normal_update_module(object_id, module);
-        } else {
-            logic.register_sleepy_update_module(object_id, module, wake_frame);
-        }
+        // Retail C++ has no nonsleepy registration path (NO_ALLOW_NONSLEEPY_UPDATES):
+        // wake zero is an unarmed sleepy module and becomes the current frame in
+        // register_sleepy_update_module (GameLogic.cpp:3872-3904).
+        logic.register_sleepy_update_module(object_id, module, wake_frame);
 
         Ok(())
     }

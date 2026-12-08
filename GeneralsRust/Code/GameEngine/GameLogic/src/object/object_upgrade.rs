@@ -199,11 +199,10 @@ impl Object {
     }
 
     pub fn set_disabled(&mut self, disabled_type: DisabledType) {
-        let was_disabled = self.is_disabled();
-        self.disabled_mask.set_disabled(disabled_type);
-        if !was_disabled && self.is_disabled() {
-            self.on_disabled_edge(true);
-        }
+        // C++ Object.cpp:2044-2047: setDisabled is exactly the FOREVER form of
+        // setDisabledUntil, including power pauses, containment propagation,
+        // spawn-slave propagation, the deadline slot, and the edge callback.
+        self.set_disabled_until(disabled_type, FOREVER);
     }
 
     /// Whether the object is currently invulnerable.
@@ -518,8 +517,8 @@ impl Object {
     }
 
     pub(super) fn on_disabled_edge(&mut self, becoming_disabled: bool) {
-        self.cancel_dozer_task_on_disabled_edge(becoming_disabled);
         self.dispatch_disabled_behavior_callbacks(becoming_disabled);
+        self.cancel_dozer_task_on_disabled_edge(becoming_disabled);
 
         let Some(player) = self.get_controlling_player() else {
             return;
