@@ -21,7 +21,6 @@ pub mod w3d_overlord_aircraft_draw;
 pub mod w3d_overlord_tank_draw;
 pub mod w3d_overlord_truck_draw;
 pub mod w3d_police_car_draw;
-pub mod w3d_projectile_draw;
 pub mod w3d_projectile_stream_draw;
 pub mod w3d_prop_draw;
 pub mod w3d_rope_draw;
@@ -60,7 +59,6 @@ pub use w3d_overlord_aircraft_draw::{W3DOverlordAircraftDraw, W3DOverlordAircraf
 pub use w3d_overlord_tank_draw::{W3DOverlordTankDraw, W3DOverlordTankDrawModuleData};
 pub use w3d_overlord_truck_draw::{W3DOverlordTruckDraw, W3DOverlordTruckDrawModuleData};
 pub use w3d_police_car_draw::{W3DPoliceCarDraw, W3DPoliceCarDrawModuleData};
-pub use w3d_projectile_draw::{W3DProjectileDraw, W3DProjectileDrawModuleData};
 pub use w3d_projectile_stream_draw::{W3DProjectileStreamDraw, W3DProjectileStreamDrawModuleData};
 pub use w3d_prop_draw::{W3DPropDraw, W3DPropDrawModuleData};
 pub use w3d_rope_draw::{W3DRopeDraw, W3DRopeDrawModuleData};

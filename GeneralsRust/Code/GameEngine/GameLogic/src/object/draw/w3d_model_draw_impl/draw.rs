@@ -13,7 +13,6 @@ fn project_model_data(data: &dyn ModuleData) -> &W3DModelDrawModuleData {
     project!(super::W3DDependencyModelDrawModuleData, base);
     project!(super::W3DScienceModelDrawModuleData, base);
     project!(super::W3DSupplyDrawModuleData, base);
-    project!(super::W3DProjectileDrawModuleData, base);
     project!(super::W3DOverlordAircraftDrawModuleData, base);
     project!(super::W3DTankDrawModuleData, base);
     project!(super::W3DTruckDrawModuleData, base);
@@ -39,7 +38,6 @@ fn project_model_data_mut(data: &mut dyn ModuleData) -> &mut W3DModelDrawModuleD
     project!(super::W3DDependencyModelDrawModuleData, base);
     project!(super::W3DScienceModelDrawModuleData, base);
     project!(super::W3DSupplyDrawModuleData, base);
-    project!(super::W3DProjectileDrawModuleData, base);
     project!(super::W3DOverlordAircraftDrawModuleData, base);
     project!(super::W3DTankDrawModuleData, base);
     project!(super::W3DTruckDrawModuleData, base);
