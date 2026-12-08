@@ -6,7 +6,7 @@
 //! throughout the message stream system.
 
 use std::fmt;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::Ordering;
 
 /// Invalid translator ID constant
 pub const TRANSLATOR_ID_INVALID: i32 = -1;
@@ -49,16 +49,29 @@ impl Default for IRegion2D {
 /// Wide character type
 pub type WideChar = char;
 
-/// C++ MessageStream.cpp:38: the GameMessage constructor stamps
-/// `ThePlayerList->getLocalPlayer()->getPlayerIndex()`. Common cannot depend
-/// on the GameLogic player list, so the player list publishes the local
-/// player index here and the constructor reads it.
-static LOCAL_PLAYER_INDEX: AtomicI32 = AtomicI32::new(0);
-
 /// Publish the index of the receiving session's local player (C++
 /// `ThePlayerList->getLocalPlayer()->getPlayerIndex()`).
+///
+/// Stored on the publishing application's [`crate::common::common_services::ApplicationChannels`]
+/// so multiple game instances in one process never bleed local player indices.
 pub fn set_message_local_player_index(index: i32) {
-    LOCAL_PLAYER_INDEX.store(index, Ordering::Relaxed);
+    if let Some(services) = crate::common::common_services::try_common_services() {
+        services
+            .application
+            .message_local_player_index
+            .store(index, Ordering::Relaxed);
+    }
+}
+
+fn current_message_local_player_index() -> i32 {
+    crate::common::common_services::try_common_services()
+        .map(|services| {
+            services
+                .application
+                .message_local_player_index
+                .load(Ordering::Relaxed)
+        })
+        .unwrap_or(0)
 }
 
 
@@ -492,7 +505,7 @@ impl GameMessage {
             shell_map_launch: None,
             skirmish_launch: None,
             owned_new_game_map: None,
-            player_index: LOCAL_PLAYER_INDEX.load(Ordering::Relaxed),
+            player_index: current_message_local_player_index(),
         }
     }
 
@@ -868,5 +881,27 @@ mod menu_owner_metadata_tests {
                 .campaign_launch()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn message_local_player_index_is_isolated_per_application_instance() {
+        use crate::common::common_services::{with_common_services, CommonServices};
+        use std::sync::Arc;
+
+        let app_a = Arc::new(CommonServices::new());
+        let app_b = Arc::new(CommonServices::new());
+
+        with_common_services(&app_a, || {
+            set_message_local_player_index(3);
+            assert_eq!(GameMessage::new(GameMessageType::DoStop).get_player_index(), 3);
+        });
+        with_common_services(&app_b, || {
+            assert_eq!(GameMessage::new(GameMessageType::DoStop).get_player_index(), 0);
+            set_message_local_player_index(7);
+            assert_eq!(GameMessage::new(GameMessageType::DoStop).get_player_index(), 7);
+        });
+        with_common_services(&app_a, || {
+            assert_eq!(GameMessage::new(GameMessageType::DoStop).get_player_index(), 3);
+        });
     }
 }

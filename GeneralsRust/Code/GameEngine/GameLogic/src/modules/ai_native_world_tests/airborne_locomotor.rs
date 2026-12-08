@@ -54,3 +54,31 @@ fn actual_selected_air_locomotor_ignores_targeting_height_and_is_world_owned() {
     );
     });
 }
+
+#[test]
+fn reentrant_locomotor_snapshot_is_isolated_per_world() {
+    use crate::object::contain::transport_contain::reentrant_locomotor_snapshot;
+
+    let world_a = crate::system::engine_stores::new_world_services();
+    let world_b = crate::system::engine_stores::new_world_services();
+
+    crate::system::engine_stores::with_world_services(&world_a, || {
+        assert!(reentrant_locomotor_snapshot().is_none());
+        let fixture = containment_lifecycle::lifecycle_world(0.0, false);
+        let ai = fixture
+            .source
+            .read()
+            .unwrap()
+            .get_ai_update_interface()
+            .unwrap();
+        let _ = selected_locomotor_is_airborne(&*ai.lock().unwrap());
+        assert!(reentrant_locomotor_snapshot().is_some());
+    });
+
+    crate::system::engine_stores::with_world_services(&world_b, || {
+        assert!(
+            reentrant_locomotor_snapshot().is_none(),
+            "world B must not observe world A's reentrant locomotor snapshot"
+        );
+    });
+}

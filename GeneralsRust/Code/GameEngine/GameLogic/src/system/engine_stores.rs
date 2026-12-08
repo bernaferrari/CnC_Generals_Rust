@@ -190,6 +190,9 @@ pub struct WorldServices {
     /// C++ `TheScriptEngine` and its named-object/area/event side tables for
     /// this world (formerly process statics in `scripting::engine::types`).
     scripts: crate::scripting::engine::WorldScriptState,
+    /// Snapshot of the locomotor set whose owner is mid-chain in this world,
+    /// used when `findPositionAround` reenters while the source AI mutex is held.
+    reentrant_locomotor_snapshot: Mutex<Option<crate::locomotor::LocomotorSet>>,
 }
 #[cfg(any(test, feature = "test-ambient-services"))]
 thread_local! {
@@ -326,10 +329,26 @@ impl WorldServices {
             w3d_ghost_snapshot_capture_hook: RwLock::new(None),
             w3d_ghost_snapshot_capture_source_hook: RwLock::new(None),
             scripts: crate::scripting::engine::WorldScriptState::default(),
+            reentrant_locomotor_snapshot: Mutex::new(None),
         };
         // The registry's script-side cleanup belongs to this world's engine.
         services.object_registry.bind_owning_scripts(services.scripts.engine());
         services
+    }
+    pub fn set_reentrant_locomotor_snapshot(
+        &self,
+        snapshot: Option<crate::locomotor::LocomotorSet>,
+    ) {
+        *self
+            .reentrant_locomotor_snapshot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot;
+    }
+    pub fn reentrant_locomotor_snapshot(&self) -> Option<crate::locomotor::LocomotorSet> {
+        self.reentrant_locomotor_snapshot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
     pub fn terrain(&self) -> &Arc<RwLock<crate::terrain::TerrainLogic>> {
         &self.terrain

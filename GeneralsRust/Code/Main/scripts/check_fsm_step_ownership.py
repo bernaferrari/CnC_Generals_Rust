@@ -18,28 +18,28 @@ import tempfile
 
 PROBE_NAME = "state_machine_step_ownership_probes.rs"
 PROBES = """use crate::state_machine::{StateMachine, StateUpdate};
-use crate::modules::AIUpdateInterface;
+use crate::modules::ai_state_runtime::AiStateRuntime;
 use std::any::Any;
 
-fn conflicting_machine(core: &mut StateMachine, ai: &mut dyn AIUpdateInterface, owner: &mut dyn Any) {
+fn conflicting_machine(core: &mut StateMachine, ai: &mut dyn AiStateRuntime, owner: &mut dyn Any) {
     let step = core.begin_update_with_ai_and_owner(ai, owner);
     core.clear();
     let _ = step.finish();
 }
 
-fn conflicting_ai(core: &mut StateMachine, ai: &mut dyn AIUpdateInterface, owner: &mut dyn Any) {
+fn conflicting_ai(core: &mut StateMachine, ai: &mut dyn AiStateRuntime, owner: &mut dyn Any) {
     let step = core.begin_update_with_ai_and_owner(ai, owner);
     ai.set_queue_for_path_time(123);
     let _ = step.finish();
 }
 
-fn conflicting_owner(core: &mut StateMachine, ai: &mut dyn AIUpdateInterface, owner: &mut dyn Any) {
+fn conflicting_owner(core: &mut StateMachine, ai: &mut dyn AiStateRuntime, owner: &mut dyn Any) {
     let step = core.begin_update_with_ai_and_owner(ai, owner);
     let _ = owner.downcast_mut::<u32>();
     let _ = step.finish();
 }
 
-fn escaped_driver_reference(core: &mut StateMachine, ai: &mut dyn AIUpdateInterface, owner: &mut dyn Any) {
+fn escaped_driver_reference(core: &mut StateMachine, ai: &mut dyn AiStateRuntime, owner: &mut dyn Any) {
     let mut update = core.begin_update_with_ai_and_owner(ai, owner);
     let leaked = match &mut update {
         StateUpdate::Body(step) => step.with_driver(|core, _ai, _owner| core),

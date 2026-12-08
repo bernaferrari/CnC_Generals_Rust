@@ -166,6 +166,9 @@ impl Default for CrcRuntimeFlags {
 /// game instance in the process never sees this one's messages or files.
 pub struct ApplicationChannels {
     pub message_stream: Arc<RwLock<MessageStream>>,
+    /// Local player index stamped onto new `GameMessage`s (C++ `MessageStream.cpp:38`:
+    /// `ThePlayerList->getLocalPlayer()->getPlayerIndex()`).
+    pub message_local_player_index: AtomicI32,
     pub file_system: Arc<Mutex<FileSystem>>,
     /// The BIG index used by loose-file fallback and legacy archive readers.
     pub(crate) archives: std::sync::OnceLock<Arc<ParkingMutex<ArchiveFileSystem>>>,
@@ -180,6 +183,7 @@ impl ApplicationChannels {
     pub fn new() -> Self {
         Self {
             message_stream: Arc::new(RwLock::new(MessageStream::new())),
+            message_local_player_index: AtomicI32::new(0),
             file_system: Arc::new(Mutex::new(FileSystem::new())),
             archives: Default::default(),
             mapped_image_load_cache: Default::default(),
