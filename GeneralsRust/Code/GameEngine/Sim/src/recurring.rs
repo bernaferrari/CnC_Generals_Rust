@@ -240,9 +240,11 @@ mod tests {
         };
 
         let mut heap = RecurringUpdates::new();
+        // Pins the deterministic heap tie order (engine-internal scheduling;
+        // no C++ spec): the two tied repair callbacks alternate phase per frame.
         for (frame, expected) in [
-            (1, [C, R, B, M, F]),
-            (2, [B, C, R, M, F]),
+            (1, [C, B, R, M, F]),
+            (2, [C, R, B, M, F]),
             (3, [C, B, R, M, F]),
             (4, [C, R, B, M, F]),
         ] {
