@@ -118,12 +118,27 @@ impl UnitAIUpdate {
     }
 
     pub(super) fn xfer_ai_update_state(&mut self, xfer: &mut dyn Xfer) -> Result<bool, String> {
-        self.xfer_ai_update_state_with_locomotors(xfer, None)
+        self.xfer_ai_update_state_for_version(xfer, 5)
+    }
+    pub(super) fn xfer_ai_update_state_for_version(
+        &mut self,
+        xfer: &mut dyn Xfer,
+        ai_update_version: u8,
+    ) -> Result<bool, String> {
+        self.xfer_ai_update_state_with_locomotors_for_version(xfer, None, ai_update_version)
     }
     pub(super) fn xfer_ai_update_state_with_locomotors(
         &mut self,
         xfer: &mut dyn Xfer,
         lookup: Option<&mut crate::locomotor::LocomotorTemplateLookup<'_>>,
+    ) -> Result<bool, String> {
+        self.xfer_ai_update_state_with_locomotors_for_version(xfer, lookup, 5)
+    }
+    pub(super) fn xfer_ai_update_state_with_locomotors_for_version(
+        &mut self,
+        xfer: &mut dyn Xfer,
+        lookup: Option<&mut crate::locomotor::LocomotorTemplateLookup<'_>>,
+        ai_update_version: u8,
     ) -> Result<bool, String> {
         let supplied = lookup.is_some();
         const FACADE_WAYPOINT_ID: u32 = 0x00FA_CADE;
@@ -367,8 +382,37 @@ impl UnitAIUpdate {
             self.runtime.crate_created = crate_created;
         }
 
+        // Specialized AIUpdate subclasses append their runtime state after the
+        // inherited AIUpdate payload. Keep Jet first: it is the one tail older
+        // Rust saves already contain. The supply family is mutually exclusive
+        // in C++ (Chinook embeds SupplyTruck; Worker carries its own supply
+        // state), so serialize only the most specific installed representation.
         if let Some(jet_ai) = self.runtime.components.jet_ai.as_mut() {
             Snapshotable::xfer(jet_ai, xfer)?;
+        }
+        if ai_update_version >= 5 {
+            if let Some(chinook_ai) = self.runtime.components.chinook_ai.as_mut() {
+                Snapshotable::xfer(chinook_ai, xfer)?;
+            } else if let Some(worker_ai) = self.runtime.components.worker_ai.as_mut() {
+                Snapshotable::xfer(worker_ai, xfer)?;
+            } else if let Some(supply_truck_ai) = self.runtime.components.supply_truck_ai.as_mut() {
+                Snapshotable::xfer(supply_truck_ai, xfer)?;
+            }
+            if let Some(railed_ai) = self.runtime.components.railed_transport_ai.as_mut() {
+                Snapshotable::xfer(railed_ai, xfer)?;
+            }
+            if let Some(hack_ai) = self.runtime.components.hack_internet_ai.as_mut() {
+                Snapshotable::xfer(hack_ai, xfer)?;
+            }
+            if let Some(assault_ai) = self.runtime.components.assault_transport_ai.as_mut() {
+                Snapshotable::xfer(assault_ai, xfer)?;
+            }
+            if let Some(deliver_ai) = self.runtime.components.deliver_payload_ai.as_mut() {
+                Snapshotable::xfer(deliver_ai, xfer)?;
+            }
+            if let Some(deploy_ai) = self.runtime.components.deploy_style_ai.as_mut() {
+                Snapshotable::xfer(deploy_ai, xfer)?;
+            }
         }
 
         Ok(true)

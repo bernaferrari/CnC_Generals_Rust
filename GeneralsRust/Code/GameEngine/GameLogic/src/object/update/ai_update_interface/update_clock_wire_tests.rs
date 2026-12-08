@@ -9,7 +9,7 @@ fn ai_module_saves_original_base_versions_and_encoded_clock() {
     module.record_scheduled_wake(217, SleepyUpdatePhase::Initial);
     let mut bytes = Cursor::new(Vec::new());
     module.xfer(&mut XferSave::new(&mut bytes, 1)).unwrap();
-    let mut expected = vec![4, 1, 1, 1, 1];
+    let mut expected = vec![5, 1, 1, 1, 1];
     expected.extend_from_slice(&(217u32 << 2).to_le_bytes());
     assert_eq!(bytes.into_inner(), expected);
 }

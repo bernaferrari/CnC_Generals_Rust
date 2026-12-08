@@ -1778,6 +1778,10 @@ impl AIAttackPursueTargetState {
                 return Ok(StateReturnType::Failure);
             }
         }
+        let doing_ground_movement = match ai.as_ref() {
+            Some(ai) => ai.is_doing_ground_movement(),
+            None => true,
+        };
 
         if !self.compute_path()? {
             return Ok(StateReturnType::Failure);
@@ -1807,11 +1811,13 @@ impl AIAttackPursueTargetState {
             return Ok(StateReturnType::Success);
         }
 
-        let view_blocked = attack_view_blocked(
-            &owner_guard,
-            Some(&victim_guard),
-            victim_guard.get_position(),
-        );
+        let view_blocked = doing_ground_movement
+            && !victim_guard.is_significantly_above_terrain()
+            && attack_view_blocked(
+                &owner_guard,
+                Some(&victim_guard),
+                victim_guard.get_position(),
+            );
         let victim_id = victim_guard.get_id();
         if !view_blocked
             && weapon.is_within_attack_range_for_objects(&owner_guard, Some(&victim_guard), None)
@@ -2219,7 +2225,7 @@ impl AIAttackApproachTargetState {
         Ok(true)
     }
 
-    pub(crate) fn update_internal(&mut self) -> Result<StateReturnType, String> {
+    pub(crate) fn update_internal(&mut self, doing_ground_movement: bool) -> Result<StateReturnType, String> {
         // Wave 257: empty dual-world → fail-closed state.
         if dual_world_registry_unavailable() {
             return Ok(StateReturnType::Failure);
@@ -2301,11 +2307,13 @@ impl AIAttackApproachTargetState {
                             Some(&victim_guard),
                             None,
                         )
-                        && !attack_view_blocked(
-                            &owner_guard,
-                            Some(&victim_guard),
-                            victim_guard.get_position(),
-                        )
+                        && !(doing_ground_movement
+                            && !victim_guard.is_significantly_above_terrain()
+                            && attack_view_blocked(
+                                &owner_guard,
+                                Some(&victim_guard),
+                                victim_guard.get_position(),
+                            ))
                     {
                         return Ok(StateReturnType::Success);
                     }
@@ -2332,7 +2340,8 @@ impl AIAttackApproachTargetState {
                         &owner_guard,
                         None,
                         Some(&self.base.goal_position),
-                    ) && !attack_view_blocked(&owner_guard, None, &self.base.goal_position)
+                    ) && !(doing_ground_movement
+                        && attack_view_blocked(&owner_guard, None, &self.base.goal_position))
                     {
                         return Ok(StateReturnType::Success);
                     }
@@ -2370,7 +2379,7 @@ impl StateImplementation for AIAttackApproachTargetState {
     ) -> StateReturnType {
         self.live_no_path = Some(ai.get_path().is_none() && !ai.is_waiting_for_path());
         self.live_stuck = Some(ai.is_blocked_and_stuck());
-        let prepared = match self.update_internal() {
+        let prepared = match self.update_internal(ai.is_doing_ground_movement()) {
             Ok(code) => code,
             Err(_) => return StateReturnType::Failure,
         };
@@ -2599,7 +2608,7 @@ impl CppState for AIAttackApproachTargetState {
             return Ok(StateReturnType::Failure);
         }
 
-        let mut code = self.update_internal()?;
+        let mut code = self.update_internal(true)?;
         if code == StateReturnType::Continue {
             code = self.base.cpp_on_update()?;
         }

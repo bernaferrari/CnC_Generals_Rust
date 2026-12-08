@@ -2117,7 +2117,7 @@ impl AIUpdateInterfaceModule {
         }
     }
 
-    /// Preserve the module's version4 prefix and full runtime field order;
+    /// Preserve the module's versioned prefix and full runtime field order;
     /// only immutable locomotor-name resolution comes from the receiving owner.
     pub(crate) fn xfer_with_locomotors(
         &mut self,
@@ -2138,8 +2138,11 @@ impl AIUpdateInterfaceModule {
         if lookup.is_some() && self.runtime_ai.is_none() {
             return Err("supplied AI snapshot runtime absent".into());
         }
-        let mut version = 4u8;
-        xfer.xfer_version(&mut version, 4)
+        // Rust save version five adds the specialized non-Jet AI tails. Version
+        // four remains readable: those bytes were absent there, while the Jet
+        // tail already present in version four stays unconditional below.
+        let mut version = 5u8;
+        xfer.xfer_version(&mut version, 5)
             .map_err(|e| e.to_string())?;
         crate::object::behavior::behavior_module::xfer_update_module_base_state(xfer, wake)?;
         if let Some(runtime) = &self.runtime_ai {
@@ -2148,10 +2151,10 @@ impl AIUpdateInterfaceModule {
                 .map_err(|_| "AIUpdate runtime poisoned during Xfer")?;
             match lookup {
                 Some(lookup) => {
-                    actor.xfer_ai_update_state_with_locomotors(xfer, lookup)?;
+                    actor.xfer_ai_update_state_with_locomotors_for_version(xfer, lookup, version)?;
                 }
                 None => {
-                    actor.xfer_ai_update_state(xfer)?;
+                    actor.xfer_ai_update_state_for_version(xfer, version)?;
                 }
             }
         }

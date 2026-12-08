@@ -141,6 +141,13 @@ impl AIUpdateInterface for UnitAIUpdate {
     fn xfer_ai_update_state(&mut self, xfer: &mut dyn Xfer) -> Result<bool, String> {
         UnitAIUpdate::xfer_ai_update_state(self, xfer)
     }
+    fn xfer_ai_update_state_for_version(
+        &mut self,
+        xfer: &mut dyn Xfer,
+        ai_update_version: u8,
+    ) -> Result<bool, String> {
+        UnitAIUpdate::xfer_ai_update_state_for_version(self, xfer, ai_update_version)
+    }
 
     fn validate_owned_attack_target_callbacks(&self) -> Result<(), String> {
         if self.runtime.components.jet_ai.is_some() {
@@ -155,6 +162,19 @@ impl AIUpdateInterface for UnitAIUpdate {
         lookup: &mut crate::locomotor::LocomotorTemplateLookup<'_>,
     ) -> Result<bool, String> {
         UnitAIUpdate::xfer_ai_update_state_with_locomotors(self, xfer, Some(lookup))
+    }
+    fn xfer_ai_update_state_with_locomotors_for_version(
+        &mut self,
+        xfer: &mut dyn Xfer,
+        lookup: &mut crate::locomotor::LocomotorTemplateLookup<'_>,
+        ai_update_version: u8,
+    ) -> Result<bool, String> {
+        UnitAIUpdate::xfer_ai_update_state_with_locomotors_for_version(
+            self,
+            xfer,
+            Some(lookup),
+            ai_update_version,
+        )
     }
     fn load_post_process_with_world(
         &mut self,

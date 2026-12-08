@@ -8,7 +8,7 @@ use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
 use crate::common::{
     AsciiString, Bool, Coord3D, FROM_CENTER_2D, FROM_CENTER_3D, Int, MODELCONDITION_DOOR_1_CLOSING,
     MODELCONDITION_DOOR_1_OPENING, ModelConditionFlags, ObjectID, RadiusDecal,
-    Real, TheWeaponStore, ThingTemplate, UnsignedInt, Vec3D,
+    Real, TheWeaponStore, ThingTemplate, UnsignedInt, Vec3D, XferExt,
 };
 use crate::helpers::{
     TheAudio, TheGameLogic, ThePartitionManager, TheTerrainLogic, TheThingFactory,
@@ -1248,3 +1248,161 @@ impl DeliverPayloadAIUpdateInterface for DeliverPayloadAIUpdate {
 #[cfg(test)]
 #[path = "deliver_payload_physics_tests.rs"]
 mod physics_tests;
+
+impl Snapshotable for DeliverPayloadAIUpdate {
+    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
+        let mut version: u8 = 0;
+        xfer.xfer_version(&mut version, 5)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
+        // C++ DeliverPayloadAIUpdate.cpp:400-478. The Rust port flattens the
+        // delivery state machine, so its current state and per-state payload
+        // are written in the same position as the C++ machine snapshot.
+        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
+        let mut version: u8 = 5;
+        xfer_io(xfer.xfer_version(&mut version, 5))?;
+
+        xfer_io(Xfer::xfer_real(xfer, &mut self.target_pos.x))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut self.target_pos.y))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut self.target_pos.z))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut self.move_to_pos.x))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut self.move_to_pos.y))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut self.move_to_pos.z))?;
+        xfer_io(xfer.xfer_int(&mut self.visible_items_delivered))?;
+
+        let mut dive_state = self.dive_state as i32;
+        xfer_io(xfer.xfer_int(&mut dive_state))?;
+        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
+            self.dive_state = match dive_state {
+                0 => DiveState::PreDive,
+                1 => DiveState::Diving,
+                2 => DiveState::PostDive,
+                _ => return Err(format!("invalid saved payload dive state {dive_state}")),
+            };
+        }
+
+        let data = &mut self.data;
+        xfer_io(xfer.xfer_ascii_string(data.visible_drop_bone_name.as_mut_string_buffer()))?;
+        xfer_io(xfer.xfer_ascii_string(data.visible_sub_object_name.as_mut_string_buffer()))?;
+        xfer_io(xfer.xfer_ascii_string(data.visible_payload_template_name.as_mut_string_buffer()))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.dist_to_target))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.pre_open_distance))?;
+        xfer_io(xfer.xfer_int(&mut data.max_attempts))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.drop_offset.x))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.drop_offset.y))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.drop_offset.z))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.drop_variance.x))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.drop_variance.y))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.drop_variance.z))?;
+        xfer_io(Xfer::xfer_unsigned_int(xfer, &mut data.drop_delay))?;
+        xfer_io(xfer.xfer_bool(&mut data.fire_weapon))?;
+        xfer_io(xfer.xfer_bool(&mut data.self_destruct_object))?;
+        xfer_io(xfer.xfer_int(&mut data.visible_num_bones))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.dive_start_distance))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.dive_end_distance))?;
+
+        let mut strafing_slot = match data.strafing_weapon_slot {
+            Some(crate::common::WeaponSlotType::Primary) => 0,
+            Some(crate::common::WeaponSlotType::Secondary) => 1,
+            Some(crate::common::WeaponSlotType::Tertiary) => 2,
+            None => -1,
+        };
+        xfer_io(xfer.xfer_int(&mut strafing_slot))?;
+        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
+            data.strafing_weapon_slot = match strafing_slot {
+                0 => Some(crate::common::WeaponSlotType::Primary),
+                1 => Some(crate::common::WeaponSlotType::Secondary),
+                2 => Some(crate::common::WeaponSlotType::Tertiary),
+                -1 => None,
+                _ => return Err(format!("invalid saved strafing weapon slot {strafing_slot}")),
+            };
+        }
+
+        xfer_io(xfer.xfer_int(&mut data.visible_items_dropped_per_interval))?;
+        xfer_io(xfer.xfer_bool(&mut data.inherit_transport_velocity))?;
+        xfer_io(xfer.xfer_bool(&mut data.is_parachute_directly))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.exit_pitch_rate))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.strafe_length))?;
+
+        let mut weapon_template_name = data
+            .visible_payload_weapon_template
+            .as_ref()
+            .map(|template| template.name.clone())
+            .unwrap_or_default();
+        xfer_io(xfer.xfer_ascii_string(&mut weapon_template_name))?;
+        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
+            data.visible_payload_weapon_template = if weapon_template_name.is_empty() {
+                None
+            } else {
+                crate::weapon::with_weapon_store(|store| {
+                    store.find_weapon_template(&weapon_template_name).cloned()
+                })
+                .ok()
+                .flatten()
+            };
+        }
+
+        let mut decal_template_version: u8 = 1;
+        xfer_io(xfer.xfer_version(&mut decal_template_version, 1))?;
+        let template = &mut data.delivery_decal_template;
+        xfer_io(xfer.xfer_ascii_string(template.texture_name.as_mut_string_buffer()))?;
+        xfer_io(Xfer::xfer_unsigned_int(xfer, &mut template.shadow_type))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut template.min_opacity))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut template.max_opacity))?;
+        xfer_io(Xfer::xfer_unsigned_int(xfer, &mut template.opacity_throb_time))?;
+        let mut decal_color = template.color as i32;
+        xfer_io(Xfer::xfer_color(xfer, &mut decal_color))?;
+        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
+            template.color = decal_color as u32;
+        }
+        xfer_io(xfer.xfer_bool(&mut template.only_visible_to_owning_player))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut data.delivery_decal_radius))?;
+
+        let mut has_state_machine = self.state_active;
+        xfer_io(xfer.xfer_bool(&mut has_state_machine))?;
+        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
+            self.state_active = has_state_machine;
+        }
+        if has_state_machine {
+            let mut machine_version: u8 = 1;
+            xfer_io(xfer.xfer_version(&mut machine_version, 1))?;
+            let mut state = match self.state {
+                DeliverPayloadState::Approach => 0,
+                DeliverPayloadState::Delivering => 1,
+                DeliverPayloadState::ConsiderNewApproach => 2,
+                DeliverPayloadState::RecoverFromOffMap => 3,
+                DeliverPayloadState::HeadOffMap => 4,
+                DeliverPayloadState::CleanUp => 5,
+            };
+            xfer_io(xfer.xfer_int(&mut state))?;
+            if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
+                self.state = match state {
+                    0 => DeliverPayloadState::Approach,
+                    1 => DeliverPayloadState::Delivering,
+                    2 => DeliverPayloadState::ConsiderNewApproach,
+                    3 => DeliverPayloadState::RecoverFromOffMap,
+                    4 => DeliverPayloadState::HeadOffMap,
+                    5 => DeliverPayloadState::CleanUp,
+                    _ => return Err(format!("invalid saved payload delivery state {state}")),
+                };
+            }
+            xfer_io(Xfer::xfer_unsigned_int(xfer, &mut self.drop_delay_left))?;
+            xfer_io(xfer.xfer_bool(&mut self.did_open))?;
+            xfer_io(xfer.xfer_int(&mut self.consider_entries))?;
+            xfer_io(Xfer::xfer_unsigned_int(xfer, &mut self.re_entry_frame))?;
+        }
+
+        xfer.xfer_radius_decal_mut(&mut self.delivery_decal);
+        xfer_io(xfer.xfer_bool(&mut self.free_to_exit))?;
+        xfer_io(xfer.xfer_bool(&mut self.accepting_commands))?;
+        xfer_io(Xfer::xfer_real(xfer, &mut self.previous_distance_sqr))?;
+        Ok(())
+    }
+
+    fn load_post_process(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+}

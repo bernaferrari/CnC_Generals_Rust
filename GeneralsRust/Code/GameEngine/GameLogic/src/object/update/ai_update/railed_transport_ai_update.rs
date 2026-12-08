@@ -704,3 +704,39 @@ impl RailedTransportAIUpdate {
         Ok(())
     }
 }
+
+impl Snapshotable for RailedTransportAIUpdate {
+    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
+        let mut version: u8 = 0;
+        xfer.xfer_version(&mut version, 1)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
+        // C++ RailedTransportAIUpdate.cpp:353-375.
+        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
+        let mut version: u8 = 1;
+        xfer_io(xfer.xfer_version(&mut version, 1))?;
+
+        xfer_io(xfer.xfer_bool(&mut self.in_transit))?;
+        xfer_io(xfer.xfer_int(&mut self.num_paths))?;
+        if self.num_paths < 0 || self.num_paths as usize > MAX_WAYPOINT_PATHS {
+            return Err(format!(
+                "invalid saved railed transport path count {}",
+                self.num_paths
+            ));
+        }
+        for index in 0..self.num_paths as usize {
+            xfer_io(xfer.xfer_unsigned_int(&mut self.path[index].start_waypoint_id))?;
+            xfer_io(xfer.xfer_unsigned_int(&mut self.path[index].end_waypoint_id))?;
+        }
+        xfer_io(xfer.xfer_int(&mut self.current_path))?;
+        xfer_io(xfer.xfer_bool(&mut self.waypoint_data_loaded))?;
+        Ok(())
+    }
+
+    fn load_post_process(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+}

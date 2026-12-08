@@ -643,3 +643,44 @@ impl DeployStyleAIUpdate {
         }
     }
 }
+
+impl Snapshotable for DeployStyleAIUpdate {
+    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
+        let mut version: u8 = 0;
+        xfer.xfer_version(&mut version, 4)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
+        // C++ DeployStyleAIUpdate.cpp:415-429, current version four.
+        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
+        let mut version: u8 = 4;
+        xfer_io(xfer.xfer_version(&mut version, 4))?;
+
+        let mut state = match self.state {
+            DeployStateType::ReadyToMove => 0,
+            DeployStateType::Deploy => 1,
+            DeployStateType::ReadyToAttack => 2,
+            DeployStateType::Undeploy => 3,
+            DeployStateType::AligningTurrets => 4,
+        };
+        xfer_io(xfer.xfer_int(&mut state))?;
+        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
+            self.state = match state {
+                0 => DeployStateType::ReadyToMove,
+                1 => DeployStateType::Deploy,
+                2 => DeployStateType::ReadyToAttack,
+                3 => DeployStateType::Undeploy,
+                4 => DeployStateType::AligningTurrets,
+                _ => return Err(format!("invalid saved deploy-style state {state}")),
+            };
+        }
+        xfer_io(xfer.xfer_unsigned_int(&mut self.frame_to_wait_for_deploy))?;
+        Ok(())
+    }
+
+    fn load_post_process(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+}

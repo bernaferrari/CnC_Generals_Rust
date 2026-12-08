@@ -1485,7 +1485,6 @@ impl AIAttackObjectState {
                     }
                     return Ok(StateReturnType::Failure);
                 }
-                self.victim_team = target_team;
             }
         }
 

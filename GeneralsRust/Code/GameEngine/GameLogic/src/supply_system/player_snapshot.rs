@@ -168,19 +168,18 @@ impl Snapshotable for SupplyTruckAIUpdate {
         let mut version: u8 = 1;
         xfer_io(xfer.xfer_version(&mut version, 1))?;
 
-        if let Some(state_machine) = &mut self.state_machine {
-            state_machine.xfer(xfer).map_err(|e| e.to_string())?;
-            self.sync_state_from_machine();
-        } else {
-            let mut state_disc = supply_truck_state_to_id(self.state);
-            xfer_io(xfer.xfer_unsigned_int(&mut state_disc))?;
-            if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-                self.state = supply_truck_state_from_id(state_disc);
-            }
+        if self.state_machine.is_none() {
+            self.state_machine = Some(SupplyTruckStateMachine::new(self.object_id));
         }
+        self.state_machine
+            .as_mut()
+            .expect("supply truck state machine initialized")
+            .xfer(xfer)
+            .map_err(|e| e.to_string())?;
+        self.sync_state_from_machine();
 
         let mut preferred_dock = self.preferred_dock.unwrap_or(INVALID_ID);
-        xfer_io(xfer.xfer_unsigned_int(&mut preferred_dock))?;
+        xfer_io(xfer.xfer_object_id(&mut preferred_dock))?;
         if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
             self.preferred_dock = (preferred_dock != INVALID_ID).then_some(preferred_dock);
         }
@@ -253,85 +252,164 @@ impl Snapshotable for WorkerAIUpdate {
 
     fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
         let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
+        let loading = xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load;
 
-        match &mut self.data {
-            WorkerData::Standalone(data) => data.xfer(xfer)?,
-            WorkerData::Shared(handle) => {
-                let mut guard = handle.write();
-                let any: &mut dyn std::any::Any = &mut *guard;
-                let data = any.downcast_mut::<crate::object::update::ai_update::worker_ai_update::WorkerAIUpdateModuleData>()
-                    .expect("worker shared data must be WorkerAIUpdateModuleData");
-                xfer_io(xfer.xfer_int(&mut data.max_boxes_data))?;
-                xfer_io(xfer.xfer_real(&mut data.warehouse_scan_distance))?;
-                xfer_io(xfer.xfer_unsigned_int(&mut data.warehouse_delay))?;
-                xfer_io(xfer.xfer_unsigned_int(&mut data.center_delay))?;
-                xfer_io(xfer.xfer_real(&mut data.repair_health_percent_per_second))?;
-                xfer_io(xfer.xfer_real(&mut data.bored_time))?;
-                xfer_io(xfer.xfer_real(&mut data.bored_range))?;
-                let mut boost = data.upgraded_supply_boost.max(0) as u32;
-                xfer_io(xfer.xfer_unsigned_int(&mut boost))?;
-                if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-                    data.upgraded_supply_boost = boost as i32;
-                }
+        // C++ WorkerAIUpdate.cpp:1402-1452, current version one. Rust flattens
+        // the two C++ machines; the positions below keep their payload order:
+        // dozer tasks/machine, current task/docks/build subtask, supply machine,
+        // then the worker-machine continuation.
+        let mut version: u8 = 1;
+        xfer_io(xfer.xfer_version(&mut version, 1))?;
+
+        let mut num_tasks = WORKER_DOZER_TASK_COUNT as i32;
+        xfer_io(xfer.xfer_int(&mut num_tasks))?;
+        if num_tasks != WORKER_DOZER_TASK_COUNT as i32 {
+            return Err(format!(
+                "invalid saved worker dozer task count {num_tasks}"
+            ));
+        }
+        for entry in &mut self.dozer_tasks {
+            xfer_io(xfer.xfer_object_id(&mut entry.target_id))?;
+            xfer_io(xfer.xfer_unsigned_int(&mut entry.order_frame))?;
+        }
+
+        let mut machine_version: u8 = 1;
+        xfer_io(xfer.xfer_version(&mut machine_version, 1))?;
+        let mut has_active_task = self.dozer_task.is_some();
+        xfer_io(xfer.xfer_bool(&mut has_active_task))?;
+        if loading && has_active_task && self.dozer_task.is_none() {
+            self.dozer_task = Some(WorkerDozerTask {
+                task_type: WorkerDozerTaskType::Build,
+                target_id: INVALID_ID,
+                dock_point: None,
+                failed_attempts: 0,
+                build_total_frames: 0,
+                build_max_health: 0.0,
+                is_rebuild: false,
+                started_construction: false,
+                build_sub_task: DozerBuildSubTask::SelectBuildDockLocation,
+            });
+        }
+        if let Some(active) = self.dozer_task.as_mut() {
+            let mut task_type = match active.task_type {
+                WorkerDozerTaskType::Build => 0,
+                WorkerDozerTaskType::Repair => 1,
+                WorkerDozerTaskType::Fortify => 2,
+            };
+            xfer_io(xfer.xfer_int(&mut task_type))?;
+            if loading {
+                active.task_type = match task_type {
+                    0 => WorkerDozerTaskType::Build,
+                    1 => WorkerDozerTaskType::Repair,
+                    2 => WorkerDozerTaskType::Fortify,
+                    _ => return Err(format!("invalid saved worker dozer task type {task_type}")),
+                };
             }
+            xfer_io(xfer.xfer_object_id(&mut active.target_id))?;
+            let mut has_dock_point = active.dock_point.is_some();
+            xfer_io(xfer.xfer_bool(&mut has_dock_point))?;
+            if has_dock_point {
+                let mut dock_point = active.dock_point.unwrap_or(Coord3D::ZERO);
+                xfer_io(xfer.xfer_real(&mut dock_point.x))?;
+                xfer_io(xfer.xfer_real(&mut dock_point.y))?;
+                xfer_io(xfer.xfer_real(&mut dock_point.z))?;
+                if loading {
+                    active.dock_point = Some(dock_point);
+                }
+            } else if loading {
+                active.dock_point = None;
+            }
+            xfer_io(xfer.xfer_unsigned_int(&mut active.failed_attempts))?;
+            xfer_io(xfer.xfer_unsigned_int(&mut active.build_total_frames))?;
+            xfer_io(xfer.xfer_real(&mut active.build_max_health))?;
+            xfer_io(xfer.xfer_bool(&mut active.is_rebuild))?;
+            xfer_io(xfer.xfer_bool(&mut active.started_construction))?;
+        }
+        if loading && !has_active_task {
+            self.dozer_task = None;
         }
 
-        let mut state_disc = self.state as u32;
-        xfer_io(xfer.xfer_unsigned_int(&mut state_disc))?;
-        self.state = match state_disc {
-            0 => SupplyTruckState::Idle,
-            1 => SupplyTruckState::Busy,
-            2 => SupplyTruckState::Wanting,
-            3 => SupplyTruckState::Regrouping,
-            _ => SupplyTruckState::Idle,
-        };
-
-        xfer_io(xfer.xfer_int(&mut self.number_boxes))?;
-
-        let mut has_dock = self.preferred_dock.is_some() as u32;
-        xfer_io(xfer.xfer_unsigned_int(&mut has_dock))?;
-        if has_dock != 0 {
-            let mut dock_id = self.preferred_dock.unwrap_or(0);
-            xfer_io(xfer.xfer_unsigned_int(&mut dock_id))?;
-            self.preferred_dock = Some(dock_id);
-        } else {
-            self.preferred_dock = None;
+        let mut action_state = self.dozer_action_state as i32;
+        xfer_io(xfer.xfer_int(&mut action_state))?;
+        if loading {
+            self.dozer_action_state = match action_state {
+                0 => WorkerDozerActionState::PickActionPos,
+                1 => WorkerDozerActionState::MoveToActionPos,
+                2 => WorkerDozerActionState::DoAction,
+                _ => return Err(format!("invalid saved worker action state {action_state}")),
+            };
         }
 
-        xfer_io(xfer.xfer_bool(&mut self.force_wanting_state))?;
-        xfer_io(xfer.xfer_bool(&mut self.force_busy_state))?;
-
-        let mut dozer_action_disc = self.dozer_action_state as u32;
-        xfer_io(xfer.xfer_unsigned_int(&mut dozer_action_disc))?;
-        self.dozer_action_state = match dozer_action_disc {
-            0 => WorkerDozerActionState::PickActionPos,
-            1 => WorkerDozerActionState::MoveToActionPos,
-            2 => WorkerDozerActionState::DoAction,
-            _ => WorkerDozerActionState::PickActionPos,
-        };
-
-        let mut has_task = self.current_task.is_some() as u32;
-        xfer_io(xfer.xfer_unsigned_int(&mut has_task))?;
-        if has_task != 0 {
-            let mut task_disc = self.current_task.map(|t| t as u32).unwrap_or(0);
-            xfer_io(xfer.xfer_unsigned_int(&mut task_disc))?;
-            self.current_task = match task_disc {
+        let mut current_task = self.current_task.map_or(-1, |task| task as i32);
+        xfer_io(xfer.xfer_int(&mut current_task))?;
+        if loading {
+            self.current_task = match current_task {
+                -1 => None,
                 0 => Some(WorkerDozerTaskSlot::Build),
                 1 => Some(WorkerDozerTaskSlot::Repair),
                 2 => Some(WorkerDozerTaskSlot::Fortify),
-                _ => None,
+                _ => return Err(format!("invalid saved worker current task {current_task}")),
             };
-        } else {
-            self.current_task = None;
         }
 
-        xfer_io(xfer.xfer_unsigned_int(&mut self.object_id))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.player_index))?;
-
-        for entry in &mut self.dozer_tasks {
-            xfer_io(xfer.xfer_unsigned_int(&mut entry.target_id))?;
-            xfer_io(xfer.xfer_unsigned_int(&mut entry.order_frame))?;
+        let mut dock_points = WORKER_DOCK_POINT_COUNT as i32;
+        xfer_io(xfer.xfer_int(&mut dock_points))?;
+        if dock_points != WORKER_DOCK_POINT_COUNT as i32 {
+            return Err(format!(
+                "invalid saved worker dock point count {dock_points}"
+            ));
         }
+        for points in &mut self.dozer_dock_points {
+            for point in points {
+                xfer_io(xfer.xfer_bool(&mut point.valid))?;
+                xfer_io(xfer.xfer_real(&mut point.location.x))?;
+                xfer_io(xfer.xfer_real(&mut point.location.y))?;
+                xfer_io(xfer.xfer_real(&mut point.location.z))?;
+            }
+        }
+
+        let mut build_sub_task = self
+            .dozer_task
+            .as_ref()
+            .map_or(DozerBuildSubTask::SelectBuildDockLocation, |task| {
+                task.build_sub_task
+            }) as i32;
+        xfer_io(xfer.xfer_int(&mut build_sub_task))?;
+        if loading {
+            let decoded = match build_sub_task {
+                0 => DozerBuildSubTask::SelectBuildDockLocation,
+                1 => DozerBuildSubTask::MovingToBuildDockLocation,
+                2 => DozerBuildSubTask::DoBuildAtDock,
+                _ => return Err(format!("invalid saved worker build subtask {build_sub_task}")),
+            };
+            if let Some(active) = self.dozer_task.as_mut() {
+                active.build_sub_task = decoded;
+            }
+        }
+
+        if self.state_machine.is_none() {
+            self.state_machine = Some(SupplyTruckStateMachine::new(self.object_id));
+        }
+        self.state_machine
+            .as_mut()
+            .expect("worker supply state machine initialized")
+            .xfer(xfer)
+            .map_err(|e| e.to_string())?;
+        self.sync_state_from_machine();
+
+        let mut preferred_dock = self.preferred_dock.unwrap_or(INVALID_ID);
+        xfer_io(xfer.xfer_object_id(&mut preferred_dock))?;
+        if loading {
+            self.preferred_dock = (preferred_dock != INVALID_ID).then_some(preferred_dock);
+        }
+        xfer_io(xfer.xfer_int(&mut self.number_boxes))?;
+        xfer_io(xfer.xfer_bool(&mut self.force_wanting_state))?;
+
+        // The worker machine's live choice is derived from the dozer fields
+        // above in this port. Keep its versioned continuation explicit so the
+        // wire shape has a place for that machine without implicit truncation.
+        let mut worker_machine_version: u8 = 1;
+        xfer_io(xfer.xfer_version(&mut worker_machine_version, 1))?;
 
         Ok(())
     }
