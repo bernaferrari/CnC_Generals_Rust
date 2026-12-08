@@ -107,7 +107,7 @@ impl GameLogic {
             .get_mut(&id)
             .and_then(|object| object.structure_topple_data.as_mut())
         {
-            data.finish_owned_waiting(self.frame, waiting_burst);
+            data.finish_owned_waiting(self.frame, waiting_burst, &mut self.session_view.client_random);
         }
         let Some((toppling, effects)) = self
             .objects
@@ -149,7 +149,7 @@ impl GameLogic {
                     .get_mut(&id)
                     .and_then(|object| object.structure_topple_data.as_mut())
                 {
-                    data.finish_owned_burst(self.frame);
+                    data.finish_owned_burst(self.frame, &mut self.session_view.client_random);
                 }
             }
             if let Some(object) = self.objects.get_mut(&id) {

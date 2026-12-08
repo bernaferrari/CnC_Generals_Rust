@@ -730,7 +730,8 @@ fn structure_topple_crush_sweep_kills_nearby_infantry() {
         assert!(b.begin_structure_topple(
             0,
             Some((-10.0, 0.0)),
-            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+            &mut game_engine::common::random_value::RandomState::default(),
         ));
         if let Some(st) = b.structure_topple_data.as_mut() {
             st.state = HostStructureToppleState::Toppling;
@@ -1813,10 +1814,11 @@ fn structure_collapse_defers_destruction() {
     );
     assert!(logic.objects_to_destroy.iter().all(|e| e.id != id));
     let mut finished = false;
+    let rng = logic.logic_random.clone();
     for _ in 0..800 {
         logic.frame = logic.frame.saturating_add(1);
         if let Some(obj) = logic.objects.get_mut(&id) {
-            if obj.tick_structure_collapse(logic.frame) {
+            if obj.tick_structure_collapse(logic.frame, &rng) {
                 finished = true;
                 break;
             }
@@ -1864,10 +1866,11 @@ fn structure_topple_defers_destruction() {
     );
     // Advance until done.
     let mut finished = false;
+    let mut client_random = game_engine::common::random_value::RandomState::default();
     for _ in 0..800 {
         logic.frame = logic.frame.saturating_add(1);
         if let Some(obj) = logic.objects.get_mut(&id) {
-            if obj.tick_structure_topple(logic.frame) {
+            if obj.tick_structure_topple(logic.frame, &mut client_random) {
                 finished = true;
                 break;
             }

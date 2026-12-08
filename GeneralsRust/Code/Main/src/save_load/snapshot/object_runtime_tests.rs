@@ -197,7 +197,8 @@ fn malformed_structure_matrix_rejects_before_receiving_state_changes() {
             .begin_structure_topple(
                 0,
                 None,
-                &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
+                &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+                &mut game_engine::common::random_value::RandomState::default(),
             )
     );
     receiving

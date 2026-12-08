@@ -51,8 +51,14 @@ impl Object {
         &mut self,
         current_frame: u32,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
+        rng: &game_engine::common::random_value::SessionRandom,
     ) -> bool {
-        self.begin_structure_collapse_with_fx(current_frame, &mut Self::standalone_object_fx, audio)
+        self.begin_structure_collapse_with_fx(
+            current_frame,
+            &mut Self::standalone_object_fx,
+            audio,
+            rng,
+        )
     }
 
     pub(in crate::game_logic) fn begin_structure_collapse_with_fx(
@@ -60,8 +66,10 @@ impl Object {
         current_frame: u32,
         fx: &mut dyn FnMut(&str, &Object, bool),
         _audio: &mut crate::game_logic::ObjectAudio<'_>,
+        rng: &game_engine::common::random_value::SessionRandom,
     ) -> bool {
-        let Some((started, _detached_retirement)) = self.prepare_structure_collapse(current_frame)
+        let Some((started, _detached_retirement)) =
+            self.prepare_structure_collapse(current_frame, rng)
         else {
             return false;
         };
@@ -74,6 +82,7 @@ impl Object {
     pub(in crate::game_logic) fn prepare_structure_collapse(
         &mut self,
         current_frame: u32,
+        rng: &game_engine::common::random_value::SessionRandom,
     ) -> Option<(
         bool,
         crate::game_logic::host_bone_fx_damage::BoneParticleRetirement,
@@ -123,8 +132,13 @@ impl Object {
         // starts the collapse phase and emits its initial FX.
         self.mark_ai_dead();
         self.status.selected = false;
-        // Mid delay residual (average of 15–30).
-        data.begin(current_frame, 22);
+        // StructureCollapseUpdate.cpp:116 consumes one inclusive GameLogic
+        // draw before SCPHASE_INITIAL, even when min == max.
+        let collapse_delay = rng.next_int(
+            data.min_collapse_delay as i32,
+            data.max_collapse_delay as i32,
+        ) as u32;
+        data.begin(current_frame, collapse_delay);
         self.structure_collapse_data = Some(data);
         let retired = self
             .bone_fx_damage
@@ -139,19 +153,24 @@ impl Object {
     }
 
     /// C++ StructureCollapseUpdate::update. Animation completion does not request deletion.
-    pub fn tick_structure_collapse(&mut self, current_frame: u32) -> bool {
-        self.tick_structure_collapse_with_fx(current_frame, &mut Self::standalone_object_fx)
+    pub fn tick_structure_collapse(
+        &mut self,
+        current_frame: u32,
+        rng: &game_engine::common::random_value::SessionRandom,
+    ) -> bool {
+        self.tick_structure_collapse_with_fx(current_frame, &mut Self::standalone_object_fx, rng)
     }
 
     pub(in crate::game_logic) fn tick_structure_collapse_with_fx(
         &mut self,
         current_frame: u32,
         fx: &mut dyn FnMut(&str, &Object, bool),
+        rng: &game_engine::common::random_value::SessionRandom,
     ) -> bool {
         let Some(sc) = self.structure_collapse_data.as_mut() else {
             return false;
         };
-        let done = sc.tick(current_frame);
+        let done = sc.tick(current_frame, rng);
         self.dispatch_pending_collapse_fx_with(fx);
         if !done {
             return false;
@@ -162,19 +181,28 @@ impl Object {
     }
 
     /// Drain INITIAL/BURST/DELAY/FINAL when a dual-peel owns sink motion.
-    pub fn poll_structure_collapse_phase_fx(&mut self, current_frame: u32) {
-        self.poll_structure_collapse_phase_with_fx(current_frame, &mut Self::standalone_object_fx)
+    pub fn poll_structure_collapse_phase_fx(
+        &mut self,
+        current_frame: u32,
+        rng: &game_engine::common::random_value::SessionRandom,
+    ) {
+        self.poll_structure_collapse_phase_with_fx(
+            current_frame,
+            &mut Self::standalone_object_fx,
+            rng,
+        )
     }
 
     pub(in crate::game_logic) fn poll_structure_collapse_phase_with_fx(
         &mut self,
         current_frame: u32,
         fx: &mut dyn FnMut(&str, &Object, bool),
+        rng: &game_engine::common::random_value::SessionRandom,
     ) {
         let Some(sc) = self.structure_collapse_data.as_mut() else {
             return;
         };
-        sc.poll_phase_fx(current_frame);
+        sc.poll_phase_fx(current_frame, rng);
         self.dispatch_pending_collapse_fx_with(fx);
     }
 
@@ -218,6 +246,7 @@ impl Object {
         current_frame: u32,
         attacker_pos: Option<(f32, f32)>,
         _audio: &mut crate::game_logic::ObjectAudio<'_>,
+        client_random: &mut game_engine::common::random_value::RandomState,
     ) -> bool {
         let prepared = self.prepare_structure_topple_with_direction(
             current_frame,
@@ -226,9 +255,13 @@ impl Object {
             0,
             None,
             None,
+            client_random,
         );
         if prepared {
             self.dispatch_pending_structure_topple_fx();
+            if let Some(st) = self.structure_topple_data.as_mut() {
+                st.finish_start_fx_dispatch(current_frame, client_random);
+            }
         }
         prepared
     }
@@ -241,6 +274,7 @@ impl Object {
         delay: u32,
         burst_location: Option<glam::Vec3>,
         weapon_catalog: Option<&generals_sim::weapon::WeaponCatalog>,
+        client_random: &mut game_engine::common::random_value::RandomState,
     ) -> bool {
         if !self.is_kind_of(crate::game_logic::KindOf::Structure) {
             return false;
@@ -301,7 +335,7 @@ impl Object {
         // Original onDie marks AI dead and deselects BEFORE Start FX.
         self.mark_ai_dead();
         self.status.selected = false;
-        data.begin(current_frame, dx, dz, delay);
+        data.begin(current_frame, dx, dz, delay, client_random);
         data.structural_integrity = definition.integrity;
         if let Some(location) = burst_location {
             data.delay_burst_x = location.x;
@@ -407,17 +441,53 @@ impl Object {
         false
     }
 
+    /// C++ DieModule admission for one authored die class. Native declarations
+    /// are authoritative when bound; the raw receiving definition is the legacy
+    /// fallback source and uses the same DeathTypes/VeterancyLevels/
+    /// ExemptStatus/RequiredStatus parser. Template names never participate.
+    pub(crate) fn authored_die_module_is_applicable(
+        &self,
+        class_name: &str,
+        kind_matches: impl Fn(&crate::game_logic::native_die_definition::NativeDieKind) -> bool,
+    ) -> bool {
+        let death_type = self.status.death_type;
+        if let Some(declarations) = self.thing.template.native_die_declarations.as_deref() {
+            return declarations.iter().any(|declaration| {
+                kind_matches(&declaration.kind) && declaration.allows(self, death_type)
+            });
+        }
+        let Some(definition) = self.thing.template.receiving_object_definition.as_deref() else {
+            return false;
+        };
+        let veterancy = self.experience.level;
+        let status_bits = self.object_status_mask_for_queries();
+        definition
+            .behavior_modules
+            .iter()
+            .filter(|module| module.class_name.eq_ignore_ascii_case(class_name))
+            .any(|module| {
+                let attrs: Vec<_> = module
+                    .attributes
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value.as_str()))
+                    .collect();
+                crate::game_logic::host_fx_list_die::fx_list_die_from_behavior_attrs(&attrs)
+                    .leftover_die_mux_allows(death_type, veterancy, status_bits)
+            })
+    }
+
     /// C++ KeepObjectDie residual: leave rubble instead of DestroyDie remove.
     pub fn begin_keep_object_die(
         &mut self,
         current_frame: u32,
         _audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> bool {
-        let is_struct = self.is_kind_of(crate::game_logic::KindOf::Structure);
-        if !crate::game_logic::host_keep_object_die::wants_keep_object_die(
-            &self.template_name,
-            is_struct,
-        ) {
+        if !self.authored_die_module_is_applicable("KeepObjectDie", |kind| {
+            matches!(
+                kind,
+                crate::game_logic::native_die_definition::NativeDieKind::Keep
+            )
+        }) {
             return false;
         }
         if self.status.keep_as_rubble {
@@ -915,13 +985,10 @@ impl Object {
                 Some(kind) => kind,
                 None => return,
             }
-        } else if !self.front_crushed && !self.back_crushed {
-            crate::game_logic::host_crush_die::HostCrushKind::Total
         } else {
-            crate::game_logic::host_crush_die::crush_kind_from_flags(
-                self.front_crushed,
-                self.back_crushed,
-            )
+            // CrushDie.cpp:148-151: an unresolved damage dealer is always
+            // TOTAL_CRUSH, even when one end was already stamped crushed.
+            crate::game_logic::host_crush_die::HostCrushKind::Total
         };
         let (front, back) = crate::game_logic::host_crush_die::flags_from_crush_kind(kind);
         self.front_crushed = front;
@@ -1002,12 +1069,16 @@ impl Object {
     }
 
     /// C++ StructureToppleUpdate::update residual. True when fall completes.
-    pub fn tick_structure_topple(&mut self, current_frame: u32) -> bool {
+    pub fn tick_structure_topple(
+        &mut self,
+        current_frame: u32,
+        client_random: &mut game_engine::common::random_value::RandomState,
+    ) -> bool {
         let finished = {
             let Some(st) = self.structure_topple_data.as_mut() else {
                 return false;
             };
-            st.tick(current_frame)
+            st.tick(current_frame, client_random)
         };
         self.dispatch_pending_structure_topple_fx();
         if !finished {
@@ -1035,9 +1106,13 @@ impl Object {
     }
 
     /// Drain leftover Start/Delay/Done/AngleFX when a dual-peel owns fall motion.
-    pub fn poll_structure_topple_fx(&mut self, current_frame: u32) {
+    pub fn poll_structure_topple_fx(
+        &mut self,
+        current_frame: u32,
+        client_random: &mut game_engine::common::random_value::RandomState,
+    ) {
         if let Some(st) = self.structure_topple_data.as_mut() {
-            st.poll_fx(current_frame);
+            st.poll_fx(current_frame, client_random);
         }
         self.dispatch_pending_structure_topple_fx();
     }

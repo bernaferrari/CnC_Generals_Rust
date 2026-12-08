@@ -5,18 +5,20 @@
 //!
 //! Residual playability slice:
 //! - States: Standing → WaitingForStart → Collapsing → Done
-//! - Delay frames (default 15–30 @ 30 FPS ≈ 500–1000 ms retail)
+//! - Authored/logic-stream collapse delay frames
 //! - Vertical sink offset for presentation (`collapse_height_offset`)
 //! - Shudder residual (horizontal noise magnitude, presentation only)
 //! - On done: DEATH_TOPPLED + destroy (rubble/post-collapse residual)
 //! - INITIAL / DELAY / BURST / FINAL FXList via `doPhaseStuff` (first authored name)
+//! - GameLogic-stream collapse delay, burst selection, and burst delay draws
 //!
 //! Fail-closed:
 //! - Not full OCL / bone debris / multi-list GameLogicRandomValue index
 //! - FX: first authored list entry per phase
-//! - Mid-collapse BURST vs DELAY: BURST only when `BigBurstFrequency == 1`
 //! - Not full drawable instance-matrix client shudder
 //! - Not full DieMux death-type filters
+
+use game_engine::common::random_value::SessionRandom;
 
 use serde::{Deserialize, Serialize};
 
@@ -26,19 +28,17 @@ pub const STRUCTURE_COLLAPSE_GRAVITY: f32 = -1.0;
 pub const STRUCTURE_COLLAPSE_DAMPING_DEFAULT: f32 = 0.0;
 /// Default max shudder residual (client visual).
 pub const STRUCTURE_COLLAPSE_MAX_SHUDDER: f32 = 0.6;
-/// Default min/max collapse delay frames (500–1000 ms → 15–30 f).
-pub const STRUCTURE_COLLAPSE_DELAY_MIN: u32 = 15;
-pub const STRUCTURE_COLLAPSE_DELAY_MAX: u32 = 30;
 /// Default geometry height residual when unknown.
 pub const STRUCTURE_COLLAPSE_DEFAULT_HEIGHT: f32 = 35.0;
 /// C++ default `m_minBurstDelay` when the INI field is omitted.
 pub const STRUCTURE_COLLAPSE_MIN_BURST_DELAY_DEFAULT: u32 = 9999;
-/// Fail-closed burst-timer residual when leftover min/max are unusable.
-pub const STRUCTURE_COLLAPSE_BURST_DELAY_FALLBACK: u32 = 15;
 
 /// Authored `StructureCollapseUpdate` Object INI peel (frames, first FX name).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct HostStructureCollapseIni {
+    /// C++ `m_minCollapseDelay` / `m_maxCollapseDelay` (logic frames).
+    pub min_collapse_delay: u32,
+    pub max_collapse_delay: u32,
     pub min_burst_delay: u32,
     pub max_burst_delay: u32,
     pub big_burst_frequency: i32,
@@ -88,6 +88,11 @@ pub struct HostStructureCollapseData {
     /// C++ `m_burstFrame`.
     #[serde(default)]
     pub burst_frame: u32,
+    /// C++ `m_minCollapseDelay` / `m_maxCollapseDelay` (logic frames).
+    #[serde(default)]
+    pub min_collapse_delay: u32,
+    #[serde(default)]
+    pub max_collapse_delay: u32,
     /// C++ `m_minBurstDelay` (logic frames).
     #[serde(default = "default_min_burst_delay")]
     pub min_burst_delay: u32,
@@ -132,6 +137,8 @@ impl Default for HostStructureCollapseData {
             shudder_x: 0.0,
             shudder_z: 0.0,
             burst_frame: 0,
+            min_collapse_delay: 0,
+            max_collapse_delay: 0,
             min_burst_delay: STRUCTURE_COLLAPSE_MIN_BURST_DELAY_DEFAULT,
             max_burst_delay: 0,
             big_burst_frequency: 0,
@@ -165,6 +172,8 @@ impl HostStructureCollapseData {
     }
 
     pub fn bind_ini(&mut self, ini: &HostStructureCollapseIni) {
+        self.min_collapse_delay = ini.min_collapse_delay;
+        self.max_collapse_delay = ini.max_collapse_delay;
         self.min_burst_delay = ini.min_burst_delay;
         self.max_burst_delay = ini.max_burst_delay;
         self.big_burst_frequency = ini.big_burst_frequency;
@@ -197,13 +206,15 @@ impl HostStructureCollapseData {
         self.queue_fx(&self.fx_initial.clone());
     }
 
-    fn queue_phase_start_burst(&mut self, current_frame: u32) {
+    /// C++ burst start: `doPhaseStuff(SCPHASE_BURST)` precedes exactly one
+    /// GameLogicRandomValue draw for the next burst delay.
+    fn queue_phase_start_burst(&mut self, current_frame: u32, rng: &SessionRandom) {
         if self.start_burst_played {
             return;
         }
         self.start_burst_played = true;
         self.queue_fx(&self.fx_burst.clone());
-        self.burst_frame = current_frame.saturating_add(self.burst_delay_frames());
+        self.burst_frame = current_frame.wrapping_add(self.draw_burst_delay_frames(rng));
     }
 
     fn queue_phase_final(&mut self) {
@@ -215,35 +226,34 @@ impl HostStructureCollapseData {
     }
 
     /// C++ `GameLogicRandomValue(1, m_bigBurstFrequency) == 1` → BURST else DELAY.
-    /// Fail-closed: BURST only when frequency is exactly 1.
-    fn queue_mid_collapse_phase(&mut self) {
-        if self.big_burst_frequency == 1 {
+    /// The selection draw is consumed even when the authored frequency is 0/1.
+    fn queue_mid_collapse_phase(&mut self, rng: &SessionRandom) {
+        if rng.next_int(1, self.big_burst_frequency) == 1 {
             self.queue_fx(&self.fx_burst.clone());
         } else {
             self.queue_fx(&self.fx_delay.clone());
         }
     }
 
-    fn burst_delay_frames(&self) -> u32 {
-        let min = self.min_burst_delay;
-        let max = self.max_burst_delay;
-        if min == 0 && max == 0 {
-            return STRUCTURE_COLLAPSE_BURST_DELAY_FALLBACK;
-        }
-        let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
-        if hi == 0 {
-            return STRUCTURE_COLLAPSE_BURST_DELAY_FALLBACK;
-        }
-        // Fail-closed midpoint (no GameLogicRandomValue).
-        lo.saturating_add(hi.saturating_sub(lo) / 2).max(1)
+    /// Exact inclusive C++ integer draw, including its wrapped-range behavior.
+    fn draw_logic_frames(rng: &SessionRandom, min: u32, max: u32) -> u32 {
+        rng.next_int(min as i32, max as i32) as u32
     }
 
-    fn fire_burst_timer(&mut self, current_frame: u32) {
+    fn draw_burst_delay_frames(&self, rng: &SessionRandom) -> u32 {
+        Self::draw_logic_frames(rng, self.min_burst_delay, self.max_burst_delay)
+    }
+
+    /// C++ draw order for one due burst: selection first, phase effect, then
+    /// the next delay draw. Only one burst is processed per update.
+    fn fire_burst_timer(&mut self, current_frame: u32, rng: &SessionRandom) {
         if self.burst_frame == 0 || current_frame < self.burst_frame {
             return;
         }
-        self.queue_mid_collapse_phase();
-        self.burst_frame = self.burst_frame.saturating_add(self.burst_delay_frames());
+        self.queue_mid_collapse_phase(rng);
+        self.burst_frame = self
+            .burst_frame
+            .wrapping_add(self.draw_burst_delay_frames(rng));
     }
 
     /// C++ beginStructureCollapse residual + `doPhaseStuff(SCPHASE_INITIAL)`.
@@ -251,7 +261,7 @@ impl HostStructureCollapseData {
         if !self.is_standing() {
             return;
         }
-        self.collapse_start_frame = current_frame.saturating_add(delay_frames);
+        self.collapse_start_frame = current_frame.wrapping_add(delay_frames);
         self.collapse_velocity = 0.0;
         self.current_height = 0.0;
         self.shudder_x = 0.0;
@@ -280,16 +290,16 @@ impl HostStructureCollapseData {
 
     /// C++ `update` INITIAL already played; BURST at sink start, DELAY/BURST on
     /// timer, FINAL when fully sunk — even when a dual-peel owns sink motion.
-    pub fn poll_phase_fx(&mut self, current_frame: u32) {
+    pub fn poll_phase_fx(&mut self, current_frame: u32, rng: &SessionRandom) {
         if self.state == HostStructureCollapseState::Standing {
             return;
         }
         self.queue_phase_initial();
         if current_frame >= self.collapse_start_frame {
-            self.queue_phase_start_burst(current_frame);
+            self.queue_phase_start_burst(current_frame, rng);
         }
         if self.start_burst_played && self.state != HostStructureCollapseState::Done {
-            self.fire_burst_timer(current_frame);
+            self.fire_burst_timer(current_frame, rng);
         }
         if self.state == HostStructureCollapseState::Done {
             self.queue_phase_final();
@@ -308,7 +318,7 @@ impl HostStructureCollapseData {
     }
 
     /// One logic frame. Returns true when collapse completes.
-    pub fn tick(&mut self, current_frame: u32) -> bool {
+    pub fn tick(&mut self, current_frame: u32, rng: &SessionRandom) -> bool {
         let done = match self.state {
             HostStructureCollapseState::Standing | HostStructureCollapseState::Done => false,
             HostStructureCollapseState::WaitingForStart => {
@@ -316,7 +326,7 @@ impl HostStructureCollapseData {
                 if current_frame >= self.collapse_start_frame {
                     self.state = HostStructureCollapseState::Collapsing;
                     self.collapse_velocity = 0.0;
-                    self.queue_phase_start_burst(current_frame);
+                    self.queue_phase_start_burst(current_frame, rng);
                 }
                 false
             }
@@ -328,7 +338,7 @@ impl HostStructureCollapseData {
                 self.collapse_velocity -=
                     STRUCTURE_COLLAPSE_GRAVITY * (1.0 - self.collapse_damping);
                 self.update_shudder(current_frame);
-                self.fire_burst_timer(current_frame);
+                self.fire_burst_timer(current_frame, rng);
                 // Done when fully below ground: height + buildingHeight <= 0.
                 if self.current_height + self.building_height <= 0.0 {
                     self.current_height = -self.building_height;
@@ -440,6 +450,12 @@ pub fn collapse_ini_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostStructure
     };
     let (fx_initial, fx_delay, fx_burst, fx_final) = parse_collapse_phase_fx(attrs);
     HostStructureCollapseIni {
+        min_collapse_delay: get("MinCollapseDelay")
+            .and_then(parse_msec_or_frames)
+            .unwrap_or(0),
+        max_collapse_delay: get("MaxCollapseDelay")
+            .and_then(parse_msec_or_frames)
+            .unwrap_or(0),
         min_burst_delay: get("MinBurstDelay")
             .and_then(parse_msec_or_frames)
             .unwrap_or(STRUCTURE_COLLAPSE_MIN_BURST_DELAY_DEFAULT),
@@ -485,10 +501,12 @@ fn collapse_ini_from_modules(
         if let Some(data) = guard.downcast_ref::<gamelogic::object::behavior::StructureCollapseUpdateModuleData>()
         {
             return Some(HostStructureCollapseIni {
+                min_collapse_delay: data.min_collapse_delay,
+                max_collapse_delay: data.max_collapse_delay,
                 min_burst_delay: data.min_burst_delay,
                 max_burst_delay: data.max_burst_delay,
-                big_burst_frequency: data.big_burst_frequency,
                 collapse_damping: Some(data.collapse_damping),
+                big_burst_frequency: data.big_burst_frequency,
                 max_shudder: Some(data.max_shudder),
                 fx_initial: first_named_fx_slot(&data.fxs[0]),
                 fx_delay: first_named_fx_slot(&data.fxs[1]),
@@ -507,6 +525,14 @@ fn collapse_ini_from_modules(
             format!("{fxlist}\n{body}")
         };
         let mut attrs: Vec<(&str, &str)> = vec![("FXList", combined.as_str())];
+        let min_c = guard.get_ini_field("MinCollapseDelay").unwrap_or("");
+        let max_c = guard.get_ini_field("MaxCollapseDelay").unwrap_or("");
+        if !min_c.is_empty() {
+            attrs.push(("MinCollapseDelay", min_c));
+        }
+        if !max_c.is_empty() {
+            attrs.push(("MaxCollapseDelay", max_c));
+        }
         let min_b = guard.get_ini_field("MinBurstDelay").unwrap_or("");
         let max_b = guard.get_ini_field("MaxBurstDelay").unwrap_or("");
         let freq = guard.get_ini_field("BigBurstFrequency").unwrap_or("");
@@ -631,9 +657,10 @@ mod tests {
         c.building_height = 20.0;
         c.begin(0, 0);
         assert_eq!(c.state, HostStructureCollapseState::WaitingForStart);
+        let rng = SessionRandom::default();
         let mut done = false;
         for f in 0..600 {
-            if c.tick(f) {
+            if c.tick(f, &rng) {
                 done = true;
                 break;
             }
@@ -682,20 +709,22 @@ mod tests {
         d.building_height = 4.0;
         d.bind_ini(&ini);
         d.begin(0, 0);
+        let rng = SessionRandom::default();
+        rng.fix_int(1, 4, 2);
         assert_eq!(d.take_pending_phase_fx(), vec!["FX_DieInitial"]);
         // Frame 0 still WaitingForStart until tick sees start frame.
-        assert!(!d.tick(0));
+        assert!(!d.tick(0, &rng));
         assert_eq!(d.state, HostStructureCollapseState::Collapsing);
         assert_eq!(d.take_pending_phase_fx(), vec!["FX_DieBurst"]);
         // 66ms → 2 frames; midpoint delay is 2.
         let burst_at = d.burst_frame;
         assert!(burst_at >= 2);
-        assert!(!d.tick(burst_at));
+        assert!(!d.tick(burst_at, &rng));
         assert_eq!(d.take_pending_phase_fx(), vec!["FX_DieDelay"]);
         let mut done = false;
         let mut intermediate_fx = Vec::new();
         for f in burst_at + 1..200 {
-            if d.tick(f) {
+            if d.tick(f, &rng) {
                 done = true;
                 break;
             }
@@ -717,12 +746,13 @@ mod tests {
         let mut d = HostStructureCollapseData::default();
         d.bind_ini(&ini);
         d.begin(0, 5);
+        let rng = SessionRandom::default();
         assert_eq!(d.take_pending_phase_fx(), vec!["FX_DieInitial"]);
-        d.poll_phase_fx(0);
+        d.poll_phase_fx(0, &rng);
         assert!(d.take_pending_phase_fx().is_empty());
-        assert!(!d.tick(5));
+        assert!(!d.tick(5, &rng));
         assert_eq!(d.take_pending_phase_fx(), vec!["FX_DieBurst"]);
-        d.poll_phase_fx(5);
+        d.poll_phase_fx(5, &rng);
         assert!(d.take_pending_phase_fx().is_empty());
     }
 }

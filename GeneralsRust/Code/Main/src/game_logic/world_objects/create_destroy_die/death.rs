@@ -196,13 +196,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// True when the object is a DAM (battle dam) template residual.
-    fn dam_template_at(&self, id: ObjectId) -> bool {
-        self.objects
-            .get(&id)
-            .map(|o| crate::game_logic::host_dam_die::is_dam_template(&o.template_name))
-            .unwrap_or(false)
-    }
 
     pub(crate) fn mark_object_for_destruction(
         &mut self,
@@ -704,19 +697,17 @@ impl GameLogic {
         // Wave 482: BuildAssistant sell finish removes the object immediately.
         // Do not defer into StructureTopple/Collapse / SlowDeath / KeepObjectDie —
         // those combat-death peels left sold structures alive forever in host-only tests.
-        let (sold, under_construction, is_rebuild_hole) = self
+        let (sold, is_rebuild_hole) = self
             .objects
             .get(&id)
-            .map(|o| {
-                (
-                    o.status.sold,
-                    o.status.under_construction,
-                    o.rebuild_hole.present,
-                )
-            })
-            .unwrap_or((false, false, false));
-        // Wave 715: MSG_DOZER_CANCEL_CONSTRUCT / unfinished builds remove immediately.
-        // Do not defer into StructureTopple — cancel would leave the shell alive a frame+.
+            .map(|o| (o.status.sold, o.rebuild_hole.present))
+            .unwrap_or((false, false));
+        // Wave 715: MSG_DOZER_CANCEL_CONSTRUCT / unfinished builds remove immediately
+        // through their cancellation path, not through combat death. C++ has no
+        // UNDER_CONSTRUCTION guard in StructureToppleUpdate or SlowDeathBehavior:
+        // a partially built structure killed by damage still runs its authored
+        // topple, collapse, slow-death, or KeepObjectDie modules, with DieMux
+        // status filters supplying the only construction-sensitive admission.
         // Rebuild holes are already craters (no StructureToppleUpdate in C++).
         // C++ LandMineInterface::disarm destroys mines immediately: KINDOF_DEMOTRAP
         // mines are not buildings, so they must never defer into StructureTopple/
@@ -726,7 +717,7 @@ impl GameLogic {
         let is_mine = self.objects.get(&id).is_some_and(|o| o.mine_data.is_some());
         // Derived containment callbacks have already completed while installed.
         // An authored delayed death may retain the empty owner afterward.
-        let defer_death_animations = !sold && !under_construction && !is_rebuild_hole && !is_mine;
+        let defer_death_animations = !sold && !is_rebuild_hole && !is_mine;
         if defer_death_animations {
             // C++ StructureTopple/Collapse residual: buildings fall/sink before remove.
             let source = match input {
@@ -886,9 +877,6 @@ impl GameLogic {
             obj.fire_create_object_die();
         }
         self.apply_pending_create_object_die_with_effects(id, presentation_effects)?;
-        if self.dam_template_at(id) {
-            self.apply_dam_die_enable_waveguides();
-        }
         Ok(true)
     }
 
@@ -948,8 +936,20 @@ impl GameLogic {
         }
     }
 
+    /// Execute DamDie only when this exact object authors an applicable DamDie.
+    /// Native traversal applies the slot DieMux before invoking this effect;
+    /// the legacy fallback predicate parses the same mux from the receiving
+    /// definition. The dam's template name is irrelevant in C++.
     pub(in super::super::super) fn maybe_apply_dam_die(&mut self, id: ObjectId) {
-        if self.dam_template_at(id) {
+        let authored = self.objects.get(&id).is_some_and(|object| {
+            object.authored_die_module_is_applicable("DamDie", |kind| {
+                matches!(
+                    kind,
+                    crate::game_logic::native_die_definition::NativeDieKind::Dam
+                )
+            })
+        });
+        if authored {
             self.apply_dam_die_enable_waveguides();
         }
     }
@@ -1713,7 +1713,7 @@ impl GameLogic {
                 if collapse_only == Some(false) {
                     return false;
                 }
-                let Some((started, retired)) = obj.prepare_structure_collapse(frame) else {
+                let Some((started, retired)) = obj.prepare_structure_collapse(frame, view.logic_random) else {
                     return false;
                 };
                 if !started {
@@ -1735,7 +1735,9 @@ impl GameLogic {
         );
         #[cfg(not(feature = "game_client"))]
         let collapse_started = collapse_only != Some(false) && obj.begin_structure_collapse(
-            frame, &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            frame,
+            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            &self.logic_random,
         );
         if collapse_started || collapse_only == Some(true) {
             return collapse_started;
@@ -1798,10 +1800,19 @@ impl GameLogic {
                 delay,
                 Some(burst),
                 self.weapon_definitions.as_ref(),
+                &mut self.session_view.client_random,
             )
         });
         if prepared {
             self.dispatch_owned_structure_topple_fx_with_effects(id, presentation_effects);
+            let frame = self.frame;
+            if let Some(data) = self
+                .objects
+                .get_mut(&id)
+                .and_then(|object| object.structure_topple_data.as_mut())
+            {
+                data.finish_start_fx_dispatch(frame, &mut self.session_view.client_random);
+            }
         }
         prepared
     }

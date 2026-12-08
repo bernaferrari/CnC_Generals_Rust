@@ -556,11 +556,11 @@ impl GameLogic {
                                             name, object, at_object, fx_player, shroud, view,
                                         );
                                     };
-                                obj.tick_structure_collapse_with_fx(self.frame, &mut dispatch)
+                                obj.tick_structure_collapse_with_fx(self.frame, &mut dispatch, view.logic_random)
                             },
                         );
                         #[cfg(not(feature = "game_client"))]
-                        let _completed = obj.tick_structure_collapse(self.frame);
+                        let _completed = obj.tick_structure_collapse(self.frame, &self.logic_random);
                     }
                 }
                 // StructureTopple lends this Object only for bounded phases;
@@ -595,12 +595,12 @@ impl GameLogic {
                                     name, object, at_object, fx_player, shroud, view,
                                 );
                             };
-                            obj.poll_structure_collapse_phase_with_fx(self.frame, &mut dispatch)
+                            obj.poll_structure_collapse_phase_with_fx(self.frame, &mut dispatch, view.logic_random)
                         },
                     );
                 }
                 #[cfg(not(feature = "game_client"))]
-                let _ = obj.poll_structure_collapse_phase_fx(self.frame);
+                let _ = obj.poll_structure_collapse_phase_fx(self.frame, &self.logic_random);
             }
             // C++ doPhaseStuff(FINAL) runs the FX before the weapon. Drain the
             // FX at this callback boundary, rather than after weapon damage.

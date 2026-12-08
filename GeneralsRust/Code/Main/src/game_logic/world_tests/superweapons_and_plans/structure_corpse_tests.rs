@@ -88,14 +88,16 @@ fn same_id_worlds_begin_collapse_from_their_admitted_definitions() {
     assert_eq!(second_data.fx_initial.as_deref(), Some("FX_SecondInitial"));
 
     // Interleaving the independent owners leaves both runtime residuals stable.
+    let first_rng = first.logic_random.clone();
+    let second_rng = second.logic_random.clone();
     first
         .host_object_mut(first_id)
         .unwrap()
-        .tick_structure_collapse(1);
+        .tick_structure_collapse(1, &first_rng);
     second
         .host_object_mut(second_id)
         .unwrap()
-        .tick_structure_collapse(1);
+        .tick_structure_collapse(1, &second_rng);
     assert_eq!(
         first
             .host_object(first_id)

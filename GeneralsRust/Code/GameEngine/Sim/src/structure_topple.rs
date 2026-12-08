@@ -1,5 +1,7 @@
 //! StructureToppleUpdate fall continuation and ordered crush sweep.
 use serde::{Deserialize, Serialize};
+use game_engine::common::random_value::RandomState;
+
 
 mod phases;
 
@@ -152,6 +154,9 @@ pub struct StructureToppleRuntime {
     pub max_burst_delay: u32,
     #[serde(default)]
     pub next_burst_frame: u32,
+    /// C++ initial GameClient burst-delay draw happens after ToppleStartFX.
+    #[serde(default)]
+    pub initial_burst_scheduled: bool,
     #[serde(default)]
     pub delay_burst_x: f32,
     #[serde(default)]
@@ -201,6 +206,7 @@ impl Default for StructureToppleRuntime {
             min_burst_delay: 0,
             max_burst_delay: 0,
             next_burst_frame: 0,
+            initial_burst_scheduled: false,
             delay_burst_x: 0.0,
             delay_burst_y: 0.0,
             delay_burst_z: 0.0,
@@ -225,7 +231,14 @@ impl StructureToppleRuntime {
     }
 
     /// C++ beginStructureTopple residual.
-    pub fn begin(&mut self, current_frame: u32, dir_x: f32, dir_y: f32, delay_frames: u32) {
+    pub fn begin(
+        &mut self,
+        current_frame: u32,
+        dir_x: f32,
+        dir_y: f32,
+        delay_frames: u32,
+        client_random: &mut RandomState,
+    ) {
         if !self.is_standing() {
             return;
         }
@@ -250,21 +263,22 @@ impl StructureToppleRuntime {
         self.start_fx_played = false;
         self.done_fx_played = false;
         self.last_polled_angle = 0.0;
+        self.initial_burst_scheduled = false;
         self.pending_fx.clear();
         self.state = StructureToppleState::WaitingForStart;
         self.refresh_delay_burst_location();
-        self.poll_fx(current_frame);
+        self.poll_fx(current_frame, client_random);
     }
 
     /// Component adapter over the same bounded original phases. Production
     /// lends its owner between these phases to execute FX and crushing.
-    pub fn tick(&mut self, current_frame: u32) -> bool {
-        let (toppling, effects) = self.prepare_owned_update(current_frame);
+    pub fn tick(&mut self, current_frame: u32, client_random: &mut RandomState) -> bool {
+        let (toppling, effects) = self.prepare_owned_update(current_frame, client_random);
         self.pending_fx.extend(effects);
         if toppling {
             self.advance_owned_angle();
             self.finish_owned_angle(current_frame);
-            self.queue_owned_toppling_burst(current_frame);
+            self.queue_owned_toppling_burst(current_frame, client_random);
             self.lean_radians += self.topple_velocity;
         }
         self.complete_owned_update(current_frame)
@@ -375,26 +389,11 @@ impl StructureToppleRuntime {
         self.delay_burst_y = self.building_y;
     }
 
-    fn burst_delay_frames(&self, frame: u32) -> u32 {
-        let lo = self.min_burst_delay;
-        let hi = self.max_burst_delay.max(lo);
-        if hi <= lo {
-            lo
-        } else {
-            // C++ StructureToppleUpdate.cpp:208 GameClientRandomValue(lo, hi)
-            // -> RandomValue.cpp:189/193/196: `UnsignedInt delta = hi - lo + 1`
-            // is evaluated with 32-bit two's-complement wrap (MSVC x86);
-            // delta == 0 returns hi without consuming a draw, else the draw is
-            // reduced mod delta, reinterpreted as Int, and wrap-added to lo.
-            // delta wraps to 0 only for lo == 0 && hi == u32::MAX (reachable
-            // via INI `MaxToppleBurstDelay = 4294967295`), where C++ yields hi.
-            let delta = hi.wrapping_sub(lo).wrapping_add(1);
-            if delta == 0 {
-                hi
-            } else {
-                lo.wrapping_add(frame.wrapping_mul(1_103_515_245).wrapping_add(12_345) % delta)
-            }
-        }
+    /// C++ `GameClientRandomValue(min, max)` on the receiving client stream.
+    /// The draw is consumed even when min == max; wrapped C++ integer-range
+    /// behavior is preserved by `RandomState::next_int`.
+    fn burst_delay_frames(&self, client_random: &mut RandomState) -> u32 {
+        client_random.next_int(self.min_burst_delay as i32, self.max_burst_delay as i32) as u32
     }
 
     fn queue_pos_fx(&mut self, name: &str, x: f32, y: f32, z: f32) {
@@ -434,7 +433,7 @@ impl StructureToppleRuntime {
     }
 
     /// Leftover `do_topple_start_fx` / delay burst / `do_angle_fx` / Done FX.
-    pub fn poll_fx(&mut self, current_frame: u32) {
+    pub fn poll_fx(&mut self, current_frame: u32, client_random: &mut RandomState) {
         if self.state == StructureToppleState::Standing {
             return;
         }
@@ -447,11 +446,7 @@ impl StructureToppleRuntime {
                 self.building_z,
             );
             self.start_fx_played = true;
-            self.next_burst_frame =
-                // C++ StructureToppleUpdate.cpp:208: `now + delay` is an
-                // UnsignedInt add that wraps (MSVC x86), incl. the
-                // delta-wrapped 0xFFFFFFFF delay.
-                current_frame.wrapping_add(self.burst_delay_frames(current_frame));
+            self.initial_burst_scheduled = false;
             self.last_polled_angle = self.accumulated_angle;
         }
         if !just_started
@@ -468,8 +463,8 @@ impl StructureToppleRuntime {
                 self.delay_burst_z,
             );
             self.next_burst_frame =
-                // C++ StructureToppleUpdate.cpp:256: wrapping UnsignedInt add.
-                current_frame.wrapping_add(self.burst_delay_frames(current_frame));
+                // C++ StructureToppleUpdate.cpp:208/256: wrapping UnsignedInt add.
+                current_frame.wrapping_add(self.burst_delay_frames(client_random));
         }
         if matches!(
             self.state,
@@ -489,6 +484,19 @@ impl StructureToppleRuntime {
             self.queue_obj_fx(&self.topple_done_fx.clone());
             self.done_fx_played = true;
         }
+    }
+
+    /// Consume the initial GameClient burst-delay draw after the start FX has
+    /// executed, matching the synchronous C++ ordering.
+    pub fn finish_start_fx_dispatch(&mut self, current_frame: u32, client_random: &mut RandomState) {
+        if self.state == StructureToppleState::Standing
+            || !self.start_fx_played
+            || self.initial_burst_scheduled
+        {
+            return;
+        }
+        self.initial_burst_scheduled = true;
+        self.next_burst_frame = current_frame.wrapping_add(self.burst_delay_frames(client_random));
     }
 
     pub fn take_pending_fx(&mut self) -> Vec<StructureToppleFxEvent> {
@@ -624,7 +632,8 @@ mod tests {
     #[test]
     fn crush_sweep_emits_near_ground() {
         let mut t = StructureToppleRuntime::default();
-        t.begin(0, 1.0, 0.0, 0);
+        let mut client_random = RandomState::default();
+        t.begin(0, 1.0, 0.0, 0, &mut client_random);
         t.state = StructureToppleState::Toppling;
         t.accumulated_angle = 0.1;
         assert!(t.take_crush_sweep_samples(0.0, 0.0).is_empty());
@@ -641,7 +650,8 @@ mod tests {
     #[test]
     fn crush_sweep_uses_parallel_25_not_three_points() {
         let mut t = StructureToppleRuntime::default();
-        t.begin(0, 1.0, 0.0, 0);
+        let mut client_random = RandomState::default();
+        t.begin(0, 1.0, 0.0, 0, &mut client_random);
         t.state = StructureToppleState::WaitingForDone;
         t.accumulated_angle = std::f32::consts::FRAC_PI_2;
         t.bind_geometry(50.0, 80.0, 10.0, 0.0);
@@ -670,7 +680,8 @@ mod tests {
     #[test]
     fn empty_crushing_weapon_name_is_noop() {
         let mut t = StructureToppleRuntime::default();
-        t.begin(0, 1.0, 0.0, 0);
+        let mut client_random = RandomState::default();
+        t.begin(0, 1.0, 0.0, 0, &mut client_random);
         t.state = StructureToppleState::WaitingForDone;
         t.bind_crushing_weapon("", 0.0, 0.0);
         assert!(t.take_crush_sweep_samples(0.0, 0.0).is_empty());
@@ -679,11 +690,12 @@ mod tests {
     #[test]
     fn structure_topple_reaches_done() {
         let mut t = StructureToppleRuntime::default();
-        t.begin(0, 1.0, 0.0, 0);
+        let mut client_random = RandomState::default();
+        t.begin(0, 1.0, 0.0, 0, &mut client_random);
         assert_eq!(t.state, StructureToppleState::WaitingForStart);
         let mut done = false;
         for f in 0..600 {
-            if t.tick(f) {
+            if t.tick(f, &mut client_random) {
                 done = true;
                 break;
             }
@@ -707,7 +719,8 @@ mod tests {
         t.min_burst_delay = 0;
         t.max_burst_delay = 0;
         t.bind_world_pos(10.0, 1.0, 20.0);
-        t.begin(0, 1.0, 0.0, 0);
+        let mut client_random = RandomState::default();
+        t.begin(0, 1.0, 0.0, 0, &mut client_random);
         let start = t.take_pending_fx();
         assert!(
             start
@@ -719,8 +732,8 @@ mod tests {
             !start.iter().any(|e| e.name == "FX_ToppleDelay"),
             "delay burst waits for first update"
         );
-        let _ = t.tick(0);
-        t.poll_fx(0);
+        let _ = t.tick(0, &mut client_random);
+        t.poll_fx(0, &mut client_random);
         let delay = t.take_pending_fx();
         assert!(
             delay
@@ -730,7 +743,7 @@ mod tests {
         );
         t.state = StructureToppleState::Toppling;
         t.accumulated_angle = 0.25;
-        t.poll_fx(1);
+        t.poll_fx(1, &mut client_random);
         let angle = t.take_pending_fx();
         assert!(
             angle
@@ -740,7 +753,7 @@ mod tests {
         );
         t.state = StructureToppleState::WaitingForDone;
         t.accumulated_angle = std::f32::consts::FRAC_PI_2;
-        t.poll_fx(2);
+        t.poll_fx(2, &mut client_random);
         let done = t.take_pending_fx();
         assert!(
             done.iter()

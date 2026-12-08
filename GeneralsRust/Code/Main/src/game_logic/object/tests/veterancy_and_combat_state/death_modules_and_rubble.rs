@@ -823,14 +823,16 @@ fn structure_collapse_on_lethal() {
     t.authored_structure_collapse = true;
     let mut b = Object::new(t, ObjectId(1), Team::Neutral);
     b.health.current = 100.0;
+    let rng = game_engine::common::random_value::SessionRandom::default();
     assert!(b.begin_structure_collapse(
         5,
-        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
+        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        &rng,
     ));
     assert!(b.structure_collapse_data.as_ref().unwrap().is_active());
     let mut done = false;
     for f in 5..800 {
-        if b.tick_structure_collapse(f) {
+        if b.tick_structure_collapse(f, &rng) {
             done = true;
             break;
         }
@@ -877,13 +879,16 @@ fn structure_collapse_binds_and_plays_phase_fx() {
         4400,
         "INITIAL FX_OtherInitial\n  FXList = DELAY FX_OtherDelay\n  FXList = BURST FX_OtherBurst\n  FXList = FINAL FX_OtherFinal",
     ));
+    let rng = game_engine::common::random_value::SessionRandom::default();
     assert!(b.begin_structure_collapse(
         0,
-        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
+        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        &rng,
     ));
     assert!(other.begin_structure_collapse(
         0,
-        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
+        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        &rng,
     ));
     {
         let sc = b.structure_collapse_data.as_ref().unwrap();
@@ -907,7 +912,7 @@ fn structure_collapse_binds_and_plays_phase_fx() {
     let mut saw_start_burst = false;
     let mut done = false;
     for f in 0..800 {
-        if b.tick_structure_collapse(f) {
+        if b.tick_structure_collapse(f, &rng) {
             done = true;
             break;
         }
@@ -938,10 +943,12 @@ fn structure_topple_on_lethal_damage() {
     t.authored_structure_topple = true;
     let mut b = Object::new(t, ObjectId(1), Team::USA);
     b.health.current = 200.0;
+    let mut client_random = game_engine::common::random_value::RandomState::default();
     assert!(b.begin_structure_topple(
         10,
         Some((0.0, 0.0)),
-        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
+        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        &mut client_random,
     ));
     assert!(
         b.structure_topple_data.as_ref().unwrap().is_active()
@@ -950,7 +957,7 @@ fn structure_topple_on_lethal_damage() {
     assert!(!b.status.destroyed);
     let mut done = false;
     for f in 10..800 {
-        if b.tick_structure_topple(f) {
+        if b.tick_structure_topple(f, &mut client_random) {
             done = true;
             break;
         }

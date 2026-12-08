@@ -18,17 +18,6 @@ pub struct HostDamDieState {
     pub dam_died: bool,
 }
 
-/// Template name peel for the map dam object.
-pub fn is_dam_template(name: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    // Exact-ish peels: avoid "damage" false positives.
-    n == "dam"
-        || n.ends_with("dam")
-        || n.contains("bigdam")
-        || n.contains("waterdam")
-        || n == "civiandam"
-        || n.contains("civiliandam")
-}
 
 /// Template / kind peel for waveguide objects.
 pub fn is_wave_guide_template(name: &str) -> bool {
@@ -44,13 +33,6 @@ pub fn is_wave_guide_template(name: &str) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn dam_name_match() {
-        assert!(is_dam_template("Dam"));
-        assert!(is_dam_template("CivilianDam"));
-        assert!(!is_dam_template("AmericaTankCrusader"));
-        assert!(!is_dam_template("DamageRegion"));
-    }
 
     #[test]
     fn waveguide_name_match() {

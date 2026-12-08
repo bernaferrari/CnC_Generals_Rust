@@ -6,9 +6,10 @@ impl StructureToppleRuntime {
     pub(super) fn prepare_owned_update(
         &mut self,
         frame: u32,
+        client_random: &mut RandomState,
     ) -> (bool, Vec<StructureToppleFxEvent>) {
         let due = self.prepare_owned_waiting_fx(frame);
-        self.finish_owned_waiting(frame, due);
+        self.finish_owned_waiting(frame, due, client_random);
         self.prepare_owned_angle_fx()
     }
     pub fn prepare_owned_waiting_fx(&mut self, frame: u32) -> bool {
@@ -17,12 +18,17 @@ impl StructureToppleRuntime {
         }
         self.queue_owned_burst_fx(frame)
     }
-    pub fn finish_owned_waiting(&mut self, frame: u32, burst_due: bool) {
+    pub fn finish_owned_waiting(
+        &mut self,
+        frame: u32,
+        burst_due: bool,
+        client_random: &mut RandomState,
+    ) {
         if self.state != StructureToppleState::WaitingForStart {
             return;
         }
         if burst_due {
-            self.finish_owned_burst(frame);
+            self.finish_owned_burst(frame, client_random);
         }
         if frame >= self.topple_start_frame {
             self.state = StructureToppleState::Toppling;
@@ -81,12 +87,16 @@ impl StructureToppleRuntime {
         );
         true
     }
-    pub fn finish_owned_burst(&mut self, frame: u32) {
-        self.next_burst_frame = frame.wrapping_add(self.burst_delay_frames(frame));
+    pub fn finish_owned_burst(&mut self, frame: u32, client_random: &mut RandomState) {
+        self.next_burst_frame = frame.wrapping_add(self.burst_delay_frames(client_random));
     }
-    pub(crate) fn queue_owned_toppling_burst(&mut self, frame: u32) {
+    pub(crate) fn queue_owned_toppling_burst(
+        &mut self,
+        frame: u32,
+        client_random: &mut RandomState,
+    ) {
         if self.queue_owned_burst_fx(frame) {
-            self.finish_owned_burst(frame);
+            self.finish_owned_burst(frame, client_random);
         }
     }
     pub fn owned_completion_is_due(&self, frame: u32) -> bool {
