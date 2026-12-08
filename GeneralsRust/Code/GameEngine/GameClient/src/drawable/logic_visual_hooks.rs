@@ -437,9 +437,17 @@ pub(crate) fn lookup_sub_object_names_in_assets(
     let Some(hlod) = assets.get_prototype_as::<HlodPrototype>(model) else {
         return Vec::new();
     };
+    // C++ hlod.cpp:2188-2224 Get_Num_Sub_Objects/Get_Sub_Object enumerate
+    // every LOD array in order followed by the AdditionalModels (aggregate)
+    // array; hideAllHeadlights/hide-show logic walks that full list.
     hlod.lods
         .iter()
         .flat_map(|lod| lod.models.iter().map(|child| child.name.clone()))
+        .chain(
+            hlod.aggregates
+                .iter()
+                .flat_map(|aggregate| aggregate.models.iter().map(|child| child.name.clone())),
+        )
         .collect()
 }
 

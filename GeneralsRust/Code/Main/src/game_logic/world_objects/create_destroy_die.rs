@@ -2733,6 +2733,16 @@ impl GameLogic {
                     "Object {id} disappeared during factory initialization"
                 )));
             }
+            // C++ GameLogic.cpp:487-488 placeObjectAtPosition applies the
+            // template PlacementViewAngle before positioning, for both the
+            // starting building and the starting units.
+            if matches!(creation_purpose, FactoryCreationPurpose::SkirmishStarter { .. }) {
+                if let Some(object) = self.objects.get_mut(&id) {
+                    if let Some(angle) = object.thing().template.placement_view_angle() {
+                        object.set_orientation_with_partition_owner(angle, &mut self.partition_manager);
+                    }
+                }
+            }
             let placed = match creation_purpose {
                 FactoryCreationPurpose::Replacement(transform) => {
                     self.set_owned_object_transform_with_effects(id, transform, self.frame, ui)

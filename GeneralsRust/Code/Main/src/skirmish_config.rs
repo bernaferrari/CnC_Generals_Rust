@@ -575,10 +575,10 @@ pub fn populate_random_start_position(
         }
         let pos = slots[i].start_position;
         if pos >= 0 && pos < num_players {
-            let team = slots[i].team;
-            if team >= 0 && (team as usize) < MAX_SLOTS && team_pos[team as usize] < 0 {
-                team_pos[team as usize] = pos;
-            }
+            // C++ GameLogic.cpp:933-935 continues past already-pinned slots
+            // without recording their team position: teamPosIdx is only set
+            // when this loop assigns a spot, so a pinned teammate does not
+            // pull later unpinned teammates into the closest-spot branch.
             continue;
         }
 

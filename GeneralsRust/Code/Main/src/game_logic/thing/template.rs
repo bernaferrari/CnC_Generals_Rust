@@ -1673,6 +1673,13 @@ impl ThingTemplate {
             .map(ReceivingClientTemplate::placement_preview_facts)
     }
 
+    /// C++ `ThingTemplate::getPlacementViewAngle` from the admitted definition.
+    pub(crate) fn placement_view_angle(&self) -> Option<f32> {
+        self.receiving_client_template
+            .as_ref()
+            .map(|typed| typed.definition.template().get_placement_view_angle())
+    }
+
     pub(crate) fn factory_exit_widths(&self) -> Option<(f32, f32)> {
         self.receiving_client_template
             .as_ref()
