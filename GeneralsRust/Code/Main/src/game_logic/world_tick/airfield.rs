@@ -2350,7 +2350,20 @@ impl GameLogic {
         // C++ reads the ALLOW_AIR_LOCO flag; the host residual accessor folds
         // in containment and map-placed airborne jets that never taxied (they
         // use the air locomotor without the flag ever being set).
-        let grounded = !jet.jet_allows_air_loco();
+        // C++ invariant (JetAIUpdate::getProducerLocation): a jet with no
+        // reserved parking space is always given the air locomotor, so
+        // !ALLOW_AIR_LOCO implies the jet is parked at or taxiing out of an
+        // airfield it reserves space from. An uncontained, reservationless
+        // grounded jet is production-unreachable in C++; the takeoff
+        // redirection would deadlock it (no runway to take off from), so it
+        // falls through to the direct landing instead.
+        let grounded = !jet.jet_allows_air_loco()
+            && (jet.contained_by.is_some()
+                || self
+                    .airfield_parking_spaces
+                    .airfields_for_aircraft(jet_id)
+                    .next()
+                    .is_some());
         if grounded {
             let parked_at_target = jet.producer_id == Some(airfield_id)
                 && (jet.is_parked_at_airfield() || jet.contained_by.is_some());
