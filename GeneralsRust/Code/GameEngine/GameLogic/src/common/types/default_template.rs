@@ -13,6 +13,10 @@ pub struct DefaultThingTemplate {
     kind_of_flags: Vec<KindOf>,
     build_cost: Int,
     build_time: Real,
+    /// C++ ThingTemplate::m_factoryExitWidth (default 0.0, ThingTemplate.cpp:1004).
+    factory_exit_width: Real,
+    /// C++ ThingTemplate::m_factoryExtraBibWidth (default 0.0, ThingTemplate.cpp:1005).
+    factory_extra_bib_width: Real,
     experience_required: [Int; 4],
     is_trainable: bool,
     threat_value: UnsignedInt,
@@ -82,6 +86,8 @@ impl DefaultThingTemplate {
             kind_of_flags: Vec::new(),
             build_cost: 0,
             build_time: 0.0,
+            factory_exit_width: 0.0,
+            factory_extra_bib_width: 0.0,
             experience_required: [0; 4],
             is_trainable: false,
             threat_value: 0,
@@ -341,6 +347,14 @@ impl DefaultThingTemplate {
                 }
                 "BuildTime" => {
                     self.build_time = parse_ini_real(key, trimmed)?;
+                }
+                // C++ ThingTemplate.cpp:106-107 — factory exit rectangle width
+                // and extra bib clearance, both plain INI reals.
+                "FactoryExitWidth" => {
+                    self.factory_exit_width = parse_ini_real(key, trimmed)?;
+                }
+                "FactoryExtraBibWidth" => {
+                    self.factory_extra_bib_width = parse_ini_real(key, trimmed)?;
                 }
                 "ExperienceRequired" => {
                     let values = trimmed.split_ascii_whitespace().collect::<Vec<_>>();
@@ -614,6 +628,14 @@ impl ThingTemplate for DefaultThingTemplate {
 
     fn get_build_time(&self) -> Real {
         self.build_time
+    }
+
+    fn get_factory_exit_width(&self) -> Real {
+        self.factory_exit_width
+    }
+
+    fn get_factory_extra_bib_width(&self) -> Real {
+        self.factory_extra_bib_width
     }
 
     fn get_threat_value(&self) -> UnsignedInt {

@@ -132,6 +132,16 @@ pub trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
     fn get_build_time(&self) -> Real {
         0.0
     }
+    /// C++ ThingTemplate::getFactoryExitWidth() — width of the exit rectangle
+    /// in front of production structures (BuildAssistant.cpp:760).
+    fn get_factory_exit_width(&self) -> Real {
+        0.0
+    }
+    /// C++ ThingTemplate::getFactoryExtraBibWidth() — extra bib clearance
+    /// widening placement bounds (BuildAssistant.cpp:761).
+    fn get_factory_extra_bib_width(&self) -> Real {
+        0.0
+    }
     /// C++ ThingTemplate::getPlacementViewAngle().
     fn get_placement_view_angle(&self) -> Real {
         0.0
