@@ -376,7 +376,19 @@ fn crush_die_sets_model_condition_bits() {
 #[test]
 fn keep_object_die_leaves_rubble() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    let mut t = ThingTemplate::new("TechHospital");
+    let mut parser = crate::assets::IniParser::new();
+    parser
+        .parse_ini_content(
+            "Object TechHospital\n  KindOf = STRUCTURE\n  Behavior = KeepObjectDie ModuleTag_Keep\n  End\nEnd\n",
+            "keep-object-fixture.ini",
+        )
+        .unwrap();
+    let definition = parser.get_definition("TechHospital").unwrap().clone();
+    let mut t = crate::game_logic::GameLogic::build_template_from_object_definition(
+        "TechHospital",
+        &definition,
+        None,
+    );
     t.set_health(500.0);
     t.add_kind_of(KindOf::Structure);
     let mut o = Object::new(t, ObjectId(9), Team::Neutral);

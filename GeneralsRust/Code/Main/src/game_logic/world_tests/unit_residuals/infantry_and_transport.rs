@@ -1031,13 +1031,81 @@ fn neutron_missile_blast6_min_damage_floor_uses_3d_distance_inside_strict_2d_sca
     );
 }
 
+fn authored_die_template(name: &str, die_class: &str) -> crate::game_logic::ThingTemplate {
+    use crate::game_logic::{KindOf, ThingTemplate};
+    let source = format!(
+        "Object {name}\n  KindOf = STRUCTURE\n  Behavior = {die_class} ModuleTag_{die_class}\n  End\nEnd\n"
+    );
+    let mut parser = crate::assets::IniParser::new();
+    parser
+        .parse_ini_content(&source, "authored-die-fixture.ini")
+        .unwrap();
+    let definition = parser.get_definition(name).unwrap().clone();
+    let mut template =
+        GameLogic::build_template_from_object_definition(name, &definition, None);
+    template.set_health(1000.0);
+    template.add_kind_of(KindOf::Structure);
+    template
+}
+
+fn admit_death_module_fixture_objects(logic: &mut GameLogic) {
+    let source = r#"
+Object Dam
+  KindOf = STRUCTURE
+  Body = ActiveBody DamBody
+    MaxHealth = 1000
+    InitialHealth = 1000
+  End
+  Behavior = DamDie ModuleTag_Dam
+  End
+End
+Object WaveGuide
+  KindOf = WAVEGUIDE
+  Body = ActiveBody WaveBody
+    MaxHealth = 1
+    InitialHealth = 1
+  End
+End
+Object WaveGuide1
+  KindOf = WAVEGUIDE
+  Body = ActiveBody WaveBody
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
+Object TestTank
+  KindOf = VEHICLE SELECTABLE
+  Body = ActiveBody TankBody
+    MaxHealth = 200
+    InitialHealth = 200
+  End
+End
+Object TechOilDerrick
+  KindOf = STRUCTURE
+  Body = ActiveBody OilBody
+    MaxHealth = 500
+    InitialHealth = 500
+  End
+  Behavior = KeepObjectDie ModuleTag_Keep
+  End
+End
+"#;
+    logic
+        .admit_receiving_module_content(
+            crate::assets::ReceivingObjectContent::from_sources([(
+                "death-module-fixtures.ini".to_owned(),
+                source.to_owned(),
+            )])
+            .unwrap(),
+        )
+        .unwrap();
+}
+
 #[test]
 fn wave_guide_moves_and_damages_after_dam_die() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
-    let mut dam = ThingTemplate::new("Dam");
-    dam.set_health(1000.0);
-    dam.add_kind_of(KindOf::Structure);
+    let dam = authored_die_template("Dam", "DamDie");
     logic.templates.insert("Dam".into(), dam);
     let mut wg = ThingTemplate::new("WaveGuide");
     wg.set_health(1.0);
@@ -1048,6 +1116,7 @@ fn wave_guide_moves_and_damages_after_dam_die() {
     tank.add_kind_of(KindOf::Vehicle);
     tank.add_kind_of(KindOf::Attackable);
     logic.templates.insert("TestTank".into(), tank);
+    admit_death_module_fixture_objects(&mut logic);
 
     let dam_id = logic
         .create_object("Dam", Team::Neutral, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -1108,14 +1177,13 @@ fn wave_guide_pushes_add_water_velocity_onto_grid_queue() {
     }
     let mut terrain = WaterReceiver::default();
     let mut logic = GameLogic::new();
-    let mut dam = ThingTemplate::new("Dam");
-    dam.set_health(1000.0);
-    dam.add_kind_of(KindOf::Structure);
+    let dam = authored_die_template("Dam", "DamDie");
     logic.templates.insert("Dam".into(), dam);
     let mut wg = ThingTemplate::new("WaveGuide1");
     wg.set_health(100.0);
     wg.add_kind_of(KindOf::WaveGuide);
     logic.templates.insert("WaveGuide1".into(), wg);
+    admit_death_module_fixture_objects(&mut logic);
     let dam_id = logic
         .create_object("Dam", Team::Neutral, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -1191,10 +1259,9 @@ fn keep_object_die_defers_destroy() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
     // Oil peels skip StructureTopple residual and use KeepObjectDie directly.
-    let mut t = ThingTemplate::new("TechOilDerrick");
-    t.set_health(500.0);
-    t.add_kind_of(KindOf::Structure);
+    let t = authored_die_template("TechOilDerrick", "KeepObjectDie");
     logic.templates.insert("TechOilDerrick".into(), t);
+    admit_death_module_fixture_objects(&mut logic);
     let id = logic
         .create_object(
             "TechOilDerrick",
@@ -1214,14 +1281,13 @@ fn keep_object_die_defers_destroy() {
 fn dam_die_enables_waveguides() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
-    let mut dam = ThingTemplate::new("Dam");
-    dam.set_health(1000.0);
-    dam.add_kind_of(KindOf::Structure);
+    let dam = authored_die_template("Dam", "DamDie");
     logic.templates.insert("Dam".into(), dam);
     let mut wg = ThingTemplate::new("WaveGuide1");
     wg.set_health(100.0);
     wg.add_kind_of(KindOf::WaveGuide);
     logic.templates.insert("WaveGuide1".into(), wg);
+    admit_death_module_fixture_objects(&mut logic);
     let dam_id = logic
         .create_object("Dam", Team::Neutral, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -1245,9 +1311,7 @@ fn wave_guide_starts_disabled_until_dam_die() {
     // C++ WaveGuideUpdate.cpp:101 m_needDisable; update:739-743 setDisabled(DISABLED_DEFAULT).
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
-    let mut dam = ThingTemplate::new("Dam");
-    dam.set_health(1000.0);
-    dam.add_kind_of(KindOf::Structure);
+    let dam = authored_die_template("Dam", "DamDie");
     logic.templates.insert("Dam".into(), dam);
     let mut wg = ThingTemplate::new("WaveGuide1");
     wg.set_health(100.0);
@@ -1257,6 +1321,7 @@ fn wave_guide_starts_disabled_until_dam_die() {
     tank.set_health(200.0);
     tank.add_kind_of(KindOf::Vehicle);
     logic.templates.insert("TestTank".into(), tank);
+    admit_death_module_fixture_objects(&mut logic);
     let dam_id = logic
         .create_object("Dam", Team::Neutral, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -1307,6 +1372,8 @@ Object Dam
   Body = ActiveBody DamBody
     MaxHealth = 1000
     InitialHealth = 1000
+  End
+  Behavior = DamDie ModuleTag_Dam
   End
 End
 Object WaveGuide

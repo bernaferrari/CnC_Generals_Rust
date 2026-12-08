@@ -4,15 +4,39 @@ use crate::game_logic::{GameLogic, KindOf, ObjectId, Player, Team, ThingTemplate
 use crate::save_load::snapshot::SnapshotBuilder;
 use glam::Vec3;
 
+fn admit_death_start_fixture_objects(logic: &mut GameLogic) {
+    logic
+        .admit_receiving_module_content(
+            crate::assets::ReceivingObjectContent::from_sources([(
+                "death-start-fixtures.ini".to_owned(),
+                r#"Object TechOilDerrick
+  KindOf = STRUCTURE
+  Body = ActiveBody OilBody
+    MaxHealth = 500
+    InitialHealth = 500
+  End
+  Behavior = KeepObjectDie ModuleTag_Keep
+  End
+End
+Object LatchInactive
+  KindOf = STRUCTURE
+  Body = ActiveBody LatchBody
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
+"#
+                .to_owned(),
+            )])
+            .unwrap(),
+        )
+        .unwrap();
+}
+
 fn fixture() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let mut source = GameLogic::new();
     source.add_player(Player::new(0, Team::USA, "Latch owner", true));
-    let mut oil = ThingTemplate::new("TechOilDerrick");
-    oil.set_health(500.0).add_kind_of(KindOf::Structure);
-    source.templates.insert("TechOilDerrick".into(), oil);
-    source
-        .templates
-        .insert("LatchInactive".into(), ThingTemplate::new("LatchInactive"));
+    admit_death_start_fixture_objects(&mut source);
     let kept = source
         .create_object("TechOilDerrick", Team::Neutral, Vec3::ZERO)
         .unwrap();
@@ -45,6 +69,7 @@ fn saved_death_start_is_independent_of_dead_health_and_slow_death_phase() {
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let mut restored = GameLogic::new();
+    admit_death_start_fixture_objects(&mut restored);
     restored.templates = source.templates.clone();
     restored.add_player(Player::new(0, Team::USA, "Latch owner", true));
     builder
