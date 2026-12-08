@@ -536,7 +536,12 @@ mod tests {
         );
         let (time, date) = game_engine::System::SaveGame::format_save_list_date_time(UNIX_EPOCH);
         assert!(time.contains(':'), "list time column: {time}");
-        assert!(date.contains('-'), "list date column: {date}");
+        // C++ GameState.cpp:189-255 formats with the system locale short date
+        // (e.g. 12/31/1969 en-US, 31.12.1969 de-DE) — assert locale shape, not ISO.
+        assert!(
+            date.len() >= 6 && date.chars().any(|ch| !ch.is_ascii_digit()) && date.chars().any(|ch| ch.is_ascii_digit()),
+            "list date column: {date}"
+        );
         let (title, body) = format_error_loading_game("Save\\00000001.sav", |key| match key {
             "GUI:Error" => "Error".to_string(),
             "GUI:ErrorLoadingGame" => "Error loading %s".to_string(),
