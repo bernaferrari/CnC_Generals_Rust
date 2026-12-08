@@ -589,8 +589,10 @@ impl CnCGameEngine {
         self.host_invalidate_active_popup_for_world_boundary();
 
         // Carrier provenance cannot cross reset/load/new-match boundaries: an
-        // object ID from an earlier world must never qualify a later deposit.
+        // object ID or deferred command fingerprint from an earlier world must
+        // never qualify a later deposit.
         self.physical_gather_carrier_ids.clear();
+        self.pending_physical_gather_attempts.clear();
         self.popup_host_pause_owned = false;
         self.host_match_map_name = None;
         self.host_match_local_player_id = None;

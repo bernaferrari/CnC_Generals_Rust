@@ -1258,6 +1258,10 @@ pub struct CnCGameEngine {
     /// command for the local player. `ReturningResources` drop-off events are
     /// matched against this set before they may latch physical evidence.
     pub(crate) physical_gather_carrier_ids: HashSet<ObjectId>,
+    /// Physical Gather clicks awaiting their deferred command-phase acceptance
+    /// event. Entries live only across the next logic-step command phase; exact
+    /// command fingerprint matching keeps AI/injected Gather traffic out.
+    pub(crate) pending_physical_gather_attempts: Vec<super::mouse::PhysicalGatherAttempt>,
     /// Cumulative HP damage applied this match (host_damage_log residual).
     pub(crate) match_damage_applied: f32,
     /// Cumulative destroy events from damage this match.

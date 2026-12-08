@@ -1187,10 +1187,11 @@ impl CnCGameEngine {
         }
     }
 
-    /// Admit a context-click command, then bind a physical Gather attempt to
-    /// its executor-confirmed carrier subset when acceptance evidence exists.
-    /// Injected, runtime-host, and AI commands have no physical attempt and are
-    /// consumed without ever entering `physical_gather_carrier_ids`.
+    /// Admit a context-click command, retaining physical Gather provenance
+    /// across the deferred command phase. The executor's accepted-carrier
+    /// event is correlated by exact command fingerprint after that phase;
+    /// injected, runtime-host, and AI commands have no physical attempt and
+    /// can never enter `physical_gather_carrier_ids`.
     fn host_admit_context_click_command(
         &mut self,
         command: crate::command_system::GameCommand,
@@ -1202,32 +1203,20 @@ impl CnCGameEngine {
             origin,
             physical_context_gesture,
         );
-        self.host_admit_user_command(command);
-
-        // Command execution is now deferred to the logic-frame command phase,
-        // so no acceptance emitted by this command can already be present here.
-        // Keep consuming transient events, even for nonphysical clicks, so
-        // background/AI Gather traffic cannot accumulate or be matched by a
-        // later input. Wave 6 owns re-correlating deferred acceptance with the
-        // physical attempt; until then this drain is tolerant but the physical
-        // gather proof can miss the command admitted above.
-        let accepted_gathers = self.host_game_logic_mut().take_accepted_gather_commands();
-        let Some(attempt) = physical_attempt else {
-            return;
-        };
-        if !self.host_physical_gather_evidence_eligible()
-            || attempt.player_id != self.local_player_id_for_ui()
-        {
-            return;
-        }
-
-        for event in accepted_gathers {
-            if attempt.matches(&event) {
-                // `execute_gather` emitted only workers selected by this
-                // command whose local-team Gather path was accepted.
-                self.physical_gather_carrier_ids.extend(event.carrier_ids);
+        if let Some(attempt) = physical_attempt {
+            if self.host_physical_gather_evidence_eligible()
+                && attempt.player_id == self.local_player_id_for_ui()
+            {
+                self.pending_physical_gather_attempts.push(attempt);
             }
         }
+        self.host_admit_user_command(command);
+
+        // Command execution is deferred to the logic-frame command phase, so
+        // no acceptance emitted by this command can already be present here.
+        // Consume stale transient events even for nonphysical clicks; exact
+        // fingerprint correlation later owns physical evidence.
+        let _ = self.host_game_logic_mut().take_accepted_gather_commands();
     }
 
     /// Consume economy events only from the real ReturningResources deposit
@@ -1237,13 +1226,35 @@ impl CnCGameEngine {
         logic: &mut crate::game_logic::GameLogic,
         eligible: bool,
         local_player_id: u32,
-        tracked_carriers: &HashSet<ObjectId>,
+        pending_attempts: &mut Vec<PhysicalGatherAttempt>,
+        tracked_carriers: &mut HashSet<ObjectId>,
         playability: &mut InteractivePlayabilityEvidence,
     ) {
-        // Deferred user commands cannot have their acceptance consumed at the
-        // input gesture yet; drain simulation-origin acceptances even when
-        // physical evidence is ineligible. Wave 6 owns re-correlation.
-        let _ = logic.take_accepted_gather_commands();
+        // The command phase for this logic step has completed when this
+        // post-step hook runs. Correlate executor-confirmed acceptance events
+        // with physical input fingerprints retained since admission, then drop
+        // every unmatched acceptance so AI/background Gather traffic cannot
+        // contaminate a later click.
+        let accepted_gathers = logic.take_accepted_gather_commands();
+        for event in accepted_gathers {
+            if event.player_id != local_player_id {
+                continue;
+            }
+            if let Some(index) = pending_attempts
+                .iter()
+                .position(|attempt| attempt.matches(&event))
+            {
+                pending_attempts.remove(index);
+                tracked_carriers.extend(event.carrier_ids);
+            }
+        }
+        // User commands admitted since the prior logic step have now either
+        // produced their acceptance event above or been rejected. Retaining a
+        // rejected attempt would let no later event match it anyway (the
+        // fingerprint includes command id, timestamp, player, and target), but
+        // dropping it here makes contamination impossible by construction.
+        pending_attempts.clear();
+
         let dropoffs = logic.take_supply_dropoff_events();
         if dropoffs.is_empty() || !eligible {
             return;
@@ -1255,6 +1266,7 @@ impl CnCGameEngine {
             playability.note_physical_gather_resources(is_tracked_local_deposit);
         }
     }
+
 
     /// A physical Gather proof is valid only in a visible, non-headless,
     /// offline match. This intentionally does not infer input provenance from

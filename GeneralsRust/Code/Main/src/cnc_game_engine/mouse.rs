@@ -588,8 +588,7 @@ fn host_rmb_release_is_click(dx: f32, dy: f32, elapsed_ms: u128, camera_delta_le
 /// execution boundary. `issued_at` is part of the command's own immutable
 /// fingerprint, so an unrelated queued/AI Gather event cannot be mistaken for
 /// this physical input edge.
-#[derive(Debug, Clone)]
-struct PhysicalGatherAttempt {
+pub(super) struct PhysicalGatherAttempt {
     command_id: u32,
     issued_at: SystemTime,
     player_id: u32,

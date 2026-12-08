@@ -122,7 +122,8 @@ impl CnCGameEngine {
         }
         let gather_eligible = self.host_physical_gather_evidence_eligible();
         let local_player_id = self.local_player_id_for_ui();
-        let tracked_carriers = &self.physical_gather_carrier_ids;
+        let pending_gather_attempts = &mut self.pending_physical_gather_attempts;
+        let tracked_carriers = &mut self.physical_gather_carrier_ids;
         let playability = &mut self.interactive_playability;
         #[cfg(feature = "game_client")]
         let window_manager_owner = self.game_client.window_manager_owner();
@@ -237,6 +238,7 @@ impl CnCGameEngine {
                     &mut *logic,
                     gather_eligible,
                     local_player_id,
+                    pending_gather_attempts,
                     tracked_carriers,
                     playability,
                 );

@@ -134,55 +134,7 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// C++ `pickAndPlayUnitVoiceResponse` force-move VoiceCrush
-    /// (`CommandXlat.cpp:413-421`): dest drawable (`m_drawTarget`), not a
-    /// pathfind-cell neighborhood. Gate is `canCrushOrSquish` (ALLIES + SquishCollide).
-    fn dest_drawable_at(&self, dest: Vec3) -> Option<ObjectId> {
-        let mut best: Option<(ObjectId, f32)> = None;
-        for other in self.game_logic.objects.registered_values() {
-            if !other.is_alive() {
-                continue;
-            }
-            let p = other.get_position();
-            let dx = p.x - dest.x;
-            let dz = p.z - dest.z;
-            let dist_sq = dx * dx + dz * dz;
-            let r = if (*other.geometry_info()).authored {
-                (*other.geometry_info()).bounding_circle_radius()
-            } else {
-                other.selection_radius.max(1.0)
-            };
-            if dist_sq <= r * r && best.map(|(_, d)| dist_sq < d).unwrap_or(true) {
-                best = Some((other.id, dist_sq));
-            }
-        }
-        best.map(|(id, _)| id)
-    }
 
-    fn force_move_crushers(&self, units: &[ObjectId], dest: Vec3) -> Vec<ObjectId> {
-        use game_engine::common::game_common::Relationship;
-        let Some(tid) = self.dest_drawable_at(dest) else {
-            return Vec::new();
-        };
-        let Some(target) = self.game_logic.host_object(tid) else {
-            return Vec::new();
-        };
-        units
-            .iter()
-            .copied()
-            .filter(|&uid| {
-                if uid == tid {
-                    return false;
-                }
-                let Some(unit) = self.game_logic.host_object(uid) else {
-                    return false;
-                };
-                let ally =
-                    self.game_logic.object_relationship(unit, target) == Relationship::Allies;
-                unit.can_crush_or_squish(target, ally)
-            })
-            .collect()
-    }
 
     /// C++ `KINDOF_PRODUCED_AT_HELIPAD` — authored KindOf bit (hq-mzd8i).
     fn is_produced_at_helipad(unit: &crate::game_logic::object::Object) -> bool {
@@ -261,11 +213,7 @@ impl<'a> CommandExecutor<'a> {
         let destination = self.clamp_group_waypoint(units, destination);
         let is_formation = self.group_is_stamped_formation(units);
         if from_player && !is_formation && self.should_tighten_group_move(units, destination) {
-            let result = self.execute_tighten_to_position(units, destination);
-            if matches!(result, CommandResult::Success) {
-                self.play_context_move_voice(units);
-            }
-            return Ok(result);
+            return Ok(self.execute_tighten_to_position(units, destination));
         }
         if is_formation && units.len() > 1 {
             let result = if from_player {
@@ -273,9 +221,7 @@ impl<'a> CommandExecutor<'a> {
             } else {
                 self.execute_script_formation_move(units, destination)
             };
-            if from_player && matches!(result, CommandResult::Success) {
-                self.play_context_move_voice(units);
-            }
+
             return Ok(result);
         }
         self.apply_group_desired_speed(units, false);
@@ -354,7 +300,6 @@ impl<'a> CommandExecutor<'a> {
                 }
                 if from_player {
                     self.apply_player_stealth_mood_delay(&moved);
-                    self.play_context_move_voice(units);
                 }
                 return Ok(CommandResult::Success);
             }
@@ -392,7 +337,6 @@ impl<'a> CommandExecutor<'a> {
         }
         if from_player {
             self.apply_player_stealth_mood_delay(&moved);
-            self.play_context_move_voice(units);
         }
         Ok(CommandResult::Success)
     }
@@ -444,7 +388,7 @@ impl<'a> CommandExecutor<'a> {
         destination: Vec3,
         waypoints: &[Vec3],
     ) -> CommandResult {
-        self.execute_move_to_with_voice(units, destination, waypoints, true)
+        self.execute_move_to_orders(units, destination, waypoints)
     }
 
     /// C++ CommandXlat.cpp:1921-1937 MSG_DO_SALVAGE mimics MSG_DO_MOVETO,
@@ -455,28 +399,21 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         destination: Vec3,
     ) -> CommandResult {
-        let result = self.execute_move_to_with_voice(units, destination, &[], false);
-        if matches!(result, CommandResult::Success) {
-            self.play_salvage_or_move_voice(units);
-        }
-        result
+        // VoiceSalvage/VoiceMove is input-translation feedback
+        // (`CommandXlat.cpp:423-443`); admission emits it.
+        self.execute_move_to_orders(units, destination, &[])
     }
 
-    fn execute_move_to_with_voice(
+    fn execute_move_to_orders(
         &mut self,
         units: &[ObjectId],
         destination: Vec3,
         waypoints: &[Vec3],
-        play_voice: bool,
     ) -> CommandResult {
         // Wave 232: move last-writes via GameLogic unit_command_move_to_waypoints.
         let destination = self.clamp_group_waypoint(units, destination);
         if waypoints.is_empty() && self.should_tighten_group_move(units, destination) {
-            let result = self.execute_tighten_to_position(units, destination);
-            if play_voice && matches!(result, CommandResult::Success) {
-                self.play_context_move_voice(units);
-            }
-            return result;
+            return self.execute_tighten_to_position(units, destination);
         }
         self.apply_group_desired_speed(units, self.group_is_stamped_formation(units));
         let goals = self.group_move_destinations(units, destination);
@@ -500,38 +437,10 @@ impl<'a> CommandExecutor<'a> {
             return CommandResult::InvalidCommand;
         }
         self.apply_player_stealth_mood_delay(&moved);
-        if play_voice {
-            self.play_context_move_voice(units);
-        }
+
         CommandResult::Success
     }
 
-    /// C++ pickAndPlay VoiceMove / VoiceMoveUpgraded (`CommandXlat.cpp:384-443`).
-    pub(super) fn play_context_move_voice(&mut self, units: &[ObjectId]) {
-        self.game_logic.queue_picked_move_voice(units);
-    }
-
-    /// C++ `CommandXlat.cpp:423-443`: VoiceSalvage then VoiceMoveUpgraded overwrite.
-    fn play_salvage_or_move_voice(&mut self, units: &[ObjectId]) {
-        use crate::game_logic::audio_dispatch_impl::{resolve_receiving_unit_voice, UnitVoiceSlot};
-        if self.game_logic.try_queue_picked_voice_move_upgraded(units) {
-            return;
-        }
-        let has_salvage = units.iter().any(|&id| {
-            self.game_logic
-                .host_object(id)
-                .and_then(|obj| {
-                    resolve_receiving_unit_voice(obj.get_template(), UnitVoiceSlot::Salvage)
-                })
-                .is_some()
-        });
-        if has_salvage {
-            self.game_logic
-                .queue_picked_unit_voice(units, UnitVoiceSlot::Salvage);
-        } else {
-            self.play_context_move_voice(units);
-        }
-    }
 
     /// C++ AIGroup::groupMoveToPosition / computeIndividualDestination residual.
     ///
@@ -764,8 +673,8 @@ impl<'a> CommandExecutor<'a> {
             }
         }
         Ok(if any {
-            // C++ MSG_DO_ATTACKMOVETO uses VoiceMove (`CommandXlat.cpp:384-412`).
-            self.play_context_move_voice(units);
+            // VoiceMove is input-translation feedback
+            // (`CommandXlat.cpp:858-890`); admission emits it.
             CommandResult::Success
         } else {
             CommandResult::InvalidCommand
@@ -786,11 +695,7 @@ impl<'a> CommandExecutor<'a> {
         // (`AIGroup.cpp:1559`): a stamped formation force-move takes the
         // formation path even when the click lands inside the group rect.
         if !self.group_is_stamped_formation(units) && self.should_tighten_group_move(units, destination) {
-            let result = self.execute_tighten_to_position(units, destination);
-            if matches!(result, CommandResult::Success) {
-                self.play_context_move_voice(units);
-            }
-            return result;
+            return self.execute_tighten_to_position(units, destination);
         }
         self.apply_group_desired_speed(units, self.group_is_stamped_formation(units));
         let goals = self.group_move_destinations(units, destination);
@@ -811,15 +716,8 @@ impl<'a> CommandExecutor<'a> {
             return CommandResult::InvalidCommand;
         }
         self.apply_player_stealth_mood_delay(&moved);
-        let crushers = self.force_move_crushers(&moved, destination);
-        if !crushers.is_empty() {
-            self.game_logic.queue_picked_unit_voice(
-                &crushers,
-                crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Crush,
-            );
-        } else {
-            self.play_context_move_voice(&moved);
-        }
+        // VoiceCrush/VoiceMove is input-translation feedback
+        // (`CommandXlat.cpp:413-421`); admission emits it.
         CommandResult::Success
     }
 
@@ -846,12 +744,11 @@ impl<'a> CommandExecutor<'a> {
         }
         let goals = self.group_add_waypoint_destinations(units, destination);
         let mut moved: Vec<ObjectId> = Vec::new();
-        let mut voice: Vec<ObjectId> = Vec::new();
+
         for (unit_id, goal) in goals {
-            let Some(obj) = self.game_logic.host_object(unit_id) else {
+            if self.game_logic.host_object(unit_id).is_none() {
                 continue;
-            };
-            let was_moving = obj.is_effectively_moving();
+            }
             let goal = self
                 .game_logic
                 .adjust_group_member_goal(unit_id, goal, destination);
@@ -874,16 +771,12 @@ impl<'a> CommandExecutor<'a> {
             if !accepted {
                 continue;
             }
-            if !was_moving {
-                voice.push(unit_id);
-            }
+
             moved.push(unit_id);
             debug!("Added waypoint for unit {} at {:?}", unit_id.0, goal);
         }
         self.apply_player_stealth_mood_delay(&moved);
-        if !voice.is_empty() {
-            self.play_context_move_voice(&voice);
-        }
+
         CommandResult::Success
     }
 

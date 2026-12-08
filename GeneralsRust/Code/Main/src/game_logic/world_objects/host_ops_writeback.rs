@@ -1507,6 +1507,177 @@ impl GameLogic {
         pick_specialty_attack_voice(default, weapons, structure, specialty_weapon, at_location)
     }
 
+    /// Input-translation VoiceMove/VoiceMoveUpgraded feedback.
+    ///
+    /// C++ `CommandTranslator::issueMoveToLocationCommand` plays this while
+    /// translating the local click, before the message reaches GameLogic
+    /// (`CommandXlat.cpp:841-891`). Waypoint mode suppresses units already
+    /// effectively moving; force-move may upgrade to VoiceCrush from the
+    /// drawable under the click; salvage and worker-shoes use the same input
+    /// pickAndPlay branch (`CommandXlat.cpp:384-443`).
+    pub fn queue_input_move_voice(
+        &mut self,
+        unit_ids: &[ObjectId],
+        waypoint_mode: bool,
+        force_move_destination: Option<Vec3>,
+        salvage: bool,
+    ) {
+        let waypoint_units;
+        let units = if waypoint_mode {
+            waypoint_units = unit_ids
+                .iter()
+                .copied()
+                .filter(|&id| {
+                    self.objects
+                        .get(&id)
+                        .is_some_and(|object| !object.is_effectively_moving())
+                })
+                .collect::<Vec<_>>();
+            &waypoint_units
+        } else {
+            unit_ids
+        };
+        if units.is_empty() {
+            return;
+        }
+        if self.try_queue_picked_voice_move_upgraded(units) {
+            return;
+        }
+        if salvage {
+            use crate::game_logic::audio_dispatch_impl::{
+                UnitVoiceSlot, resolve_receiving_unit_voice,
+            };
+            if units.iter().any(|&id| {
+                self.objects
+                    .get(&id)
+                    .and_then(|object| {
+                        resolve_receiving_unit_voice(object.get_template(), UnitVoiceSlot::Salvage)
+                    })
+                    .is_some()
+            }) {
+                self.queue_picked_unit_voice(units, UnitVoiceSlot::Salvage);
+                return;
+            }
+        }
+        if let Some(destination) = force_move_destination {
+            let crushers = self.input_force_move_crushers(units, destination);
+            if !crushers.is_empty() {
+                self.queue_picked_unit_voice(
+                    &crushers,
+                    crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Crush,
+                );
+                return;
+            }
+        }
+        self.queue_picked_unit_voice(
+            units,
+            crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Move,
+        );
+    }
+
+    /// Input-translation object-attack feedback. `forced` intentionally has
+    /// no target/air `PickAndPlayInfo`: C++ `evaluateForceAttack` calls
+    /// pickAndPlay without info (`CommandXlat.cpp:1342-1345`), while ordinary
+    /// attack translation supplies target metadata (`:1004-1010`).
+    pub fn queue_input_attack_object_voice(
+        &mut self,
+        unit_ids: &[ObjectId],
+        target_id: ObjectId,
+        forced: bool,
+    ) {
+        let voice = self.attack_voice_slot(
+            unit_ids,
+            (!forced).then_some(target_id),
+            false,
+            false,
+            None,
+        );
+        self.queue_picked_unit_voice(unit_ids, voice);
+    }
+
+    /// Input-translation force-attack-ground feedback (`CommandXlat.cpp:460-508`).
+    /// The first non-ignored object tries VoiceBombard; if that cue is invalid,
+    /// the same first-object pick falls back to fixed VoiceAttack rather than
+    /// scanning later objects for Bombard.
+    pub fn queue_input_force_attack_ground_voice(&mut self, unit_ids: &[ObjectId]) {
+        use crate::game_logic::audio_dispatch_impl::{
+            UnitVoiceSlot, resolve_receiving_unit_voice,
+        };
+        let first = unit_ids.iter().copied().find(|&id| {
+            self.objects
+                .get(&id)
+                .is_some_and(|object| !object.is_kind_of(KindOf::IgnoredInGui))
+        });
+        let bombard = first.is_some_and(|id| {
+            self.objects.get(&id).is_some_and(|object| {
+                resolve_receiving_unit_voice(object.get_template(), UnitVoiceSlot::Bombard)
+                    .is_some()
+            })
+        });
+        self.queue_picked_unit_voice(
+            unit_ids,
+            if bombard {
+                UnitVoiceSlot::Bombard
+            } else {
+                UnitVoiceSlot::Attack
+            },
+        );
+    }
+
+    /// Input-translation guard feedback (`CommandXlat.cpp:630-635`).
+    pub fn queue_input_guard_voice(&mut self, unit_ids: &[ObjectId]) {
+        self.queue_picked_unit_voice(
+            unit_ids,
+            crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Guard,
+        );
+    }
+
+    fn input_force_move_crushers(&self, units: &[ObjectId], dest: Vec3) -> Vec<ObjectId> {
+        use game_engine::common::game_common::Relationship;
+        let Some(target_id) = self.input_dest_drawable_at(dest) else {
+            return Vec::new();
+        };
+        let Some(target) = self.objects.get(&target_id) else {
+            return Vec::new();
+        };
+        units
+            .iter()
+            .copied()
+            .filter(|&unit_id| {
+                if unit_id == target_id {
+                    return false;
+                }
+                let Some(unit) = self.objects.get(&unit_id) else {
+                    return false;
+                };
+                let ally = self.object_relationship(unit, target) == Relationship::Allies;
+                unit.can_crush_or_squish(target, ally)
+            })
+            .collect()
+    }
+
+    fn input_dest_drawable_at(&self, dest: Vec3) -> Option<ObjectId> {
+        let mut best: Option<(ObjectId, f32)> = None;
+        for other in self.objects.registered_values() {
+            if !other.is_alive() {
+                continue;
+            }
+            let position = other.get_position();
+            let dx = position.x - dest.x;
+            let dz = position.z - dest.z;
+            let dist_sq = dx * dx + dz * dz;
+            let radius = if (*other.geometry_info()).authored {
+                (*other.geometry_info()).bounding_circle_radius()
+            } else {
+                other.selection_radius.max(1.0)
+            };
+            if dist_sq <= radius * radius && best.map(|(_, d)| dist_sq < d).unwrap_or(true) {
+                best = Some((other.id, dist_sq));
+            }
+        }
+        best.map(|(id, _)| id)
+    }
+
     /// C++ MSG_DO_MOVETO / ATTACKMOVETO / GET_REPAIRED / GET_HEALED (`CommandXlat.cpp:384-443`).
     /// Worker Shoes complete + infantry/dozer/harvester → PerUnitSound VoiceMoveUpgraded (skip).
     pub fn queue_picked_move_voice(&mut self, unit_ids: &[ObjectId]) {

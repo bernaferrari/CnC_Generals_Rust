@@ -800,8 +800,8 @@ impl<'a> CommandExecutor<'a> {
             }
         }
         if any {
-            // C++ CommandXlat.cpp:384-443 MSG_GET_REPAIRED VoiceMove / VoiceMoveUpgraded.
-            self.play_context_move_voice(units);
+            // VoiceMove/VoiceMoveUpgraded is input-translation feedback
+            // (`CommandXlat.cpp:384-443`); admission emits it.
             Ok(CommandResult::Success)
         } else {
             Ok(CommandResult::InvalidCommand)
@@ -851,8 +851,8 @@ impl<'a> CommandExecutor<'a> {
             }
         }
         if any {
-            // C++ CommandXlat.cpp:384-443 MSG_GET_HEALED VoiceMove / VoiceMoveUpgraded.
-            self.play_context_move_voice(units);
+            // VoiceMove/VoiceMoveUpgraded is input-translation feedback
+            // (`CommandXlat.cpp:384-443`); admission emits it.
             Ok(CommandResult::Success)
         } else {
             Ok(CommandResult::InvalidCommand)

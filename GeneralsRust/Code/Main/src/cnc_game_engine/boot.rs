@@ -1537,6 +1537,7 @@ impl CnCGameEngine {
             #[cfg(feature = "game_client")]
             source_new_game_background: None,
             physical_gather_carrier_ids: HashSet::new(),
+            pending_physical_gather_attempts: Vec::new(),
             match_damage_applied: 0.0,
             match_kills: 0,
             runtime_host_pending_capture: false,

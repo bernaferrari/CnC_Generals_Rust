@@ -180,18 +180,12 @@ impl<'a> CommandExecutor<'a> {
         // C++ `if (!victim) return` — a dead-but-present object still receives
         // `aiAttackObject` (AIGroup.cpp:2102-2105). Do not TargetDestroyed.
 
-        // CommandXlat.cpp:978-1010 appends the message, then observes the
-        // current weapon before that message is processed by the logic AI.
-        let voice = self
-            .game_logic
-            .attack_voice_slot(units, Some(target_id), false, false, None);
-
         let any_attacker = self.order_group_attack_object(units, target_id, forced, -1, false)?;
 
+
         if any_attacker {
-            // C++ MSG_DO_ATTACK_OBJECT VoiceAttack / VoiceAttackAir, then specialty
-            // upgrade (`CommandXlat.cpp:496-567`).
-            self.game_logic.queue_picked_unit_voice(units, voice);
+            // VoiceAttack/VoiceAttackAir is input-translation feedback
+            // (`CommandXlat.cpp:1004-1010`); admission emits it.
             Ok(CommandResult::Success)
         } else {
             Ok(CommandResult::CannotAttackTarget)
@@ -425,30 +419,8 @@ impl<'a> CommandExecutor<'a> {
         let any = self.order_group_attack_position(units, location, max_shots, false)?;
 
         Ok(if any {
-            // C++ CommandXlat.cpp:460-508 MSG_DO_FORCE_ATTACK_GROUND:
-            // the FIRST non-ignored object tries VoiceBombard with skip already
-            // set; when invalid it falls through to that same object's fixed
-            // VoiceAttack. A later object's valid VoiceBombard is never scanned.
-            let first = units.iter().copied().find(|&id| {
-                self.game_logic
-                    .host_object(id)
-                    .is_some_and(|o| !o.is_kind_of(KindOf::IgnoredInGui))
-            });
-            let bombard = first.is_some_and(|id| {
-                self.game_logic.host_object(id).is_some_and(|o| {
-                    crate::game_logic::audio_dispatch_impl::resolve_receiving_unit_voice(
-                        o.get_template(),
-                        crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Bombard,
-                    )
-                    .is_some()
-                })
-            });
-            let slot = if bombard {
-                crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Bombard
-            } else {
-                crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Attack
-            };
-            self.game_logic.queue_picked_unit_voice(units, slot);
+            // VoiceBombard/VoiceAttack is input-translation feedback
+            // (`CommandXlat.cpp:1370-1374`); admission emits it.
             CommandResult::Success
         } else {
             CommandResult::InvalidCommand
@@ -715,10 +687,8 @@ impl<'a> CommandExecutor<'a> {
             any = true;
         }
         if any {
-            self.game_logic.queue_picked_unit_voice(
-                units,
-                crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Guard,
-            );
+            // VoiceGuard is input-translation feedback
+            // (`CommandXlat.cpp:630-635`); admission emits it.
             CommandResult::Success
         } else {
             CommandResult::InvalidCommand

@@ -1862,6 +1862,64 @@ impl CnCGameEngine {
             .apply_command_pipeline_op(crate::game_logic::CommandPipelineOp::Queue { command });
     }
 
+    /// C++ input-translation voice feedback (`pickAndPlayUnitVoiceResponse`).
+    /// It observes the receiving UI selection while the local input is
+    /// translated, never the deferred authoritative command-phase execution.
+    /// Replay/network/AI execution does not pass through this admission seam.
+
+    fn host_play_input_command_voice(&mut self, command: &crate::command_system::GameCommand) {
+        use crate::command_system::CommandType;
+        if command.player_id != self.local_player_id_for_ui() {
+            return;
+        }
+        let selected = self.ui_selected_ids(command.player_id);
+        if selected.is_empty() {
+            return;
+        }
+        match &command.command_type {
+            CommandType::MoveTo { .. } | CommandType::AttackMoveTo { .. } => {
+                self.game_logic
+                    .queue_input_move_voice(&selected, false, None, false);
+            }
+            CommandType::DoSalvage { .. } => {
+                self.game_logic
+                    .queue_input_move_voice(&selected, false, None, true);
+            }
+            CommandType::ForceMoveTo { destination } => {
+                self.game_logic.queue_input_move_voice(
+                    &selected,
+                    false,
+                    Some(*destination),
+                    false,
+                );
+            }
+            CommandType::AddWaypoint { .. } => {
+                self.game_logic
+                    .queue_input_move_voice(&selected, true, None, false);
+            }
+            CommandType::GetRepaired { .. } | CommandType::GetHealed { .. } => {
+                self.game_logic
+                    .queue_input_move_voice(&selected, false, None, false);
+            }
+            CommandType::AttackObject { target_id } => {
+                self.game_logic
+                    .queue_input_attack_object_voice(&selected, *target_id, false);
+            }
+            CommandType::ForceAttackObject { target_id } => {
+                self.game_logic
+                    .queue_input_attack_object_voice(&selected, *target_id, true);
+            }
+            CommandType::ForceAttackGround { .. } => {
+                self.game_logic
+                    .queue_input_force_attack_ground_voice(&selected);
+            }
+            CommandType::Guard { .. } => {
+                self.game_logic.queue_input_guard_voice(&selected);
+            }
+            _ => {}
+        }
+    }
+
     /// Admit one real user command without executing it.
     ///
     /// This is the input-time-safe half of the C++ seam: validation, cursor or
@@ -1870,6 +1928,7 @@ impl CnCGameEngine {
     /// execution waits for the logic-frame command phase.
     #[inline]
     pub(super) fn host_admit_user_command(&mut self, command: crate::command_system::GameCommand) {
+        self.host_play_input_command_voice(&command);
         self.host_queue_command(command);
     }
 

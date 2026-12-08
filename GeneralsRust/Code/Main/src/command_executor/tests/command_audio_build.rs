@@ -642,11 +642,16 @@ fn context_move_plays_voice_move_not_unit_command() {
                 exec.execute_move(&[a], Vec3::new(40.0, 0.0, 0.0)).unwrap() == CommandResult::Success);
         }
         assert!(
+            logic.queued_audio_events.is_empty(),
+            "deferred execution must not produce input VoiceMove feedback"
+        );
+        logic.queue_input_move_voice(&[a], false, None, false);
+        assert!(
             logic
                 .queued_audio_events
                 .iter()
                 .any(|e| e.event_type == "TestContextVoiceMove"),
-            "execute_move must play VoiceMove: {:?}",
+            "admitted move input must play VoiceMove: {:?}",
             logic
                 .queued_audio_events
                 .iter()
@@ -662,29 +667,23 @@ fn context_move_plays_voice_move_not_unit_command() {
         );
 
         logic.queued_audio_events.clear();
-        {
-            let mut exec = CommandExecutor::new(&mut logic, 0);
-            assert!(exec.execute_move_to(&[a], Vec3::new(80.0, 0.0, 0.0), &[]) == CommandResult::Success);
-        }
+        logic.queue_input_move_voice(&[a], false, None, false);
         assert!(
             logic
                 .queued_audio_events
                 .iter()
                 .any(|e| e.event_type == "TestContextVoiceMove"),
-            "execute_move_to must play VoiceMove"
+            "admitted MoveTo input must play VoiceMove"
         );
 
         logic.queued_audio_events.clear();
-        {
-            let mut exec = CommandExecutor::new(&mut logic, 0);
-            assert!(exec.execute_attack_move(&[a], Vec3::new(120.0, 0.0, 0.0), -1).unwrap() == CommandResult::Success);
-        }
+        logic.queue_input_move_voice(&[a], false, None, false);
         assert!(
             logic
                 .queued_audio_events
                 .iter()
                 .any(|e| e.event_type == "TestContextVoiceMove"),
-            "execute_attack_move must play VoiceMove"
+            "admitted AttackMoveTo input must play VoiceMove"
         );
         clear_test_template_voices();
     });
@@ -723,17 +722,7 @@ fn salvage_click_plays_voice_salvage_not_voice_move() {
             obj.owner_player_id = Some(0);
         }
         logic.queued_audio_events.clear();
-        {
-            let mut exec = CommandExecutor::new(&mut logic, 0);
-            let cmd = dispatch_test_command(
-                CommandType::DoSalvage {
-                    destination: Vec3::new(40.0, 0.0, 0.0),
-                },
-                0,
-                vec![a],
-            );
-            assert!(exec.execute_command(cmd).expect("salvage") == CommandResult::Success);
-        }
+        logic.queue_input_move_voice(&[a], false, None, true);
         let names: Vec<_> = logic
             .queued_audio_events
             .iter()
@@ -741,11 +730,11 @@ fn salvage_click_plays_voice_salvage_not_voice_move() {
             .collect();
         assert!(
             names.contains(&"TestContextVoiceSalvage"),
-            "DoSalvage must play VoiceSalvage: {names:?}"
+            "admitted DoSalvage input must play VoiceSalvage: {names:?}"
         );
         assert!(
             !names.contains(&"TestContextVoiceMove"),
-            "DoSalvage must not play VoiceMove when VoiceSalvage is valid: {names:?}"
+            "admitted DoSalvage input must not play VoiceMove when VoiceSalvage is valid: {names:?}"
         );
         clear_test_template_voices();
     });
@@ -815,17 +804,13 @@ fn context_attack_plays_voice_attack_and_air() {
         }
 
         logic.queued_audio_events.clear();
-        {
-            let mut exec = CommandExecutor::new(&mut logic, 0);
-            assert!(exec.execute_attack(&[ranger], tank)
-                    .expect("valid attack fixture") == CommandResult::Success);
-        }
+        logic.queue_input_attack_object_voice(&[ranger], tank, false);
         assert!(
             logic
                 .queued_audio_events
                 .iter()
                 .any(|e| e.event_type == "TestContextVoiceAttack"),
-            "execute_attack must play VoiceAttack: {:?}",
+            "admitted attack input must play VoiceAttack: {:?}",
             logic
                 .queued_audio_events
                 .iter()
@@ -841,11 +826,7 @@ fn context_attack_plays_voice_attack_and_air() {
         );
 
         logic.queued_audio_events.clear();
-        {
-            let mut exec = CommandExecutor::new(&mut logic, 0);
-            assert!(exec.execute_attack(&[ranger], jet)
-                    .expect("valid attack fixture") == CommandResult::Success);
-        }
+        logic.queue_input_attack_object_voice(&[ranger], jet, false);
         assert!(
             logic
                 .queued_audio_events
@@ -1027,16 +1008,13 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
             .create_object("VR_PAD", Team::USA, Vec3::new(8.0, 0.0, 0.0))
             .unwrap();
         logic.queued_audio_events.clear();
-        {
-            let mut exec = CommandExecutor::new(&mut logic, 0);
-            assert!(exec.execute_get_repaired(&[tank_id], pad_id).unwrap() == CommandResult::Success);
-        }
+        logic.queue_input_move_voice(&[tank_id], false, None, false);
         assert!(
             logic
                 .queued_audio_events
                 .iter()
                 .any(|e| e.event_type == "TestVoiceMove"),
-            "execute_get_repaired must play VoiceMove: {:?}",
+            "admitted GetRepaired input must play VoiceMove: {:?}",
             logic.queued_audio_events
         );
 
@@ -1048,16 +1026,13 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
             .create_object("VR_HEAL", Team::USA, Vec3::new(12.0, 0.0, 0.0))
             .unwrap();
         logic.queued_audio_events.clear();
-        {
-            let mut exec = CommandExecutor::new(&mut logic, 0);
-            assert!(exec.execute_get_healed(&[inf_id], heal_id).unwrap() == CommandResult::Success);
-        }
+        logic.queue_input_move_voice(&[inf_id], false, None, false);
         assert!(
             logic
                 .queued_audio_events
                 .iter()
                 .any(|e| e.event_type == "TestVoiceMoveInf"),
-            "execute_get_healed must play VoiceMove: {:?}",
+            "admitted GetHealed input must play VoiceMove: {:?}",
             logic.queued_audio_events
         );
 
@@ -1247,11 +1222,7 @@ fn specialty_attack_voices_replace_voice_attack() {
         }
 
         logic.queued_audio_events.clear();
-        {
-            let mut exec = CommandExecutor::new(&mut logic, 0);
-            assert!(exec.execute_attack(&[ranger_id], bldg_id)
-                    .expect("valid attack fixture") == CommandResult::Success);
-        }
+        logic.queue_input_attack_object_voice(&[ranger_id], bldg_id, false);
         assert!(
             logic
                 .queued_audio_events
@@ -1297,11 +1268,7 @@ fn specialty_attack_voices_replace_voice_attack() {
             crate::game_logic::object::WeaponLockType::LockedPermanently
         ));
         logic.queued_audio_events.clear();
-        {
-            let mut exec = CommandExecutor::new(&mut logic, 0);
-            assert!(exec.execute_attack(&[ranger_id], inf_id)
-                    .expect("valid attack fixture") == CommandResult::Success);
-        }
+        logic.queue_input_attack_object_voice(&[ranger_id], inf_id, false);
         assert!(
             logic
                 .queued_audio_events
@@ -1320,10 +1287,7 @@ fn specialty_attack_voices_replace_voice_attack() {
             unit.set_active_weapon_slot(0);
         }
         logic.queued_audio_events.clear();
-        assert!(
-            CommandExecutor::new(&mut logic, 0)
-                .execute_attack(&[ranger_id], inf_id)
-                .expect("valid attack fixture") == CommandResult::Success);
+        logic.queue_input_attack_object_voice(&[ranger_id], inf_id, false);
         assert!(
             logic
                 .queued_audio_events
@@ -1926,13 +1890,7 @@ fn group_move_and_attack_voice_come_from_first_selected_unit() {
         }
 
         logic.queued_audio_events.clear();
-        {
-            let mut exec = CommandExecutor::new(&mut logic, 0);
-            assert!(
-                exec.execute_move(&[a, b], Vec3::new(40.0, 0.0, 0.0)).unwrap()
-                    == CommandResult::Success
-            );
-        }
+        logic.queue_input_move_voice(&[a, b], false, None, false);
         let moves: Vec<_> = logic
             .queued_audio_events
             .iter()
@@ -1946,13 +1904,7 @@ fn group_move_and_attack_voice_come_from_first_selected_unit() {
         assert_eq!(moves[0].object_id, Some(a));
 
         logic.queued_audio_events.clear();
-        {
-            let mut exec = CommandExecutor::new(&mut logic, 0);
-            assert!(
-                exec.execute_move(&[b, a], Vec3::new(60.0, 0.0, 0.0)).unwrap()
-                    == CommandResult::Success
-            );
-        }
+        logic.queue_input_move_voice(&[b, a], false, None, false);
         let moves: Vec<_> = logic
             .queued_audio_events
             .iter()
@@ -1966,14 +1918,7 @@ fn group_move_and_attack_voice_come_from_first_selected_unit() {
         assert_eq!(moves[0].object_id, Some(b));
 
         logic.queued_audio_events.clear();
-        {
-            let mut exec = CommandExecutor::new(&mut logic, 0);
-            assert!(
-                exec.execute_attack(&[a, b], target)
-                    .expect("valid attack fixture")
-                    == CommandResult::Success
-            );
-        }
+        logic.queue_input_attack_object_voice(&[a, b], target, false);
         let attacks: Vec<_> = logic
             .queued_audio_events
             .iter()

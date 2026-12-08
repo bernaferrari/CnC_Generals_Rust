@@ -1666,14 +1666,13 @@ fn add_waypoint_plays_voice_move_when_idle() {
         .create_object("WP_VOICE", Team::USA, Vec3::ZERO)
         .unwrap();
     logic.queued_audio_events.clear();
-    let mut exec = CommandExecutor::new(&mut logic, 0);
-    assert!(exec.execute_add_waypoint(&[a], Vec3::new(40.0, 0.0, 0.0)) == CommandResult::Success);
+    logic.queue_input_move_voice(&[a], true, None, false);
     assert!(
         logic
             .queued_audio_events
             .iter()
             .any(|e| e.event_type == "TestWaypointVoiceMove"),
-        "idle AddWaypoint must play VoiceMove: {:?}",
+        "idle admitted AddWaypoint input must play VoiceMove: {:?}",
         logic
             .queued_audio_events
             .iter()
@@ -1683,6 +1682,11 @@ fn add_waypoint_plays_voice_move_when_idle() {
     logic.queued_audio_events.clear();
     let mut exec = CommandExecutor::new(&mut logic, 0);
     assert!(exec.execute_add_waypoint(&[a], Vec3::new(80.0, 0.0, 0.0)) == CommandResult::Success);
+    assert!(
+        logic.queued_audio_events.is_empty(),
+        "deferred AddWaypoint execution must not produce input VoiceMove feedback"
+    );
+    logic.queue_input_move_voice(&[a], true, None, false);
     assert!(
         logic
             .queued_audio_events
