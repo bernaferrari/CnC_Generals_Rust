@@ -1155,10 +1155,20 @@ fn ground_impassable_does_not_block_top_when_top_is_clear_and_vice_versa() {
     // Independent per-layer grids: C++ m_map vs m_layers[LAYER_TOP].
     let mut pf = AStarPathfinder::new(9, 5);
     let wall_x = 4;
+    // Populate the complete elevated grid so this test exercises genuine Top
+    // cells rather than C++ getCell's ground fallback at unwritten slots.
+    for x in 0..9 {
+        for y in 0..5 {
+            pf.set_cell_type_on_layer(
+                GridCoord::new(x, y),
+                PathfindLayerEnum::Top,
+                PathfindCellType::Clear,
+            );
+        }
+    }
     for y in 0..5 {
         let c = GridCoord::new(wall_x, y);
         pf.set_cell_type(c, PathfindCellType::Impassable);
-        pf.set_cell_type_on_layer(c, PathfindLayerEnum::Top, PathfindCellType::Clear);
     }
     let blocked = GridCoord::new(wall_x, 2);
     assert_eq!(
@@ -1224,6 +1234,15 @@ fn ground_impassable_does_not_block_top_when_top_is_clear_and_vice_versa() {
 fn top_obstacle_blocks_top_search_not_ground() {
     let mut pf = AStarPathfinder::new(9, 5);
     let mid = GridCoord::new(4, 2);
+    for x in 0..9 {
+        for y in 0..5 {
+            pf.set_cell_type_on_layer(
+                GridCoord::new(x, y),
+                PathfindLayerEnum::Top,
+                PathfindCellType::Clear,
+            );
+        }
+    }
     pf.set_cell_type(mid, PathfindCellType::Clear);
     pf.set_cell_type_on_layer(mid, PathfindLayerEnum::Top, PathfindCellType::Obstacle);
 
@@ -1313,8 +1332,8 @@ fn missing_elevated_cell_falls_back_to_ground_like_cpp_get_cell() {
 
     let start = GridCoord::new(0, 1);
     let goal = GridCoord::new(4, 1);
-    // Full-height ground Impassable would block; here only one cell is Impassable
-    // so both searches can detour. Stamp a full wall, then only one Top Clear.
+    // A full-height ground Impassable wall blocks ordinary ground search and,
+    // while the elevated slots are absent, a requested-Top search as well.
     for y in 0..3 {
         pf.set_cell_type(GridCoord::new(2, y), PathfindCellType::Impassable);
     }
@@ -1337,7 +1356,10 @@ fn missing_elevated_cell_falls_back_to_ground_like_cpp_get_cell() {
         "missing Top cells fall back to ground Impassable wall"
     );
 
-    // Writing Top Clear at the wall opens only the Top layer (no fallback).
+    // Writing Top Clear at the wall does not by itself let a ground-fallback
+    // search enter the layer. C++ expands neighbors with
+    // getCell(parentCell->getLayer(), x, y): the start resolved to Ground, so
+    // its expansion is a ground expansion and these Top cells are invisible.
     for y in 0..3 {
         pf.set_cell_type_on_layer(
             GridCoord::new(2, y),
@@ -1360,11 +1382,33 @@ fn missing_elevated_cell_falls_back_to_ground_like_cpp_get_cell() {
             false,
             None,
         )
-        .is_some()
+        .is_none(),
+        "ground-fallback node must not phantom-enter unconnected Top cells"
+    );
+
+    // A real C++ layer transition requires both the ground connect-layer stamp
+    // and an existing elevated cell at that same x,y for checkChangeLayers.
+    let entry = GridCoord::new(1, 1);
+    pf.set_cell_connect_layer(entry, PathfindLayerEnum::Top);
+    pf.set_cell_type_on_layer(entry, PathfindLayerEnum::Top, PathfindCellType::Clear);
+    assert!(
+        pf.find_path_on_layer(
+            start,
+            goal,
+            PathfindLayerEnum::Top,
+            SURFACE_GROUND,
+            false,
+            500,
+            false,
+            None,
+        )
+        .is_some(),
+        "stamped connection enters Top, crosses the layer, then exits by fallback"
     );
     assert!(
         pf.find_path(start, goal, SURFACE_GROUND, false, 500, false, None)
-            .is_none()
+            .is_some(),
+        "an ordinary ground search may use the stamped layer connection"
     );
 
     // C++ PathfindLayer::getCell: CELL_IMPASSABLE on the layer is treated as

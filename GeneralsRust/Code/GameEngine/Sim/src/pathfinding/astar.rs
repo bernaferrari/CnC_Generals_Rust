@@ -774,13 +774,6 @@ impl AStarPathfinder {
             PathfindLayerEnum::Invalid => PathfindLayerEnum::Ground,
             layer => layer,
         };
-        // Requested start layer BEFORE getCell fallback resolution. Neighbor
-        // expansion on an elevated search must keep resolving neighbors
-        // against this layer even when the current node fell back to a ground
-        // cell: C++ getCell(layer, x, y) is the lookup for every neighbor, and
-        // an existing elevated cell (Clear or Obstacle) must be found as an
-        // elevated node rather than skipped in favor of the ground cell.
-        let requested_start_layer = start_layer;
         // C++ getCell identity: the node IS the resolved cell. When the
         // requested elevated slot is absent or CELL_IMPASSABLE, getCell
         // returns the ground cell (AIPathfind.h:899-917), so start/dest
@@ -869,21 +862,13 @@ impl AStarPathfinder {
             visits.get_mut(&current_key)?.closed = true;
 
             // Layer context for neighbor lookups — C++ examineNeighboringCells
-            // probes getCell(parentCell->getLayer(), x, y). A node genuinely on
-            // an elevated layer expands on that layer. A node whose elevated
-            // slot was absent/Impassable IS the ground cell, but the search
-            // still probes the requested start layer: only missing/Impassable
-            // elevated slots fall back to ground (AIPathfind.cpp:3636-3638),
-            // while existing elevated cells — Clear AND Obstacle alike — must
-            // be found as elevated nodes. Resolving neighbors against the
-            // ground fallback layer instead would both hide existing elevated
-            // Clear cells (never re-entering the layer) and step onto elevated
-            // Obstacles whose ground cell happens to be passable.
-            let expansion_layer = if Self::is_elevated_layer(current.layer) {
-                current.layer
-            } else {
-                requested_start_layer
-            };
+            // probes getCell(parentCell->getLayer(), x, y) (AIPathfind.cpp:6148-6150).
+            // Because the node key is the resolved cell identity, a fallback node is
+            // the ground cell and expands ground neighbors. Existing elevated cells
+            // are reachable only after a genuine layered cell is entered (normally
+            // through checkChangeLayers), never merely because the search originally
+            // requested that layer.
+            let expansion_layer = current.layer;
 
             // C++ checkChangeLayers(parent) before examineNeighboringCells.
             self.check_change_layers(
