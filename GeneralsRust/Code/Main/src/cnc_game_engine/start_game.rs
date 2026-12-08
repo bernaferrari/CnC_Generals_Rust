@@ -522,24 +522,6 @@ impl CnCGameEngine {
         self.replay_fast_forward = false;
     }
 
-    pub(super) fn play_ui_sound_effect(&mut self, path: String) {
-        let Some(bytes) = self.ui_sound_cache.get(&path).cloned() else {
-            return;
-        };
-        let Some(output) = &self.audio_output else {
-            return;
-        };
-        let sink = Player::connect_new(output.mixer());
-
-        let cursor = std::io::Cursor::new(bytes);
-        let Ok(decoder) = rodio::Decoder::new(cursor) else {
-            return;
-        };
-        let source = decoder;
-        sink.append(source);
-        self.sound_effects.push(sink);
-    }
-
     #[inline]
     pub(super) fn map_name_is_shell_residual(map: &str) -> bool {
         let t = map.trim();

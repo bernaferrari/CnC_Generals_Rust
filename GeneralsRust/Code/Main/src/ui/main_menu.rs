@@ -10,7 +10,7 @@
 //! loading saves, accessing multiplayer, options, and exiting the game.
 
 use super::{
-    animations, layout, sound_files, utils, ClickSpring, Interactive, KeyCode, MouseButton,
+    animations, layout, utils, ClickSpring, Interactive, KeyCode, MouseButton,
     Renderable, Screen, UIEvent, UIRenderContext,
 };
 use crate::game_logic::GameMode;
@@ -209,11 +209,6 @@ impl MainMenu {
             let is_hovered = idx == next_idx;
             if is_hovered != button.hovered {
                 button.set_hovered(is_hovered);
-                if is_hovered {
-                    self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                        sound_files::BUTTON_HOVER.to_string(),
-                    ));
-                }
             }
             if is_hovered {
                 self.hovered_button = Some(button.id);
@@ -266,9 +261,7 @@ impl MainMenu {
 
         // Handle button click if any
         if let Some(button_id) = clicked_button_id {
-            self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                sound_files::BUTTON_CLICK.to_string(),
-            ));
+            self.pending_events.push(UIEvent::PlayGuiClick);
             return self.handle_button_click(button_id);
         }
 
@@ -527,11 +520,6 @@ impl Interactive for MainMenu {
 
             if is_hovered != was_hovered {
                 button.set_hovered(is_hovered);
-                if is_hovered {
-                    self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                        sound_files::BUTTON_HOVER.to_string(),
-                    ));
-                }
             }
         }
 
@@ -557,9 +545,7 @@ impl Interactive for MainMenu {
             KeyCode::Enter => {
                 // Activate hovered button
                 if let Some(button_id) = self.hovered_button {
-                    self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                        sound_files::BUTTON_CLICK.to_string(),
-                    ));
+                    self.pending_events.push(UIEvent::PlayGuiClick);
                     if let Some(event) = self.handle_button_click(button_id) {
                         self.pending_events.push(event);
                     }

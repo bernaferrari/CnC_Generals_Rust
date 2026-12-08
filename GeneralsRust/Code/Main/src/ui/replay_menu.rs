@@ -12,7 +12,7 @@
 //! - Replay validation
 
 use super::{
-    layout, sound_files, utils, ClickSpring, Interactive, KeyCode, MouseButton, Renderable, Screen,
+    layout, utils, ClickSpring, Interactive, KeyCode, MouseButton, Renderable, Screen,
     UIEvent, UIRenderContext,
 };
 use crate::localization;

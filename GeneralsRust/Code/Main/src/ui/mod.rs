@@ -283,17 +283,6 @@ pub mod sounds {
     pub const DEFEAT: &str = "GUI_Defeat";
 }
 
-/// Concrete on-disk sound paths used by the archive system.
-///
-/// These are used by the Rust UI layer to request audio playback without needing to resolve
-/// `sounds::*` symbolic names (which normally come from INI tables in the original game).
-pub mod sound_files {
-    // Sound files live under `Data/Audio/Sounds` in the original archives.
-    // These align with `SoundEffects.ini` entries like `GUIBoarderFadeIn` and `GUITransitionFade`.
-    pub const BUTTON_HOVER: &str = "Data/Audio/Sounds/uboarder.wav";
-    pub const BUTTON_CLICK: &str = "Data/Audio/Sounds/ubutton2.wav";
-}
-
 /// Common UI helper functions
 pub mod utils {
 

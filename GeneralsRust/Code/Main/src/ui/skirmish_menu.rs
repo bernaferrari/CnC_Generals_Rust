@@ -6,7 +6,7 @@
 
 use super::{
     ClickSpring, Interactive, KeyCode, MouseButton, Renderable, Screen, UIEvent, UIRenderContext,
-    layout, sound_files, utils,
+    layout, utils,
 };
 use crate::game_logic::GameMode;
 use crate::localization;
@@ -369,9 +369,7 @@ impl SkirmishMenu {
         for action_btn in &mut self.action_buttons {
             if action_btn.contains_point(x, y) && action_btn.enabled {
                 action_btn.trigger_click();
-                self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                    sound_files::BUTTON_CLICK.to_string(),
-                ));
+                self.pending_events.push(UIEvent::PlayGuiClick);
                 clicked_action = Some(action_btn.action);
                 break;
             }
@@ -645,11 +643,6 @@ impl Interactive for SkirmishMenu {
             if is_hovered != was_hovered {
                 action_btn.hovered = is_hovered;
                 handled = true;
-                if is_hovered {
-                    self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                        sound_files::BUTTON_HOVER.to_string(),
-                    ));
-                }
             }
         }
 
@@ -674,9 +667,7 @@ impl Interactive for SkirmishMenu {
         match key {
             KeyCode::Escape => true,
             KeyCode::Enter => {
-                self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                    sound_files::BUTTON_CLICK.to_string(),
-                ));
+                self.pending_events.push(UIEvent::PlayGuiClick);
                 if let Some(event) = self.handle_action(ActionButton::Start) {
                     self.pending_events.push(event);
                     true

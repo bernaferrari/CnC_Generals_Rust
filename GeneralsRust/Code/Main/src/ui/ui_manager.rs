@@ -5,7 +5,7 @@
 
 use super::{
     FactionSelectionScreen, GameHUD, Interactive, KeyCode, MainMenu, MouseButton, PauseMenu,
-    SaveLoadMenu, SaveLoadMode, Screen, SkirmishMenu, VictoryScreen, animations, sound_files,
+    SaveLoadMenu, SaveLoadMode, Screen, SkirmishMenu, VictoryScreen, animations,
 };
 use crate::{
     game_logic::{GameMode, victory::VictorySummary},
@@ -72,8 +72,6 @@ pub enum UIEvent {
     ShowOptions,
     /// Audio/visual settings changed
     SettingsChanged,
-    /// Request to play a UI sound effect from a concrete archive path (e.g. "Audio/Interface/ButtonClick.wav").
-    PlaySoundEffectPath(String),
     /// Deferred fallback for a host click handled without an audio loan.
     PlayGuiClick,
     /// Focus the tactical camera to a world position
@@ -351,13 +349,11 @@ impl UIManager {
         self.drain_screen_pending_events();
     }
 
-    /// Count queued UI sound-effect events (`PlaySoundEffectPath`): menu
-    /// click / hover / transition sounds. Used to avoid double-playing a
-    /// click sound for one press.
+    /// Count already queued click events to avoid double-playing one press.
     fn queued_ui_sound_event_count(&self) -> usize {
         self.event_queue
             .iter()
-            .filter(|event| matches!(event, UIEvent::PlaySoundEffectPath(_)))
+            .filter(|event| matches!(event, UIEvent::PlayGuiClick))
             .count()
     }
 
@@ -829,10 +825,12 @@ impl UIManager {
                 _ => {}
             }
 
-            // Play transition sound
-            self.event_queue.push(UIEvent::PlaySoundEffectPath(
-                sound_files::BUTTON_CLICK.to_string(),
-            ));
+            // Preserve the legacy UI's existing transition-click behavior, but route it
+            // through the authored event rather than the former raw ubutton2 playback.
+            // Retail transition styles choose GUIBoarderFadeIn/GUITransitionFade from
+            // transition type and direction; this legacy screen enum does not carry that
+            // context, so GUIClick remains the closest already-authored behavior here.
+            self.event_queue.push(UIEvent::PlayGuiClick);
             let screen_name = format!("{:?}", screen);
             info!(
                 "{}",
@@ -952,10 +950,6 @@ impl UIManager {
                     // Forward to host systems (graphics/audio/input) to apply runtime changes.
                     self.event_queue.push(UIEvent::SettingsChanged);
                 }
-                UIEvent::PlaySoundEffectPath(path) => {
-                    // Audio playback is handled by the main game engine loop.
-                    self.event_queue.push(UIEvent::PlaySoundEffectPath(path));
-                }
                 UIEvent::PlayGuiClick => {
                     self.event_queue.push(UIEvent::PlayGuiClick);
                 }
@@ -1046,7 +1040,7 @@ mod tests {
         // Consume the unrelated screen-entry sound before routing gameplay input.
         assert!(matches!(
             ui.pop_event(),
-            Some(UIEvent::PlaySoundEffectPath(_))
+            Some(UIEvent::PlayGuiClick)
         ));
         assert!(ui.pop_event().is_none());
         ui.game_hud_mut().initialize().expect("initialize HUD");
@@ -1103,7 +1097,7 @@ mod tests {
         // Consume the unrelated screen-entry sound before routing gameplay input.
         assert!(matches!(
             ui.pop_event(),
-            Some(UIEvent::PlaySoundEffectPath(_))
+            Some(UIEvent::PlayGuiClick)
         ));
         assert!(ui.pop_event().is_none());
         ui.game_hud_mut()
@@ -1210,8 +1204,7 @@ mod tests {
         ui.transition_to_screen(Screen::Title);
         while ui.pop_event().is_some() {}
         assert!(ui.handle_mouse_click(512, 384, MouseButton::Left));
-        assert!(ui.event_queue.iter().any(|event| matches!(event, UIEvent::PlaySoundEffectPath(_))));
-        assert!(!ui.event_queue.iter().any(|event| matches!(event, UIEvent::PlayGuiClick)));
+        assert!(ui.event_queue.iter().any(|event| matches!(event, UIEvent::PlayGuiClick)));
         while ui.pop_event().is_some() {}
         assert!(!ui.handle_mouse_click(-100, -100, MouseButton::Left));
         assert!(ui.pop_event().is_none());
@@ -1290,7 +1283,7 @@ mod tests {
         let mut audio = services[0].lend(&mut random[0], &policy, AudioSubmissionLocality::from_resolver(-1, &Locality), View);
         clients[0].with_window_event_effects_and_menu_audio(None, &mut audio, |effects| {
             assert!(uis[0].handle_mouse_click_with_terrain_lod_and_effects(512, 384, MouseButton::Left, None, Some(effects)));
-            assert!(uis[0].event_queue.iter().any(|event| matches!(event, UIEvent::PlaySoundEffectPath(_))));
+            assert!(uis[0].event_queue.iter().any(|event| matches!(event, UIEvent::PlayGuiClick)));
             assert!(!uis[0].handle_mouse_click_with_terrain_lod_and_effects(-100, -100, MouseButton::Left, None, Some(effects)));
             assert!(!uis[0].handle_mouse_click_with_terrain_lod_and_effects(512, 384, MouseButton::Right, None, Some(effects)));
         });

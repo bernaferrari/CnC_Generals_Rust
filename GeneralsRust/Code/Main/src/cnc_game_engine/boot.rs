@@ -857,29 +857,6 @@ impl CnCGameEngine {
         let audio_startup_requires_quit =
             Self::startup_audio_should_quit(no_audio_command_line, audio_output.is_some());
 
-        let ui_sound_timer = BootStageTimer::start("boot.ui_sound_cache");
-        let mut ui_sound_cache: HashMap<String, Arc<[u8]>> = HashMap::new();
-        if audio_output.is_some() {
-            {
-                let mut manager = application_assets.lock().unwrap_or_else(|e| e.into_inner());
-                for &path in &[
-                    crate::ui::sound_files::BUTTON_CLICK,
-                    crate::ui::sound_files::BUTTON_HOVER,
-                ] {
-                    match manager.extract_file_sync(path) {
-                        Ok(data) => {
-                            ui_sound_cache
-                                .insert(path.to_string(), Arc::from(data.into_boxed_slice()));
-                        }
-                        Err(err) => {
-                            debug!("UI sound '{}' unavailable: {}", path, err);
-                        }
-                    }
-                }
-            }
-        }
-        ui_sound_timer.finish();
-
         // Initialize game systems.
         // CombatSystem + PathfindingSystem live on GameLogic (sole host authority).
         let camera_rules_timer = BootStageTimer::start("boot.camera_rules_options_load");
@@ -1332,7 +1309,6 @@ impl CnCGameEngine {
             audio_output,
             background_music: None,
             sound_effects: Vec::new(),
-            ui_sound_cache,
             draw_module_name_cache: std::cell::RefCell::new(HashMap::new()),
             kind_name_cache: std::cell::RefCell::new(HashMap::new()),
 

@@ -4,7 +4,7 @@
 //! their faction (USA, China, GLA) and general type for skirmish and multiplayer games.
 
 use super::{
-    colors, sound_files, utils, ClickSpring, Interactive, KeyCode, MouseButton, Renderable, Screen,
+    colors, utils, ClickSpring, Interactive, KeyCode, MouseButton, Renderable, Screen,
     UIEvent, UIRenderContext,
 };
 use crate::{game_logic::GameMode, localization};
@@ -349,9 +349,7 @@ impl FactionSelectionScreen {
                 btn.selected = btn.faction == faction;
             }
 
-            self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                sound_files::BUTTON_CLICK.to_string(),
-            ));
+            self.pending_events.push(UIEvent::PlayGuiClick);
             return None;
         }
 
@@ -373,9 +371,7 @@ impl FactionSelectionScreen {
                 btn.selected = btn.general == general;
             }
 
-            self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                sound_files::BUTTON_CLICK.to_string(),
-            ));
+            self.pending_events.push(UIEvent::PlayGuiClick);
             return None;
         }
 
@@ -509,7 +505,6 @@ impl Interactive for FactionSelectionScreen {
 
         // Check faction button hovers
         for button in &mut self.faction_buttons {
-            let was_hovered = button.hovered;
             let is_hovered = button.contains_point(x, y);
 
             if is_hovered {
@@ -519,16 +514,10 @@ impl Interactive for FactionSelectionScreen {
 
             button.hovered = is_hovered;
 
-            if is_hovered && !was_hovered {
-                self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                    sound_files::BUTTON_HOVER.to_string(),
-                ));
-            }
         }
 
         // Check general button hovers
         for button in &mut self.general_buttons {
-            let was_hovered = button.hovered;
             let is_hovered = button.contains_point(x, y) && button.enabled;
 
             if is_hovered {
@@ -538,11 +527,6 @@ impl Interactive for FactionSelectionScreen {
 
             button.hovered = is_hovered;
 
-            if is_hovered && !was_hovered {
-                self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                    sound_files::BUTTON_HOVER.to_string(),
-                ));
-            }
         }
 
         handled
@@ -556,9 +540,7 @@ impl Interactive for FactionSelectionScreen {
         match key {
             KeyCode::Escape => {
                 // Go back to main menu
-                self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                    sound_files::BUTTON_CLICK.to_string(),
-                ));
+                self.pending_events.push(UIEvent::PlayGuiClick);
                 self.pending_events
                     .push(UIEvent::ChangeScreen(Screen::MainMenu));
                 true
@@ -566,9 +548,7 @@ impl Interactive for FactionSelectionScreen {
             KeyCode::Enter => {
                 // Start game if ready
                 if self.is_ready_to_start() {
-                    self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                        sound_files::BUTTON_CLICK.to_string(),
-                    ));
+                    self.pending_events.push(UIEvent::PlayGuiClick);
                     self.pending_events.push(UIEvent::StartGame {
                         mode: GameMode::Skirmish,
                         faction: format!("{:?}", self.selected_faction.unwrap()),

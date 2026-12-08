@@ -5,7 +5,7 @@
 
 use super::{
     ClickSpring, Interactive, KeyCode, MouseButton, Renderable, Screen, UIEvent, UIRenderContext,
-    layout, sound_files, utils,
+    layout, utils,
 };
 use crate::localization;
 use crate::save_load::{
@@ -165,14 +165,9 @@ impl SaveLoadMenu {
                 .map(|index| index < self.save_files.len())
                 .unwrap_or(false);
 
-        if is_over_button || is_over_entry {
-            self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                sound_files::BUTTON_HOVER.to_string(),
-            ));
-            true
-        } else {
-            false
-        }
+        // C++ standard pushbuttons and save/load listboxes have no ordinary hover
+        // sound (GadgetPushButton.cpp; GadgetListBox.cpp audioFeedback is combo-only).
+        is_over_button || is_over_entry
     }
 
     pub fn handle_mouse_click(&mut self, x: i32, y: i32, button: MouseButton) -> Option<UIEvent> {
@@ -263,9 +258,6 @@ impl SaveLoadMenu {
                 if self.mode == SaveLoadMode::Save {
                     self.save_name_input = self.save_files[next].display_name.clone();
                 }
-                self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                    sound_files::BUTTON_HOVER.to_string(),
-                ));
                 true
             }
             KeyCode::Down => {
@@ -278,9 +270,6 @@ impl SaveLoadMenu {
                 if self.mode == SaveLoadMode::Save {
                     self.save_name_input = self.save_files[next].display_name.clone();
                 }
-                self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                    sound_files::BUTTON_HOVER.to_string(),
-                ));
                 true
             }
             KeyCode::Backspace => {
@@ -291,9 +280,7 @@ impl SaveLoadMenu {
                 true
             }
             KeyCode::F5 if self.mode == SaveLoadMode::Save => {
-                self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                    sound_files::BUTTON_CLICK.to_string(),
-                ));
+                self.pending_events.push(UIEvent::PlayGuiClick);
                 self.pending_events.push(UIEvent::SaveGame {
                     slot: "quicksave".to_string(),
                     display_name: Self::text("save_load.quick_save_name", "Quick Save"),
@@ -303,9 +290,7 @@ impl SaveLoadMenu {
                 true
             }
             KeyCode::F9 if self.mode == SaveLoadMode::Load => {
-                self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                    sound_files::BUTTON_CLICK.to_string(),
-                ));
+                self.pending_events.push(UIEvent::PlayGuiClick);
                 self.pending_events
                     .push(UIEvent::LoadGame("quicksave".to_string()));
                 true
@@ -563,9 +548,7 @@ impl SaveLoadMenu {
     }
 
     fn play_click_sound(&mut self) {
-        self.pending_events.push(UIEvent::PlaySoundEffectPath(
-            sound_files::BUTTON_CLICK.to_string(),
-        ));
+        self.pending_events.push(UIEvent::PlayGuiClick);
     }
 
     fn sanitize_slot_name(name: &str) -> String {
@@ -1007,6 +990,20 @@ mod tests {
             menu.drain_pending_events()
                 .iter()
                 .all(|event| { !matches!(event, UIEvent::SaveGame { .. }) })
+        );
+    }
+
+    #[test]
+    fn standard_targets_do_not_emit_hover_audio_on_mouse_move() {
+        let mut menu = SaveLoadMenu::new(SaveLoadMode::Load);
+        let (confirm, _, _) = menu.action_button_rects();
+        let (x, y) = SaveLoadMenu::click_rect(confirm);
+
+        assert!(menu.handle_mouse_move(x, y));
+        assert!(menu.handle_mouse_move(x, y));
+        assert!(
+            menu.drain_pending_events().is_empty(),
+            "retail standard save/load buttons emit no hover audio"
         );
     }
 

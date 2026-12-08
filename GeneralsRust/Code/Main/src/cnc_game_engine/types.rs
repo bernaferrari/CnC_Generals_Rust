@@ -922,7 +922,6 @@ pub struct CnCGameEngine {
     pub(crate) audio_output: Option<Arc<MixerDeviceSink>>,
     pub(crate) background_music: Option<Player>,
     pub(crate) sound_effects: Vec<Player>,
-    pub(crate) ui_sound_cache: HashMap<String, Arc<[u8]>>,
     /// Draw-module class names keyed by object template. Filled only when the
     /// asset manager actually has that definition, and cleared on world replace.
     pub(crate) draw_module_name_cache:

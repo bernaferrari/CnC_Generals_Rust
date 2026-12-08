@@ -2866,9 +2866,6 @@ impl CnCGameEngine {
                 UIEvent::RestartMission => {
                     self.restart_mission_from_ui()?;
                 }
-                UIEvent::PlaySoundEffectPath(path) => {
-                    self.play_ui_sound_effect(path);
-                }
                 UIEvent::PlayGuiClick => {
                     #[cfg(feature = "game_client")]
                     self.with_receiving_menu_effects(|effects| {
@@ -3115,7 +3112,7 @@ mod tests {
             ui.transition_to_screen(Screen::GameHUD);
             assert!(matches!(
                 ui.pop_event(),
-                Some(crate::ui::UIEvent::PlaySoundEffectPath(_))
+                Some(crate::ui::UIEvent::PlayGuiClick)
             ));
             if placement_pending {
                 ui.game_hud_mut()

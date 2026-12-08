@@ -91,6 +91,46 @@ fn finite_pcm(sample: f32, frames: usize) -> rodio::buffer::SamplesBuffer {
         vec![sample; frames],
     )
 }
+
+#[test]
+fn miles_lowpass_is_frequency_selective_not_scalar_gain() {
+    fn sine_pcm(frequency: f32, frames: usize) -> rodio::buffer::SamplesBuffer {
+        let sample_rate = 44_100.0;
+        let samples = (0..frames)
+            .map(|index| {
+                (2.0 * std::f32::consts::PI * frequency * index as f32 / sample_rate).sin() * 0.8
+            })
+            .collect::<Vec<_>>();
+        rodio::buffer::SamplesBuffer::new(
+            NonZeroU16::new(1).expect("channels"),
+            NonZeroU32::new(44_100).expect("sample_rate"),
+            samples,
+        )
+    }
+    fn steady_rms(source: MilesLowPassSource, frames: usize) -> f32 {
+        let samples = source.take(frames).collect::<Vec<_>>();
+        let steady = &samples[1_024..];
+        (steady.iter().map(|sample| sample * sample).sum::<f32>() / steady.len() as f32).sqrt()
+    }
+
+    const FRAMES: usize = 8_192;
+    // Cutoff is 25% of Nyquist (5512.5 Hz at 44.1 kHz). A 11 kHz tone is
+    // attenuated strongly, while a 440 Hz tone remains essentially intact.
+    let high = steady_rms(
+        MilesLowPassSource::new(Box::new(sine_pcm(11_000.0, FRAMES)), 0.25),
+        FRAMES,
+    );
+    let low = steady_rms(
+        MilesLowPassSource::new(Box::new(sine_pcm(440.0, FRAMES)), 0.25),
+        FRAMES,
+    );
+    assert!(
+        high < low * 0.35,
+        "occlusion did not selectively attenuate highs: high={high}, low={low}"
+    );
+    assert!(low > 0.45, "low-frequency passthrough RMS was {low}");
+}
+
 #[test]
 fn cue_limits_and_interruptions_follow_each_managers_playing_list() {
     if std::env::var_os(CHILD_MODE).is_none() {
@@ -249,7 +289,6 @@ fn offline_managers_keep_live_stream_sliders_and_pause_on_the_receiving_sinks() 
                 RodioSinkState::new(
                     RodioVoice::Flat(sink),
                     1.0,
-                    1.0,
                     None,
                     (10.0, 100.0),
                     None,
@@ -342,7 +381,6 @@ fn offline_flat_voice_preserves_pause_volume_completion_and_registry_removal() {
         RodioSinkState::new(
             RodioVoice::Flat(sink),
             0.5,
-            1.0,
             None,
             (10.0, 100.0),
             None,
@@ -391,7 +429,6 @@ fn offline_spatial_voice_preserves_listener_pan_and_volume_controls() {
         RodioSinkState::new(
             RodioVoice::Spatial(sink),
             0.5,
-            1.0,
             Some(Coord3D {
                 x: 1.0,
                 y: 0.0,
@@ -450,7 +487,6 @@ fn offline_voice_registry_serializes_concurrent_hook_controls() {
         RodioSinkState::new(
             RodioVoice::Flat(sink),
             0.5,
-            1.0,
             None,
             (10.0, 100.0),
             None,
@@ -544,8 +580,11 @@ fn offline_positional_occlusion_survives_volume_refreshes() {
         sample_format: hound::SampleFormat::Int,
     };
     let mut writer = hound::WavWriter::create(&path, spec).unwrap();
-    for _ in 0..44_100 {
-        writer.write_sample(13_000_i16).unwrap();
+    for index in 0..44_100 {
+        let phase = 2.0 * std::f32::consts::PI * 11_000.0 * index as f32 / 44_100.0;
+        writer
+            .write_sample((phase.sin() * 13_000.0) as i16)
+            .unwrap();
     }
     writer.finalize().unwrap();
 
@@ -599,6 +638,10 @@ fn offline_positional_occlusion_survives_volume_refreshes() {
         occluded > 0.005,
         "occluded positional playback produced no measurable PCM: {occluded}"
     );
+    assert!(
+        occluded < 0.20,
+        "off-screen positional occlusion did not attenuate high-frequency PCM: {occluded}"
+    );
 
     // The per-frame positional refresh must not erase the one-time occlusion term.
     hook.set_event_volume(&event);
@@ -620,7 +663,7 @@ fn music_loop_queries_follow_only_samples_consumed_by_the_receiving_mixer() {
         let hook = empty_hook();
         hook.sinks.lock().unwrap().insert(
             1001,
-            RodioSinkState::new(voice, 1.0, 1.0, None, (0.0, 0.0), loops),
+            RodioSinkState::new(voice, 1.0, None, (0.0, 0.0), loops),
         );
         (hook, output)
     }

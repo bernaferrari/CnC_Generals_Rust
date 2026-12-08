@@ -153,6 +153,112 @@ impl RodioVoice {
 }
 
 #[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
+#[derive(Clone, Copy)]
+struct LowPassCoefficients {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+}
+
+#[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
+#[derive(Clone, Copy, Default)]
+struct LowPassChannelState {
+    x1: f32,
+    x2: f32,
+    y1: f32,
+    y2: f32,
+}
+
+/// Frequency-selective positional occlusion.
+///
+/// C++ delegates this to `AIL_set_3D_sample_occlusion`; Miles/AIL does not publish
+/// the exact filter topology it uses. This second-order Butterworth low-pass is the
+/// correct-order approximation: the authored `LowPassCutoff` percentage selects the
+/// cutoff as a fraction of the source Nyquist frequency, independently per channel.
+/// The remaining gap is exact AIL filter topology/phase response, not the audible
+/// frequency-selective behavior.
+#[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
+struct MilesLowPassSource {
+    input: Box<dyn Source<Item = f32> + Send>,
+    coefficients: LowPassCoefficients,
+    channels: Vec<LowPassChannelState>,
+    channel_cursor: usize,
+}
+
+#[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
+impl MilesLowPassSource {
+    fn new(input: Box<dyn Source<Item = f32> + Send>, cutoff_fraction: f32) -> Self {
+        let sample_rate = input.sample_rate().get() as f32;
+        let nyquist = sample_rate * 0.5;
+        let cutoff = (nyquist * cutoff_fraction.clamp(0.0, 1.0)).clamp(1.0, nyquist * 0.99);
+        let omega = 2.0 * std::f32::consts::PI * cutoff / sample_rate;
+        let sin_omega = omega.sin();
+        let cos_omega = omega.cos();
+        // Q = 1/sqrt(2) gives a maximally flat second-order Butterworth response.
+        let alpha = sin_omega / (2.0 * std::f32::consts::FRAC_1_SQRT_2);
+        let a0 = 1.0 + alpha;
+        let coefficients = LowPassCoefficients {
+            b0: ((1.0 - cos_omega) * 0.5) / a0,
+            b1: (1.0 - cos_omega) / a0,
+            b2: ((1.0 - cos_omega) * 0.5) / a0,
+            a1: (-2.0 * cos_omega) / a0,
+            a2: (1.0 - alpha) / a0,
+        };
+        let channels = vec![LowPassChannelState::default(); input.channels().get() as usize];
+        Self {
+            input,
+            coefficients,
+            channels,
+            channel_cursor: 0,
+        }
+    }
+}
+
+#[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
+impl Iterator for MilesLowPassSource {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let input = self.input.next()?;
+        if self.channel_cursor >= self.channels.len() {
+            self.channel_cursor = 0;
+        }
+        let state = &mut self.channels[self.channel_cursor];
+        let coefficients = self.coefficients;
+        let output = coefficients.b0 * input + coefficients.b1 * state.x1 + coefficients.b2 * state.x2
+            - coefficients.a1 * state.y1
+            - coefficients.a2 * state.y2;
+        state.x2 = state.x1;
+        state.x1 = input;
+        state.y2 = state.y1;
+        state.y1 = output;
+        self.channel_cursor = (self.channel_cursor + 1) % self.channels.len();
+        Some(output)
+    }
+}
+
+#[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
+impl Source for MilesLowPassSource {
+    fn current_span_len(&self) -> Option<usize> {
+        self.input.current_span_len()
+    }
+
+    fn channels(&self) -> rodio::ChannelCount {
+        self.input.channels()
+    }
+
+    fn sample_rate(&self) -> rodio::SampleRate {
+        self.input.sample_rate()
+    }
+
+    fn total_duration(&self) -> Option<std::time::Duration> {
+        self.input.total_duration()
+    }
+}
+
+#[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
 pub(super) struct RodioPlaybackHook {
     // THREAD: kept as Mutex - the hook is published as `Arc<dyn SoundPlaybackHook>`
     // (Send + Sync) and is reachable from the rodio callback thread.
@@ -170,10 +276,6 @@ pub(super) struct RodioSinkState {
     // Each voice is owned by its registry; rodio shares its internal player controls.
     sink: RodioVoice,
     base_volume: Real,
-    /// Residual loudness from the one-time Miles occlusion decision at sample start.
-    /// `1.0` is unoccluded; an off-screen positional sample keeps `LowPassFreq` here
-    /// for its whole lifetime, independent of later base-volume refreshes.
-    occlusion_gain: Real,
     position: Option<Coord3D>,
     min_distance: Real,
     max_distance: Real,
@@ -185,7 +287,6 @@ impl RodioSinkState {
     fn new(
         sink: RodioVoice,
         base_volume: Real,
-        occlusion_gain: Real,
         position: Option<Coord3D>,
         ranges: (Real, Real),
         completed_music_loops: Option<Arc<AtomicI32>>,
@@ -194,7 +295,6 @@ impl RodioSinkState {
         Self {
             sink,
             base_volume,
-            occlusion_gain,
             position,
             min_distance,
             max_distance,
@@ -348,7 +448,7 @@ impl RodioPlaybackHook {
     }
 
     fn effective_volume(&self, state: &RodioSinkState) -> Real {
-        let base = state.base_volume * state.occlusion_gain;
+        let base = state.base_volume;
         if let Some(pos) = state.position.as_ref() {
             base * self.calculate_3d_volume_falloff(pos, state.min_distance, state.max_distance)
         } else {
@@ -442,9 +542,10 @@ impl RodioPlaybackHook {
             )
         })?;
         #[cfg(feature = "audio")]
-        let source = Self::decode_source(&file_path, audio_data)?;
+        let mut source = Self::decode_source(&file_path, audio_data)?;
         #[cfg(not(feature = "audio"))]
-        let source = Decoder::new(Cursor::new(CachedAudioBytes(audio_data)))
+        let mut source = Decoder::new(Cursor::new(CachedAudioBytes(audio_data)))
+            .map(|decoder| Box::new(decoder) as Box<dyn Source<Item = f32> + Send>)
             .map_err(|error| format!("Failed to decode audio file '{file_path}': {error}"))?;
         #[cfg(all(test, not(target_arch = "wasm32")))]
         let stream_handle = if self.offline_mixer.is_some() {
@@ -464,7 +565,7 @@ impl RodioPlaybackHook {
         // Music/Streaming streams (shift is re-added on later slider changes
         // via adjustPlayingVolume — see set_event_volume below).
         let volume = miles_initial_slider_volume(event, &sliders);
-        let mut occlusion_gain = 1.0;
+        let mut occlusion_low_pass = None;
         let position = event
             .is_positional_audio()
             .then(|| miles_event_world_position(event));
@@ -479,9 +580,13 @@ impl RodioPlaybackHook {
                     let on_screen = on_screen.unwrap_or(true);
                     if !on_screen {
                         // C++ AIL_set_3D_sample_occlusion(sample, 1.0 - m_lowPassFreq).
-                        // Miles owns that occlusion for the sample lifetime; keep the
-                        // residual gain separately so volume refreshes cannot erase it.
-                        occlusion_gain = info.low_pass_freq.clamp(0.0, 1.0);
+                        // `m_lowPassFreq` itself is the authored maximum-frequency
+                        // percentage (AudioEventInfo.h:93). Occlusion is fixed for the
+                        // sample lifetime and is frequency-selective, not scalar gain.
+                        let cutoff = info.low_pass_freq.clamp(0.0, 1.0);
+                        if cutoff < 1.0 {
+                            occlusion_low_pass = Some(cutoff);
+                        }
                     }
                 }
             }
@@ -534,6 +639,9 @@ impl RodioPlaybackHook {
         // C++ MilesAudioManager::playStream (MilesAudioManager.cpp:2762-2764)
         // AIL_set_stream_loop_count(stream, INFINITE_LOOP_COUNT) for AT_Music.
         let pitch = if (pitch - 1.0).abs() > 0.01 { pitch } else { 1.0 };
+        if let Some(cutoff) = occlusion_low_pass {
+            source = Box::new(MilesLowPassSource::new(source, cutoff));
+        }
         let completed_music_loops = voice.append_event(source.speed(pitch), music_repeats_source_infinitely(event));
         let (min_distance, max_distance) = miles_positional_ranges(
             event.get_audio_event_info().as_deref(),
@@ -543,7 +651,6 @@ impl RodioPlaybackHook {
         let state = RodioSinkState::new(
             voice,
             volume,
-            occlusion_gain,
             position,
             (min_distance, max_distance),
             completed_music_loops,
@@ -642,10 +749,10 @@ impl SoundPlaybackHook for RodioPlaybackHook {
         let Some(state) = sinks.get_mut(&handle) else {
             return;
         };
-        // Miles receives the raw event × slider product as sample volume; occlusion
-        // remains a separate mixer term for the sample lifetime.
+        // Miles receives the raw event × slider product as sample volume. Occlusion
+        // lives in the decoded source's low-pass filter rather than in volume gain.
         state.base_volume = volume;
-        state.sink.set_volume(state.base_volume * state.occlusion_gain);
+        state.sink.set_volume(state.base_volume);
     }
 
     fn music_loop_count(&self, handle: AudioHandle) -> Int {

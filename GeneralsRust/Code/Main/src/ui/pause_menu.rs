@@ -4,7 +4,7 @@
 //! providing options to resume, adjust settings, save/load, or exit to main menu.
 
 use super::{
-    layout, sound_files, utils, ClickSpring, Interactive, KeyCode, MouseButton, Renderable, Screen,
+    layout, utils, ClickSpring, Interactive, KeyCode, MouseButton, Renderable, Screen,
     UIEvent, UIRenderContext,
 };
 use crate::game_logic::GameMode;
@@ -205,9 +205,7 @@ impl PauseMenu {
         }
 
         if let Some(action) = clicked_action {
-            self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                sound_files::BUTTON_CLICK.to_string(),
-            ));
+            self.pending_events.push(UIEvent::PlayGuiClick);
             return self.handle_button_action(action);
         }
 
@@ -370,11 +368,6 @@ impl Interactive for PauseMenu {
             if is_hovered != was_hovered {
                 button.set_hovered(is_hovered);
 
-                if is_hovered {
-                    self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                        sound_files::BUTTON_HOVER.to_string(),
-                    ));
-                }
             }
         }
 
@@ -394,9 +387,7 @@ impl Interactive for PauseMenu {
             KeyCode::Enter => {
                 // Activate hovered button
                 if let Some(action) = self.hovered_action {
-                    self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                        sound_files::BUTTON_CLICK.to_string(),
-                    ));
+                    self.pending_events.push(UIEvent::PlayGuiClick);
                     if let Some(event) = self.handle_button_action(action) {
                         self.pending_events.push(event);
                     }
@@ -411,9 +402,7 @@ impl Interactive for PauseMenu {
                         "{}",
                         Self::text("pause.log.quick_save", "Quick save triggered")
                     );
-                    self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                        sound_files::BUTTON_CLICK.to_string(),
-                    ));
+                    self.pending_events.push(UIEvent::PlayGuiClick);
                     self.pending_events.push(UIEvent::SaveGame {
                         slot: "quicksave".to_string(),
                         display_name: Self::text("pause.quick_save_name", "Quick Save"),
@@ -436,9 +425,7 @@ impl Interactive for PauseMenu {
                         "{}",
                         Self::text("pause.log.quick_load", "Quick load triggered")
                     );
-                    self.pending_events.push(UIEvent::PlaySoundEffectPath(
-                        sound_files::BUTTON_CLICK.to_string(),
-                    ));
+                    self.pending_events.push(UIEvent::PlayGuiClick);
                     self.pending_events
                         .push(UIEvent::LoadGame("quicksave".to_string()));
                     return true;
