@@ -476,6 +476,7 @@ fn typed_world_round_trips_exact_shroud_tail() {
     let mut world = WorldSnapshot::default();
     world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     world.shroud = ShroudSnapshot {
+        partition_grid_pending_undo_reveals: Vec::new(),
         grid: Some(ShroudGridSnapshot {
             width: 2,
             height: 1,
