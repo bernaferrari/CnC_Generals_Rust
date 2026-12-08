@@ -173,6 +173,7 @@ impl GameLogic {
                 }
                 obj.tick_selection_flash();
                 obj.tick_faerie_fire(self.frame);
+                obj.tick_status_damage(self.frame);
                 obj.tick_eject_invulnerable(self.frame);
                 let defection_flash = obj.tick_defection_helper(self.frame, defection_fx_available);
                 // Snapshot FireWeaponPower residual before further mut uses.

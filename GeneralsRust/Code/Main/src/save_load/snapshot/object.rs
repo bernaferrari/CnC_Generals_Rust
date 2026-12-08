@@ -326,6 +326,12 @@ pub struct ObjectStatusSnapshot {
     /// C++ StatusDamageHelper::m_frameToHeal (absolute expiry frame).
     #[serde(default)]
     pub faerie_fire_until_frame: u32,
+    /// C++ StatusDamageHelper::m_statusToHeal ("" = none).
+    #[serde(default)]
+    pub status_damage_tracked: String,
+    /// C++ StatusDamageHelper::m_frameToHeal for the tracked status.
+    #[serde(default)]
+    pub status_damage_heal_frame: u32,
     /// C++ DISABLED_HELD (`Object.cpp:4150` disabled mask). Script NAMED_SET_HELD.
     #[serde(default)]
     pub disabled_held: bool,
@@ -399,6 +405,8 @@ impl Default for ObjectStatusSnapshot {
             parachute_landing_override_set: false,
             faerie_fire: false,
             faerie_fire_until_frame: 0,
+            status_damage_tracked: String::new(),
+            status_damage_heal_frame: 0,
             disabled_held: false,
             disabled_held_until_frame: 0,
         }

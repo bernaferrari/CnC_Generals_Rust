@@ -894,6 +894,8 @@ impl Object {
                 .map(super::turret_ai_state::TurretAiState::from_spawn),
             ai_attitude: 0, // HostAiAttitude::Normal
             repulsor_until_frame: 0,
+            status_damage_tracked: String::new(),
+            status_damage_heal_frame: 0,
             last_damage_source: None,
             last_damage_source_template: String::new(),
             last_damage_source_player_mask: 0,
@@ -1579,6 +1581,8 @@ impl Object {
                 .map(super::turret_ai_state::TurretAiState::from_spawn),
             ai_attitude: 0, // HostAiAttitude::Normal
             repulsor_until_frame: 0,
+            status_damage_tracked: String::new(),
+            status_damage_heal_frame: 0,
             last_damage_source: None,
             last_damage_source_template: String::new(),
             last_damage_source_player_mask: 0,

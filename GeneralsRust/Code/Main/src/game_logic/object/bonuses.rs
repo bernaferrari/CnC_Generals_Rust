@@ -478,21 +478,99 @@ impl Object {
         duration_frames: u32,
         current_frame: u32,
     ) {
-        let until = current_frame.saturating_add(duration_frames.max(1));
+        // C++ StatusDamageHelper::doStatusDamage (StatusDamageHelper.cpp:56-68):
+        // sets ANY ObjectStatusTypes bit, clears a previously different tracked
+        // one, and stores m_frameToHeal = now + floor(duration). The duration
+        // arrives already ceil'd to whole frames (ActiveBody.cpp:462-464), so
+        // the C++ floor is identity; a zero duration is legal and clears on the
+        // next tick. Re-applying the same status only resets the deadline.
         let key = status_name.to_ascii_uppercase();
-        match key.as_str() {
-            "FAERIE_FIRE" => {
-                self.apply_faerie_fire(until);
+        if key.is_empty() || key == "NONE" {
+            return;
+        }
+        if !self.status_damage_tracked.is_empty() && self.status_damage_tracked != key {
+            let old = std::mem::take(&mut self.status_damage_tracked);
+            self.set_named_object_status(&old, false);
+            self.status_damage_heal_frame = 0;
+        }
+        self.set_named_object_status(&key, true);
+        let until = current_frame.saturating_add(duration_frames);
+        if key == "FAERIE_FIRE" {
+            // Legacy residual readers (weapon-bonus paint queries, snapshots)
+            // track the same deadline through faerie_fire_until_frame.
+            self.faerie_fire_until_frame = until;
+        }
+        self.status_damage_tracked = key;
+        self.status_damage_heal_frame = until;
+    }
+
+    /// C++ Object::setStatus/clearStatus for the StatusDamageHelper path:
+    /// writes the OBJECT_STATUS_* bit by name. Statuses with a dedicated
+    /// ObjectStatus residual field update it; the raw mask bit is kept in
+    /// step for mask consumers (the STEALTHED/DETECTED/BOOBY_TRAPPED trio is
+    /// projected from its bool fields instead of the stored mask).
+    pub(crate) fn set_named_object_status(&mut self, name: &str, v: bool) {
+        match name {
+            "DESTROYED" => self.status.destroyed = v,
+            "UNDER_CONSTRUCTION" => self.status.under_construction = v,
+            "UNSELECTABLE" => self.status.unselectable = v,
+            "NO_COLLISIONS" => self.status.no_collisions = v,
+            "AIRBORNE_TARGET" => self.status.airborne_target = v,
+            "PARACHUTING" => self.status.parachuting = v,
+            "REPULSOR" => self.status.repulsor = v,
+            "HIJACKED" => self.status.hijacked = v,
+            "WET" => self.status.wet = v,
+            "IS_FIRING_WEAPON" => self.status.is_firing_weapon = v,
+            "STEALTHED" => self.status.stealthed = v,
+            "DETECTED" => self.status.detected = v,
+            "SOLD" => self.status.sold = v,
+            "RECONSTRUCTING" => self.status.reconstructing = v,
+            "MASKED" => self.status.masked = v,
+            "IS_ATTACKING" => self.status.attacking = v,
+            "USING_ABILITY" => self.status.using_ability = v,
+            "IS_AIMING_WEAPON" => self.status.is_aiming_weapon = v,
+            "IGNORING_STEALTH" => self.status.ignoring_stealth = v,
+            "IS_CARBOMB" => self.status.is_carbomb = v,
+            "DECK_HEIGHT_OFFSET" => self.status.deck_height_offset = v,
+            "FAERIE_FIRE" => self.status.faerie_fire = v,
+            "KILLING_SELF" => self.status.missile_killing_self = v,
+            "BOOBY_TRAPPED" => self.status.booby_trapped = v,
+            "DISGUISED" => self.status.disguised = v,
+            "DEPLOYED" => self.status.deployed = v,
+            _ => {}
+        }
+        // CAN_ATTACK / NO_ATTACK / IMMOBILE / NO_ATTACK_FROM_AI / CAN_STEALTH /
+        // riders and every unnamed bit live only in the raw mask.
+        if matches!(name, "STEALTHED" | "DETECTED" | "BOOBY_TRAPPED") {
+            return;
+        }
+        if let Some(idx) =
+            crate::game_logic::host_enum_table_residual::object_status_bit_name_index(name)
+        {
+            if idx < 64 {
+                let bit = 1u64 << idx;
+                if v {
+                    self.core.object_status_bits |= bit;
+                } else {
+                    self.core.object_status_bits &= !bit;
+                }
             }
-            "REPULSOR" => {
-                self.set_status_repulsor(true);
-                // No dedicated timer residual yet — clear on next tick if needed.
-            }
-            "CAN_ATTACK" | "IS_ATTACKING" => {
-                // Non-timer status peels: ignore for damage residual.
-            }
-            _ => {
-                // Unknown status residual: no-op fail-closed (no HP damage).
+        }
+    }
+
+    /// C++ StatusDamageHelper::update residual: the sleep-driven helper clears
+    /// the tracked status once the logic frame reaches m_frameToHeal
+    /// (StatusDamageHelper.cpp:41-48, clearStatusCondition).
+    pub fn tick_status_damage(&mut self, current_frame: u32) {
+        if self.status_damage_tracked.is_empty() {
+            return;
+        }
+        if current_frame >= self.status_damage_heal_frame {
+            let old = std::mem::take(&mut self.status_damage_tracked);
+            self.set_named_object_status(&old, false);
+            self.status_damage_heal_frame = 0;
+            if old == "FAERIE_FIRE" {
+                self.faerie_fire_until_frame = 0;
             }
         }
     }

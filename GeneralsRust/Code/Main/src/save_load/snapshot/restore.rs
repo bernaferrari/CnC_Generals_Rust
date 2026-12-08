@@ -898,6 +898,8 @@ impl SnapshotBuilder {
         object.status.parachute_landing_override_set = status.parachute_landing_override_set;
         object.status.faerie_fire = status.faerie_fire;
         object.faerie_fire_until_frame = status.faerie_fire_until_frame;
+        object.status_damage_tracked = status.status_damage_tracked.clone();
+        object.status_damage_heal_frame = status.status_damage_heal_frame;
         object.status.disabled_held = status.disabled_held;
         object.status.disabled_held_until_frame = status.disabled_held_until_frame;
 

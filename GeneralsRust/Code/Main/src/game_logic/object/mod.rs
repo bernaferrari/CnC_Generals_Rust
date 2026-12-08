@@ -1821,6 +1821,15 @@ pub struct Object {
     /// 0 while inactive or for permanent script-set repulsor (no auto-clear).
     #[serde(default)]
     pub repulsor_until_frame: u32,
+    /// C++ StatusDamageHelper::m_statusToHeal residual: uppercase OBJECT_STATUS
+    /// bit name currently timed to clear ("" = none). One tracked status per
+    /// object; a different incoming status clears the previous one.
+    #[serde(default)]
+    pub status_damage_tracked: String,
+    /// C++ StatusDamageHelper::m_frameToHeal residual: absolute logic frame
+    /// when the tracked damage status is cleared (0 = inactive).
+    #[serde(default)]
+    pub status_damage_heal_frame: u32,
     /// C++ BodyModule last damage source residual (Passive WaitForAttack).
     /// Set when damage is applied with a known attacker id.
     #[serde(default)]

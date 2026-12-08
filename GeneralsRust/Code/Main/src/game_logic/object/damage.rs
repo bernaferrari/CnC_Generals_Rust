@@ -826,14 +826,14 @@ impl Object {
             else {
                 unreachable!("sim dispatch must select status for its damage type")
             };
+            // C++ ActiveBody.cpp:460-464 calls doStatusDamage unconditionally
+            // with REAL_TO_INT_CEIL(frames); the helper floors that integer
+            // (identity) and a zero duration simply expires on the next tick.
             let frames = status_decision.frames_to_status_for.max(0) as u32;
-            if frames > 0 {
-                // C++ ActiveBody.cpp:460-464 doStatusDamage(m_damageStatusType).
-                // Default OBJECT_STATUS_NONE: no paint. Avenger authors FAERIE_FIRE.
-                if let Some(name) = context.status_name() {
-                    if !name.is_empty() && !name.eq_ignore_ascii_case("NONE") {
-                        self.do_status_damage(name, frames.max(1), frame);
-                    }
+            // Default OBJECT_STATUS_NONE: no paint. Avenger authors FAERIE_FIRE.
+            if let Some(name) = context.status_name() {
+                if !name.is_empty() && !name.eq_ignore_ascii_case("NONE") {
+                    self.do_status_damage(name, frames, frame);
                 }
             }
             if amount > 0.0 || context.is_kill() {
@@ -1883,6 +1883,36 @@ mod tests {
         o.do_status_damage("FAERIE_FIRE", 5, 20);
         assert_eq!(o.faerie_fire_until_frame, 25);
         assert!(o.is_faerie_fire());
+    }
+
+    #[test]
+    fn non_faerie_status_applies_bit_and_expires_on_timer() {
+        // C++ StatusDamageHelper.cpp:56-68: ANY authored ObjectStatusTypes bit
+        // is set for the duration and cleared when the timer expires.
+        let mut o = vehicle("StatusImmobile", 48, 100.0);
+        o.do_status_damage("IMMOBILE", 30, 10);
+        assert!(o.has_object_status_bit("IMMOBILE"));
+        assert_eq!(o.status_damage_heal_frame, 40);
+        o.tick_status_damage(39);
+        assert!(o.has_object_status_bit("IMMOBILE"));
+        o.tick_status_damage(40);
+        assert!(!o.has_object_status_bit("IMMOBILE"));
+        assert!(o.status_damage_tracked.is_empty());
+    }
+
+    #[test]
+    fn different_status_clears_previous_tracked_bit() {
+        // C++ StatusDamageHelper.cpp:60-63: a different incoming status clears
+        // the previously tracked one instead of stacking bits.
+        let mut o = vehicle("StatusSwap", 49, 100.0);
+        o.do_status_damage("IMMOBILE", 100, 0);
+        assert!(o.has_object_status_bit("IMMOBILE"));
+        o.do_status_damage("REPULSOR", 60, 10);
+        assert!(!o.has_object_status_bit("IMMOBILE"));
+        assert!(o.status.repulsor);
+        assert_eq!(o.status_damage_tracked, "REPULSOR");
+        o.tick_status_damage(70);
+        assert!(!o.status.repulsor);
     }
 
     #[test]
