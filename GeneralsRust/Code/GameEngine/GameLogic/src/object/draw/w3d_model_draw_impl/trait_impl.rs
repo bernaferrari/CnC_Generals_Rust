@@ -1,4 +1,8 @@
 impl Module for W3DModelDraw {
+    fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
+        crate::object::draw::draw_module_cast_token::<Self>()
+    }
+
     fn on_drawable_bound_to_object(&mut self) {
         self.seed_hex_color_from_owner();
         self.apply_receives_dynamic_lights();

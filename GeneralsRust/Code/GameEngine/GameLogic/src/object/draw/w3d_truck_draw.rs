@@ -833,6 +833,10 @@ impl Drop for W3DTruckDraw {
 }
 
 impl Module for W3DTruckDraw {
+    fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
+        crate::object::draw::draw_module_cast_token::<Self>()
+    }
+
     fn on_object_created(&mut self) {
         self.base.on_object_created();
         if let Some(owner_id) = self

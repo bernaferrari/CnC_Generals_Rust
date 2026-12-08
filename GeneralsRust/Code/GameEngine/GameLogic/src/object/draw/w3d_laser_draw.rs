@@ -561,6 +561,10 @@ impl W3DLaserDraw {
 }
 
 impl Module for W3DLaserDraw {
+    fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
+        crate::object::draw::draw_module_cast_token::<Self>()
+    }
+
     fn on_drawable_bound_to_object(&mut self) {}
     fn on_delete(&mut self) {
         self.release_scene_lines();
@@ -882,6 +886,23 @@ impl LaserDrawInterface for W3DLaserDraw {
         driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
     ) {
         W3DLaserDraw::draw_from_update(self, input, driver);
+    }
+
+    fn laser_texture_name(&self) -> String {
+        W3DLaserDraw::texture_name(self).to_string()
+    }
+
+    fn geometry_with_services(
+        &mut self,
+        input: LaserDrawInput,
+        texture_aspect: Real,
+        terrain_height: &mut dyn FnMut(Real, Real) -> Option<Real>,
+    ) -> Vec<SceneLineDesc> {
+        W3DLaserDraw::geometry_with_services(self, input, texture_aspect, terrain_height)
+    }
+
+    fn current_geometry(&self) -> Vec<SceneLineDesc> {
+        W3DLaserDraw::current_geometry(self)
     }
 }
 

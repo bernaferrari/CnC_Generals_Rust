@@ -518,6 +518,10 @@ impl W3DTreeDraw {
 }
 
 impl Module for W3DTreeDraw {
+    fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
+        crate::object::draw::draw_module_cast_token::<Self>()
+    }
+
     fn on_drawable_bound_to_object(&mut self) {}
     fn on_delete(&mut self) {
         self.unregister_tree();

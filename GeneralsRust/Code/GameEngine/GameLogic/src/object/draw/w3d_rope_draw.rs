@@ -177,6 +177,10 @@ impl W3DRopeDraw {
 }
 
 impl Module for W3DRopeDraw {
+    fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
+        crate::object::draw::draw_module_cast_token::<Self>()
+    }
+
     fn on_drawable_bound_to_object(&mut self) {}
     fn on_delete(&mut self) {
         self.toss_segments();

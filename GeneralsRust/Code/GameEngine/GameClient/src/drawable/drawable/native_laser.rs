@@ -1,6 +1,6 @@
 //! Installed Laser access is inert; model conditions belong to Drawable phases.
 use super::*;
-use gamelogic::object::draw::W3DLaserDraw;
+use gamelogic::object::draw::{TracerDrawInterface, as_draw_module_mut};
 use generals_presentation::draw::LaserDrawInput;
 use crate::drawable::update::LaserUpdateModule;
 
@@ -72,12 +72,13 @@ impl BasicDrawable {
         for index in 0..modules.len() {
             let Some(draw) = modules[index]
                 .logic_module_mut()
-                .and_then(|module| module.as_any_mut().downcast_mut::<W3DLaserDraw>())
+                .and_then(as_draw_module_mut)
+                .and_then(|draw| draw.get_laser_draw_interface_mut())
             else {
                 continue;
             };
             let self_dirty = draw.is_self_dirty();
-            let texture_name = draw.texture_name();
+            let texture_name = draw.laser_texture_name();
             let aspect = if texture_name.is_empty() {
                 1.0
             } else {
@@ -96,9 +97,8 @@ impl BasicDrawable {
             .map(|(start, end, width)| LaserDrawInput::from_update_parts(start, end, width));
             let draw = modules[index]
                 .logic_module_mut()
-                .unwrap()
-                .as_any_mut()
-                .downcast_mut::<W3DLaserDraw>()
+                .and_then(as_draw_module_mut)
+                .and_then(|draw| draw.get_laser_draw_interface_mut())
                 .unwrap();
             if let Some(input) = input {
                 draw.geometry_with_services(input, aspect, terrain_height);
@@ -112,15 +112,15 @@ impl BasicDrawable {
 impl BasicDrawable {
     pub(crate) fn configure_native_tracers(
         &mut self,
-        mut configure: impl FnMut(&mut gamelogic::object::draw::W3DTracerDraw),
+        mut configure: impl FnMut(&mut dyn TracerDrawInterface),
     ) {
         for slot in &mut self.draw_modules {
-            if let Some(module) = slot.logic_module_mut().and_then(|module| {
-                module
-                    .as_any_mut()
-                    .downcast_mut::<gamelogic::object::draw::W3DTracerDraw>()
-            }) {
-                configure(module);
+            if let Some(tracer) = slot
+                .logic_module_mut()
+                .and_then(as_draw_module_mut)
+                .and_then(|draw| draw.get_tracer_draw_interface_mut())
+            {
+                configure(tracer);
             }
         }
     }
@@ -129,11 +129,10 @@ impl BasicDrawable {
         logic_frame: u32,
     ) -> Vec<game_engine::common::system::SceneLineDesc> {
         let has_tracer = self.draw_modules.iter_mut().any(|slot| {
-            slot.logic_module_mut().is_some_and(|module| {
-                module
-                    .as_any()
-                    .is::<gamelogic::object::draw::W3DTracerDraw>()
-            })
+            slot.logic_module_mut()
+                .and_then(as_draw_module_mut)
+                .and_then(|draw| draw.get_tracer_draw_interface_mut())
+                .is_some()
         });
         if !has_tracer {
             return Vec::new();
@@ -142,8 +141,10 @@ impl BasicDrawable {
         self.flush_dirty_model_condition();
         let transform = self.native_base_transform().to_glam();
         let mut lines = Vec::new();
-        self.configure_native_tracers(|module| {
-            lines.push(module.draw_geometry_at_frame(&transform, logic_frame));
+        self.configure_native_tracers(|tracer| {
+            if let Some(line) = tracer.draw_geometry_at_frame(&transform, logic_frame) {
+                lines.push(line);
+            }
         });
         lines
     }

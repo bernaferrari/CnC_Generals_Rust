@@ -1257,6 +1257,13 @@ pub trait Module: ModuleAny + Snapshotable + Send + Sync + Any {
         ModuleAny::module_as_any_mut(self)
     }
 
+    /// Type-erased cast token provided by DrawModule implementations so crates
+    /// above `Common` can recover `&dyn DrawModule` / `&mut dyn DrawModule`
+    /// without enumerating concrete draw types.
+    fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
+        None
+    }
+
     fn get_module_name_key(&self) -> NameKeyType {
         log::error!(
             "Module::get_module_name_key fell back to 0 for {}",

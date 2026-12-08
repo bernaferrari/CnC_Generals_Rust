@@ -307,6 +307,10 @@ impl W3DTracerDraw {
 }
 
 impl Module for W3DTracerDraw {
+    fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
+        crate::object::draw::draw_module_cast_token::<Self>()
+    }
+
     fn on_drawable_bound_to_object(&mut self) {}
     fn on_delete(&mut self) {
         if let Some(id) = self.scene_line_id.take() {
@@ -429,6 +433,18 @@ impl TracerDrawInterface for W3DTracerDraw {
 
     fn set_expiration_date(&mut self, expiration_date: UnsignedInt) {
         self.expiration_date = expiration_date;
+    }
+
+    fn draw_geometry_at_frame(
+        &mut self,
+        transform_mtx: &Matrix3D,
+        current_frame: u32,
+    ) -> Option<SceneLineDesc> {
+        Some(W3DTracerDraw::draw_geometry_at_frame(
+            self,
+            transform_mtx,
+            current_frame,
+        ))
     }
 }
 

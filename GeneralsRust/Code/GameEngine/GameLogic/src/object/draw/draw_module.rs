@@ -709,6 +709,15 @@ pub trait TracerDrawInterface {
 
     /// C++ `Drawable::setExpirationDate` consumed by `W3DTracerDraw::doDrawModule`.
     fn set_expiration_date(&mut self, _expiration_date: UnsignedInt) {}
+
+    /// Advance tracer Line3D state and return its presentation geometry for `current_frame`.
+    fn draw_geometry_at_frame(
+        &mut self,
+        _transform_mtx: &Matrix3D,
+        _current_frame: u32,
+    ) -> Option<game_engine::common::system::SceneLineDesc> {
+        None
+    }
 }
 
 /// Interface for rope rendering
@@ -754,6 +763,165 @@ pub trait LaserDrawInterface {
         _input: generals_presentation::draw::LaserDrawInput,
         _driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
     ) {
+    }
+
+    /// Texture name used to query aspect ratio for laser beam geometry.
+    fn laser_texture_name(&self) -> String {
+        String::new()
+    }
+
+    /// Recompute laser geometry with caller-supplied texture aspect and terrain height query.
+    fn geometry_with_services(
+        &mut self,
+        _input: generals_presentation::draw::LaserDrawInput,
+        _texture_aspect: Real,
+        _terrain_height: &mut dyn FnMut(Real, Real) -> Option<Real>,
+    ) -> Vec<game_engine::common::system::SceneLineDesc> {
+        Vec::new()
+    }
+
+    /// Current cached laser line descriptions.
+    fn current_geometry(&self) -> Vec<game_engine::common::system::SceneLineDesc> {
+        Vec::new()
+    }
+}
+
+/// Safe O(1) caster bridging `&dyn Module` / `&mut dyn Module` to `dyn DrawModule`
+/// without any concrete `W3D*Draw` type ladder or `unsafe` code.
+pub struct DrawModuleCast {
+    cast_ref: fn(&dyn Module) -> Option<&dyn DrawModule>,
+    cast_mut: fn(&mut dyn Module) -> Option<&mut dyn DrawModule>,
+}
+
+impl DrawModuleCast {
+    pub const fn for_type<T: DrawModule + 'static>() -> Self {
+        Self {
+            cast_ref: |module| {
+                module
+                    .as_any()
+                    .downcast_ref::<T>()
+                    .map(|concrete| concrete as &dyn DrawModule)
+            },
+            cast_mut: |module| {
+                module
+                    .as_any_mut()
+                    .downcast_mut::<T>()
+                    .map(|concrete| concrete as &mut dyn DrawModule)
+            },
+        }
+    }
+}
+
+/// Return a `'static` type-erased cast token for `T: DrawModule + 'static` to
+/// be returned from `Module::draw_module_cast_token`.
+pub fn draw_module_cast_token<T: DrawModule + 'static>() -> Option<&'static dyn Any> {
+    Some(&const { DrawModuleCast::for_type::<T>() })
+}
+
+/// Recover `&dyn DrawModule` from any `Module` implementing `draw_module_cast_token`.
+pub fn as_draw_module(module: &dyn Module) -> Option<&dyn DrawModule> {
+    let cast = module
+        .draw_module_cast_token()?
+        .downcast_ref::<DrawModuleCast>()?;
+    (cast.cast_ref)(module)
+}
+
+/// Recover `&mut dyn DrawModule` from any `Module` implementing `draw_module_cast_token`.
+pub fn as_draw_module_mut(module: &mut dyn Module) -> Option<&mut dyn DrawModule> {
+    let cast = module
+        .draw_module_cast_token()?
+        .downcast_ref::<DrawModuleCast>()?;
+    (cast.cast_mut)(module)
+}
+
+#[cfg(test)]
+mod type_erased_hop_tests {
+    use super::*;
+    use crate::object::draw::{
+        W3DDebrisDraw, W3DDebrisDrawModuleData, W3DDefaultDraw, W3DDefaultDrawModuleData,
+        W3DDependencyModelDraw, W3DDependencyModelDrawModuleData, W3DLaserDraw,
+        W3DLaserDrawModuleData, W3DModelDraw, W3DModelDrawModuleData, W3DOverlordAircraftDraw,
+        W3DOverlordAircraftDrawModuleData, W3DOverlordTankDraw, W3DOverlordTankDrawModuleData,
+        W3DOverlordTruckDraw, W3DOverlordTruckDrawModuleData, W3DPoliceCarDraw,
+        W3DPoliceCarDrawModuleData, W3DProjectileStreamDraw, W3DProjectileStreamDrawModuleData,
+        W3DPropDraw, W3DPropDrawModuleData, W3DRopeDraw, W3DRopeDrawModuleData,
+        W3DScienceModelDraw, W3DScienceModelDrawModuleData, W3DSupplyDraw,
+        W3DSupplyDrawModuleData, W3DTankDraw, W3DTankDrawModuleData, W3DTankTruckDraw,
+        W3DTankTruckDrawModuleData, W3DTracerDraw, W3DTracerDrawModuleData, W3DTreeDraw,
+        W3DTreeDrawModuleData, W3DTruckDraw, W3DTruckDrawModuleData,
+    };
+
+    #[test]
+    fn all_concrete_w3d_draw_modules_resolve_through_type_erased_hop() {
+        let mut modules: Vec<Box<dyn Module>> = vec![
+            Box::new(W3DModelDraw::new(W3DModelDrawModuleData::new())),
+            Box::new(W3DTankDraw::new(W3DTankDrawModuleData::new())),
+            Box::new(W3DTankTruckDraw::new(W3DTankTruckDrawModuleData::new())),
+            Box::new(W3DOverlordAircraftDraw::new(
+                W3DOverlordAircraftDrawModuleData::new(),
+            )),
+            Box::new(W3DOverlordTankDraw::new(
+                W3DOverlordTankDrawModuleData::new(),
+            )),
+            Box::new(W3DOverlordTruckDraw::new(
+                W3DOverlordTruckDrawModuleData::new(),
+            )),
+            Box::new(W3DTruckDraw::new(W3DTruckDrawModuleData::new())),
+            Box::new(W3DPoliceCarDraw::new(W3DPoliceCarDrawModuleData::new())),
+            Box::new(W3DScienceModelDraw::new(
+                W3DScienceModelDrawModuleData::new(),
+            )),
+            Box::new(W3DDependencyModelDraw::new(
+                W3DDependencyModelDrawModuleData::new(),
+            )),
+            Box::new(W3DTracerDraw::new(W3DTracerDrawModuleData::new())),
+            Box::new(W3DLaserDraw::new(W3DLaserDrawModuleData::new())),
+            Box::new(W3DRopeDraw::new(W3DRopeDrawModuleData::new())),
+            Box::new(W3DProjectileStreamDraw::new(
+                W3DProjectileStreamDrawModuleData::new(),
+            )),
+            Box::new(W3DTreeDraw::new(W3DTreeDrawModuleData::new())),
+            Box::new(W3DPropDraw::new(W3DPropDrawModuleData::new())),
+            Box::new(W3DDebrisDraw::new(W3DDebrisDrawModuleData::new())),
+            Box::new(W3DSupplyDraw::new(W3DSupplyDrawModuleData::new())),
+            Box::new(W3DDefaultDraw::new(W3DDefaultDrawModuleData::new())),
+        ];
+
+        for module in &mut modules {
+            assert!(
+                as_draw_module(module.as_ref()).is_some(),
+                "as_draw_module failed for {:?}",
+                module.get_module_name_key()
+            );
+            assert!(
+                as_draw_module_mut(module.as_mut()).is_some(),
+                "as_draw_module_mut failed for {:?}",
+                module.get_module_name_key()
+            );
+        }
+    }
+
+    #[test]
+    fn laser_and_tracer_interfaces_work_without_concrete_downcast() {
+        let mut laser: Box<dyn Module> =
+            Box::new(W3DLaserDraw::new(W3DLaserDrawModuleData::new()));
+        let draw = as_draw_module_mut(laser.as_mut()).expect("laser draw module");
+        let laser_iface = draw
+            .get_laser_draw_interface_mut()
+            .expect("laser interface");
+        assert!(laser_iface.is_self_dirty());
+        assert!(laser_iface.current_geometry().is_empty());
+
+        let mut tracer: Box<dyn Module> =
+            Box::new(W3DTracerDraw::new(W3DTracerDrawModuleData::new()));
+        let draw = as_draw_module_mut(tracer.as_mut()).expect("tracer draw module");
+        let tracer_iface = draw
+            .get_tracer_draw_interface_mut()
+            .expect("tracer interface");
+        let line = tracer_iface
+            .draw_geometry_at_frame(&Matrix3D::IDENTITY, 1)
+            .expect("tracer line");
+        assert!(line.visible);
     }
 }
 

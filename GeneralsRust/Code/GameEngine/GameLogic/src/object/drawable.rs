@@ -455,159 +455,6 @@ struct LegacyDrawableIcon {
     icon_state: LegacyAnim2DState,
 }
 
-enum DrawModuleKindMut<'a> {
-    Model(&'a mut crate::object::draw::W3DModelDraw),
-    Tank(&'a mut crate::object::draw::W3DTankDraw),
-    TankTruck(&'a mut crate::object::draw::W3DTankTruckDraw),
-    OverlordAircraft(&'a mut crate::object::draw::W3DOverlordAircraftDraw),
-    OverlordTank(&'a mut crate::object::draw::W3DOverlordTankDraw),
-    OverlordTruck(&'a mut crate::object::draw::W3DOverlordTruckDraw),
-    Truck(&'a mut crate::object::draw::W3DTruckDraw),
-    PoliceCar(&'a mut crate::object::draw::W3DPoliceCarDraw),
-    ScienceModel(&'a mut crate::object::draw::W3DScienceModelDraw),
-    DependencyModel(&'a mut crate::object::draw::W3DDependencyModelDraw),
-    Tracer(&'a mut crate::object::draw::W3DTracerDraw),
-    Laser(&'a mut crate::object::draw::W3DLaserDraw),
-    Rope(&'a mut crate::object::draw::W3DRopeDraw),
-    ProjectileStream(&'a mut crate::object::draw::W3DProjectileStreamDraw),
-    Tree(&'a mut crate::object::draw::W3DTreeDraw),
-    Prop(&'a mut crate::object::draw::W3DPropDraw),
-    Debris(&'a mut crate::object::draw::W3DDebrisDraw),
-    Supply(&'a mut crate::object::draw::W3DSupplyDraw),
-    Default(&'a mut crate::object::draw::W3DDefaultDraw),
-}
-
-impl<'a> DrawModuleKindMut<'a> {
-    fn into_draw_module(self) -> &'a mut dyn DrawModule {
-        match self {
-            Self::Model(draw) => draw,
-            Self::Tank(draw) => draw,
-            Self::TankTruck(draw) => draw,
-            Self::OverlordAircraft(draw) => draw,
-            Self::OverlordTank(draw) => draw,
-            Self::OverlordTruck(draw) => draw,
-            Self::Truck(draw) => draw,
-            Self::PoliceCar(draw) => draw,
-            Self::ScienceModel(draw) => draw,
-            Self::DependencyModel(draw) => draw,
-            Self::Tracer(draw) => draw,
-            Self::Laser(draw) => draw,
-            Self::Rope(draw) => draw,
-            Self::ProjectileStream(draw) => draw,
-            Self::Tree(draw) => draw,
-            Self::Prop(draw) => draw,
-            Self::Debris(draw) => draw,
-            Self::Supply(draw) => draw,
-            Self::Default(draw) => draw,
-        }
-    }
-
-}
-
-fn with_draw_module_kind(
-    module: &mut dyn Module,
-    mut func: impl FnMut(DrawModuleKindMut<'_>),
-) -> bool {
-    if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DModelDraw>()
-    {
-        func(DrawModuleKindMut::Model(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DTankDraw>()
-    {
-        func(DrawModuleKindMut::Tank(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DTankTruckDraw>()
-    {
-        func(DrawModuleKindMut::TankTruck(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DOverlordAircraftDraw>()
-    {
-        func(DrawModuleKindMut::OverlordAircraft(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DOverlordTankDraw>()
-    {
-        func(DrawModuleKindMut::OverlordTank(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DOverlordTruckDraw>()
-    {
-        func(DrawModuleKindMut::OverlordTruck(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DTruckDraw>()
-    {
-        func(DrawModuleKindMut::Truck(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DPoliceCarDraw>()
-    {
-        func(DrawModuleKindMut::PoliceCar(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DScienceModelDraw>()
-    {
-        func(DrawModuleKindMut::ScienceModel(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DDependencyModelDraw>()
-    {
-        func(DrawModuleKindMut::DependencyModel(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DTracerDraw>()
-    {
-        func(DrawModuleKindMut::Tracer(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DLaserDraw>()
-    {
-        func(DrawModuleKindMut::Laser(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DRopeDraw>()
-    {
-        func(DrawModuleKindMut::Rope(module));
-        true
-        } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DProjectileStreamDraw>()
-    {
-        func(DrawModuleKindMut::ProjectileStream(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DTreeDraw>()
-    {
-        func(DrawModuleKindMut::Tree(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DPropDraw>()
-    {
-        func(DrawModuleKindMut::Prop(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DDebrisDraw>()
-    {
-        func(DrawModuleKindMut::Debris(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DSupplyDraw>()
-    {
-        func(DrawModuleKindMut::Supply(module));
-        true
-    } else if let Some(module) =
-        (module as &mut dyn Any).downcast_mut::<crate::object::draw::W3DDefaultDraw>()
-    {
-        func(DrawModuleKindMut::Default(module));
-        true
-    } else {
-        false
-    }
-}
-
 /// Complete original unbound creation callbacks, then bind receiving Object identity.
 pub fn create_native_draw_module_for_owner(
     module: &mut dyn Module,
@@ -626,10 +473,9 @@ pub fn create_native_draw_module_unbound(
     landing_sound: Option<&str>,
     powerslide_sound: Option<&str>,
 ) {
-    if !with_draw_module_kind(module, |draw| {
-        draw.into_draw_module()
-            .on_created_with_receiving_sounds(landing_sound, powerslide_sound);
-    }) {
+    if let Some(draw) = crate::object::draw::as_draw_module_mut(module) {
+        draw.on_created_with_receiving_sounds(landing_sound, powerslide_sound);
+    } else {
         module.on_object_created();
     }
 }
@@ -640,20 +486,17 @@ pub fn bind_native_draw_module_owner(
     owner_id: ObjectID,
     indicator_rgb: [u8; 3],
 ) {
-    let _ = with_draw_module_kind(module, |draw| {
-        if let Some(interface) = draw.into_draw_module().get_object_draw_interface_mut() {
-            interface.bind_native_owner(owner_id, indicator_rgb);
-        }
-    });
+    if let Some(interface) = crate::object::draw::as_draw_module_mut(module)
+        .and_then(|draw| draw.get_object_draw_interface_mut())
+    {
+        interface.bind_native_owner(owner_id, indicator_rgb);
+    }
 }
 
 /// Count systems owned by the installed native module; this does not clone it.
 pub fn native_state_particle_count(module: &mut dyn Module) -> usize {
-    let mut count = 0;
-    let _ = with_draw_module_kind(module, |draw| {
-        count = draw.into_draw_module().native_state_particle_count();
-    });
-    count
+    crate::object::draw::as_draw_module(module)
+        .map_or(0, |draw| draw.native_state_particle_count())
 }
 
 /// Synchronize only existing emitters when Drawable visibility skips Draw.
@@ -663,11 +506,11 @@ pub fn set_native_particle_visibility(
     fully_obscured: bool,
     receiver: &mut dyn crate::object::draw::draw_module::ClientParticleStateRuntime,
 ) {
-    let _ = with_draw_module_kind(module, |draw| {
-        if let Some(interface) = draw.into_draw_module().get_object_draw_interface_mut() {
-            interface.set_native_particle_visibility(hidden, fully_obscured, receiver);
-        }
-    });
+    if let Some(interface) = crate::object::draw::as_draw_module_mut(module)
+        .and_then(|draw| draw.get_object_draw_interface_mut())
+    {
+        interface.set_native_particle_visibility(hidden, fully_obscured, receiver);
+    }
 }
 
 /// Mark this installed module's systems for destruction in original tracker order.
@@ -675,10 +518,9 @@ pub fn retire_native_state_particles(
     module: &mut dyn Module,
     receiver: &mut dyn crate::object::draw::draw_module::ClientParticleStateRuntime,
 ) {
-    let _ = with_draw_module_kind(module, |draw| {
-        draw.into_draw_module()
-            .retire_native_state_particles(receiver);
-    });
+    if let Some(draw) = crate::object::draw::as_draw_module_mut(module) {
+        draw.retire_native_state_particles(receiver);
+    }
 }
 
 /// Advance only the installed native model state and its particle runtime.
@@ -688,13 +530,9 @@ pub fn prepare_native_state_particles(
     context: &crate::object::draw::draw_module::NativeStateParticleContext,
     receiver: &mut dyn crate::object::draw::draw_module::ClientParticleStateRuntime,
 ) -> Option<Result<crate::object::draw::draw_module::NativeStateParticlePreparation, String>> {
-    let mut result = None;
-    let _ = with_draw_module_kind(module, |draw| {
-        if let Some(interface) = draw.into_draw_module().get_object_draw_interface_mut() {
-            result = Some(interface.prepare_state_particles_with_receiver(context, receiver));
-        }
-    });
-    result
+    crate::object::draw::as_draw_module_mut(module)
+        .and_then(|draw| draw.get_object_draw_interface_mut())
+        .map(|interface| interface.prepare_state_particles_with_receiver(context, receiver))
 }
 
 /// Dispatch using the existing native class table and ObjectDraw inheritance.
@@ -703,13 +541,8 @@ pub fn update_client_particle_bones(
     module: &mut dyn Module,
     receiver: &mut dyn crate::object::draw::draw_module::ClientParticleBoneRuntime,
 ) -> bool {
-    let mut updated = false;
-    let _ = with_draw_module_kind(module, |draw| {
-        updated = draw
-            .into_draw_module()
-            .update_particle_bones_with_receiver(receiver);
-    });
-    updated
+    crate::object::draw::as_draw_module_mut(module)
+        .is_some_and(|draw| draw.update_particle_bones_with_receiver(receiver))
 }
 
 fn set_decal_on_draw_module(module: &mut dyn Module, decal_type: TerrainDecalType) {
@@ -722,12 +555,9 @@ fn with_draw_module_mut<F>(module: &mut dyn Module, func: F)
 where
     F: FnOnce(&mut dyn DrawModule),
 {
-    let mut func = Some(func);
-    let _ = with_draw_module_kind(module, |draw| {
-        if let Some(func) = func.take() {
-            func(draw.into_draw_module());
-        }
-    });
+    if let Some(draw) = crate::object::draw::as_draw_module_mut(module) {
+        func(draw);
+    }
 }
 
 fn with_object_draw_interface_mut<F>(module: &mut dyn Module, func: F)

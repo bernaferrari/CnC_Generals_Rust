@@ -42,8 +42,9 @@ pub use client_visual::{
     terrain_track_client, texture_aspect_ratio,
 };
 pub use draw_module::{
-    DebrisDrawInterface, DrawModule, DrawModuleData, LaserDrawInterface, ObjectDrawInterface,
-    RopeDrawInterface, ShadowType, TerrainDecalType, TracerDrawInterface,
+    DebrisDrawInterface, DrawModule, DrawModuleCast, DrawModuleData, LaserDrawInterface,
+    ObjectDrawInterface, RopeDrawInterface, ShadowType, TerrainDecalType, TracerDrawInterface,
+    as_draw_module, as_draw_module_mut, draw_module_cast_token,
 };
 pub use w3d_debris_draw::{W3DDebrisDraw, W3DDebrisDrawModuleData};
 pub use w3d_default_draw::{W3DDefaultDraw, W3DDefaultDrawModuleData};

@@ -285,6 +285,10 @@ impl W3DPropDraw {
     }
 }
 impl Module for W3DPropDraw {
+    fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
+        crate::object::draw::draw_module_cast_token::<Self>()
+    }
+
     fn on_object_created(&mut self) {}
     fn on_drawable_bound_to_object(&mut self) {}
     fn preload_assets(&mut self, _time_of_day: TimeOfDay) {}

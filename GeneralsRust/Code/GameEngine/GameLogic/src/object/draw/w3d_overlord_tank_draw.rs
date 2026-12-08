@@ -120,6 +120,10 @@ impl W3DOverlordTankDraw {
 }
 
 impl Module for W3DOverlordTankDraw {
+    fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
+        crate::object::draw::draw_module_cast_token::<Self>()
+    }
+
     fn on_object_created(&mut self) {
         self.base.on_object_created();
     }

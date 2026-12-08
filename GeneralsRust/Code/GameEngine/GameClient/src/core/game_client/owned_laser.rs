@@ -613,7 +613,6 @@ impl drawable_world::DrawableState {
         template: &ThingTemplate,
         request: &crate::fx_list::FxTracerRequest<'_>,
     ) -> GameClientResult<DrawableId> {
-        use gamelogic::object::draw::W3DTracerDraw;
         use gamelogic::object::draw::draw_module::TracerDrawInterface;
         use generals_presentation::draw::{RGBColor, TracerVisualInput};
 
@@ -661,7 +660,7 @@ impl drawable_world::DrawableState {
             1.0,
             expire,
         );
-        basic.configure_native_tracers(|module: &mut W3DTracerDraw| {
+        basic.configure_native_tracers(|module: &mut dyn TracerDrawInterface| {
             module.set_tracer_input(&input);
         });
         Ok(id)

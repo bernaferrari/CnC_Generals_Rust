@@ -310,6 +310,10 @@ impl W3DDebrisDraw {
 }
 
 impl Module for W3DDebrisDraw {
+    fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
+        crate::object::draw::draw_module_cast_token::<Self>()
+    }
+
     fn on_drawable_bound_to_object(&mut self) {}
     fn on_delete(&mut self) {}
     fn get_module_name_key(&self) -> NameKeyType {
