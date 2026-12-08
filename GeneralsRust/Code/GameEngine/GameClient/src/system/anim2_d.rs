@@ -492,41 +492,6 @@ impl Default for Anim2DCollection {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_CLIENT_ANIM2D_INSTANCES: std::cell::OnceCell<
-        std::sync::Arc<Mutex<Anim2DCollection>>,
-    > = const { std::cell::OnceCell::new() };
-}
-
-fn client_anim2d_instances_arc() -> std::sync::Arc<Mutex<Anim2DCollection>> {
-    #[cfg(test)]
-    {
-        return TEST_CLIENT_ANIM2D_INSTANCES.with(|cell| {
-            cell.get_or_init(|| std::sync::Arc::new(Mutex::new(Anim2DCollection::new())))
-                .clone()
-        });
-    }
-    #[cfg(not(test))]
-    {
-        std::sync::Arc::new(Mutex::new(Anim2DCollection::new()))
-    }
-}
-
-/// Live client Anim2D instance list (C++ `TheAnim2DCollection`).
-pub fn client_anim2d_instances() -> std::sync::Arc<Mutex<Anim2DCollection>> {
-    client_anim2d_instances_arc()
-}
-
-/// C++ `TheAnim2DCollection->Update()` residual.
-/// Orphaned calls are no-ops (not a process store); a client updates its own
-/// collection through `client_anim2d_instances_handle()`.
-pub fn update_client_anim2d_collection() {
-    #[cfg(test)]
-    {
-        client_anim2d_instances().lock().update();
-    }
-}
 
 
 impl Anim2DCollection {
