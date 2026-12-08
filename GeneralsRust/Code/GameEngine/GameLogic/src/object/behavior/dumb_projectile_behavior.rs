@@ -641,9 +641,9 @@ impl DumbProjectileBehavior {
     /// Advance projectile one step along flight path
     /// Matches C++ DumbProjectileBehavior::Update() movement logic
     fn advance_one_step(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if self.flight_path.is_empty() {
-            self.init_flight_path(true, true)?;
-        }
+        // C++ DumbProjectileBehavior.cpp:568-575 never rebuilds the path here:
+        // an empty path (unlaunched, or not serialized across a save/load)
+        // falls straight into the end-of-path detonation below.
 
         if (self.current_step as usize) >= self.flight_path.len() {
             // Reached end of path - detonate
@@ -1064,7 +1064,10 @@ impl UpdateModuleInterface for DumbProjectileBehavior {
             return Ok(crate::modules::UPDATE_SLEEP_NONE);
         }
 
-        if !self.flight_path.is_empty() && (self.current_step as usize) >= self.flight_path.len() {
+        // C++ DumbProjectileBehavior.cpp:568-575: no empty-path exception —
+        // step 0 >= len 0 after a save/load (the path is never serialized), so
+        // the shell detonates on its first update instead of re-flying.
+        if (self.current_step as usize) >= self.flight_path.len() {
             self.detonate()?;
             return Ok(crate::modules::UPDATE_SLEEP_NONE);
         }

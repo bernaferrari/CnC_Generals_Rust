@@ -967,17 +967,16 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
         // Execute a self-targeted special power (no location/object target needed)
         // Matches C++ SpecialPowerModule::doSpecialPower() lines 246-261
 
-        if self.paused_count > 0 {
+        // C++ SpecialPowerModule.cpp:640-657: the disabled check must exit the
+        // function, not a registry closure.
+        let owner_disabled = crate::object::registry::OBJECT_REGISTRY
+            .with_object(self.owner_object_id, |owner_guard| {
+                owner_guard.is_disabled()
+            })
+            .unwrap_or(false);
+        if self.paused_count > 0 || owner_disabled {
             return;
         }
-        let _ = crate::object::registry::OBJECT_REGISTRY.with_object(
-            self.owner_object_id,
-            |owner_guard| {
-                if owner_guard.is_disabled() {
-                    return;
-                }
-            },
-        );
 
         // Initiate intent (notifies update modules)
         self.initiate_intent_to_do_special_power(None, None, None, command_options);
@@ -1004,17 +1003,16 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
         // Execute special power targeted at a specific object
         // Matches C++ SpecialPowerModule::doSpecialPowerAtObject() lines 264-279
 
-        if self.paused_count > 0 {
+        // C++ SpecialPowerModule.cpp:640-657: the disabled check must exit the
+        // function, not a registry closure.
+        let owner_disabled = crate::object::registry::OBJECT_REGISTRY
+            .with_object(self.owner_object_id, |owner_guard| {
+                owner_guard.is_disabled()
+            })
+            .unwrap_or(false);
+        if self.paused_count > 0 || owner_disabled {
             return;
         }
-        let _ = crate::object::registry::OBJECT_REGISTRY.with_object(
-            self.owner_object_id,
-            |owner_guard| {
-                if owner_guard.is_disabled() {
-                    return;
-                }
-            },
-        );
 
         self.initiate_intent_to_do_special_power(Some(object_id), None, None, command_options);
 
@@ -1040,17 +1038,16 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
         // Execute special power targeted at a map location
         // Matches C++ SpecialPowerModule::doSpecialPowerAtLocation() lines 282-297
 
-        if self.paused_count > 0 {
+        // C++ SpecialPowerModule.cpp:640-657: the disabled check must exit the
+        // function, not a registry closure.
+        let owner_disabled = crate::object::registry::OBJECT_REGISTRY
+            .with_object(self.owner_object_id, |owner_guard| {
+                owner_guard.is_disabled()
+            })
+            .unwrap_or(false);
+        if self.paused_count > 0 || owner_disabled {
             return;
         }
-        let _ = crate::object::registry::OBJECT_REGISTRY.with_object(
-            self.owner_object_id,
-            |owner_guard| {
-                if owner_guard.is_disabled() {
-                    return;
-                }
-            },
-        );
 
         self.initiate_intent_to_do_special_power(None, Some(location), None, command_options);
 
@@ -1073,17 +1070,16 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
         // Execute special power using a waypoint path (e.g., for aircraft routes)
         // Matches C++ SpecialPowerModule::doSpecialPowerUsingWaypoints() lines 300-315
 
-        if self.paused_count > 0 {
+        // C++ SpecialPowerModule.cpp:640-657: the disabled check must exit the
+        // function, not a registry closure.
+        let owner_disabled = crate::object::registry::OBJECT_REGISTRY
+            .with_object(self.owner_object_id, |owner_guard| {
+                owner_guard.is_disabled()
+            })
+            .unwrap_or(false);
+        if self.paused_count > 0 || owner_disabled {
             return;
         }
-        let _ = crate::object::registry::OBJECT_REGISTRY.with_object(
-            self.owner_object_id,
-            |owner_guard| {
-                if owner_guard.is_disabled() {
-                    return;
-                }
-            },
-        );
 
         self.initiate_intent_to_do_special_power(None, None, Some(waypoint), command_options);
 

@@ -135,7 +135,9 @@ impl DeletionUpdate {
         min_lifetime: UnsignedInt,
         max_lifetime: UnsignedInt,
     ) -> UnsignedInt {
-        crate::GameLogicRandomValue!(min_lifetime, max_lifetime) as UnsignedInt
+        // C++ DeletionUpdate.cpp:48-54 clamps the drawn delay to at least one
+        // frame so a zero Min/MaxLifetime still survives one logic frame.
+        (crate::GameLogicRandomValue!(min_lifetime, max_lifetime) as UnsignedInt).max(1)
     }
 }
 

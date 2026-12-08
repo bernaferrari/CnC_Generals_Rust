@@ -2,7 +2,7 @@
 // Author: Graham Smallwood, August 2002
 // Ported to Rust
 
-use crate::common::{Bool, Color, ObjectID, ObjectStatusTypes, UnsignedInt};
+use crate::common::{Bool, Color, DisabledMaskType, ObjectID, ObjectStatusTypes, UnsignedInt};
 use crate::effects::ObjectCreationList;
 use crate::helpers::{
     TheGameLogic, TheObjectCreationListStore, TheTerrainLogic, game_logic_random_value,
@@ -483,6 +483,14 @@ impl UpdateModuleInterface for OCLUpdate {
     fn update(&mut self) -> Result<UpdateSleepTime, Box<dyn std::error::Error + Send + Sync>> {
         Ok(self.tick())
     }
+
+    /// C++ OCLUpdate.h:62 `getDisabledTypesToProcess() = DISABLEDMASK_ALL`:
+    /// the update keeps running while the object is disabled so tick() can
+    /// push `next_creation_frame` forward each frame, freezing the remaining
+    /// delay instead of firing immediately on re-enable.
+    fn get_disabled_types_to_process(&self) -> DisabledMaskType {
+        DisabledMaskType::all()
+    }
 }
 
 impl OCLUpdateInterface for OCLUpdate {
@@ -591,6 +599,15 @@ impl Module for OCLUpdateModule {
     /// update query; its `update()` is `tick()`, matching the previous
     /// type-test dispatch exactly.
     fn get_update_module_interface(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::update_module::UpdateModuleInterface> {
+        Some(&mut self.update)
+    }
+
+    /// Sleepy-update subset: exposes the inner update's
+    /// `get_disabled_types_to_process` (DISABLEDMASK_ALL in C++) to the
+    /// scheduler so the module keeps ticking while its object is disabled.
+    fn get_sleepy_update_interface(
         &mut self,
     ) -> Option<&mut dyn game_engine::common::thing::update_module::UpdateModuleInterface> {
         Some(&mut self.update)

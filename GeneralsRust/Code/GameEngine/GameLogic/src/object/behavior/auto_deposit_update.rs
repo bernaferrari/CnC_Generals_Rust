@@ -287,21 +287,16 @@ impl UpdateModuleInterface for AutoDepositUpdate {
             // Calculate money amount with upgrades. Matches C++ line 143
             let money_amount = deposit_amount + self.get_upgraded_supply_boost();
 
-            // Deposit actual money if configured. Matches C++ lines 145-149
+            // Deposit actual money if configured. Matches C++ lines 145-149:
+            // both calls are unconditional, and deposit() receives moneyAmount
+            // through the same signed-to-unsigned conversion C++ performs
+            // (Money::deposit takes UnsignedInt), never a withdraw.
             if is_actual_money {
                 obj_read.with_controlling_player_mut(|player_guard| {
-                    if money_amount > 0 {
-                        let _ = player_guard.get_money_mut().deposit(money_amount as u32);
-                    } else if money_amount < 0 {
-                        let _ = player_guard
-                            .get_money_mut()
-                            .withdraw((-money_amount) as u32);
-                    }
-                    if deposit_amount > 0 {
-                        player_guard
-                            .get_score_keeper_mut()
-                            .add_money_earned(deposit_amount as u32);
-                    }
+                    let _ = player_guard.get_money_mut().deposit(money_amount as u32);
+                    player_guard
+                        .get_score_keeper_mut()
+                        .add_money_earned(deposit_amount as u32);
                 });
             }
 

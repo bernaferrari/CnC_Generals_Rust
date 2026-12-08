@@ -495,7 +495,11 @@ impl LifetimeUpdate {
     ) -> u32 {
         let (lo, hi) = (min as i32, max as i32);
         let frames = if hi < lo { hi } else { draw(lo, hi) };
-        self.deadline = LifecycleDeadline::after(now, frames as u32);
+        // C++ LifetimeUpdate.cpp:59-64 clamps the drawn delay to at least one
+        // frame before deriving the die frame. Negative draws wrap through the
+        // unsigned conversion exactly like the C++ UnsignedInt delay.
+        let frames = (frames as u32).max(1);
+        self.deadline = LifecycleDeadline::after(now, frames);
         self.deadline.frame()
     }
 
