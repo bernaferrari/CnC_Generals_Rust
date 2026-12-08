@@ -984,60 +984,53 @@ impl CnCGameEngine {
             .find(|o| o.id == id)
     }
 
-    /// Wave 580: host cancel-production residual — GameLogic cancel + construction
-    /// panel queue head sync (presentation HUD residual).
-    pub(super) fn host_cancel_production_and_sync_hud(
+    /// Admit cancellation of one production-queue slot without mutating the
+    /// world at input time. Presentation (or the boot live-logic fallback when
+    /// no frame exists) is only input-time validation; `cancel_production_at_index`
+    /// runs when the command phase executes the queued order.
+    pub(super) fn host_queue_cancel_production_at_index(
         &mut self,
-        id: crate::game_logic::ObjectId,
-        template_name: String,
-    ) -> bool {
-        // Wave 580/869/920/931: cancel + HUD residual via object-lifecycle authority.
-        // Under presentation freeze, next finalize owns producer scan residual.
-        let ok = matches!(
-            self.host_game_logic_mut().apply_object_lifecycle_op(
-                crate::game_logic::ObjectLifecycleOp::CancelProduction {
-                    id,
-                    template_name: template_name.clone(),
-                },
-            ),
-            crate::game_logic::ObjectLifecycleResult::Bool(true)
-        );
-        if !ok {
-            return false;
-        }
-        let panel = &mut self.game_hud_mut().construction_panel;
-        if let Some(idx) = panel
-            .building_queue
-            .iter()
-            .rposition(|q| q.item_name == template_name)
-        {
-            panel.building_queue.remove(idx);
-        }
-        if self.last_presentation_frame.is_none() {
-            self.host_refresh_local_train_producer_residuals();
-        }
-        true
-    }
-
-    /// Cancel the exact production-queue entry represented by a Control Bar
-    /// build-queue icon.  Duplicate unit/upgrade names are legal, so the
-    /// positional identity must survive the UI → host bridge.
-    #[inline]
-    pub(super) fn host_cancel_production_at_index(
-        &mut self,
+        player_id: u32,
         id: crate::game_logic::ObjectId,
         queue_index: usize,
     ) -> bool {
-        let ok = matches!(
-            self.host_game_logic_mut().apply_object_lifecycle_op(
-                crate::game_logic::ObjectLifecycleOp::CancelProductionAtIndex { id, queue_index },
-            ),
-            crate::game_logic::ObjectLifecycleResult::Bool(true)
-        );
-        if ok && self.last_presentation_frame.is_none() {
-            self.host_refresh_local_train_producer_residuals();
+        let slot_exists = if self.last_presentation_frame.is_none() {
+            self.game_logic
+                .host_object(id)
+                .and_then(|object| object.building_data.as_ref())
+                .is_some_and(|building| queue_index < building.production_queue.len())
+        } else {
+            self.presentation_ro(id)
+                .is_some_and(|object| queue_index < object.production_queue.len())
+        };
+        if !slot_exists {
+            return false;
         }
-        ok
+        let Ok(queue_index) = u32::try_from(queue_index) else {
+            return false;
+        };
+        self.host_admit_user_command(crate::command_system::GameCommand {
+            command_type: crate::command_system::CommandType::CancelProductionAtIndex {
+                queue_index,
+            },
+            player_id,
+            command_id: 0,
+            timestamp: crate::platform::wall_time_now(),
+            selected_units: vec![id],
+            modifier_keys: crate::command_system::ModifierKeys::default(),
+        });
+        true
+    }
+
+    /// Queue-head cancellation used by Delete/Ctrl+Delete.  No queue row is
+    /// removed optimistically here: the paid production entry, refund, and HUD
+    /// queue display all become authoritative when the queued command executes
+    /// and the next presentation frame is published.
+    pub(super) fn host_queue_cancel_production_head(
+        &mut self,
+        id: crate::game_logic::ObjectId,
+    ) -> bool {
+        self.host_queue_cancel_production_at_index(self.current_player_id, id, 0)
     }
 
     fn live_max_select_count(&self) -> i32 {
@@ -2278,16 +2271,6 @@ impl CnCGameEngine {
     }
 
     #[inline]
-    pub(super) fn ui_production_queue_head(
-        &self,
-        id: crate::game_logic::ObjectId,
-    ) -> Option<String> {
-        // Presentation-only identity for InGame UI residual.
-        self.presentation_ro(id)
-            .and_then(|o| o.production_queue.first().map(|p| p.template_name.clone()))
-    }
-
-    #[inline]
     pub(super) fn ui_special_power_ready(&self, id: crate::game_logic::ObjectId) -> bool {
         // Wave 215: presentation-only (no live GameLogic dual-read residual).
         self.presentation_ro(id).is_some_and(|o| {
@@ -2572,12 +2555,7 @@ impl CnCGameEngine {
         }
         let mut any = false;
         for id in selected {
-            let head_name = self.ui_production_queue_head(id);
-            let Some(template_name) = head_name else {
-                continue;
-            };
-            // Wave 580: host cancel + HUD residual via helper.
-            if self.host_cancel_production_and_sync_hud(id, template_name) {
+            if self.host_queue_cancel_production_head(id) {
                 any = true;
             }
         }
@@ -2597,17 +2575,25 @@ impl CnCGameEngine {
         }
         let mut any = false;
         for id in selected {
-            // Drain queue head repeatedly residual.
-            loop {
-                let head_name = self.ui_production_queue_head(id);
-                let Some(template_name) = head_name else {
-                    break;
-                };
-                // Wave 580: host cancel + HUD residual via helper.
-                if !self.host_cancel_production_and_sync_hud(id, template_name) {
-                    break;
+            // Commands execute later, so snapshot the displayed queue length
+            // before admission. Repeating positional index zero is intentional:
+            // each executed command removes the then-current head, matching the
+            // synchronous drain order without mutating the world at input time.
+            let queue_len = if self.last_presentation_frame.is_none() {
+                self.game_logic
+                    .host_object(id)
+                    .and_then(|object| object.building_data.as_ref())
+                    .map(|building| building.production_queue.len())
+                    .unwrap_or(0)
+            } else {
+                self.presentation_ro(id)
+                    .map(|object| object.production_queue.len())
+                    .unwrap_or(0)
+            };
+            for _ in 0..queue_len {
+                if self.host_queue_cancel_production_head(id) {
+                    any = true;
                 }
-                any = true;
             }
         }
         if any {
@@ -2648,28 +2634,20 @@ impl CnCGameEngine {
         let mut any = false;
         // C++ ControlBarCommandProcessing.cpp:469-479 — one producer, one slot.
         if let Some(&id) = targets.first() {
-            if self.host_cancel_production_at_index(id, cancel_index) {
+            if self.host_queue_cancel_production_at_index(player_id, id, cancel_index) {
                 any = true;
             }
         }
         if any {
             self.play_sound_effect(SoundType::Command);
-            let panel = &mut self.game_hud_mut().construction_panel;
-            if let Some(idx) = panel
-                .building_queue
-                .iter()
-                .position(|q| q.production_id == production_id && q.queue_index == queue_index)
-            {
-                panel.building_queue.remove(idx);
-            }
         }
     }
 
     pub(super) fn cancel_upgrade_production_from_ui(
         &mut self,
         upgrade_name: &str,
-        production_id: u32,
-        queue_index: usize,
+        _production_id: u32,
+        _queue_index: usize,
     ) {
         let player_id = self.current_player_id;
         let selected = self.ui_selected_ids(player_id);
@@ -2700,12 +2678,6 @@ impl CnCGameEngine {
                 selected_units: vec![id],
                 modifier_keys: crate::command_system::ModifierKeys::default(),
             });
-        }
-        let panel = &mut self.game_hud_mut().construction_panel;
-        if let Some(idx) = panel.building_queue.iter().position(|q| {
-            q.is_upgrade && q.production_id == production_id && q.queue_index == queue_index
-        }) {
-            panel.building_queue.remove(idx);
         }
     }
 

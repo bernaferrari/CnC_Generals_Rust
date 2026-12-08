@@ -272,7 +272,10 @@ impl GameLogic {
         }
     }
 
-    /// Wave 930: single direct-order authority boundary.
+    /// Harness/test-only synchronous direct-order authority boundary.
+    ///
+    /// Product user input reaches these operations through queued commands in
+    /// the logic-frame command phase; do not call this from real input paths.
     #[inline]
     pub fn apply_direct_player_order(&mut self, order: DirectPlayerOrder) {
         self.apply_direct_player_order_with_effects(order, &mut Default::default())

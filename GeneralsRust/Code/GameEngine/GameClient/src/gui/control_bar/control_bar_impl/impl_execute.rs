@@ -528,11 +528,12 @@ impl ControlBar {
             return Ok(());
         };
 
-        // A host bridge is a single-authority boundary.  Do not update the
-        // legacy module or its compatibility pause queue after publishing.
+        // A host bridge is a single-authority boundary. Do not update the
+        // legacy module, its compatibility pause queue, or the portrait as
+        // optimistic state after publishing; the next presentation frame owns
+        // the authoritative paused display.
         if super::publish_host_production_pause(input_provenance, context, producer_id, paused, ui)
         {
-            self.portrait_state.production_paused = paused;
             return Ok(());
         }
 

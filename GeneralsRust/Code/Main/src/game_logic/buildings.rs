@@ -10,10 +10,11 @@ pub const DEFAULT_PRODUCTION_QUEUE_LIMIT: usize = 9;
 pub struct BuildingData {
     pub building_type: BuildingType,
     pub production_queue: Vec<ProductionItem>,
-    /// Runtime entry identity is not part of CPP Xfer; no operation spans a frame.
+    /// Runtime entry identity is not part of CPP Xfer; it is session-local and
+    /// intentionally absent from save data.
     #[serde(skip)]
     next_production_entry_identity: u64,
-    /// Wave 985: C++ ProductionUpdate pause residual (hold queue timer).
+    /// Host production pause extension (holds the queue timer).
     pub production_paused: bool,
     pub rally_point: Option<Vec3>,
     pub power_output: i32,
@@ -478,7 +479,7 @@ impl BuildingData {
     /// callers, but production itself is logic-frame based, not a float timer.
     /// Under GameWorld production authority, shadow owns this advance.
     pub fn advance_production_progress(&mut self, dt: f32, power_factor: f32) {
-        // Wave 985: paused queue holds build timer (C++ ProductionUpdate pause).
+        // Host extension: a paused queue holds its build timer.
         if self.production_paused {
             let _ = (dt, power_factor);
             return;

@@ -1135,11 +1135,25 @@ impl CnCGameEngine {
             // C++ MSG_SET_RALLY_POINT is silent in pickAndPlay (no voice slot).
             return true;
         }
-        if self.sticky_auto_attack {
-            self.host_command_attack_move(self.current_player_id, mouse_pos);
+        let command_type = if self.sticky_auto_attack {
+            crate::command_system::CommandType::AttackMoveTo {
+                destination: mouse_pos,
+                max_shots: -1,
+            }
         } else {
-            self.host_command_move(self.current_player_id, mouse_pos);
-        }
+            crate::command_system::CommandType::MoveTo {
+                destination: mouse_pos,
+                waypoints: Vec::new(),
+            }
+        };
+        self.host_admit_user_command(crate::command_system::GameCommand {
+            command_type,
+            player_id: self.current_player_id,
+            command_id: 0,
+            timestamp: crate::platform::wall_time_now(),
+            selected_units: self.ui_selected_ids(self.current_player_id),
+            modifier_keys: crate::command_system::ModifierKeys::default(),
+        });
         // C++ VoiceMove from command_move / command_attack_move pickAndPlay.
         // Do not layer an invented UnitCommand beep.
         true

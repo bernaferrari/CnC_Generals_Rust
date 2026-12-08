@@ -63,7 +63,9 @@ impl<'a> CommandExecutor<'a> {
             | CommandType::DozerConstructLineFacing { .. } => &["DOZER_CONSTRUCT"],
             CommandType::DozerCancelConstruct { .. } => &["DOZER_CONSTRUCT_CANCEL"],
             CommandType::QueueUnitCreate { .. } => &["UNIT_BUILD"],
-            CommandType::CancelUnitCreate { .. } => &["CANCEL_UNIT_BUILD"],
+            CommandType::CancelUnitCreate { .. } | CommandType::CancelProductionAtIndex { .. } => {
+                &["CANCEL_UNIT_BUILD"]
+            }
             // Main's QueueUpgrade order does not retain whether the clicked
             // button was PLAYER_UPGRADE or OBJECT_UPGRADE.  Both authored GUI
             // tokens produce this one host order, so both are accepted here.

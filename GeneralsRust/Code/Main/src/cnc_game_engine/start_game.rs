@@ -2191,7 +2191,17 @@ impl CnCGameEngine {
         // Radar clicks are not world context commands: no target picking, no
         // force-move/waypoint modifiers, and no sticky-auto-attack rewrite.
         let clamped = self.clamp_command_position_to_map(world_pos);
-        self.host_command_move(self.current_player_id, clamped);
+        self.host_admit_user_command(crate::command_system::GameCommand {
+            command_type: crate::command_system::CommandType::MoveTo {
+                destination: clamped,
+                waypoints: Vec::new(),
+            },
+            player_id: self.current_player_id,
+            command_id: 0,
+            timestamp: crate::platform::wall_time_now(),
+            selected_units: selected,
+            modifier_keys: crate::command_system::ModifierKeys::default(),
+        });
         self.play_sound_effect(SoundType::Command);
     }
 

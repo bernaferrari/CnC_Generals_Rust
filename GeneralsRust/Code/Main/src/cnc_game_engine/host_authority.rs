@@ -938,7 +938,12 @@ impl CnCGameEngine {
         ok
     }
 
-    /// Wave 929: single direct-order authority boundary + residual stamp.
+    /// Harness/test-only synchronous direct-order boundary.
+    ///
+    /// Real user input must queue a `GameCommand` through
+    /// `host_admit_user_command`; C++ executes player commands only from the
+    /// logic-frame command list. This direct boundary is retained for the
+    /// runtime-host harness paths that intentionally bypass that deferral.
     #[inline]
     pub(super) fn host_issue_direct_player_order(
         &mut self,

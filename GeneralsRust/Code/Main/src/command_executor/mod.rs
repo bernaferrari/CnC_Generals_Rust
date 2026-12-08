@@ -356,6 +356,12 @@ impl<'a> CommandExecutor<'a> {
             CommandType::CancelUnitCreate { template_name } => {
                 self.execute_cancel_unit(&command.selected_units, template_name)
             }
+            CommandType::CancelProductionAtIndex { queue_index } => {
+                self.execute_cancel_production_at_index(&command.selected_units, *queue_index)
+            }
+            CommandType::SetProductionPaused { paused } => {
+                self.execute_set_production_paused(&command.selected_units, *paused)
+            }
 
             // Special abilities
             CommandType::DoSpecialPower { power_type, target } => self

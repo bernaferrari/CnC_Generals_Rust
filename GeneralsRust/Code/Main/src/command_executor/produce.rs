@@ -84,4 +84,54 @@ impl<'a> CommandExecutor<'a> {
             CommandResult::InvalidCommand
         }
     }
+
+    /// Cancel the exact production-queue slot admitted by the Control Bar.
+    ///
+    /// C++ `MSG_CANCEL_UNIT_CREATE` executes only from the logic-frame command
+    /// list and resolves the clicked production identity inside
+    /// `ProductionUpdate`; the host stores queue entries without stable retail
+    /// production IDs, so the admitted positional identity is resolved here at
+    /// command execution rather than at input time.
+    pub(super) fn execute_cancel_production_at_index(
+        &mut self,
+        units: &[ObjectId],
+        queue_index: u32,
+    ) -> CommandResult {
+        let queue_index = usize::try_from(queue_index).unwrap_or(usize::MAX);
+        let mut cancelled = false;
+        for &unit_id in units {
+            if self
+                .game_logic
+                .cancel_production_at_index(unit_id, queue_index)
+            {
+                cancelled = true;
+            }
+        }
+        if cancelled {
+            CommandResult::Success
+        } else {
+            CommandResult::InvalidCommand
+        }
+    }
+
+    /// Pause or resume authoritative production when the logic-frame command
+    /// executes.  This is a host extension with no retail C++ message, but its
+    /// world-state effect follows the same player-command boundary.
+    pub(super) fn execute_set_production_paused(
+        &mut self,
+        units: &[ObjectId],
+        paused: bool,
+    ) -> CommandResult {
+        let mut changed = false;
+        for &unit_id in units {
+            if self.game_logic.set_production_paused(unit_id, paused) {
+                changed = true;
+            }
+        }
+        if changed {
+            CommandResult::Success
+        } else {
+            CommandResult::InvalidCommand
+        }
+    }
 }

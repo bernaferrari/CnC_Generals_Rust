@@ -415,6 +415,17 @@ pub enum CommandType {
         source_object_id: u32,
         target: PowerTarget,
     },
+    /// Cancel the exact production-queue slot selected by the Control Bar.
+    /// The producer is carried in `GameCommand::selected_units`.
+    /// Appended to preserve every existing bincode discriminant.
+    CancelProductionAtIndex {
+        queue_index: u32,
+    },
+    /// Pause or resume authoritative production on the selected producer.
+    /// Appended to preserve every existing bincode discriminant.
+    SetProductionPaused {
+        paused: bool,
+    },
 }
 
 /// Target types for guard command

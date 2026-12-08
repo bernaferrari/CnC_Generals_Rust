@@ -567,6 +567,9 @@ fn game_command_to_message(command: &GameCommand) -> Option<GameMessage> {
         SetBeaconText { text } => {
             GameMessageType::SetBeaconText(Coord3D::new(0.0, 0.0, 0.0), text.clone())
         }
+        SetMineClearingDetail { enabled } => {
+            GameMessageType::SetMineClearingDetail(u32::from(*enabled))
+        }
         ExecuteRailedTransport => GameMessageType::ExecuteRailedTransport,
         HackInternet => GameMessageType::InternetHack,
         ToggleOvercharge => GameMessageType::ToggleOvercharge,
@@ -747,6 +750,9 @@ fn game_message_to_host_command(message: &GameMessage) -> Option<GameCommand> {
         RemoveBeacon(_) => CommandType::RemoveBeacon,
         SetBeaconText(_coord, text) => CommandType::SetBeaconText { text: text.clone() },
         ExecuteRailedTransport => CommandType::ExecuteRailedTransport,
+        SetMineClearingDetail(detail) => CommandType::SetMineClearingDetail {
+            enabled: *detail != 0,
+        },
         InternetHack => CommandType::HackInternet,
         ToggleOvercharge => CommandType::ToggleOvercharge,
         SwitchWeapons(slot) => CommandType::SwitchWeapons {

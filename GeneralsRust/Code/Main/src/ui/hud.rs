@@ -983,27 +983,23 @@ impl GameHUD {
 
         // Check construction panel clicks
         if self.construction_panel.visible {
-            // C++ ControlBarCommandProcessing.cpp:443-479 LMB on filled queue slot
-            // cancels `m_queueData[i].productionID`, never last-match-by-template.
+            // C++ ControlBarCommandProcessing.cpp:443-479 LMB on a filled
+            // queue slot emits a cancellation message for that slot identity.
+            // The row remains visible until the authoritative production queue
+            // changes and presentation resynchronizes it; do not remove it as
+            // optimistic client state.
             if button == MouseButton::Left {
                 if let Some(idx) = self.construction_panel.clicked_queue_slot(x, y) {
-                    let item = self.construction_panel.building_queue.remove(idx);
-                    self.construction_panel.layout_queue_slots();
-                    let message = localization::localize_with_args(
-                        "hud.message.build_queue_cancel",
-                        "Cancelled {name}",
-                        &[("name", item.display_name.as_str())],
-                    );
-                    self.add_message(&message, MessageType::Construction);
+                    let item = &self.construction_panel.building_queue[idx];
                     return Some(if item.is_upgrade {
                         crate::ui::UIEvent::CancelUpgradeProduction {
-                            upgrade_name: item.item_name,
+                            upgrade_name: item.item_name.clone(),
                             production_id: item.production_id,
                             queue_index: idx,
                         }
                     } else {
                         crate::ui::UIEvent::CancelUnitProduction {
-                            template_name: item.item_name,
+                            template_name: item.item_name.clone(),
                             production_id: item.production_id,
                             queue_index: idx,
                         }
@@ -2276,12 +2272,11 @@ mod tests {
             }
             other => panic!("expected CancelUnitProduction, got {other:?}"),
         }
-        assert_eq!(hud.construction_panel.building_queue.len(), 2);
-        assert_eq!(hud.construction_panel.building_queue[0].item_name, "Ranger");
-        assert_eq!(
-            hud.construction_panel.building_queue[1].item_name,
-            "MissileDefender"
-        );
+        // Cancellation is deferred to the authoritative command phase. The HUD
+        // emits the exact slot identity but leaves presentation-owned rows in
+        // place until the next authoritative queue sync.
+        assert_eq!(hud.construction_panel.building_queue.len(), 3);
+        assert_eq!(hud.construction_panel.building_queue[1].item_name, "Ranger");
     }
 
     #[test]

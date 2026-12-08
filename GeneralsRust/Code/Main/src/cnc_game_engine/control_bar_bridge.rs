@@ -264,14 +264,11 @@ impl CnCGameEngine {
                     return;
                 }
                 self.host_set_selection(player_id, selected);
-                if !self
-                    .host_game_logic_mut()
-                    .set_production_paused(producer, paused)
-                {
-                    self.host_reject_control_bar_request(
-                        "selected producer does not own a production queue",
-                    );
-                }
+                self.host_control_bar_queue_command(
+                    player_id,
+                    vec![producer],
+                    crate::command_system::CommandType::SetProductionPaused { paused },
+                );
             }
         }
     }
@@ -813,15 +810,18 @@ impl CnCGameEngine {
                     // C++ ControlBarCommandProcessing sends
                     // MSG_SET_MINE_CLEARING_DETAIL while the *retail option*
                     // is armed, before its normal MSG_DO_WEAPON_AT_LOCATION.
-                    // Keep the detail state on the exact vetted selection;
+                    // Queue the detail order on the exact vetted selection;
                     // neither a command-button name nor a unit template is
                     // authority for this behavior.
                     let uses_mine_clearing_weapon_set = weapon.uses_mine_clearing_weapon_set();
                     if uses_mine_clearing_weapon_set {
-                        let logic = self.host_game_logic_mut();
-                        for &unit_id in &selected {
-                            let _ = logic.unit_command_set_mine_clearing_detail(unit_id, true);
-                        }
+                        self.host_control_bar_queue_command(
+                            player_id,
+                            selected.clone(),
+                            crate::command_system::CommandType::SetMineClearingDetail {
+                                enabled: true,
+                            },
+                        );
                     }
                     self.pending_map_command = Some(PendingMapCommand::Weapon(weapon));
                     self.arm_radius_cursor_for_pending(if uses_mine_clearing_weapon_set {
@@ -921,11 +921,11 @@ impl CnCGameEngine {
             return;
         }
         self.host_set_selection(player_id, selected);
-        if self.host_cancel_production_at_index(producer, cancel_index) {
+        if self.host_queue_cancel_production_at_index(player_id, producer, cancel_index) {
             self.play_sound_effect(SoundType::Command);
         } else {
             self.host_reject_control_bar_request(
-                "authoritative production cancellation was rejected",
+                "production cancellation queue entry is stale",
             );
         }
     }

@@ -280,7 +280,11 @@ impl GameLogic {
     }
 }
 
-/// Wave 930: host direct player-order authority payload.
+/// Harness/test-only synchronous host player-order payload.
+///
+/// Real user input must be admitted as a queued `GameCommand` and executed in
+/// the logic-frame command phase. This direct payload is retained only for
+/// runtime-host harness paths that intentionally exercise synchronous orders.
 #[derive(Debug, Clone, Copy)]
 pub enum DirectPlayerOrder {
     Attack { player_id: u32, target: ObjectId },
