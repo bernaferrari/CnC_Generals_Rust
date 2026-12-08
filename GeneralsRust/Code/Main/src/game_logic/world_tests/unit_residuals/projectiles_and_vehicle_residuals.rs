@@ -704,69 +704,70 @@ End
 /// proportionally harder than the retail default for the same draw sequence.
 #[test]
 fn shock_random_rotation_scales_by_authored_max_rates() {
-    use crate::game_logic::host_rng_residual::pure_logic_random_real;
-    let seed = 4242u32;
-    let yaw_draw = pure_logic_random_real(seed, 10, -1.0, 1.0);
-    let pitch_draw = pure_logic_random_real(seed, 11, -1.0, 1.0);
-    let roll_draw = pure_logic_random_real(seed, 12, -1.0, 1.0);
-    assert!(
-        yaw_draw.abs() > 1e-4 && pitch_draw.abs() > 1e-4 && roll_draw.abs() > 1e-4,
-        "probe seed must produce non-degenerate draws"
-    );
+    // C++ PhysicsUpdate.cpp:365-372: draws are the integer range -1..=1 from
+    // the shared logic stream. Fix every draw to +1 on a scoped session
+    // stream so the exact increments are the authored scales themselves.
+    let stream = game_engine::common::random_value::SessionRandom::default();
+    stream.fix_int(-1, 1, 1);
+    game_engine::common::random_value::with_session_random(&stream, || {
+        let yaw_draw = 1.0f32;
+        let pitch_draw = 1.0f32;
+        let roll_draw = 1.0f32;
 
-    let mut stock_t = ThingTemplate::new("ShockStock");
-    stock_t.add_kind_of(KindOf::Vehicle);
-    let mut stock = Object::new(stock_t, ObjectId(9301), Team::USA);
-    stock.physics_motion.stick_to_ground = false;
-    stock.shock.yaw_rate = 0.0;
-    stock.shock.pitch_rate = 0.0;
-    stock.shock.roll_rate = 0.0;
-    stock.apply_shock_random_rotation(seed);
-    assert!(
-        (stock.shock.yaw_rate - 0.05 * yaw_draw).abs() < 1e-6,
-        "default yaw increment must equal 0.05 * draw; got {}",
-        stock.shock.yaw_rate
-    );
-    assert!(
-        (stock.shock.pitch_rate - 0.025 * pitch_draw).abs() < 1e-6,
-        "default pitch increment must equal 0.025 * draw"
-    );
-    assert!(
-        (stock.shock.roll_rate - 0.025 * roll_draw).abs() < 1e-6,
-        "default roll increment must equal 0.025 * draw"
-    );
+        let mut stock_t = ThingTemplate::new("ShockStock");
+        stock_t.add_kind_of(KindOf::Vehicle);
+        let mut stock = Object::new(stock_t, ObjectId(9301), Team::USA);
+        stock.physics_motion.stick_to_ground = false;
+        stock.shock.yaw_rate = 0.0;
+        stock.shock.pitch_rate = 0.0;
+        stock.shock.roll_rate = 0.0;
+        stock.apply_shock_random_rotation();
+        assert!(
+            (stock.shock.yaw_rate - 0.05 * yaw_draw).abs() < 1e-6,
+            "default yaw increment must equal 0.05 * draw; got {}",
+            stock.shock.yaw_rate
+        );
+        assert!(
+            (stock.shock.pitch_rate - 0.025 * pitch_draw).abs() < 1e-6,
+            "default pitch increment must equal 0.025 * draw"
+        );
+        assert!(
+            (stock.shock.roll_rate - 0.025 * roll_draw).abs() < 1e-6,
+            "default roll increment must equal 0.025 * draw"
+        );
 
-    let mut wide_t = ThingTemplate::new("ShockWide");
-    wide_t.add_kind_of(KindOf::Vehicle);
-    wide_t.shock_max_yaw = 0.4;
-    wide_t.shock_max_pitch = 0.2;
-    wide_t.shock_max_roll = 0.1;
-    let mut wide = Object::new(wide_t, ObjectId(9302), Team::USA);
-    wide.physics_motion.stick_to_ground = false;
-    wide.shock.yaw_rate = 0.0;
-    wide.shock.pitch_rate = 0.0;
-    wide.shock.roll_rate = 0.0;
-    // Construct-time copy witness: template values land on the object.
-    assert_eq!(wide.shock.max_yaw, 0.4);
-    assert_eq!(wide.shock.max_pitch, 0.2);
-    assert_eq!(wide.shock.max_roll, 0.1);
-    wide.apply_shock_random_rotation(seed);
-    assert!(
-        (wide.shock.yaw_rate - 0.4 * yaw_draw).abs() < 1e-6,
-        "authored yaw increment must equal ShockMaxYaw * draw; got {}",
-        wide.shock.yaw_rate
-    );
-    assert!(
-        (wide.shock.pitch_rate - 0.2 * pitch_draw).abs() < 1e-6,
-        "authored pitch increment must equal ShockMaxPitch * draw"
-    );
-    assert!(
-        (wide.shock.roll_rate - 0.1 * roll_draw).abs() < 1e-6,
-        "authored roll increment must equal ShockMaxRoll * draw"
-    );
-    // Same draw sequence, authored override tumbles exactly 8x/8x/4x harder.
-    assert!(
-        (wide.shock.yaw_rate - 8.0 * stock.shock.yaw_rate).abs() < 1e-5,
-        "0.4/0.05 = 8x yaw ratio for identical draws"
-    );
+        let mut wide_t = ThingTemplate::new("ShockWide");
+        wide_t.add_kind_of(KindOf::Vehicle);
+        wide_t.shock_max_yaw = 0.4;
+        wide_t.shock_max_pitch = 0.2;
+        wide_t.shock_max_roll = 0.1;
+        let mut wide = Object::new(wide_t, ObjectId(9302), Team::USA);
+        wide.physics_motion.stick_to_ground = false;
+        wide.shock.yaw_rate = 0.0;
+        wide.shock.pitch_rate = 0.0;
+        wide.shock.roll_rate = 0.0;
+        // Construct-time copy witness: template values land on the object.
+        assert_eq!(wide.shock.max_yaw, 0.4);
+        assert_eq!(wide.shock.max_pitch, 0.2);
+        assert_eq!(wide.shock.max_roll, 0.1);
+        wide.apply_shock_random_rotation();
+        assert!(
+            (wide.shock.yaw_rate - 0.4 * yaw_draw).abs() < 1e-6,
+            "authored yaw increment must equal ShockMaxYaw * draw; got {}",
+            wide.shock.yaw_rate
+        );
+        assert!(
+            (wide.shock.pitch_rate - 0.2 * pitch_draw).abs() < 1e-6,
+            "authored pitch increment must equal ShockMaxPitch * draw"
+        );
+        assert!(
+            (wide.shock.roll_rate - 0.1 * roll_draw).abs() < 1e-6,
+            "authored roll increment must equal ShockMaxRoll * draw"
+        );
+        // Same draw sequence, authored override tumbles exactly 8x/8x/4x harder.
+        assert!(
+            (wide.shock.yaw_rate - 8.0 * stock.shock.yaw_rate).abs() < 1e-5,
+            "0.4/0.05 = 8x yaw ratio for identical draws"
+        );
+    });
 }

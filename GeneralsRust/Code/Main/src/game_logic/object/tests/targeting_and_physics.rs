@@ -1836,61 +1836,66 @@ fn shock_bounce_settles_freefall_and_switches_to_stunned() {
 #[test]
 fn shock_applies_random_rotation_and_optional_freefall_bit() {
     use crate::game_logic::host_enum_table_residual::{host_model_condition_has, MC_BIT_FREEFALL};
-    let mut tmpl = ThingTemplate::new("RotVic");
-    tmpl.add_kind_of(KindOf::Vehicle);
-    let mut o = Object::new(tmpl, ObjectId(7), Team::USA);
-    let ori0 = o.get_orientation();
-    o.shock.yaw_rate = 0.0;
-    assert!(o.apply_shock_wave_impulse(glam::Vec3::new(30.0, 20.0, 10.0)));
-    o.integrate_physics_force_phase(0);
-    // Random rotation residual should change rates and/or orientation.
-    let rotated = (o.get_orientation() - ori0).abs() > 1e-6
-        || o.shock.yaw_rate.abs() > 1e-6
-        || o.shock.pitch_rate.abs() > 1e-6;
-    assert!(rotated, "shock applies rotation residual");
-    // C++ never sets MODELCONDITION_FREEFALL from shock: IS_IN_FREEFALL is only
-    // raised through PhysicsBehavior::setIsInFreeFall by non-shock systems
-    // (PhysicsUpdate.h:164), so even a strong upward toss must not show it.
-    assert!(
-        !host_model_condition_has(o.model_condition_bits, MC_BIT_FREEFALL),
-        "shock never authors FREEFALL (PhysicsUpdate.cpp:774-778 reads a flag shock never sets)"
-    );
-    // C++ applyRandomRotation: only STICK_TO_GROUND skips tumble.
-    let mut st = ThingTemplate::new("RotStruct");
-    st.add_kind_of(KindOf::Structure);
-    let mut s = Object::new(st, ObjectId(8), Team::USA);
-    let s0 = s.get_orientation();
-    s.apply_shock_random_rotation(123);
-    let struct_tumbled = (s.get_orientation() - s0).abs() > 1e-6
-        || s.shock.yaw_rate.abs() > 1e-6
-        || s.shock.pitch_rate.abs() > 1e-6;
-    assert!(struct_tumbled, "structure without stick must tumble");
-    assert!(
-        s.apply_shock_wave_impulse(glam::Vec3::new(4.0, 8.0, 0.0)),
-        "structure with PhysicsBehavior still takes shock"
-    );
+    // Integer draws -1/0/+1 come from the shared stream; fix them to +1
+    // so the tumble witnesses are deterministic.
+    let stream = game_engine::common::random_value::SessionRandom::default();
+    stream.fix_int(-1, 1, 1);
+    game_engine::common::random_value::with_session_random(&stream, || {
+        let mut tmpl = ThingTemplate::new("RotVic");
+        tmpl.add_kind_of(KindOf::Vehicle);
+        let mut o = Object::new(tmpl, ObjectId(7), Team::USA);
+        let ori0 = o.get_orientation();
+        o.shock.yaw_rate = 0.0;
+        assert!(o.apply_shock_wave_impulse(glam::Vec3::new(30.0, 20.0, 10.0)));
+        o.integrate_physics_force_phase(0);
+        // Random rotation residual should change rates and/or orientation.
+        let rotated = (o.get_orientation() - ori0).abs() > 1e-6
+            || o.shock.yaw_rate.abs() > 1e-6
+            || o.shock.pitch_rate.abs() > 1e-6;
+        assert!(rotated, "shock applies rotation residual");
+        // C++ never sets MODELCONDITION_FREEFALL from shock: IS_IN_FREEFALL is only
+        // raised through PhysicsBehavior::setIsInFreeFall by non-shock systems
+        // (PhysicsUpdate.h:164), so even a strong upward toss must not show it.
+        assert!(
+            !host_model_condition_has(o.model_condition_bits, MC_BIT_FREEFALL),
+            "shock never authors FREEFALL (PhysicsUpdate.cpp:774-778 reads a flag shock never sets)"
+        );
+        // C++ applyRandomRotation: only STICK_TO_GROUND skips tumble.
+        let mut st = ThingTemplate::new("RotStruct");
+        st.add_kind_of(KindOf::Structure);
+        let mut s = Object::new(st, ObjectId(8), Team::USA);
+        let s0 = s.get_orientation();
+        s.apply_shock_random_rotation();
+        let struct_tumbled = (s.get_orientation() - s0).abs() > 1e-6
+            || s.shock.yaw_rate.abs() > 1e-6
+            || s.shock.pitch_rate.abs() > 1e-6;
+        assert!(struct_tumbled, "structure without stick must tumble");
+        assert!(
+            s.apply_shock_wave_impulse(glam::Vec3::new(4.0, 8.0, 0.0)),
+            "structure with PhysicsBehavior still takes shock"
+        );
 
-    let mut it = ThingTemplate::new("RotInf");
-    it.add_kind_of(KindOf::Infantry);
-    let mut inf = Object::new(it, ObjectId(81), Team::USA);
-    inf.physics_motion.stick_to_ground = false;
-    let i0 = inf.get_orientation();
-    inf.apply_shock_random_rotation(123);
-    let inf_tumbled = (inf.get_orientation() - i0).abs() > 1e-6
-        || inf.shock.yaw_rate.abs() > 1e-6
-        || inf.shock.pitch_rate.abs() > 1e-6;
-    assert!(inf_tumbled, "infantry without stick must tumble");
+        let mut it = ThingTemplate::new("RotInf");
+        it.add_kind_of(KindOf::Infantry);
+        let mut inf = Object::new(it, ObjectId(81), Team::USA);
+        inf.physics_motion.stick_to_ground = false;
+        let i0 = inf.get_orientation();
+        inf.apply_shock_random_rotation();
+        let inf_tumbled = (inf.get_orientation() - i0).abs() > 1e-6
+            || inf.shock.yaw_rate.abs() > 1e-6
+            || inf.shock.pitch_rate.abs() > 1e-6;
+        assert!(inf_tumbled, "infantry without stick must tumble");
 
-    let mut stuck_t = ThingTemplate::new("RotStuck");
-    stuck_t.add_kind_of(KindOf::Infantry);
-    let mut stuck = Object::new(stuck_t, ObjectId(82), Team::USA);
-    stuck.physics_motion.stick_to_ground = true;
-    let st0 = stuck.get_orientation();
-    stuck.apply_shock_random_rotation(123);
-    assert!((stuck.get_orientation() - st0).abs() < 1e-6);
-    assert_eq!(stuck.shock.yaw_rate, 0.0);
+        let mut stuck_t = ThingTemplate::new("RotStuck");
+        stuck_t.add_kind_of(KindOf::Infantry);
+        let mut stuck = Object::new(stuck_t, ObjectId(82), Team::USA);
+        stuck.physics_motion.stick_to_ground = true;
+        let st0 = stuck.get_orientation();
+        stuck.apply_shock_random_rotation();
+        assert!((stuck.get_orientation() - st0).abs() < 1e-6);
+        assert_eq!(stuck.shock.yaw_rate, 0.0);
+    });
 }
-
 #[test]
 fn handle_shock_ground_bounce_restores_original_allow_bounce() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();

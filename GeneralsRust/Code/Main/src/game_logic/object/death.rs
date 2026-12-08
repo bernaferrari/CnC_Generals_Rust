@@ -656,9 +656,9 @@ impl Object {
             self.lifetime_update = Some(
                 generals_sim::object::lifetime::LifetimeTimer::from_msec_range(
                     current_frame, range, hulk_override, |min, max| {
-                        crate::game_logic::host_rng_residual::pure_logic_random_int(
-                            self.id.0, 0, min, max,
-                        )
+                        // C++ LifetimeUpdate.cpp:61 — one shared logic stream
+                        // draw per calcSleepDelay, inclusive [min, max].
+                        game_engine::common::random_value::get_game_logic_random_value(min, max)
                     },
                 ),
             );
@@ -927,11 +927,10 @@ impl Object {
         self.front_crushed = front;
         self.back_crushed = back;
         self.apply_crush_die_model_conditions();
-        let seed = self.id.0;
         let Some(crush) = self.crush_die.as_mut() else {
             return;
         };
-        if let Some(sound) = crush.on_die(kind, seed) {
+        if let Some(sound) = crush.on_die(kind) {
             if self.pending_death_audio.is_none() {
                 self.pending_death_audio = Some(sound);
             }

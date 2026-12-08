@@ -2060,13 +2060,11 @@ impl GameLogic {
         &mut self,
         picker_id: ObjectId,
         money_provided: u32,
-        seed: u32,
     ) -> (&'static str, u32) {
         use crate::game_logic::VeterancyLevel;
         use crate::game_logic::host_gamedata_lobby_residual::{
             SALVAGE_LEVEL_CHANCE_RESIDUAL, SALVAGE_WEAPON_CHANCE_RESIDUAL,
         };
-        use crate::game_logic::host_rng_residual::pure_logic_random_real;
 
         let Some(picker) = self.objects.get_mut(&picker_id) else {
             return ("none", 0);
@@ -2076,12 +2074,15 @@ impl GameLogic {
             picker.apply_salvage_armor_upgrade();
             return ("armor", 0);
         }
-        // Weapon salvager path.
+        // Weapon salvager path. C++ testWeaponChance: a 100% chance passes
+        // WITHOUT consuming a draw ("don't waste a random number for a 100%").
         if picker.is_kind_of(KindOf::WeaponSalvager) && picker.weapon_crate_upgrade() < 2 {
-            let roll = pure_logic_random_real(seed, 1, 0.0, 1.0);
-            if SALVAGE_WEAPON_CHANCE_RESIDUAL >= 1.0 - f32::EPSILON
-                || roll < SALVAGE_WEAPON_CHANCE_RESIDUAL
-            {
+            let passed = if SALVAGE_WEAPON_CHANCE_RESIDUAL >= 1.0 - f32::EPSILON {
+                true
+            } else {
+                self.logic_random.next_real(0.0, 1.0) < SALVAGE_WEAPON_CHANCE_RESIDUAL
+            };
+            if passed {
                 picker.apply_salvage_weapon_upgrade(self.frame);
                 return ("weapon", 0);
             }
@@ -2091,10 +2092,13 @@ impl GameLogic {
         let can_level =
             picker.is_trainable() && !matches!(picker.experience.level, VeterancyLevel::Heroic);
         if can_level {
-            let roll = pure_logic_random_real(seed, 2, 0.0, 1.0);
-            if SALVAGE_LEVEL_CHANCE_RESIDUAL >= 1.0 - f32::EPSILON
-                || roll < SALVAGE_LEVEL_CHANCE_RESIDUAL
-            {
+            // C++ testLevelChance: same 100% no-draw rule.
+            let passed = if SALVAGE_LEVEL_CHANCE_RESIDUAL >= 1.0 - f32::EPSILON {
+                true
+            } else {
+                self.logic_random.next_real(0.0, 1.0) < SALVAGE_LEVEL_CHANCE_RESIDUAL
+            };
+            if passed {
                 let health_bonus = self.veterancy_health_bonus;
                 self.with_object_veterancy_feedback_and_locomotors(
                     picker_id,
@@ -2110,11 +2114,12 @@ impl GameLogic {
                 return ("level", 0);
             }
         }
-        // Money fallback.
+        // Money fallback. C++ doMoney rolls GameLogicRandomValue(min, max) at
+        // pickup time; a fixed registered amount (dollar crates) is not a roll.
         let money = if money_provided > 0 {
             money_provided
         } else {
-            crate::game_logic::host_create_crate_die::salvage_money_roll(seed, 3)
+            crate::game_logic::host_create_crate_die::salvage_money_draw()
         };
         ("money", money)
     }
@@ -2184,12 +2189,8 @@ impl GameLogic {
             })
             .unwrap_or_default();
         let victim_owner = self.objects.get(&victim_id).and_then(|v| v.owner_player_id);
-        let seed = crate::game_logic::host_create_crate_die::crate_die_seed(
-            victim_id, killer_id, self.frame,
-        );
         let mut spawned = 0usize;
         for (i, name) in crate_data.iter().enumerate() {
-            let draw = (i as u32).wrapping_mul(7);
             let gates = crate::game_logic::host_create_crate_die::CrateDieGates {
                 victim_veterancy: victim_vet.as_deref(),
                 killer_kindof_names: &killer_kind_refs,
@@ -2200,8 +2201,6 @@ impl GameLogic {
                 crate::game_logic::host_create_crate_die::try_roll_crate_spawn_gated(
                     &definitions,
                     name,
-                    seed,
-                    draw,
                     Some(&gates),
                 )
             };
@@ -2210,7 +2209,7 @@ impl GameLogic {
             };
 
             // Spawn offset residual (fail-closed vs findPositionAround).
-            let ang = (seed.wrapping_add(i as u32) as f32) * 0.7;
+            let ang = (victim_id.0.wrapping_add(i as u32) as f32) * 0.7;
             let pos = glam::Vec3::new(
                 victim_pos.x + ang.cos() * 5.0,
                 victim_pos.y,
@@ -2239,6 +2238,14 @@ impl GameLogic {
             ) else {
                 continue;
             };
+            // C++ CreateCrateDie.cpp:213 — newCrate->setOrientation consumes
+            // one GameLogicRandomValueReal(0, 2*PI) per successfully spawned
+            // crate, before the decal/layer presentation setup.
+            let orientation =
+                self.logic_random.next_real(0.0, 2.0 * std::f32::consts::PI);
+            if let Some(crate_obj) = self.objects.get_mut(&crate_id) {
+                crate_obj.set_orientation(orientation);
+            }
             if req.owned_by_maker {
                 if let Some(crate_obj) = self.objects.get_mut(&crate_id) {
                     crate_obj.owner_player_id = victim_owner;

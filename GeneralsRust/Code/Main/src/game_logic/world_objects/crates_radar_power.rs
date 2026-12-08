@@ -728,12 +728,8 @@ impl GameLogic {
             }
             // C++ SalvageCrateCollide residual path.
             let (amount, boost, salvage_kind) = if entry.is_salvage {
-                let seed = crate_id
-                    .0
-                    .wrapping_add(picker_id.0)
-                    .wrapping_add(self.frame);
                 let (kind, money) =
-                    self.execute_salvage_crate_behavior(picker_id, entry.money_provided, seed);
+                    self.execute_salvage_crate_behavior(picker_id, entry.money_provided);
                 (money, 0u32, Some(kind))
             } else {
                 let (cash, extra) =

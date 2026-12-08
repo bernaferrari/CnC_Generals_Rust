@@ -2653,16 +2653,16 @@ fn execute_salvage_weapon_then_money() {
         );
         o
     });
-    let (kind, money) = logic.execute_salvage_crate_behavior(id, 40, 1);
+    let (kind, money) = logic.execute_salvage_crate_behavior(id, 40);
     assert_eq!(kind, "weapon");
     assert_eq!(money, 0);
     assert_eq!(logic.objects[&id].weapon_crate_upgrade(), 1);
     // Second upgrade
-    let (kind, _) = logic.execute_salvage_crate_behavior(id, 40, 1);
+    let (kind, _) = logic.execute_salvage_crate_behavior(id, 40);
     assert_eq!(kind, "weapon");
     assert_eq!(logic.objects[&id].weapon_crate_upgrade(), 2);
     // Fully upgraded → money (weapon chance may still roll but upgrade maxed goes to level/money)
-    let (kind, money) = logic.execute_salvage_crate_behavior(id, 40, 99);
+    let (kind, money) = logic.execute_salvage_crate_behavior(id, 40);
     assert!(kind == "level" || kind == "money", "got {kind}");
     if kind == "money" {
         assert_eq!(money, 40);

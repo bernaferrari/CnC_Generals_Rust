@@ -42,28 +42,28 @@ impl Default for HostCrushDieData {
 
 impl HostCrushDieData {
     /// C++ `GameLogicRandomValue(0, 99) < crushSoundPercent` — 0 never, 100 always.
-    pub fn pick_sound(&self, kind: HostCrushKind, seed: u32) -> Option<String> {
+    /// C++ CrushDie.cpp:155-164: the shared-stream draw is consumed whenever
+    /// the authored sound name is non-empty, even at percent 0.
+    pub fn pick_sound(&self, kind: HostCrushKind) -> Option<String> {
         let (name, percent) = match kind {
             HostCrushKind::Total => (self.total_sound.as_deref(), self.total_percent),
             HostCrushKind::Front => (self.front_sound.as_deref(), self.front_percent),
             HostCrushKind::Back => (self.back_sound.as_deref(), self.back_percent),
         };
         let name = name.filter(|s| !s.is_empty())?;
-        if percent <= 0 {
-            return None;
-        }
-        if (seed % 100) as i32 >= percent {
+        let roll = game_engine::common::random_value::get_game_logic_random_value(0, 99);
+        if roll >= percent {
             return None;
         }
         Some(name.to_string())
     }
 
-    pub fn on_die(&mut self, kind: HostCrushKind, seed: u32) -> Option<String> {
+    pub fn on_die(&mut self, kind: HostCrushKind) -> Option<String> {
         if self.fired {
             return None;
         }
         self.fired = true;
-        self.pick_sound(kind, seed)
+        self.pick_sound(kind)
     }
 }
 
@@ -261,7 +261,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            d.pick_sound(HostCrushKind::Total, 99).as_deref(),
+            d.pick_sound(HostCrushKind::Total).as_deref(),
             Some("InfantryCrush")
         );
     }
@@ -273,7 +273,7 @@ mod tests {
             total_percent: 0,
             ..Default::default()
         };
-        assert!(d.pick_sound(HostCrushKind::Total, 0).is_none());
+        assert!(d.pick_sound(HostCrushKind::Total).is_none());
     }
 
     #[test]

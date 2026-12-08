@@ -585,9 +585,13 @@ impl PhysicsBehaviorTrait for PhysicsBehaviorHandle {
         }
         self.set_allow_bouncing(true);
 
-        let random_yaw = crate::helpers::get_game_logic_random_value_real(-1.0, 1.0);
-        let random_pitch = crate::helpers::get_game_logic_random_value_real(-1.0, 1.0);
-        let random_roll = crate::helpers::get_game_logic_random_value_real(-1.0, 1.0);
+        // C++ PhysicsUpdate.cpp:365-372 — GameLogicRandomValue(-1.0f, 1.0f)
+        // binds the integer overload: the floats convert to int, so each draw
+        // is the inclusive integer range -1..=1 (one of {-1, 0, +1}), three
+        // shared-stream draws in yaw, pitch, roll order.
+        let random_yaw = crate::helpers::get_game_logic_random_value(-1, 1) as Real;
+        let random_pitch = crate::helpers::get_game_logic_random_value(-1, 1) as Real;
+        let random_roll = crate::helpers::get_game_logic_random_value(-1, 1) as Real;
 
         let data = self.module_data.read();
         self.state.yaw_rate += data.definition.shock_max_yaw * random_yaw;

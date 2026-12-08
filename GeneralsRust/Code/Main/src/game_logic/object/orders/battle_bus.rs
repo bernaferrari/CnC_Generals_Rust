@@ -109,7 +109,6 @@ impl Object {
             operation_frame,
             operation_effects,
         );
-        self.apply_shock_random_rotation_with_operation(frame, operation_frame, operation_effects);
         self.movement.velocity.x = 0.0;
         self.movement.velocity.z = 0.0;
         self.movement.target_position = None;

@@ -114,24 +114,25 @@ impl Object {
     /// so the tumble is observable without a full rigid-body integrator.
     /// C++ PhysicsUpdate.cpp:357-358: STICK_TO_GROUND early-return only.
     /// Infantry/Structure still tumble unless that flag is set.
-    pub fn apply_shock_random_rotation(&mut self, seed: u32) {
-        self.apply_shock_random_rotation_with_operation(seed, 0, &mut Default::default())
+    pub fn apply_shock_random_rotation(&mut self) {
+        self.apply_shock_random_rotation_with_operation(0, &mut Default::default())
     }
 
     pub fn apply_shock_random_rotation_with_operation(
         &mut self,
-        seed: u32,
         operation_frame: u32,
         operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         if self.physics_motion.stick_to_ground {
             return;
         }
-        use crate::game_logic::host_rng_residual::pure_logic_random_real;
-        // GameLogicRandomValue(-1, 1) residual via pure stream.
-        let yaw_m = pure_logic_random_real(seed, 10, -1.0, 1.0);
-        let pitch_m = pure_logic_random_real(seed, 11, -1.0, 1.0);
-        let roll_m = pure_logic_random_real(seed, 12, -1.0, 1.0);
+        // C++ PhysicsUpdate.cpp:365-372 — GameLogicRandomValue(-1.0f, 1.0f)
+        // binds the integer overload: the floats convert to int, so each draw
+        // is the inclusive integer range -1..=1 (one of {-1, 0, +1}). Three
+        // shared logic-stream draws in yaw, pitch, roll order.
+        let yaw_m = game_engine::common::random_value::get_game_logic_random_value(-1, 1) as f32;
+        let pitch_m = game_engine::common::random_value::get_game_logic_random_value(-1, 1) as f32;
+        let roll_m = game_engine::common::random_value::get_game_logic_random_value(-1, 1) as f32;
         // C++ PhysicsUpdate.cpp:366-372: rates scale by the authored module
         // data m_shockMaxYaw/Pitch/Roll, not the retail defaults — objects
         // with INI overrides tumble at their own angular rates. The state owner
@@ -185,14 +186,8 @@ impl Object {
         // timing are all observable parts of the original operation.
         let resisted = self.shock.resisted_force(force);
         self.apply_physics_force(resisted, operation_frame);
-        // C++ applyRandomRotation residual (deterministic seed from id + force).
-        let seed = self
-            .id
-            .0
-            .wrapping_mul(0x9E37_79B9)
-            .wrapping_add((force.x.to_bits()).wrapping_mul(0x85EB_CA6B))
-            .wrapping_add(force.z.to_bits());
-        self.apply_shock_random_rotation_with_operation(seed, operation_frame, operation_effects);
+        // C++ Object.cpp:1829 applyRandomRotation — shared logic stream draws.
+        self.apply_shock_random_rotation_with_operation(operation_frame, operation_effects);
         self.shock.arm_no_duration_stun();
         self.ensure_locomotor_surfaces();
         // C++ never sets MODELCONDITION_FREEFALL from shock: IS_IN_FREEFALL is
