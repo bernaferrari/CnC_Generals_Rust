@@ -100,9 +100,20 @@ impl FrameWorld for LiveFrame<'_, '_> {
         self.logic.team_creation_error().map_or(Ok(()), Err)
     }
 
-    fn dispatch_ai_orders(&mut self, after_reset: bool) {
-        // A reset drains only the retained world queue. Its new Recorder has
-        // not admitted another batch while this frame is still in progress.
+    fn dispatch_internal_ai_commands(&mut self, after_reset: bool) {
+        // C++ has no second user-command drain: user commands execute once in
+        // the command phase (GameLogic.cpp:3669) and the list resets at frame
+        // end (GameLogic.cpp:3765). Only internally generated commands can be
+        // in the queue here — user input is admitted between frames, never
+        // during the logic update, and the command phase emptied the queue
+        // before object updates ran. The producers are the match AI itself:
+        // special-power casts (ai/combat.rs) and bridge-repair dozer orders
+        // (ai/postmilitary_owner.rs), whose C++ equivalents run synchronously
+        // inside the AI update (AIGroup.cpp doSpecialPowerAtLocation;
+        // AIPlayer.cpp:2327 aiRepair(..., CMD_FROM_AI)), so executing them
+        // here matches the C++ frame position. A reset drains only the
+        // retained world queue. Its new Recorder has not admitted another
+        // batch while this frame is still in progress.
         if after_reset {
             self.logic
                 .process_queued_commands_without_recorder(&mut self.effects);

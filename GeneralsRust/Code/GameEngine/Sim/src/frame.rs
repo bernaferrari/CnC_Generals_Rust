@@ -56,7 +56,18 @@ pub trait FrameWorld {
     fn update_objects(&mut self, object_ids: &[ObjectId], step_seconds: f32)
     -> GameLogicResult<()>;
     fn update_match_ai(&mut self) -> GameLogicResult<()>;
-    fn dispatch_ai_orders(&mut self, after_reset: bool);
+    /// Drain commands generated internally during this frame's AI update.
+    ///
+    /// This is NOT a second user-command drain — C++ executes user commands
+    /// exactly once per frame in `processCommandList` (GameLogic.cpp:3669)
+    /// and resets the list at frame end (GameLogic.cpp:3765). The only
+    /// commands present in the queue at this point are internally generated
+    /// by the match AI itself (special-power casts and bridge-repair dozer
+    /// orders), whose C++ equivalents execute synchronously inside the AI
+    /// update (`AIGroup.cpp` `doSpecialPowerAtLocation`, `AIPlayer.cpp`
+    /// `aiRepair(..., CMD_FROM_AI)`); user input is only admitted between
+    /// frames, so it can never enter the queue mid-frame.
+    fn dispatch_internal_ai_commands(&mut self, after_reset: bool);
     fn update_production(&mut self, step_seconds: f32) -> GameLogicResult<()>;
     /// C++ `TheBuildAssistant->UPDATE()` (GameLogic.cpp:3746-3751): sale
     /// completion runs after the object/production updates and after
@@ -140,7 +151,7 @@ impl LogicFrame {
         // production until the next frame.
         world.update_production(self.step_seconds)?;
         world.update_match_ai()?;
-        world.dispatch_ai_orders(after_reset);
+        world.dispatch_internal_ai_commands(after_reset);
         // C++ GameLogic.cpp:3746-3751 — TheBuildAssistant->UPDATE() completes
         // sales after production and AI, so a sold power plant's bonus removal
         // becomes visible at the same frame point as C++ (before partition).
