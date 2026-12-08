@@ -21,7 +21,7 @@ pub mod tint_envelope;
 pub mod viewport_filter;
 pub mod weapon_visual_dispatch;
 
-pub use command::{UnitCommandAvailability, UnitCommandButton};
+pub use command::{SpecialPowerModulePresentationState, UnitCommandAvailability, UnitCommandButton};
 pub use events::PresentationEvent;
 pub use generals_game_domain::{AIDifficulty, CombatParticleKind, ObjectId, Team};
 pub use hud::{

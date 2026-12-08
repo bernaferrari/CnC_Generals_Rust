@@ -10,6 +10,19 @@ pub enum UnitCommandAvailability {
     Available,
 }
 
+/// Frozen readiness of one exact Object INI SpecialPower behavior module.
+///
+/// `percent_ready` follows C++ `SpecialPowerModule::getPercentReady`
+/// (`1.0 - remaining/reload`), including the near-complete paused case.  It is
+/// module-template keyed because multiple behaviors on one object may share a
+/// command family but have independent timers and pause refcounts.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SpecialPowerModulePresentationState {
+    pub template_name: String,
+    pub ready: bool,
+    pub percent_ready: f32,
+}
+
 /// Frozen command-strip slot passed from presentation state to the HUD.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UnitCommandButton {

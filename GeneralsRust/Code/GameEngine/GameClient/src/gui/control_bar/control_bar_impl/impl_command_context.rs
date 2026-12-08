@@ -338,8 +338,9 @@ impl ControlBar {
             if let Some(avail) = leftover_presentation_stop_or_rail(self, command) {
                 return Ok(avail);
             }
+            let catalog_entry = crate::presentation_translator_residual::translator_catalog_entry(obj_id);
             return Ok(if Self::command_uses_ready_clock(command) {
-                self.presentation_typed_availability(command, None)
+                self.presentation_typed_availability(command, catalog_entry.as_ref())
             } else {
                 CommandAvailability::Available
             });
@@ -869,6 +870,19 @@ impl ControlBar {
             }
         }
         // Live host: OBJECT_REGISTRY is empty. C++ ControlBarCommand.cpp:1404-1407
+        if matches!(command.command_type, CommandType::DoSpecialPower) {
+            if let Some(entry) =
+                crate::presentation_translator_residual::translator_catalog_entry(obj_id)
+            {
+                if let Some(state) = entry
+                    .special_power_module_states
+                    .iter()
+                    .find(|state| state.template_name.eq_ignore_ascii_case(&command.special_power))
+                {
+                    return Some((state.percent_ready * 100.0).clamp(0.0, 100.0) as u8);
+                }
+            }
+        }
         // GadgetButtonDrawInverseClock(applyToWin, getPercentReady()*100, color).
         // SpecialPowerModule::getPercentReady is 1.0 when ready, 0.5 half charged —
         // 1.0 - remaining/total, not remaining/total.

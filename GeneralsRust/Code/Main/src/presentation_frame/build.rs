@@ -629,6 +629,23 @@ impl PresentationFrame {
                 &obj.template_name,
                 obj.thing().template.shadow_type,
             );
+            let special_power_module_states = obj
+                .thing()
+                .template
+                .special_power_modules
+                .iter()
+                .filter_map(|module| {
+                    logic
+                        .exact_special_power_module_readiness(obj.id, module)
+                        .map(|(ready, percent_ready)| {
+                            generals_presentation::SpecialPowerModulePresentationState {
+                                template_name: module.special_power_template.clone(),
+                                ready,
+                                percent_ready,
+                            }
+                        })
+                })
+                .collect::<Vec<_>>();
             let renderable = RenderableObject {
                 receiving_draw_models: obj.get_template().receiving_draw_models(),
                 status_tint: [0.0; 3],
@@ -1008,6 +1025,7 @@ impl PresentationFrame {
                 continuous_fire_coast_until_frame: obj.continuous_fire_coast_until_frame,
                 battle_plan_sight_scalar_applied: obj.battle_plan_sight_scalar_applied,
                 special_power_ready: obj.special_power_ready,
+                special_power_module_states,
                 special_power_cooldown: obj.special_power_cooldown.max(0.0),
                 special_power_cooldown_remaining: obj.special_power_cooldown_remaining.max(0.0),
                 object_type: PresentationObjectType::from_host(obj.object_type),

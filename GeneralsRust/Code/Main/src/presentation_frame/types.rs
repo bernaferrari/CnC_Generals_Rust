@@ -722,6 +722,10 @@ pub struct RenderableObject {
     pub battle_plan_sight_scalar_applied: f32,
     /// Special power ready residual (superweapon / hero ability).
     pub special_power_ready: bool,
+    /// Exact parsed SpecialPower module states keyed by canonical template name.
+    /// Command buttons must use these instead of the compatibility aggregate.
+    #[serde(default)]
+    pub special_power_module_states: Vec<generals_presentation::SpecialPowerModulePresentationState>,
     /// Special power full cooldown seconds residual.
     pub special_power_cooldown: f32,
     /// Special power remaining cooldown seconds residual.

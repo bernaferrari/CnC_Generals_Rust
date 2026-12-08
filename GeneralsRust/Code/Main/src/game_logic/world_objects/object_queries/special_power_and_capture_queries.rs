@@ -85,6 +85,62 @@ impl GameLogic {
         obj.is_special_power_ready(power)
     }
 
+    /// Exact C++ `SpecialPowerModule::isReady` / `getPercentReady` state for
+    /// one parsed behavior module.  Unlike the legacy object aggregate this is
+    /// keyed by the module's own timer and pause refcount. SharedNSync follows
+    /// the C++ branch order: readiness compares the controlling player's shared
+    /// frame directly, while the paused percentage path remains observable for
+    /// inverse-clock presentation.
+    pub fn exact_special_power_module_readiness(
+        &self,
+        object_id: ObjectId,
+        module: &crate::game_logic::thing::SpecialPowerModuleMetadata,
+    ) -> Option<(bool, f32)> {
+        let object = self.host_object(object_id)?;
+        let local = object
+            .authored_special_power_timers
+            .get(&module.source_index)
+            .copied()
+            .unwrap_or_default();
+        let mut remaining = local.0;
+        if module.shared_n_sync {
+            if let Some(player) = self.controlling_player_for_special_power(object) {
+                remaining = player
+                    .authored_special_power_timers
+                    .get(&module.special_power_template.to_ascii_lowercase())
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+        }
+
+        // Object::setDisabled pauseAllSpecialPowers is represented in this port
+        // by freezing countdowns while a non-HELD disabled type is active.
+        let effective_paused = local.1 > 0 || object.has_disabled_type_except_held();
+        let ready = if module.shared_n_sync {
+            remaining <= 0.0
+        } else {
+            !effective_paused && remaining <= 0.0
+        };
+        let reload_seconds = module.reload_time_frames as f32 / 30.0;
+        let progress = if reload_seconds > 0.0 {
+            1.0 - remaining / reload_seconds
+        } else if remaining <= 0.0 {
+            1.0
+        } else {
+            0.0
+        };
+        let percent_ready = if effective_paused && progress >= 1.0 {
+            // SpecialPowerModule.cpp:299-303: a fully ready paused module still
+            // draws a nearly complete inverse clock rather than 100%.
+            0.99999
+        } else if ready {
+            1.0
+        } else {
+            progress
+        };
+        Some((ready, percent_ready))
+    }
+
     /// Consume charge with SharedSyncedTimer residual when applicable.
     pub fn consume_special_power_charge_for(
         &mut self,

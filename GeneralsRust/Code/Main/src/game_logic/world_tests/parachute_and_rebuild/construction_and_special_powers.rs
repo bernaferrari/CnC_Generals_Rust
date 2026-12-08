@@ -2240,6 +2240,112 @@ fn kill_grants_player_skill_points_residual() {
 }
 
 #[test]
+fn combat_kill_rank_up_acquires_science_wakes_power_notifies_script_and_feedback() {
+    use crate::assets::ReceivingObjectContent;
+    use crate::game_logic::Team;
+    use game_engine::common::rts::science::{ScienceNameFacts, ScienceStore};
+    use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
+    use generals_sim::eva::EvaEvent;
+    use std::sync::Arc;
+
+    const SCIENCE: &str = "SCIENCE_KillRankPower";
+    const POWER: &str = "SpecialPowerKillRankPower";
+    let mut store = ScienceStore::new_owned();
+    store
+        .load_from_sources(&[(
+            "fixture-science.ini",
+            format!("Science {SCIENCE}\n IsGrantable = No\nEnd\n").as_bytes(),
+            false,
+        )])
+        .unwrap();
+    let facts = Arc::new(ScienceNameFacts::from_store(&store));
+    let science_id = facts.science(SCIENCE).unwrap();
+
+    let mut logic = GameLogic::new();
+    let object_source = "Object AmericaInfantryRangerRankKill\n KindOf = INFANTRY SELECTABLE\n\
+         Body = ActiveBody ModuleTag_Body\n MaxHealth = 100\n InitialHealth = 100\n End\n\
+         Behavior = SpecialAbility ModuleTag_KillRankPower\n SpecialPowerTemplate = SpecialPowerKillRankPower\n End\nEnd\n\
+         Object GLAInfantryRebelRankKill\n KindOf = INFANTRY SELECTABLE\n ExperienceValue = 200 200 200 200\n SkillPointValue = 200 200 200 200\n\
+         Body = ActiveBody ModuleTag_Body\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n"
+        .to_string();
+    let mut actions = ReceivingActionDefinitions::default();
+    actions
+        .apply_source(
+            &format!(
+                "SpecialPower {POWER}\n Enum = SPECIAL_SPY_SATELLITE\n RequiredScience = {SCIENCE}\n SharedSyncedTimer = Yes\n ReloadTime = 300\nEnd\n"
+            ),
+            &facts,
+        )
+        .unwrap();
+    logic
+        .admit_receiving_module_content(
+            ReceivingObjectContent::from_sources_with_catalogs(
+                [("fixture-rank-objects.ini".to_string(), object_source)],
+                facts,
+                Arc::new(actions),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    logic.install_owned_script_engine(
+        gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap(),
+    );
+    {
+        let mut ranks = logic.world_services.common().ini.rank.write();
+        ranks.init();
+        let mut rank1 = game_engine::common::ini::ini_rank::RankInfo::new();
+        rank1.skill_points_needed = 0;
+        ranks.add_rank(rank1).unwrap();
+        let mut rank2 = game_engine::common::ini::ini_rank::RankInfo::new();
+        rank2.skill_points_needed = 100;
+        rank2.science_purchase_points_granted = 3;
+        rank2.sciences_granted.push(science_id);
+        ranks.add_rank(rank2).unwrap();
+    }
+
+    ensure_test_player_for_team(&mut logic, Team::USA);
+    ensure_test_player_for_team(&mut logic, Team::GLA);
+    logic.get_player_mut(0).unwrap().alliance_team = 1;
+    logic.get_player_mut(2).unwrap().alliance_team = 2;
+    assert!(logic.select_local_player(Some(0)));
+    logic
+        .get_player_mut(0)
+        .unwrap()
+        .authored_special_power_timers
+        .insert(POWER.to_ascii_lowercase(), 999.0);
+    let killer = logic
+        .create_object("AmericaInfantryRangerRankKill", Team::USA, glam::Vec3::ZERO)
+        .expect("killer");
+    let victim = logic
+        .create_object("GLAInfantryRebelRankKill", Team::GLA, glam::Vec3::new(1.0, 0.0, 0.0))
+        .expect("victim");
+
+    logic.record_owned_score_the_kill(killer, victim);
+
+    let player = logic.get_player(0).unwrap();
+    assert_eq!(player.rank_level, 2);
+    assert!(player.unlocked_sciences.contains(SCIENCE));
+    assert!(player.science_purchase_points >= 3);
+    assert_eq!(
+        player
+            .authored_special_power_timers
+            .get(&POWER.to_ascii_lowercase())
+            .copied(),
+        Some(0.0),
+        "addScience readies the shared special-power timer"
+    );
+    assert!(
+        logic
+            .script_interpreter()
+            .unwrap()
+            .events()
+            .has_science(0, science_id, false),
+        "rank-granted science must notify the receiving script interpreter"
+    );
+    assert!(logic.take_eva_requests().contains(&EvaEvent::GeneralLevelUp));
+}
+
+#[test]
 fn civilian_and_ignored_in_gui_kills_grant_no_rank_points() {
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
     let mut logic = GameLogic::new();
@@ -3100,6 +3206,53 @@ fn special_power_cooldowns_are_independent_per_power() {
         .copied()
         .unwrap_or(0.0);
     assert!((a10_rem - 180.0).abs() < 0.5, "a10_rem={a10_rem}");
+}
+
+#[test]
+fn exact_power_module_readiness_uses_own_timer_pause_and_inverse_progress() {
+    use crate::command_system::SpecialPowerType;
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+    let mut logic = GameLogic::new();
+    let mut cc = ThingTemplate::new("AmericaCommandCenterExactPower");
+    cc.add_kind_of(KindOf::Structure).set_health(5000.0);
+    let mut a10 = sw_module_fixture(
+        "ModuleTag_A10",
+        "SpecialPowerA10",
+        SpecialPowerType::Airstrike,
+        180,
+        None,
+        false,
+    );
+    a10.source_index = 3;
+    let mut spy = sw_module_fixture(
+        "ModuleTag_Spy",
+        "SpecialPowerSpy",
+        SpecialPowerType::SpySatellite,
+        300,
+        None,
+        false,
+    );
+    spy.source_index = 7;
+    cc.special_power_modules.push(a10.clone());
+    cc.special_power_modules.push(spy.clone());
+    logic.templates.insert("AmericaCommandCenterExactPower".into(), cc);
+    let id = logic
+        .create_object("AmericaCommandCenterExactPower", Team::USA, glam::Vec3::ZERO)
+        .expect("cc");
+
+    logic.host_object_mut(id).unwrap().authored_special_power_timers.insert(3, (3.0, 0));
+    assert_eq!(logic.exact_special_power_module_readiness(id, &a10), Some((false, 0.5)));
+    assert_eq!(logic.exact_special_power_module_readiness(id, &spy), Some((true, 1.0)));
+
+    logic.host_object_mut(id).unwrap().authored_special_power_timers.insert(3, (3.0, 1));
+    assert_eq!(logic.exact_special_power_module_readiness(id, &a10), Some((false, 0.5)));
+    logic.host_object_mut(id).unwrap().authored_special_power_timers.insert(3, (0.0, 1));
+    assert_eq!(
+        logic.exact_special_power_module_readiness(id, &a10),
+        Some((false, 0.99999)),
+        "a fully recharged but refcount-paused module is not ready"
+    );
+    assert_eq!(logic.exact_special_power_module_readiness(id, &spy), Some((true, 1.0)));
 }
 
 #[test]

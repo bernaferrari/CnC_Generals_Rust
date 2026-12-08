@@ -716,6 +716,7 @@ impl CnCGameEngine {
                             // Wave 979: airborne catalog.
                             // Wave 971: special-power ready residual for host SP targeting.
                             special_power_ready: o.special_power_ready,
+                            special_power_module_states: o.special_power_module_states.clone(),
                             airborne_target: o.airborne_target
                                 || o.kind_of.iter().any(|k| k.name() == "Aircraft"),
                             // Wave 981: FOW → command-hint shroud residual.

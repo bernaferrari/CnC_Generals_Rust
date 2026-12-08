@@ -16,6 +16,8 @@ pub struct TranslatorCatalogEntry {
     pub selectable: bool,
     pub kind_names: std::sync::Arc<Vec<String>>,
     pub special_power_ready: bool,
+    /// Exact parsed SpecialPower module states keyed by canonical template name.
+    pub special_power_module_states: Vec<generals_presentation::SpecialPowerModulePresentationState>,
     /// Wave 974: world position residual for host context pick.
     pub position: [f32; 3],
     /// Wave 1024: yaw residual for dual-world drawable pose peel.

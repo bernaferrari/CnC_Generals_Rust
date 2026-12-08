@@ -234,10 +234,18 @@ fn leftover_presentation_clock_availability(
             if command.special_power.is_empty() {
                 return CommandAvailability::Restricted;
             }
-            let ready = entry
-                .map(|e| e.special_power_ready)
-                .unwrap_or(false)
-                || bar.portrait_state.special_power_ready;
+            let exact = entry.and_then(|entry| {
+                entry
+                    .special_power_module_states
+                    .iter()
+                    .find(|state| state.template_name.eq_ignore_ascii_case(&command.special_power))
+            });
+            let ready = exact.map(|state| state.ready).unwrap_or_else(|| {
+                entry
+                    .map(|e| e.special_power_ready)
+                    .unwrap_or(false)
+                    || bar.portrait_state.special_power_ready
+            });
             if !ready {
                 CommandAvailability::NotReady
             } else if residual.special_power_in_use {
@@ -270,6 +278,79 @@ mod presentation_availability_tests {
         button.command_type = command_type;
         button.command_name = "Command_Test".to_string();
         button
+    }
+
+    fn catalog_entry(
+        states: Vec<generals_presentation::SpecialPowerModulePresentationState>,
+    ) -> crate::presentation_translator_residual::TranslatorCatalogEntry {
+        crate::presentation_translator_residual::TranslatorCatalogEntry {
+            object_id: 1,
+            template_name: "Object".into(),
+            team_name: "USA".into(),
+            selectable: true,
+            kind_names: std::sync::Arc::new(Vec::new()),
+            special_power_ready: true,
+            special_power_module_states: states,
+            position: [0.0; 3],
+            orientation: 0.0,
+            disabled: false,
+            under_construction: false,
+            construction_percent: 1.0,
+            max_garrison: 0,
+            occupant_count: 0,
+            ocl_timer_seconds: 0,
+            sold: false,
+            script_unsellable: false,
+            unselectable: false,
+            destroyed: false,
+            masked: false,
+            effectively_stealthed: false,
+            disguised: false,
+            disguise_as_template: None,
+            disguise_as_team: None,
+            airborne_target: false,
+            shroud_status: 0,
+            slaver_object_id: None,
+            health_current: 1.0,
+            health_maximum: 1.0,
+            veterancy_overlay: None,
+            production_progress: None,
+            production_template: None,
+            production_paused: false,
+            command_set_name: String::new(),
+            hotkey_group: -1,
+            caption: String::new(),
+        }
+    }
+
+    #[test]
+    fn exact_power_module_overrides_object_aggregate_readiness() {
+        crate::test_support::ensure_ambient_host();
+        let bar = ControlBar::new();
+        let mut command = button(CommandType::DoSpecialPower);
+        command.special_power = "SpecialPowerExact".into();
+        let cooling = catalog_entry(vec![
+            generals_presentation::SpecialPowerModulePresentationState {
+                template_name: "SpecialPowerExact".into(),
+                ready: false,
+                percent_ready: 0.5,
+            },
+        ]);
+        assert_eq!(
+            leftover_presentation_clock_availability(&bar, &command, Some(&cooling)),
+            CommandAvailability::NotReady,
+            "the exact module remains not-ready even though the aggregate is true"
+        );
+
+        let mut ready = cooling.clone();
+        ready.special_power_ready = false;
+        ready.special_power_module_states[0].ready = true;
+        ready.special_power_module_states[0].percent_ready = 1.0;
+        assert_eq!(
+            leftover_presentation_clock_availability(&bar, &command, Some(&ready)),
+            CommandAvailability::Available,
+            "the exact ready module is not blocked by the aggregate"
+        );
     }
 
     #[test]

@@ -984,6 +984,8 @@ pub struct PresentationUnitCatalogEntry {
     pub kind_names: std::sync::Arc<Vec<String>>,
     /// Wave 971: special power ready residual for host SP targeting.
     pub special_power_ready: bool,
+    /// Exact parsed SpecialPower module states for command availability clocks.
+    pub special_power_module_states: Vec<generals_presentation::SpecialPowerModulePresentationState>,
     /// Wave 979: airborne residual for host plane-camera lock.
     pub airborne_target: bool,
     /// Wave 981: FOW residual for host command-hint shroud projection.

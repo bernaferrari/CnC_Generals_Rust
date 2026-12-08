@@ -240,6 +240,7 @@ mod tests {
             disguise_as_team: None,
             kind_names: std::sync::Arc::new(Vec::new()),
             special_power_ready: false,
+            special_power_module_states: Vec::new(),
             airborne_target: false,
             shroud_status: ObjectShroudStatus::Clear,
             slaver_object_id: None,

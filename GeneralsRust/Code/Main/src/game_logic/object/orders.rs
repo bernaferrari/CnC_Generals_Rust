@@ -712,17 +712,26 @@ impl Object {
     }
 
     /// Refresh legacy aggregate ready/remaining from per-power residual timers.
+    ///
+    /// `special_power_ready` remains a compatibility aggregate for old HUD and
+    /// script residuals; command buttons must use the exact module state.  A
+    /// paused module is not ready even when its remaining countdown is zero, so
+    /// it contributes a nonzero effective remainder to this conservative aggregate.
     pub fn refresh_special_power_aggregate_cooldown(&mut self) {
         let mut max_rem = 0.0_f32;
-        for (remaining, _) in self.authored_special_power_timers.values() {
-            max_rem = max_rem.max(*remaining);
+        for (remaining, paused) in self.authored_special_power_timers.values() {
+            let effective = if *paused > 0 { remaining.max(f32::EPSILON) } else { *remaining };
+            max_rem = max_rem.max(effective);
         }
-        self.special_power_cooldowns.retain(|_, r| {
-            if *r > max_rem {
-                max_rem = *r;
-            }
-            *r > 0.0
-        });
+        for (power, remaining) in &self.special_power_cooldowns {
+            let effective = if self.special_power_paused.get(power).copied().unwrap_or(0) > 0 {
+                remaining.max(f32::EPSILON)
+            } else {
+                *remaining
+            };
+            max_rem = max_rem.max(effective);
+        }
+        self.special_power_cooldowns.retain(|_, remaining| *remaining > 0.0);
         // Also consider legacy single timer if still non-zero (older save residual).
         if self.authored_special_power_timers.is_empty() && self.special_power_cooldowns.is_empty()
             && self.special_power_cooldown_remaining > max_rem {
