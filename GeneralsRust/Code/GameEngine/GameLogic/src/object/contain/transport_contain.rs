@@ -32,9 +32,35 @@ use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 
+thread_local! {
+    /// Snapshot of the locomotor set whose owner is mid-chain on this thread.
+    /// C++ reads `ai->getLocomotorSet()` lock-free anywhere in its
+    /// single-threaded call graph — including reentrant queries issued from
+    /// inside the source object's own AI update (dozer newTask →
+    /// findGoodBuildOrRepairPosition → findPositionAround). The port guards AI
+    /// state with a non-reentrant mutex, so a nested query cannot re-borrow it.
+    /// Chain entries that already hold the borrow compute locomotor-derived
+    /// data through `selected_locomotor_is_airborne`; that same borrow clones
+    /// the set here, single-threaded-synchronous with the search that consumes
+    /// it, so the snapshot is exactly the value C++ would read at query time.
+    static REENTRANT_LOCOMOTOR_SNAPSHOT: std::cell::RefCell<Option<LocomotorSet>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Clone of the locomotor set selected on the unit whose chain entry already
+/// borrowed its AI on this thread. `None` when no chain entry snapshotted one.
+pub(crate) fn reentrant_locomotor_snapshot() -> Option<LocomotorSet> {
+    REENTRANT_LOCOMOTOR_SNAPSHOT.with(|slot| slot.borrow().clone())
+}
+
 /// Object.cpp3336: query the selected locomotor using the AI loan the
 /// exit operation already owns; AirborneTarget is a targeting-height status.
 pub(crate) fn selected_locomotor_is_airborne(ai: &dyn crate::modules::AIUpdateInterface) -> bool {
+    // Chain entries call this with the parent AI borrow already held — the one
+    // moment nested queries can still read the locomotor state lock-free.
+    if let Some(locomotor_set) = ai.get_locomotor_set_clone() {
+        REENTRANT_LOCOMOTOR_SNAPSHOT.with(|slot| *slot.borrow_mut() = Some(locomotor_set));
+    }
     let mut airborne = false;
     ai.with_cur_locomotor(&mut |locomotor| {
         airborne = locomotor.get_legal_surfaces() & crate::locomotor::SURFACE_AIR != 0

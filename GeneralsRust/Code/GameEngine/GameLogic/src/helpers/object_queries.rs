@@ -383,7 +383,7 @@ impl ThePartitionManager {
                         source_guard.get_ai_update_interface().map(|ai| {
                             let loco_set = match ai.try_lock() {
                                 Ok(ai_guard) => ai_guard.get_locomotor_set_clone(),
-                                Err(_) => return (*source_guard.get_position(), None, false),
+                                Err(_) => crate::object::contain::transport_contain::reentrant_locomotor_snapshot(),
                             };
                             (*source_guard.get_position(), loco_set, true)
                         })
