@@ -943,37 +943,6 @@ pub fn legal_build_objects_in_the_way_residual(
     false
 }
 
-/// C++ LBC_TOO_CLOSE_TO_SUPPLIES residual for CANNOT_BUILD_NEAR_SUPPLIES templates.
-///
-/// `supply_sources` are (x,z,radius) of KINDOF_SUPPLY_SOURCE residual objects.
-/// `border` is GameData.ini SupplyBuildBorder (**20**).
-pub fn legal_build_too_close_to_supplies_residual(
-    place_pos: (f32, f32),
-    place_radius: f32,
-    supply_sources: &[(f32, f32, f32)],
-    border: f32,
-) -> bool {
-    use crate::game_logic::host_structure_economy_residual::is_legal_supply_center_distance;
-    let (px, pz) = place_pos;
-    let pr = place_radius.max(1.0);
-    for &(sx, sz, sr) in supply_sources {
-        let dx = px - sx;
-        let dz = pz - sz;
-        let dist = (dx * dx + dz * dz).sqrt();
-        // Simplified: center-to-center minus radii must exceed SupplyBuildBorder.
-        let clearance = dist - pr - sr.max(0.0);
-        if !is_legal_supply_center_distance(clearance) && clearance < border {
-            return true;
-        }
-        // Also fail when overlapping expanded footprint residual.
-        let min_dist = pr + sr.max(0.0) + border.max(0.0);
-        if dist < min_dist {
-            return true;
-        }
-    }
-    false
-}
-
 /// Map residual LegalBuildCode from simplified checks.
 pub fn legal_build_code_from_checks_residual(
     in_world_bounds: bool,

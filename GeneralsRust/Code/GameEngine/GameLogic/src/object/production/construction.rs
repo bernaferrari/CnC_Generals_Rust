@@ -33,11 +33,11 @@ fn placement_empty_terrain_fallback_extent() -> Region3D {
 }
 
 #[inline]
-fn placement_highest_layer(
+fn placement_destination_layer(
     terrain: &crate::terrain::TerrainLogic,
     position: &Coord3D,
 ) -> PathfindLayerEnum {
-    PathfindLayerEnum::from_u32(terrain.get_highest_layer_for_destination(position) as u32)
+    PathfindLayerEnum::from_u32(terrain.get_layer_for_destination(position) as u32)
 }
 
 /// Resolve the pathfinder owned by the same Core runtime as this world. Main
@@ -232,7 +232,11 @@ impl FoundationValidator {
             if let Some(terrain) = terrain {
                 let extent = placement_maximum_pathfind_extent(terrain);
 
-                if placement_highest_layer(terrain, position) != PathfindLayerEnum::Ground {
+                // C++ BuildAssistant.cpp:1006-1009: a single
+                // getLayerForDestination(worldPos) != LAYER_GROUND test at the
+                // click point. The per-sample callback (:472-523) has no layer
+                // test, so a footprint edge reaching a bridge stays legal.
+                if placement_destination_layer(terrain, position) != PathfindLayerEnum::Ground {
                     return Err("Location on bridge".to_string());
                 }
 
@@ -290,11 +294,6 @@ impl FoundationValidator {
                             && terrain_type.restrict_construction
                         {
                             return Err("Location on restricted terrain".to_string());
-                        }
-                        if placement_highest_layer(terrain, &Coord3D::new(sample_x, sample_y, 0.0))
-                            != PathfindLayerEnum::Ground
-                        {
-                            return Err("Location on bridge".to_string());
                         }
                         if terrain.is_underwater(sample_x, sample_y, None, None) {
                             return Err("Location underwater".to_string());
@@ -640,6 +639,256 @@ impl FoundationValidator {
                         }
                     }
                 }
+
+            // C++ BuildAssistant.cpp:750-875: second nearby-structure query
+            // over expanded bounds and factory exit rectangles, reached only
+            // by the NO_OBJECT_OVERLAP flavor — the NO_ENEMY_OBJECT_OVERLAP
+            // path returns LBC_OK before it (:746-748).
+            if !self.overlap_enemy_only {
+                if let Some(template) = template.as_ref() {
+                    let build_geom_sim =
+                        crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(
+                            &template.get_template_geometry_info().shape,
+                        );
+                    let mut my_factory_exit_width = template.get_factory_exit_width();
+                    let mut my_extra_width = template.get_factory_extra_bib_width();
+
+                    // C++ BuildAssistant.cpp:762-770: a skirmish-AI player
+                    // widens the candidate's own bib so it cannot build
+                    // itself into a corner.
+                    let placer_is_skirmish_ai = world
+                        .players()
+                        .read()
+                        .ok()
+                        .map(|list| {
+                            list.iter().any(|player| {
+                                player
+                                    .read()
+                                    .map(|guard| {
+                                        guard.get_player_index() == player_id as Int
+                                            && guard.is_skirmish_ai()
+                                    })
+                                    .unwrap_or(false)
+                            })
+                        })
+                        .unwrap_or(false);
+                    if placer_is_skirmish_ai {
+                        let minimum = 3.0 * generals_sim::pathfinding::PATHFIND_CELL_SIZE_F;
+                        if my_extra_width < minimum {
+                            my_extra_width = minimum;
+                            my_factory_exit_width -= my_extra_width;
+                            if my_factory_exit_width < 0.0 {
+                                my_factory_exit_width = 0.0;
+                            }
+                        }
+                    }
+
+                    // C++ BuildAssistant.cpp:773-782: expanded candidate
+                    // bounds; non-box geometry resets to a box of height 40.
+                    let sim_box = |major: f32, minor: f32, height: f32| {
+                        crate::object::collide::collision_geometry::GeometryInfo::new_box(
+                            major * 2.0,
+                            minor * 2.0,
+                            false,
+                        )
+                        .with_z_height(height)
+                    };
+                    use crate::object::collide::collision_geometry::GeometryType as SimGeomType;
+                    let orig_major = build_geom_sim.get_major_radius();
+                    let mut my_bounds = build_geom_sim;
+                    my_bounds.set_major_radius(orig_major + my_extra_width);
+                    let my_bounds = if build_geom_sim.get_geom_type() != SimGeomType::Box {
+                        sim_box(
+                            my_bounds.get_major_radius(),
+                            my_bounds.get_major_radius(),
+                            40.0,
+                        )
+                    } else {
+                        my_bounds
+                            .set_minor_radius(build_geom_sim.get_minor_radius() + my_extra_width);
+                        my_bounds
+                    };
+
+                    // C++ BuildAssistant.cpp:783-795: the candidate's own exit
+                    // rectangle, offset along the placement facing.
+                    let mut my_geom = build_geom_sim;
+                    if my_geom.get_geom_type() != SimGeomType::Box {
+                        my_geom.set_minor_radius(orig_major);
+                    }
+                    my_geom.set_major_radius(my_factory_exit_width / 2.0);
+                    let mut check_my_exit = false;
+                    let mut my_exit_pos = *position;
+                    if my_factory_exit_width > 0.0 {
+                        check_my_exit = true;
+                        let offset = orig_major + my_factory_exit_width / 2.0;
+                        my_exit_pos.x += angle.cos() * offset;
+                        my_exit_pos.y += angle.sin() * offset;
+                    }
+
+                    let range = 2.0
+                        * (build_geom_sim.get_major_radius() + build_geom_sim.get_minor_radius());
+                    // Reuses the partition read guard already held by the
+                    // object-overlap query above.
+                    {
+                        let structures = partition.find_objects_in_radius_dc(
+                            position,
+                            range,
+                            &[],
+                            crate::object::collide::partition_distance::DistanceCalculationType::FromBoundingSphere2D,
+                        );
+                        for object_id in structures {
+                            let exit_block = world.object_registry().with_object(object_id, |obj_guard| {
+                                if !obj_guard.is_kind_of(KindOf::Structure) {
+                                    return false;
+                                }
+                                // C++ BuildAssistant.cpp:801-812: unseen
+                                // stealthed non-allies are skipped in this
+                                // query regardless of FAIL_STEALTHED_WITHOUT_FEEDBACK.
+                                let obj_player_id = obj_guard.get_controlling_player_id();
+                                let rel_allies = obj_player_id
+                                    .map(|id| id as ObjectID == player_id)
+                                    .unwrap_or(false);
+                                if self.ignore_stealthed && !rel_allies {
+                                    let stealthed = obj_guard.is_stealthed();
+                                    let detected = obj_guard.is_detected();
+                                    let disguised =
+                                        obj_guard.test_status(ObjectStatusTypes::Disguised);
+                                    if stealthed && !detected && !disguised {
+                                        return false;
+                                    }
+                                }
+                                // C++ BuildAssistant.cpp:815-817:
+                                // isRemovableForConstruction never obstructs.
+                                if obj_guard.is_kind_of(KindOf::Shrubbery)
+                                    || obj_guard.is_kind_of(KindOf::ClearedByBuild)
+                                    || obj_guard.is_effectively_dead()
+                                {
+                                    return false;
+                                }
+
+                                let them_template = obj_guard.get_template();
+                                let them_factory_exit_width =
+                                    them_template.get_factory_exit_width();
+                                let his_extra_width =
+                                    them_template.get_factory_extra_bib_width();
+                                let his_geom_orig =
+                                    crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(
+                                        &obj_guard.get_geometry_info().shape,
+                                    );
+                                let his_orig_major = his_geom_orig.get_major_radius();
+                                let his_orig_height = his_geom_orig.get_height();
+
+                                // C++ BuildAssistant.cpp:822-828: expanded
+                                // existing-structure bounds. The box branch
+                                // reuses myExtraWidth for the minor radius —
+                                // bug-for-bug parity with the retail source.
+                                let mut his_bounds = his_geom_orig;
+                                his_bounds
+                                    .set_major_radius(his_orig_major + his_extra_width);
+                                let his_bounds = if his_geom_orig.get_geom_type()
+                                    != SimGeomType::Box
+                                {
+                                    sim_box(
+                                        his_bounds.get_major_radius(),
+                                        his_bounds.get_major_radius(),
+                                        40.0,
+                                    )
+                                } else {
+                                    his_bounds.set_minor_radius(
+                                        his_geom_orig.get_minor_radius() + my_extra_width,
+                                    );
+                                    his_bounds
+                                };
+
+                                // C++ BuildAssistant.cpp:829-843: the existing
+                                // structure's exit rectangle along its facing.
+                                let mut his_geom = his_geom_orig;
+                                his_geom.set_major_radius(them_factory_exit_width / 2.0);
+                                if his_geom.get_geom_type() != SimGeomType::Box {
+                                    his_geom.set_minor_radius(his_orig_major);
+                                }
+                                let mut check_his_exit = false;
+                                let mut his_exit_pos = *obj_guard.get_position();
+                                let them_angle = obj_guard.get_orientation();
+                                if them_factory_exit_width > 0.0 {
+                                    check_his_exit = true;
+                                    let offset =
+                                        his_orig_major + them_factory_exit_width / 2.0;
+                                    his_exit_pos.x += them_angle.cos() * offset;
+                                    his_exit_pos.y += them_angle.sin() * offset;
+                                }
+
+                                let them_pos = *obj_guard.get_position();
+                                // C++ BuildAssistant.cpp:844-848: expanded
+                                // bounds collision blocks any structure.
+                                if partition.geom_collides_with_geom(
+                                    &them_pos,
+                                    &his_bounds,
+                                    them_angle,
+                                    position,
+                                    &my_bounds,
+                                    angle,
+                                ) {
+                                    return true;
+                                }
+                                if !check_my_exit
+                                    && !check_his_exit
+                                    && his_extra_width == 0.0
+                                    && my_extra_width == 0.0
+                                {
+                                    return false;
+                                }
+                                // C++ BuildAssistant.cpp:856-875: exit
+                                // rectangle overlap only obstructs against
+                                // immobile structures.
+                                if obj_guard.is_kind_of(KindOf::Immobile) {
+                                    if check_my_exit
+                                        && partition.geom_collides_with_geom(
+                                            &them_pos,
+                                            &his_bounds,
+                                            them_angle,
+                                            &my_exit_pos,
+                                            &my_geom,
+                                            angle,
+                                        )
+                                    {
+                                        return true;
+                                    }
+                                    if check_his_exit
+                                        && partition.geom_collides_with_geom(
+                                            &his_exit_pos,
+                                            &his_geom,
+                                            them_angle,
+                                            position,
+                                            &my_bounds,
+                                            angle,
+                                        )
+                                    {
+                                        return true;
+                                    }
+                                    if check_my_exit
+                                        && check_his_exit
+                                        && partition.geom_collides_with_geom(
+                                            &his_exit_pos,
+                                            &his_geom,
+                                            them_angle,
+                                            &my_exit_pos,
+                                            &my_geom,
+                                            angle,
+                                        )
+                                    {
+                                        return true;
+                                    }
+                                }
+                                false
+                            });
+                            if exit_block.unwrap_or(false) {
+                                return Err("Location blocked by structure exit area".to_string());
+                            }
+                        }
+                    }
+                }
+            }
             }
         }
 

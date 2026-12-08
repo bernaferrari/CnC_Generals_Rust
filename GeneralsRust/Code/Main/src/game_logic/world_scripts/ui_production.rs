@@ -1195,7 +1195,6 @@ impl GameLogic {
     ) -> u32 {
         use crate::game_logic::host_production_buildable_command_residual::{
             cell_shroud_blocks_build_residual, legal_build_objects_in_the_way_residual,
-            legal_build_too_close_to_supplies_residual,
         };
         use crate::game_logic::host_structure_economy_residual::SUPPLY_BUILD_BORDER;
         let (min, max) = self.world_bounds();
@@ -1248,7 +1247,10 @@ impl GameLogic {
         let builder = builder_id.and_then(|id| self.objects.get(&id));
         let mut blockers: Vec<(f32, f32, f32)> = Vec::new();
         let mut blocker_ids: Vec<ObjectId> = Vec::new();
-        let mut supply_sources: Vec<(f32, f32, f32)> = Vec::new();
+        // C++ BuildAssistant.cpp:949-968: supply sources are collision-tested
+        // with their exact (expanded) footprint geometry, so the shapes —
+        // not center radii — are collected here.
+        let mut supply_sources: Vec<PlacementShape> = Vec::new();
         let mut stealth_fail_no_bib = false;
         let mut busy_ally_in_way = false;
         for obj in self.objects.registered_values() {
@@ -1276,7 +1278,31 @@ impl GameLogic {
             let r = Self::structure_place_radius(obj)
                 + self.factory_exit_widths(&obj.template_name).1.max(0.0);
             if obj.is_kind_of(KindOf::SupplySource) {
-                supply_sources.push((p.x, p.z, r.max(10.0)));
+                let geometry = &(*obj.geometry_info());
+                supply_sources.push(if geometry.authored {
+                    PlacementShape {
+                        x: p.x,
+                        z: p.z,
+                        y: p.y,
+                        height: geometry.max_height_above_position(),
+                        angle: obj.get_orientation(),
+                        geom_type: geometry.geom_type,
+                        major: geometry.major_radius.max(1.0),
+                        minor: geometry.minor_radius.max(1.0),
+                    }
+                } else {
+                    let fallback = r.max(10.0);
+                    PlacementShape {
+                        x: p.x,
+                        z: p.z,
+                        y: p.y,
+                        height: fallback,
+                        angle: obj.get_orientation(),
+                        geom_type: crate::game_logic::HostGeometryType::Cylinder,
+                        major: fallback,
+                        minor: fallback,
+                    }
+                });
             }
             // C++ BuildAssistant.cpp:642-742 isLocationClearOfObjects:
             // reject immobile, disabled, and ENEMY. Mines are ignored.
@@ -1306,21 +1332,24 @@ impl GameLogic {
                     busy_ally_in_way = true;
                 }
             }
-            // IGNORE_STEALTHED: unseen stealthed non-allies do not redden preview.
-            // FAIL_STEALTHED_WITHOUT_FEEDBACK: confirm fails without a bib.
+            // C++ BuildAssistant.cpp:663-679 IGNORE_STEALTHED: an unseen
+            // stealthed non-ally is skipped outright — unless
+            // FAIL_STEALTHED_WITHOUT_FEEDBACK is set, in which case it merely
+            // suppresses feedbackWithFailure and the object still has to
+            // qualify as an immobile/disabled/enemy blocker whose shape
+            // exactly overlaps the footprint (iteratePotentialCollisions) to
+            // fail the placement.
+            let mut stealth_no_feedback = false;
             if rel != game_engine::common::game_common::Relationship::Allies && obj.is_effectively_stealthed() {
                 use crate::game_logic::host_production_buildable_command_residual::{
                     LOCAL_LEGAL_FAIL_STEALTHED_WITHOUT_FEEDBACK, LOCAL_LEGAL_IGNORE_STEALTHED,
                 };
                 if options & LOCAL_LEGAL_IGNORE_STEALTHED != 0 {
                     if options & LOCAL_LEGAL_FAIL_STEALTHED_WITHOUT_FEEDBACK != 0 {
-                        let dx = p.x - position.x;
-                        let dz = p.z - position.z;
-                        if dx * dx + dz * dz < (place_r + r) * (place_r + r) {
-                            stealth_fail_no_bib = true;
-                        }
+                        stealth_no_feedback = true;
+                    } else {
+                        continue;
                     }
-                    continue;
                 }
             }
             // C++ BuildAssistant.cpp:704-742 isLocationClearOfObjects rejects
@@ -1375,8 +1404,17 @@ impl GameLogic {
                     }
                 };
                 if xy_shapes_collide(&query_shape, &obj_shape) {
-                    blockers.push((p.x, p.z, r));
-                    blocker_ids.push(obj.id);
+                    // C++ BuildAssistant.cpp:709-747: a stealthed blocker
+                    // under FAIL_STEALTHED_WITHOUT_FEEDBACK still fails the
+                    // placement here — on the same exact-overlap,
+                    // immobile/disabled/enemy terms as any other blocker —
+                    // but yields LBC_GENERIC_FAILURE with no bib feedback.
+                    if stealth_no_feedback {
+                        stealth_fail_no_bib = true;
+                    } else {
+                        blockers.push((p.x, p.z, r));
+                        blocker_ids.push(obj.id);
+                    }
                 }
             }
         }
@@ -1504,18 +1542,62 @@ impl GameLogic {
             self.bib_blocking_objects_for_build_with_effects(position, &blocker_ids, effects);
         }
         // KINDOF_CANNOT_BUILD_NEAR_SUPPLIES bit, rather than assigning the
-        // rule to every supply-looking basename.
+        // rule to every supply-looking basename. C++ BuildAssistant.cpp:944-968:
+        // templates locate the CLOSEST supply source inside
+        // boundingCircle + SupplyBuildBorder*2 and collide the unexpanded
+        // template geometry at the placement angle against that source's
+        // footprint expanded by the INI SupplyBuildBorder. Every other
+        // supply source is irrelevant, and a center-distance circle test
+        // cannot reproduce the rotated-box result.
         let too_close = if self
             .templates
             .get(template_name)
             .is_some_and(|template| template.is_kind_of(KindOf::CannotBuildNearSupplies))
         {
-            legal_build_too_close_to_supplies_residual(
-                (position.x, position.z),
-                place_r,
-                &supply_sources,
-                SUPPLY_BUILD_BORDER,
-            )
+            let border = if self.map_loaded {
+                self.world_services
+                    .common()
+                    .system
+                    .runtime_global_data
+                    .read()
+                    .supply_build_border
+            } else {
+                SUPPLY_BUILD_BORDER
+            };
+            if border > 0.0 {
+                let range = query_shape.bounding_radius() + border * 2.0;
+                // C++ getClosestObject(FROM_BOUNDINGSPHERE_2D): nearest by
+                // boundary-to-boundary distance, inside the range gate.
+                let closest = supply_sources
+                    .iter()
+                    .map(|shape| {
+                        let dx = shape.x - position.x;
+                        let dz = shape.z - position.z;
+                        let dist =
+                            (dx * dx + dz * dz).sqrt() - shape.bounding_radius();
+                        (dist, shape)
+                    })
+                    .filter(|(dist, _)| *dist < range)
+                    .min_by(|(a, _), (b, _)| {
+                        a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+                    });
+                closest.is_some_and(|(_, source)| {
+                    // GeometryInfo::expandFootprint grows both radii.
+                    let expanded = PlacementShape {
+                        x: source.x,
+                        z: source.z,
+                        y: source.y,
+                        height: source.height,
+                        angle: source.angle,
+                        geom_type: source.geom_type,
+                        major: source.major + border,
+                        minor: source.minor + border,
+                    };
+                    xy_shapes_collide(&query_shape, &expanded)
+                })
+            } else {
+                false
+            }
         } else {
             false
         };

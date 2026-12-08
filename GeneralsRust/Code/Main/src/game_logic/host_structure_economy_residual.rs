@@ -252,10 +252,6 @@ pub fn is_legal_build_distance_from_map_edge(dist_from_edge: f32) -> bool {
     dist_from_edge >= MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD
 }
 
-/// Whether residual supply-center placement respects SupplyBuildBorder.
-pub fn is_legal_supply_center_distance(dist_from_supply_source: f32) -> bool {
-    dist_from_supply_source >= SUPPLY_BUILD_BORDER
-}
 
 /// Whether residual footprint height variation is buildable.
 pub fn is_legal_build_height_variation(height_delta: f32) -> bool {
@@ -624,8 +620,6 @@ mod tests {
                 && dozer_construction_progress_delta(5.0, 0, 1.0, 1.0) == 0.0
                 && is_legal_build_distance_from_map_edge(30.0)
                 && !is_legal_build_distance_from_map_edge(29.9)
-                && is_legal_supply_center_distance(20.0)
-                && !is_legal_supply_center_distance(19.0)
                 && is_legal_build_height_variation(10.0)
                 && !is_legal_build_height_variation(10.1)
                 && is_dozer_build_template("USA_Dozer")
