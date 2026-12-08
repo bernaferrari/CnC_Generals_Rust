@@ -244,16 +244,14 @@ impl<'a> CommandExecutor<'a> {
     }
 
     pub(super) fn execute_exit(&mut self, units: &[ObjectId]) -> generals_sim::GameLogicResult<CommandResult> {
-        let mut to_unload: Vec<(ObjectId, Option<ObjectId>, Vec3)> = Vec::new();
-        let mut seen_units: HashSet<ObjectId> = HashSet::new();
-        // Tunnel network residual: exit tunnel id for shared-pool bookkeeping.
-        let mut tunnel_exit_for: HashMap<ObjectId, ObjectId> = HashMap::new();
-        // CaveSystem residual: exit cave id so leftover record_exit + LastEmpty run.
-        let mut cave_exit_for: HashMap<ObjectId, ObjectId> = HashMap::new();
-
-        // C++ GameLogicDispatch.cpp:978-1004 MSG_EXIT selects the occupant.
-        // If any selected unit is an occupant, do not dump containers (MSG_EVACUATE).
+        // C++ MSG_EXIT selects occupants when any are present; otherwise the
+        // container's privateEvacuate orders its whole roster.  In both cases
+        // privateExit/orderAllPassengersToExit enters AI_EXIT.  No passenger is
+        // unlinked in this command handler.
         let occupant_selected = units.iter().any(|&id| self.unit_is_exit_occupant(id));
+        let mut seen_units: HashSet<ObjectId> = HashSet::new();
+        let mut marked_containers: HashSet<ObjectId> = HashSet::new();
+        let mut ordered = false;
 
         for &selected_id in units {
             let Some(selected_obj) = self.game_logic.host_object(selected_id) else {
@@ -261,7 +259,7 @@ impl<'a> CommandExecutor<'a> {
             };
 
             // OverlordContain redirects the contain interface itself. Keep the
-            // outer selection gates, then unload the actual child roster.
+            // outer selection gates, then order the actual child roster.
             let selected_id = if selected_obj.can_contain() {
                 if selected_obj.is_subdued_disabled() || !selected_obj.is_alive() {
                     continue;
@@ -275,65 +273,46 @@ impl<'a> CommandExecutor<'a> {
             };
 
             if selected_obj.can_contain() {
-                if occupant_selected {
+                if occupant_selected || selected_obj.is_subdued_disabled() {
                     continue;
                 }
-                // C++ AIUpdateInterface::privateEvacuate — DISABLED_SUBDUED
-                // solders the doors shut (Microwave Tank).
-                if selected_obj.is_subdued_disabled() {
-                    continue;
-                }
-                // Prefer get_position() (authoritative Thing pos). The pub `position`
-                // field is often left at default ZERO after create_object set_position.
-                let origin = selected_obj
-                    .building_data
-                    .as_ref()
-                    .and_then(|b| b.rally_point)
-                    .unwrap_or_else(|| selected_obj.get_position());
-
-                // Tunnel Network residual: Evacuate/Exit on THIS player's tunnel dumps the
-                // shared MaxTunnelCapacity pool at THIS tunnel (cross-tunnel path).
-                if selected_obj.is_tunnel_network_style_container() {
+                let passengers = if selected_obj.is_tunnel_network_style_container() {
                     let player_id = selected_obj.tunnel_system_key();
-                    let shared = self
+                    let mut passengers = self
                         .game_logic
                         .tunnel_network_contained_for_player(player_id);
-                    for contained in shared {
-                        if seen_units.insert(contained) {
-                            to_unload.push((contained, Some(selected_id), origin));
-                            tunnel_exit_for.insert(contained, selected_id);
-                        }
-                    }
-                    // Also include any local-only occupants not yet in the shared list.
                     for contained in selected_obj.contained_units() {
-                        if seen_units.insert(contained) {
-                            to_unload.push((contained, Some(selected_id), origin));
-                            tunnel_exit_for.insert(contained, selected_id);
+                        if !passengers.contains(&contained) {
+                            passengers.push(contained);
                         }
                     }
-                    continue;
-                }
-
-                // C++ CaveContain shared CaveIndex pool. Exit on this cave dumps
-                // leftover CaveSystem occupants so record_exit + LastEmpty run.
-                if selected_obj.is_cave_style_container() {
-                    let idx = selected_obj.cave_index;
-                    let shared = self
-                        .game_logic
+                    passengers
+                } else if selected_obj.is_cave_style_container() {
+                    self.game_logic
                         .cave_system_residual()
-                        .contained_for_index(idx);
-                    for contained in shared {
-                        if seen_units.insert(contained) {
-                            to_unload.push((contained, Some(selected_id), origin));
-                            cave_exit_for.insert(contained, selected_id);
-                        }
-                    }
+                        .contained_for_index(selected_obj.cave_index)
+                } else {
+                    selected_obj.contained_units()
+                };
+                if passengers.is_empty() {
                     continue;
                 }
-
-                for contained in selected_obj.contained_units() {
-                    if seen_units.insert(contained) {
-                        to_unload.push((contained, Some(selected_id), origin));
+                // privateEvacuate exposes stealth-garrison passengers before
+                // issuing the non-instant exit orders.
+                if marked_containers.insert(selected_id) {
+                    self.game_logic.mark_all_passengers_detected(selected_id);
+                }
+                for passenger in passengers {
+                    if seen_units.insert(passenger)
+                        && self.game_logic.order_owned_passenger_to_exit_with_effects(
+                            passenger,
+                            selected_id,
+                            true,
+                            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
+                            &mut self.ui,
+                        )
+                    {
+                        ordered = true;
                     }
                 }
                 continue;
@@ -343,7 +322,6 @@ impl<'a> CommandExecutor<'a> {
                 selected_obj.ai_state(),
                 AIState::Docked | AIState::Garrisoned | AIState::Entering | AIState::Docking
             );
-            // Units in tunnel network may only have contained_by set.
             let in_tunnel = self
                 .game_logic
                 .tunnel_network_residual()
@@ -358,406 +336,53 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Prefer contained_by (authoritative) over target for residual garrison exit.
-            let (origin, container_id) = if let Some(container_id) = selected_obj.container_id() {
-                if let Some(container) = self.game_logic.host_object(container_id) {
-                    let rally = container.building_data.as_ref().and_then(|b| b.rally_point);
-                    (
-                        rally.unwrap_or_else(|| container.get_position()),
-                        Some(container_id),
-                    )
+            // privateExit defaults objectToExit to getContainedBy().  Cave and
+            // tunnel network occupants can have a communal rather than local
+            // membership, so retain their prior exit-mouth fallback.
+            let container_id = selected_obj.container_id().or_else(|| {
+                if in_cave {
+                    self.game_logic
+                        .cave_system_residual()
+                        .index_holding_unit(selected_id)
+                        .and_then(|idx| {
+                            self.game_logic
+                                .cave_system_residual()
+                                .cave_ids_for_index(idx)
+                                .into_iter()
+                                .next()
+                        })
                 } else {
-                    (selected_obj.get_position(), None)
+                    None
                 }
-            } else if in_cave {
-                let cave_id = self
-                    .game_logic
-                    .cave_system_residual()
-                    .index_holding_unit(selected_id)
-                    .and_then(|idx| {
-                        self.game_logic
-                            .cave_system_residual()
-                            .cave_ids_for_index(idx)
-                            .into_iter()
-                            .next()
-                    });
-                if let Some(cid) = cave_id {
-                    if let Some(container) = self.game_logic.host_object(cid) {
-                        let rally = container.building_data.as_ref().and_then(|b| b.rally_point);
-                        (rally.unwrap_or_else(|| container.get_position()), Some(cid))
-                    } else {
-                        (selected_obj.get_position(), Some(cid))
-                    }
-                } else {
-                    (selected_obj.get_position(), None)
-                }
-            } else {
-                (selected_obj.get_position(), None)
+            });
+            let Some(container_id) = container_id else {
+                continue;
             };
-            if container_id
-                .and_then(|cid| self.game_logic.host_object(cid))
+            if self
+                .game_logic
+                .host_object(container_id)
                 .is_some_and(|c| c.is_subdued_disabled())
             {
                 continue;
             }
-
-            if seen_units.insert(selected_id) {
-                to_unload.push((selected_id, container_id, origin));
-                if let Some(cid) = container_id {
-                    if self
-                        .game_logic
-                        .host_object(cid)
-                        .map(|c| c.is_tunnel_network_style_container())
-                        .unwrap_or(false)
-                    {
-                        tunnel_exit_for.insert(selected_id, cid);
-                    } else if self
-                        .game_logic
-                        .host_object(cid)
-                        .map(|c| c.is_cave_style_container())
-                        .unwrap_or(false)
-                    {
-                        cave_exit_for.insert(selected_id, cid);
-                    }
-                }
-            }
-        }
-
-        if to_unload.is_empty() {
-            return Ok(CommandResult::InvalidCommand);
-        }
-
-        // C++ AIUpdateInterface::privateEvacuate → markAllPassengersDetected
-        // immediately before orderAllPassengersToExit. Leftover
-        // order_all_passengers_to_exit does the same. Dump-all (Evac / Exit
-        // on the container) must destalth STEALTH_GARRISON riders.
-        if !occupant_selected {
-            let mut marked = HashSet::new();
-            for (_, container_id, _) in &to_unload {
-                if let Some(cid) = container_id {
-                    if marked.insert(*cid) {
-                        self.game_logic.mark_all_passengers_detected(*cid);
-                    }
-                }
-            }
-        }
-
-        let frame = self.game_logic.frame;
-        let mut dropped_from: HashSet<ObjectId> = HashSet::new();
-        let mut pending_containers: HashSet<ObjectId> = HashSet::new();
-
-        for (i, (unit_id, container_id, origin)) in to_unload.into_iter().enumerate() {
-            let tunnel_exit = tunnel_exit_for.get(&unit_id).copied();
-            let is_tunnel_unit = tunnel_exit.is_some()
-                || container_id.is_some_and(|cid| {
-                    self.game_logic
-                        .tunnel_network_residual()
-                        .player_holding_unit(unit_id)
-                        .is_some()
-                        && self
-                            .game_logic
-                            .host_object(cid)
-                            .is_some_and(|c| c.is_tunnel_network_style_container())
-                });
-            let cave_exit = cave_exit_for.get(&unit_id).copied();
-            let is_cave_unit = cave_exit.is_some()
-                || container_id.is_some_and(|cid| {
-                    self.game_logic
-                        .cave_system_residual()
-                        .index_holding_unit(unit_id)
-                        .is_some()
-                        && self
-                            .game_logic
-                            .host_object(cid)
-                            .is_some_and(|c| c.is_cave_style_container())
-                });
-
-            // C++ TransportContain::isExitBusy / reserveDoorForExit.
-            if !is_tunnel_unit && !is_cave_unit {
-                if let Some(cid) = container_id {
-                    if let Some(c) = self.game_logic.host_object(cid) {
-                        if c.uses_transport_contain_exit_busy()
-                            && (c.is_transport_exit_busy(frame) || dropped_from.contains(&cid))
-                        {
-                            pending_containers.insert(cid);
-                            continue;
-                        }
-                    }
-                }
-            }
-
-            // Stagger exits deterministically to avoid clumping on the same point.
-            let angle = (unit_id.0 as f32 + i as f32 * 1.37).sin().atan2(1.0) + i as f32 * 0.7;
-            let offset = Vec3::new(angle.cos(), 0.0, angle.sin()) * 6.0;
-            let drop_position = origin + offset;
-
-            let was_tunnel = if let Some(exit_tid) = tunnel_exit {
-                self.game_logic.exit_tunnel_network_unit_with_effects(unit_id, exit_tid, &mut self.ui)
-            } else if let Some(cid) = container_id {
-                // Fallback: unit in shared pool exiting via entry tunnel.
-                if self
-                    .game_logic
-                    .tunnel_network_residual()
-                    .player_holding_unit(unit_id)
-                    .is_some()
-                {
-                    self.game_logic.exit_tunnel_network_unit_with_effects(unit_id, cid, &mut self.ui)
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-
-            // C++ CaveContain::onRemoving → leftover record_exit + LastEmpty team revert.
-            let cave_result = if let Some(exit_cid) = cave_exit {
-                self.game_logic
-                    .exit_cave_unit_with_effects(unit_id, exit_cid, &mut self.ui)
-            } else if is_cave_unit {
-                if let Some(cid) = container_id {
-                    self.game_logic
-                        .exit_cave_unit_with_effects(unit_id, cid, &mut self.ui)
-                } else {
-                    Ok(false)
-                }
-            } else {
-                Ok(false)
-            };
-            let was_cave = match cave_result {
-                Ok(exited) => exited,
-                Err(error) => {
-                    log::error!("Cave owner restoration failed: {error}");
-                    return Ok(CommandResult::InvalidCommand);
-                }
-            };
-
-            if !was_tunnel && !was_cave {
-                if let Some(container_id) = container_id {
-                    // Wave 233: remove occupant via GameLogic authority API.
-                    let _ = self.game_logic.unit_command_remove_occupant_with_effects(
-                        container_id,
-                        unit_id,
-                        &mut self.ui,
-                    )?;
-                }
-            }
-
-            // Classify residual exit before mutating unit state.
-            // Prefer AI state; fall back to container kind when only contained_by is set.
-            // Overlord BattleBunker / GLA Battle Bus / Combat Chinook / Listening Outpost
-            // residuals are vehicle-docked but tracked separately from generic Humvee residual.
-            let (
-                was_garrisoned,
-                was_overlord_bunker,
-                was_battle_bus,
-                was_technical,
-                was_combat_chinook,
-                was_listening_outpost,
-                was_troop_crawler,
-                was_transport,
-            ) = if was_tunnel || was_cave {
-                (false, false, false, false, false, false, false, false)
-            } else if let Some(unit) = self.game_logic.host_object(unit_id) {
-                let garrisoned = matches!(unit.ai_state(), AIState::Garrisoned);
-                let docked = matches!(unit.ai_state(), AIState::Docked);
-                let cid = unit.contained_by.or(container_id);
-                let container = cid.and_then(|id| self.game_logic.host_object(id));
-                let is_overlord = container
-                    .map(|c| {
-                        c.is_overlord_style_container()
-                            || c.contained_by.is_some_and(|outer| {
-                                self.game_logic.host_object(outer).is_some_and(|hull| {
-                                    hull.is_overlord_style_container()
-                                        && hull.overlord_portable_occupant == cid
-                                        && self.game_logic.redirected_containment_owner(outer)
-                                            == c.id
-                                })
-                            })
-                    })
-                    .unwrap_or(false);
-                let is_battle_bus = container
-                    .map(|c| c.is_battle_bus_style_container())
-                    .unwrap_or(false);
-                let is_technical = container
-                    .map(|c| c.is_technical_style_container())
-                    .unwrap_or(false);
-                let is_combat_chinook = container
-                    .map(|c| c.is_combat_chinook_style_container())
-                    .unwrap_or(false);
-                let is_listening_outpost = container
-                    .map(|c| c.is_listening_outpost_style_container())
-                    .unwrap_or(false);
-                let is_troop_crawler = container
-                    .map(|c| c.is_troop_crawler_style_container())
-                    .unwrap_or(false);
-                let is_garrison = container.map(|c| c.is_garrison_contain()).unwrap_or(false);
-                // Generic TransportContain residual (Humvee-style vehicle that
-                // is not one of the separately tracked containers above).
-                // C++ TransportContain::onRemoving (TransportContain.cpp:306)
-                // is the generic rider-exit path these counters observe.
-                let is_generic_transport = container
-                    .map(|c| {
-                        c.can_contain()
-                            && !c.is_garrison_contain()
-                            && !is_overlord
-                            && !c.is_battle_bus_style_container()
-                            && !c.is_technical_style_container()
-                            && !c.is_combat_chinook_style_container()
-                            && !c.is_listening_outpost_style_container()
-                            && !c.is_troop_crawler_style_container()
-                    })
-                    .unwrap_or(false);
-                // C++ GarrisonContain::exitObjectViaDoor — burst/left/right walk.
-                // Do not treat every KINDOF_STRUCTURE as garrison (HealContain).
-                if garrisoned || is_garrison {
-                    (true, false, false, false, false, false, false, false)
-                } else if docked {
-                    if is_overlord {
-                        (false, true, false, false, false, false, false, false)
-                    } else if is_battle_bus {
-                        (false, false, true, false, false, false, false, false)
-                    } else if is_technical {
-                        (false, false, false, true, false, false, false, false)
-                    } else if is_combat_chinook {
-                        (false, false, false, false, true, false, false, false)
-                    } else if is_listening_outpost {
-                        (false, false, false, false, false, true, false, false)
-                    } else if is_troop_crawler {
-                        (false, false, false, false, false, false, true, false)
-                    } else {
-                        (
-                            false,
-                            false,
-                            false,
-                            false,
-                            false,
-                            false,
-                            false,
-                            is_generic_transport,
-                        )
-                    }
-                } else if unit.contained_by.is_some() || container_id.is_some() {
-                    if is_overlord {
-                        (false, true, false, false, false, false, false, false)
-                    } else if is_technical {
-                        (false, false, false, true, false, false, false, false)
-                    } else if is_combat_chinook {
-                        (false, false, false, false, true, false, false, false)
-                    } else if is_listening_outpost {
-                        (false, false, false, false, false, true, false, false)
-                    } else if is_troop_crawler {
-                        (false, false, false, false, false, false, true, false)
-                    } else if is_battle_bus {
-                        (false, false, true, false, false, false, false, false)
-                    } else {
-                        (
-                            false,
-                            false,
-                            false,
-                            false,
-                            false,
-                            false,
-                            false,
-                            is_generic_transport,
-                        )
-                    }
-                } else {
-                    (false, false, false, false, false, false, false, false)
-                }
-            } else {
-                (false, false, false, false, false, false, false, false)
-            };
-
-            // C++ GarrisonContain::exitObjectViaDoor: burst / left / right walk.
-            // Do not teleport to the 6-unit Idle ring used for generic dumps.
-            if was_garrisoned {
-                if let Some(cid) = container_id {
-                    let _ = self
-                        .game_logic
-                        .garrison_exit_occupant_via_door_with_effects(unit_id, cid, &mut self.ui)?;
-                } else {
-                    let _ = self.game_logic.unit_command_exit_drop_with_effects(
-                        unit_id,
-                        drop_position,
-                        &mut self.ui,
-                    );
-                }
-            } else if let Some(cid) = container_id {
-                // C++ OpenContain::exitObjectViaDoor — ExitStart/End walk.
-                // TunnelContain does not override; walk the *exit* entrance.
-                // Do not Idle-teleport a 6-unit ring around the hull.
-                if !self
-                    .game_logic
-                    .unit_command_exit_via_open_contain_with_effects(unit_id, cid, &mut self.ui)
-                {
-                    let _ = self.game_logic.unit_command_exit_drop_with_effects(
-                        unit_id,
-                        drop_position,
-                        &mut self.ui,
-                    );
-                }
-            } else {
-                let _ = self.game_logic.unit_command_exit_drop_with_effects(
-                    unit_id,
-                    drop_position,
+            if seen_units.insert(selected_id)
+                && self.game_logic.order_owned_passenger_to_exit_with_effects(
+                    selected_id,
+                    container_id,
+                    true,
+                    crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
                     &mut self.ui,
-                );
-            }
-            if was_tunnel || was_cave {
-                // Counters already recorded in leftover exit_tunnel / exit_cave_unit.
-            } else if was_garrisoned {
-                self.game_logic.record_garrison_residual_exit();
-            } else if was_overlord_bunker {
-                self.game_logic.record_overlord_bunker_residual_exit();
-            } else if was_battle_bus {
-                self.game_logic.record_battle_bus_residual_unload();
-            } else if was_technical {
-                self.game_logic.record_technical_residual_unload();
-            } else if was_combat_chinook {
-                self.game_logic.record_combat_chinook_residual_unload();
-            } else if was_listening_outpost {
-                self.game_logic.record_listening_outpost_residual_unload();
-            } else if was_troop_crawler {
-                self.game_logic.record_troop_crawler_residual_unload();
-            } else if was_transport {
-                self.game_logic.record_transport_residual_unload();
-            }
-            debug!(
-                "Unit {} exiting transport/garrison near {:?}",
-                unit_id.0, drop_position
-            );
-
-            // Refresh armed-riders weapon set after unload residual.
-            if let Some(cid) = container_id {
-                if was_battle_bus || was_combat_chinook || was_listening_outpost {
-                    self.game_logic
-                        .refresh_battle_bus_armed_riders_weapon_set(cid);
-                }
-                if !was_tunnel {
-                    if let Some(c) = self.game_logic.host_object_mut(cid) {
-                        if c.uses_transport_contain_exit_busy() {
-                            let delay = c.transport_exit_delay_frames();
-                            c.frame_exit_not_busy = frame.saturating_add(delay);
-                            if delay > 0 || c.transport_delay_exit_in_air() {
-                                dropped_from.insert(cid);
-                            }
-                        }
-                    }
-                }
+                )
+            {
+                ordered = true;
             }
         }
 
-        for cid in pending_containers {
-            if let Some(c) = self.game_logic.host_object_mut(cid) {
-                // C++ orderAllPassengersToExit enters AIExitState while moving.
-                c.unit_ai_runtime.update_transport_movement(|movement| {
-                    movement.pending_evacuate = true;
-                    movement.pending_stream = true;
-                });
-            }
-        }
-
-        Ok(CommandResult::Success)
+        Ok(if ordered {
+            CommandResult::Success
+        } else {
+            CommandResult::InvalidCommand
+        })
     }
 
     pub(crate) fn execute_evacuate(

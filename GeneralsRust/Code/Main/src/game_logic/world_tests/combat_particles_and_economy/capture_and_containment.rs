@@ -2044,14 +2044,28 @@ fn garrison_really_damaged_edge_ejects_occupants() {
         BodyDamageType::ReallyDamaged
     );
     // GarrisonContain.cpp:1724-1732 orders every passenger out on the edge
-    // (orderAllPassengersToExit(CMD_FROM_AI, FALSE)); they leave at the
-    // object-update boundary that follows the damage, not inside attemptDamage.
+    // (orderAllPassengersToExit(CMD_FROM_AI, FALSE)). That command enters
+    // AI_EXIT; it does not unlink the occupant inside the damage callback.
     game_logic.flush_pending_garrison_really_damaged_ejects();
 
+    let infantry = game_logic.host_object(infantry_id).expect("infantry ordered");
+    assert_eq!(infantry.contained_by, Some(bunker_id));
+    assert_eq!(infantry.ai_state(), AIState::Exiting);
+    assert!(
+        game_logic
+            .host_object(bunker_id)
+            .unwrap()
+            .contained_units()
+            .contains(&infantry_id)
+    );
+
+    game_logic
+        .update_ai(&[infantry_id, bunker_id], 1.0 / 30.0)
+        .expect("receiving AI operation succeeds");
     let bunker = game_logic.host_object(bunker_id).expect("bunker after");
     assert!(
         !bunker.contained_units().contains(&infantry_id),
-        "crossing ReallyDamaged must eject garrison occupants"
+        "the AI_EXIT update must eject once garrison door checks pass"
     );
     assert_eq!(bunker.garrison_count(), 0);
 

@@ -189,30 +189,6 @@ impl GameLogic {
         if subdued && mode == TransportEvacuationMode::Command {
             return Ok(false);
         }
-        let rail_ai = self.objects.get(&container_id).is_some_and(|object| {
-            object.thing().template.receiving_client_template.as_ref()
-                .and_then(|template| template.receiving_ai_module_name())
-                .is_some_and(|name| name.eq_ignore_ascii_case("RailedTransportAIUpdate"))
-        });
-        if rail_ai && mode == TransportEvacuationMode::Command {
-            return self.railed_transport_unload_all_with_effects(container_id, presentation_effects);
-        }
-        if mode == TransportEvacuationMode::Command && self.objects.get(&container_id).is_some_and(|object| {
-            object.thing().template.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
-        }) {
-            if !self.railed_dock_reserve_exit(container_id) { return Ok(false); }
-            let Some(config) = self.railed_dock_config(container_id) else { return Ok(false) };
-            let riders = self.objects.get(&container_id).unwrap().contained_units();
-            let mut any = false;
-            for rider in riders {
-                if self.objects.get(&rider).is_some_and(|object| object.has_ai_update_interface()) {
-                    self.railed_dock_unload(container_id, config, false, presentation_effects)
-                        .map_err(generals_sim::GameLogicError::Configuration)?;
-                    any = true;
-                }
-            }
-            return Ok(any);
-        }
         // C++ privateEvacuate: markAllPassengersDetected before dump.
         if mode == TransportEvacuationMode::Command {
             self.mark_all_passengers_detected(container_id);
@@ -242,45 +218,30 @@ impl GameLogic {
                     presentation_effects,
                 );
             }
-            let any_rappeller = self.objects.get(&container_id).is_some_and(|c| {
-                c.contained_units().iter().any(|pid| {
-                    self.objects.get(pid).is_some_and(|p| {
-                        generals_sim::chinook::ChinookAi::passenger_kind_can_rappel(
-                            p.is_kind_of(KindOf::Infantry),
-                        )
-                    })
-                })
-            });
-            let wait = self.objects.get(&container_id).is_some_and(|c| {
-                c.chinook_ai.as_ref().is_some_and(|ai| {
-                    ai.ai_free_to_exit(any_rappeller)
-                        != generals_sim::chinook::ChinookFreeToExit::FreeToExit
-                })
-            });
-            if wait {
-                let mut entry = ChinookFlightEntry::None;
-                if let Some(c) = self.objects.get_mut(&container_id) {
-                    let p = c.get_position();
-                    let contained = c.contained_units().len() as u32;
-                    if let Some(ai) = c.chinook_ai.as_mut() {
-                        ai.pos = [p.x, p.z, p.y];
-                        ai.wanting_enter_or_exit = true;
-                        ai.parent_idle = true;
-                        ai.contained_count = contained;
-                        if and_exit {
-                            ai.command_evac([p.x, p.z, 0.0], true);
-                        } else {
-                            entry = ai.tick_idle_auto_land();
-                        }
-                    }
-                    c.unit_ai_runtime.update_transport_movement(|movement| {
-                        movement.pending_evacuate = true;
-                        movement.pending_exit = and_exit;
-                    });
-                }
-                self.apply_chinook_flight_entry(container_id, entry, presentation_effects)?;
-                return Ok(false);
+            // Ordinary evacuation is not container-level unloading.  The
+            // passengers' AI_EXIT states below set WANTS_TO_EXIT; Chinook AI
+            // observes that request, lands, and only then reports free-to-exit.
+        }
+
+        if mode == TransportEvacuationMode::Command {
+            // C++ privateEvacuate/orderAllPassengersToExit does not remove the
+            // roster synchronously.  Each rider enters AI_EXIT and remains
+            // contained until its own update passes free-to-exit, isExitBusy,
+            // and reserveDoorForExit.  The combat-drop branch above is the one
+            // Chinook exception because that is a distinct rappel state.
+            let ordered = self.order_owned_passengers_to_exit_with_effects(
+                container_id,
+                false,
+                crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
+                presentation_effects,
+            );
+            if let Some(c) = self.objects.get_mut(&container_id) {
+                c.unit_ai_runtime.update_transport_movement(|movement| {
+                    movement.pending_evacuate = false;
+                    movement.pending_stream = false;
+                });
             }
+            return Ok(ordered);
         }
 
         let Some(container) = self.objects.get(&container_id) else {

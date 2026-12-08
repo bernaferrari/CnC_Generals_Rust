@@ -1065,17 +1065,10 @@ impl GameLogic {
             evacuate_ids.push((obj_id, occupants));
         }
 
-        // C++ orderAllPassengersToExit → exitObjectViaDoor walk, not a ring dump.
-        for (cid, occupants) in evacuate_ids {
+        // C++ orderAllPassengersToExit enters AI_EXIT; physical removal and
+        // residual accounting occur after each passenger's door checks pass.
+        for (cid, _) in evacuate_ids {
             self.evacuate_container_now_with_effects(cid, false, presentation_effects)?;
-            for occ_id in occupants {
-                if let Some(unit) = self.objects.get(&occ_id) {
-                    let p = unit.get_position();
-                    {}
-                    {}
-                }
-                self.record_garrison_residual_exit();
-            }
         }
         Ok(())
     }

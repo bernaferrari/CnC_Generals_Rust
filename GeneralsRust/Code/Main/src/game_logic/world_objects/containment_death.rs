@@ -94,7 +94,7 @@ fn valid_rider_movement_terrain(
 }
 
 /// C++ `TransportContain::isSpecificRiderFreeToExit` (TransportContain.cpp:536-567).
-fn is_specific_rider_free_to_exit(
+pub(in crate::game_logic) fn is_specific_rider_free_to_exit(
     container: &Object,
     rider: &Object,
     grid: &crate::game_logic::PathfindingGrid,

@@ -425,74 +425,116 @@ impl GameLogic {
     }
 
     /// OpenContain::orderAllPassengersToExit against the actual receiving roster.
-    pub(in crate::game_logic) fn order_owned_passengers_to_exit_with_effects(
+    /// The command only enters each passenger's AI_EXIT state; removal happens
+    /// later in `update_owned_passenger_exit` after the container permits it.
+    pub(crate) fn order_owned_passengers_to_exit_with_effects(
         &mut self,
         container_id: ObjectId,
         reject_subdued: bool,
         source: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> bool {
         let Some(container) = self.host_object(container_id) else {
-            return;
+            return false;
         };
-        if reject_subdued && container.is_subdued_disabled() {
-            return;
-        }
-        let cave_index = container.is_cave_style_container().then_some(container.cave_index);
         let passengers = if container.is_cave_style_container() {
-            let Some(index) = cave_index else { return };
-            self.cave_system.contained_for_index(index)
+            self.cave_system.contained_for_index(container.cave_index)
+        } else if container.is_tunnel_network_style_container() {
+            let mut passengers = self.tunnel_network_contained_for_player(container.tunnel_system_key());
+            for passenger in container.contained_units() {
+                if !passengers.contains(&passenger) {
+                    passengers.push(passenger);
+                }
+            }
+            passengers
         } else {
             container.contained_units()
         };
+        let mut any = false;
         for passenger in passengers {
-            if passenger == container_id
-                || !self.host_object(passenger).is_some_and(|p| {
-                    p.has_ai_update_interface()
-                        && p.is_alive()
-                        && !p.status.effectively_dead
-                        && if let Some(index) = cave_index {
-                            self.cave_system.is_in_network(index, passenger)
-                        } else {
-                            p.contained_by == Some(container_id)
-                        }
-                })
-            {
-                continue;
-            }
-            self.drop_jet_targeters_on_attack_exit(passenger);
-            self.clear_unit_movement_path(passenger);
-            let operation_frame = self.frame;
-            let (object, attack_events, audio_events, partition) = self
-                .host_object_attack_audio_partition_mut(passenger)
-                .expect("resolved passenger");
-            Self::clear_owned_named_ai_goal(
-                object,
-                operation_frame,
-                &mut crate::game_logic::ObjectAudio::queue(audio_events),
+            any |= self.order_owned_passenger_to_exit_with_effects(
+                passenger,
+                container_id,
+                reject_subdued,
+                source,
+                effects,
             );
-            object.set_target_with_operation(
-                Some(container_id),
-                attack_events,
-                &mut crate::game_logic::ObjectAudio::queue(audio_events),
-                operation_frame,
-                &mut effects.reborrow_for_object(partition),
-            );
-            object.last_command_source = source;
-            object.set_ai_state(
-                AIState::Exiting,
-                operation_frame,
-                &mut crate::game_logic::ObjectAudio::queue(audio_events),
-            );
-            // ChinookAIUpdate::onObjectWantsToEnterOrExit makes idle flight
-            // seek a landing place. No passenger is removed by this command.
-            if let Some(ai) = self
-                .host_object_mut(container_id)
-                .and_then(|c| c.chinook_ai.as_mut())
-            {
-                ai.wanting_enter_or_exit = true;
-            }
         }
+        any
+    }
+
+    /// C++ `AIUpdateInterface::privateExit` / one iteration of
+    /// `OpenContain::orderAllPassengersToExit`: clear the passenger machine,
+    /// target the container, and enter AI_EXIT while the rider stays contained.
+    pub(crate) fn order_owned_passenger_to_exit_with_effects(
+        &mut self,
+        passenger: ObjectId,
+        container_id: ObjectId,
+        reject_subdued: bool,
+        source: u32,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> bool {
+        let Some(container) = self.host_object(container_id) else {
+            return false;
+        };
+        if reject_subdued && container.is_subdued_disabled() {
+            return false;
+        }
+        let cave_index = container.is_cave_style_container().then_some(container.cave_index);
+        let tunnel_member = container.is_tunnel_network_style_container()
+            && self
+                .tunnel_network_residual()
+                .player_holding_unit(passenger)
+                .is_some();
+        if passenger == container_id
+            || !self.host_object(passenger).is_some_and(|p| {
+                p.has_ai_update_interface()
+                    && p.is_alive()
+                    && !p.status.effectively_dead
+                    && if let Some(index) = cave_index {
+                        self.cave_system.is_in_network(index, passenger)
+                    } else if tunnel_member {
+                        true
+                    } else {
+                        p.contained_by == Some(container_id)
+                    }
+            })
+        {
+            return false;
+        }
+        self.drop_jet_targeters_on_attack_exit(passenger);
+        self.clear_unit_movement_path(passenger);
+        let operation_frame = self.frame;
+        let (object, attack_events, audio_events, partition) = self
+            .host_object_attack_audio_partition_mut(passenger)
+            .expect("resolved passenger");
+        Self::clear_owned_named_ai_goal(
+            object,
+            operation_frame,
+            &mut crate::game_logic::ObjectAudio::queue(audio_events),
+        );
+        object.set_target_with_operation(
+            Some(container_id),
+            attack_events,
+            &mut crate::game_logic::ObjectAudio::queue(audio_events),
+            operation_frame,
+            &mut effects.reborrow_for_object(partition),
+        );
+        object.last_command_source = source;
+        object.set_ai_state(
+            AIState::Exiting,
+            operation_frame,
+            &mut crate::game_logic::ObjectAudio::queue(audio_events),
+        );
+        // ChinookAIUpdate::onObjectWantsToEnterOrExit makes idle flight
+        // seek a landing place. No passenger is removed by this command.
+        if let Some(ai) = self
+            .host_object_mut(container_id)
+            .and_then(|c| c.chinook_ai.as_mut())
+        {
+            ai.wanting_enter_or_exit = true;
+        }
+        true
     }
 
     /// CPP AIExitState::update. The goal and passenger are resolved from this
@@ -519,8 +561,14 @@ impl GameLogic {
         };
         // A malformed or stale restored relationship must not eject a rider
         // from a different container or manufacture a passenger at this one.
+        // TunnelContain's roster is the shared player network; the AI_EXIT
+        // goal is the exit mouth selected for this passenger.
         let valid_membership = if container.is_cave_style_container() {
             self.cave_system.is_in_network(container.cave_index, passenger)
+        } else if container.is_tunnel_network_style_container() {
+            self.tunnel_network_residual()
+                .player_holding_unit(passenger)
+                .is_some()
         } else {
             object.contained_by == Some(container_id)
                 && container.contained_units().contains(&passenger)
@@ -537,8 +585,9 @@ impl GameLogic {
         {
             return Ok(());
         }
+        let transport_contain = container.uses_transport_contain_exit_busy();
         if container.is_subdued_disabled()
-            || (!rail_contain && container.is_transport_exit_busy(self.frame))
+            || (transport_contain && container.is_transport_exit_busy(self.frame))
             || container.chinook_ai.as_ref().is_some_and(|ai| {
                 ai.ai_free_to_exit(can_rappel)
                     == generals_sim::chinook::ChinookFreeToExit::WaitToExit
@@ -546,11 +595,27 @@ impl GameLogic {
         {
             return Ok(());
         }
-        if container.is_garrison_contain() {
+        // TransportContain::reserveDoorForExit returns DOOR_NONE_AVAILABLE
+        // when this rider cannot legally stand at the hull. AIExitState treats
+        // that as failure and leaves the passenger contained; it is not a wait.
+        if transport_contain
+            && !crate::game_logic::world_objects::is_specific_rider_free_to_exit(
+                container,
+                object,
+                &self.pathfinding_system.grid,
+            )
+        {
+            self.apply_owned_script_idle(passenger);
+            return Ok(());
+        }
+        let exited = if container.is_garrison_contain() {
             self.remove_owned_occupant_with_bonus_callback(container_id, passenger, effects);
-            self.garrison_exit_occupant_via_door_with_effects(passenger, container_id, effects)?;
+            self.garrison_exit_occupant_via_door_with_effects(passenger, container_id, effects)?
         } else {
-            self.unit_command_exit_via_open_contain_with_effects(passenger, container_id, effects);
+            self.unit_command_exit_via_open_contain_with_effects(passenger, container_id, effects)
+        };
+        if exited {
+            self.record_passenger_exit_residual(container_id);
         }
         if self
             .host_object(passenger)
@@ -560,6 +625,45 @@ impl GameLogic {
         }
         Ok(())
     }
+    /// Preserve the command-time residual channels after the asynchronous
+    /// AI_EXIT state performs the physical removal. Tunnel/cave exits record
+    /// themselves inside their network owner operations.
+    fn record_passenger_exit_residual(&mut self, container_id: ObjectId) {
+        let Some(container) = self.host_object(container_id) else {
+            return;
+        };
+        if container.is_tunnel_network_style_container() || container.is_cave_style_container() {
+            return;
+        }
+        if container.is_garrison_contain() {
+            self.record_garrison_residual_exit();
+            return;
+        }
+        let is_overlord = container.is_overlord_style_container()
+            || container.contained_by.is_some_and(|outer| {
+                self.host_object(outer).is_some_and(|hull| {
+                    hull.is_overlord_style_container()
+                        && hull.overlord_portable_occupant == Some(container_id)
+                        && self.redirected_containment_owner(outer) == container_id
+                })
+            });
+        if is_overlord {
+            self.record_overlord_bunker_residual_exit();
+        } else if container.is_battle_bus_style_container() {
+            self.record_battle_bus_residual_unload();
+        } else if container.is_technical_style_container() {
+            self.record_technical_residual_unload();
+        } else if container.is_combat_chinook_style_container() {
+            self.record_combat_chinook_residual_unload();
+        } else if container.is_listening_outpost_style_container() {
+            self.record_listening_outpost_residual_unload();
+        } else if container.is_troop_crawler_style_container() {
+            self.record_troop_crawler_residual_unload();
+        } else if container.can_contain() {
+            self.record_transport_residual_unload();
+        }
+    }
+
 
     pub(super) fn apply_owned_named_script_command(
         &mut self,
