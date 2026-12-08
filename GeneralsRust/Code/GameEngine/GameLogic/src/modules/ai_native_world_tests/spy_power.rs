@@ -184,12 +184,27 @@ fn installed_active_spy_power_edges_change_only_driving_vision_and_preserve_save
             .unwrap()
             .is_disabled_by_type(DisabledType::DisabledUnderpowered)
     );
+    // C++ Object::unlook only queues the undo (Object.cpp:5016-5030);
+    // PartitionManager applies it when the stamped frame is strictly in the
+    // past (PartitionManager.cpp:3971-3978, stamp at 4026-4037). Even this
+    // fixture's zero persist duration therefore cannot clear the looker in the
+    // same operation that disables the spy.
+    assert_eq!(
+        game.collision
+            .partition_manager()
+            .get_shroud_status_for_player(0, &target_position),
+        CellShroudStatus::Clear,
+        "queued partition unlook is not immediate"
+    );
+    game.collision
+        .partition_manager_mut()
+        .process_pending_undo_shroud_reveals(22);
     assert_ne!(
         game.collision
             .partition_manager()
             .get_shroud_status_for_player(0, &target_position),
         CellShroudStatus::Clear,
-        "actual partition lookers must be undone"
+        "expired partition looker must be undone"
     );
     let bytes = saved(&game);
     power(&mut game, 22, true).unwrap();

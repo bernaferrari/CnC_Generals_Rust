@@ -409,13 +409,24 @@ fn diagnostic_failed_path_results_preserve_follow_segment_publication_timing() {
         ai.do_quick_exit(&points);
         assert_eq!(machine(&mut *ai).get_goal_position(), Some(sentinel));
         assert_eq!(local_goal(&mut *ai), points[0]);
-        // Explicitly deliver a failed path result to the actual AI. This is
-        // segment lifecycle evidence, not pathfinder success or motion.
+        // C++ AIStateMachine.h:790-795 constructs AIFollowPathState with
+        // m_retryCount(10); AIStates.cpp:3318-3323 decrements that count and
+        // retries the same segment instead of advancing. The eleventh failed
+        // path result is the first one that may move to the next segment.
+        for _ in 0..10 {
+            ai.unit_ai_for_test().unwrap().runtime.data.waiting_for_path = false;
+            assert_eq!(step(&mut *ai), StateReturnType::Continue);
+            assert_eq!(ai.get_current_goal_path_index(), 0);
+            assert_eq!(machine(&mut *ai).get_goal_position(), Some(points[0]));
+            assert_eq!(local_goal(&mut *ai), points[0]);
+        }
         ai.unit_ai_for_test().unwrap().runtime.data.waiting_for_path = false;
         assert_eq!(step(&mut *ai), StateReturnType::Continue);
         assert_eq!(ai.get_current_goal_path_index(), 1);
         assert_eq!(machine(&mut *ai).get_goal_position(), Some(points[0]));
         assert_eq!(local_goal(&mut *ai), points[1]);
+        // The retry count is not reset by segment advancement, so this next
+        // failed result advances immediately (AIStates.cpp:3318-3323).
         ai.unit_ai_for_test().unwrap().runtime.data.waiting_for_path = false;
         assert_eq!(step(&mut *ai), StateReturnType::Continue);
         assert_eq!(ai.get_current_goal_path_index(), 2);
@@ -437,8 +448,18 @@ fn quickexit_preserves_unlocked_machine_and_terminal_body_resumes_ordinary() {
         ai.do_quick_exit(&[path()[0]]);
         assert!(!machine(&mut *ai).is_locked());
         let before = machine(&mut *ai).temporary_lifecycle_observations().len();
-        // Deliver failed native path-result input. The real FollowPath body
-        // consumes the last segment and returns Success, before its deadline.
+        // Deliver failed native path-result input. C++ retries the same
+        // segment ten times before advancing (AIStateMachine.h:790-795,
+        // AIStates.cpp:3318-3323), so the temporary body survives those
+        // failures instead of completing on the first one.
+        for _ in 0..10 {
+            ai.unit_ai_for_test().unwrap().runtime.data.waiting_for_path = false;
+            assert_eq!(step(&mut *ai), StateReturnType::Continue);
+            assert_eq!(
+                machine(&mut *ai).get_temporary_state(),
+                Some(AIStateType::FollowExitProductionPath as u32)
+            );
+        }
         ai.unit_ai_for_test().unwrap().runtime.data.waiting_for_path = false;
         assert_eq!(step(&mut *ai), StateReturnType::Continue);
         let machine = machine(&mut *ai);
