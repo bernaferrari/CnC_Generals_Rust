@@ -550,13 +550,14 @@ impl GameLogic {
                             &self.logic_random,
                             |view| {
                                 let shroud = self.world_services.shroud();
+                                let logic_random = view.logic_random;
                                 let mut dispatch =
                                     |name: &str, object: &Object, at_object: bool| {
                                         Self::dispatch_object_phase_fx_with_view(
                                             name, object, at_object, fx_player, shroud, view,
                                         );
                                     };
-                                obj.tick_structure_collapse_with_fx(self.frame, &mut dispatch, view.logic_random)
+                                obj.tick_structure_collapse_with_fx(self.frame, &mut dispatch, logic_random)
                             },
                         );
                         #[cfg(not(feature = "game_client"))]
@@ -590,12 +591,13 @@ impl GameLogic {
                         &self.logic_random,
                         |view| {
                             let shroud = self.world_services.shroud();
+                            let logic_random = view.logic_random;
                             let mut dispatch = |name: &str, object: &Object, at_object: bool| {
                                 Self::dispatch_object_phase_fx_with_view(
                                     name, object, at_object, fx_player, shroud, view,
                                 );
                             };
-                            obj.poll_structure_collapse_phase_with_fx(self.frame, &mut dispatch, view.logic_random)
+                            obj.poll_structure_collapse_phase_with_fx(self.frame, &mut dispatch, logic_random)
                         },
                     );
                 }

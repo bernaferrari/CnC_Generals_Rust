@@ -92,9 +92,6 @@ fn particle_archive_admits_complete_systems_in_creation_order() {
     }
     let restored = destination.capture_archive();
     assert_eq!(restored.random_seed, archive.random_seed);
-    for (restored, saved) in restored.systems.iter().zip(&archive.systems) {
-        assert_eq!(restored.random_seed, saved.random_seed);
-    }
     assert_eq!(
         saved_particle_rows(&restored),
         saved_particle_rows(&archive)

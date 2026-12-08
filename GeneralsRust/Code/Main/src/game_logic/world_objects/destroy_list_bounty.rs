@@ -738,7 +738,9 @@ mod tests {
         for entrance in [first, second] {
             let mut continuation =
                 crate::game_logic::host_structure_topple::HostStructureToppleData::default();
-            continuation.begin(40, 1.0, 0.0, 0);
+            let mut client_random =
+                game_engine::common::random_value::RandomState::default();
+            continuation.begin(40, 1.0, 0.0, 0, &mut client_random);
             logic
                 .host_object_mut(entrance)
                 .unwrap()

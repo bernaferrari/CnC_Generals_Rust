@@ -324,7 +324,7 @@ mod tests {
             total_sound: Some("Crush".into()),
             ..Default::default()
         };
-        assert!(d.on_die(HostCrushKind::Total, 0).is_some());
-        assert!(d.on_die(HostCrushKind::Total, 0).is_none());
+        assert!(d.on_die(HostCrushKind::Total).is_some());
+        assert!(d.on_die(HostCrushKind::Total).is_none());
     }
 }

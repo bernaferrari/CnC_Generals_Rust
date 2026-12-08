@@ -26,17 +26,18 @@ fn same_id_worlds_begin_collapse_from_their_own_admitted_ini() {
 
     let mut first_audio = SessionAudio::default();
     let mut second_audio = SessionAudio::default();
+    let rng = game_engine::common::random_value::SessionRandom::default();
     assert!(
         first
             .host_object_mut(first_id)
             .unwrap()
-            .begin_structure_collapse(0, &mut ObjectAudio::queue(&mut first_audio),)
+            .begin_structure_collapse(0, &mut ObjectAudio::queue(&mut first_audio), &rng)
     );
     assert!(
         second
             .host_object_mut(second_id)
             .unwrap()
-            .begin_structure_collapse(0, &mut ObjectAudio::queue(&mut second_audio),)
+            .begin_structure_collapse(0, &mut ObjectAudio::queue(&mut second_audio), &rng)
     );
 
     let first_data = first
@@ -65,11 +66,11 @@ fn same_id_worlds_begin_collapse_from_their_own_admitted_ini() {
     first
         .host_object_mut(first_id)
         .unwrap()
-        .tick_structure_collapse(1);
+        .tick_structure_collapse(1, &rng);
     second
         .host_object_mut(second_id)
         .unwrap()
-        .tick_structure_collapse(1);
+        .tick_structure_collapse(1, &rng);
     assert_eq!(
         first
             .host_object(first_id)
