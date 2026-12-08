@@ -553,15 +553,6 @@ impl GameLogic {
         &self.replay_beacons
     }
 
-    /// Play radar audio with a short cooldown to avoid stacking duplicates if many events fire simultaneously.
-    pub(in super::super) fn maybe_play_radar_audio(&mut self, cue: &str) {
-        const RADAR_AUDIO_COOLDOWN: f32 = 1.0;
-        if self.get_total_play_time() - self.last_radar_audio_time >= RADAR_AUDIO_COOLDOWN {
-            self.queue_audio_event(AudioEventRequest::new(translate_audio_event(cue)));
-            self.last_radar_audio_time = self.get_total_play_time();
-        }
-    }
-
     pub fn last_radar_event_position(&self) -> Option<Vec3> {
         self.last_radar_event.as_ref().map(|entry| entry.position)
     }

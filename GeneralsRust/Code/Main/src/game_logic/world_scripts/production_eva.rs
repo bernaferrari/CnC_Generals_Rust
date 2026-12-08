@@ -127,16 +127,6 @@ impl GameLogic {
         position: Vec3,
         kind: radar_notifications::RadarKind,
     ) {
-        let kind_index = match kind {
-            radar_notifications::RadarKind::Generic => 0,
-            radar_notifications::RadarKind::Attack => 1,
-            radar_notifications::RadarKind::Ally => 2,
-        };
-        const RADAR_DEDUP_WINDOW: f32 = 0.5;
-        if self.get_total_play_time() - self.last_radar_kind_time[kind_index] < RADAR_DEDUP_WINDOW {
-            // Drop duplicate of same kind emitted too fast.
-            return;
-        }
         let entry = RadarEntry {
             text: label.into(),
             args,
@@ -146,22 +136,21 @@ impl GameLogic {
         };
         self.radar_notifications.push(entry.clone());
         self.last_radar_event = Some(entry);
-        self.last_radar_kind_time[kind_index] = self.get_total_play_time();
-
-        // Trigger the classic radar/EVA audio cue to mirror the C++ client feedback.
-        self.maybe_play_radar_audio("Radar_Event");
+        // C++ W3DRadar.cpp:546-576: the `RadarEvent` chirp is not a queue-time
+        // cue. It plays exactly once per radar event on the first visible draw
+        // (`soundPlayed`, suppressed for beacons) inside `drawEvents`, which the
+        // receiving HUD radar draw path owns. No message dedupe or audio
+        // cooldown exists on this lane in C++.
     }
 
-    /// Radar attack warning at a location (plays distinct EVA cue).
+    /// Radar attack warning at a location.
     pub fn queue_radar_attack_at<S: Into<String>>(&mut self, message: S, position: Vec3) {
         self.queue_radar_message_at(message, position, radar_notifications::RadarKind::Attack);
-        self.maybe_play_radar_audio("Radar_Attack");
     }
 
     /// Radar ally request cue.
     pub fn queue_radar_ally<S: Into<String>>(&mut self, message: S) {
         self.queue_radar_message_at(message, Vec3::ZERO, radar_notifications::RadarKind::Ally);
-        self.maybe_play_radar_audio("Radar_Ally");
     }
 
     /// C++ Radar::tryInfiltrationEvent residual.

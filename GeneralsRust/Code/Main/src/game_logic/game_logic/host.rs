@@ -1060,8 +1060,6 @@ pub struct GameLogic {
 
     pub(in crate::game_logic) partition_manager: PartitionManager,
     pub(super) radar_notifications: RadarNotifications,
-    pub(super) last_radar_kind_time: [f32; 3],
-    pub(super) last_radar_audio_time: f32,
     pub(super) last_radar_event: Option<RadarEntry>,
     /// C++ Radar tryUnderAttackEvent throttle residual (frame, xz pos).
     pub(super) under_attack_event_history: Vec<(u32, f32, f32)>,

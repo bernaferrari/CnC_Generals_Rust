@@ -541,8 +541,6 @@ impl GameLogic {
                 manager
             },
             radar_notifications: RadarNotifications::new(),
-            last_radar_kind_time: [-10.0; 3],
-            last_radar_audio_time: -10.0,
             last_radar_event: None,
             under_attack_event_history: Vec::new(),
             under_attack_events: 0,
@@ -1365,8 +1363,6 @@ impl GameLogic {
         self.rebuild_hole_bomb_transfers = 0;
         self.rebuild_hole_recon_deaths = 0;
         self.rebuild_hole_worker_restarts = 0;
-        self.last_radar_audio_time = -10.0;
-        self.last_radar_kind_time = [-10.0; 3];
         self.pending_camera_focus = None;
         self.session_view.pending_focus_previous_target = None;
         self.session_view.scripted.motion = Default::default();

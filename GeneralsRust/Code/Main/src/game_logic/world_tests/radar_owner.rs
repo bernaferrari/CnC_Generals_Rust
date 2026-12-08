@@ -92,11 +92,14 @@ fn radar_owner_reset_clears_only_its_world_and_allows_reused_ids() {
 }
 
 #[test]
-fn radar_owner_preserves_fifo_kind_dedup_and_timestamp_boundary() {
+fn radar_owner_preserves_fifo_and_timestamps_without_kind_dedup() {
+    // C++ has no per-kind message dedupe on this lane: the `RadarEvent` chirp is
+    // a first-visible-draw per-event concern (W3DRadar.cpp:546-576), so every
+    // queued message is retained in FIFO order.
     let mut logic = GameLogic::new();
     logic.queue_radar_message_at("first", Vec3::X, RadarKind::Attack);
     logic.restore_session_clock(0.499, logic.simulation_clock.carried_seconds());
-    logic.queue_radar_message_at("suppressed", Vec3::Y, RadarKind::Attack);
+    logic.queue_radar_message_at("same kind rapid", Vec3::Y, RadarKind::Attack);
     logic.queue_radar_message_at("independent kind", Vec3::Z, RadarKind::Ally);
     logic.restore_session_clock(0.5, logic.simulation_clock.carried_seconds());
     logic.queue_radar_message_at("at boundary", Vec3::Y, RadarKind::Attack);
@@ -106,18 +109,18 @@ fn radar_owner_preserves_fifo_kind_dedup_and_timestamp_boundary() {
             .iter()
             .map(|entry| entry.text.as_str())
             .collect::<Vec<_>>(),
-        vec!["first", "independent kind", "at boundary"]
+        vec!["first", "same kind rapid", "independent kind", "at boundary"]
     );
     assert_eq!(
         snapshot
             .iter()
             .map(|entry| entry.timestamp)
             .collect::<Vec<_>>(),
-        vec![0.0, 0.499, 0.5]
+        vec![0.0, 0.499, 0.499, 0.5]
     );
     assert_eq!(
         logic.update_ui_state(0).radar_messages,
-        vec!["first", "independent kind", "at boundary"]
+        vec!["first", "same kind rapid", "independent kind", "at boundary"]
     );
     assert!(logic.radar_notification_snapshot().is_empty());
 }

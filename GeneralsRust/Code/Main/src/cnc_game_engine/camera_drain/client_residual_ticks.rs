@@ -78,7 +78,35 @@ impl CnCGameEngine {
                 let _ = self.game_client.play_radar_movie(name);
             }
         }
-        // Wave 900: no live pending-movie drain dual-read after presentation apply.
+        // C++ ScriptActions.cpp:2705-2716 one-shot playMovie parity: each script
+        // movie request initiates playback exactly once, at the first client
+        // presentation of the request — even when playback itself fails (the C++
+        // action never retries). Consume the live request and scrub the installed
+        // freeze so later client frames never restart the movie.
+        if let Some(name) = &pres.pending_movie {
+            let logic = self.host_game_logic_mut();
+            if logic.peek_pending_movie() == Some(name.as_str()) {
+                logic.take_pending_movie();
+            }
+            if let Some(installed) = self.last_presentation_frame.as_mut() {
+                let installed = std::rc::Rc::make_mut(installed);
+                if installed.pending_movie.as_deref() == Some(name.as_str()) {
+                    installed.pending_movie = None;
+                }
+            }
+        }
+        if let Some(name) = &pres.pending_radar_movie {
+            let logic = self.host_game_logic_mut();
+            if logic.peek_pending_radar_movie() == Some(name.as_str()) {
+                logic.take_pending_radar_movie();
+            }
+            if let Some(installed) = self.last_presentation_frame.as_mut() {
+                let installed = std::rc::Rc::make_mut(installed);
+                if installed.pending_radar_movie.as_deref() == Some(name.as_str()) {
+                    installed.pending_radar_movie = None;
+                }
+            }
+        }
     }
 
     /// Wave 567: boot residual movies when no presentation freeze is installed.
