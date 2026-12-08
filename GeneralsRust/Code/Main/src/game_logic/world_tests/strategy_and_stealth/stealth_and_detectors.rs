@@ -3085,7 +3085,7 @@ fn riders_attacking_forbidden_requires_exact_attacking_status_not_ai_attack_stat
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        // C++ StealthUpdate.cpp:277-286 reads only OBJECT_STATUS_IS_ATTACKING.
+        // C++ OpenContain.cpp:1528-1546 reads only OBJECT_STATUS_IS_ATTACKING.
         // Leave the AI machine in Attacking while the exact status bit is clear.
         r.set_status_attacking(false);
     }
@@ -3104,8 +3104,19 @@ fn riders_attacking_forbidden_requires_exact_attacking_status_not_ai_attack_stat
         "AIState::Attacking alone must not trip RIDERS_ATTACKING"
     );
 
-    logic.host_object_mut(rider).unwrap().set_status_attacking(true);
+    logic
+        .host_object_mut(rider)
+        .unwrap()
+        .set_status_firing_weapon(true);
     logic.frame = 2;
+    logic.update_stealth_and_detection().unwrap();
+    assert!(
+        logic.host_object(transport).unwrap().status.stealthed,
+        "IS_FIRING_WEAPON without IS_ATTACKING must not trip RIDERS_ATTACKING"
+    );
+
+    logic.host_object_mut(rider).unwrap().set_status_attacking(true);
+    logic.frame = 3;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         !logic.host_object(transport).unwrap().status.stealthed,

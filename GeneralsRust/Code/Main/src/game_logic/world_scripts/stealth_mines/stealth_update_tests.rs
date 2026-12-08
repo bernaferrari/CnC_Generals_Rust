@@ -257,6 +257,49 @@ fn detection_reveal_wakes_idle_enemies_only_for_authored_order_idle() {
 }
 
 #[test]
+fn reveal_distance_precedes_temporary_grant_countdown() {
+    let mut world = world(&[
+        object(
+            "GrantSneaker",
+            "INFANTRY",
+            &stealth_module(
+                "StealthDelay = 1000\nInnateStealth = No\nGrantedBySpecialPower = Yes\nRevealDistanceFromTarget = 100\n",
+            ),
+        ),
+        object("GrantVictim", "INFANTRY", ""),
+    ]);
+    let sneaker = world.create_object("GrantSneaker", Team::GLA, Vec3::ZERO).unwrap();
+    let victim = world
+        .create_object("GrantVictim", Team::USA, Vec3::new(50.0, 0.0, 0.0))
+        .unwrap();
+    world.receive_stealth_grant(sneaker, true, 1);
+    world.host_object_mut(sneaker).unwrap().target = Some(victim);
+
+    tick_to(&mut world, 1);
+    let object = world.host_object(sneaker).unwrap();
+    assert_eq!(
+        object.stealth_update.frames_granted, 1,
+        "C++ StealthUpdate.cpp:674-715 reveals and returns before m_framesGranted--"
+    );
+    assert!(object.innate_stealth && object.status.stealthed);
+    assert_eq!(object.stealth_update.detection_expires_frame, 31);
+    assert!(
+        !object.status.detected,
+        "markAsDetected only arms the expiry frame before the early return"
+    );
+
+    world.host_object_mut(sneaker).unwrap().target = None;
+    tick_to(&mut world, 2);
+    let object = world.host_object(sneaker).unwrap();
+    assert_eq!(object.stealth_update.frames_granted, 0);
+    assert!(!object.innate_stealth && !object.status.stealthed);
+    assert!(
+        object.status.detected,
+        "the armed expiry is reconciled after the grant countdown on the next update"
+    );
+}
+
+#[test]
 fn stealth_upgrade_grants_can_stealth_to_existing_and_late_built_units() {
     let modules = format!(
         "{}Behavior = StealthUpgrade CamoTag\nTriggeredBy = Upgrade_TestCamo\nEnd\n",

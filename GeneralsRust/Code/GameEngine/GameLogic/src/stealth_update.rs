@@ -1489,6 +1489,64 @@ mod tests {
     use game_engine::common::system::xfer::{XferBlockSize, XferStatus};
     use std::sync::RwLock;
 
+    #[derive(Debug, Default)]
+    struct RiderFireContain {
+        riders: Vec<ObjectID>,
+        passenger_fire: bool,
+    }
+
+    impl crate::modules::ContainModuleInterface for RiderFireContain {
+        fn can_contain(&self, object_id: ObjectID) -> bool {
+            self.riders.contains(&object_id)
+        }
+
+        fn contain_object(&mut self, object_id: ObjectID) -> Result<(), String> {
+            self.riders.push(object_id);
+            Ok(())
+        }
+
+        fn release_object(&mut self, object_id: ObjectID) -> Result<(), String> {
+            self.riders.retain(|id| *id != object_id);
+            Ok(())
+        }
+
+        fn get_contained_objects(&self) -> std::borrow::Cow<'_, [ObjectID]> {
+            std::borrow::Cow::Borrowed(&self.riders)
+        }
+
+        fn get_contained_count(&self) -> usize {
+            self.riders.len()
+        }
+
+        fn get_max_capacity(&self) -> usize {
+            usize::MAX
+        }
+
+        fn is_passenger_allowed_to_fire(&self, _id: Option<ObjectID>) -> bool {
+            self.passenger_fire
+        }
+    }
+
+    fn objectless_unit_ai() -> crate::object::unit::UnitAIUpdate {
+        crate::object::unit::UnitAIUpdate::new(
+            crate::common::INVALID_ID,
+            None,
+            None,
+            None,
+            None,
+            None,
+            #[cfg(feature = "allow_surrender")]
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+    }
+
     struct MemoryXfer {
         mode: XferMode,
         buffer: Vec<u8>,
@@ -1799,6 +1857,121 @@ mod tests {
         assert!(!detected);
         assert!(deadline > 0);
         assert!(!cloaked);
+    }
+
+    #[test]
+    fn reveal_distance_precedes_temporary_grant_countdown() {
+        use crate::modules::AIUpdateInterface as _;
+
+        let object_id: ObjectID = 4310;
+        let victim_id: ObjectID = 4311;
+        let object = Arc::new(RwLock::new(Object::new_test(object_id, 100.0)));
+        let victim = Arc::new(RwLock::new(Object::new_test(victim_id, 100.0)));
+        OBJECT_REGISTRY.register_object(object_id, &object);
+        OBJECT_REGISTRY.register_object(victim_id, &victim);
+
+        let ai = Arc::new(Mutex::new(objectless_unit_ai()));
+        ai.lock().unwrap().set_current_victim(Some(victim_id));
+        object
+            .write()
+            .unwrap()
+            .set_ai_update_interface(Some(ai.clone()));
+        object
+            .write()
+            .unwrap()
+            .set_status(ObjectStatusMaskType::STEALTHED, true);
+
+        let mut data = StealthUpdateModuleData::default();
+        data.tuning.stealth_delay_frames = 30;
+        data.tuning.reveal_distance_from_target = 100.0;
+        let mut controller = StealthController::new(ModuleDataHandle::new(data), object_id);
+        controller.runtime.frames_granted = 1;
+
+        let now = TheGameLogic::get_frame();
+        controller.update_stealth(0.0).expect("reveal update");
+        {
+            let object = object.read().unwrap();
+            assert_eq!(
+                controller.runtime.frames_granted, 1,
+                "C++ StealthUpdate.cpp:674-715 reveals and returns before m_framesGranted--"
+            );
+            assert!(object.get_status_bits().contains(ObjectStatusMaskType::STEALTHED));
+            assert!(!object.get_status_bits().contains(ObjectStatusMaskType::DETECTED));
+        }
+        assert_eq!(
+            controller.runtime.detection_expires_frame,
+            now.saturating_add(30)
+        );
+
+        ai.lock().unwrap().set_current_victim(None);
+        controller.update_stealth(0.0).expect("grant countdown update");
+        {
+            let object = object.read().unwrap();
+            assert_eq!(controller.runtime.frames_granted, 0);
+            assert!(!object.get_status_bits().contains(ObjectStatusMaskType::STEALTHED));
+            assert!(
+                object.get_status_bits().contains(ObjectStatusMaskType::DETECTED),
+                "the armed expiry is reconciled after the grant countdown"
+            );
+        }
+
+        OBJECT_REGISTRY.unregister_object(object_id);
+        OBJECT_REGISTRY.unregister_object(victim_id);
+    }
+
+    #[test]
+    fn riders_attacking_ignores_firing_weapon_without_attacking_status() {
+        let object_id: ObjectID = 4312;
+        let rider_id: ObjectID = 4313;
+        let object = Arc::new(RwLock::new(Object::new_test(object_id, 100.0)));
+        let rider = Arc::new(RwLock::new(Object::new_test(rider_id, 100.0)));
+        OBJECT_REGISTRY.register_object(object_id, &object);
+        OBJECT_REGISTRY.register_object(rider_id, &rider);
+
+        let contain: Arc<Mutex<dyn crate::modules::ContainModuleInterface>> =
+            Arc::new(Mutex::new(RiderFireContain {
+                riders: vec![rider_id],
+                passenger_fire: true,
+            }));
+        {
+            let mut object_guard = object.write().unwrap();
+            object_guard.set_contain(Some(contain));
+            object_guard.set_status(ObjectStatusMaskType::CAN_STEALTH, true);
+        }
+
+        let mut data = StealthUpdateModuleData::default();
+        data.tuning.forbidden_conditions =
+            generals_game_domain::stealth::StealthForbiddenConditions::RIDERS_ATTACKING;
+        let mut controller = StealthController::new(ModuleDataHandle::new(data), object_id);
+
+        {
+            let object = object.read().unwrap();
+            assert!(controller.allowed_to_stealth_runtime(&object, 10, object_id));
+        }
+
+        rider
+            .write()
+            .unwrap()
+            .set_status(ObjectStatusMaskType::IS_FIRING_WEAPON, true);
+        {
+            let object = object.read().unwrap();
+            assert!(
+                controller.allowed_to_stealth_runtime(&object, 10, object_id),
+                "C++ OpenContain.cpp:1528-1546 tests only OBJECT_STATUS_IS_ATTACKING"
+            );
+        }
+
+        rider
+            .write()
+            .unwrap()
+            .set_status(ObjectStatusMaskType::IS_ATTACKING, true);
+        {
+            let object = object.read().unwrap();
+            assert!(!controller.allowed_to_stealth_runtime(&object, 10, object_id));
+        }
+
+        OBJECT_REGISTRY.unregister_object(object_id);
+        OBJECT_REGISTRY.unregister_object(rider_id);
     }
 
     #[test]
