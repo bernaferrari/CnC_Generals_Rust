@@ -220,7 +220,7 @@ impl AIPlayer {
         let Ok(list) = __player_list_arc.read() else {
             return Ok(None);
         };
-        let Some(player_arc) = list.get_player(self.player_id as i32) else {
+        let Some(player_arc) = list.get_player(self.player_id as i32).cloned() else {
             return Ok(None);
         };
         let Ok(player_guard) = player_arc.read() else {
