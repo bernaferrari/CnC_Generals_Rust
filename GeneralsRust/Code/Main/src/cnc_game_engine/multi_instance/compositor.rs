@@ -4,7 +4,7 @@
 //! tile is the engine's own finished frame, copied unchanged.
 
 use super::instance::{InstancePhase, InstanceStatus, Verdict};
-use font8x8::UnicodeFonts;
+use cosmic_text::{Attrs, Buffer as TextBuffer, Family, FontSystem, Metrics, Shaping, SwashCache, Wrap};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -58,6 +58,69 @@ struct Pipelines {
     blend: wgpu::RenderPipeline,
 }
 
+struct CosmicLabelRasterizer {
+    font_system: FontSystem,
+    swash_cache: SwashCache,
+}
+
+impl CosmicLabelRasterizer {
+    fn new() -> Self {
+        Self {
+            font_system: FontSystem::new(),
+            swash_cache: SwashCache::new(),
+        }
+    }
+
+    fn rasterize_label(&mut self, lines: &[String], color: [u8; 4]) -> Vec<u8> {
+        let mut rgba = vec![0u8; (LABEL_WIDTH * LABEL_HEIGHT * 4) as usize];
+        for px in rgba.chunks_exact_mut(4) {
+            px.copy_from_slice(&[0, 0, 0, 170]);
+        }
+        let attrs = Attrs::new().family(Family::SansSerif);
+        for (line_index, line) in lines.iter().take(LABEL_LINES as usize).enumerate() {
+            let mut buffer = TextBuffer::new(&mut self.font_system, Metrics::new(8.0, 10.0));
+            {
+                let mut buffer = buffer.borrow_with(&mut self.font_system);
+                buffer.set_size(Some((LABEL_WIDTH - 4) as f32), Some(10.0));
+                buffer.set_wrap(Wrap::None);
+                buffer.set_text(line, &attrs, Shaping::Advanced, None);
+                buffer.shape_until_scroll(true);
+            }
+            let text_color = cosmic_text::Color::rgba(color[0], color[1], color[2], color[3]);
+            let top = 2 + line_index as i32 * 10;
+            buffer.draw(
+                &mut self.font_system,
+                &mut self.swash_cache,
+                text_color,
+                |x, y, _w, _h, pixel| {
+                    let x = x + 2;
+                    let y = y + top;
+                    if x < 0 || y < 0 || x >= LABEL_WIDTH as i32 || y >= LABEL_HEIGHT as i32 {
+                        return;
+                    }
+                    let src = pixel.as_rgba();
+                    let index = ((y as u32 * LABEL_WIDTH + x as u32) * 4) as usize;
+                    let dst = &mut rgba[index..index + 4];
+                    let src_a = src[3] as f32 / 255.0;
+                    let dst_a = dst[3] as f32 / 255.0;
+                    let out_a = src_a + dst_a * (1.0 - src_a);
+                    if out_a == 0.0 {
+                        return;
+                    }
+                    for channel in 0..3 {
+                        dst[channel] = ((src[channel] as f32 * src_a
+                            + dst[channel] as f32 * dst_a * (1.0 - src_a))
+                            / out_a)
+                            .round() as u8;
+                    }
+                    dst[3] = (out_a * 255.0).round() as u8;
+                },
+            );
+        }
+        rgba
+    }
+}
+
 pub struct GridCompositor {
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
@@ -69,6 +132,7 @@ pub struct GridCompositor {
     module: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
     pipelines: HashMap<wgpu::TextureFormat, Pipelines>,
+    label_rasterizer: CosmicLabelRasterizer,
 }
 
 impl GridCompositor {
@@ -257,6 +321,7 @@ impl GridCompositor {
             tiles,
             module,
             layout,
+            label_rasterizer: CosmicLabelRasterizer::new(),
             pipelines: HashMap::new(),
         })
     }
@@ -345,7 +410,7 @@ impl GridCompositor {
             };
             let text = label_lines(status);
             if text != tile.label_text {
-                let rgba = rasterize_label(&text, label_color(status));
+                let rgba = self.label_rasterizer.rasterize_label(&text, label_color(status));
                 self.queue.write_texture(
                     tile.label_texture.as_image_copy(),
                     &rgba,
@@ -581,31 +646,5 @@ fn label_color(s: &InstanceStatus) -> [u8; 4] {
     }
 }
 
-/// 8x8 bitmap text on a translucent strip, `LABEL_LINES` lines.
-fn rasterize_label(lines: &[String], color: [u8; 4]) -> Vec<u8> {
-    let mut rgba = vec![0u8; (LABEL_WIDTH * LABEL_HEIGHT * 4) as usize];
-    for px in rgba.chunks_exact_mut(4) {
-        px.copy_from_slice(&[0, 0, 0, 170]);
-    }
-    for (line_index, line) in lines.iter().take(LABEL_LINES as usize).enumerate() {
-        let top = 2 + line_index as u32 * 10;
-        for (char_index, ch) in line.chars().enumerate() {
-            let left = 2 + char_index as u32 * 8;
-            if left + 8 > LABEL_WIDTH {
-                break;
-            }
-            let Some(glyph) = font8x8::BASIC_FONTS.get(ch) else {
-                continue;
-            };
-            for (gy, bits) in glyph.iter().enumerate() {
-                for gx in 0..8u32 {
-                    if bits & (1 << gx) != 0 {
-                        let i = (((top + gy as u32) * LABEL_WIDTH + left + gx) * 4) as usize;
-                        rgba[i..i + 4].copy_from_slice(&color);
-                    }
-                }
-            }
-        }
-    }
-    rgba
-}
+// Label rasterization is owned by `CosmicLabelRasterizer` above so every tile
+// shares one cosmic-text font system and swash cache.

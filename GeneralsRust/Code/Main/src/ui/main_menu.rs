@@ -587,8 +587,6 @@ impl Renderable for MainMenu {
             self.render_button(button, context);
         }
 
-        self.render_version_text(context);
-
         if self.state == MainMenuState::Credits {
             self.render_credits(context);
         }
@@ -623,20 +621,7 @@ impl MainMenu {
         let logo_y = sh * 0.15 - logo_h * 0.5;
 
         context.draw_rect(logo_x, logo_y, logo_w, logo_h, [0.05, 0.1, 0.2, 0.9]);
-
-        let title = self.get_menu_title();
-        let font_size = 28.0 * pulse_scale;
-        let approx_w = title.len() as f32 * font_size * 0.65;
-        let text_x = (sw - approx_w) * 0.5;
-        context.draw_text(
-            &title,
-            text_x,
-            logo_y + logo_h * 0.7,
-            font_size,
-            [0.9, 0.85, 0.5, 1.0],
-        );
     }
-
     fn render_button(&self, button: &MenuButton, context: &mut UIRenderContext) {
         let scale = button.click_scale();
         let (bx, by, bw, bh) = utils::scale_rect_center(
@@ -689,46 +674,6 @@ impl MainMenu {
                 [0.75, 0.7, 0.2, border_alpha],
             );
         }
-
-        let text_color = if !button.enabled {
-            [0.35, 0.35, 0.4, 1.0]
-        } else if button.hovered {
-            [0.95, 0.92, 0.3, 1.0]
-        } else {
-            [0.8, 0.8, 0.85, 1.0]
-        };
-
-        let font_size = 16.0;
-        let approx_w = button.text.len() as f32 * font_size * 0.65;
-        let text_x = bx + (bw - approx_w) * 0.5;
-        let text_y = by + (bh + font_size * 0.42) * 0.5;
-        context.draw_text(
-            &button.text.to_string(),
-            text_x + 1.0,
-            text_y + 1.0,
-            font_size,
-            [0.0, 0.0, 0.0, 0.6],
-        );
-        context.draw_text(&button.text, text_x, text_y, font_size, text_color);
-    }
-
-    fn render_version_text(&self, context: &mut UIRenderContext) {
-        let version_x = 10.0;
-        let version_y = context.screen_size.1 as f32 - 20.0;
-        context.draw_text(
-            &self.version_text,
-            version_x + 1.0,
-            version_y + 1.0,
-            12.0,
-            [0.0, 0.0, 0.0, 0.5],
-        );
-        context.draw_text(
-            &self.version_text,
-            version_x,
-            version_y,
-            12.0,
-            [0.6, 0.6, 0.65, 0.8],
-        );
     }
 
     fn render_credits(&self, context: &mut UIRenderContext) {
@@ -738,30 +683,6 @@ impl MainMenu {
         let ox = (sw - overlay_w) * 0.5;
         let oy = (sh - overlay_h) * 0.5;
         context.draw_rect(ox, oy, overlay_w, overlay_h, [0.02, 0.03, 0.06, 0.95]);
-
-        let lines = [
-            "=== CREDITS ===",
-            "Command & Conquer Generals Zero Hour",
-            "Originally by EA Los Angeles",
-            "Rust conversion by the community",
-            "===============",
-        ];
-        let font_size = 18.0;
-        let line_spacing = font_size * 1.6;
-        let start_y = oy + line_spacing;
-        for (i, line) in lines.iter().enumerate() {
-            let y = start_y + i as f32 * line_spacing;
-            let approx_w = line.len() as f32 * font_size * 0.65;
-            let x = ox + (overlay_w - approx_w) * 0.5;
-            let is_header = i == 0 || i == lines.len() - 1;
-            let color = if is_header {
-                [0.9, 0.85, 0.5, 1.0]
-            } else {
-                [0.8, 0.8, 0.85, 1.0]
-            };
-            context.draw_text(line, x + 1.0, y + 1.0, font_size, [0.0, 0.0, 0.0, 0.5]);
-            context.draw_text(line, x, y, font_size, color);
-        }
     }
 }
 

@@ -133,7 +133,7 @@ generals_compression = { path = "../Libraries/Source/Compression" }
 
 # UI framework dependencies
 bitflags = {workspace = true}
-font8x8 = {workspace = true}
+cosmic-text = {workspace = true}
 native-dialog = {workspace = true, optional = true}
 
 [lib]

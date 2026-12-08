@@ -1465,13 +1465,6 @@ impl Renderable for OptionsMenu {
     fn render(&self, context: &mut UIRenderContext) {
         let (sw, sh) = (self.screen_size.0 as f32, self.screen_size.1 as f32);
         context.draw_rect(0.0, 0.0, sw, sh, [0.05, 0.06, 0.08, 0.94]);
-        context.draw_text(
-            &Self::text("options.log.header", "OPTIONS"),
-            50.0,
-            36.0,
-            22.0,
-            [0.95, 0.85, 0.35, 1.0],
-        );
 
         for tab_btn in &self.tab_buttons {
             let color = if tab_btn.active {
@@ -1488,25 +1481,10 @@ impl Renderable for OptionsMenu {
                 tab_btn.size.1 as f32,
                 color,
             );
-            context.draw_text(
-                &tab_btn.text,
-                tab_btn.position.0 as f32 + 16.0,
-                tab_btn.position.1 as f32 + 28.0,
-                16.0,
-                [0.95, 0.95, 0.90, 1.0],
-            );
         }
 
         if let Some(controls) = self.options.get(&self.current_tab) {
             for control in controls {
-                let value_str = match &control.value {
-                    OptionValue::Boolean(b) => if *b { "ON" } else { "OFF" }.to_string(),
-                    OptionValue::Integer(i) => i.to_string(),
-                    OptionValue::Float(f) => format!("{:.0}", f * 100.0),
-                    OptionValue::String(s) => s.clone(),
-                    OptionValue::Resolution(r) => r.to_string(),
-                    OptionValue::Quality(q) => format!("{:?}", q),
-                };
                 let bg = if control.hovered {
                     [0.20, 0.18, 0.12, 1.0]
                 } else {
@@ -1518,13 +1496,6 @@ impl Renderable for OptionsMenu {
                     control.size.0 as f32,
                     control.size.1 as f32,
                     bg,
-                );
-                context.draw_text(
-                    &format!("{}: {}", control.label, value_str),
-                    control.position.0 as f32,
-                    control.position.1 as f32 + 22.0,
-                    16.0,
-                    [0.92, 0.92, 0.88, 1.0],
                 );
             }
         }
@@ -1541,13 +1512,6 @@ impl Renderable for OptionsMenu {
                 action_btn.size.0 as f32,
                 action_btn.size.1 as f32,
                 color,
-            );
-            context.draw_text(
-                &action_btn.text,
-                action_btn.position.0 as f32 + 20.0,
-                action_btn.position.1 as f32 + 28.0,
-                16.0,
-                [0.98, 0.92, 0.55, 1.0],
             );
         }
     }
