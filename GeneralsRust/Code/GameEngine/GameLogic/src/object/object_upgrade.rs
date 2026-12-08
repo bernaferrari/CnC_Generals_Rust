@@ -1003,14 +1003,36 @@ impl Object {
             .unwrap_or(false)
     }
 
+    /// C++ parity: ProductionUpdate.cpp:406/692 pass the controlling player to
+    /// `calcCostToBuild`/`calcTimeToBuild`, so cost and time include faction,
+    /// KindOf, handicap, power and multi-factory modifiers.
+    fn calc_unit_cost_and_time(
+        &self,
+        template: &Arc<dyn crate::common::ThingTemplate>,
+    ) -> (crate::common::Int, u32) {
+        if let Some(player_arc) = self.get_controlling_player() {
+            if let Ok(player_guard) = player_arc.read() {
+                let player: &crate::player::Player = &player_guard;
+                let player_any = Some(player as &dyn std::any::Any);
+                return (
+                    template.calc_cost_to_build(player_any),
+                    template.calc_time_to_build(player_any).max(0) as u32,
+                );
+            }
+        }
+        (
+            template.calc_cost_to_build(None),
+            template.calc_time_to_build(None).max(0) as u32,
+        )
+    }
+
     pub(super) fn queue_unit_via_production(
         &self,
         template: &Arc<dyn crate::common::ThingTemplate>,
     ) -> bool {
         let template_name = template.get_name().to_string();
         let player_id = self.get_controlling_player_id().unwrap_or(0) as ObjectID;
-        let build_cost = template.calc_cost_to_build(None);
-        let build_time = template.calc_time_to_build(None).max(0) as u32;
+        let (build_cost, build_time) = self.calc_unit_cost_and_time(template);
 
         for entry in &self.modules {
             let queued = entry.with_module(|module| {
@@ -1051,8 +1073,7 @@ impl Object {
     ) -> bool {
         let template_name = template.get_name().to_string();
         let player_id = self.get_controlling_player_id().unwrap_or(0) as ObjectID;
-        let build_cost = template.calc_cost_to_build(None);
-        let build_time = template.calc_time_to_build(None).max(0) as u32;
+        let (build_cost, build_time) = self.calc_unit_cost_and_time(template);
 
         for entry in &self.modules {
             let queued = entry.with_module(|module| {

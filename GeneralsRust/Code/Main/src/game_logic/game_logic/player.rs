@@ -1297,12 +1297,16 @@ impl Player {
         self.effective_supplies() >= cost.supplies
     }
 
+    /// C++ Money.cpp:19-67 — withdrawal never touches the ScoreKeeper. Money
+    /// spent is recorded only when a structure completes (Player.cpp:1650)
+    /// or an upgrade completes (ProductionUpdate.cpp:879); see
+    /// `record_resources_spent` callers at those completion sites.
     pub fn spend_resources(
         &mut self,
         cost: &Resources,
         economy_events: &mut crate::game_logic::host_economy_log::EconomyEvents,
     ) -> bool {
-        self.pay_resources(cost, true, economy_events)
+        self.pay_resources(cost, economy_events)
     }
 
     /// Money::withdraw at scaffold birth has no ScoreKeeper side effect.
@@ -1316,13 +1320,12 @@ impl Player {
             supplies: amount.min(self.effective_supplies()),
             power: 0,
         };
-        let _ = self.pay_resources(&cost, false, economy_events);
+        let _ = self.pay_resources(&cost, economy_events);
     }
 
     fn pay_resources(
         &mut self,
         cost: &Resources,
-        record_spent: bool,
         economy_events: &mut crate::game_logic::host_economy_log::EconomyEvents,
     ) -> bool {
         if !self.can_afford(cost) {
@@ -1337,9 +1340,6 @@ impl Player {
         }
         {
             self.resources.supplies -= cost.supplies;
-            if cost.supplies > 0 && record_spent {
-                self.record_resources_spent(cost.supplies);
-            }
             economy_events.record(self.id, self.resources.supplies, self.power_available);
         }
         true

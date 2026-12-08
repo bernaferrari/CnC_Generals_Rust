@@ -674,6 +674,106 @@ impl ProductionUpdateComplete {
         Ok(production_id)
     }
 
+    /// C++ ProductionUpdate::queueUpgrade admission checks
+    /// (ProductionUpdate.cpp:243-272): affordability for player upgrades,
+    /// object owned/affected state for object upgrades, duplicate of the SAME
+    /// upgrade in this queue, `canProduceUpgrade`, and player-wide
+    /// hasUpgradeComplete/hasUpgradeInProduction. Distinct upgrades may share
+    /// the queue; only a duplicate of the same upgrade is rejected.
+    fn check_upgrade_admission(
+        &self,
+        upgrade_name: &str,
+    ) -> Result<Arc<crate::upgrade::UpgradeTemplate>, String> {
+        use crate::upgrade::UpgradeCenterPlayerExt;
+
+        // Lock ordering: upgrade center -> object -> player, matching the
+        // completion path (handle_upgrade_production_complete).
+        let center = get_upgrade_center();
+        let center = center
+            .read()
+            .map_err(|_| "UpgradeCenter lock poisoned".to_string())?;
+        let upgrade = center
+            .find_upgrade(upgrade_name)
+            .ok_or_else(|| format!("Unknown upgrade: {upgrade_name}"))?;
+
+        let object = TheGameLogic::find_object_by_id(self.owner_id)
+            .ok_or_else(|| "Producer object not found".to_string())?;
+        let obj = object
+            .read()
+            .map_err(|_| "Producer object lock poisoned".to_string())?;
+        let player_arc = obj
+            .get_controlling_player()
+            .ok_or_else(|| "Producer has no controlling player".to_string())?;
+        let player = player_arc
+            .read()
+            .map_err(|_| "Player lock poisoned".to_string())?;
+
+        match upgrade.get_upgrade_type() {
+            UpgradeType::Player => {
+                if !center.can_afford_upgrade(&player, &upgrade, false) {
+                    return Err("Player cannot afford upgrade".to_string());
+                }
+            }
+            UpgradeType::Object => {
+                if obj.has_upgrade(&upgrade) || !obj.affected_by_upgrade(&upgrade) {
+                    return Err(
+                        "Object already has or is not affected by upgrade".to_string()
+                    );
+                }
+            }
+        }
+
+        // C++ isUpgradeInQueue: only the same upgrade may not be queued twice.
+        let already_in_queue = self
+            .queue
+            .contains_template(ProductionType::Upgrade, upgrade_name)
+            || self.current_production.as_ref().is_some_and(|prod| {
+                prod.entry.production_type == ProductionType::Upgrade
+                    && prod.entry.template_name == upgrade_name
+            });
+        if already_in_queue {
+            return Err("Upgrade already in queue".to_string());
+        }
+
+        if !obj.can_produce_upgrade(&upgrade) {
+            return Err("Object cannot produce upgrade".to_string());
+        }
+
+        if upgrade.get_upgrade_type() == UpgradeType::Player
+            && (player.has_upgrade_complete(&upgrade)
+                || player.has_upgrade_in_production(&upgrade))
+        {
+            return Err("Upgrade already complete or in production".to_string());
+        }
+
+        Ok(upgrade)
+    }
+
+    /// C++ ProductionUpdate.cpp:297 — mark a player upgrade IN_PRODUCTION.
+    fn mark_player_upgrade_in_production(
+        upgrade: &crate::upgrade::UpgradeTemplate,
+        owner_id: ObjectID,
+    ) {
+        if upgrade.get_upgrade_type() != UpgradeType::Player {
+            return;
+        }
+        let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
+            return;
+        };
+        let player = object
+            .read()
+            .ok()
+            .and_then(|guard| guard.get_controlling_player());
+        if let Some(player) = player {
+            crate::player::PlayerArcExt::add_upgrade(
+                &player,
+                upgrade,
+                UpgradeStatus::InProduction,
+                None,
+            );
+        }
+    }
+
     /// Queue an upgrade for research
     /// Matches C++ queueUpgrade lines 239-303
     pub fn queue_upgrade(
@@ -683,6 +783,8 @@ impl ProductionUpdateComplete {
         build_time: u32,
         player_id: ObjectID,
     ) -> Result<(), String> {
+        let upgrade = self.check_upgrade_admission(&upgrade_name)?;
+
         if !self.has_queue_capacity() {
             return Err("Build queue is full".to_string());
         }
@@ -704,6 +806,9 @@ impl ProductionUpdateComplete {
         if self.current_production.is_none() {
             self.start_next_production()?;
         }
+
+        // C++ ProductionUpdate.cpp:297 player->addUpgrade(IN_PRODUCTION).
+        Self::mark_player_upgrade_in_production(&upgrade, self.owner_id);
 
         Ok(())
     }
@@ -760,26 +865,55 @@ impl ProductionUpdateComplete {
         upgrade_name: &str,
         refund_credits: &mut dyn FnMut(ObjectID, i32),
     ) -> Result<(), String> {
-        if self.current_production.as_ref().is_some_and(|prod| {
+        let result = if self.current_production.as_ref().is_some_and(|prod| {
             prod.entry.production_type == ProductionType::Upgrade
                 && prod.entry.template_name == upgrade_name
         }) {
-            return self.cancel_production(0, refund_credits);
+            self.cancel_production(0, refund_credits)
+        } else {
+            let Some(index) = self
+                .queue
+                .find_by_template_and_type(ProductionType::Upgrade, upgrade_name)
+            else {
+                return Err("Upgrade not in queue".to_string());
+            };
+            let visual_index = if self.current_production.is_some() {
+                index + 1
+            } else {
+                index
+            };
+
+            self.cancel_production(visual_index, refund_credits)
+        };
+
+        // C++ ProductionUpdate.cpp:351-355 — canceling removes the player's
+        // IN_PRODUCTION status for player upgrades (object upgrades carry no
+        // player status beyond their queue entry).
+        if result.is_ok() {
+            let upgrade = {
+                let center = get_upgrade_center();
+                center
+                    .read()
+                    .ok()
+                    .and_then(|center| center.find_upgrade(upgrade_name))
+            };
+            if let Some(upgrade) = upgrade {
+                if upgrade.get_upgrade_type() == UpgradeType::Player {
+                    let player = TheGameLogic::find_object_by_id(self.owner_id)
+                        .and_then(|object| {
+                            object
+                                .read()
+                                .ok()
+                                .and_then(|guard| guard.get_controlling_player())
+                        });
+                    if let Some(player) = player {
+                        crate::player::PlayerArcExt::remove_upgrade(&player, &upgrade);
+                    }
+                }
+            }
         }
 
-        let Some(index) = self
-            .queue
-            .find_by_template_and_type(ProductionType::Upgrade, upgrade_name)
-        else {
-            return Err("Upgrade not in queue".to_string());
-        };
-        let visual_index = if self.current_production.is_some() {
-            index + 1
-        } else {
-            index
-        };
-
-        self.cancel_production(visual_index, refund_credits)
+        result
     }
 
     pub fn cancel_unit_by_template_name(
@@ -1513,9 +1647,6 @@ impl ProductionQueueBehavior for ProductionUpdateComplete {
         build_time: u32,
         player_id: ObjectID,
     ) -> bool {
-        if self.has_any_upgrade_in_queue() {
-            return false;
-        }
         self.queue_upgrade(upgrade_name, build_cost, build_time, player_id)
             .is_ok()
     }

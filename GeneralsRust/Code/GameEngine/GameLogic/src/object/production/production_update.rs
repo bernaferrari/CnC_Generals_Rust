@@ -605,6 +605,71 @@ impl ProductionUpdate {
         )
     }
 
+    /// C++ ProductionUpdate::queueUpgrade admission checks
+    /// (ProductionUpdate.cpp:243-272). Only a duplicate of the SAME upgrade is
+    /// rejected here; distinct upgrades may share the queue.
+    fn upgrade_admission_allows(&self, upgrade_name: &str) -> bool {
+        use crate::upgrade::UpgradeCenterPlayerExt;
+
+        // Lock ordering: upgrade center -> object -> player.
+        let center = crate::upgrade::center::get_upgrade_center();
+        let Ok(center) = center.read() else {
+            return false;
+        };
+        let Some(upgrade) = center.find_upgrade(upgrade_name) else {
+            return false;
+        };
+
+        let Some(object) = TheGameLogic::find_object_by_id(self.owner_id) else {
+            return false;
+        };
+        let Ok(obj) = object.read() else {
+            return false;
+        };
+        let Some(player_arc) = obj.get_controlling_player() else {
+            return false;
+        };
+        let Ok(player) = player_arc.read() else {
+            return false;
+        };
+
+        match upgrade.get_upgrade_type() {
+            crate::upgrade::UpgradeType::Player => {
+                if !center.can_afford_upgrade(&player, &upgrade, false) {
+                    return false;
+                }
+            }
+            crate::upgrade::UpgradeType::Object => {
+                if obj.has_upgrade(&upgrade) || !obj.affected_by_upgrade(&upgrade) {
+                    return false;
+                }
+            }
+        }
+
+        // C++ isUpgradeInQueue: only the same upgrade may not be queued twice.
+        // This queue keeps the in-production entry at the front, so
+        // contains_template covers both queued and producing entries.
+        if self
+            .queue
+            .contains_template(ProductionType::Upgrade, upgrade_name)
+        {
+            return false;
+        }
+
+        if !obj.can_produce_upgrade(&upgrade) {
+            return false;
+        }
+
+        if upgrade.get_upgrade_type() == crate::upgrade::UpgradeType::Player
+            && (player.has_upgrade_complete(&upgrade)
+                || player.has_upgrade_in_production(&upgrade))
+        {
+            return false;
+        }
+
+        true
+    }
+
     /// Check if any upgrade is queued or currently producing.
     pub fn has_any_upgrade_in_queue(&self) -> bool {
         if let Some(current) = self.queue.current() {
@@ -665,7 +730,7 @@ impl ProductionQueueBehavior for ProductionUpdate {
         build_time: u32,
         player_id: ObjectID,
     ) -> bool {
-        if self.has_any_upgrade_in_queue() {
+        if !self.upgrade_admission_allows(&upgrade_name) {
             return false;
         }
         self.enqueue_production(

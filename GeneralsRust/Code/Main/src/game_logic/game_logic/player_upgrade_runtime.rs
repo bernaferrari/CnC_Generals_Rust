@@ -44,7 +44,7 @@ impl Player {
         }
         // Money::withdraw is not ScoreKeeper::addMoneySpent. Research
         // is scored at completion, and a cancelled order is never completed spend.
-        if !self.pay_resources(cost, false, economy_events) {
+        if !self.pay_resources(cost, economy_events) {
             return false;
         }
         self.queued_upgrades.insert(upgrade_name.to_string());

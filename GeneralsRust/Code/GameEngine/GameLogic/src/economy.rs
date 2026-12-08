@@ -447,17 +447,19 @@ impl EconomyManager {
 
         if _actual_delta != 0 {
             let _ = crate::player::with_player_mut(player_key as i32, |player_guard| {
+                // C++ Money.cpp:19-67 — withdraw/deposit never touch the
+                // ScoreKeeper. Money spent is recorded only at structure
+                // completion (Player.cpp:1650) and upgrade completion
+                // (ProductionUpdate.cpp:879); money earned only at explicit
+                // income sites. Refunds and purchases through this central
+                // path must not move either total.
                 if _actual_delta > 0 {
                     let actual_added = _actual_delta as u32;
                     let _ = player_guard.get_money_mut().deposit(actual_added);
-                    player_guard
-                        .get_score_keeper_mut()
-                        .add_money_earned(actual_added);
                 } else {
                     let spend = (-_actual_delta) as u32;
                     if spend > 0 {
                         let _ = player_guard.get_money_mut().withdraw(spend);
-                        player_guard.get_score_keeper_mut().add_money_spent(spend);
                     }
                 }
                 player_guard.get_money_mut().set_money(current_money);

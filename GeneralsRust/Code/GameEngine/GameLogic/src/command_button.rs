@@ -446,7 +446,7 @@ impl CommandButton {
             if !source_obj.can_produce_upgrade(upgrade) {
                 return false;
             }
-            if has_upgrade_in_production_queue(source_obj) {
+            if has_upgrade_in_production_queue(source_obj, upgrade.get_name().as_str()) {
                 return false;
             }
             return source_obj.affected_by_upgrade(upgrade) && !source_obj.has_upgrade(upgrade);
@@ -535,7 +535,7 @@ impl CommandButton {
 
         if let Some(upgrade) = self.upgrade_template.as_ref() {
             if source_obj.can_produce_upgrade(upgrade)
-                && !has_upgrade_in_production_queue(source_obj)
+                && !has_upgrade_in_production_queue(source_obj, upgrade.get_name().as_str())
                 && source_obj.affected_by_upgrade(upgrade)
                 && !source_obj.has_upgrade(upgrade)
             {
@@ -607,7 +607,10 @@ impl SciencePlayerAccess for crate::player::Player {
     }
 }
 
-fn has_upgrade_in_production_queue(obj: &crate::object::Object) -> bool {
+/// C++ ControlBarCommand.cpp:1247-1249 — upgrade buttons are gated on the
+/// SAME upgrade being in this producer's queue (`isUpgradeInQueue`), never on
+/// any other upgrade the producer may be researching.
+fn has_upgrade_in_production_queue(obj: &crate::object::Object, upgrade_name: &str) -> bool {
     for mut behavior in obj.get_behavior_modules() {
         let Ok(mut behavior) = behavior.access() else {
             continue;
@@ -615,7 +618,7 @@ fn has_upgrade_in_production_queue(obj: &crate::object::Object) -> bool {
         let Some(production) = behavior.get_production_update_interface() else {
             continue;
         };
-        if production.has_any_upgrade_in_queue() {
+        if production.is_upgrade_in_queue(upgrade_name) {
             return true;
         }
     }
