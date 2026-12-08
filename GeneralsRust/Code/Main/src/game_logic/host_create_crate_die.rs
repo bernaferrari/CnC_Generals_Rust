@@ -287,11 +287,11 @@ pub fn find_host_crate_template(name: &str) -> Option<&'static HostCrateTemplate
 /// C++ SalvageCrateCollide::doMoney — one inclusive integer draw in
 /// [MinimumMoney, MaximumMoney], skipped when the range is constant
 /// ("Random value doesn't like to get a constant range").
-pub fn salvage_money_draw() -> u32 {
+pub fn salvage_money_draw(rng: &game_engine::common::random_value::SessionRandom) -> u32 {
     let lo = SALVAGE_MIN_MONEY_RESIDUAL as i32;
     let hi = SALVAGE_MAX_MONEY_RESIDUAL as i32;
     if lo != hi {
-        game_engine::common::random_value::get_game_logic_random_value(lo, hi) as u32
+        rng.next_int(lo, hi) as u32
     } else {
         lo as u32
     }
@@ -335,20 +335,21 @@ pub struct CrateDieGates<'a> {
 pub fn try_roll_crate_spawn(
     definitions: &game_engine::common::ini::ParsedCrateSystem,
     crate_data_name: &str,
+    rng: &game_engine::common::random_value::SessionRandom,
 ) -> Option<HostCrateSpawnRequest> {
-    try_roll_crate_spawn_gated(definitions, crate_data_name, None)
+    try_roll_crate_spawn_gated(definitions, crate_data_name, rng, None)
 }
 
 pub fn try_roll_crate_spawn_gated(
     definitions: &game_engine::common::ini::ParsedCrateSystem,
     crate_data_name: &str,
+    rng: &game_engine::common::random_value::SessionRandom,
     gates: Option<&CrateDieGates<'_>>,
 ) -> Option<HostCrateSpawnRequest> {
-    use game_engine::common::random_value::get_game_logic_random_value_real;
     let tmpl = lookup_crate_template(definitions, crate_data_name)?;
     // C++ CreateCrateDie.cpp:66-67 — testCreationChance draws first, always,
     // once per crate-data entry, even when a later gate would fail.
-    let chance_roll = get_game_logic_random_value_real(0.0, 1.0);
+    let chance_roll = rng.next_real(0.0, 1.0);
     let victim_veterancy = gates
         .and_then(|g| g.victim_veterancy)
         .map(veterancy_level_from_ini_name)
@@ -378,7 +379,7 @@ pub fn try_roll_crate_spawn_gated(
     }
     // C++ createCrate — the weighted possible-crate pick draws once, only
     // after every gate passes.
-    let pick_roll = get_game_logic_random_value_real(0.0, 1.0);
+    let pick_roll = rng.next_real(0.0, 1.0);
     let crate_object_name = tmpl.select_crate(pick_roll)?;
     let mut req = spawn_request_from_object_name(&crate_object_name);
     req.owned_by_maker = tmpl.is_owned_by_maker;
@@ -518,24 +519,22 @@ mod tests {
         // C++ SalvageCrateCollide::doMoney — one inclusive integer draw in
         // [25, 75] from the shared logic stream per pickup.
         let stream = game_engine::common::random_value::SessionRandom::default();
-        game_engine::common::random_value::with_session_random(&stream, || {
-            let before = stream.seed_words();
-            for _ in 0..20 {
-                let m = salvage_money_draw();
-                assert!(m >= SALVAGE_MIN_MONEY_RESIDUAL && m <= SALVAGE_MAX_MONEY_RESIDUAL);
-            }
-            assert_ne!(stream.seed_words(), before, "money must consume the shared stream");
-        });
+        let before = stream.seed_words();
+        for _ in 0..20 {
+            let m = salvage_money_draw(&stream);
+            assert!(m >= SALVAGE_MIN_MONEY_RESIDUAL && m <= SALVAGE_MAX_MONEY_RESIDUAL);
+        }
+        assert_ne!(stream.seed_words(), before, "money must consume the shared stream");
     }
 
     #[test]
     fn roll_spawn_salvage_requires_salvager_killer() {
         let definitions = game_engine::common::ini::ParsedCrateSystem::new();
         let stream = game_engine::common::random_value::SessionRandom::default();
-        game_engine::common::random_value::with_session_random(&stream, || {
+        {
             // C++ CreateCrateDie.cpp:72-73 — KilledByType SALVAGER.
             assert!(
-                try_roll_crate_spawn(&definitions, "SalvageCrateData").is_none(),
+                try_roll_crate_spawn(&definitions, "SalvageCrateData", &stream).is_none(),
                 "no killer must fail SalvageCrateData"
             );
             let infantry = CrateDieGates {
@@ -544,7 +543,7 @@ mod tests {
                 killer_sciences: &[],
             };
             assert!(
-                try_roll_crate_spawn_gated(&definitions, "SalvageCrateData", Some(&infantry)).is_none(),
+                try_roll_crate_spawn_gated(&definitions, "SalvageCrateData", &stream, Some(&infantry)).is_none(),
                 "non-salvager must not drop salvage crate"
             );
             let salvager = CrateDieGates {
@@ -552,26 +551,26 @@ mod tests {
                 killer_kindof_names: &["Salvager"],
                 killer_sciences: &[],
             };
-            let req = try_roll_crate_spawn_gated(&definitions, "SalvageCrateData", Some(&salvager))
+            let req = try_roll_crate_spawn_gated(&definitions, "SalvageCrateData", &stream, Some(&salvager))
                 .expect("salvager spawn");
             assert_eq!(req.object_name, "SalvageCrate");
             // C++ decides salvage money at pickup time, not at creation.
             assert_eq!(req.money_provided, 0);
-        });
+        }
     }
 
     #[test]
     fn elite_tank_crate_data_requires_elite_victim() {
         let definitions = game_engine::common::ini::ParsedCrateSystem::new();
         let stream = game_engine::common::random_value::SessionRandom::default();
-        game_engine::common::random_value::with_session_random(&stream, || {
+        {
             // Retail EliteTankCrateData: CreationChance 0.75, VeterancyLevel ELITE.
             let regular = CrateDieGates {
                 victim_veterancy: Some("Regular"),
                 killer_kindof_names: &["Vehicle"],
                 killer_sciences: &[],
             };
-            assert!(try_roll_crate_spawn_gated(&definitions, "EliteTankCrateData", Some(&regular)).is_none());
+            assert!(try_roll_crate_spawn_gated(&definitions, "EliteTankCrateData", &stream, Some(&regular)).is_none());
             let elite = CrateDieGates {
                 victim_veterancy: Some("Elite"),
                 killer_kindof_names: &["Vehicle"],
@@ -580,7 +579,7 @@ mod tests {
             // Script passing chance + pick draws (0.0 < 0.75 always passes).
             stream.script_unit_real(0.0);
             stream.script_unit_real(0.0);
-            let req = try_roll_crate_spawn_gated(&definitions, "EliteTankCrateData", Some(&elite));
+            let req = try_roll_crate_spawn_gated(&definitions, "EliteTankCrateData", &stream, Some(&elite));
             if let Some(req) = req {
                 assert_eq!(req.object_name, "EliteTankCrate");
             }
@@ -591,10 +590,10 @@ mod tests {
             };
             stream.script_unit_real(0.0);
             stream.script_unit_real(0.0);
-            let req = try_roll_crate_spawn_gated(&definitions, "HeroicTankCrateData", Some(&heroic))
+            let req = try_roll_crate_spawn_gated(&definitions, "HeroicTankCrateData", &stream, Some(&heroic))
                 .expect("heroic tank crate");
             assert_eq!(req.object_name, "HeroicTankCrate");
-        });
+        }
     }
 
     #[test]

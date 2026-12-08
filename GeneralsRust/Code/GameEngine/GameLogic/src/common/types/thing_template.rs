@@ -85,14 +85,6 @@ pub trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
     fn get_fence_x_offset(&self) -> Real {
         0.0
     }
-    /// C++ ThingTemplate::getFactoryExitWidth() (m_factoryExitWidth default 0).
-    fn get_factory_exit_width(&self) -> Real {
-        0.0
-    }
-    /// C++ ThingTemplate::getFactoryExtraBibWidth() (m_factoryExtraBibWidth default 0).
-    fn get_factory_extra_bib_width(&self) -> Real {
-        0.0
-    }
     /// C++ `ThingTemplate::getRawTransportSlotCount` — the parsed
     /// `TransportSlotCount` INI field.
     fn get_raw_transport_slot_count(&self) -> UnsignedByte {

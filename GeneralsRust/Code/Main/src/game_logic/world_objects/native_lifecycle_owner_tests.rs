@@ -256,7 +256,14 @@ fn authored_crate_births_use_one_object_clock_or_none() {
             .registered_values()
             .find(|object| object.template_name == name)
             .unwrap();
-        let frame = BIRTH + expected.next_int(lo, hi) as u32;
+        // C++ stream order per crate-die spawn: creation chance real(0,1),
+        // weighted pick real(0,1), the DeletionUpdate lifetime int draw inside
+        // object construction, then the crate orientation real(0, 2PI).
+        expected.next_real(0.0, 1.0);
+        expected.next_real(0.0, 1.0);
+        let life = expected.next_int(lo, hi);
+        expected.next_real(0.0, 2.0 * std::f32::consts::PI);
+        let frame = BIRTH + life as u32;
         assert_eq!(
             object.native_lifecycle.as_ref().unwrap().states[0],
             NativeLifecycleState::Deletion {

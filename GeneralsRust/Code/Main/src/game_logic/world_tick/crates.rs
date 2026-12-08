@@ -2119,7 +2119,7 @@ impl GameLogic {
         let money = if money_provided > 0 {
             money_provided
         } else {
-            crate::game_logic::host_create_crate_die::salvage_money_draw()
+            crate::game_logic::host_create_crate_die::salvage_money_draw(&self.logic_random)
         };
         ("money", money)
     }
@@ -2189,6 +2189,7 @@ impl GameLogic {
             })
             .unwrap_or_default();
         let victim_owner = self.objects.get(&victim_id).and_then(|v| v.owner_player_id);
+        let rng = self.logic_random.clone();
         let mut spawned = 0usize;
         for (i, name) in crate_data.iter().enumerate() {
             let gates = crate::game_logic::host_create_crate_die::CrateDieGates {
@@ -2201,6 +2202,7 @@ impl GameLogic {
                 crate::game_logic::host_create_crate_die::try_roll_crate_spawn_gated(
                     &definitions,
                     name,
+                    &rng,
                     Some(&gates),
                 )
             };
@@ -2244,7 +2246,10 @@ impl GameLogic {
             let orientation =
                 self.logic_random.next_real(0.0, 2.0 * std::f32::consts::PI);
             if let Some(crate_obj) = self.objects.get_mut(&crate_id) {
-                crate_obj.set_orientation(orientation);
+                crate_obj.set_orientation_with_partition_owner(
+                    orientation,
+                    &mut self.partition_manager,
+                );
             }
             if req.owned_by_maker {
                 if let Some(crate_obj) = self.objects.get_mut(&crate_id) {
