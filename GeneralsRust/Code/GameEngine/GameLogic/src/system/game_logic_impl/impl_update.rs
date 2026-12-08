@@ -350,7 +350,7 @@ impl GameLogic {
         // C++ has exactly one poster (GameLogic.cpp:3625-3654). This
         // crate-local path stays the sole poster for headless/crate-only
         // runs, where no external bridge is installed.
-        let external_crc_post = game_engine::common::recorder::with_recorder(|recorder| {
+        let external_crc_post = self.with_owned_recorder(|recorder| {
             recorder.logic_crc_posted_externally()
         })
         .unwrap_or(false);
@@ -361,9 +361,9 @@ impl GameLogic {
             && self.frame % current_crc_interval == 0
         {
             self.crc_cache = self.compute_crc();
-            let playback =
-                game_engine::common::recorder::with_recorder(|recorder| recorder.is_playback())
-                    .unwrap_or(false);
+            let playback = self
+                .with_owned_recorder(|recorder| recorder.is_playback())
+                .unwrap_or(false);
             if let Ok(mut stream) =
                 game_engine::common::message_stream::get_message_stream().write()
             {
@@ -377,7 +377,7 @@ impl GameLogic {
             posted_logic_crc = Some(self.crc_cache);
         }
         if !external_crc_post {
-            game_engine::common::recorder::with_recorder_mut(|recorder| {
+            self.with_owned_recorder_mut(|recorder| {
                 recorder.set_current_frame(self.frame);
                 recorder.update();
                 if let Some(crc) = posted_logic_crc {
@@ -1324,7 +1324,7 @@ impl GameLogic {
                 // applies it — including the camera-movement-finished and
                 // mouse-moved-recently gates, which read live view/mouse state.
                 use crate::messages::MessageArgument;
-                let playback = game_engine::common::recorder::with_recorder(|recorder| {
+                let playback = self.with_owned_recorder(|recorder| {
                     recorder.is_playback()
                 })
                 .unwrap_or(false);
@@ -1423,7 +1423,7 @@ impl GameLogic {
         // replay-camera mode enabled, the viewer sees the observed player's
         // selection as it was immediately before each command.
         if let Some(selected_ids) = pre_command_selection {
-            let playback = game_engine::common::recorder::with_recorder(|recorder| {
+            let playback = self.with_owned_recorder(|recorder| {
                 recorder.is_playback()
             })
             .unwrap_or(false);

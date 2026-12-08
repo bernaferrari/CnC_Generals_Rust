@@ -46,6 +46,31 @@ impl GameLogic {
             })
     }
 
+    /// Shared access to the recorder owned by this logic's receiving world.
+    /// Ownerless compatibility logic retains the transitional published-service lookup.
+    pub(crate) fn with_owned_recorder<R>(
+        &self,
+        f: impl FnOnce(&game_engine::common::recorder::Recorder) -> R,
+    ) -> Option<R> {
+        match self.owning_world_services() {
+            Some(services) => game_engine::common::recorder::with_recorder_in(services.common(), f),
+            None => game_engine::common::recorder::with_recorder(f),
+        }
+    }
+
+    /// Mutable access to the recorder owned by this logic's receiving world.
+    pub(crate) fn with_owned_recorder_mut<R>(
+        &self,
+        f: impl FnOnce(&mut game_engine::common::recorder::Recorder) -> R,
+    ) -> Option<R> {
+        match self.owning_world_services() {
+            Some(services) => {
+                game_engine::common::recorder::with_recorder_mut_in(services.common(), f)
+            }
+            None => game_engine::common::recorder::with_recorder_mut(f),
+        }
+    }
+
     /// Pathfinder owned by this logic's Core runtime, when this logic has one.
     /// Main compatibility logic has no Core AI owner; callers must treat that
     /// as absent rather than substituting whichever world is process-active.

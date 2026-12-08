@@ -946,7 +946,7 @@ impl GameLogic {
         }
         self.set_loading_map(false);
         // C++ GameLogic.cpp:2009-2010 — TheRecorder->initControls() after preload.
-        let controls_hidden = game_engine::common::recorder::with_recorder_mut(|recorder| {
+        let controls_hidden = self.with_owned_recorder_mut(|recorder| {
             recorder.init_controls();
             recorder.replay_controls_are_hidden()
         });

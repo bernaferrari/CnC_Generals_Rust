@@ -43,31 +43,6 @@ fn empty_progress() -> Arc<Mutex<HashMap<u8, NetworkProgressState>>> {
     Arc::new(Mutex::new(HashMap::new()))
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_NETWORK_PROGRESS: std::cell::RefCell<Option<Arc<Mutex<HashMap<u8, NetworkProgressState>>>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-fn publish_progress_for_get(map: &Arc<Mutex<HashMap<u8, NetworkProgressState>>>) {
-    #[cfg(test)]
-    {
-        TEST_NETWORK_PROGRESS.with(|slot| {
-            *slot.borrow_mut() = Some(Arc::clone(map));
-        });
-    }
-    let _ = map;
-}
-
-pub fn get_network_progress(player_id: u8) -> Option<NetworkProgressState> {
-    #[cfg(test)]
-    {
-        if let Some(map) = TEST_NETWORK_PROGRESS.with(|slot| slot.borrow().clone()) {
-            return map.lock().ok().and_then(|m| m.get(&player_id).cloned());
-        }
-    }
-    None
-}
 
 /// Handle returned when the bridge is installed.  Dropping this handle will
 /// automatically unregister the frame listener from the networking layer.
@@ -93,7 +68,6 @@ impl NetworkBridgeHandle {
     pub fn install(runtime: &mut crate::gui::load_screen::LoadScreenRuntime) -> Option<Self> {
         let network = get_network()?;
         let progress = empty_progress();
-        publish_progress_for_get(&progress);
         let progress_for_listener = Arc::clone(&progress);
         let chat = ChatInbox::default();
         let chat_for_listener = Arc::clone(&chat);

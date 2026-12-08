@@ -2445,8 +2445,9 @@ fn arg_data_type_from_u8(value: u8) -> Result<GameMessageArgumentDataType, std::
     }
 }
 
-fn ensure_recorder_mutex() -> std::sync::Arc<Mutex<Recorder>> {
-    let services = crate::common::common_services::common_services();
+fn ensure_recorder_mutex_in(
+    services: &std::sync::Arc<crate::common::common_services::CommonServices>,
+) -> std::sync::Arc<Mutex<Recorder>> {
     let mut slot = services
         .system
         .recorder
@@ -2460,6 +2461,10 @@ fn ensure_recorder_mutex() -> std::sync::Arc<Mutex<Recorder>> {
     )
 }
 
+fn ensure_recorder_mutex() -> std::sync::Arc<Mutex<Recorder>> {
+    ensure_recorder_mutex_in(&crate::common::common_services::common_services())
+}
+
 /// Initialize and obtain the instance recorder
 /// Matches C++ TheRecorder and createRecorder() from Recorder.cpp:335-336, 1593-1595
 pub fn init_recorder() -> std::sync::Arc<Mutex<Recorder>> {
@@ -2471,9 +2476,11 @@ pub fn get_recorder() -> std::sync::Arc<Mutex<Recorder>> {
     init_recorder()
 }
 
-/// Execute a closure with mutable access to the instance recorder
-pub fn with_recorder_mut<R>(f: impl FnOnce(&mut Recorder) -> R) -> Option<R> {
-    let services = crate::common::common_services::common_services();
+/// Execute a closure with mutable access to the recorder owned by `services`.
+pub fn with_recorder_mut_in<R>(
+    services: &std::sync::Arc<crate::common::common_services::CommonServices>,
+    f: impl FnOnce(&mut Recorder) -> R,
+) -> Option<R> {
     let slot = services
         .system
         .recorder
@@ -2483,9 +2490,11 @@ pub fn with_recorder_mut<R>(f: impl FnOnce(&mut Recorder) -> R) -> Option<R> {
     recorder.lock().ok().map(|mut guard| f(&mut *guard))
 }
 
-/// Execute a closure with shared access to the instance recorder
-pub fn with_recorder<R>(f: impl FnOnce(&Recorder) -> R) -> Option<R> {
-    let services = crate::common::common_services::common_services();
+/// Execute a closure with shared access to the recorder owned by `services`.
+pub fn with_recorder_in<R>(
+    services: &std::sync::Arc<crate::common::common_services::CommonServices>,
+    f: impl FnOnce(&Recorder) -> R,
+) -> Option<R> {
     let slot = services
         .system
         .recorder
@@ -2493,6 +2502,16 @@ pub fn with_recorder<R>(f: impl FnOnce(&Recorder) -> R) -> Option<R> {
         .unwrap_or_else(|p| p.into_inner());
     let recorder = slot.as_ref()?;
     recorder.lock().ok().map(|guard| f(&*guard))
+}
+
+/// Execute a closure with mutable access to the instance recorder
+pub fn with_recorder_mut<R>(f: impl FnOnce(&mut Recorder) -> R) -> Option<R> {
+    with_recorder_mut_in(&crate::common::common_services::common_services(), f)
+}
+
+/// Execute a closure with shared access to the instance recorder
+pub fn with_recorder<R>(f: impl FnOnce(&Recorder) -> R) -> Option<R> {
+    with_recorder_in(&crate::common::common_services::common_services(), f)
 }
 
 #[cfg(test)]
