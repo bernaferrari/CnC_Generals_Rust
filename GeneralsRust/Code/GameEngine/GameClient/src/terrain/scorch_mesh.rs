@@ -8,8 +8,6 @@
 //! FXList `TerrainScorchFXNugget` and GameLogic `TheGameClient->addScorch`
 //! land here instead of a generic timed decal.
 
-use std::cell::RefCell;
-
 use crate::terrain::textures::FLIPPED_MASK;
 use generals_sim::terrain::{MAP_HEIGHT_SCALE, MAP_XY_FACTOR};
 pub use generals_game_domain::terrain::ScorchMark;
@@ -286,30 +284,18 @@ impl TerrainScorchBuffer {
     }
 }
 
-// Scorch marks belong to the receiving TerrainVisualSystem. Free helpers route
-// through that owner (or a cfg(test) fallback when no visual is published).
+// Scorch marks belong to the receiving TerrainVisualSystem. Ownerless free
+// helpers route through that visual owner; without one the operation is ephemeral.
 fn with_scorch_buffer<R>(f: impl FnOnce(&mut TerrainScorchBuffer) -> R) -> R {
-    #[cfg(test)]
-    {
-        return TEST_SCORCH_BUFFER.with(|slot| f(&mut slot.borrow_mut()));
-    }
-    #[cfg(not(test))]
-    {
-        if let Ok(mut guard) = crate::terrain::terrain_visual::get_terrain_visual() {
-            if let Some(visual) = guard.as_mut() {
-                return f(visual.scorches_mut());
-            }
+    if let Ok(mut guard) = crate::terrain::terrain_visual::get_terrain_visual() {
+        if let Some(visual) = guard.as_mut() {
+            return f(visual.scorches_mut());
         }
-        let mut ephemeral = TerrainScorchBuffer::new();
-        f(&mut ephemeral)
     }
+    let mut ephemeral = TerrainScorchBuffer::new();
+    f(&mut ephemeral)
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_SCORCH_BUFFER: RefCell<TerrainScorchBuffer> =
-        RefCell::new(TerrainScorchBuffer::new());
-}
 
 
 /// C++ `GameClientRandomValue(SCORCH_1, SCORCH_4)` when FX type is `RANDOM` / `< 0`.
