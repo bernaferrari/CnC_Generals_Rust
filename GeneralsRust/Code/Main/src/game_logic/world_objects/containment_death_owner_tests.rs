@@ -499,6 +499,8 @@ fn cave_evacuation_removes_the_receiving_shared_roster_once() {
     assert_eq!((cave, rider), (peer_cave, peer_rider));
     let index = owner.host_object(cave).unwrap().cave_index;
     assert!(owner.evacuate_container_now(cave, false).unwrap());
+    assert_eq!(owner.host_object(rider).unwrap().ai_state(), crate::game_logic::AIState::Exiting);
+    owner.update_ai(&[rider], 1.0 / 30.0).unwrap();
     assert!(owner.cave_system.contained_for_index(index).is_empty());
     assert_eq!(owner.cave_system.exits, 1);
     assert_eq!(owner.host_object(rider).unwrap().contained_by, None);

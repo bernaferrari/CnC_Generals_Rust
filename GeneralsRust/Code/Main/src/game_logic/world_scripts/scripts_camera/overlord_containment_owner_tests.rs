@@ -141,6 +141,8 @@ fn overlord_enter_uses_actual_payload_roster_and_preserves_same_id_peer() {
     assert!(!owner.evacuate_container_now(hull, false).unwrap());
     owner.host_object_mut(hull).unwrap().status.disabled_subdued = false;
     assert!(owner.evacuate_container_now(hull, false).unwrap());
+    assert_eq!(owner.host_object(unit).unwrap().ai_state(), AIState::Exiting);
+    owner.update_ai(&[unit], 1.0 / 30.0).unwrap();
     assert!(
         owner
             .host_object(payload)

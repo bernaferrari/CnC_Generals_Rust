@@ -562,7 +562,9 @@ impl GameLogic {
         // A malformed or stale restored relationship must not eject a rider
         // from a different container or manufacture a passenger at this one.
         // TunnelContain's roster is the shared player network; the AI_EXIT
-        // goal is the exit mouth selected for this passenger.
+        // goal is the exit mouth selected for this passenger. A ReallyDamaged
+        // garrison no longer accepts entry, but that entry rule must not trap
+        // occupants already inside: AI_EXIT validates roster membership only.
         let valid_membership = if container.is_cave_style_container() {
             self.cave_system.is_in_network(container.cave_index, passenger)
         } else if container.is_tunnel_network_style_container() {
@@ -572,7 +574,6 @@ impl GameLogic {
         } else {
             object.contained_by == Some(container_id)
                 && container.contained_units().contains(&passenger)
-                && container.can_contain()
         };
         if !valid_membership {
             self.apply_owned_script_idle(passenger);

@@ -48,6 +48,8 @@ fn evacuation_clears_occupancy_and_publishes_the_released_passenger() {
     assert_eq!(inside.garrisoned_units, [inf]);
 
     assert!(logic.evacuate_container_now(bunker, false).unwrap());
+    assert_eq!(logic.host_object(inf).unwrap().contained_by, Some(bunker));
+    logic.update_ai(&[inf], 1.0 / 30.0).unwrap();
     assert_eq!(logic.host_object(inf).unwrap().contained_by, None);
     let building = logic
         .host_object(bunker)

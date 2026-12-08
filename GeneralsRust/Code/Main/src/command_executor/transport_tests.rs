@@ -802,6 +802,8 @@ fn execute_exit_walks_exit_path_not_idle_ring() {
     p.add_kind_of(KindOf::Infantry);
     p.add_kind_of(KindOf::Selectable);
     p.set_health(100.0);
+    logic.admit_default_locomotors_if_unadmitted();
+    p.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
     logic.templates.insert("WALK_P".to_string(), p);
     let transport = logic
         .create_object("WALK_T", Team::USA, Vec3::new(10.0, 0.0, 4.0))
@@ -814,6 +816,9 @@ fn execute_exit_walks_exit_path_not_idle_ring() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[transport]).unwrap() == CommandResult::Success);
     }
+    assert_eq!(logic.host_object(pax).unwrap().contained_by, Some(transport));
+    assert_eq!(logic.host_object(pax).unwrap().ai_state(), AIState::Exiting);
+    logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     let hull = logic.host_object(transport).unwrap().get_position();
     let rider = logic.host_object(pax).unwrap();
     assert!(rider.contained_by.is_none());
@@ -846,6 +851,8 @@ fn evacuate_container_now_walks_transport_not_idle_ring() {
     let mut p = ThingTemplate::new("WALK_EV_P");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
+    logic.admit_default_locomotors_if_unadmitted();
+    p.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
     logic.templates.insert("WALK_EV_P".to_string(), p);
     let transport = logic
         .create_object("WALK_EV_T", Team::USA, Vec3::new(3.0, 0.0, 8.0))
@@ -855,6 +862,11 @@ fn evacuate_container_now_walks_transport_not_idle_ring() {
         .unwrap();
     contain_pair(&mut logic, transport, pax);
     assert!(logic.evacuate_container_now(transport, false).unwrap());
+    // privateEvacuate enters AI_EXIT first; the physical door walk happens
+    // on the passenger's following AI update.
+    assert_eq!(logic.host_object(pax).unwrap().contained_by, Some(transport));
+    assert_eq!(logic.host_object(pax).unwrap().ai_state(), AIState::Exiting);
+    logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     let hull = logic.host_object(transport).unwrap().get_position();
     let rider = logic.host_object(pax).unwrap();
     assert!(rider.contained_by.is_none());
@@ -1478,6 +1490,8 @@ fn open_contain_exit_ignores_collisions_for_one_second() {
     let mut p = ThingTemplate::new("IGN_P");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
+    logic.admit_default_locomotors_if_unadmitted();
+    p.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
     logic.templates.insert("IGN_P".to_string(), p);
     let transport = logic
         .create_object("IGN_T", Team::USA, Vec3::new(6.0, 0.0, 2.0))
@@ -1490,6 +1504,9 @@ fn open_contain_exit_ignores_collisions_for_one_second() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[pax]).unwrap() == CommandResult::Success);
     }
+    assert_eq!(logic.host_object(pax).unwrap().contained_by, Some(transport));
+    assert_eq!(logic.host_object(pax).unwrap().ai_state(), AIState::Exiting);
+    logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     let rider = logic.host_object(pax).unwrap();
     assert_eq!(rider.collision_interaction.ignore_collisions_with, None);
     assert_eq!(rider.ignore_collisions_until_frame, 42);

@@ -1823,6 +1823,9 @@ fn garrison_residual_exit_frees_unit_and_capacity() {
         modifier_keys: crate::command_system::ModifierKeys::default(),
     });
     game_logic.process_commands();
+    // Evacuate enters AI_EXIT; capacity is released by the following update.
+    assert_eq!(game_logic.host_object(infantry_id).unwrap().ai_state(), AIState::Exiting);
+    game_logic.update_ai(&[infantry_id], 1.0 / 30.0).unwrap();
 
     let bunker = game_logic
         .host_object(bunker_id)
@@ -2476,6 +2479,11 @@ fn transport_residual_load_two_unload_both_free() {
         modifier_keys: crate::command_system::ModifierKeys::default(),
     });
     game_logic.process_commands();
+    for unit_id in [unit_a, unit_b] {
+        assert_eq!(game_logic.host_object(unit_id).unwrap().ai_state(), AIState::Exiting);
+        assert_eq!(game_logic.host_object(unit_id).unwrap().contained_by, Some(transport_id));
+    }
+    game_logic.update_ai(&[unit_a, unit_b], 1.0 / 30.0).unwrap();
 
     let transport = game_logic
         .host_object(transport_id)
@@ -2566,6 +2574,11 @@ fn transport_residual_exit_command_unloads_all() {
         modifier_keys: crate::command_system::ModifierKeys::default(),
     });
     game_logic.process_commands();
+    for unit_id in [unit_a, unit_b] {
+        assert_eq!(game_logic.host_object(unit_id).unwrap().ai_state(), AIState::Exiting);
+        assert_eq!(game_logic.host_object(unit_id).unwrap().contained_by, Some(transport_id));
+    }
+    game_logic.update_ai(&[unit_a, unit_b], 1.0 / 30.0).unwrap();
 
     assert!(
         game_logic
@@ -2958,6 +2971,11 @@ fn overlord_bunker_residual_load_two_unload_both_free() {
         modifier_keys: crate::command_system::ModifierKeys::default(),
     });
     game_logic.process_commands();
+    for unit_id in [unit_a, unit_b] {
+        assert_eq!(game_logic.host_object(unit_id).unwrap().ai_state(), AIState::Exiting);
+        assert_eq!(game_logic.host_object(unit_id).unwrap().contained_by, Some(payload_id));
+    }
+    game_logic.update_ai(&[unit_a, unit_b], 1.0 / 30.0).unwrap();
 
     let overlord = game_logic.host_object(overlord_id).expect("overlord empty");
     assert!(
