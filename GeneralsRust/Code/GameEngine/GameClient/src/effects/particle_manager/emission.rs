@@ -90,6 +90,7 @@ impl ParticleSystemManager {
         priority: ParticlePriorityType,
         current_frame: u32,
         lod: &mut dyn ParticleLod,
+        random: &mut game_engine::common::random_value::RandomState,
     ) {
         let Some(slave_id) = self
             .active_systems
@@ -106,13 +107,13 @@ impl ParticleSystemManager {
         let Some(master_info) = self
             .active_systems
             .get_mut(&master_id)
-            .and_then(|s| s.generate_particle_info(1, 1))
+            .and_then(|s| s.generate_particle_info(1, 1, random))
         else {
             return;
         };
         let Some((slave_info, offset, ground_aligned, count)) =
             self.active_systems.get_mut(&slave_id).and_then(|s| {
-                s.generate_particle_info(1, 1).map(|info| {
+                s.generate_particle_info(1, 1, random).map(|info| {
                     (
                         info,
                         s.slave_position_offset(),

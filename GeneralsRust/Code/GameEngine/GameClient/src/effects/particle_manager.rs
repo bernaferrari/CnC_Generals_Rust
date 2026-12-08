@@ -801,6 +801,12 @@ impl ParticleSystemManager {
         self.last_logic_frame_update = logic_frame;
         self.local_player_index = local_player_index;
 
+        // C++ draws every particle attribute from the single global GameClient
+        // stream; one shared stream is threaded through every system update in
+        // admission order, then committed back. Nested creation draws (attached
+        // ctor systems) continue the same sequence instead of restarting it.
+        let mut frame_random = std::mem::take(&mut self.random_state);
+
         let runtime_owner = self.runtime_owner();
         // C++ per system: emit/createParticle then update those particles same frame.
         let mut next_system = 0;
@@ -819,12 +825,14 @@ impl ParticleSystemManager {
                         drawable_pose,
                         Some(owner.object_is_live),
                         Some(owner.object_pose),
+                        &mut frame_random,
                     )
                 } else {
                     system.prepare_frame_emit_with_drawable_poses(
                         local_player_index,
                         client_frame,
                         drawable_pose,
+                        &mut frame_random,
                     )
                 };
                 if let Some(object) = attached_before
@@ -870,7 +878,7 @@ impl ParticleSystemManager {
                     .get_mut(&id)
                     .expect("current particle system remains admitted before burst setup");
                 (
-                    system.begin_emission_burst(),
+                    system.begin_emission_burst(&mut frame_random),
                     system.priority(),
                     system.info().is_ground_aligned,
                     system.is_emit_above_ground_only(),
@@ -883,7 +891,7 @@ impl ParticleSystemManager {
                         .active_systems
                         .get_mut(&id)
                         .expect("current particle system remains admitted during burst")
-                        .next_emission(&mut cursor);
+                        .next_emission(&mut cursor, &mut frame_random);
                     let Some(info) = info else {
                         break;
                     };
@@ -936,14 +944,22 @@ impl ParticleSystemManager {
                         .expect("particle admission identity available");
                     if !attached_name.is_empty() {
                         if let Some(tmpl) = self.find_template(&attached_name) {
+                            let create_random =
+                                &mut |lo, hi| frame_random.next_real(lo, hi);
                             let created = if drawable_pose.is_some() {
-                                self.create_particle_system_for_client_frame(
+                                self.create_authored_system_chain(
                                     &tmpl,
+                                    self.next_system_id,
                                     true,
+                                    create_random,
                                     client_frame,
                                 )
                             } else {
-                                self.create_particle_system(&tmpl, true)
+                                self.create_particle_system_with_random(
+                                    &tmpl,
+                                    true,
+                                    create_random,
+                                )
                             };
                             if let Ok(att_id) = created {
                                 self.active_systems
@@ -959,12 +975,18 @@ impl ParticleSystemManager {
                             }
                         }
                     }
-                    self.admit_slave_for_master(id, priority, client_frame, lod);
+                    self.admit_slave_for_master(
+                        id,
+                        priority,
+                        client_frame,
+                        lod,
+                        &mut frame_random,
+                    );
                 }
                 self.active_systems
                     .get_mut(&id)
                     .expect("current particle system remains admitted through burst completion")
-                    .finish_emission_burst(cursor);
+                    .finish_emission_burst(cursor, &mut frame_random);
             }
 
             self.integrate_particle_system(id, client_frame)
@@ -981,6 +1003,8 @@ impl ParticleSystemManager {
                 next_system += 1;
             }
         }
+
+        self.random_state = frame_random;
 
         // Update statistics. Field cap is last-frame on-screen count
         // (C++ W3DParticleSys.cpp:124/205), not worldwide living particles.

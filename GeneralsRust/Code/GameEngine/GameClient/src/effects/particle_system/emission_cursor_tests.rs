@@ -9,15 +9,15 @@ fn particle_emission_truncates_fractional_samples_before_coefficients() {
     let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
     system.count_coeff = 2.0;
     system.delay_coeff = 2.0;
-    system.begin_frame_emit(0, 1);
+    system.begin_frame_emit(0, 1, &mut game_engine::common::random_value::RandomState::default());
     assert_eq!(system.take_pending_emissions().len(), 4);
     assert_eq!(system.burst_delay_left, 4);
     for frame in 2..=5 {
-        system.begin_frame_emit(0, frame);
+        system.begin_frame_emit(0, frame, &mut game_engine::common::random_value::RandomState::default());
         assert!(system.take_pending_emissions().is_empty());
         assert_eq!(system.burst_delay_left, 5 - frame);
     }
-    system.begin_frame_emit(0, 6);
+    system.begin_frame_emit(0, 6, &mut game_engine::common::random_value::RandomState::default());
     assert_eq!(system.take_pending_emissions().len(), 4);
     assert_eq!(system.burst_delay_left, 4);
 }
@@ -30,15 +30,15 @@ fn particle_zero_burst_still_finishes_delay_before_next_attempt() {
     template.info_mut().burst_delay = GameClientRandomVariable::new(2.9, 2.9);
     let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
     system.delay_coeff = 2.0;
-    system.begin_frame_emit(0, 1);
+    system.begin_frame_emit(0, 1, &mut game_engine::common::random_value::RandomState::default());
     assert!(system.take_pending_emissions().is_empty());
     assert_eq!(system.burst_delay_left, 4);
     for frame in 2..=5 {
-        system.begin_frame_emit(0, frame);
+        system.begin_frame_emit(0, frame, &mut game_engine::common::random_value::RandomState::default());
         assert!(system.take_pending_emissions().is_empty());
         assert_eq!(system.burst_delay_left, 5 - frame);
     }
-    system.begin_frame_emit(0, 6);
+    system.begin_frame_emit(0, 6, &mut game_engine::common::random_value::RandomState::default());
     assert!(system.take_pending_emissions().is_empty());
     assert_eq!(system.burst_delay_left, 4);
 }
@@ -75,7 +75,7 @@ fn particle_stop_start_destroy_preserve_native_saved_lifecycle_identity() {
     );
     assert_eq!(loaded.start_frame(), 99);
     assert!(matches!(
-        loaded.begin_frame_emit(0, 100),
+        loaded.begin_frame_emit(0, 100, &mut game_engine::common::random_value::RandomState::default()),
         FrameEmitPhase::Dead
     ));
 }
@@ -169,7 +169,7 @@ fn destroyed_empty_preparation_advances_wind_before_retirement() {
     system.destroy();
     assert_eq!(system.wind_angle(), 0.25);
     assert!(matches!(
-        system.begin_frame_emit(0, 1),
+        system.begin_frame_emit(0, 1, &mut game_engine::common::random_value::RandomState::default()),
         FrameEmitPhase::Dead
     ));
     assert_eq!(system.wind_angle(), 0.25 + 0.005);

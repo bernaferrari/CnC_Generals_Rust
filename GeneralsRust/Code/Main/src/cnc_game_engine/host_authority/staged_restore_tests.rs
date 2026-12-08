@@ -1924,7 +1924,6 @@ End
                                     template_name: "MissingSavedStageParticles".into(),
                                     info: Default::default(),
                                     system_id: 1,
-                                    random_seed: [0; 6],
                                     attached_drawable_id: 0,
                                     attached_object_id: 0,
                                     is_local_identity: true,

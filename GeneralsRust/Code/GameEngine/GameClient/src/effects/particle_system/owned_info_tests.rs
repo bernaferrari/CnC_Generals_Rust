@@ -79,7 +79,7 @@ fn particle_system_tint_all_colors_keeps_template_source_unchanged() {
     system.set_lifetime_range(99.0, 99.0);
     assert!(Arc::ptr_eq(system.template(), &template));
     assert!(Arc::ptr_eq(sibling.template(), &template));
-    assert_eq!(system.generate_particle_info(0, 1).unwrap().lifetime, 99);
+    assert_eq!(system.generate_particle_info(0, 1, &mut game_engine::common::random_value::RandomState::default()).unwrap().lifetime, 99);
     assert_eq!(sibling.info().lifetime.min, template.info().lifetime.min);
     assert_eq!(sibling.info().lifetime.max, template.info().lifetime.max);
     // C++ tintAllColors starts at key 1; the initial color stays authored.
@@ -104,7 +104,7 @@ fn particle_runtime_tint_retains_admitted_template_identity() {
     );
     system.set_lifetime_range(99.0, 99.0);
     assert!(Arc::ptr_eq(system.template(), &template));
-    assert_eq!(system.generate_particle_info(0, 1).unwrap().lifetime, 99);
+    assert_eq!(system.generate_particle_info(0, 1, &mut game_engine::common::random_value::RandomState::default()).unwrap().lifetime, 99);
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn particle_runtime_load_retains_receiving_template_identity() {
         Arc::ptr_eq(loaded.template(), &receiving),
         "loading runtime info must retain admitted receiving identity"
     );
-    assert_eq!(loaded.generate_particle_info(0, 1).unwrap().lifetime, 99);
+    assert_eq!(loaded.generate_particle_info(0, 1, &mut game_engine::common::random_value::RandomState::default()).unwrap().lifetime, 99);
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn particle_owned_wind_native_save_preserves_future_motion() {
     let template = Arc::new(template);
     let mut saved = ParticleSystem::new_with_random(template.clone(), 1, false, &mut |lo, _| lo);
     for frame in 0..3 {
-        saved.begin_frame_emit(0, frame);
+        saved.begin_frame_emit(0, frame, &mut game_engine::common::random_value::RandomState::default());
         saved.finish_frame_integrate(frame);
     }
     let archive = saved.capture_archive();
@@ -164,9 +164,9 @@ fn particle_owned_wind_native_save_preserves_future_motion() {
     .unwrap();
     assert_eq!(saved.wind_angle(), loaded.wind_angle());
     for frame in 3..27 {
-        saved.begin_frame_emit(0, frame);
+        saved.begin_frame_emit(0, frame, &mut game_engine::common::random_value::RandomState::default());
         saved.finish_frame_integrate(frame);
-        loaded.begin_frame_emit(0, frame);
+        loaded.begin_frame_emit(0, frame, &mut game_engine::common::random_value::RandomState::default());
         loaded.finish_frame_integrate(frame);
         assert_eq!(
             saved.wind_angle(),

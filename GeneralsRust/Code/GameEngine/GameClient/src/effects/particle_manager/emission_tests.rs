@@ -217,7 +217,7 @@ fn rejected_master_particle_does_not_generate_or_admit_slave() {
         manager
             .find_particle_system_mut(slave)
             .unwrap()
-            .generate_particle_info(1, 1)
+            .generate_particle_info(1, 1, &mut game_engine::common::random_value::RandomState::default())
             .unwrap()
             .size,
         3.0,
@@ -227,7 +227,7 @@ fn rejected_master_particle_does_not_generate_or_admit_slave() {
         manager
             .find_particle_system_mut(master)
             .unwrap()
-            .generate_particle_info(1, 1)
+            .generate_particle_info(1, 1, &mut game_engine::common::random_value::RandomState::default())
             .unwrap()
             .size,
         4.0,

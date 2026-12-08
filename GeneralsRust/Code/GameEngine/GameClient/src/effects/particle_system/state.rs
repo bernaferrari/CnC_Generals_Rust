@@ -11,7 +11,6 @@ impl ParticleSystem {
             template_name: self.template().name().to_string(),
             info: generals_particles::archive::canonical_info_for_archive(self.info()),
             system_id: self.system_id,
-            random_seed: self.random_state.seed_words(),
             attached_drawable_id: self.attached_drawable_id.0,
             attached_object_id: self.attached_object_id,
             is_local_identity: self.is_local_identity,
@@ -43,8 +42,8 @@ impl ParticleSystem {
 
     /// Reconstruct a detached system with the same constructor, generated-prototype,
     /// and force-creation side effects as the native xfer load. The borrowed random
-    /// stream is the receiving manager's staged stream; the system's own final random
-    /// state comes from the archive capsule only after reconstruction succeeds.
+    /// stream is the receiving manager's staged stream; C++ has no per-system random
+    /// state, so there is nothing per-system to restore.
     pub(in crate::effects) fn restore_archive(
         template: Arc<ParticleSystemTemplate>,
         archive: &generals_particles::archive::ParticleSystemArchive,
@@ -117,7 +116,6 @@ impl ParticleSystem {
                 .expect("force-created particle exists");
             apply_particle_archive(particle, particle_archive)?;
         }
-        system.random_state.set_seed_words(archive.random_seed);
         Ok(system)
     }
 }

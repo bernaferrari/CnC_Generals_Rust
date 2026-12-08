@@ -26,7 +26,6 @@ pub struct ParticleSystemArchive {
     pub template_name: String,
     pub info: ParticleSystemInfo,
     pub system_id: ParticleSystemId,
-    pub random_seed: [u32; 6],
     pub attached_drawable_id: u32,
     pub attached_object_id: u32,
     pub is_local_identity: bool,

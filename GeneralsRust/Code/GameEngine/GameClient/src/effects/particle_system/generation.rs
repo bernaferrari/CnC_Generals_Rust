@@ -5,18 +5,15 @@ use super::*;
 impl ParticleSystem {
     /// Generate particle info (matches C++ ParticleSystem::generateParticleInfo)
     /// pub(crate) so the manager can call it for slave merge processing.
+    /// `random` is the shared client stream (C++ GameClientRandomValueReal):
+    /// one global sequence serves every system's attribute draws in call order.
     pub(crate) fn generate_particle_info(
         &mut self,
         particle_num: u32,
         particle_count: u32,
+        random: &mut game_engine::common::random_value::RandomState,
     ) -> Option<ParticleInfo> {
-        // One pure generation phase borrows no callback services. Commit the
-        // locally advanced stream before any emission is admitted by the owner.
-        let mut random = self.random_state.clone();
-        let result =
-            self.generate_particle_info_with_random(particle_num, particle_count, &mut random);
-        self.random_state = random;
-        result
+        self.generate_particle_info_with_random(particle_num, particle_count, random)
     }
 
     pub(in crate::effects) fn generate_particle_info_with_random(
@@ -109,7 +106,9 @@ impl ParticleSystem {
     /// Compute particle position based on emission volume (matches C++ ParticleSystem::computeParticlePosition)
     #[cfg(test)]
     pub(super) fn compute_particle_position(&self) -> Vec3 {
-        self.compute_particle_position_with_random(&mut self.random_state.clone())
+        self.compute_particle_position_with_random(
+            &mut game_engine::common::random_value::RandomState::default(),
+        )
     }
 
     fn compute_particle_position_with_random(&self, random: &mut dyn ParticleRandomSource) -> Vec3 {
@@ -131,7 +130,10 @@ impl ParticleSystem {
                     // (C++ ParticleSys.cpp:1579-1598; the side draw is
                     // GameClientRandomValue(0, 6) — seven outcomes).
                     let side = random.integer(0, 6);
-                    if side % 3 == 0 {
+                    // C++ ParticleSys.cpp:1609-1616 — the hollow BOX branch has
+                    // no break, so this face point is computed (consuming its
+                    // draws) and then overwritten by the LINE fall-through.
+                    let _discarded_face_point = if side % 3 == 0 {
                         // Bottom or top face (Z = -/+halfSize.z)
                         Vec3::new(
                             random.real(-half_size.x, half_size.x),
@@ -153,7 +155,16 @@ impl ParticleSystem {
                             if side == 2 { -half_size.y } else { half_size.y },
                             random.real(-half_size.z, half_size.z),
                         )
-                    }
+                    };
+                    // C++ ParticleSys.cpp:1618-1636 — fall-through into case LINE
+                    // overwrites newPos and consumes one extra t draw. The union
+                    // aliases line.start onto box.halfSize; line.end occupies
+                    // union bytes a BOX-authored volume never writes, ported as
+                    // zeroes (the retail bytes are uninitialized heap).
+                    let start = half_size;
+                    let end = Vec3::ZERO;
+                    let t = random.real(0.0, 1.0);
+                    start + (end - start) * t
                 } else {
                     Vec3::new(
                         random.real(-half_size.x, half_size.x),
@@ -202,7 +213,10 @@ impl ParticleSystem {
     /// Compute particle velocity based on emission properties (matches C++ ParticleSystem::computeParticleVelocity)
     #[cfg(test)]
     pub(super) fn compute_particle_velocity(&self, position: &Vec3) -> Vec3 {
-        self.compute_particle_velocity_with_random(position, &mut self.random_state.clone())
+        self.compute_particle_velocity_with_random(
+            position,
+            &mut game_engine::common::random_value::RandomState::default(),
+        )
     }
 
     fn compute_particle_velocity_with_random(

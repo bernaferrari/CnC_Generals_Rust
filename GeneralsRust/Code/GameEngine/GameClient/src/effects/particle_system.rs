@@ -3,6 +3,7 @@
 //! Complete particle system implementation matching C++ behavior exactly.
 //! Handles particle creation, physics simulation, and lifecycle management.
 
+use game_engine::common::random_value::RandomState;
 use glam::{Mat3, Vec3};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -146,6 +147,21 @@ impl Particle {
         current_frame: u32,
         shader_type: ParticleShaderType,
     ) -> bool {
+        self.update_with_wind(drift_velocity, current_frame, shader_type, None)
+    }
+
+    /// C++ Particle::update with the wind displacement inside the update:
+    /// position integration (ParticleSys.cpp:345-349), then wind (351-356),
+    /// then angle/up-towards-emitter (358-371) computed from the post-wind
+    /// position. `wind` is `Some((wind_angle, system_pos))` only when the
+    /// owning system's WindMotion is not WIND_MOTION_NOT_USED.
+    pub fn update_with_wind(
+        &mut self,
+        drift_velocity: Vec3,
+        current_frame: u32,
+        shader_type: ParticleShaderType,
+        wind: Option<(f32, Vec3)>,
+    ) -> bool {
         // C++ ParticleSys.cpp:453 — `if (m_lifetimeLeft && --m_lifetimeLeft == 0)`.
         // Lifetime 0 is infinite and is never decremented.
 
@@ -158,6 +174,13 @@ impl Particle {
             self.vel_damping,
             drift_velocity,
         );
+
+        // C++ ParticleSys.cpp:351-356 — wind integrates into position after
+        // velocity integration and before orientation, so the emitter-facing
+        // billboard angle below reads the post-wind position.
+        if let Some((wind_angle, system_pos)) = wind {
+            self.do_wind_motion(wind_angle, system_pos);
+        }
 
         // Update rotation (C++ lines 336-337)
         self.angle_z += self.angular_rate_z;
@@ -497,7 +520,6 @@ pub(crate) struct EmissionCursor {
 
 /// Particle system (matches C++ ParticleSystem)
 pub struct ParticleSystem {
-    pub(super) random_state: game_engine::common::random_value::RandomState,
     // C++ m_template identity is separate from owned ParticleSystemInfo.
     template: Arc<ParticleSystemTemplate>,
     info: ParticleSystemInfo,
@@ -606,10 +628,10 @@ impl ParticleSystem {
             info.color_scale.max / 255.0,
         );
 
-        let mut random_state = game_engine::common::random_value::RandomState::default();
-        random_state.seed_random(random(0.0, u32::MAX as f32) as u32);
+        // C++ has no per-system stream: construction and generation both draw
+        // from the single global GameClient stream. Rust threads that stream
+        // through the update/emission calls instead of seeding a private one.
         let mut system = Self {
-            random_state,
             template,
             system_id,
 
@@ -684,8 +706,13 @@ impl ParticleSystem {
     /// * `local_player_index` - Player index for visibility checks
     /// * `current_frame` - Current game frame for timing
     /// C++ update order: delay (return) → wind/transform → emit → particle update → lifetime.
-    pub(crate) fn update(&mut self, local_player_index: i32, current_frame: u32) -> bool {
-        match self.begin_frame_emit(local_player_index, current_frame) {
+    pub(crate) fn update(
+        &mut self,
+        local_player_index: i32,
+        current_frame: u32,
+        random: &mut RandomState,
+    ) -> bool {
+        match self.begin_frame_emit(local_player_index, current_frame, random) {
             FrameEmitPhase::Dead => false,
             FrameEmitPhase::Delayed => true,
             FrameEmitPhase::Emitted => {
@@ -700,14 +727,15 @@ impl ParticleSystem {
         &mut self,
         local_player_index: i32,
         current_frame: u32,
+        random: &mut RandomState,
     ) -> FrameEmitPhase {
-        let phase = self.prepare_frame_emit(local_player_index, current_frame);
+        let phase = self.prepare_frame_emit(local_player_index, current_frame, random);
         if matches!(phase, FrameEmitPhase::Emitted) {
-            if let Some(mut cursor) = self.begin_emission_burst() {
-                while let Some(info) = self.next_emission(&mut cursor) {
+            if let Some(mut cursor) = self.begin_emission_burst(random) {
+                while let Some(info) = self.next_emission(&mut cursor, random) {
                     self.pending_emission_infos.push(info);
                 }
-                self.finish_emission_burst(cursor);
+                self.finish_emission_burst(cursor, random);
             }
         }
         phase
@@ -718,8 +746,9 @@ impl ParticleSystem {
         &mut self,
         local_player_index: i32,
         current_frame: u32,
+        random: &mut RandomState,
     ) -> FrameEmitPhase {
-        self.prepare_frame_emit_with_drawable_poses(local_player_index, current_frame, None)
+        self.prepare_frame_emit_with_drawable_poses(local_player_index, current_frame, None, random)
     }
 
     pub(crate) fn prepare_frame_emit_with_drawable_poses(
@@ -727,12 +756,14 @@ impl ParticleSystem {
         local_player_index: i32,
         current_frame: u32,
         drawable_pose: Option<&dyn Fn(DrawableId) -> Option<DrawableParticlePose>>,
+        random: &mut RandomState,
     ) -> FrameEmitPhase {
         self.prepare_frame_emit_with_object_liveness(
             local_player_index,
             current_frame,
             drawable_pose,
             None,
+            random,
         )
     }
 
@@ -742,6 +773,7 @@ impl ParticleSystem {
         current_frame: u32,
         drawable_pose: Option<&dyn Fn(DrawableId) -> Option<DrawableParticlePose>>,
         object_is_live: Option<&dyn Fn(u32) -> bool>,
+        random: &mut RandomState,
     ) -> FrameEmitPhase {
         self.prepare_frame_emit_with_object_observation(
             local_player_index,
@@ -749,6 +781,7 @@ impl ParticleSystem {
             drawable_pose,
             object_is_live,
             None,
+            random,
         )
     }
     pub(crate) fn prepare_frame_emit_with_object_observation(
@@ -758,7 +791,18 @@ impl ParticleSystem {
         drawable_pose: Option<&dyn Fn(DrawableId) -> Option<DrawableParticlePose>>,
         object_is_live: Option<&dyn Fn(u32) -> bool>,
         object_pose: Option<&dyn Fn(u32) -> Option<generals_presentation::fx::HostFxObjectPose>>,
+        random: &mut RandomState,
     ) -> FrameEmitPhase {
+        // C++ ParticleSys.cpp:1825-1828 — with UseFX off, update returns false
+        // immediately, so the manager deletes the system and its particles
+        // instead of merely blocking new emissions.
+        let use_fx = game_engine::common::ini::ini_game_data::get_global_data()
+            .map(|data| data.read().use_fx)
+            .unwrap_or(true);
+        if !use_fx {
+            return FrameEmitPhase::Dead;
+        }
+
         // C++ ParticleSys.cpp: initial delay also delays lifetime (early return).
         if self.delay_left > 0 {
             self.delay_left -= 1;
@@ -770,7 +814,7 @@ impl ParticleSystem {
 
         // C++1846 advances wind before attachment resolution, even if an
         // empty destroyed system retires at the end of this preparation.
-        self.update_wind_motion();
+        self.update_wind_motion(random);
         self.resolve_attached_parent_with_object_observation(
             local_player_index,
             drawable_pose,
@@ -1203,7 +1247,10 @@ impl ParticleSystem {
         self.info.wind_angle
     }
 
-    pub(crate) fn begin_emission_burst(&mut self) -> Option<EmissionCursor> {
+    pub(crate) fn begin_emission_burst(
+        &mut self,
+        random: &mut RandomState,
+    ) -> Option<EmissionCursor> {
         if self.is_destroyed
             || (!self.is_forever && self.system_lifetime_left == 0)
             || self.is_shrouded
@@ -1221,7 +1268,7 @@ impl ParticleSystem {
             count: (((self
                 .info
                 .burst_count
-                .sample_with(|lo, hi| self.random_state.next_real(lo, hi))
+                .sample_with(|lo, hi| random.next_real(lo, hi))
                 as i32) as f32
                 * self.count_coeff) as i32)
                 .max(0) as u32,
@@ -1229,20 +1276,28 @@ impl ParticleSystem {
         })
     }
 
-    pub(crate) fn next_emission(&mut self, cursor: &mut EmissionCursor) -> Option<ParticleInfo> {
+    pub(crate) fn next_emission(
+        &mut self,
+        cursor: &mut EmissionCursor,
+        random: &mut RandomState,
+    ) -> Option<ParticleInfo> {
         if cursor.next == cursor.count {
             return None;
         }
         let index = cursor.next;
         cursor.next += 1;
-        self.generate_particle_info(index, cursor.count)
+        self.generate_particle_info(index, cursor.count, random)
     }
 
-    pub(crate) fn finish_emission_burst(&mut self, _cursor: EmissionCursor) {
+    pub(crate) fn finish_emission_burst(
+        &mut self,
+        _cursor: EmissionCursor,
+        random: &mut RandomState,
+    ) {
         let delay = self
             .info
             .burst_delay
-            .sample_with(|lo, hi| self.random_state.next_real(lo, hi)) as u32;
+            .sample_with(|lo, hi| random.next_real(lo, hi)) as u32;
         self.burst_delay_left = (delay as f32 * self.delay_coeff) as u32;
     }
 
@@ -1296,7 +1351,7 @@ impl ParticleSystem {
     }
 
     /// Update wind motion (matches C++ ParticleSys.cpp lines 2085-2180)
-    fn update_wind_motion(&mut self) {
+    fn update_wind_motion(&mut self, random: &mut RandomState) {
         let info = &mut self.info;
 
         match info.wind_motion {
@@ -1322,14 +1377,13 @@ impl ParticleSystem {
                     if info.wind_angle >= end_angle {
                         info.wind_motion_moving_to_end_angle = false;
                         // C++ ParticleSys.cpp:2137-2146.
-                        info.wind_angle_change = self
-                            .random_state
-                            .next_real(info.wind_angle_change_min, info.wind_angle_change_max);
-                        info.wind_motion_start_angle = self.random_state.next_real(
+                        info.wind_angle_change =
+                            random.next_real(info.wind_angle_change_min, info.wind_angle_change_max);
+                        info.wind_motion_start_angle = random.next_real(
                             info.wind_motion_start_angle_min,
                             info.wind_motion_start_angle_max,
                         );
-                        info.wind_motion_end_angle = self.random_state.next_real(
+                        info.wind_motion_end_angle = random.next_real(
                             info.wind_motion_end_angle_min,
                             info.wind_motion_end_angle_max,
                         );
@@ -1339,14 +1393,13 @@ impl ParticleSystem {
                     if info.wind_angle <= start_angle {
                         info.wind_motion_moving_to_end_angle = true;
                         // C++ ParticleSys.cpp:2165-2174.
-                        info.wind_angle_change = self
-                            .random_state
-                            .next_real(info.wind_angle_change_min, info.wind_angle_change_max);
-                        info.wind_motion_start_angle = self.random_state.next_real(
+                        info.wind_angle_change =
+                            random.next_real(info.wind_angle_change_min, info.wind_angle_change_max);
+                        info.wind_motion_start_angle = random.next_real(
                             info.wind_motion_start_angle_min,
                             info.wind_motion_start_angle_max,
                         );
-                        info.wind_motion_end_angle = self.random_state.next_real(
+                        info.wind_motion_end_angle = random.next_real(
                             info.wind_motion_end_angle_min,
                             info.wind_motion_end_angle_max,
                         );
@@ -1356,9 +1409,8 @@ impl ParticleSystem {
             WindMotion::Circular => {
                 if info.wind_angle_change == 0.0 {
                     // C++ ParticleSys.cpp:2189-2190.
-                    info.wind_angle_change = self
-                        .random_state
-                        .next_real(info.wind_angle_change_min, info.wind_angle_change_max);
+                    info.wind_angle_change =
+                        random.next_real(info.wind_angle_change_min, info.wind_angle_change_max);
                 }
                 info.wind_angle += info.wind_angle_change;
                 if info.wind_angle > std::f32::consts::TAU {
@@ -1434,7 +1486,7 @@ mod tests {
         assert_eq!(system.position(), Vec3::new(10.0, 20.0, 30.0));
         assert!(!system.is_local_identity);
 
-        let info = system.generate_particle_info(0, 1).unwrap();
+        let info = system.generate_particle_info(0, 1, &mut game_engine::common::random_value::RandomState::default()).unwrap();
         assert_eq!(info.position, Vec3::new(10.0, 20.0, 30.0));
     }
 
@@ -1455,7 +1507,7 @@ mod tests {
         ]));
         system.update_transform_from_parent();
 
-        let info = system.generate_particle_info(0, 1).unwrap();
+        let info = system.generate_particle_info(0, 1, &mut game_engine::common::random_value::RandomState::default()).unwrap();
         assert!((info.position.x - 100.0).abs() < 1e-5);
         assert!((info.position.y - 190.0).abs() < 1e-5);
         assert!(info.position.z.abs() < 1e-5);
@@ -1477,7 +1529,7 @@ mod tests {
         system.set_skip_parent_xfrm(true);
         system.update_transform_from_parent();
 
-        let info = system.generate_particle_info(0, 1).unwrap();
+        let info = system.generate_particle_info(0, 1, &mut game_engine::common::random_value::RandomState::default()).unwrap();
         assert_eq!(info.position, Vec3::new(0.0, 0.0, 10.0));
     }
 
@@ -1494,8 +1546,8 @@ mod tests {
         system.transform = Mat3::IDENTITY;
         system.transform_translation = Vec3::new(10.0, 0.0, 0.0);
 
-        let first = system.generate_particle_info(0, 2).unwrap();
-        let last = system.generate_particle_info(1, 2).unwrap();
+        let first = system.generate_particle_info(0, 2, &mut game_engine::common::random_value::RandomState::default()).unwrap();
+        let last = system.generate_particle_info(1, 2, &mut game_engine::common::random_value::RandomState::default()).unwrap();
         // i=0: subtract full (pos-last) → 0. i=1: subtract half → 5.
         assert_eq!(first.position.x, 0.0);
         assert_eq!(last.position.x, 5.0);
@@ -1507,7 +1559,7 @@ mod tests {
         let template = Arc::new(ParticleSystemTemplate::new("Weld".to_string()));
         let mut system = ParticleSystem::new(template, 1, false);
         system.set_lifetime_range(99.0, 99.0);
-        let info = system.generate_particle_info(0, 1).unwrap();
+        let info = system.generate_particle_info(0, 1, &mut game_engine::common::random_value::RandomState::default()).unwrap();
         assert_eq!(info.lifetime, 99);
     }
 
@@ -1524,7 +1576,7 @@ mod tests {
             };
         }
         let mut system = ParticleSystem::new(Arc::new(template), 1, false);
-        let info = system.generate_particle_info(0, 1).unwrap();
+        let info = system.generate_particle_info(0, 1, &mut game_engine::common::random_value::RandomState::default()).unwrap();
         assert_eq!(info.position, Vec3::new(5.0, 0.0, 0.0));
     }
 
@@ -1901,7 +1953,11 @@ mod tests {
         // Parent resolution and world composition are consecutive phases of
         // the ordinary update. Stop emission to isolate attachment following.
         system.stop();
-        assert!(system.update(0, 1));
+        assert!(system.update(
+            0,
+            1,
+            &mut game_engine::common::random_value::RandomState::default(),
+        ));
         assert!(!system.is_destroyed());
         assert_eq!(system.attached_object_id(), 4242);
         assert!((system.position().x - 10.0).abs() < 1e-5);

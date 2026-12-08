@@ -70,12 +70,12 @@ fn fx_randomness_is_reproducible_from_same_client_seed() {
 
     let mut system_a = build_system(424242);
     let wind_a = system_a.wind_angle();
-    let _ = system_a.begin_frame_emit(0, 10);
+    let _ = system_a.begin_frame_emit(0, 10, &mut seeded(424242));
     let emissions_a = system_a.take_pending_emissions();
 
     let mut system_b = build_system(424242);
     let wind_b = system_b.wind_angle();
-    let _ = system_b.begin_frame_emit(0, 10);
+    let _ = system_b.begin_frame_emit(0, 10, &mut seeded(424242));
     let emissions_b = system_b.take_pending_emissions();
 
     assert_eq!(

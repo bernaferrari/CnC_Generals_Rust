@@ -67,19 +67,21 @@ impl ParticleSystem {
         if cursor.gravity != 0.0 {
             particle.apply_force(Vec3::new(0.0, 0.0, cursor.gravity));
         }
-        if !particle.update(
+        // C++ ParticleSys.cpp:345-371 — wind displaces the position inside the
+        // particle update, before the angle/up-towards-emitter orientation.
+        let wind = (cursor.wind_motion != WindMotion::NotUsed)
+            .then_some((cursor.wind_angle, cursor.system_pos));
+        if !particle.update_with_wind(
             cursor.drift_velocity,
             cursor.current_frame,
             cursor.shader_type,
+            wind,
         ) {
             return ParticleIntegrationStep::Removed(
                 self.particles
                     .remove(cursor.index)
                     .expect("updated particle exists"),
             );
-        }
-        if cursor.wind_motion != WindMotion::NotUsed {
-            particle.do_wind_motion(cursor.wind_angle, cursor.system_pos);
         }
         cursor.index += 1;
         ParticleIntegrationStep::Alive

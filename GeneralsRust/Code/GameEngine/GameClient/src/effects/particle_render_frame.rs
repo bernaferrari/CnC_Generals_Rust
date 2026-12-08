@@ -278,7 +278,9 @@ mod owned_info_tests {
         assert!(Arc::ptr_eq(sibling.template(), &receiving));
         assert_eq!(receiving.info().particle_type_name, "");
         assert_eq!(sibling.info().particle_type_name, "");
-        let emitted = loaded.generate_particle_info(0, 1).unwrap();
+        let emitted = loaded
+            .generate_particle_info(0, 1, &mut game_engine::common::random_value::RandomState::default())
+            .unwrap();
         assert_eq!(emitted.lifetime, 99);
         assert_eq!(emitted.color_keys[1].color, [0.25, 0.25, 0.25]);
         assert_eq!(emitted.alpha_keys[0].value, 1.0);

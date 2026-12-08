@@ -46,7 +46,7 @@ fn authored_color_scale_runtime_normalizes_once_without_mutating_shared_definiti
             (0.2, 0.2, 1)
         );
     }
-    assert_eq!(a.generate_particle_info(0, 1).unwrap().color_scale, 0.2);
+    assert_eq!(a.generate_particle_info(0, 1, &mut game_engine::common::random_value::RandomState::default()).unwrap().color_scale, 0.2);
     assert_eq!(b.info().color_scale.min, 0.2);
     assert_eq!(template.info().color_scale.min, 51.0);
     let mut manager = ParticleSystemManager::new();

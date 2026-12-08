@@ -655,7 +655,7 @@ fn detonation_fx_uses_projectile_pose_and_only_gates_the_visual_effect() {
             let system_id = view.particles.all_particle_systems().next().unwrap().system_id();
             let system = view.particles.find_particle_system_mut(system_id).unwrap();
             // Observe the authored burst before capacity and LOD admission.
-            system.begin_frame_emit(1, 1);
+            system.begin_frame_emit(1, 1, &mut game_engine::common::random_value::RandomState::default());
             let emissions = system.take_pending_emissions();
             let particle = emissions.first().expect("the first emission");
             assert!((particle.position.distance(expected) - 40.0).abs() < 0.001);

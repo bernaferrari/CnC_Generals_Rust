@@ -245,7 +245,7 @@ fn particle_eviction_controller_detaches_and_destroys_child_chain_until_normal_r
     let child = manager.find_particle_system_mut(controlled).unwrap();
     child.set_position(Vec3::new(99.0, 0.0, 0.0));
     child.set_initial_delay(0);
-    child.begin_frame_emit(0, 2);
+    child.begin_frame_emit(0, 2, &mut game_engine::common::random_value::RandomState::default());
     assert_eq!(
         child.position(),
         Vec3::new(99.0, 0.0, 0.0),
