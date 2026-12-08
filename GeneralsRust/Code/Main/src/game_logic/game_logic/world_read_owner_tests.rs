@@ -234,23 +234,31 @@ fn fixed_step_and_foreign_world_reset_preserve_the_receiving_body() {
 }
 
 #[test]
-fn victory_phase_updates_the_receiving_players_from_owned_objects() {
+fn victory_phase_preserves_the_latched_player_dead_flag_per_session() {
     isolated_at(
         module_path!(),
-        "victory_phase_updates_the_receiving_players_from_owned_objects",
+        "victory_phase_preserves_the_latched_player_dead_flag_per_session",
         || {
+            // C++ Player.cpp:2035/3919-3928: m_isPlayerDead is latched by
+            // killPlayer, never recomputed from the owned-object census — a
+            // dead player with surviving objects stays dead, and victory
+            // evaluation in either session must not rewrite the latch.
             let (mut world, id, _) = fixture(80.0, 101, 1.0);
             let (mut foreign, foreign_id, _) = conflicting_world();
             assert_eq!(id, foreign_id);
-            world.players.get_mut(&0).unwrap().is_alive = false;
+            // Foreign's only object is dead, but the victory phase never
+            // census-clears the latch: player 0 stays alive until killPlayer.
             foreign.evaluate_victory_condition().unwrap();
-            assert!(!foreign.players[&0].is_alive);
+            assert!(foreign.players[&0].is_alive);
             assert_eq!(foreign.host_authoritative_health(id), Some(0.0));
 
+            // A latched-dead player with a living object stays dead: the
+            // census cannot resurrect it, in either session.
+            world.players.get_mut(&0).unwrap().is_alive = false;
             world.evaluate_victory_condition().unwrap();
-            assert!(world.players[&0].is_alive);
+            assert!(!world.players[&0].is_alive);
             assert_eq!(world.host_authoritative_health(id), Some(80.0));
-            assert!(!foreign.players[&0].is_alive);
+            assert!(foreign.players[&0].is_alive);
         },
     );
 }

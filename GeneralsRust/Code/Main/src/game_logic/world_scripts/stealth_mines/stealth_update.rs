@@ -110,7 +110,6 @@ impl GameLogic {
     }
 
     fn update_stealth_update_module(&mut self, id: ObjectId, now: u32) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_radar_stealth_vision_residual::is_mine_stealth_kind_residual;
         let Some(obj) = self.objects.get(&id) else {
             return Ok(());
         };
@@ -128,17 +127,11 @@ impl GameLogic {
         }
         // Disguise modules still process distance-based reveal.
         let runs = !data.disguises_as_team;
-        // Mines keep the MinefieldBehavior-owned innate cloak and skip the
-        // opacity/reveal/grant/stealth-allowed logic below, but still fall
-        // through to the DETECTED reconciliation at the tail: in C++ the
-        // KINDOF_MINE branch (StealthUpdate.cpp:630) only alters opacity and
-        // CONTINUES, and :755-783 reconciles for every enabled update.
-        let is_mine = is_mine_stealth_kind_residual(
-            obj.is_kind_of(KindOf::Mine),
-            obj.is_kind_of(KindOf::DemoTrap),
-            obj.mine_data.is_some(),
-        );
-        if !is_mine {
+        // C++ has no mine carve-out in this flow: the KINDOF_MINE branch
+        // (StealthUpdate.cpp:630) only alters the drawable opacity and then
+        // CONTINUES through the reveal / grant / allowed-to-stealth logic
+        // below, so mines run it like every other enabled StealthUpdate.
+        // `apply_stealth_update_pulse` owns the mine opacity (0,0) branch.
         let Some(rules) = self.stealth_owner_rules(id) else {
             return Ok(());
         };
@@ -191,7 +184,6 @@ impl GameLogic {
             return Ok(());
         }
         obj.apply_stealth_allowed(now, allowed, rules.stealth_delay);
-        }
         }
         // DETECTED reconciliation (StealthUpdate.cpp:755-783) runs for ALL
         // enabled stealth updates, mines and disguisers included.

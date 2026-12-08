@@ -1081,6 +1081,14 @@ impl GameLogic {
                 {
                     return None;
                 }
+                // C++ GameLogic.cpp:3678 gates the module update:
+                // `!dis.any() || dis ∩ getDisabledTypesToProcess()`, and
+                // AutoHealBehavior.h:115 processes exactly DISABLED_HELD, so an
+                // EMP'd / underpowered / hacked / paralyzed healer does not
+                // tick its heal clocks unless it is also HELD.
+                if obj.has_disabled_type() && !obj.status.disabled_held {
+                    return None;
+                }
                 Some(*id)
             })
             .collect();
@@ -1283,7 +1291,15 @@ impl GameLogic {
             .registered()
             // CPP AutoHealBehavior::update uses the explicit dead flag, not
             // an inferred health predicate (construction can start at zero HP).
-            .filter(|(_, o)| !o.status.effectively_dead && o.default_auto_heal.is_some())
+            .filter(|(_, o)| {
+                !o.status.effectively_dead
+                    && o.default_auto_heal.is_some()
+                    // C++ GameLogic.cpp:3678 + AutoHealBehavior.h:115: the module
+                    // update runs only when no disabled type is set or HELD is
+                    // among them; a disabled (EMP / underpowered / hacked /
+                    // paralyzed / subdued) unit does not self-heal.
+                    && (!o.has_disabled_type() || o.status.disabled_held)
+            })
             .map(|(id, _)| *id)
             .collect();
         for id in ids {

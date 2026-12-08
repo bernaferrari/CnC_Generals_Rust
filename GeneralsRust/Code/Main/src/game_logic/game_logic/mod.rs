@@ -103,17 +103,6 @@ impl GameLogic {
         self.is_scoring_enabled = enabled;
     }
 
-    fn update_player_alive_state(&mut self) {
-        // C++ Player.cpp:2035/3919-3928: m_isPlayerDead is per player, not per
-        // side; liveness is owned-object census for this player alone.
-        for player in self.players.values_mut() {
-            player.is_alive = self
-                .objects
-                .registered_values()
-                .any(|obj| obj.owner_player_id == Some(player.id) && obj.is_alive());
-        }
-    }
-
     /// Unique W3D names for objects already spawned on this world.
     pub fn live_drawable_model_names(&self) -> Vec<String> {
         let mut names = std::collections::BTreeSet::new();
@@ -137,9 +126,12 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<VictoryCondition>> {
-        // Player life is derived from this session's canonical objects at the
-        // original victory phase, regardless of any comparison context.
-        self.update_player_alive_state();
+        // C++ Player.cpp:2035/3919-3928: m_isPlayerDead is a per-player latched
+        // flag owned by Player::killPlayer (with the solo-mission computer
+        // resurrection at :2047-2049), never a live object census — a player
+        // whose army is momentarily empty stays active until VictoryConditions
+        // kills them, and a killed player stays dead. `is_alive` therefore
+        // holds that latch already; there is nothing to recompute here.
         let outcome = super::victory_conditions::evaluate_host_victory_with_factory(
             &mut self.victory_conditions,
             &self.players,
