@@ -53,9 +53,6 @@ const PLACEMENT_DRAG_DISTANCE: f32 = 5.0;
 /// Default floating text timeout in logic frames (C++: LOGICFRAMES_PER_SECOND / 3 = 10)
 const DEFAULT_FLOATING_TEXT_TIMEOUT: u32 = 10;
 
-/// Maximum number of floating text entries
-const MAX_FLOATING_TEXT: usize = 30;
-
 /// C++: InGameUI::UIMessage (InGameUI.h:615-621)
 /// Stores a single HUD message text entry. Newer messages are at lower indices.
 #[derive(Debug, Clone)]

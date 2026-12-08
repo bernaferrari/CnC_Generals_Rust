@@ -514,6 +514,19 @@ impl HlodInstance {
             proxies,
             bounding_box_index: -1,
         };
+        // C++ `HLodClass::HLodClass` (hlod.cpp:928-931): construction runs
+        // `Calculate_Cost_Value_Arrays(1.0f, ...)` and raises `CurLod` to the
+        // returned minimum level. Generals' `RTS3DScene` never calls
+        // `Prepare_LOD` (W3DScene.cpp:496-501, disabled), so this frozen
+        // constructor selection is the LOD the object renders at for its
+        // whole lifetime — and the LOD a ghost clone inherits.
+        let mut minlod = 0;
+        while minlod < instance.lods.len() && instance.lods[minlod].max_screen_size < 1.0 {
+            minlod += 1;
+        }
+        if !instance.lods.is_empty() {
+            instance.current_lod = minlod.min(instance.lods.len() - 1);
+        }
         instance.bounding_box_index = scan_hlod_bounding_box_index(&instance);
         instance.propagate_transform();
         instance
@@ -562,25 +575,6 @@ impl HlodInstance {
 
     pub fn proxies(&self) -> &[HlodProxyEntry] {
         &self.proxies
-    }
-
-    pub fn select_lod_by_screen_size(&mut self, screen_size: f32) {
-        if self.lods.is_empty() {
-            self.current_lod = 0;
-            return;
-        }
-
-        // C++ HLodClass::Calculate_Cost_Value_Arrays:
-        // for (lod=0; lod<LodCount && Lod[lod].MaxScreenSize < screen_area; lod++)
-        // Tiny/negative MaxScreenSize is skipped; FLT_MAX is the no-limit sentinel.
-        let mut lod = 0;
-        while lod < self.lods.len() && self.lods[lod].max_screen_size < screen_size {
-            lod += 1;
-        }
-        if lod >= self.lods.len() {
-            lod = self.lods.len() - 1;
-        }
-        self.current_lod = lod;
     }
 
     pub fn set_lod_level(&mut self, index: usize) {

@@ -534,7 +534,6 @@ pub struct RenderBridge {
     last_flushed_capture_submissions: Vec<DrawSubmission>,
     ghost_snapshots: HashMap<W3DGhostSnapshotKey, FrozenW3DGhostSnapshot>,
     ghost_hidden_parents: HashMap<W3DGhostSceneId, u32>,
-    capture_lod_camera: Option<CaptureLodCameraFacts>,
 }
 
 #[derive(Clone)]
@@ -543,40 +542,6 @@ struct DrawableMeshRegistration {
     vertices: Vec<MeshVertex>,
     indices: Vec<u32>,
     texture: Option<String>,
-}
-
-/// Camera facts for one ghost-capture LOD selection, mirroring the inputs of
-/// C++ `RenderObjClass::Get_Screen_Size` (`rendobj.cpp`): the camera position
-/// and the view-plane normalization factors. `width_factor`/`height_factor`
-/// are viewport extent (normalized 1.0) over the view-plane extent at unit
-/// distance: `1 / (2*tan(hfov/2))` and `aspect / (2*tan(hfov/2))`.
-#[derive(Debug, Clone, Copy)]
-pub struct CaptureLodCameraFacts {
-    pub position: glam::Vec3,
-    pub width_factor: f32,
-    pub height_factor: f32,
-}
-
-impl CaptureLodCameraFacts {
-    pub fn from_horizontal_fov(position: glam::Vec3, horizontal_fov: f32, aspect: f32) -> Option<Self> {
-        let half_tan = (horizontal_fov / 2.0).tan();
-        if !half_tan.is_finite() || half_tan <= 0.0 || !aspect.is_finite() || aspect <= 0.0 {
-            return None;
-        }
-        Some(Self {
-            position,
-            width_factor: 1.0 / (2.0 * half_tan),
-            height_factor: aspect / (2.0 * half_tan),
-        })
-    }
-
-    /// C++ `RenderObjClass::Get_Screen_Size`: normalized screen area of a
-    /// bounding sphere at `world_center` with `radius`.
-    pub fn normalized_screen_size(&self, world_center: glam::Vec3, radius: f32) -> f32 {
-        let dist = (world_center - self.position).length();
-        let ratio = if dist != 0.0 { radius / dist } else { 0.0 };
-        std::f32::consts::PI * ratio * ratio * self.width_factor * self.height_factor
-    }
 }
 
 struct SceneLineEntry {
@@ -616,7 +581,6 @@ impl RenderBridge {
             last_flushed_capture_submissions: Vec::new(),
             ghost_snapshots: HashMap::new(),
             ghost_hidden_parents: HashMap::new(),
-            capture_lod_camera: None,
         }
     }
 
@@ -680,19 +644,7 @@ impl RenderBridge {
             .model_cache
             .get(&submission.model_name.to_lowercase())?;
         let wrapper = model.as_any().downcast_ref::<WrapRenderObj>()?;
-        wrapper.materialize_exact_ghost_snapshot(
-            submission,
-            &self.asset_manager,
-            self.capture_lod_camera,
-        )
-    }
-
-    /// C++ `HLodClass::Prepare_LOD` input for one capture pass: the tactical
-    /// camera facts `RenderObjClass::Get_Screen_Size` needs. Ghost capture
-    /// freezes the LOD the live object shows at this camera distance instead
-    /// of the constructor default.
-    pub fn set_capture_lod_camera(&mut self, facts: Option<CaptureLodCameraFacts>) {
-        self.capture_lod_camera = facts;
+        wrapper.materialize_exact_ghost_snapshot(submission, &self.asset_manager)
     }
 
     /// Materialize the strict Mesh-only portion of the W3D ghost capture
@@ -1743,7 +1695,6 @@ impl WrapRenderObj {
         &self,
         submission: &DrawSubmission,
         assets: &AssetManager,
-        lod_camera: Option<CaptureLodCameraFacts>,
     ) -> Option<W3DRenderObjectSnapshot> {
         let class_id = self.class_id?;
         let scale = submission.legacy_render_object_scale?;
@@ -1785,30 +1736,14 @@ impl WrapRenderObj {
                     .inner
                     .as_any()
                     .downcast_ref::<ww3d_assets::prototypes::HlodInstance>()?;
-                // C++ `HLodClass::Prepare_LOD` (hlod.cpp:2733-2754) re-selects
-                // the LOD from the camera screen size every frame, and ghost
-                // capture clones whatever the live object currently shows.
-                // The renderer-owned cache instance is shared, so apply the
-                // selection on a private clone rather than mutating it.
-                let lod_selected;
-                let hlod = match (lod_camera, hlod.get_obj_space_bounding_sphere()) {
-                    (Some(facts), Some((center, radius))) => {
-                        let world_center = transform.transform_point3(center);
-                        let screen_size = facts.normalized_screen_size(world_center, radius);
-                        let mut cloned = self.inner.clone_box();
-                        if let Some(instance) = cloned
-                            .as_any_mut()
-                            .downcast_mut::<ww3d_assets::prototypes::HlodInstance>()
-                        {
-                            instance.select_lod_by_screen_size(screen_size);
-                        }
-                        lod_selected = cloned;
-                        lod_selected
-                            .as_any()
-                            .downcast_ref::<ww3d_assets::prototypes::HlodInstance>()?
-                    }
-                    _ => hlod,
-                };
+                // C++ Generals never re-selects HLOD LODs at render time:
+                // `RTS3DScene` disables its `Prepare_LOD` calls
+                // (W3DScene.cpp:496-501, "We're not using LOD yet so I
+                // disabled this code. MW"), so the live object always renders
+                // at the constructor-selected level (hlod.cpp:928-931) and
+                // `W3DRenderObjectSnapshot::update` clones exactly that level.
+                // The shared cache instance carries the same constructor
+                // selection, so the ghost reads it as-is.
                 let mut sub_objects = materialize_hlod_ghost_children(hlod, submission, assets)?;
                 // CPP hlod.cpp:3242/3253 installs the world-rooted HTree
                 // matrix on every child. Ghost xfer writes Get_Transform,

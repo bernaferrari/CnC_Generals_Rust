@@ -19,14 +19,16 @@ impl InGameUI {
         (message_delay_ms / 30 / 1000).max(0) as u32
     }
 
-    /// C++ addMessageText color pick (InGameUI.cpp:2100-2103).
+    /// C++ addMessageText color pick (InGameUI.cpp:2100-2103). C++ compares
+    /// the previous line's CURRENT color — fading alpha breaks equality with
+    /// `color2`, so a line that has started fading no longer counts as color2.
     pub fn next_message_color(
         list_empty: bool,
-        newest_original: u32,
+        newest_current: u32,
         color1: u32,
         color2: u32,
     ) -> u32 {
-        if list_empty || newest_original == color2 {
+        if list_empty || newest_current == color2 {
             color1
         } else {
             color2
@@ -55,7 +57,8 @@ impl InGameUI {
         // C++ addMessageText has no m_messagesOn gate — toggle only hides draw.
         let color1 = rgb_color.unwrap_or(self.message_color1);
         let color2 = rgb_color.unwrap_or(self.message_color2);
-        let newest = self.messages.first().map(|m| m.original_color).unwrap_or(0);
+        // C++ reads `m_uiMessages[1].color` — the live, possibly faded color.
+        let newest = self.messages.first().map(|m| m.color).unwrap_or(0);
         let color = Self::next_message_color(self.messages.is_empty(), newest, color1, color2);
 
         let msg = MessageText {
@@ -440,14 +443,14 @@ impl InGameUI {
             }
         }
         let speed_frames = self.military_caption_speed_frames();
-        let point_size = self.military_caption_point_size;
+        let line_height = self.military_caption_line_height();
         let char_width = self.caption_char_width();
         let delay_frames = Self::military_caption_delay_frames();
         if Self::update_military_subtitle_state(
             &mut self.current_military_subtitle,
             self.current_frame,
             speed_frames,
-            point_size,
+            line_height,
             char_width,
             delay_frames,
         ) {
@@ -462,11 +465,33 @@ impl InGameUI {
         }
     }
 
+    /// Measured military-caption line height in pixels. C++ advances the
+    /// block by the current display string's measured font height
+    /// (`getSize(NULL,&height)`, InGameUI.cpp:1711-1712), never the bare
+    /// point size. The font is the caption face at the language-adjusted
+    /// point size, same as the display strings C++ creates.
+    fn military_caption_line_height(&self) -> i32 {
+        let point_size = crate::global_language::get_global_language_data()
+            .read()
+            .map(|data| data.adjust_font_size(self.military_caption_point_size))
+            .unwrap_or(self.military_caption_point_size)
+            .max(1);
+        crate::gui::game_font::get_font(
+            &self.military_caption_font,
+            point_size,
+            self.military_caption_bold,
+        )
+        .map(|font| font.height)
+        .unwrap_or_else(|| crate::gui::font::font_pixel_size(point_size))
+    }
+
+    /// `line_height` is the measured font cell height in pixels (see
+    /// [`Self::military_caption_line_height`]); C++ never uses the point size.
     fn update_military_subtitle_state(
         current_subtitle: &mut Option<MilitarySubtitle>,
         current_frame: u32,
         speed_frames: u32,
-        point_size: i32,
+        line_height: i32,
         char_width: f32,
         delay_frames: u32,
     ) -> bool {
@@ -503,7 +528,7 @@ impl InGameUI {
         let mut typed_visible_char = false;
         if ch == '\n' {
             // C++ InGameUI.cpp:1707-1731 — advance line, cap at MAX_SUBTITLE_LINES.
-            subtitle.block_pos.1 += point_size.max(1) as f32;
+            subtitle.block_pos.1 += line_height.max(1) as f32;
             subtitle.current_display_string = subtitle.current_display_string.saturating_add(1);
             if subtitle.current_display_string >= MAX_SUBTITLE_LINES {
                 subtitle.index = subtitle.text.chars().count();
@@ -556,12 +581,14 @@ impl InGameUI {
         ];
         let drop = [0.0, 0.0, 0.0, a as f32 / 255.0];
         let font_size = self.military_caption_point_size.max(1) as f32;
+        // C++ stacks lines by the measured font height, not the point size.
+        let line_pitch = self.military_caption_line_height().max(1) as f32;
         let mut y = subtitle.position.1;
         for line in subtitle.visible_lines() {
             let pos = Vec2::new(subtitle.position.0, y);
             let _ = renderer.draw_text_simple(line, pos + Vec2::new(1.0, 1.0), font_size, drop);
             let _ = renderer.draw_text_simple(line, pos, font_size, color);
-            y += font_size;
+            y += line_pitch;
         }
         if subtitle.block_drawn {
             let height = font_size;

@@ -266,13 +266,15 @@ fn reconstruct_hlod_children_from_submission(
         if !transform.is_finite() {
             return None;
         }
+        // C++ `disableUVAnimations` (W3DGhostObject.cpp:84-88) hides MUZZLEFX
+        // children on the cloned render object regardless of the capture path.
         let hidden = hidden_from_subobject_visibility(
             &model.name,
             model.bone_index,
             &submission.sub_object_visibility,
             &named_bones,
             &parents,
-        );
+        ) || child_name_is_muzzle_fx(&model.name);
         sub_objects.push(RenderSubObjectSnapshot {
             name: model.name.clone(),
             visible: !hidden,

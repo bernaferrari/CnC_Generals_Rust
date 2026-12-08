@@ -1134,7 +1134,7 @@ impl ParticleSystem {
             Vec3::new(0.0, cos_a, sin_a),
             Vec3::new(0.0, -sin_a, cos_a),
         );
-        self.local_transform = rot * self.local_transform;
+        self.local_transform = self.local_transform * rot;
         self.is_local_identity = false;
         self.update_transform();
     }
@@ -1148,7 +1148,7 @@ impl ParticleSystem {
             Vec3::new(0.0, 1.0, 0.0),
             Vec3::new(sin_a, 0.0, cos_a),
         );
-        self.local_transform = rot * self.local_transform;
+        self.local_transform = self.local_transform * rot;
         self.is_local_identity = false;
         self.update_transform();
     }
@@ -1162,7 +1162,7 @@ impl ParticleSystem {
             Vec3::new(-sin_a, cos_a, 0.0),
             Vec3::new(0.0, 0.0, 1.0),
         );
-        self.local_transform = rot * self.local_transform;
+        self.local_transform = self.local_transform * rot;
         self.is_local_identity = false;
         self.update_transform();
     }

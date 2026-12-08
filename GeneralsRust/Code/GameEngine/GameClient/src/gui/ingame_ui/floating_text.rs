@@ -47,10 +47,8 @@ impl InGameUI {
         } else {
             self.floating_text_timeout_frames
         };
-        // C++ `m_floatingTextList.push_front` (InGameUI.cpp:4974).
-        if self.floating_texts.len() >= MAX_FLOATING_TEXT {
-            self.floating_texts.pop();
-        }
+        // C++ `m_floatingTextList.push_front` (InGameUI.cpp:4974) — the list
+        // is unbounded; entries expire only by their own timeout/fade.
         self.floating_texts.insert(
             0,
             FloatingTextData {
@@ -88,9 +86,6 @@ impl InGameUI {
             .floating_text_timeout_frames
             .max(DEFAULT_FLOATING_TEXT_TIMEOUT);
         for (text, position, color, creation_frame, timeout) in entries {
-            if self.floating_texts.len() >= MAX_FLOATING_TEXT {
-                break;
-            }
             let timeout = if *timeout == 0 {
                 default_timeout
             } else {

@@ -73,20 +73,7 @@ impl GameClient {
         source: &gamelogic::object::w3d_ghost_object::W3DGhostSnapshotCaptureSource,
     ) -> Option<generals_sim::w3d_ghost::W3DGhostSnapshotCapture> {
         let recoil = self.recoil_glam_for_object(source.object_id);
-        // C++ `HLodClass::Prepare_LOD` selects the LOD from the camera every
-        // frame; the ghost freezes whatever the live object shows at this
-        // camera distance (`RenderObjClass::Get_Screen_Size`, rendobj.cpp).
-        let lod_camera = self.get_view(|view| {
-            let position = view.get_3d_camera_position();
-            let aspect = (view.width() as f32 / view.height().max(1) as f32).max(0.01);
-            crate::render_bridge::CaptureLodCameraFacts::from_horizontal_fov(
-                glam::Vec3::new(position.x, position.y, position.z),
-                view.field_of_view(),
-                aspect,
-            )
-        });
         let bridge = self.render_bridge_mut();
-        bridge.set_capture_lod_camera(lod_camera);
         let generation = bridge.capture_window_generation_for_source(source)?;
         bridge.materialize_exact_mesh_w3d_ghost_capture_at(source, generation, recoil)
     }

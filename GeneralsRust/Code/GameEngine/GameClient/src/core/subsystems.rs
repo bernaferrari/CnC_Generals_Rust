@@ -464,11 +464,8 @@ impl InGameUISubsystem {
     pub fn push_hud_message_at(&mut self, message: String, frame: u32) {
         self.expire_hud_messages(frame);
         // C++ newest is index 0; we keep newest at the back.
-        let newest = self
-            .hud_messages
-            .back()
-            .map(|m| m.original_color)
-            .unwrap_or(0);
+        // C++ reads `m_uiMessages[1].color` — the live, possibly faded color.
+        let newest = self.hud_messages.back().map(|m| m.color).unwrap_or(0);
         let color = crate::gui::ingame_ui::InGameUI::next_message_color(
             self.hud_messages.is_empty(),
             newest,
