@@ -1125,6 +1125,7 @@ pub fn left_hud_input(
             input_provenance,
             mouse.alternate_mouse,
         );
+        ui.clear_attack_move_to_mode();
         return WindowMsgHandled::Handled;
     }
 
@@ -1132,11 +1133,13 @@ pub fn left_hud_input(
         return WindowMsgHandled::Handled;
     }
 
-    match msg {
+    let result = match msg {
         WindowMessage::MiddleDown => WindowMsgHandled::Ignored,
         WindowMessage::None | WindowMessage::MouseEntering | WindowMessage::MouseLeaving => {
             refresh_radar_cursor(msg, ui);
-            WindowMsgHandled::Handled
+            // ControlBarCallback.cpp:109 returns directly from this case, before
+            // the end-of-function attack-move clear.
+            return WindowMsgHandled::Handled;
         }
         WindowMessage::MousePos => {
             left_hud_handle_mouse_pos(window, data1, ui);
@@ -1148,7 +1151,14 @@ pub fn left_hud_input(
         }
         WindowMessage::LeftUp | WindowMessage::RightUp => WindowMsgHandled::Handled,
         _ => WindowMsgHandled::Ignored,
+    };
+    if result == WindowMsgHandled::Handled {
+        // C++ LeftHUDInput reaches clearAttackMoveToMode after handled minimap
+        // traffic, including button releases and clicks whose radar conversion
+        // did not produce a world position.
+        ui.clear_attack_move_to_mode();
     }
+    result
 }
 
 fn left_hud_handle_mouse_pos(
@@ -1253,7 +1263,6 @@ fn left_hud_handle_mouse_down(
                     pending_power.source_object_id,
                 )));
                 ui.clear_pending_special_power();
-                ui.clear_attack_move_to_mode();
                 return;
             }
         }
@@ -1264,7 +1273,6 @@ fn left_hud_handle_mouse_down(
                     world_pos.clone(),
                 )));
                 ui.clear_pending_command();
-                ui.clear_attack_move_to_mode();
                 return;
             }
         }
@@ -1272,7 +1280,6 @@ fn left_hud_handle_mouse_down(
         emitted_messages.push(GameMessage::new(GameMessageType::DoMoveTo(world_pos)));
     }
 
-    ui.clear_attack_move_to_mode();
 }
 /// Receiving control-bar operations; no global callback owner exists.
 pub fn show_control_bar_receiving(

@@ -426,9 +426,15 @@ impl<'a> CommandExecutor<'a> {
 
         Ok(if any {
             // C++ CommandXlat.cpp:460-508 MSG_DO_FORCE_ATTACK_GROUND:
-            // PerUnitSound VoiceBombard when valid, else ThingTemplate VoiceAttack.
-            // MSG_DO_WEAPON_AT_LOCATION / AttackPosition also start from VoiceAttack.
-            let bombard = units.iter().any(|&id| {
+            // the FIRST non-ignored object tries VoiceBombard with skip already
+            // set; when invalid it falls through to that same object's fixed
+            // VoiceAttack. A later object's valid VoiceBombard is never scanned.
+            let first = units.iter().copied().find(|&id| {
+                self.game_logic
+                    .host_object(id)
+                    .is_some_and(|o| !o.is_kind_of(KindOf::IgnoredInGui))
+            });
+            let bombard = first.is_some_and(|id| {
                 self.game_logic.host_object(id).is_some_and(|o| {
                     crate::game_logic::audio_dispatch_impl::resolve_receiving_unit_voice(
                         o.get_template(),

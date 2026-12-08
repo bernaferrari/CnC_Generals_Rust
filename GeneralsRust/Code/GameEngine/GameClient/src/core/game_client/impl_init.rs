@@ -1634,7 +1634,6 @@ impl GameClient {
         let result = operation(&mut effects, &mut self.window_videos.control_bar);
         owner.complete_event_callbacks(&mut effects);
         drop(effects);
-        self.menu_manager.complete_keyboard_changes(owner);
         for message in messages {
             self.message_stream.append_message_value(message);
         }
@@ -1709,7 +1708,6 @@ impl GameClient {
         let result = owner.with_shell_effects_mut(&mut effects, operation);
         owner.complete_event_callbacks(&mut effects);
         drop(effects);
-        self.menu_manager.complete_keyboard_changes(owner);
         for message in messages {
             self.message_stream.append_message_value(message);
         }
@@ -1756,7 +1754,6 @@ impl GameClient {
         };
         owner.complete_event_callbacks(&mut effects);
         drop(effects);
-        self.menu_manager.complete_keyboard_changes(owner);
         for message in messages {
             self.message_stream.append_message_value(message);
         }
@@ -2017,7 +2014,7 @@ impl GameClient {
                 request,
                 emitted,
             );
-            yielded.set(host.has_requests() || !menus.keyboard_changes.is_empty() || matches!(result, Some(game_engine::common::message_stream::WindowInputDispatchResult::RankScienceAccepted)));
+            yielded.set(host.has_requests() || matches!(result, Some(game_engine::common::message_stream::WindowInputDispatchResult::RankScienceAccepted)));
             result
         };
         let mut receiving_pick_view = pick_view.cloned();
@@ -2055,7 +2052,6 @@ impl GameClient {
             .map_err(|error| {
                 GameClientError::SubsystemError(format!("Message stream update failed: {error}"))
             })?;
-        self.menu_manager.complete_keyboard_changes(owner);
         if playback {
             if let PropagationProgress::Complete(messages) = &mut progress {
                 messages.retain(|message| {

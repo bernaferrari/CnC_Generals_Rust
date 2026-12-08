@@ -20,11 +20,11 @@ pub enum UnitVoiceSlot {
     AttackAir,
     /// ThingTemplate `VoiceGuard`.
     Guard,
-    /// Per-unit / `VoiceEnter`.
+    /// Per-unit `VoiceEnter` (MSG_ENTER never reads fixed TTAUDIO_voiceEnter).
     Enter,
     /// Per-unit `VoiceEnterHostile`.
     EnterHostile,
-    /// Per-unit / `VoiceGarrison`.
+    /// Per-unit `VoiceGarrison` (MSG_ENTER never reads TTAUDIO_voiceGarrison).
     Garrison,
     /// Per-unit `VoiceGetHealed`.
     GetHealed,
@@ -171,34 +171,39 @@ pub(crate) fn resolve_admitted_per_unit_sound(
         .map(str::to_owned)
 }
 
-/// C++ pickAndPlayUnitVoiceResponse checks the per-unit slot first, then the
-/// fixed ThingTemplate voice slot. Both come from this Object's own template.
+fn fixed_template_audio_type(
+    slot: UnitVoiceSlot,
+) -> Option<game_engine::common::thing::thing_template::ThingTemplateAudioType> {
+    use game_engine::common::thing::thing_template::ThingTemplateAudioType as Audio;
+
+    match slot {
+        UnitVoiceSlot::Select => Some(Audio::VoiceSelect),
+        UnitVoiceSlot::Move => Some(Audio::VoiceMove),
+        UnitVoiceSlot::Attack => Some(Audio::VoiceAttack),
+        UnitVoiceSlot::AttackAir => Some(Audio::VoiceAttackAir),
+        UnitVoiceSlot::Guard => Some(Audio::VoiceGuard),
+        UnitVoiceSlot::Created => Some(Audio::VoiceCreated),
+        UnitVoiceSlot::TaskComplete => Some(Audio::VoiceTaskComplete),
+        _ => None,
+    }
+}
+
+/// Resolve the exact C++ slot source from this Object's own template. Command
+/// translation reads the fixed ThingTemplate audio array for Select, Move,
+/// Attack, AttackAir, Guard, Created and TaskComplete; every other slot here is
+/// a `UnitSpecificSounds` lookup. There is no cross-fallback between the two.
 pub(crate) fn resolve_receiving_unit_voice(
     template: &crate::game_logic::ThingTemplate,
     slot: UnitVoiceSlot,
 ) -> Option<String> {
-    use game_engine::common::thing::thing_template::ThingTemplateAudioType as Audio;
-
     if let Some(receiving) = &template.receiving_client_template {
-        if let Some(name) = receiving
+        if let Some(field) = fixed_template_audio_type(slot) {
+            return receiving.audio_event(field).and_then(nonempty_event_name);
+        }
+        return receiving
             .per_unit_sound_event(slot.ini_key())
             .filter(|name| !name.is_empty())
-        {
-            return Some(name.to_owned());
-        }
-        let field = match slot {
-            UnitVoiceSlot::Select => Audio::VoiceSelect,
-            UnitVoiceSlot::Move => Audio::VoiceMove,
-            UnitVoiceSlot::Attack => Audio::VoiceAttack,
-            UnitVoiceSlot::AttackAir => Audio::VoiceAttackAir,
-            UnitVoiceSlot::Guard => Audio::VoiceGuard,
-            UnitVoiceSlot::Enter | UnitVoiceSlot::EnterHostile => Audio::VoiceEnter,
-            UnitVoiceSlot::Garrison => Audio::VoiceGarrison,
-            UnitVoiceSlot::Created => Audio::VoiceCreated,
-            UnitVoiceSlot::TaskComplete => Audio::VoiceTaskComplete,
-            _ => return None,
-        };
-        return receiving.audio_event(field).and_then(nonempty_event_name);
+            .map(str::to_owned);
     }
     #[cfg(test)]
     {
@@ -217,9 +222,15 @@ pub fn set_test_template_voice(
 ) {
     let event_name = event_name.into();
     AUDIO_DISPATCH_OVERRIDES.with_borrow_mut(|overrides| {
-        overrides
-            .template_voice
-            .insert((template_name.to_owned(), slot), event_name);
+        if fixed_template_audio_type(slot).is_some() {
+            overrides
+                .template_voice
+                .insert((template_name.to_owned(), slot), event_name);
+        } else {
+            overrides
+                .per_unit_sound
+                .insert((template_name.to_owned(), slot.ini_key().to_owned()), event_name);
+        }
     });
 }
 
@@ -302,20 +313,9 @@ fn named_template_voice(
     tmpl: &game_engine::common::thing::thing_template::ThingTemplate,
     slot: UnitVoiceSlot,
 ) -> Option<String> {
-    match slot {
-        UnitVoiceSlot::Select => tmpl.get_voice_select().and_then(nonempty_event_name),
-        UnitVoiceSlot::Move => tmpl.get_voice_move().and_then(nonempty_event_name),
-        UnitVoiceSlot::Attack => tmpl.get_voice_attack().and_then(nonempty_event_name),
-        UnitVoiceSlot::AttackAir => tmpl.get_voice_attack_air().and_then(nonempty_event_name),
-        UnitVoiceSlot::Guard => tmpl.get_voice_guard().and_then(nonempty_event_name),
-        UnitVoiceSlot::Enter | UnitVoiceSlot::EnterHostile => {
-            tmpl.get_voice_enter().and_then(nonempty_event_name)
-        }
-        UnitVoiceSlot::Garrison => tmpl.get_voice_garrison().and_then(nonempty_event_name),
-        UnitVoiceSlot::Created => tmpl.get_voice_created().and_then(nonempty_event_name),
-        UnitVoiceSlot::TaskComplete => tmpl.get_voice_task_complete().and_then(nonempty_event_name),
-        _ => None,
-    }
+    fixed_template_audio_type(slot)
+        .and_then(|field| tmpl.audio_event(field))
+        .and_then(nonempty_event_name)
 }
 
 /// Resolve the authored Voice.ini event for a live host unit.
@@ -324,10 +324,23 @@ fn named_template_voice(
 /// and never invented `UnitVoiceSelect|Move|Attack`.
 #[cfg(test)]
 pub fn resolve_unit_voice_event(template_name: &str, slot: UnitVoiceSlot) -> Option<String> {
-    if let Some(over) = AUDIO_DISPATCH_OVERRIDES.with_borrow(|overrides| {
+    let fixed_slot = fixed_template_audio_type(slot).is_some();
+    if fixed_slot {
+        if let Some(over) = AUDIO_DISPATCH_OVERRIDES.with_borrow(|overrides| {
+            overrides
+                .template_voice
+                .get(&(template_name.to_owned(), slot))
+                .cloned()
+        }) {
+            if over.is_empty() {
+                return None;
+            }
+            return Some(over);
+        }
+    } else if let Some(over) = AUDIO_DISPATCH_OVERRIDES.with_borrow(|overrides| {
         overrides
-            .template_voice
-            .get(&(template_name.to_owned(), slot))
+            .per_unit_sound
+            .get(&(template_name.to_owned(), slot.ini_key().to_owned()))
             .cloned()
     }) {
         if over.is_empty() {
@@ -339,13 +352,11 @@ pub fn resolve_unit_voice_event(template_name: &str, slot: UnitVoiceSlot) -> Opt
     if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
         if let Some(factory) = guard.as_ref() {
             if let Some(tmpl) = factory.find_effective_template(template_name) {
+                if fixed_slot {
+                    return named_template_voice(tmpl.as_ref(), slot);
+                }
                 let key = slot.ini_key().to_string();
-                if let Some(name) = tmpl.get_per_unit_sound(&key).and_then(nonempty_event_name) {
-                    return Some(name);
-                }
-                if let Some(name) = named_template_voice(tmpl.as_ref(), slot) {
-                    return Some(name);
-                }
+                return tmpl.get_per_unit_sound(&key).and_then(nonempty_event_name);
             }
         }
     }
@@ -885,6 +896,23 @@ mod tests {
         assert!(!is_invented_unit_voice_name(&select));
         assert_ne!(select, "AmericaInfantryRangerVoiceSelect");
         assert_ne!(select, "UnitVoiceSelect");
+        clear_test_template_voices();
+    }
+
+    #[test]
+    fn fixed_voice_slot_ignores_same_named_per_unit_sound() {
+        clear_test_template_voices();
+        set_test_template_voice(
+            "AmericaInfantryRanger",
+            UnitVoiceSlot::Select,
+            "FixedVoiceSelect",
+        );
+        set_test_per_unit_sound("AmericaInfantryRanger", "VoiceSelect", "PerUnitVoiceSelect");
+        assert_eq!(
+            resolve_unit_voice_event("AmericaInfantryRanger", UnitVoiceSlot::Select).as_deref(),
+            Some("FixedVoiceSelect"),
+            "C++ SELECT_TEAM reads TTAUDIO_voiceSelect, never the UnitSpecificSounds key"
+        );
         clear_test_template_voices();
     }
 

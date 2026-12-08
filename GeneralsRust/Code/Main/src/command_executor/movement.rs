@@ -159,27 +159,29 @@ impl<'a> CommandExecutor<'a> {
         best.map(|(id, _)| id)
     }
 
-    fn force_move_has_crush_target(&self, units: &[ObjectId], dest: Vec3) -> bool {
+    fn force_move_crushers(&self, units: &[ObjectId], dest: Vec3) -> Vec<ObjectId> {
         use game_engine::common::game_common::Relationship;
         let Some(tid) = self.dest_drawable_at(dest) else {
-            return false;
+            return Vec::new();
         };
         let Some(target) = self.game_logic.host_object(tid) else {
-            return false;
+            return Vec::new();
         };
-        for &uid in units {
-            if uid == tid {
-                continue;
-            }
-            let Some(unit) = self.game_logic.host_object(uid) else {
-                continue;
-            };
-            let ally = self.game_logic.object_relationship(unit, target) == Relationship::Allies;
-            if unit.can_crush_or_squish(target, ally) {
-                return true;
-            }
-        }
-        false
+        units
+            .iter()
+            .copied()
+            .filter(|&uid| {
+                if uid == tid {
+                    return false;
+                }
+                let Some(unit) = self.game_logic.host_object(uid) else {
+                    return false;
+                };
+                let ally =
+                    self.game_logic.object_relationship(unit, target) == Relationship::Allies;
+                unit.can_crush_or_squish(target, ally)
+            })
+            .collect()
     }
 
     /// C++ `KINDOF_PRODUCED_AT_HELIPAD` — authored KindOf bit (hq-mzd8i).
@@ -809,10 +811,10 @@ impl<'a> CommandExecutor<'a> {
             return CommandResult::InvalidCommand;
         }
         self.apply_player_stealth_mood_delay(&moved);
-        let crush = self.force_move_has_crush_target(&moved, destination);
-        if crush {
+        let crushers = self.force_move_crushers(&moved, destination);
+        if !crushers.is_empty() {
             self.game_logic.queue_picked_unit_voice(
-                &moved,
+                &crushers,
                 crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Crush,
             );
         } else {

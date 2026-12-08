@@ -1874,8 +1874,9 @@ fn group_move_and_attack_voice_come_from_first_selected_unit() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(module_path!(), "group_move_and_attack_voice_come_from_first_selected_unit", || {
         // C++ pickAndPlayUnitVoiceResponse (CommandXlat.cpp:404-412, 500-508):
         // the base VoiceMove / VoiceAttack is adopted only while soundToPlayPtr
-        // is null, so the FIRST selected unit with a voice supplies the event,
-        // its ObjectID and the speaker — never the last.
+        // is null. Since missing fixed voices still yield a non-null NoSound
+        // object, the FIRST selected unit supplies the event, its ObjectID and
+        // the speaker — never the last.
         use super::CommandExecutor;
         use crate::command_system::CommandResult;
         use crate::game_logic::audio_dispatch_impl::{

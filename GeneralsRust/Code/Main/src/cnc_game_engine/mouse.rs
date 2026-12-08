@@ -347,7 +347,10 @@ fn lookat_scroll_world_delta(
                 1.0,
             )
     };
-    let aspect = width / height;
+    // C++ `View::getWidth()/getHeight()` returns Int, so the aspect division is
+    // integer-truncated before being widened to Real (1 at 1920x1080), not the
+    // fractional display ratio.
+    let aspect = (width as i32 / height as i32) as f32;
     let world = view_plane_point(Vec2::new(
         width + screen_scroll.x * SCROLL_RESOLUTION,
         height + screen_scroll.y * SCROLL_RESOLUTION * aspect,

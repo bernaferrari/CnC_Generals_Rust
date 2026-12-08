@@ -3,15 +3,12 @@
 use crate::gui::game_window::WindowEventEffects;
 use crate::game_text::GameText;
 use crate::gui::gadgets::ComboBoxItem;
-use crate::gui::gadgets::KeyModifiers;
 use crate::gui::{
     GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled, WindowWidget,
     queue_shell_pop, queue_shell_shutdown_complete, show_shell_map_if_available,
     write_input_focus_response,
 };
-use crate::message_stream::meta_event::{
-    CommandMapEntry, get_command_map_entries, reset_command_map_entries, update_command_map_entry,
-};
+use crate::message_stream::meta_event::{CommandMapEntry, get_command_map_entries};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -53,19 +50,6 @@ const CATEGORIES: [(&str, &str); 8] = [
     ("Development", "DEVELOPMENT"),
 ];
 
-pub(crate) enum KeyboardMapChange {
-    Assign { name: String, key: u32, modifiers: u32 },
-    Reset,
-}
-
-pub(crate) fn refresh_after_binding_changes(
-    owner: &crate::gui::window_manager::WindowManagerOwner,
-    entries: Vec<CommandMapEntry>,
-) {
-    let handle = keyboard_options_menu_state(Some(owner));
-    let mut state = handle.lock().unwrap_or_else(|error| error.into_inner());
-    refresh_selected_command_after_update(&mut state, entries);
-}
 
 pub(crate) struct KeyboardOptionsMenuState {
     parent_id: i32,
@@ -352,28 +336,6 @@ fn update_selected_command(state: &mut KeyboardOptionsMenuState) {
     set_window_enabled(&state.text_assign_hotkey, true);
 }
 
-fn refresh_selected_command_after_update(
-    state: &mut KeyboardOptionsMenuState,
-    entries: Vec<CommandMapEntry>,
-) {
-    let selected_index = state.selected_command_index;
-    populate_command_list(state, entries);
-    let Some(selected_index) = selected_index else {
-        return;
-    };
-    let Some(window) = state.list_command.as_ref() else {
-        return;
-    };
-    let mut guard = window.borrow_mut();
-    if let Some(list_box) = guard.list_box_mut() {
-        let _ = list_box.select_index(
-            selected_index.min(state.visible_commands.len().saturating_sub(1)),
-            KeyModifiers::none(),
-        );
-    }
-    drop(guard);
-    update_selected_command(state);
-}
 
 fn should_ignore_assignment_key(key: u32) -> bool {
     matches!(
@@ -585,7 +547,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keyboard_options_assign_and_reset_change_only_the_receiving_gameplay_map() {
+    fn keyboard_options_assign_and_reset_never_change_command_maps() {
         use crate::core::game_client::ClientInputAuthority;
         use crate::gui::callbacks::menu_callbacks::MenuManager;
         use crate::gui::window_manager::WindowManagerOwner;
@@ -625,15 +587,15 @@ mod tests {
                 WindowMsgHandled::Handled,
             );
             drop(effects);
-            manager.complete_keyboard_changes(&owner);
         };
         let lookup = |manager: &MenuManager, key: u8| {
             lookup_receiving_command_map(&manager.command_map, key.into(), 0, COMMAND_MAP_USABLE_GAME, true)
         };
         assert_eq!(lookup(&receiving, b'A').as_deref(), Some("SELECT_ALL"));
+        assert_eq!(lookup(&receiving, b'B'), None);
         press(&mut receiving, assign);
-        assert_eq!(lookup(&receiving, b'A'), None);
-        assert_eq!(lookup(&receiving, b'B').as_deref(), Some("SELECT_ALL"));
+        assert_eq!(lookup(&receiving, b'A').as_deref(), Some("SELECT_ALL"));
+        assert_eq!(lookup(&receiving, b'B'), None);
         assert_eq!(lookup(&peer, b'A').as_deref(), Some("SELECT_ALL"));
         assert_eq!(lookup(&peer, b'B'), None);
         press(&mut receiving, reset);
@@ -723,11 +685,9 @@ pub fn keyboard_options_menu_system(
             }
 
             if control_id == state.button_reset_all_id {
-                if let Some(menus) = effects.menus.as_mut() {
-                    menus.keyboard_changes.push(KeyboardMapChange::Reset);
-                } else {
-                    reset_command_map_entries();
-                }
+                // C++ KeyboardOptionsMenu.cpp:639-662 only rebuilds the visible
+                // category/command lists and clears the capture widgets. Despite
+                // its label, Reset All never writes TheMetaMap.
                 state.selected_category_index = 0;
                 populate_category_box(&state);
                 populate_command_list(&mut state, command_entries(effects));
@@ -735,27 +695,8 @@ pub fn keyboard_options_menu_system(
             }
 
             if control_id == state.button_assign_id {
-                let Some(selected_index) = state.selected_command_index else {
-                    return WindowMsgHandled::Handled;
-                };
-                let Some(entry) = state.visible_commands.get(selected_index).cloned() else {
-                    return WindowMsgHandled::Handled;
-                };
-                let Some(key) = state.pending_key else {
-                    return WindowMsgHandled::Handled;
-                };
-                let modifiers = state.pending_mod_state;
-                if let Some(menus) = effects.menus.as_mut() {
-                    menus.keyboard_changes.push(KeyboardMapChange::Assign {
-                        name: entry.name,
-                        key,
-                        modifiers,
-                    });
-                } else if update_command_map_entry(&entry.category, &entry.display_name, key, modifiers) {
-                    refresh_selected_command_after_update(&mut state, command_entries(effects));
-                } else {
-                    clear_assign_hotkey_entry(&state);
-                }
+                // C++ KeyboardOptionsMenu.cpp:635-637 is an empty stub: the
+                // composed capture is never written back to TheMetaMap.
                 return WindowMsgHandled::Handled;
             }
 

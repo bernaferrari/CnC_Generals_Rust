@@ -1577,11 +1577,13 @@ impl GameLogic {
         use crate::game_logic::audio_dispatch_impl::{
             resolve_receiving_unit_voice, resolve_terrorist_in_car_voice,
         };
-        // C++ pickAndPlayUnitVoiceResponse (CommandXlat.cpp:404-412, 500-508):
-        // the base VoiceMove / VoiceAttack(Air) is adopted only `if (!soundToPlayPtr)`
-        // and skip-slots break outright, so the FIRST selected unit that resolves
-        // the picked voice supplies the event, its ObjectID (voice-stepping
-        // suppression) and the speaker position — never the last.
+        // C++ assigns skip-slot voices before testing whether the authored
+        // event is valid (`getPerUnitSound` and the fixed `getVoice*` accessors
+        // both yield a non-null NoSound object). The first eligible Object
+        // therefore owns the slot even when it is silent; scanning must not
+        // continue to a later voiced unit. Conditional weapon/salvage upgrades
+        // are the only callers that still search for an authored event here.
+        let first_unit_wins = first_unit_voice_slot_even_when_silent(slot);
         let mut chosen = None;
         for &id in unit_ids {
             let Some(obj) = self.objects.get(&id) else {
@@ -1590,20 +1592,25 @@ impl GameLogic {
             if obj.is_kind_of(KindOf::IgnoredInGui) {
                 continue;
             }
-            let Some(event) = resolve_receiving_unit_voice(obj.get_template(), slot) else {
-                continue;
-            };
-            chosen = Some((event, id, obj.get_position(), obj.status.is_carbomb));
-            break;
+            let event = resolve_receiving_unit_voice(obj.get_template(), slot);
+            if first_unit_wins {
+                chosen = Some((event, id, obj.get_position(), obj.status.is_carbomb));
+                break;
+            }
+            if let Some(event) = event {
+                chosen = Some((Some(event), id, obj.get_position(), obj.status.is_carbomb));
+                break;
+            }
         }
         if let Some((event, id, pos, is_carbomb)) = chosen {
-            self.queue_audio_event(
-                AudioEventRequest::new(&event)
-                    .with_object(id)
-                    .with_position(pos)
-                    .with_priority(100),
-            );
-            // C++ CommandXlat.cpp:690-728 — IS_CARBOMB layers MiscAudio TerroristInCar*.
+            if let Some(event) = event {
+                self.queue_audio_event(
+                    AudioEventRequest::new(&event)
+                        .with_object(id)
+                        .with_position(pos)
+                        .with_priority(100),
+                );
+            }
             if is_carbomb {
                 let extra = resolve_terrorist_in_car_voice(
                     &self.world_services.common().ini.misc_audio.read(),
@@ -1620,6 +1627,43 @@ impl GameLogic {
             }
         }
     }
+}
+
+/// CommandXlat skip slots and fixed low-priority base voices bind their Object
+/// before audio validity is known. Conditional attack/salvage upgrades are
+/// excluded because their C++ guard is the weapon/damage or explicit validity
+/// test, not mere membership in the selection.
+fn first_unit_voice_slot_even_when_silent(
+    slot: crate::game_logic::audio_dispatch_impl::UnitVoiceSlot,
+) -> bool {
+    use crate::game_logic::audio_dispatch_impl::UnitVoiceSlot as Slot;
+
+    matches!(
+        slot,
+        Slot::Select
+            | Slot::Move
+            | Slot::Attack
+            | Slot::AttackAir
+            | Slot::Guard
+            | Slot::Enter
+            | Slot::EnterHostile
+            | Slot::Garrison
+            | Slot::GetHealed
+            | Slot::Unload
+            | Slot::Crush
+            | Slot::Supply
+            | Slot::Repair
+            | Slot::BuildResponse
+            | Slot::Created
+            | Slot::Create
+            | Slot::CombatDrop
+            | Slot::HackInternet
+            | Slot::PrimaryWeaponMode
+            | Slot::SecondaryWeaponMode
+            | Slot::TertiaryWeaponMode
+            | Slot::Bombard
+            | Slot::TaskComplete
+    )
 }
 
 /// C++ `Object::isMassSelectable` (`Object.cpp:3024-3026`):
@@ -2016,6 +2060,28 @@ mod select_object_cpp_parity_tests {
                     queued_select_voices(&logic),
                     vec![TEST_VOICE_SELECT],
                     "re-click already-selected must replay VoiceSelect"
+                );
+                clear_test_template_voices();
+            },
+        );
+    }
+
+    #[test]
+    fn first_local_select_voice_slot_preserves_authored_silence() {
+        crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+            module_path!(),
+            "first_local_select_voice_slot_preserves_authored_silence",
+            || {
+                bind_select_voice();
+                let mut logic = two_player_logic();
+                let silent = spawn(&mut logic, "SelectParityBuilding", 0, 0.0);
+                let voiced = spawn(&mut logic, "SelectParityUnit", 0, 10.0);
+                logic.queued_audio_events.clear();
+                logic.queue_create_selected_group_voice(&[silent, voiced]);
+                assert!(
+                    queued_select_voices(&logic).is_empty(),
+                    "C++ binds the first unit's VoiceSelect slot before validity; its silence suppresses later voices: {:?}",
+                    logic.queued_audio_events
                 );
                 clear_test_template_voices();
             },
