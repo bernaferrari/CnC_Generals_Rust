@@ -421,7 +421,7 @@ impl HostSpecialPowerStrikeRegistry {
             next_radiation_id,
             radiation_fields,
             radiation_fields_spawned_total,
-            0, // radiation_objects_spawned residual (legacy wrapper)
+            radiation_objects_spawned,
             radiation_damage_applications_total,
             1,
             Vec::new(),

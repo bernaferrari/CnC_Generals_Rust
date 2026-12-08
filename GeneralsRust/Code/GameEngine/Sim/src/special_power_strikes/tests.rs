@@ -134,3 +134,14 @@ fn neutron_blast_damage_falls_off_with_distance() {
     assert!(near > 0.0);
     assert!(far <= near);
 }
+
+#[test]
+fn restore_from_snapshot_with_radiation_preserves_radiation_objects_spawned() {
+    let mut registry = HostSpecialPowerStrikeRegistry::default();
+    registry.restore_from_snapshot_with_radiation(7, Vec::new(), 3, Vec::new(), 5, 11, 13);
+    assert_eq!(registry.next_id, 7);
+    assert_eq!(registry.next_radiation_id, 3);
+    assert_eq!(registry.radiation_fields_spawned_total, 5);
+    assert_eq!(registry.radiation_objects_spawned, 11);
+    assert_eq!(registry.radiation_damage_applications_total, 13);
+}
