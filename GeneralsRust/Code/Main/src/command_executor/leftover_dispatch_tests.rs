@@ -151,6 +151,15 @@ fn self_destruct_transfers_to_living_ally() {
     let id = logic
         .create_object_for_player("RangerSD", 0, Vec3::ZERO)
         .expect("unit");
+    // C++ GameLogicDispatch.cpp:1773-1777: an ally for whom
+    // hasSinglePlayerBeenDefeated() is true is skipped, so the receiving
+    // ally must own at least one object to be a living transfer target.
+    let ally_unit = logic
+        .create_object_for_player("RangerSD", 1, Vec3::ZERO)
+        .expect("ally unit");
+    if let Some(obj) = logic.host_object_mut(ally_unit) {
+        obj.owner_player_id = Some(1);
+    }
     let result = CommandExecutor::new(&mut logic, 0)
         .execute_command(command(
             0,
