@@ -361,9 +361,16 @@ impl Locomotor {
         current_angle: Real,
         goal_pos: Coord3D,
         condition: BodyDamageType,
+        bounding_circle_radius: Real,
     ) -> Real {
         let turn_rate = self.get_max_turn_rate(condition);
-        self.rotate_obj_around_loco_pivot(current_pos, current_angle, goal_pos, turn_rate)
+        self.rotate_obj_around_loco_pivot(
+            current_pos,
+            current_angle,
+            goal_pos,
+            turn_rate,
+            bounding_circle_radius,
+        )
     }
 
     /// Rotate object around its locomotor pivot point.
@@ -375,6 +382,7 @@ impl Locomotor {
         current_angle: Real,
         goal_pos: Coord3D,
         max_turn_rate: Real,
+        bounding_circle_radius: Real,
     ) -> Real {
         let mut offset = self.template.turn_pivot_offset;
         if self.is_braking() {
@@ -382,8 +390,7 @@ impl Locomotor {
         }
 
         if offset.abs() > 0.0001 {
-            let radius = self.close_enough_dist.max(1.0);
-            let turn_point_offset = offset * radius;
+            let turn_point_offset = offset * bounding_circle_radius;
             let dir_x = current_angle.cos();
             let dir_y = current_angle.sin();
             let turn_x = current_pos.x + dir_x * turn_point_offset;

@@ -2445,13 +2445,19 @@ impl GameLogic {
                             if allow_2d_motive {
                                 // Leftover Other/Hover (move_ground.rs:511-531):
                                 // threshold = per-frame goalSpeed * parse_duration_real.
+                                // Sim keeps the C++ ground plane in XY; Main's
+                                // horizontal plane is XZ, so swizzle at the boundary.
+                                let slide_current =
+                                    Vec3::new(current_pos.x, current_pos.z, current_pos.y);
+                                let slide_target =
+                                    Vec3::new(flat_target.x, flat_target.z, flat_target.y);
                                 let sliding = generals_sim::object::locomotor_motion::evaluate_ultra_accurate_slide(
                                     obj.loco_appearance,
                                     obj.ultra_accurate,
                                     obj.ultra_accurate_slide_factor(),
                                     slide_goal_speed,
-                                    current_pos,
-                                    flat_target,
+                                    slide_current,
+                                    slide_target,
                                 );
                                 // C++ Other caches its force direction before rotation
                                 // (Locomotor.cpp:2346), except the close slide override.

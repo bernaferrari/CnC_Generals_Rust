@@ -205,6 +205,17 @@ impl Locomotor {
             }
         }
 
+        let (pivot_radius, object_major_radius) = object
+            .as_ref()
+            .map(|obj| {
+                let geometry = obj.get_geometry_info();
+                (
+                    geometry.get_bounding_circle_radius(),
+                    geometry.get_major_radius(),
+                )
+            })
+            .unwrap_or((0.0, 0.0));
+
         if blocked {
             if let Some(physics) = physics.as_mut() {
                 physics.with(|p| p.scrub_velocity_2d(desired_speed))?;
@@ -217,8 +228,13 @@ impl Locomotor {
                         .map(|o| o.penalty)
                         .unwrap_or_else(movement_penalty_damage_state),
                 );
-                let rotation =
-                    self.rotate_obj_around_loco_pivot(current, current_angle, target, turn);
+                let rotation = self.rotate_obj_around_loco_pivot(
+                    current,
+                    current_angle,
+                    target,
+                    turn,
+                    pivot_radius,
+                );
                 if observations.is_some() {
                     if let Some(owner) = object.as_deref_mut() {
                         if let Some(observations) = observations.as_deref_mut() {
@@ -319,16 +335,6 @@ impl Locomotor {
 
         let allow_2d = self.template.allow_motive_force_while_airborne || !treat_as_airborne;
 
-        let (pivot_radius, object_major_radius) = object
-            .as_ref()
-            .map(|obj| {
-                let geometry = obj.get_geometry_info();
-                (
-                    geometry.get_bounding_circle_radius(),
-                    geometry.get_major_radius(),
-                )
-            })
-            .unwrap_or((0.0, 0.0));
 
         let (mut pos, mut angle, mut speed) = if allow_2d {
             self.dispatch_appearance_move(

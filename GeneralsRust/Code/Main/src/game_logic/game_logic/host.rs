@@ -1423,15 +1423,19 @@ impl GameLogic {
     /// world). Idempotent per bundle — a live world resetting itself must
     /// not push a duplicate active-stack entry.
 
-    /// Bind this instance's WorldServices (nested CommonServices) and MainServices
-    /// for the duration of `f` only. Nested restore is stack-based; a peer
-    /// instance left alive on the same thread cannot observe these binds after
+    /// Bind this instance's WorldServices (nested CommonServices), MainServices,
+    /// and logic random stream for the duration of `f` only. Nested restore is
+    /// stack-based; a peer instance left alive on the same thread cannot observe
+    /// these binds after
     /// return. Prefer this over leaving services published until Drop.
     pub fn with_own_services<R>(&self, f: impl FnOnce() -> R) -> R {
         let world = std::sync::Arc::clone(&self.world_services);
         let main = std::sync::Arc::clone(&self.main_services);
+        let logic_random = self.logic_random.clone();
         crate::main_services::with_main_services(&main, || {
-            gamelogic::system::engine_stores::with_world_services(&world, f)
+            gamelogic::system::engine_stores::with_world_services(&world, || {
+                game_engine::common::random_value::with_session_random(&logic_random, f)
+            })
         })
     }
 
@@ -1439,8 +1443,11 @@ impl GameLogic {
     pub(crate) fn with_own_services_mut<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let world = std::sync::Arc::clone(&self.world_services);
         let main = std::sync::Arc::clone(&self.main_services);
+        let logic_random = self.logic_random.clone();
         crate::main_services::with_main_services(&main, || {
-            gamelogic::system::engine_stores::with_world_services(&world, || f(self))
+            gamelogic::system::engine_stores::with_world_services(&world, || {
+                game_engine::common::random_value::with_session_random(&logic_random, || f(self))
+            })
         })
     }
 

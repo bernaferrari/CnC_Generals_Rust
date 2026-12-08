@@ -716,18 +716,19 @@ pub fn apply_host_locomotor_binding(
 
 /// C++ Locomotor ctor: random angle offset + increment / wanderLengthFactor.
 fn seed_wander_phase(object: &mut crate::game_logic::object::Object, wander_length_factor: f32) {
-    use crate::game_logic::host_rng_residual::{pure_logic_random_int, pure_logic_random_real};
-    let seed = object.id.0;
+    use game_engine::common::random_value::{
+        get_game_logic_random_value, get_game_logic_random_value_real,
+    };
     let pi = std::f32::consts::PI;
-    object.wander_angle_offset = pure_logic_random_real(seed, 20, -pi / 6.0, pi / 6.0);
+    object.wander_angle_offset = get_game_logic_random_value_real(-pi / 6.0, pi / 6.0);
     let wander_len = if wander_length_factor.abs() < 1.0e-6 {
         1.0
     } else {
         wander_length_factor
     };
     object.wander_offset_increment =
-        (pi / 40.0) * (pure_logic_random_real(seed, 21, 0.8, 1.2) / wander_len);
-    object.wander_offset_increasing = pure_logic_random_int(seed, 22, 0, 1) != 0;
+        (pi / 40.0) * (get_game_logic_random_value_real(0.8, 1.2) / wander_len);
+    object.wander_offset_increasing = get_game_logic_random_value(0, 1) != 0;
 }
 
 fn same_host_locomotor_behavior(left: &LocomotorDefinition, right: &LocomotorDefinition) -> bool {
@@ -1530,13 +1531,49 @@ mod tests {
         );
         assert!(
             obj.wander_offset_increment > 0.0,
-            "wander phase increment must be unique-seeded"
+            "wander phase increment must come from the shared logic stream"
         );
         assert_eq!(
             obj.loco_appearance,
             crate::game_logic::LocomotorAppearance::LegsTwo
         );
     }
+    #[test]
+    fn wander_phase_consumes_three_shared_logic_draws_in_cpp_order() {
+        use game_engine::common::random_value::{RandomState, with_logic_rng_owner};
+
+        let mut stream = RandomState::default();
+        let mut expected_stream = stream.clone();
+        let pi = std::f32::consts::PI;
+        let expected_angle = expected_stream.next_real(-pi / 6.0, pi / 6.0);
+        let expected_factor = expected_stream.next_real(0.8, 1.2);
+        let expected_increasing = expected_stream.next_int(0, 1) != 0;
+        let expected_words = expected_stream.seed_words();
+
+        let binding = fixture_locomotor_binding(BASIC_HUMAN_LOCOMOTOR).expect("binding");
+        let mut object = Object::new(
+            ThingTemplate::new("SharedStreamWanderProbe"),
+            ObjectId(339),
+            Team::USA,
+        );
+        with_logic_rng_owner(&mut stream, || {
+            apply_host_locomotor_binding(&mut object, &binding);
+        });
+
+        let wander_len = if binding.wander_length_factor.abs() < 1.0e-6 {
+            1.0
+        } else {
+            binding.wander_length_factor
+        };
+        assert_eq!(object.wander_angle_offset, expected_angle);
+        assert_eq!(
+            object.wander_offset_increment,
+            (pi / 40.0) * (expected_factor / wander_len)
+        );
+        assert_eq!(object.wander_offset_increasing, expected_increasing);
+        assert_eq!(stream.seed_words(), expected_words);
+    }
+
 
     #[test]
     fn authored_wander_width_preserves_cpp_zero_default_and_explicit_value() {

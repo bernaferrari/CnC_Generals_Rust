@@ -418,7 +418,7 @@ pub fn evaluate_approach_brake(facts: ApproachBrakeFacts) -> ApproachBrakeDecisi
 }
 
 /// ULTRA_ACCURATE close slide admission in Locomotor.cpp:2344-2361. The
-/// shipped production host admits the slide for Other and Hover appearances.
+/// positions use the C++ ground-plane convention: X/Y horizontal, Z vertical.
 pub fn evaluate_ultra_accurate_slide(
     appearance: LocomotorAppearance,
     ultra_accurate: bool,
@@ -437,7 +437,7 @@ pub fn evaluate_ultra_accurate_slide(
     }
     let frames = LOGICFRAMES_PER_SECOND as f32;
     let slide_thresh = (slide_goal_speed / frames) * slide_factor;
-    (target.x - current.x).abs() <= slide_thresh && (target.z - current.z).abs() <= slide_thresh
+    (target.x - current.x).abs() <= slide_thresh && (target.y - current.y).abs() <= slide_thresh
 }
 
 /// Scalar force step shared by the 2D appearance movers. The host multiplies
@@ -696,7 +696,15 @@ mod tests {
             3.0,
             30.0,
             Vec3::ZERO,
-            Vec3::new(2.9, 0.0, -2.9),
+            Vec3::new(2.9, -2.9, 100.0),
+        ));
+        assert!(!evaluate_ultra_accurate_slide(
+            LocomotorAppearance::Hover,
+            true,
+            3.0,
+            30.0,
+            Vec3::ZERO,
+            Vec3::new(1.0, 3.1, 0.0),
         ));
         assert!(!evaluate_ultra_accurate_slide(
             LocomotorAppearance::Treads,

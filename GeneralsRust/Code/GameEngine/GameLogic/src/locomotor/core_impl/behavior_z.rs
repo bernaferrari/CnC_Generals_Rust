@@ -115,9 +115,15 @@ impl Locomotor {
                     snapped_z: Some(self.preferred_height + surface_ht),
                 }
             }
-            LocomotorBehaviorZ::SmoothRelativeToHighestLayer => {
-                self.lift_relative_to_layer(current_pos, goal_pos, condition, gravity, vel_z, true)
-            }
+            LocomotorBehaviorZ::SmoothRelativeToHighestLayer => self.lift_relative_to_layer(
+                current_pos,
+                goal_pos,
+                condition,
+                gravity,
+                vel_z,
+                true,
+                layer,
+            ),
             LocomotorBehaviorZ::SurfaceRelativeHeight | LocomotorBehaviorZ::AbsoluteHeight => {
                 self.lift_relative_to_layer(
                     current_pos,
@@ -126,6 +132,7 @@ impl Locomotor {
                     gravity,
                     vel_z,
                     false,
+                    layer,
                 )
             }
         }
@@ -139,6 +146,7 @@ impl Locomotor {
         gravity: Real,
         vel_z: Real,
         highest_layer: bool,
+        object_layer: crate::common::PathfindLayerEnum,
     ) -> BehaviorZResult {
         if self.preferred_height == 0.0 && !self.uses_precise_z_pos() {
             return BehaviorZResult {
@@ -153,7 +161,11 @@ impl Locomotor {
         let surface_ht = if highest_layer {
             TheTerrainLogic::get()
                 .map(|terrain| {
-                    let layer = terrain.get_highest_layer_for_destination(&current_pos);
+                    let layer = if object_layer == crate::common::PathfindLayerEnum::Ground {
+                        terrain.get_highest_layer_for_destination(&current_pos)
+                    } else {
+                        object_layer
+                    };
                     terrain.get_layer_height(current_pos.x, current_pos.y, layer)
                 })
                 .unwrap_or(0.0)

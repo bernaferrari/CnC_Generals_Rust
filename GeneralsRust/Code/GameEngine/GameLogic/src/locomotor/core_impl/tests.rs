@@ -80,6 +80,26 @@ mod tests {
         assert_eq!(loco.get_appearance(), LocomotorAppearance::LegsTwo);
         assert!(loco.get_legal_surfaces() & SURFACE_GROUND != 0);
     }
+    #[test]
+    fn pivot_rotation_uses_object_bounding_circle_radius() {
+        let mut template = LocomotorTemplate::new("PivotRadius".into());
+        template.turn_pivot_offset = 1.0;
+        let mut loco = Locomotor::new(Arc::new(template));
+
+        let rotated = loco.rotate_obj_around_loco_pivot(
+            Coord3D::ZERO,
+            0.0,
+            Coord3D::new(0.0, 10.0, 0.0),
+            100.0,
+            10.0,
+        );
+
+        assert!(
+            (rotated - std::f32::consts::FRAC_PI_4 * 3.0).abs() < 0.00001,
+            "pivot at the object's 10-unit bounding radius must measure the goal from (10, 0), got {rotated}"
+        );
+    }
+
 
     #[test]
     fn test_damage_affects_speed() {
