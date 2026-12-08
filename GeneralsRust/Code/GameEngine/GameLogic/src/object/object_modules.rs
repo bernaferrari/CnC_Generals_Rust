@@ -1787,7 +1787,7 @@ mod disguise_tests {
         // This query holds the Object borrow even while the module is busy.
         assert_eq!(
             target.read().unwrap().identity_to_copy_for_disguise(),
-            Some(expected)
+            Some(expected.clone())
         );
         assert_eq!(
             peer.read().unwrap().identity_to_copy_for_disguise(),
@@ -1797,12 +1797,12 @@ mod disguise_tests {
             })
         );
         runtime.set_disguise(None, 13);
+        // C++ disguiseAsObject(NULL) is a no-op while the disguise-in
+        // transition is still pending (m_disguised is false), so the pending
+        // identity remains the one another disguiser copies.
         assert_eq!(
             target.read().unwrap().identity_to_copy_for_disguise(),
-            Some(DisguiseIdentity {
-                template_name: "GLAVehicleBombTruck".into(),
-                player_index: 1,
-            })
+            Some(expected)
         );
     }
 }
