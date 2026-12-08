@@ -662,10 +662,6 @@ impl ScriptActionDispatcher<'_> {
             }
         }
 
-        if let Ok(mut team) = team_arc.write() {
-            team.set_active();
-        }
-
         if primary_transport_id.is_some() {
             let member_ids = if let Ok(team) = team_arc.read() {
                 team.get_members().to_vec()
@@ -729,14 +725,21 @@ impl ScriptActionDispatcher<'_> {
                     }
                 }
             }
-        } else if created_any && need_move_to_destination {
-            if let Ok(group_arc) = self.create_ai_group_from_team(&team_name) {
-                if let Ok(group) = group_arc.write() {
-                    group.group_move_to_position(
-                        &destination,
-                        false,
-                        CommandSourceType::FromScript,
-                    );
+        } else {
+            // C++ ScriptActions.cpp:757-759 activates the reinforcement team only
+            // in the no-transport branch; transport delivery states activate it later.
+            if let Ok(mut team) = team_arc.write() {
+                team.set_active();
+            }
+            if created_any && need_move_to_destination {
+                if let Ok(group_arc) = self.create_ai_group_from_team(&team_name) {
+                    if let Ok(group) = group_arc.write() {
+                        group.group_move_to_position(
+                            &destination,
+                            false,
+                            CommandSourceType::FromScript,
+                        );
+                    }
                 }
             }
         }

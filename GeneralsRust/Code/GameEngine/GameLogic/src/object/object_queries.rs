@@ -163,15 +163,9 @@ impl Object {
         if other.is_undetected_defector() {
             return Relationship::Allies;
         }
-        if Arc::ptr_eq(my_team, their_team) {
-            return Relationship::Allies;
-        }
         let (Ok(my_team), Ok(their_team)) = (my_team.read(), their_team.read()) else {
             return Relationship::Neutral;
         };
-        if my_team.get_id() == their_team.get_id() {
-            return Relationship::Allies;
-        }
         if let Some(override_relation) = my_team.override_relationship_with_team(&their_team) {
             return override_relation;
         }

@@ -142,13 +142,13 @@ impl ScriptVariables {
 
     pub fn increment_counter(&mut self, name: &str, amount: i32) -> GameLogicResult<()> {
         let counter = self.counter_mut(name)?;
-        counter.value = counter.value.saturating_add(amount);
+        counter.value = counter.value.wrapping_add(amount);
         Ok(())
     }
 
     pub fn decrement_counter(&mut self, name: &str, amount: i32) -> GameLogicResult<()> {
         let counter = self.counter_mut(name)?;
-        counter.value = counter.value.saturating_sub(amount);
+        counter.value = counter.value.wrapping_sub(amount);
         Ok(())
     }
 
@@ -425,5 +425,23 @@ mod tests {
         variables.set_flag("overflow-a", true).unwrap();
         assert_eq!(variables.allocate_flag("overflow-b").unwrap(), 0);
         assert_eq!(variables.flag("").map(|flag| flag.value), Some(true));
+    }
+
+    #[test]
+    fn counter_increment_and_decrement_wrap_at_i32_bounds() {
+        let mut variables = ScriptVariables::default();
+
+        variables.set_counter("wrap", i32::MAX).unwrap();
+        variables.increment_counter("wrap", 1).unwrap();
+        assert_eq!(
+            variables.counter("wrap").map(|counter| counter.value),
+            Some(i32::MIN)
+        );
+
+        variables.decrement_counter("wrap", 1).unwrap();
+        assert_eq!(
+            variables.counter("wrap").map(|counter| counter.value),
+            Some(i32::MAX)
+        );
     }
 }

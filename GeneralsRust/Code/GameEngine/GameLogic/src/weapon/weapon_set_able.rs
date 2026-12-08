@@ -883,9 +883,6 @@ fn object_apparent_controller_relationship(
     let source_team = source.get_team()?;
     let source_team_guard = source_team.read().ok()?;
     Some(match world {
-        Some(_) if source_team_guard.get_id() == apparent_team_guard.get_id() => {
-            Relationship::Allies
-        }
         Some(_) => source_team_guard
             .override_relationship_with_team(&apparent_team_guard)
             .unwrap_or_else(|| {

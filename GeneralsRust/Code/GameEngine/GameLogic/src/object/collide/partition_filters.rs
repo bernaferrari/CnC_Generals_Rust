@@ -698,18 +698,11 @@ pub(crate) fn partition_target_is_hidden(
             let (Some(source_team), Some(apparent_team)) = (source.get_team(), apparent_team) else {
                 return Ok(false);
             };
-            if Arc::ptr_eq(&source_team, &apparent_team) {
-                return Ok(false);
-            }
             let source_team = source_team.try_read().map_err(|_| "stealth source team borrowed")?;
             let apparent_team = apparent_team.try_read().map_err(|_| "apparent garrison team borrowed")?;
-            let relation = if source_team.get_id() == apparent_team.get_id() {
-                Relationship::Allies
-            } else {
-                source_team
-                    .override_relationship_with_team(&apparent_team)
-                    .unwrap_or_else(|| observer_guard.get_relationship_with_team(&apparent_team))
-            };
+            let relation = source_team
+                .override_relationship_with_team(&apparent_team)
+                .unwrap_or_else(|| observer_guard.get_relationship_with_team(&apparent_team));
             Ok(relation == Relationship::Enemies)
         },
     )
@@ -2262,5 +2255,51 @@ mod tests {
             .unwrap()
             .set_override_team_relationship(32, Relationship::Allies);
         assert!(!hidden());
+    }
+
+    #[test]
+    fn stealthed_container_same_team_id_override_is_enemy() {
+        let player0 = Arc::new(RwLock::new(Player::new(0)));
+        let player1 = Arc::new(RwLock::new(Player::new(1)));
+        let source_team = team_for_player("SameIdSourceTeam", 33, 0);
+        let apparent_team = team_for_player("SameIdApparentTeam", 33, 1);
+        player0
+            .write()
+            .unwrap()
+            .set_default_team(Some(Arc::clone(&source_team)));
+        player1
+            .write()
+            .unwrap()
+            .set_default_team(Some(Arc::clone(&apparent_team)));
+        source_team
+            .write()
+            .unwrap()
+            .set_override_team_relationship(33, Relationship::Enemies);
+        let mut players = crate::player::PlayerList::new();
+        players.add_player(Arc::clone(&player0));
+        players.add_player(Arc::clone(&player1));
+
+        let source = owned_filter_object(93_301, "STRUCTURE", Arc::clone(&source_team));
+        let container = owned_filter_object(93_302, "STRUCTURE", Arc::clone(&apparent_team));
+        let passenger = owned_filter_object(93_303, "INFANTRY", Arc::clone(&apparent_team));
+        passenger
+            .write()
+            .unwrap()
+            .set_status(ObjectStatusMaskType::STEALTHED, true);
+        let contain: Arc<Mutex<dyn ContainModuleInterface>> =
+            Arc::new(Mutex::new(TestStealthContain {
+                contained: vec![93_303],
+                apparent_player: Arc::clone(&player1),
+                stealth_units: 1,
+            }));
+        container.write().unwrap().set_contain(Some(contain));
+        let objects = HashMap::from([(93_303, Arc::clone(&passenger))]);
+
+        assert!(partition_target_is_hidden(
+            &source.read().unwrap(),
+            &container.read().unwrap(),
+            &|id| players.get_player(id).cloned(),
+            &|id| objects.get(&id).cloned(),
+        ).unwrap());
     }
 }

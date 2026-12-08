@@ -3180,3 +3180,58 @@ mod visibility_tests {
         });
     }
 }
+
+#[cfg(test)]
+mod relationship_tests {
+    use super::super::*;
+    use crate::common::Relationship;
+    use crate::team::Team;
+    use std::sync::{Arc, RwLock};
+
+    fn same_team_id_objects() -> (Arc<RwLock<Team>>, Arc<RwLock<Team>>, Object, Object) {
+        let source_team = Arc::new(RwLock::new(Team::new("SameIdSource".into(), 501)));
+        let target_team = Arc::new(RwLock::new(Team::new("SameIdTarget".into(), 501)));
+        source_team
+            .write()
+            .unwrap()
+            .set_controlling_player_id(Some(7));
+        target_team
+            .write()
+            .unwrap()
+            .set_controlling_player_id(Some(7));
+
+        let mut source = Object::new_test(95_001, 100.0);
+        let mut target = Object::new_test(95_002, 100.0);
+        source.team_pin = Some(Arc::clone(&source_team));
+        target.team_pin = Some(Arc::clone(&target_team));
+        (source_team, target_team, source, target)
+    }
+
+    #[test]
+    fn same_team_id_team_override_wins_before_player_fallback() {
+        let (source_team, _target_team, source, target) = same_team_id_objects();
+        source_team
+            .write()
+            .unwrap()
+            .set_override_team_relationship(501, Relationship::Enemies);
+
+        assert_eq!(
+            source.relationship_to_with_players(&target, &crate::player::PlayerList::new()),
+            Relationship::Enemies
+        );
+    }
+
+    #[test]
+    fn same_team_id_player_override_wins_before_player_fallback() {
+        let (source_team, _target_team, source, target) = same_team_id_objects();
+        source_team
+            .write()
+            .unwrap()
+            .set_override_player_relationship(7, Relationship::Enemies);
+
+        assert_eq!(
+            source.relationship_to_with_players(&target, &crate::player::PlayerList::new()),
+            Relationship::Enemies
+        );
+    }
+}
