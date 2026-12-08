@@ -1027,6 +1027,8 @@ fn particle_cannon_host_path_queues_and_completes() {
     game_logic.frame = crate::game_logic::special_power_strikes::particle_next_pulse_frame(
         PARTICLE_BEAM_TRAVEL_FRAMES,
         1,
+        PARTICLE_BEAM_TRAVEL_FRAMES
+            + crate::game_logic::special_power_strikes::PARTICLE_BEAM_ORBITAL_LIFETIME_FRAMES,
     );
     game_logic.update_special_power_strikes();
     let after_second = game_logic

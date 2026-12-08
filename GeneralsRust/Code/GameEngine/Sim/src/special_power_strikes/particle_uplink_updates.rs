@@ -242,7 +242,7 @@ impl HostSpecialPowerStrikeRegistry {
                 field.last_scorch_position = epicenter;
                 field.last_scorch_radius = scorch_r;
                 let scheduled =
-                    particle_next_scorch_frame(field.spawn_frame, field.scorch_marks_made);
+                    particle_next_scorch_frame(field.spawn_frame, field.scorch_marks_made, field.expires_frame);
                 field.next_scorch_frame = scheduled;
                 events.push(HostParticleScorchRevealEvent {
                     field_id: field.id,

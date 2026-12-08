@@ -13,7 +13,7 @@ impl GameLogic {
                 self.idle_group_member_with_effects(
                     id,
                     crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT,
-                    None,
+                    false,
                     effects,
                 )?;
             }

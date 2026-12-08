@@ -631,19 +631,35 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
                 )
             })
         };
+        let member_count = names.len();
         obj.locomotor_set_names = names;
         obj.selected_locomotor_definition = None;
         obj.cur_locomotor_name = selected.clone();
         obj.jet_ai.cur_locomotor_set = Some(token.to_string());
+        // C++ chooseLocomotorSetExplicit constructs a Locomotor for every
+        // member in declaration order (3 logic-stream draws each) before the
+        // active pick; seed the full set, not just the active member.
+        let mut active_wander = None;
         if let Some(name) = selected {
             if let Some(binding) =
                 crate::game_logic::locomotor_bootstrap::resolve_host_locomotor_binding_in(
                     store, &name,
                 )
             {
-                crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(obj, &binding);
+                crate::game_logic::locomotor_bootstrap::apply_host_locomotor_facts(obj, &binding);
+                let index = obj
+                    .locomotor_set_names
+                    .iter()
+                    .position(|member| *member == name)
+                    .unwrap_or(0);
+                active_wander = Some((index, binding.wander_length_factor));
             }
         }
+        crate::game_logic::locomotor_bootstrap::seed_locomotor_set_wander_phase(
+            obj,
+            member_count,
+            active_wander,
+        );
         obj.precise_z_pos = false;
         obj.no_slow_down_as_approaching_dest = false;
         obj.ultra_accurate = false;
@@ -770,17 +786,33 @@ fn apply_locomotor_set_for_cell_change(
         (None, None) => false,
         _ => true,
     };
+    let member_count = names.len();
     obj.locomotor_set_names = names;
     obj.selected_locomotor_definition = None;
     obj.cur_locomotor_name = selected.clone();
     obj.jet_ai.cur_locomotor_set = Some(token.to_string());
+    // C++ chooseLocomotorSetExplicit constructs a Locomotor for every member
+    // in declaration order (3 logic-stream draws each) before the active
+    // pick; seed the full set, not just the active member.
+    let mut active_wander = None;
     if let Some(name) = selected {
         if let Some(binding) =
             crate::game_logic::locomotor_bootstrap::resolve_host_locomotor_binding_in(store, &name)
         {
-            crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(obj, &binding);
+            crate::game_logic::locomotor_bootstrap::apply_host_locomotor_facts(obj, &binding);
+            let index = obj
+                .locomotor_set_names
+                .iter()
+                .position(|member| *member == name)
+                .unwrap_or(0);
+            active_wander = Some((index, binding.wander_length_factor));
         }
     }
+    crate::game_logic::locomotor_bootstrap::seed_locomotor_set_wander_phase(
+        obj,
+        member_count,
+        active_wander,
+    );
     if changed {
         obj.precise_z_pos = false;
         obj.no_slow_down_as_approaching_dest = false;

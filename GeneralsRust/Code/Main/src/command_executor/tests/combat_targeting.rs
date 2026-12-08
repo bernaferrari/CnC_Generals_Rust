@@ -1405,10 +1405,12 @@ fn stop_delays_mood_for_unstealthed_stealth_unit() {
     assert_eq!(exec.execute_stop(&[a]).unwrap(), CommandResult::Success);
     let u = logic.host_object(a).unwrap();
     assert_eq!(u.ai_state(), AIState::Idle);
-    // now=100 + delay 45 + skew 0
-    assert_eq!(
-        u.next_mood_check_time, 145,
-        "player stop should delay mood until stealth window"
+    // C++: now + delay 45 + GameLogicRandomValue(0, 30) shared-stream draw.
+    assert!(
+        u.next_mood_check_time >= frame + 45
+            && u.next_mood_check_time <= frame + 45 + 30,
+        "player stop should delay mood until stealth window plus the logic-stream draw: {}",
+        u.next_mood_check_time
     );
 }
 #[test]
@@ -1782,7 +1784,8 @@ fn move_delays_mood_for_unstealthed_stealth_unit() {
     assert!(
         exec.execute_move(&[a], Vec3::new(50.0, 0.0, 0.0)).unwrap() == CommandResult::Success);
     let u = logic.host_object(a).unwrap();
-    assert_eq!(u.next_mood_check_time, 80); // 50+30+0
+    // C++: now(50) + delay 30 + GameLogicRandomValue(0, 30) shared-stream draw.
+    assert!(u.next_mood_check_time >= 80 && u.next_mood_check_time <= 110);
 }
 
 #[test]

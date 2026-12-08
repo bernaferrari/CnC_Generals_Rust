@@ -2058,6 +2058,25 @@ impl GameLogic {
                 .locomotor_name
                 .as_deref()
                 .and_then(|name| self.resolve_receiving_locomotor(name));
+            // C++ AIUpdate ctor → chooseLocomotorSet(LOCOMOTORSET_NORMAL)
+            // constructs a Locomotor for every member of the set in
+            // declaration order (3 logic-stream draws each, AIUpdate.cpp
+            // :813-827 → Locomotor.cpp:647-649) before the active pick.
+            // Capture the member count/index before `template` moves into
+            // the Object.
+            let loco_set_member_count = template.locomotor_set_names.len().max(1);
+            let loco_set_active_index = if template.locomotor_set_names.is_empty() {
+                // Legacy fixture without an authored SET row: the active
+                // binding is the set's only member.
+                Some(0)
+            } else {
+                template.locomotor_name.as_deref().and_then(|name| {
+                    template
+                        .locomotor_set_names
+                        .iter()
+                        .position(|member| member == name)
+                })
+            };
             // C++ Object.cpp:160-497 / onObjectCreated: create policy comes
             // from ThingTemplate INI (AutoChooseSources, FireOCLAfterWeaponCooldown).
             // Name residuals below are missing-INI fallbacks only.
@@ -2172,9 +2191,14 @@ impl GameLogic {
             // Locomotor catalog → host Movement + braking/wander/damaged.
             // Fail-closed: only when template sets locomotor_name and store resolves.
             if let Some(binding) = loco_binding {
-                crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(
+                crate::game_logic::locomotor_bootstrap::apply_host_locomotor_facts(
                     &mut object,
                     &binding,
+                );
+                crate::game_logic::locomotor_bootstrap::seed_locomotor_set_wander_phase(
+                    &mut object,
+                    loco_set_member_count,
+                    loco_set_active_index.map(|index| (index, binding.wander_length_factor)),
                 );
             } else if let Some(stats) = movement_stats {
                 object.movement.max_speed = stats.max_speed;

@@ -1226,17 +1226,19 @@ impl GameLogic {
         Ok(true)
     }
 
-    /// C++ AIGroup.cpp:2042-2061 groupIdle stealth mood delay for one unit:
-    /// CAN_STEALTH + canAutoAcquire + not STEALTHED/DETECTED and
+    /// C++ AIGroup.cpp:1711-1714 / 2057-2060 stealth mood delay for one
+    /// unit: CAN_STEALTH + canAutoAcquire + not STEALTHED/DETECTED and
     /// !canAutoAcquireWhileStealthed delays the mood check by the
-    /// StealthUpdate's StealthDelay plus `skew`.
+    /// StealthUpdate's StealthDelay plus one shared logic-stream draw
+    /// `GameLogicRandomValue(0, LOGICFRAMES_PER_SECOND)` — consumed only for
+    /// eligible units, in selection order.
     pub fn unit_command_apply_stealth_mood_delay(
         &mut self,
         id: ObjectId,
         now_frame: u32,
-        skew: u32,
     ) -> bool {
         use game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE_STEALTHED;
+        let logic_random = self.logic_random.clone();
         let Some(unit) = self.objects.get_mut(&id) else {
             return false;
         };
@@ -1252,7 +1254,11 @@ impl GameLogic {
             && !unit.status.detected
             && !auto_acquire_while_stealthed
         {
-            unit.next_mood_check_time = now_frame.wrapping_add(stealth_delay).wrapping_add(skew);
+            let random_frames =
+                logic_random.next_int(0, generals_sim::time::LOGIC_HZ as i32) as u32;
+            unit.next_mood_check_time = now_frame
+                .wrapping_add(stealth_delay)
+                .wrapping_add(random_frames);
             return true;
         }
         false

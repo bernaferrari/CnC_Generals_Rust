@@ -3500,7 +3500,7 @@ fn factory_exit_shape(shape: &PlacementShape, width: f32) -> Option<PlacementSha
     let offset = shape.major + half;
     Some(PlacementShape {
         x: shape.x + shape.angle.cos() * offset,
-        z: shape.z - shape.angle.sin() * offset,
+        z: shape.z + shape.angle.sin() * offset,
         // C++ keeps the source geometry type for the exit rectangle, so its
         // vertical position and max-height-above carry over unchanged.
         y: shape.y,

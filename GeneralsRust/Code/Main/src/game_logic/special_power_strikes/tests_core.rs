@@ -271,8 +271,8 @@ fn particle_cannon_params_match_retail_continuous_beam() {
     let death = particle_death_frame(100);
     assert_eq!(death, 100 + PARTICLE_BEAM_ORBITAL_LIFETIME_FRAMES);
     assert!((particle_width_scalar(100, death) - 0.0).abs() < 0.01);
-    assert_eq!(particle_next_scorch_frame(100, 0), 101);
-    assert_eq!(particle_next_scorch_frame(100, 10), 182);
+    assert_eq!(particle_next_scorch_frame(100, 0, death), 101);
+    assert_eq!(particle_next_scorch_frame(100, 10, death), 182);
     // Original C++ component witnesses, not a pulse-index approximation.
     let building = Vec3::new(10., 30., 20.);
     let target = Vec3::new(110., 70., 80.);
@@ -291,8 +291,8 @@ fn particle_cannon_params_match_retail_continuous_beam() {
     assert!((midpoint.x - 115.718819).abs() < 0.0002);
     assert!((midpoint.z - 83.4313049).abs() < 0.0002);
     // Fractional nextFactor schedule residual.
-    assert_eq!(particle_next_pulse_frame(100, 0), 101); // strict forward when 0
-    assert_eq!(particle_next_pulse_frame(100, 20), 182);
+    assert_eq!(particle_next_pulse_frame(100, 0, death), 101); // strict forward when 0
+    assert_eq!(particle_next_pulse_frame(100, 20, death), 182);
 }
 
 #[test]
@@ -502,7 +502,7 @@ fn puc_disabled_aborts_live_beam_matches_cpp_mask() {
 }
 
 #[test]
-fn particle_cannon_owner_disable_starts_decay_and_stops_pulses() {
+fn particle_cannon_owner_disable_abort_keeps_pulses_through_shortened_tail() {
     let mut reg = HostSpecialPowerStrikeRegistry::new();
     let target = Vec3::ZERO;
     let spawn = 10;
@@ -529,15 +529,44 @@ fn particle_cannon_owner_disable_starts_decay_and_stops_pulses() {
 
     let abort_frame = spawn + 3;
     reg.abort_beam_fields_on_owner_disable(abort_frame, |id| id == ObjectId(1));
-    let field = &reg.beam_fields()[0];
-    assert_eq!(field.start_decay_frame, abort_frame);
-    assert_eq!(
-        field.expires_frame,
-        abort_frame.saturating_add(PARTICLE_WIDTH_GROW_FRAMES)
+    let death = abort_frame + PARTICLE_BEAM_TRAVEL_FRAMES + PARTICLE_WIDTH_GROW_FRAMES;
+    {
+        let field = &reg.beam_fields()[0];
+        // C++: orbitalDecayStart = now + beamTravelFrames;
+        // orbitalDeathFrame = orbitalDecayStart + widthGrowFrames.
+        assert_eq!(field.start_decay_frame, abort_frame + PARTICLE_BEAM_TRAVEL_FRAMES);
+        assert_eq!(field.expires_frame, death);
+    }
+    // C++ gates pulses only on now <= orbitalDeathFrame: the abort never
+    // suppresses the remaining pulses, it re-times them against the
+    // shortened death frame.
+    let mut frame = reg.beam_fields()[0].next_tick_frame;
+    let mut pulses_after_abort = 0u32;
+    while frame < death && reg.beam_fields()[0].pulses_made < PARTICLE_BEAM_TOTAL_PULSES {
+        let plans = fixture_beam_ticks(&mut reg, frame, &objects);
+        if plans.is_empty() {
+            frame = frame.saturating_add(1);
+            continue;
+        }
+        pulses_after_abort += 1;
+        let hits = plans[0].hits.len() as u32;
+        fixture_beam_complete(
+            &mut reg,
+            field_id,
+            PARTICLE_BEAM_DAMAGE_PER_PULSE * hits as f32,
+            hits,
+            0,
+            frame,
+        );
+        frame = reg.beam_fields()[0].next_tick_frame;
+    }
+    assert!(
+        pulses_after_abort > 0,
+        "C++ keeps emitting damage pulses through the abort decay tail"
     );
-    assert!(fixture_beam_ticks(&mut reg, abort_frame, &objects).is_empty());
-    assert!(fixture_beam_ticks(&mut reg, abort_frame + 1, &objects).is_empty());
-    assert_eq!(reg.beam_fields()[0].pulses_made, 1);
+    assert!(reg.beam_fields()[0].pulses_made > 1);
+    assert!(reg.beam_fields()[0].is_expired(death));
+    assert!(fixture_beam_ticks(&mut reg, death, &objects).is_empty());
 }
 
 #[test]

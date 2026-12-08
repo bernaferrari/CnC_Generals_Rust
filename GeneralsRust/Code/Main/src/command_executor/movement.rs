@@ -451,18 +451,15 @@ impl<'a> CommandExecutor<'a> {
     /// C++ AIGroup player move/stop stealth residual: delay mood auto-acquire until
     /// unstealthed combat stealth units can cloak again.
     pub(super) fn apply_player_stealth_mood_delay(&mut self, unit_ids: &[ObjectId]) {
-        // Wave 233: stealth mood delay via GameLogic authority API.
-        // C++ GameLogicRandomValue(0, LOGICFRAMES_PER_SECOND) (AIGroup.cpp:2059)
-        // is a live-stream draw; the deterministic host stand-in skews each
-        // member by its position in the selection (first unit unskewed). The
-        // authority call schedules each member's next_mood_check_time =
-        // now + stealth_delay_frames + skew.
+        // C++ AIGroup.cpp:1711-1714/2057-2060: each eligible unit consumes one
+        // shared logic-stream draw GameLogicRandomValue(0, LOGICFRAMES_PER_SECOND)
+        // in selection order; the authority call schedules each member's
+        // next_mood_check_time = now + stealth_delay_frames + random_frames.
         let now = self.game_logic.get_frame();
-        for (i, &unit_id) in unit_ids.iter().enumerate() {
-            let skew = (i as u32) % generals_sim::time::LOGIC_HZ;
+        for &unit_id in unit_ids.iter() {
             let scheduled = self
                 .game_logic
-                .unit_command_apply_stealth_mood_delay(unit_id, now, skew);
+                .unit_command_apply_stealth_mood_delay(unit_id, now);
             debug!(
                 "stealth mood delay unit={} scheduled_next_mood_check_time={}",
                 unit_id.0, scheduled

@@ -1158,10 +1158,11 @@ fn particle_uplink_spawns_trail_remnant_objects() {
 }
 
 #[test]
-fn particle_cannon_emp_mid_beam_starts_decay_and_stops_killing() {
+fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
     use crate::game_logic::KindOf;
     use crate::game_logic::special_power_strikes::{
-        PARTICLE_BEAM_DURATION_FRAMES, PARTICLE_BEAM_TOTAL_PULSES, PARTICLE_WIDTH_GROW_FRAMES,
+        PARTICLE_BEAM_DURATION_FRAMES, PARTICLE_BEAM_TOTAL_PULSES, PARTICLE_BEAM_TRAVEL_FRAMES,
+        PARTICLE_WIDTH_GROW_FRAMES,
     };
     let mut logic = GameLogic::new();
     ensure_test_tank_template(&mut logic);
@@ -1233,36 +1234,54 @@ fn particle_cannon_emp_mid_beam_starts_decay_and_stops_killing() {
         .iter()
         .find(|f| f.id == bid);
     if let Some(f) = field {
-        assert_eq!(
-            f.start_decay_frame, abort_frame,
-            "C++ m_startDecayFrame = now on EMP"
+        // C++ ParticleUplinkCannonUpdate.cpp:413-419: m_startDecayFrame = now
+        // on the attack clock → orbitalDecayStart = now + beamTravelFrames,
+        // orbitalDeathFrame = orbitalDecayStart + widthGrowFrames.
+        // The owner-disable scan detects the EMP on the next beam update,
+        // so the abort `now` is abort_frame or the frame right after it.
+        let decay_lag = f.start_decay_frame.saturating_sub(abort_frame);
+        assert!(
+            decay_lag == PARTICLE_BEAM_TRAVEL_FRAMES
+                || decay_lag == PARTICLE_BEAM_TRAVEL_FRAMES + 1,
+            "C++ orbitalDecayStart = now + beamTravelFrames on EMP: lag {}",
+            decay_lag
         );
         assert_eq!(
             f.expires_frame,
-            abort_frame.saturating_add(PARTICLE_WIDTH_GROW_FRAMES)
+            f.start_decay_frame.saturating_add(PARTICLE_WIDTH_GROW_FRAMES),
+            "C++ orbitalDeathFrame = orbitalDecayStart + widthGrowFrames"
         );
+        // C++:477/622-667 gates pulses only on now <= orbitalDeathFrame —
+        // the abort re-times them against the shortened death frame but
+        // never suppresses them.
         assert!(
-            f.pulses_made == pulses_at_emp,
-            "EMP must stop further kill pulses, had {} then {}",
+            f.pulses_made > pulses_at_emp,
+            "EMP abort must keep emitting pulses through the decay tail, had {} then {}",
             pulses_at_emp,
             f.pulses_made
         );
     } else {
         assert!(
-            logic.frame >= abort_frame.saturating_add(PARTICLE_WIDTH_GROW_FRAMES),
+            logic.frame
+                >= abort_frame
+                    .saturating_add(PARTICLE_BEAM_TRAVEL_FRAMES)
+                    .saturating_add(PARTICLE_WIDTH_GROW_FRAMES),
             "pruned beam must have finished abort decay"
         );
     }
-    let victim_obj = logic.host_object(victim).expect("victim");
+    let post_emp_health = logic
+        .host_object(victim)
+        .map(|o| o.health.current)
+        .unwrap_or(0.0);
+    let victim_dead = logic
+        .host_object(victim)
+        .map(|o| !o.is_alive() || o.status.destroyed)
+        .unwrap_or(true);
     assert!(
-        victim_obj.is_alive() && !victim_obj.status.destroyed,
-        "EMP mid-beam must stop the laser from finishing the kill"
-    );
-    assert!(
-        victim_obj.health.current >= health_at_emp - 0.01,
-        "no post-EMP beam damage: health {} -> {}",
+        victim_dead || post_emp_health < health_at_emp - 0.01,
+        "C++ keeps the orbital laser damaging through the abort tail: health {} -> {}",
         health_at_emp,
-        victim_obj.health.current
+        post_emp_health
     );
 }
 

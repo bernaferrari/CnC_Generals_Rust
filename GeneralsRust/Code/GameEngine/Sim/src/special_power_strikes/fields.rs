@@ -899,14 +899,19 @@ impl HostParticleBeamField {
         }
     }
 
-    /// C++ abort: `m_startDecayFrame = now`, followed by the WidthGrow
-    /// decay tail. Host beam fields begin when the orbit-to-target laser is
-    /// already live, so their abort tail is measured on that beam clock rather
-    /// than the C++ attack-start clock.
+    /// C++ abort (ParticleUplinkCannonUpdate.cpp:405-419): `m_startDecayFrame
+    /// = now` on the attack clock, so the beam-clock visual decay starts at
+    /// `orbitalDecayStart = now + beamTravelFrames` and the orbital laser dies
+    /// at `orbitalDeathFrame = now + beamTravelFrames + widthGrowFrames`.
+    /// The host `start_decay_frame` is the beam-clock decay start (C++
+    /// `orbitalDecayStart`), so the attack-clock guard `m_startDecayFrame >
+    /// now` becomes `decay_start > now + beamTravelFrames`.
     pub fn begin_abort_decay(&mut self, now: u32) {
-        if self.live_decay_start_frame() > now {
-            self.start_decay_frame = now;
-            self.expires_frame = now.saturating_add(PARTICLE_WIDTH_GROW_FRAMES);
+        if self.live_decay_start_frame() > now.saturating_add(PARTICLE_BEAM_TRAVEL_FRAMES) {
+            self.start_decay_frame = now.saturating_add(PARTICLE_BEAM_TRAVEL_FRAMES);
+            self.expires_frame = now
+                .saturating_add(PARTICLE_BEAM_TRAVEL_FRAMES)
+                .saturating_add(PARTICLE_WIDTH_GROW_FRAMES);
         }
     }
 
@@ -933,12 +938,13 @@ impl HostParticleBeamField {
 
     /// True when a damage pulse residual is due.
     ///
-    /// Pulses normally run across the full orbital lifetime. Once the owner
-    /// disable abort starts decay, however, the beam is ending early: no new
-    /// damage pulses are emitted while the visual residual shrinks away.
+    /// C++ ParticleUplinkCannonUpdate.cpp:477/622-667: the damage block is
+    /// gated only by `orbitalBirthFrame <= now <= orbitalDeathFrame` — an
+    /// owner-disable abort shortens the death frame but never suppresses the
+    /// remaining pulses, which are re-timed against the shortened
+    /// `orbitalDeathFrame`.
     pub fn is_due_tick(&self, current_frame: u32) -> bool {
-        !self.was_aborted()
-            && !self.is_expired(current_frame)
+        !self.is_expired(current_frame)
             && self.pulses_made < PARTICLE_BEAM_TOTAL_PULSES
             && current_frame >= self.next_tick_frame
     }
@@ -946,11 +952,12 @@ impl HostParticleBeamField {
     /// True when a scorch mark residual is due (and marks remain).
     ///
     /// Scorch schedule is independent of damage-pulse cap; it runs for the
-    /// beam orbital lifetime, excluding the frame where the decaying beam is
-    /// destroyed before the scorch effect block (C++ update:460–477).
+    /// beam orbital lifetime — including after an owner-disable abort, which
+    /// only shortens `orbitalDeathFrame` — excluding the frame where the
+    /// decaying beam is destroyed before the scorch effect block (C++
+    /// update:460–477).
     pub fn is_due_scorch(&self, current_frame: u32) -> bool {
-        !self.was_aborted()
-            && self.scorch_marks_made < PARTICLE_TOTAL_SCORCH_MARKS
+        self.scorch_marks_made < PARTICLE_TOTAL_SCORCH_MARKS
             && current_frame >= self.next_scorch_frame
             && current_frame < self.expires_frame
     }

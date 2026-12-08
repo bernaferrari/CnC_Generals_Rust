@@ -744,7 +744,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         source: u32,
-        stealth_mood_skew: Option<u32>,
+        stealth_mood_delay: bool,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(member) = self.host_object(id) else {
@@ -755,10 +755,8 @@ impl GameLogic {
         let member_has_ai = member.has_ai_update_interface();
         if member_has_ai {
             self.unit_command_stop_with_source_with_effects(id, source, effects)?;
-            if let Some(skew) = stealth_mood_skew {
-                if self.spawn_identity_matches(id, birth, epoch) {
-                    self.unit_command_apply_stealth_mood_delay(id, self.frame, skew);
-                }
+            if stealth_mood_delay && self.spawn_identity_matches(id, birth, epoch) {
+                self.unit_command_apply_stealth_mood_delay(id, self.frame);
             }
         } else {
             for occupant in self.contained_units_for_interface(id) {

@@ -1593,7 +1593,8 @@ impl HostSpecialPowerStrikeRegistry {
             field.pulses_made = field.pulses_made.saturating_add(1);
             // Fractional nextFactor scheduling residual (C++ orbital lifetime).
             // Also never schedule in the past relative to current_frame.
-            let scheduled = particle_next_pulse_frame(field.spawn_frame, field.pulses_made);
+            let scheduled =
+                particle_next_pulse_frame(field.spawn_frame, field.pulses_made, field.expires_frame);
             field.next_tick_frame = scheduled.max(current_frame.saturating_add(1));
             self.beam_damage_applications_total = self
                 .beam_damage_applications_total

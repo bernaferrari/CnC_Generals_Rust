@@ -690,8 +690,20 @@ pub fn movement_from_store(store: &LocomotorStore, name: &str) -> Option<Locomot
 
 /// Apply every live Object field this binding owns, including damaged
 /// speed/accel, INI Braking, and unique legs-wander phase
-/// (C++ Locomotor.cpp:647-649).
+/// (C++ Locomotor.cpp:647-649). Single-member set shorthand for
+/// [`apply_host_locomotor_facts`] + [`seed_locomotor_set_wander_phase`].
 pub fn apply_host_locomotor_binding(
+    object: &mut crate::game_logic::object::Object,
+    binding: &LocomotorDefinition,
+) {
+    apply_host_locomotor_facts(object, binding);
+    seed_locomotor_set_wander_phase(object, 1, Some((0, binding.wander_length_factor)));
+    object.set_locomotor_physics_options();
+}
+
+/// Apply every non-random live Object field this binding owns (everything
+/// except the wander-phase stream draws).
+pub fn apply_host_locomotor_facts(
     object: &mut crate::game_logic::object::Object,
     binding: &LocomotorDefinition,
 ) {
@@ -710,25 +722,47 @@ pub fn apply_host_locomotor_binding(
         object.close_enough_dist = Some(binding.close_enough_dist);
     }
     object.close_enough_dist_3d = binding.close_enough_dist_3d;
-    seed_wander_phase(object, binding.wander_length_factor);
     object.set_locomotor_physics_options();
 }
 
-/// C++ Locomotor ctor: random angle offset + increment / wanderLengthFactor.
-fn seed_wander_phase(object: &mut crate::game_logic::object::Object, wander_length_factor: f32) {
+/// C++ `AIUpdateInterface::chooseLocomotorSetExplicit` construction-order
+/// wander seeding (AIUpdate.cpp:813-827 → Locomotor.cpp:647-649): every
+/// template in the chosen set constructs its Locomotor — three shared-stream
+/// draws (real angle offset, real increment draw, int increasing flag) — in
+/// declaration order, and only then is the active member picked. `active` is
+/// the `(member_index, wander_length_factor)` of the active binding; its
+/// draws land at its position in the member order. Pass `None` when no
+/// member was activated: the draws are still consumed.
+pub fn seed_locomotor_set_wander_phase(
+    object: &mut crate::game_logic::object::Object,
+    member_count: usize,
+    active: Option<(usize, f32)>,
+) {
     use game_engine::common::random_value::{
         get_game_logic_random_value, get_game_logic_random_value_real,
     };
     let pi = std::f32::consts::PI;
-    object.wander_angle_offset = get_game_logic_random_value_real(-pi / 6.0, pi / 6.0);
-    let wander_len = if wander_length_factor.abs() < 1.0e-6 {
-        1.0
-    } else {
-        wander_length_factor
-    };
-    object.wander_offset_increment =
-        (pi / 40.0) * (get_game_logic_random_value_real(0.8, 1.2) / wander_len);
-    object.wander_offset_increasing = get_game_logic_random_value(0, 1) != 0;
+    let mut active_draws = None;
+    for index in 0..member_count.max(1) {
+        let angle = get_game_logic_random_value_real(-pi / 6.0, pi / 6.0);
+        let increment_draw = get_game_logic_random_value_real(0.8, 1.2);
+        let increasing = get_game_logic_random_value(0, 1) != 0;
+        if active.is_some_and(|(active_index, _)| active_index == index) {
+            active_draws = Some((angle, increment_draw, increasing));
+        }
+    }
+    if let (Some((angle, increment_draw, increasing)), Some((_, wander_length_factor))) =
+        (active_draws, active)
+    {
+        let wander_len = if wander_length_factor.abs() < 1.0e-6 {
+            1.0
+        } else {
+            wander_length_factor
+        };
+        object.wander_angle_offset = angle;
+        object.wander_offset_increment = (pi / 40.0) * (increment_draw / wander_len);
+        object.wander_offset_increasing = increasing;
+    }
 }
 
 fn same_host_locomotor_behavior(left: &LocomotorDefinition, right: &LocomotorDefinition) -> bool {

@@ -653,15 +653,16 @@ pub fn particle_is_fast_drive(last_click_frame: u32, second_last_click_frame: u3
 /// Next absolute frame for the next Particle Uplink damage pulse (fractional residual).
 ///
 /// C++ after each pulse: `nextFactor = damagePulsesMade / totalDamagePulses`,
-/// `m_nextDamagePulseFrame = orbitalBirth + nextFactor * orbitalLifetime`.
-/// Host residual uses the same nextFactor schedule (fail-closed vs full laser
-/// grow/shrink PossibleNextShot timing).
-pub fn particle_next_pulse_frame(spawn_frame: u32, pulses_made: u32) -> u32 {
+/// `m_nextDamagePulseFrame = orbitalBirth + nextFactor * (orbitalDeath -
+/// orbitalBirth)` — the death frame is live, so an owner-disable abort
+/// re-times the remaining pulses against the shortened `orbitalDeathFrame`.
+pub fn particle_next_pulse_frame(spawn_frame: u32, pulses_made: u32, death_frame: u32) -> u32 {
     if PARTICLE_BEAM_TOTAL_PULSES == 0 {
         return spawn_frame.saturating_add(PARTICLE_BEAM_TICK_INTERVAL_FRAMES);
     }
     let factor = (pulses_made as f32) / (PARTICLE_BEAM_TOTAL_PULSES as f32);
-    let offset = (factor * (PARTICLE_BEAM_ORBITAL_LIFETIME_FRAMES as f32)).floor() as u32;
+    let lifetime = death_frame.saturating_sub(spawn_frame) as f32;
+    let offset = (factor * lifetime).floor() as u32;
     let next = spawn_frame.saturating_add(offset);
     // Ensure strictly forward progress of at least 1 frame when pulses remain.
     next.max(spawn_frame.saturating_add(1))
@@ -1199,13 +1200,15 @@ pub fn particle_scorch_radius(spawn_frame: u32, current_frame: u32) -> f32 {
 /// Next absolute frame for the next scorch mark (fractional residual).
 ///
 /// C++ after each scorch: `nextFactor = scorchMarksMade / totalScorchMarks`,
-/// `m_nextScorchMarkFrame = orbitalBirth + nextFactor * orbitalLifetime`.
-pub fn particle_next_scorch_frame(spawn_frame: u32, scorch_marks_made: u32) -> u32 {
+/// `m_nextScorchMarkFrame = orbitalBirth + nextFactor * (orbitalDeath -
+/// orbitalBirth)` — re-timed against the live death frame after an abort.
+pub fn particle_next_scorch_frame(spawn_frame: u32, scorch_marks_made: u32, death_frame: u32) -> u32 {
     if PARTICLE_TOTAL_SCORCH_MARKS == 0 {
         return spawn_frame.saturating_add(PARTICLE_BEAM_ORBITAL_LIFETIME_FRAMES);
     }
     let factor = (scorch_marks_made as f32) / (PARTICLE_TOTAL_SCORCH_MARKS as f32);
-    let offset = (factor * (PARTICLE_BEAM_ORBITAL_LIFETIME_FRAMES as f32)).floor() as u32;
+    let lifetime = death_frame.saturating_sub(spawn_frame) as f32;
+    let offset = (factor * lifetime).floor() as u32;
     let next = spawn_frame.saturating_add(offset);
     next.max(spawn_frame.saturating_add(1))
 }

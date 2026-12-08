@@ -1179,7 +1179,7 @@ fn stealth_mood_delay_skips_while_stealthed_auto_acquire() {
         u.next_mood_check_time = 0;
     }
     assert!(
-        !logic.unit_command_apply_stealth_mood_delay(id, 100, 5),
+        !logic.unit_command_apply_stealth_mood_delay(id, 100),
         "units that auto-acquire while stealthed must not get a stop mood delay"
     );
     assert_eq!(logic.host_object(id).unwrap().next_mood_check_time, 0);
@@ -1211,10 +1211,15 @@ fn stealth_mood_delay_uses_authored_grant_and_live_acquire_mask() {
         unit.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE_NO;
         unit.next_mood_check_time = 0;
     }
-    assert!(logic.unit_command_apply_stealth_mood_delay(ordinary_id, 100, 5));
+    // C++ AIGroup.cpp:1711-1714: one shared logic-stream draw
+    // GameLogicRandomValue(0, 30) per eligible unit — script it to 5.
+    logic.logic_random.script_int(0, 30, 5);
+    assert!(logic.unit_command_apply_stealth_mood_delay(ordinary_id, 100));
     assert_eq!(logic.host_object(ordinary_id).unwrap().next_mood_check_time, 135);
-    assert!(!logic.unit_command_apply_stealth_mood_delay(granted_id, 100, 5));
+    assert!(!logic.unit_command_apply_stealth_mood_delay(granted_id, 100));
     assert_eq!(logic.host_object(granted_id).unwrap().next_mood_check_time, 0);
+    // The ineligible granted unit must not consume a stream draw.
+    assert_eq!(logic.logic_random.script_remaining(), 0);
 }
 
 #[test]

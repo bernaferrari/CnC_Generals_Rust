@@ -597,15 +597,13 @@ impl<'a> CommandExecutor<'a> {
         &mut self,
         units: &[ObjectId],
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        for (index, &id) in units.iter().enumerate() {
-            // C++ GameLogicRandomValue(0, LOGICFRAMES_PER_SECOND)
-            // (AIGroup.cpp:2059) is a live-stream draw; the deterministic host
-            // stand-in skews each member by its position in the selection.
-            let skew = index as u32 % generals_sim::time::LOGIC_HZ;
+        for &id in units.iter() {
+            // C++ AIGroup.cpp:2057-2060: each eligible stealth member consumes
+            // one shared logic-stream draw inside the mood-delay authority.
             self.game_logic.idle_group_member_with_effects(
                 id,
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
-                Some(skew),
+                true,
                 &mut self.ui,
             )?;
         }
