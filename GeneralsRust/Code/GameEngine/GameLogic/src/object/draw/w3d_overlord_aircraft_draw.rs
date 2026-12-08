@@ -114,6 +114,10 @@ impl Module for W3DOverlordAircraftDraw {
     }
 }
 impl DrawModule for W3DOverlordAircraftDraw {
+    fn bind_owner_id(&mut self, owner_id: ObjectID) {
+        W3DOverlordAircraftDraw::bind_owner_id(self, owner_id);
+    }
+
     fn on_drawable_bound_to_object_with_context(
         &mut self,
         binding: &DrawModuleBindingContext,

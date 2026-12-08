@@ -878,6 +878,18 @@ impl Module for W3DTruckDraw {
 }
 
 impl DrawModule for W3DTruckDraw {
+    fn bind_owner_id(&mut self, owner_id: ObjectID) {
+        W3DTruckDraw::bind_owner_id(self, owner_id);
+    }
+
+    fn on_created_with_receiving_sounds(
+        &mut self,
+        landing: Option<&str>,
+        powerslide: Option<&str>,
+    ) {
+        W3DTruckDraw::on_created_with_receiving_sounds(self, landing, powerslide);
+    }
+
     fn native_state_particle_count(&self) -> usize {
         self.base.native_state_particle_count()
             + [self.dust_effect, self.dirt_effect, self.powerslide_effect]

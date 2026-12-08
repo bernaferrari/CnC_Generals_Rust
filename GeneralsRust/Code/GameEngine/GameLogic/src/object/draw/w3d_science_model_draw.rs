@@ -188,6 +188,10 @@ impl Module for W3DScienceModelDraw {
     }
 }
 impl DrawModule for W3DScienceModelDraw {
+    fn bind_owner_id(&mut self, owner_id: ObjectID) {
+        W3DScienceModelDraw::bind_owner_id(self, owner_id);
+    }
+
     fn on_drawable_bound_to_object_with_context(
         &mut self,
         binding: &DrawModuleBindingContext,

@@ -480,6 +480,42 @@ impl Module for W3DTankTruckDraw {
 }
 
 impl DrawModule for W3DTankTruckDraw {
+    fn bind_owner_id(&mut self, owner_id: ObjectID) {
+        W3DTankTruckDraw::bind_owner_id(self, owner_id);
+    }
+
+    fn on_created_with_receiving_sounds(
+        &mut self,
+        landing: Option<&str>,
+        powerslide: Option<&str>,
+    ) {
+        W3DTankTruckDraw::on_created_with_receiving_sounds(self, landing, powerslide);
+    }
+
+    fn set_animation_loop_duration(&mut self, num_frames: u32) {
+        W3DTankTruckDraw::set_animation_loop_duration(self, num_frames);
+    }
+
+    fn set_animation_completion_time(&mut self, num_frames: u32) {
+        W3DTankTruckDraw::set_animation_completion_time(self, num_frames);
+    }
+
+    fn set_animation_frame(&mut self, frame: i32) {
+        W3DTankTruckDraw::set_animation_frame(self, frame);
+    }
+
+    fn show_sub_object(&mut self, name: &str, show: bool) {
+        W3DTankTruckDraw::show_sub_object(self, name, show);
+    }
+
+    fn update_sub_objects(&mut self) {
+        W3DTankTruckDraw::update_sub_objects(self);
+    }
+
+    fn fx_bone_name_for_shot(&self, weapon_slot: usize, barrel_index: i32) -> Option<String> {
+        W3DTankTruckDraw::fx_bone_name_for_shot(self, weapon_slot, barrel_index)
+    }
+
     fn native_state_particle_count(&self) -> usize {
         DrawModule::native_state_particle_count(&self.base)
             + [self.tread_debris_left, self.tread_debris_right]

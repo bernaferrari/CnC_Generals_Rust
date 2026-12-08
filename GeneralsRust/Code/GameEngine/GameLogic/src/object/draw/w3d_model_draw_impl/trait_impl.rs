@@ -58,6 +58,63 @@ impl Module for W3DModelDraw {
 }
 
 impl DrawModule for W3DModelDraw {
+    fn bind_owner_id(&mut self, owner_id: ObjectID) {
+        W3DModelDraw::bind_owner_id(self, owner_id);
+    }
+
+    fn set_animation_loop_duration(&mut self, num_frames: u32) {
+        W3DModelDraw::set_animation_loop_duration(self, num_frames);
+    }
+
+    fn set_animation_completion_time(&mut self, num_frames: u32) {
+        W3DModelDraw::set_animation_completion_time(self, num_frames);
+    }
+
+    fn set_animation_frame(&mut self, frame: i32) {
+        W3DModelDraw::set_animation_frame(self, frame);
+    }
+
+    fn show_sub_object(&mut self, name: &str, show: bool) {
+        W3DModelDraw::show_sub_object(self, name, show);
+    }
+
+    fn update_sub_objects(&mut self) {
+        W3DModelDraw::update_sub_objects(self);
+    }
+
+    fn fx_bone_name_for_shot(&self, weapon_slot: usize, barrel_index: i32) -> Option<String> {
+        W3DModelDraw::fx_bone_name_for_shot(self, weapon_slot, barrel_index)
+    }
+
+    fn set_terrain_decal_type_for_object(
+        &mut self,
+        decal_type: TerrainDecalType,
+        owner: &crate::object::Object,
+    ) -> bool {
+        W3DModelDraw::set_terrain_decal_type_for_object(self, decal_type, owner);
+        true
+    }
+
+    fn terrain_decal_attachment_query(&self) -> Option<AsciiString> {
+        W3DModelDraw::terrain_decal_attachment_query(self)
+    }
+
+    fn prepare_terrain_decal_for_object(
+        &mut self,
+        decal_type: TerrainDecalType,
+        owner: &crate::object::Object,
+        drawable_transform: &Matrix3D,
+        queried_offset: Option<Coord3D>,
+    ) -> Option<crate::object::draw::client_visual::TerrainDecalDesc> {
+        W3DModelDraw::prepare_terrain_decal_for_object(
+            self,
+            decal_type,
+            owner,
+            drawable_transform,
+            queried_offset,
+        )
+    }
+
     fn on_drawable_bound_to_object_with_context(
         &mut self,
         binding: &DrawModuleBindingContext,
@@ -262,8 +319,21 @@ impl DrawModule for W3DModelDraw {
 }
 
 impl ObjectDrawInterface for W3DModelDraw {
-    fn receiving_track_model(&mut self) -> Option<&mut W3DModelDraw> {
-        Some(self)
+    fn bind_receiving_terrain_track(
+        &mut self,
+        bind: &mut dyn FnMut(&str) -> Option<generals_presentation::draw::NativeTerrainTrackBinding>,
+    ) -> bool {
+        W3DModelDraw::bind_receiving_terrain_track(self, |texture| bind(texture))
+    }
+
+    fn receiving_terrain_track(
+        &self,
+    ) -> Option<&generals_presentation::draw::NativeTerrainTrackBinding> {
+        W3DModelDraw::receiving_terrain_track(self)
+    }
+
+    fn receiving_track_obscured_by_shroud(&self) -> bool {
+        W3DModelDraw::track_obscured_by_shroud(self)
     }
 
     fn bind_native_owner(&mut self, owner_id: ObjectID, indicator_rgb: [u8; 3]) {

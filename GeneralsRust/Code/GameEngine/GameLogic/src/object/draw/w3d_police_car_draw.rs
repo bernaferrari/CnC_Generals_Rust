@@ -187,6 +187,18 @@ impl Module for W3DPoliceCarDraw {
     }
 }
 impl DrawModule for W3DPoliceCarDraw {
+    fn bind_owner_id(&mut self, owner_id: ObjectID) {
+        W3DPoliceCarDraw::bind_owner_id(self, owner_id);
+    }
+
+    fn on_created_with_receiving_sounds(
+        &mut self,
+        landing: Option<&str>,
+        powerslide: Option<&str>,
+    ) {
+        W3DPoliceCarDraw::on_created_with_receiving_sounds(self, landing, powerslide);
+    }
+
     fn native_state_particle_count(&self) -> usize {
         DrawModule::native_state_particle_count(&self.base)
     }

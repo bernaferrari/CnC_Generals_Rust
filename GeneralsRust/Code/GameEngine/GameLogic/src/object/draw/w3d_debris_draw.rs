@@ -331,6 +331,10 @@ impl Module for W3DDebrisDraw {
 }
 
 impl DrawModule for W3DDebrisDraw {
+    fn bind_owner_id(&mut self, owner_id: ObjectID) {
+        W3DDebrisDraw::bind_owner_id(self, owner_id);
+    }
+
     fn do_draw_module(
         &mut self,
         transform_mtx: &Matrix3D,

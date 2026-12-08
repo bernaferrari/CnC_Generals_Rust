@@ -821,6 +821,10 @@ impl W3DLaserDraw {
 }
 
 impl DrawModule for W3DLaserDraw {
+    fn bind_owner_id(&mut self, owner_id: ObjectID) {
+        W3DLaserDraw::bind_owner_id(self, owner_id);
+    }
+
     fn do_draw_module(
         &mut self,
         _transform_mtx: &Matrix3D,
@@ -866,6 +870,18 @@ impl DrawModule for W3DLaserDraw {
 impl LaserDrawInterface for W3DLaserDraw {
     fn get_laser_template_width(&self) -> Real {
         W3DLaserDraw::get_laser_template_width(self)
+    }
+
+    fn is_self_dirty(&self) -> bool {
+        W3DLaserDraw::is_self_dirty(self)
+    }
+
+    fn draw_from_update(
+        &mut self,
+        input: LaserDrawInput,
+        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
+    ) {
+        W3DLaserDraw::draw_from_update(self, input, driver);
     }
 }
 

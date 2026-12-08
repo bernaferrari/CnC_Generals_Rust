@@ -280,6 +280,10 @@ impl Module for W3DProjectileStreamDraw {
 }
 
 impl DrawModule for W3DProjectileStreamDraw {
+    fn bind_owner_id(&mut self, owner_id: ObjectID) {
+        W3DProjectileStreamDraw::bind_owner_id(self, owner_id);
+    }
+
     fn do_draw_module(
         &mut self,
         _transform_mtx: &Matrix3D,

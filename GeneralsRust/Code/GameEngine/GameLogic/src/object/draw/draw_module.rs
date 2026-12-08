@@ -296,15 +296,92 @@ pub trait DrawModule: Module {
     fn get_laser_draw_interface_mut(&mut self) -> Option<&mut dyn LaserDrawInterface> {
         None
     }
+
+    /// Original unbound creation callback with receiving template sounds.
+    /// Modules without truck-family sound slots keep the plain creation callback.
+    fn on_created_with_receiving_sounds(
+        &mut self,
+        _landing: Option<&str>,
+        _powerslide: Option<&str>,
+    ) {
+        self.on_object_created();
+    }
+
+    /// Rebind the receiving Object identity on the installed module.
+    /// Modules without owner-dependent state keep the no-op default.
+    fn bind_owner_id(&mut self, _object_id: ObjectID) {}
+
+    /// Set animation to loop in N frames (C++ Drawable::setAnimationLoopDuration).
+    fn set_animation_loop_duration(&mut self, _num_frames: u32) {}
+
+    /// Set animation completion time (C++ Drawable::setAnimationCompletionTime).
+    fn set_animation_completion_time(&mut self, _num_frames: u32) {}
+
+    /// Manually set the current animation to a specific frame.
+    fn set_animation_frame(&mut self, _frame: i32) {}
+
+    /// Show or hide a named sub-object (C++ Drawable::showSubObject).
+    fn show_sub_object(&mut self, _name: &str, _show: bool) {}
+
+    /// Apply pending sub-object visibility changes (C++ Drawable::updateSubObjects).
+    fn update_sub_objects(&mut self) {}
+
+    /// Resolve the firing FX bone for a shot, if this module tracks weapon barrels.
+    fn fx_bone_name_for_shot(&self, _weapon_slot: usize, _barrel_index: i32) -> Option<String> {
+        None
+    }
+
+    /// Preserve requested draw state for an object-aware terrain decal.
+    /// Returns true when the module owns the model-style decal flow and the
+    /// driving Drawable must continue the object-aware allocation sequence.
+    fn set_terrain_decal_type_for_object(
+        &mut self,
+        _decal_type: TerrainDecalType,
+        _owner: &crate::object::Object,
+    ) -> bool {
+        false
+    }
+
+    /// Missing attach-cache query needed by the driving Drawable.
+    fn terrain_decal_attachment_query(&self) -> Option<AsciiString> {
+        None
+    }
+
+    /// C++ setTerrainDecal/adjustTransformMtx using the actual borrowed owner.
+    fn prepare_terrain_decal_for_object(
+        &mut self,
+        _decal_type: TerrainDecalType,
+        _owner: &crate::object::Object,
+        _drawable_transform: &Matrix3D,
+        _queried_offset: Option<Coord3D>,
+    ) -> Option<crate::object::draw::client_visual::TerrainDecalDesc> {
+        None
+    }
 }
 
 /// Interface for full object drawing with model conditions
 ///
 /// Reference: ObjectDrawInterface in DrawModule.h
 pub trait ObjectDrawInterface {
-    /// Borrow the ModelDraw leaf reached by an existing native Draw delegation.
-    fn receiving_track_model(&mut self) -> Option<&mut super::W3DModelDraw> {
+    /// Bind this model's receiving terrain track through the client callback.
+    /// Type-erased replacement for the concrete W3DModelDraw leak.
+    fn bind_receiving_terrain_track(
+        &mut self,
+        _bind: &mut dyn FnMut(&str) -> Option<generals_presentation::draw::NativeTerrainTrackBinding>,
+    ) -> bool {
+        false
+    }
+
+    /// Borrow the installed receiving terrain track binding, if any.
+    fn receiving_terrain_track(
+        &self,
+    ) -> Option<&generals_presentation::draw::NativeTerrainTrackBinding> {
         None
+    }
+
+    /// Whether the receiving track is currently obscured by shroud.
+    fn receiving_track_obscured_by_shroud(&self) -> bool {
+        false
     }
 
     /// Receiving native Object facts, before original onObjectCreated callbacks.
@@ -665,6 +742,19 @@ pub trait LaserDrawInterface {
     /// # Returns
     /// Width of laser beam from template
     fn get_laser_template_width(&self) -> Real;
+
+    /// Whether the laser geometry cache needs a fresh update input.
+    fn is_self_dirty(&self) -> bool {
+        false
+    }
+
+    /// Render the canonical laser using its driving Drawable's current update.
+    fn draw_from_update(
+        &mut self,
+        _input: generals_presentation::draw::LaserDrawInput,
+        _driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
+    ) {
+    }
 }
 
 // `RGBColor` moved to `generals_presentation::draw` under hq-z1ahpj.1

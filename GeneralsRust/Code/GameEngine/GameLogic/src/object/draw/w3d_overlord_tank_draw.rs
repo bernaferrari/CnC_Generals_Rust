@@ -159,6 +159,10 @@ impl Module for W3DOverlordTankDraw {
 }
 
 impl DrawModule for W3DOverlordTankDraw {
+    fn bind_owner_id(&mut self, owner_id: ObjectID) {
+        W3DOverlordTankDraw::bind_owner_id(self, owner_id);
+    }
+
     fn native_state_particle_count(&self) -> usize {
         DrawModule::native_state_particle_count(&self.base)
     }
