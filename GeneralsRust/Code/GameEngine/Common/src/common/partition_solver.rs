@@ -907,8 +907,8 @@ impl BinPartitionSolver {
         self.best_solution.clear();
         let mut data = self.data.clone();
         let mut spaces = self.spaces.clone();
-        data.sort_by(|a, b| b.1.cmp(&a.1));
-        spaces.sort_by(|a, b| b.1.cmp(&a.1));
+        msvc_std_sort_descending(&mut data);
+        msvc_std_sort_descending(&mut spaces);
 
         if self.how_to_solve == SolutionType::PreferFastSolution {
             for entry in &data {
@@ -930,6 +930,107 @@ impl BinPartitionSolver {
 
 /// C++-matching alias used by script load-into-transports.
 pub type TransportPartitionSolver = BinPartitionSolver;
+
+/// MSVC std::sort (VS2003-era Dinkumware STL) replica, descending by `.second`
+/// as the C++ `greater_than` comparator orders it. Rust's `sort_by` is stable
+/// while `std::sort` is not; tie order of equal sizes decides which unit
+/// boards which transport in TEAM_LOAD_TRANSPORTS. Reproduces the documented
+/// classic implementation: median-of-three quicksort that stops partitioning
+/// below `_ISORT_MAX` (32) followed by one insertion-sort pass over the whole
+/// range. For ranges of at most 32 elements this is pure insertion sort —
+/// exactly the C++ behavior for realistic team sizes.
+const MSVC_ISORT_MAX: usize = 32;
+
+fn msvc_greater(a: &(u32, u32), b: &(u32, u32)) -> bool {
+    // C++ greater_than: compares only .second, descending.
+    a.1 > b.1
+}
+
+fn msvc_std_sort_descending(v: &mut [(u32, u32)]) {
+    if v.len() > MSVC_ISORT_MAX {
+        msvc_sort_inner(v, 0, v.len());
+    }
+    msvc_insertion_sort(v);
+}
+
+/// Insertion sort as written in the MSVC STL: for each element, walk it down
+/// while the predecessor strictly precedes it under the descending predicate.
+fn msvc_insertion_sort(v: &mut [(u32, u32)]) {
+    for i in 1..v.len() {
+        let mut j = i;
+        while j > 0 && msvc_greater(&v[j], &v[j - 1]) {
+            v.swap(j, j - 1);
+            j -= 1;
+        }
+    }
+}
+
+/// Median-of-three ordering of positions a, b, c under the descending
+/// predicate: after `_Med3`, v[a] holds the median element.
+fn msvc_med3(v: &mut [(u32, u32)], a: usize, b: usize, c: usize) {
+    // Place the median of the three elements at position `a` so the partition
+    // can pivot on v[first]. Ties resolve by the same conditional-swap cascade
+    // the MSVC STL uses.
+    if msvc_greater(&v[b], &v[a]) {
+        v.swap(a, b);
+    }
+    if msvc_greater(&v[c], &v[a]) {
+        v.swap(a, c);
+    }
+    // v[a] now holds the maximum of the three; the median sits at the larger
+    // of v[b], v[c] — swap it into the pivot position.
+    if msvc_greater(&v[c], &v[b]) {
+        v.swap(a, c);
+    } else {
+        v.swap(a, b);
+    }
+}
+
+/// Quicksort pass: partitions down to MSVC_ISORT_MAX-sized pieces and leaves
+/// them for the final insertion pass, exactly as the MSVC STL does.
+fn msvc_sort_inner(v: &mut [(u32, u32)], mut first: usize, mut last: usize) {
+    while last - first > MSVC_ISORT_MAX {
+        // Median of first/middle/last-1 becomes the pivot at `first`.
+        let mid = first + (last - first) / 2;
+        msvc_med3(v, first, mid, last - 1);
+        // Move the median pivot to `first` (it is already there after med3 on
+        // the first position in the classic implementation).
+        // Partition: scan inward comparing against the pivot at `first`.
+        let mut left = first;
+        let mut right = last;
+        loop {
+            loop {
+                left += 1;
+                if left >= last || !msvc_greater(&v[left], &v[first]) {
+                    break;
+                }
+            }
+            loop {
+                right -= 1;
+                if right <= first || !msvc_greater(&v[first], &v[right]) {
+                    break;
+                }
+            }
+            if left >= right {
+                break;
+            }
+            v.swap(left, right);
+        }
+        // Recurse into the smaller partition, loop on the larger, mirroring
+        // the MSVC structure of recursing on one half and iterating the other.
+        if right - first < last - left {
+            if right - first > MSVC_ISORT_MAX {
+                msvc_sort_inner(v, first, right);
+            }
+            first = left;
+        } else {
+            if last - left > MSVC_ISORT_MAX {
+                msvc_sort_inner(v, left, last);
+            }
+            last = right;
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

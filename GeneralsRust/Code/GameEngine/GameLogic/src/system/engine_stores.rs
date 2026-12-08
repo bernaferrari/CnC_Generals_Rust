@@ -387,11 +387,10 @@ impl WorldServices {
     pub fn seed_client_random(&self, seed: u32) {
         self.client_random.lock().unwrap_or_else(|e| e.into_inner()).seed_random(seed);
     }
-    /// Client-side random integer (visual only); `hi < lo` returns `hi` without a draw.
+    /// Client-side random integer (visual only). C++ RandomValue.cpp:189-196:
+    /// only a wrapping delta == 0 (hi == lo - 1) skips the draw; wider inverted
+    /// ranges still consume one, reproduced inside `next_int`.
     pub fn client_random_value(&self, lo: i32, hi: i32) -> i32 {
-        if hi < lo {
-            return hi;
-        }
         self.client_random.lock().unwrap_or_else(|e| e.into_inner()).next_int(lo, hi)
     }
     /// Client-side random real (visual only); `hi <= lo` returns `hi` without a draw.

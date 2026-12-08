@@ -1877,12 +1877,13 @@ impl PathfindingGrid {
         if start == goal {
             return 0.0;
         }
+        // C++ AIPathfind.cpp:1654-1676 costToGoal: 10*max(dx,dy) + 5*min(dx,dy).
         let heuristic = |c: GridPos| -> i32 {
             let dx = (goal.x - c.x).abs();
             let dy = (goal.y - c.y).abs();
             let dmin = dx.min(dy);
             let dmax = dx.max(dy);
-            COST_DIAG * dmin + COST_ORTHO * (dmax - dmin)
+            COST_ORTHO * dmax + (COST_ORTHO * dmin) / 2
         };
         let deltas: [(i32, i32); 8] = [
             (1, 0),
@@ -1894,18 +1895,23 @@ impl PathfindingGrid {
             (-1, -1),
             (1, -1),
         ];
-        let mut open: BinaryHeap<std::cmp::Reverse<(i32, i32, i32, i32)>> = BinaryHeap::new();
-        let mut g_score: HashMap<(i32, i32), i32> = HashMap::new();
-        let mut closed: HashSet<(i32, i32)> = HashSet::new();
+        // C++ AIPathfind.cpp costSoFar: cost accumulates along the path, so the
+        // direction a cell was entered with affects later turn penalties. State is
+        // keyed by (x, y, incoming direction index); NO_DIR marks the start cell,
+        // which has no parent and therefore never pays a turn penalty.
+        const NO_DIR: i32 = 8;
+        let mut open: BinaryHeap<std::cmp::Reverse<(i32, i32, i32, i32, i32)>> = BinaryHeap::new();
+        let mut g_score: HashMap<(i32, i32, i32), i32> = HashMap::new();
+        let mut closed: HashSet<(i32, i32, i32)> = HashSet::new();
         let h0 = heuristic(start);
-        open.push(std::cmp::Reverse((h0, 0, start.x, start.y)));
-        g_score.insert((start.x, start.y), 0);
+        open.push(std::cmp::Reverse((h0, 0, start.x, start.y, NO_DIR)));
+        g_score.insert((start.x, start.y, NO_DIR), 0);
         let mut cell_count = 0i32;
-        while let Some(std::cmp::Reverse((_f, g, cx, cy))) = open.pop() {
-            if closed.contains(&(cx, cy)) {
+        while let Some(std::cmp::Reverse((_f, g, cx, cy, in_dir))) = open.pop() {
+            if closed.contains(&(cx, cy, in_dir)) {
                 continue;
             }
-            closed.insert((cx, cy));
+            closed.insert((cx, cy, in_dir));
             if cx == goal.x && cy == goal.y {
                 return g as f32;
             }
@@ -1914,12 +1920,12 @@ impl PathfindingGrid {
             }
             let parent = GridPos::new(cx, cy);
             if let Some(link) = self.change_layer_xy(parent) {
-                if !closed.contains(&(link.x, link.y)) {
-                    let key = (link.x, link.y);
+                if !closed.contains(&(link.x, link.y, in_dir)) {
+                    let key = (link.x, link.y, in_dir);
                     if !g_score.get(&key).is_some_and(|&og| g >= og) {
                         g_score.insert(key, g);
                         let f = g + heuristic(link);
-                        open.push(std::cmp::Reverse((f, g, link.x, link.y)));
+                        open.push(std::cmp::Reverse((f, g, link.x, link.y, in_dir)));
                         cell_count += 1;
                     }
                 }
@@ -1929,7 +1935,7 @@ impl PathfindingGrid {
                 let nx = cx + dx;
                 let ny = cy + dy;
                 let nc = GridPos::new(nx, ny);
-                if !self.is_valid_pos(nc) || closed.contains(&(nx, ny)) {
+                if !self.is_valid_pos(nc) || closed.contains(&(nx, ny, i as i32)) {
                     continue;
                 }
                 if Self::skip_diagonal_if_squeezed(i, &neighbor_flags) {
@@ -1941,15 +1947,33 @@ impl PathfindingGrid {
                     continue;
                 }
                 neighbor_flags[i] = true;
-                let step = if i >= 4 { COST_DIAG } else { COST_ORTHO };
+                // C++ costSoFar: diagonal moves cost more; pinched cells add
+                // 1*COST_DIAGONAL; direction changes add 4/8/16 by turn angle.
+                let mut step = if i >= 4 { COST_DIAG } else { COST_ORTHO };
+                if self.is_pinched(nc) {
+                    step += COST_DIAG;
+                }
+                if in_dir != NO_DIR {
+                    let (pdx, pdy) = deltas[in_dir as usize];
+                    if pdx != *dx || pdy != *dy {
+                        let dot = pdx * dx + pdy * dy;
+                        step += if dot > 0 {
+                            4 // 45 degree turn
+                        } else if dot == 0 {
+                            8 // 90 degree turn
+                        } else {
+                            16 // 135 degree turn
+                        };
+                    }
+                }
                 let ng = g + step;
-                let key = (nx, ny);
+                let key = (nx, ny, i as i32);
                 if g_score.get(&key).is_some_and(|&og| ng >= og) {
                     continue;
                 }
                 g_score.insert(key, ng);
                 let f = ng + heuristic(nc);
-                open.push(std::cmp::Reverse((f, ng, nx, ny)));
+                open.push(std::cmp::Reverse((f, ng, nx, ny, i as i32)));
                 cell_count += 1;
             }
         }

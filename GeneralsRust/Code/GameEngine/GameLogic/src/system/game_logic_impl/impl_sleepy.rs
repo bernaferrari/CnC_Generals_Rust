@@ -242,12 +242,26 @@ impl UpdateScheduleContext for UpdateExecutionContext<'_> {
     }
 
     fn create_fire_spread_embers(&mut self, owner_id: u32, ocl: &str) {
-        // OCL creation runs `ObjectFactory::create_object_inner`, which takes
-        // `get_game_logic().lock()` — already held by this dispatcher — so the
-        // effect needs a borrowed object-creation owner (not yet ported).
-        log::debug!(
-            "Core scheduled FireSpread owner {owner_id}: ember list {ocl} requires a borrowed object-creation owner"
-        );
+        // C++ FireSpreadUpdate.cpp:101 ObjectCreationList::create(d->m_oclEmbers,
+        // getObject(), NULL): the burning object is the primary, no secondary.
+        // Creation runs while this object's lock is held nowhere else, but the
+        // object factory internally borrows the owning GameLogic, so the
+        // borrowed-primary path (same as CreateObjectDie) is required.
+        if owner_id != self.owner_id {
+            return;
+        }
+        let Some(ocl) = crate::helpers::TheObjectCreationListStore::find_object_creation_list(ocl) else {
+            return;
+        };
+        let Some(owner) = self.objects.get(&owner_id).cloned() else {
+            return;
+        };
+        let Ok(mut owner) = owner.write() else {
+            log::debug!("FireSpread owner {owner_id}: ember owner lock unavailable");
+            return;
+        };
+        let ctx = crate::object_creation_list::live_creation_context();
+        let _ = ocl.create_with_borrowed_primary(&ctx, &mut owner, crate::common::INVALID_ID);
     }
 
     fn fire_spread_random_int(&mut self, lo: i32, hi: i32) -> i32 {

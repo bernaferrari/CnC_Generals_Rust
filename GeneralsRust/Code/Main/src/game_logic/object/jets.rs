@@ -30,6 +30,10 @@ pub struct HostJetAi {
     pub has_pending_command: bool,
     /// Guard/hunt reconstitution after `RELOAD_AMMO`.
     pub pending_resume: HostJetPendingResume,
+    /// C++ `m_mostRecentCommand` object operand for a pending
+    /// AICMD_ENTER/AICMD_GET_REPAIRED: the airfield the jet was ordered into.
+    #[serde(default)]
+    pub pending_enter_airfield: Option<crate::game_logic::ObjectId>,
     /// C++ `TAKEOFF_IN_PROGRESS`.
     pub takeoff_in_progress: bool,
     /// C++ `LANDING_IN_PROGRESS`.
@@ -103,6 +107,8 @@ pub enum HostJetPendingResume {
     Hunt,
     GuardRetaliate,
     AiIdle,
+    /// C++ pending AICMD_ENTER / AICMD_GET_REPAIRED reissued after takeoff.
+    EnterOrRepair,
 }
 
 /// Retail AmericaJetStealthFighter `LockonTime` 1500ms → 45 frames.
@@ -1218,6 +1224,9 @@ impl Object {
                 self.set_ai_state(AIState::GuardRetaliating, frame, audio);
                 self.jet_ai.allow_interrupt_for_reload = true;
             }
+            // The reissued enter/repair landing command is driven by the
+            // world tick owner, which alone can reserve parking spaces.
+            HostJetPendingResume::EnterOrRepair => {}
         }
     }
 }

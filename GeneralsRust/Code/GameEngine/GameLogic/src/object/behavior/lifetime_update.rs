@@ -485,7 +485,8 @@ impl LifetimeUpdate {
     /// draw the delay through the caller's RNG, derive the die frame, and
     /// return it so the owning scheduler can adjust the registration
     /// (GameLogic.cpp:2965-3004) instead of this module re-registering itself.
-    /// An inverted authored range keeps the Core helper's legacy guard.
+    /// The draw itself implements the C++ RandomValue.cpp:189-196 wrapping
+    /// delta semantics; no additional inverted-range guard applies here.
     pub(crate) fn set_lifetime_range_at(
         &mut self,
         now: u32,
@@ -494,7 +495,7 @@ impl LifetimeUpdate {
         draw: impl FnOnce(i32, i32) -> i32,
     ) -> u32 {
         let (lo, hi) = (min as i32, max as i32);
-        let frames = if hi < lo { hi } else { draw(lo, hi) };
+        let frames = draw(lo, hi);
         // C++ LifetimeUpdate.cpp:59-64 clamps the drawn delay to at least one
         // frame before deriving the die frame. Negative draws wrap through the
         // unsigned conversion exactly like the C++ UnsignedInt delay.

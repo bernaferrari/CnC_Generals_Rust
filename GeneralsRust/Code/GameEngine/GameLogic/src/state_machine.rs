@@ -2012,14 +2012,16 @@ impl StateMachine {
         self.control.get_goal_position()
     }
 
-    /// Check if goal object is destroyed
+    /// Check if goal object is destroyed.
+    /// C++ StateMachine.cpp:721-728: false when no goal object was ever set,
+    /// otherwise resolve the stored ID through the game logic — a destroyed
+    /// object no longer resolves, so `getGoalObject() == NULL` is true.
     pub fn is_goal_object_destroyed(&self) -> bool {
         if self.control.goal_object_id == crate::common::INVALID_ID {
             return false;
         }
 
-        // Goal ID is set but the object no longer resolves.
-        self.get_goal_object_id() == crate::common::INVALID_ID
+        crate::helpers::TheGameLogic::find_object_by_id(self.control.goal_object_id).is_none()
     }
 
     /// Run the current state's C++ destructor exit while its owner and AI

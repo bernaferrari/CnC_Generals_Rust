@@ -223,11 +223,43 @@ impl GameLogic {
                         self.unit_command_ai_idle_owned_with_effects(id, effects)?;
                         continue;
                     }
+                    let pending_enter = self.objects.get(&id).and_then(|jet| {
+                        (jet.jet_ai.pending_resume
+                            == crate::game_logic::object::HostJetPendingResume::EnterOrRepair)
+                            .then_some(jet.jet_ai.pending_enter_airfield)
+                            .flatten()
+                    });
                     if let Some(jet) = self.objects.get_mut(&id) {
                         jet.apply_pending_jet_resume(
                             self.frame,
                             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                         );
+                        if pending_enter.is_some() {
+                            jet.jet_ai.pending_enter_airfield = None;
+                        }
+                    }
+                    if let Some(airfield_id) = pending_enter {
+                        // C++ JetAIUpdate: after takeoff the pending
+                        // AICMD_ENTER/AICMD_GET_REPAIRED is reissued through
+                        // the normal command dispatch; the now-airborne jet
+                        // reserves its space and enters RETURNING_FOR_LANDING.
+                        let airborne = self.objects.get(&id).is_some_and(|jet| {
+                            jet.status.airborne_target && jet.contained_by.is_none()
+                        });
+                        if airborne {
+                            let _ = self.try_jet_enter_or_repair_airfield_with_effects(
+                                id, airfield_id, effects,
+                            );
+                            continue;
+                        }
+                        // Still on the ground: restore the pending command so
+                        // the next post-takeoff resume reissues it.
+                        if let Some(jet) = self.objects.get_mut(&id) {
+                            jet.jet_ai.has_pending_command = true;
+                            jet.jet_ai.pending_resume =
+                                crate::game_logic::object::HostJetPendingResume::EnterOrRepair;
+                            jet.jet_ai.pending_enter_airfield = Some(airfield_id);
+                        }
                     }
                     if self
                         .objects
@@ -2308,6 +2340,28 @@ impl GameLogic {
         }
         if jet.contained_by == Some(airfield_id) && jet.ai_state() == AIState::Docked {
             return true;
+        }
+        // C++ JetAIUpdate::aiDoCommand (JetAIUpdate.cpp:2413-2443): a grounded
+        // jet (!ALLOW_AIR_LOCO) ordered to Enter/GetRepaired ignores the
+        // command when already parked at that airfield; otherwise the command
+        // is stored as pending and the jet enters TAKING_OFF_AWAIT_CLEARANCE.
+        // When takeoff completes, the pending command is reissued — only then
+        // does doLandingCommand run, with the jet airborne.
+        let grounded = !jet.jet_ai.allow_air_loco;
+        if grounded {
+            let parked_at_target = jet.producer_id == Some(airfield_id)
+                && (jet.is_parked_at_airfield() || jet.contained_by.is_some());
+            if parked_at_target {
+                return true;
+            }
+            if let Some(jet) = self.objects.get_mut(&jet_id) {
+                jet.jet_ai.has_pending_command = true;
+                jet.jet_ai.pending_resume =
+                    crate::game_logic::object::HostJetPendingResume::EnterOrRepair;
+                jet.jet_ai.pending_enter_airfield = Some(airfield_id);
+                jet.jet_ai.landing_in_progress = false;
+            }
+            return self.try_runway_takeoff_from_airfield_with_effects(jet_id, effects);
         }
         let old_producer = jet.producer_id;
         if old_producer.is_some() && old_producer != Some(airfield_id) {

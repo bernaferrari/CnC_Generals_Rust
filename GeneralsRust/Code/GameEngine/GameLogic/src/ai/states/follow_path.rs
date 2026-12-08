@@ -163,7 +163,7 @@ impl AIFollowPathState {
             path: Vec::new(),
             index: 0,
             adjust_final: true,
-            adjust_final_override: true,
+            adjust_final_override: false, // C++ AIStateMachine.h:792 m_adjustFinalOverride(false); never set true in gameplay code
             // C++ AIStateMachine.h:794 m_retryCount(10): retry the same waypoint
             // up to ten times before advancing past it.
             retry_count: 10,
@@ -268,7 +268,6 @@ impl StateImplementation for AIFollowPathState {
         }
         self.index = 0;
         self.adjust_final = true;
-        self.adjust_final_override = true;
         self.set_goal_position(self.path[0]);
         if let Some(ignore_id) = self.ignore_object_id {
             let _ = ai.ignore_obstacle_id(ignore_id);
@@ -386,7 +385,6 @@ impl CppState for AIFollowPathState {
         }
         self.index = 0;
         self.adjust_final = true;
-        self.adjust_final_override = true;
 
         let owner = self
             .base
@@ -461,7 +459,6 @@ impl CppState for AIFollowPathState {
         }
         self.index = 0;
         self.adjust_final = true;
-        self.adjust_final_override = true;
         self.set_goal_position(self.path[0]);
         if let Some(ignore_id) = self.ignore_object_id {
             let _ = ai.ignore_obstacle_id(ignore_id);
