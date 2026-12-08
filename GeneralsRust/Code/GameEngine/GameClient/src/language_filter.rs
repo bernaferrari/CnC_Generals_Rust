@@ -52,7 +52,7 @@ impl LanguageFilter {
             let decoded = decode_word(&word);
             let cleaned = un_haxor(&decoded);
             if !cleaned.is_empty() {
-                self.word_list.insert(cleaned.to_lowercase());
+                self.word_list.insert(cleaned);
             }
         }
     }
@@ -78,7 +78,7 @@ impl LanguageFilter {
                 continue;
             }
             let cleaned = un_haxor(&token);
-            if self.word_list.contains(&cleaned.to_lowercase()) {
+            if self.word_list.contains(&cleaned) {
                 if let Some(pos) = find_subslice(&buffer, &token.chars().collect::<Vec<_>>()) {
                     for i in 0..token.chars().count() {
                         if let Some(ch) = buffer.get_mut(pos + i) {
@@ -102,7 +102,7 @@ impl LanguageFilter {
         for word in words {
             let cleaned = un_haxor(word.as_ref());
             if !cleaned.is_empty() {
-                self.word_list.insert(cleaned.to_lowercase());
+                self.word_list.insert(cleaned);
             }
         }
     }
@@ -250,4 +250,23 @@ fn find_subslice(haystack: &[char], needle: &[char]) -> Option<usize> {
     haystack
         .windows(needle.len())
         .position(|window| window == needle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bad_word_matching_is_case_sensitive() {
+        let mut filter = LanguageFilter::new();
+        filter.set_words_for_test(["BadWord"]);
+
+        let mut exact = String::from("BadWord");
+        filter.filter_line(&mut exact);
+        assert_eq!(exact, "*******");
+
+        let mut lowercase = String::from("badword");
+        filter.filter_line(&mut lowercase);
+        assert_eq!(lowercase, "badword");
+    }
 }

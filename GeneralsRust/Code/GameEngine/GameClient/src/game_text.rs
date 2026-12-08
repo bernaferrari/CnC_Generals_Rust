@@ -4,9 +4,12 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::language_filter::get_language_filter;
 use game_engine::common::common_services::{CommonServices, common_services};
 use game_engine::common::global_data;
-use game_engine::common::language::{Language, LanguageId, get_current_language};
+use game_engine::common::language::{LanguageId, get_current_language};
+#[cfg(test)]
+use game_engine::common::language::Language;
 
 const CSF_ID: u32 = u32::from_le_bytes(*b" FSC");
 const CSF_LABEL: u32 = u32::from_le_bytes(*b" LBL");
@@ -207,12 +210,13 @@ impl GameText {
 
     fn lookup_published_csf(key: &str) -> Option<String> {
         let lookup = key.strip_prefix("LOC:").unwrap_or(key);
-        let localized = Language::get_localized_string(key);
-        if localized != lookup && localized != key {
-            Some(localized)
-        } else {
-            None
-        }
+        let services = common_services();
+        let table = services
+            .system
+            .language_strings
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        table.get(lookup).or_else(|| table.get(key)).cloned()
     }
 }
 
@@ -239,53 +243,141 @@ pub(crate) fn publish_string_file_for_test(path: &Path) {
 }
 
 fn parse_string_file(contents: &str, out: &mut HashMap<String, String>) {
-    let mut current_key: Option<String> = None;
-    let mut current_value = String::new();
+    let chars: Vec<char> = contents.chars().collect();
+    let mut pos = 0usize;
 
-    for raw_line in contents.lines() {
+    while let Some(raw_line) = read_line_chars(&chars, &mut pos) {
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with("//") {
             continue;
         }
-        if line.eq_ignore_ascii_case("END") {
-            if let Some(key) = current_key.take() {
-                out.insert(key, current_value.clone());
+
+        let label = line.to_string();
+        let mut read_string = false;
+        while let Some(raw_value_line) = read_line_chars(&chars, &mut pos) {
+            let value_line = raw_value_line.trim();
+            if value_line.starts_with('"') {
+                let mut initial = String::with_capacity(value_line.len());
+                initial.push_str(&value_line[1..]);
+                initial.push('\n');
+                let value = read_to_end_of_quote(&initial, &chars, &mut pos);
+                if !read_string {
+                    let translated = translate_copy(&value);
+                    let mut code_units: Vec<u16> = translated.encode_utf16().collect();
+                    strip_spaces(&mut code_units);
+                    let mut text = String::from_utf16_lossy(&code_units);
+                    get_language_filter()
+                        .read()
+                        .unwrap_or_else(|poison| poison.into_inner())
+                        .filter_line(&mut text);
+                    out.insert(label.clone(), text);
+                    read_string = true;
+                }
+            } else if value_line.eq_ignore_ascii_case("END") {
+                break;
             }
-            current_value.clear();
-            continue;
         }
-        if line.starts_with('"') {
-            let mut value = line.trim_matches('"').to_string();
-            value = unescape_string(&value);
-            if !current_value.is_empty() {
-                current_value.push('\n');
-            }
-            current_value.push_str(&value);
-            continue;
-        }
-        current_key = Some(line.to_string());
     }
 }
 
-fn unescape_string(value: &str) -> String {
-    let mut out = String::new();
-    let mut chars = value.chars();
-    while let Some(ch) = chars.next() {
-        if ch == '\\' {
-            match chars.next() {
-                Some('n') => out.push('\n'),
-                Some('r') => out.push('\r'),
-                Some('t') => out.push('\t'),
-                Some('"') => out.push('"'),
-                Some('\\') => out.push('\\'),
-                Some(other) => {
-                    out.push('\\');
-                    out.push(other);
-                }
-                None => out.push('\\'),
-            }
+fn read_line_chars(chars: &[char], pos: &mut usize) -> Option<String> {
+    if *pos >= chars.len() {
+        return None;
+    }
+    let mut line = String::new();
+    while *pos < chars.len() {
+        let ch = chars[*pos];
+        *pos += 1;
+        if ch == '\n' {
+            break;
+        }
+        line.push(ch);
+    }
+    Some(line)
+}
+
+fn next_quoted_char(
+    initial: &[char],
+    initial_pos: &mut usize,
+    chars: &[char],
+    pos: &mut usize,
+) -> Option<char> {
+    if *initial_pos < initial.len() {
+        let ch = initial[*initial_pos];
+        *initial_pos += 1;
+        Some(ch)
+    } else if *pos < chars.len() {
+        let ch = chars[*pos];
+        *pos += 1;
+        Some(ch)
+    } else {
+        None
+    }
+}
+
+/// C++ `GameTextManager::readToEndOfQuote` (GameText.cpp:491-603): consume
+/// across physical lines until an unescaped quote, converting every whitespace
+/// character inside the quoted value — including the newlines — to U+0020.
+fn read_to_end_of_quote(initial_line: &str, chars: &[char], pos: &mut usize) -> String {
+    let initial: Vec<char> = initial_line.chars().collect();
+    let mut initial_pos = 0usize;
+    let mut slash = false;
+    let mut value = String::new();
+
+    while let Some(mut ch) = next_quoted_char(&initial, &mut initial_pos, chars, pos) {
+        if ch == '\n' {
+            slash = false;
+            ch = ' ';
+        } else if ch == '\\' && !slash {
+            slash = true;
+        } else if ch == '\\' && slash {
+            slash = false;
+        } else if ch == '"' && !slash {
+            break;
         } else {
+            slash = false;
+        }
+
+        if ch.is_whitespace() {
+            ch = ' ';
+        }
+        value.push(ch);
+    }
+
+    // C++ then scans the remainder of the closing line for the optional wave
+    // filename. Speech is not represented in this table yet, but consuming the
+    // line is required so parsing resumes at the next physical line.
+    while let Some(ch) = next_quoted_char(&initial, &mut initial_pos, chars, pos) {
+        if ch == '\n' {
+            break;
+        }
+    }
+
+    value
+}
+
+/// C++ `GameTextManager::translateCopy` (GameText.cpp:731-782): backslash
+/// escapes are decoded only after `readToEndOfQuote` has flattened physical
+/// whitespace. Unknown escapes lose the backslash and keep the escaped byte.
+fn translate_copy(value: &str) -> String {
+    let mut out = String::new();
+    let mut slash = false;
+    for ch in value.chars() {
+        if slash {
+            slash = false;
+            match ch {
+                '\\' => out.push('\\'),
+                '\'' => out.push('\''),
+                '"' => out.push('"'),
+                '?' => out.push('?'),
+                't' => out.push('\t'),
+                'n' => out.push('\n'),
+                other => out.push(other),
+            }
+        } else if ch != '\\' {
             out.push(ch);
+        } else {
+            slash = true;
         }
     }
     out
@@ -745,5 +837,26 @@ mod csf_tests {
         first.reset_owned();
         assert_eq!(first.fetch_with_exists_owned("MAP:Name").1, false);
         assert_eq!(second.fetch_owned("MAP:Name"), "Bravo Ridge");
+    }
+
+    #[test]
+    fn map_strings_are_language_filtered() {
+        get_language_filter()
+            .write()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .set_words_for_test(["badword"]);
+        let mut text = GameText::default();
+        text.replace_map_strings("MAP:Filtered\n\"badword safe\"\nEND\n");
+        assert_eq!(text.fetch_owned("MAP:Filtered"), "******* safe");
+    }
+
+    #[test]
+    fn multiline_map_string_whitespace_joins_to_single_spaces() {
+        let mut text = GameText::default();
+        text.replace_map_strings("MAP:Long\n\"alpha\n  beta\t\t gamma\n delta\"\nEND\n");
+        assert_eq!(text.fetch_owned("MAP:Long"), "alpha beta gamma delta");
+
+        text.replace_map_strings("MAP:Escaped\n\"alpha\\n beta\"\nEND\n");
+        assert_eq!(text.fetch_owned("MAP:Escaped"), "alpha\nbeta");
     }
 }
