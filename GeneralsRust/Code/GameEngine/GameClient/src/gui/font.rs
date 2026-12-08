@@ -25,6 +25,8 @@ use crate::system::SubsystemInterface;
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use thiserror::Error;
+use cosmic_text::skrifa::raw::TableProvider;
+use cosmic_text::skrifa::{FontRef, MetadataProvider};
 
 /// C++ Create_GDI_Font resolves the authored Generals alias before choosing
 /// the regular or bold Arial face. Keep FontDesc itself authored for identity.
@@ -36,43 +38,169 @@ pub(super) fn resolved_font_family(name: &str) -> &str {
     }
 }
 
-/// Parsed fontdue faces shared by every engine of one application (the
-/// multi-instance host), keyed by authored family and weight: each face file
-/// is read and parsed once instead of once per font size per instance.
-#[derive(Default)]
-struct SharedFontdueFaces(std::sync::Mutex<HashMap<(String, bool), Option<Arc<fontdue::Font>>>>);
-
-fn load_fontdue_font(desc: &FontDesc) -> Option<Arc<fontdue::Font>> {
-    let Some(services) = game_engine::common::common_services::try_common_services() else {
-        return read_fontdue_font(desc).map(Arc::new);
-    };
-    let shared = services.application.extension(SharedFontdueFaces::default);
-    let mut faces = shared.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    faces
-        .entry((desc.name.clone(), desc.bold))
-        .or_insert_with(|| read_fontdue_font(desc).map(Arc::new))
-        .clone()
-}
-
 #[cfg(target_arch = "wasm32")]
 pub(super) const BROWSER_FALLBACK_FONT: &[u8] =
     include_bytes!("tests/fixtures/fonts/Inter-Regular.ttf");
 
-#[cfg(target_arch = "wasm32")]
-fn read_fontdue_font(_desc: &FontDesc) -> Option<fontdue::Font> {
-    fontdue::Font::from_bytes(BROWSER_FALLBACK_FONT, fontdue::FontSettings::default()).ok()
+/// Zero-copy face data used for C++-compatible measurement. The face is
+/// selected through the same cosmic-text/fontdb database that rasterization
+/// uses, while advances stay unshaped exactly like the previous measurement
+/// path (C++ GetTextExtentPoint32 does not shape or kern this sentence API).
+pub(super) struct MeasurementFace {
+    data: Arc<dyn AsRef<[u8]> + Send + Sync>,
+    index: u32,
+    units_per_em: u16,
+    ascent: i16,
+    descent: i16,
+    line_gap: i16,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn read_fontdue_font(desc: &FontDesc) -> Option<fontdue::Font> {
-    for path in candidate_font_paths(&desc.name, desc.bold) {
-        if let Ok(bytes) = std::fs::read(&path) {
-            if let Ok(font) = fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()) {
-                return Some(font);
-            }
+pub(super) struct FaceLineMetrics {
+    pub ascent: f32,
+    pub descent: f32,
+    pub line_gap: f32,
+}
+
+pub(super) struct FaceGlyphMetrics {
+    pub advance_width: f32,
+}
+
+impl MeasurementFace {
+    fn new(data: Arc<dyn AsRef<[u8]> + Send + Sync>, index: u32) -> Option<Self> {
+        let (units_per_em, ascent, descent, line_gap) = {
+            let font = FontRef::from_index((*data).as_ref(), index).ok()?;
+            let head = font.head().ok()?;
+            let hhea = font.hhea().ok()?;
+            (
+                head.units_per_em(),
+                hhea.ascender().to_i16(),
+                hhea.descender().to_i16(),
+                hhea.line_gap().to_i16(),
+            )
+        };
+        Some(Self {
+            data,
+            index,
+            units_per_em,
+            ascent,
+            descent,
+            line_gap,
+        })
+    }
+
+    fn font_ref(&self) -> Option<FontRef<'_>> {
+        FontRef::from_index((*self.data).as_ref(), self.index).ok()
+    }
+
+    pub fn horizontal_line_metrics(&self, px: f32) -> Option<FaceLineMetrics> {
+        if self.units_per_em == 0 {
+            return None;
+        }
+        let scale = px / self.units_per_em as f32;
+        Some(FaceLineMetrics {
+            ascent: self.ascent as f32 * scale,
+            descent: self.descent as f32 * scale,
+            line_gap: self.line_gap as f32 * scale,
+        })
+    }
+
+    pub fn lookup_glyph_index(&self, ch: char) -> u16 {
+        self.font_ref()
+            .and_then(|font| font.charmap().map(ch))
+            .map(|glyph| glyph.to_u32() as u16)
+            .unwrap_or(0)
+    }
+
+    pub fn metrics(&self, ch: char, px: f32) -> FaceGlyphMetrics {
+        let advance_width = self.font_ref().map_or(0.0, |font| {
+            let glyph = font
+                .charmap()
+                .map(ch)
+                .map(|glyph| glyph.to_u32())
+                .unwrap_or(0);
+            let Ok(hmtx) = font.hmtx() else {
+                return 0.0;
+            };
+            let metrics = hmtx.h_metrics();
+            let fallback = metrics.last().map(|metric| metric.advance()).unwrap_or(0);
+            let advance = metrics
+                .get(glyph as usize)
+                .map(|metric| metric.advance())
+                .unwrap_or(fallback);
+            advance as f32 * px / self.units_per_em.max(1) as f32
+        });
+        FaceGlyphMetrics { advance_width }
+    }
+}
+
+pub(super) fn measurement_face_from_database(
+    database: &cosmic_text::fontdb::Database,
+    id: cosmic_text::fontdb::ID,
+) -> Option<Arc<MeasurementFace>> {
+    let face = database.face(id)?;
+    let data = match &face.source {
+        cosmic_text::fontdb::Source::Binary(data)
+        | cosmic_text::fontdb::Source::SharedFile(_, data) => Arc::clone(data),
+        cosmic_text::fontdb::Source::File(path) => {
+            Arc::new(std::fs::read(path).ok()?) as Arc<dyn AsRef<[u8]> + Send + Sync>
+        }
+    };
+    MeasurementFace::new(data, face.index).map(Arc::new)
+}
+
+fn query_measurement_face(
+    database: &cosmic_text::fontdb::Database,
+    family: &str,
+    bold: bool,
+) -> Option<Arc<MeasurementFace>> {
+    let families = [cosmic_text::fontdb::Family::Name(family)];
+    let id = database.query(&cosmic_text::fontdb::Query {
+        families: &families,
+        weight: if bold {
+            cosmic_text::Weight::BOLD
+        } else {
+            cosmic_text::Weight::NORMAL
+        },
+        stretch: cosmic_text::Stretch::Normal,
+        style: cosmic_text::Style::Normal,
+    })?;
+    measurement_face_from_database(database, id)
+}
+
+fn read_measurement_face(desc: &FontDesc) -> Option<Arc<MeasurementFace>> {
+    let font_system = super::ui_renderer::ui_font_system();
+    let database = font_system.db();
+    let resolved = resolved_font_family(&desc.name);
+    let mut families = vec![resolved];
+    for fallback in ["Arial", "Liberation Sans", "DejaVu Sans"] {
+        if !fallback.eq_ignore_ascii_case(resolved) {
+            families.push(fallback);
         }
     }
-    None
+    #[cfg(target_arch = "wasm32")]
+    families.push("Inter");
+    families
+        .into_iter()
+        .find_map(|family| query_measurement_face(database, family, desc.bold))
+}
+
+/// Parsed measurement faces shared by every engine of one application (the
+/// multi-instance host), keyed by authored family and weight.
+#[derive(Default)]
+struct SharedMeasurementFaces(
+    std::sync::Mutex<HashMap<(String, bool), Option<Arc<MeasurementFace>>>>,
+);
+
+fn load_measurement_font(desc: &FontDesc) -> Option<Arc<MeasurementFace>> {
+    let Some(services) = game_engine::common::common_services::try_common_services() else {
+        return read_measurement_face(desc);
+    };
+    let shared = services.application.extension(SharedMeasurementFaces::default);
+    let mut faces = shared.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    faces
+        .entry((desc.name.clone(), desc.bold))
+        .or_insert_with(|| read_measurement_face(desc))
+        .clone()
 }
 
 /// Win32 `MulDiv(point, 96, 72)` — point size to pixel em height at 96 dpi.
@@ -173,7 +301,7 @@ fn candidate_font_paths(name: &str, bold: bool) -> Vec<std::path::PathBuf> {
     if bold {
         // C++ sized the same family with FW_BOLD weight
         // (render2dsentence.cpp:1507), so measured advances came from the
-        // bold face. fontdue does not synthesize weight — prefer real bold
+        // bold face. The measurement adapter does not synthesize weight — prefer real bold
         // files so wrap/center math matches the rendered weight.
         names.insert(0, format!("{}Bold.ttf", name));
         names.insert(1, format!("{}-Bold.ttf", name));
@@ -296,22 +424,22 @@ pub trait FontData: Send + Sync {
     fn supports_char(&self, ch: char) -> bool;
 }
 
-/// Font data backed by fontdue glyph advances (C++ GetTextExtentPoint32).
+/// Font data backed by cosmic face glyph advances (C++ GetTextExtentPoint32).
 pub struct DefaultFontData {
     metrics: FontMetrics,
     desc: FontDesc,
-    font: Option<Arc<fontdue::Font>>,
+    font: Option<Arc<MeasurementFace>>,
     /// C++ AlternateUnicodeFont — loaded once per font-data instance.
-    alternate_unicode: std::sync::OnceLock<Option<Arc<fontdue::Font>>>,
+    alternate_unicode: std::sync::OnceLock<Option<Arc<MeasurementFace>>>,
 }
 
 impl DefaultFontData {
     pub fn new(desc: FontDesc) -> Self {
-        let font = load_fontdue_font(&desc);
+        let font = load_measurement_font(&desc);
         Self::with_font(desc, font)
     }
 
-    fn with_font(desc: FontDesc, font: Option<Arc<fontdue::Font>>) -> Self {
+    fn with_font(desc: FontDesc, font: Option<Arc<MeasurementFace>>) -> Self {
         // C++ GDI renders point sizes at MulDiv(point, 96, 72) pixel em
         // (render2dsentence.cpp:1492); every metric below is a pixel metric
         // of that em, matching GetTextExtentPoint32/tmHeight behavior.
@@ -350,7 +478,7 @@ impl DefaultFontData {
         }
     }
 
-    fn alternate_unicode_font(&self) -> Option<&fontdue::Font> {
+    fn alternate_unicode_font(&self) -> Option<&MeasurementFace> {
         self.alternate_unicode
             .get_or_init(load_alternate_unicode_font)
             .as_deref()
@@ -404,7 +532,7 @@ impl FontData for DefaultFontData {
 /// `FontCharsClass::AlternateUnicodeFont` concept: loaded from the
 /// language's `UnicodeFontName` (defaulting toward broad-coverage faces),
 /// same point size as the primary (W3DGameFont.cpp:73-88).
-fn load_alternate_unicode_font() -> Option<Arc<fontdue::Font>> {
+fn load_alternate_unicode_font() -> Option<Arc<MeasurementFace>> {
     let mut names: Vec<String> = Vec::new();
     let __lang = crate::global_language::get_global_language_data();
     if let Ok(language) = __lang.read() {
@@ -413,11 +541,11 @@ fn load_alternate_unicode_font() -> Option<Arc<fontdue::Font>> {
         }
     }
     names.push("Arial Unicode MS".to_string());
-    names.push("DejaVuSans".to_string());
-    names.push("LiberationSans-Regular".to_string());
+    names.push("DejaVu Sans".to_string());
+    names.push("Liberation Sans".to_string());
     names.push("Arial".to_string());
     for name in names {
-        if let Some(font) = load_fontdue_font(&FontDesc::new(&name, 12, false)) {
+        if let Some(font) = load_measurement_font(&FontDesc::new(&name, 12, false)) {
             return Some(font);
         }
     }
@@ -441,7 +569,7 @@ impl GameFont {
         Self::with_font(desc, None)
     }
 
-    fn with_font(desc: FontDesc, face: Option<Arc<fontdue::Font>>) -> Result<Self, FontError> {
+    fn with_font(desc: FontDesc, face: Option<Arc<MeasurementFace>>) -> Result<Self, FontError> {
         // C++ W3DFontLibrary::loadFontData sanity cap — "anything over 100
         // is probably wrong" (W3DGameFont.cpp:50).
         if !(1..=100).contains(&desc.size) {
@@ -537,7 +665,7 @@ impl FontLibrary {
     pub(super) fn get_font_with_face(
         &mut self,
         desc: &FontDesc,
-        face: &Arc<fontdue::Font>,
+        face: &Arc<MeasurementFace>,
     ) -> Result<Arc<GameFont>, FontError> {
         self.get_font_from_source(desc, Some(face))
     }
@@ -545,7 +673,7 @@ impl FontLibrary {
     fn get_font_from_source(
         &mut self,
         desc: &FontDesc,
-        face: Option<&Arc<fontdue::Font>>,
+        face: Option<&Arc<MeasurementFace>>,
     ) -> Result<Arc<GameFont>, FontError> {
         if !self.initialized {
             return Err(FontError::NotInitialized);

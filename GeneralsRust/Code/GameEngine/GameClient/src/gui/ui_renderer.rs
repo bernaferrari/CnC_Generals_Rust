@@ -17,7 +17,6 @@ use cosmic_text::{
     Attrs, Buffer as TextBuffer, Color as TextColor, Family, FontSystem, Metrics, Shaping, Stretch,
     Style, SwashCache, Weight, Wrap,
 };
-use fontdue::{Font, FontSettings};
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -434,7 +433,7 @@ struct FontRuntime {
     text_buffer: TextBuffer,
     registered_fonts: HashMap<String, RegisteredFontSource>,
     registration_epoch: u64,
-    registered_font_faces: HashMap<cosmic_text::fontdb::ID, Arc<Font>>,
+    registered_font_faces: HashMap<cosmic_text::fontdb::ID, Arc<super::font::MeasurementFace>>,
     measurement_fonts: super::font::FontLibrary,
 }
 
@@ -474,11 +473,6 @@ impl FontRuntime {
 
     // The public renderer and CPU regressions use this same registration.
     fn load_font(&mut self, name: &str, font_data: &[u8]) -> Result<()> {
-        // Validate both parsers before publishing bytes, aliases or caches.
-        let font = Arc::new(
-            Font::from_bytes(font_data, FontSettings::default())
-                .map_err(|e| UIRendererError::FontError(format!("Failed to load font: {}", e)))?,
-        );
         let epoch = self.registration_epoch.checked_add(1).ok_or_else(|| {
             UIRendererError::FontError("Font registration identity exhausted".to_string())
         })?;
@@ -499,22 +493,9 @@ impl FontRuntime {
                 .face(id)
                 .expect("just parsed memory font face")
                 .clone();
-            let parsed = if info.index == 0 {
-                Arc::clone(&font)
-            } else {
-                Arc::new(
-                    Font::from_bytes(
-                        font_data,
-                        FontSettings {
-                            collection_index: info.index,
-                            ..FontSettings::default()
-                        },
-                    )
-                    .map_err(|e| {
-                        UIRendererError::FontError(format!("Failed to load font: {}", e))
-                    })?,
-                )
-            };
+            let parsed = super::font::measurement_face_from_database(&database, id).ok_or_else(|| {
+                UIRendererError::FontError("Memory font face is unsupported".to_string())
+            })?;
             let language = info.families[0].1;
             info.families.insert(0, (family.clone(), language));
             database.remove_face(id);
@@ -713,7 +694,7 @@ fn load_ui_font_system() -> FontSystem {
     font_system
 }
 
-fn ui_font_system() -> FontSystem {
+pub(super) fn ui_font_system() -> FontSystem {
     let Some(services) = game_engine::common::common_services::try_common_services() else {
         return load_ui_font_system();
     };
