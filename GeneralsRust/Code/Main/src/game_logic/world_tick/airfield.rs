@@ -2347,7 +2347,10 @@ impl GameLogic {
         // is stored as pending and the jet enters TAKING_OFF_AWAIT_CLEARANCE.
         // When takeoff completes, the pending command is reissued — only then
         // does doLandingCommand run, with the jet airborne.
-        let grounded = !jet.jet_ai.allow_air_loco;
+        // C++ reads the ALLOW_AIR_LOCO flag; the host residual accessor folds
+        // in containment and map-placed airborne jets that never taxied (they
+        // use the air locomotor without the flag ever being set).
+        let grounded = !jet.jet_allows_air_loco();
         if grounded {
             let parked_at_target = jet.producer_id == Some(airfield_id)
                 && (jet.is_parked_at_airfield() || jet.contained_by.is_some());
