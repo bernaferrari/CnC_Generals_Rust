@@ -666,6 +666,7 @@ impl GameLogic {
             objective_lookup: HashMap::new(),
             last_map_settings: None,
             spawned_map_object_ids: Vec::new(),
+            skirmish_starter_players: std::collections::HashSet::new(),
             terrain: None,
             runtime_road_segments: Default::default(),
             runtime_terrain_texture_classes: Vec::new(),
@@ -1291,6 +1292,7 @@ impl GameLogic {
         self.pending_movie = None;
         self.pending_radar_movie = None;
         self.spawned_map_object_ids.clear();
+        self.skirmish_starter_players.clear();
         self.pending_special_abilities.clear();
         self.mission_objectives = Self::seed_sample_objectives(&self.main_services);
         self.rebuild_objective_lookup();

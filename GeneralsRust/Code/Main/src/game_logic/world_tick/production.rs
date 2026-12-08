@@ -1709,123 +1709,108 @@ impl GameLogic {
             };
 
             // --- Starting building (C++ placeNetworkBuildingsForPlayer) ---
-            // GameLogic.cpp:524-553: the starting building is placed at
-            // Player_N_Start unconditionally for every occupied slot; objects
-            // the map pre-placed for the player (scouts, bunkers, outposts)
-            // never suppress the yard. This spawner can run twice within one
-            // map load, so the only skip is the player already owning the
-            // starting building template itself.
-            let owns_starting_building = !starting_building.is_empty()
-                && self.objects.registered_values().any(|o| {
-                    o.owner_player_id == Some(pid)
-                        && o.is_alive()
-                        && o.template_name.eq_ignore_ascii_case(starting_building.as_str())
-                });
-            let mut base = self.player_base_position(pid);
-            if !owns_starting_building {
-                // Wave 831/832: place at Player_N_Start when map has no faction army.
-                let building = starting_building.as_str();
-                let mut pos_opt: Option<Vec3> = None;
-                if !building.is_empty() {
-                    // Prefer already-parsed map settings so load_map does not
-                    // RefPack-decompress the chunky map again per player.
-                    // C++ TerrainLogic::loadMap (TerrainLogic.cpp:1248-1262)
-                    // opens the .map once via CachedFileInputStream.
-                    let starts = self.cached_player_start_waypoints().or_else(|| {
-                        super::super::script_loader::parse_player_start_waypoints(&self.map_name)
-                            .ok()
-                    });
-                    if let Some(starts) = starts {
-                        let want_idx = if player.start_position >= 0 {
-                            player.start_position as u32
-                        } else {
-                            pid
-                        };
-                        if let Some((_, wp, _rally)) =
-                            starts.iter().find(|(idx, _, _)| *idx == want_idx)
-                        {
-                            let mut pos = Vec3::new(wp.x, wp.z, wp.y);
-                            if let Some(h) = self.terrain_height_at(Vec3::new(pos.x, 0.0, pos.z)) {
-                                pos.y = h;
-                            }
-                            pos_opt = Some(pos);
-                        } else if let Some((_, wp, _)) = starts.first() {
-                            let mut pos = Vec3::new(wp.x, wp.z, wp.y);
-                            if let Some(h) = self.terrain_height_at(Vec3::new(pos.x, 0.0, pos.z)) {
-                                pos.y = h;
-                            }
-                            pos_opt = Some(pos);
-                        }
-                    }
-                }
-                let allow_seed_building = pos_opt.is_some()
-                    || std::env::var_os("GENERALS_RUNTIME_HOST_SEED_STARTING_BUILDING")
-                        .is_some_and(|v| {
-                            let s = v.to_string_lossy();
-                            !(s.is_empty()
-                                || s == "0"
-                                || s.eq_ignore_ascii_case("false")
-                                || s.eq_ignore_ascii_case("no"))
-                        });
-                if allow_seed_building && !building.is_empty() {
-                    let mut pos = pos_opt.unwrap_or_else(|| {
-                        let (bmin, bmax) = self.world_bounds();
-                        let t = (pid as f32 + 1.0) / (self.players.len().max(1) as f32 + 1.0);
-                        Vec3::new(
-                            bmin.x + (bmax.x - bmin.x) * t,
-                            0.0,
-                            bmin.z + (bmax.z - bmin.z) * 0.2,
-                        )
-                    });
-                    if let Some(h) = self.terrain_height_at(Vec3::new(pos.x, 0.0, pos.z)) {
-                        pos.y = h;
-                    }
-                    self.ensure_ai_faction_templates(player.team);
-                    if self
-                        .create_skirmish_starter(building, pid, pos, true, effects)?
-                        .is_some()
-                    {
-                        base = Some(pos);
-                        log::info!(
-                            "Wave 831/832: seeded starting building {} for player {} at {:?}",
-                            building,
-                            pid,
-                            pos
-                        );
-                    }
-                }
+            // GameLogic.cpp:524-553: the starting yard is placed at
+            // Player_N_Start for every occupied slot. Pre-placed player objects
+            // (scouts, bunkers, even a matching command center) never suppress
+            // it; a missing start waypoint, an empty template or a failed
+            // creation skips the player and the starting units with it. This
+            // spawner can run twice within one map load, so the per-load
+            // roster reproduces the single C++ startNewGame pass.
+            if !self.skirmish_starter_players.insert(pid) {
+                continue;
             }
 
-            let mut base_pos = base
-                .or_else(|| self.player_base_position(pid))
-                .unwrap_or_else(|| {
-                    let (bmin, bmax) = self.world_bounds();
-                    let t = (pid as f32 + 1.0) / (self.players.len().max(1) as f32 + 1.0);
-                    Vec3::new(
-                        bmin.x + (bmax.x - bmin.x) * t,
-                        0.0,
-                        bmin.z + (bmax.z - bmin.z) * 0.2,
-                    )
-                });
-            if let Some(h) = self.terrain_height_at(Vec3::new(base_pos.x, 0.0, base_pos.z)) {
-                base_pos.y = h;
-            }
-
-            let building_radius = self.objects.registered_values().find_map(|object| {
-                let position = object.get_position();
-                (object.owner_player_id == Some(pid)
-                    && object.is_kind_of(crate::game_logic::KindOf::Structure)
-                    && position.x == base_pos.x
-                    && position.z == base_pos.z)
-                    .then(|| object.geometry_info().bounding_sphere_radius())
-            });
-
-            // C++ placeNetworkBuildingsForPlayer: units at Player_%d_Rally when present.
+            // GameLogic.cpp:530-541: Player_%d_Start is 1-based off the slot
+            // start position. Retail has no first-waypoint or pre-placed-object
+            // fallback; the environment seed remains an explicit host-only
+            // mapless testing hook.
             let want_idx = if player.start_position >= 0 {
                 player.start_position as u32
             } else {
                 pid
             };
+            // Prefer already-parsed map settings so load_map does not
+            // RefPack-decompress the chunky map again per player.
+            // C++ TerrainLogic::loadMap (TerrainLogic.cpp:1248-1262)
+            // opens the .map once via CachedFileInputStream.
+            let waypoint_pos = self
+                .cached_player_start_waypoints()
+                .or_else(|| {
+                    super::super::script_loader::parse_player_start_waypoints(&self.map_name).ok()
+                })
+                .and_then(|starts| {
+                    starts
+                        .iter()
+                        .find(|(idx, _, _)| *idx == want_idx)
+                        .map(|(_, wp, _)| *wp)
+                });
+            let seed_without_waypoint =
+                std::env::var_os("GENERALS_RUNTIME_HOST_SEED_STARTING_BUILDING").is_some_and(|v| {
+                    let s = v.to_string_lossy();
+                    !(s.is_empty()
+                        || s == "0"
+                        || s.eq_ignore_ascii_case("false")
+                        || s.eq_ignore_ascii_case("no"))
+                });
+            let fallback_pos = seed_without_waypoint.then(|| {
+                let (bmin, bmax) = self.world_bounds();
+                let t = (pid as f32 + 1.0) / (self.players.len().max(1) as f32 + 1.0);
+                Vec3::new(
+                    bmin.x + (bmax.x - bmin.x) * t,
+                    0.0,
+                    bmin.z + (bmax.z - bmin.z) * 0.2,
+                )
+            });
+            let Some(mut base_pos) = waypoint_pos
+                .map(|wp| Vec3::new(wp.x, wp.z, wp.y))
+                .or(fallback_pos)
+            else {
+                // GameLogic.cpp:543-546: no starting waypoint, no starters.
+                continue;
+            };
+            // C++ pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y).
+            if let Some(h) = self.terrain_height_at(Vec3::new(base_pos.x, 0.0, base_pos.z)) {
+                base_pos.y = h;
+            }
+
+            // GameLogic.cpp:549-550: no starting building template, no starters.
+            if starting_building.is_empty() {
+                continue;
+            }
+            self.ensure_ai_faction_templates(player.team);
+            // GameLogic.cpp:552-553: when the yard cannot be created, the
+            // starting units are skipped with it.
+            let Some(yard_id) =
+                self.create_skirmish_starter(&starting_building, pid, base_pos, true, effects)?
+            else {
+                continue;
+            };
+            log::info!(
+                "Wave 831/832: seeded starting building {} for player {} at {:?}",
+                starting_building,
+                pid,
+                base_pos
+            );
+            // GameLogic.cpp:555-556 -> Player.cpp:1636-1658
+            // Player::onStructureConstructionComplete at frame zero: census
+            // invalidation after placement, power admission and the
+            // AIPlayer::onStructureProduced callback. The factory already
+            // recorded ScoreKeeper statistics and money spent, blocked the
+            // pathfinder footprint and ran BuildComplete Create modules, so
+            // only the Player-owned arms the starter purpose skips run here.
+            if effects.script_interpreter().is_some() || self.script_interpreter().is_some() {
+                self.notify_script_object_count_changed(effects.script_interpreter())?;
+            }
+            self.admit_completed_structure_power(yard_id);
+            self.notify_owned_ai_structure_produced_with_effects(yard_id, None, effects);
+
+            // C++ uses conYard->getGeometryInfo().getBoundingSphereRadius().
+            let building_radius = self
+                .objects
+                .get(&yard_id)
+                .map(|object| object.geometry_info().bounding_sphere_radius());
+
+            // C++ placeNetworkBuildingsForPlayer: units at Player_%d_Rally when present.
             let rally_pos = self.player_rally_spawn_pos(want_idx);
             // --- Starting units 0..9 (C++ placeStartingUnits / MAX_MP_STARTING_UNITS) ---
             // Wave 832: walk PlayerTemplate StartingUnit0..9; retail usually
@@ -1838,7 +1823,6 @@ impl GameLogic {
             if unit_names.is_empty() {
                 continue;
             }
-            self.ensure_ai_faction_templates(player.team);
             for (i, unit_name) in unit_names.iter().enumerate() {
                 // GameLogic.cpp:568-592 — every non-empty StartingUnitN is created
                 // unconditionally; there is no existence check against pre-placed
@@ -1848,21 +1832,18 @@ impl GameLogic {
                 // queries after the previous birth's dirty partition phase.
                 self.update_owned_partition_with_effects(effects)?;
 
-                // GameLogic.cpp: find a clear point around the rally (or the
-                // yard-offset center) before creating each starting unit.
-                let mut unit_pos = if let Some(radius) = building_radius {
-                    let center = rally_pos.unwrap_or(base_pos + Vec3::new(0.0, 0.0, -radius / 2.0));
-                    let Some(position) = self.find_owned_starting_unit_position(center, radius)
-                    else {
-                        continue;
-                    };
-                    position
-                } else {
-                    // Retain the mapless setup path when no starting yard exists.
-                    rally_pos.unwrap_or(
-                        base_pos
-                            + Vec3::new(40.0 + (i as f32) * 12.0, 0.0, -40.0 - (i as f32) * 6.0),
-                    )
+                // GameLogic.cpp:563-578 — positions are always relative to the
+                // freshly placed yard: findPositionAround the rally waypoint
+                // (or the yard center offset by half its bounding radius) with
+                // the yard's bounding circle radius. A failed search skips the
+                // unit; there is no offset fallback placement.
+                let Some(radius) = building_radius else {
+                    break;
+                };
+                let center = rally_pos.unwrap_or(base_pos + Vec3::new(0.0, 0.0, -radius / 2.0));
+                let Some(mut unit_pos) = self.find_owned_starting_unit_position(center, radius)
+                else {
+                    continue;
                 };
                 if let Some(h) = self.terrain_height_at(Vec3::new(unit_pos.x, 0.0, unit_pos.z)) {
                     unit_pos.y = h;
@@ -1878,6 +1859,16 @@ impl GameLogic {
                             obj.template_mut()
                                 .add_kind_of(crate::game_logic::KindOf::Selectable);
                         }
+                    }
+                    // GameLogic.cpp:582-585 -> Player.cpp:1558-1570
+                    // Player::onUnitCreated: the script census invalidates after
+                    // placement and the ScoreKeeper entry was already recorded
+                    // by the starter factory scoring. C++ passes a null factory
+                    // to AIPlayer::onUnitProduced, which returns before any
+                    // work-order or dozer bookkeeping (AIPlayer.cpp:1028-1031).
+                    if effects.script_interpreter().is_some() || self.script_interpreter().is_some()
+                    {
+                        self.notify_script_object_count_changed(effects.script_interpreter())?;
                     }
                     log::info!(
                         "Wave 832: starting unit player={} team={:?} spawned {} id={:?}",
@@ -1910,6 +1901,13 @@ impl GameLogic {
                                     obj.template_mut()
                                         .add_kind_of(crate::game_logic::KindOf::Selectable);
                                 }
+                            }
+                            if effects.script_interpreter().is_some()
+                                || self.script_interpreter().is_some()
+                            {
+                                self.notify_script_object_count_changed(
+                                    effects.script_interpreter(),
+                                )?;
                             }
                             log::info!(
                                 "Wave 832: starting unit fallback player={} {} id={:?}",

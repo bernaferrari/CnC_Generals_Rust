@@ -46,6 +46,24 @@ fn starting_unit_fixtures() -> Vec<crate::fixture_content::FixtureObject> {
     ]
 }
 
+/// C++ placeNetworkBuildingsForPlayer requires Player_N_Start waypoints;
+/// install them as parsed map metadata for the mapless fixture world.
+fn install_fixture_start_waypoints(logic: &mut GameLogic, starts: &[(u32, f32, f32)]) {
+    let mut metadata = super::script_loader::MapMetadata::default();
+    metadata.start_waypoints = starts
+        .iter()
+        .map(|(idx1, x, z)| {
+            (
+                format!("Player_{idx1}_Start"),
+                generals_sim::scripting::program::Coord3D::new(*x, *z, 0.0),
+            )
+        })
+        .collect();
+    logic.last_map_settings = Some(std::sync::Arc::new(
+        super::script_loader::InstalledMapSettings::new(metadata),
+    ));
+}
+
 #[test]
 fn skirmish_starter_scores_once_in_the_receiving_world() {
     let make_world = || {
@@ -89,8 +107,10 @@ fn spawn_skirmish_starting_units_spawns_missing_builder() {
     let mut p1 = Player::new(1, Team::China, "AI", false);
     p1.is_alive = true;
     logic.add_player(p1);
+    // C++ places the yard at Player_N_Start even when the map pre-placed a
+    // command center; the starting dozer then rings that fresh yard.
+    install_fixture_start_waypoints(&mut logic, &[(1, 100.0, 100.0), (2, 180.0, 180.0)]);
     // Structures present for both teams (retail map supplies bases).
-    // Wave 734: free invent of starting building when no base is fail-closed.
     let _ = logic.create_object(
         "AmericaCommandCenter",
         Team::USA,
@@ -143,6 +163,7 @@ fn america_vehicle_dozer_is_retail_starting_builder() {
         shroud.clear_all();
         shroud.init_shroud_grid(512.0, 512.0);
     }
+    install_fixture_start_waypoints(&mut logic, &[(1, 100.0, 100.0)]);
     let _ = logic.create_object(
         "AmericaCommandCenter",
         Team::USA,

@@ -1259,6 +1259,10 @@ pub struct GameLogic {
     pub(super) objective_lookup: HashMap<String, usize>,
     pub(super) last_map_settings: Option<std::sync::Arc<super::script_loader::InstalledMapSettings>>,
     pub(super) spawned_map_object_ids: Vec<(ObjectId, usize)>,
+    /// C++ startNewGame places each slot's starters exactly once; the
+    /// receiving spawn pass can run twice per map load, so it records the
+    /// players whose starting yard was already attempted.
+    pub(super) skirmish_starter_players: std::collections::HashSet<u32>,
     pub(super) terrain: Option<super::terrain::TerrainData>,
     pub(super) runtime_road_segments: Arc<[crate::presentation_frame::PresentationRoadSegment]>,
     pub(super) runtime_terrain_texture_classes: Vec<super::script_loader::BlendTileTextureClass>,
