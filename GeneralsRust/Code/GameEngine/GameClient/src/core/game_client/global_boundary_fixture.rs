@@ -4,7 +4,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
-fn retail_assets_root() -> Option<PathBuf> {
+pub(crate) fn retail_assets_root() -> Option<PathBuf> {
     // Prefer a root that actually has loose ParticleSystem.ini (extracted BIG).
     // A pre-set GENERALS_ASSETS_DIR pointing at a retail install without INI is
     // not sufficient for particle/FX admission tests.

@@ -2013,6 +2013,74 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner())
     }
 
+    fn selectable_unit_drawable(id: ObjectID, position: Coord3D) -> SelectableDrawable {
+        SelectableDrawable {
+            id,
+            object_id: id,
+            position,
+            is_structure: false,
+            is_garrisonable_building: false,
+            is_crate: false,
+            is_selectable: true,
+            is_dead: false,
+            is_hidden: false,
+            is_local_controlled: true,
+            kind_of_flags: KINDOF_SELECTABLE | KINDOF_INFANTRY,
+            status_bits: 0,
+            template_name: String::new(),
+            is_contained: false,
+            is_off_map: false,
+            is_car_bomb: false,
+        }
+    }
+
+    /// Build the exact receiving-world ownership C++ has before SelectionXlat
+    /// runs: PlayerList owns local player 0, and every squad member resolves
+    /// through the same world's object registry (`Player.cpp:3629-3648`,
+    /// `Squad.cpp:83-102`). Directly seeding `translator.control_groups` is a
+    /// stale harness shortcut because production squad recall reads the player.
+    fn with_exact_control_group_world<R>(
+        object_ids: &[ObjectID],
+        f: impl FnOnce(&mut crate::message_stream::ReceivingUi<'_>) -> R,
+    ) -> R {
+        let world = gamelogic::system::engine_stores::new_world_services();
+        gamelogic::system::engine_stores::with_world_services(&world, || {
+            let player = gamelogic::player::Player::new_for_world(0, &world);
+            world.players().write().unwrap().add_player(std::sync::Arc::new(
+                std::sync::RwLock::new(player),
+            ));
+            for &id in object_ids {
+                let mut object = gamelogic::object::Object::new_test(id, 100.0);
+                object.set_selectable(true);
+                gamelogic::object::registry::OBJECT_REGISTRY.register_object(
+                    id,
+                    &std::sync::Arc::new(std::sync::RwLock::new(object)),
+                );
+            }
+            let mut state = crate::core::subsystems::InGameUISubsystem::default();
+            state.bind_logic_world(&world);
+            let mut ui = crate::message_stream::ReceivingUi::new(&mut state, 0, 0);
+            f(&mut ui)
+        })
+    }
+
+    fn seed_exact_control_group(
+        ui: &crate::message_stream::ReceivingUi<'_>,
+        group: u8,
+        object_ids: &[ObjectID],
+    ) {
+        SelectionTranslator::exact_selection_port(ui)
+            .expect("exact control-group fixture must bind a logic world")
+            .create_player_hotkey_squad(ui.local_player_id(), group as i32, object_ids)
+            .expect("exact control-group fixture must have local player 0");
+    }
+
+    fn register_selectable_units(translator: &mut SelectionTranslator, object_ids: &[ObjectID]) {
+        for &id in object_ids {
+            translator.register_drawable(selectable_unit_drawable(id, Coord3D::default()));
+        }
+    }
+
     #[test]
     fn test_can_select_drawable() {
         crate::test_support::ensure_ambient_host();
@@ -2422,28 +2490,25 @@ mod tests {
     fn test_control_group_management() {
         crate::test_support::ensure_ambient_host();
         let _guard = test_state_lock();
+        let object_ids = [100, 101, 102];
         let mut translator = SelectionTranslator::new();
-
-        // Add some units to selection
-        translator.current_selection.insert(100);
-        translator.current_selection.insert(101);
-        translator.current_selection.insert(102);
-
-        // Create control group 1
-        with_receiving_ui(|ui| translator.handle_create_control_group(1, ui));
-
-        assert_eq!(translator.control_groups[1].len(), 3);
-
-        // Clear selection
-        translator.deselect_all();
-        assert_eq!(translator.current_selection.len(), 0);
-
-        // Select control group 1
-        with_receiving_ui(|ui| translator.handle_select_control_group(1, ui));
-
-        assert_eq!(translator.current_selection.len(), 3);
-        assert_eq!(translator.last_group_sel_group, 1);
+        register_selectable_units(&mut translator, &object_ids);
+        for id in object_ids {
+            translator.current_selection.insert(id);
         }
+
+        with_exact_control_group_world(&object_ids, |ui| {
+            translator.handle_create_control_group(1, ui);
+            assert_eq!(translator.control_groups[1].len(), 3);
+
+            translator.deselect_all();
+            assert_eq!(translator.current_selection.len(), 0);
+
+            translator.handle_select_control_group(1, ui);
+            assert_eq!(translator.current_selection.len(), 3);
+            assert_eq!(translator.last_group_sel_group, 1);
+        });
+    }
 
     #[test]
     fn create_control_group_evicts_ids_from_other_squads() {
@@ -2466,15 +2531,18 @@ mod tests {
     #[test]
     fn test_add_control_group_double_tap_does_not_append_again() {
         crate::test_support::ensure_ambient_host();
-        with_receiving_ui(|ui| {
+        let _guard = test_state_lock();
+        let object_ids = [10, 11, 99];
+        let group_ids = [10, 11];
+        let mut translator = SelectionTranslator::new();
+        register_selectable_units(&mut translator, &group_ids);
+        translator.current_selection.insert(99);
 
-            let _guard = test_state_lock();
-            let mut translator = SelectionTranslator::new();
+        with_exact_control_group_world(&object_ids, |ui| {
+            seed_exact_control_group(ui, 1, &group_ids);
             ui.set_max_select_count(-1);
-            translator.control_groups[1] = vec![10, 11];
-            translator.current_selection.insert(99);
 
-            let first = with_receiving_ui(|ui| translator.handle_add_control_group(1, ui));
+            let first = translator.handle_add_control_group(1, ui);
             assert_eq!(translator.current_selection.len(), 3);
             assert_eq!(
                 first,
@@ -2484,26 +2552,23 @@ mod tests {
                 ]
             );
 
-            let second = with_receiving_ui(|ui| translator.handle_add_control_group(1, ui));
+            let second = translator.handle_add_control_group(1, ui);
             assert!(second.is_empty());
             assert_eq!(translator.current_selection.len(), 3);
-            ui.set_max_select_count(-1);
-            });
+        });
     }
 
     #[test]
     fn selection_limit_disabled_allows_more_than_forty_like_cpp() {
         crate::test_support::ensure_ambient_host();
-        with_receiving_ui(|ui| {
+        let _guard = test_state_lock();
+        let group_ids: Vec<_> = (1..=45).collect();
+        let mut translator = SelectionTranslator::new();
+        register_selectable_units(&mut translator, &group_ids);
 
-            let _guard = test_state_lock();
-            let original_max = ui.get_max_select_count();
+        with_exact_control_group_world(&group_ids, |ui| {
+            seed_exact_control_group(ui, 1, &group_ids);
             ui.set_max_select_count(0);
-
-            let mut translator = SelectionTranslator::new();
-            translator.control_groups[1] = (1..=45).collect();
-            // Same receiving UI owns the max-select count (nested with_receiving_ui
-            // would allocate a fresh subsystem and drop the limit).
             let messages = translator.handle_select_control_group(1, ui);
 
             assert_eq!(translator.current_selection.len(), 45);
@@ -2512,22 +2577,20 @@ mod tests {
                 message,
                 GameMessageType::CreateSelectedGroup(true, ids) if ids.len() == 45
             )));
-
-            ui.set_max_select_count(original_max);
-            });
+        });
     }
 
     #[test]
     fn selection_limit_positive_caps_control_group_like_cpp() {
         crate::test_support::ensure_ambient_host();
-        with_receiving_ui(|ui| {
+        let _guard = test_state_lock();
+        let group_ids: Vec<_> = (1..=45).collect();
+        let mut translator = SelectionTranslator::new();
+        register_selectable_units(&mut translator, &group_ids);
 
-            let _guard = test_state_lock();
-            let original_max = ui.get_max_select_count();
+        with_exact_control_group_world(&group_ids, |ui| {
+            seed_exact_control_group(ui, 1, &group_ids);
             ui.set_max_select_count(40);
-
-            let mut translator = SelectionTranslator::new();
-            translator.control_groups[1] = (1..=45).collect();
             let messages = translator.handle_select_control_group(1, ui);
 
             assert_eq!(translator.current_selection.len(), 40);
@@ -2536,54 +2599,25 @@ mod tests {
                 message,
                 GameMessageType::CreateSelectedGroup(true, ids) if ids.len() == 40
             )));
-
-            ui.set_max_select_count(original_max);
-            });
+        });
     }
 
     #[test]
     fn test_view_control_group_centers_on_last_group_object_without_selecting() {
         crate::test_support::ensure_ambient_host();
         let _guard = test_state_lock();
+        let object_ids = [10, 11, 99];
+        let group_ids = [10, 11];
         let mut translator = SelectionTranslator::new();
-        translator.control_groups[2] = vec![10, 11];
         translator.current_selection.insert(99);
-        translator.register_drawable(SelectableDrawable {
-            id: 10,
-            object_id: 10,
-            position: Coord3D::new(100.0, 200.0, 0.0),
-            is_structure: false,
-            is_garrisonable_building: false,
-            is_crate: false,
-            is_selectable: true,
-            is_dead: false,
-            is_hidden: false,
-            is_local_controlled: true,
-            kind_of_flags: KINDOF_SELECTABLE | KINDOF_INFANTRY,
-            status_bits: 0,
-            template_name: String::new(),
-            is_contained: false,
-            is_off_map: false,
-            is_car_bomb: false,
-        });
-        translator.register_drawable(SelectableDrawable {
-            id: 11,
-            object_id: 11,
-            position: Coord3D::new(300.0, 420.0, 0.0),
-            is_structure: false,
-            is_garrisonable_building: false,
-            is_crate: false,
-            is_selectable: true,
-            is_dead: false,
-            is_hidden: false,
-            is_local_controlled: true,
-            kind_of_flags: KINDOF_SELECTABLE | KINDOF_INFANTRY,
-            status_bits: 0,
-            template_name: String::new(),
-            is_contained: false,
-            is_off_map: false,
-            is_car_bomb: false,
-        });
+        translator.register_drawable(selectable_unit_drawable(
+            10,
+            Coord3D::new(100.0, 200.0, 0.0),
+        ));
+        translator.register_drawable(selectable_unit_drawable(
+            11,
+            Coord3D::new(300.0, 420.0, 0.0),
+        ));
 
         with_tactical_view(|view| {
             view.set_width(100);
@@ -2591,7 +2625,8 @@ mod tests {
             view.set_position(&Point3::new(0.0, 0.0, 0.0));
         });
 
-        let disposition = with_receiving_ui(|ui| {
+        let disposition = with_exact_control_group_world(&object_ids, |ui| {
+            seed_exact_control_group(ui, 2, &group_ids);
             translate_for_test(
                 &mut translator,
                 &GameMessage::new(GameMessageType::MetaViewTeam(2)),
@@ -2601,13 +2636,13 @@ mod tests {
 
         assert_eq!(disposition, GameMessageDisposition::DestroyMessage);
         assert_eq!(translator.current_selection, HashSet::from([99]));
-        // C++ looks at the last live squad member's drawable position (300,420),
-        // not the centroid of the group.
+        // C++ SelectionXlat.cpp:1233-1241 looks at the last live squad
+        // member's drawable position (300,420), not the centroid of the group.
         with_tactical_view_ref(|view| {
             assert_eq!(view.position().x, 300.0);
             assert_eq!(view.position().y, 420.0);
         });
-        }
+    }
 
     #[test]
     fn view_team0_is_silent_noop_like_cpp() {

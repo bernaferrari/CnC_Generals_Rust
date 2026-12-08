@@ -836,10 +836,8 @@ mod host_bridge_execution_tests {
         // Parse the actual retail CommandButton block, rather than hand
         // constructing equivalent fields.  ZH keeps this MiG fire button in
         // multiplayer.ini (and GameDataDebug.ini), not CommandButton.ini.
-        let assets = std::path::PathBuf::from(
-            std::env::var_os("GENERALS_ASSETS_DIR")
-                .expect("GENERALS_ASSETS_DIR must name the extracted INIZH asset root"),
-        );
+        let assets = crate::core::game_client::global_boundary_fixture::retail_assets_root()
+            .expect("retail INIZH asset root must be discoverable");
         let header_needle = format!("CommandButton {RETAIL_MIG_BUTTON}");
         let retail_command_buttons = [
             "Data/INI/CommandButton.ini",

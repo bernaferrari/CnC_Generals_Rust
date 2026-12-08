@@ -2320,6 +2320,11 @@ use crate::message_stream::game_message::GameMessageType;
             "RoundTripAlpha",
             Vector3::new(1.0, 2.0, 0.0),
         );
+        // C++ GameClient::loadPostProcess advances the receiver allocator past
+        // the largest decoded Drawable ID (GameClient.cpp:1577-1579). The
+        // hand-built comparison roster must carry that same semantic cursor;
+        // direct test admission bypasses normal ID allocation.
+        reversed_roster.drawables.next_drawable_id = DrawableId(78);
         assert_eq!(second_save, capture_client(&mut reversed_roster));
         assert_ne!(first_save, second_save);
     }
