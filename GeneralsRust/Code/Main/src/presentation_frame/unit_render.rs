@@ -828,7 +828,7 @@ impl UnitRenderInput {
     /// Wave 504: stamp GARRISONED model-condition residual when occupied.
     /// Wave 505: stamp parachuting / jetexhaust / using-weapon residual bits.
     /// Wave 506: stamp weaponset veterancy residual bits.
-    /// Wave 507: stamp OVER_WATER + transport RIDER1..n residual bits.
+    /// Wave 507: stamp OVER_WATER residual bit; RIDER1..8 pass through per cnc-7nw.
     /// Wave 508: stamp body-damage / DISGUISED / STUNNED residual bits.
     /// Wave 509: stamp TOPPLED / FREEFALL / NIGHT / SNOW residual bits.
     /// Wave 510: stamp CAPTURED / LOADED / POWER_PLANT_UPGRADED residual bits.

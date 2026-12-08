@@ -78,27 +78,25 @@ impl DrawConditionFacts {
             }
         }
 
-        // Wave 507: over-water + transport RIDER1..n residual bits.
+        // Wave 507: over-water residual bit.
         {
-            use crate::game_logic::host_enum_table_residual::{
-                over_water_model_bit, rider_model_bit,
-            };
+            use crate::game_logic::host_enum_table_residual::over_water_model_bit;
             let water_b = over_water_model_bit();
             if self.over_water {
                 bits |= 1u128 << water_b;
             } else {
                 bits &= !(1u128 << water_b);
             }
-            // Clear RIDER bank then stamp passenger slots on non-structure transports.
-            for slot in 1u8..=8u8 {
-                bits &= !(1u128 << rider_model_bit(slot));
-            }
-            if !self.is_structure && self.occupant_count > 0 {
-                let n = (self.occupant_count as u8).min(8);
-                for slot in 1u8..=n {
-                    bits |= 1u128 << rider_model_bit(slot);
-                }
-            }
+            // cnc-7nw: RIDER1..8 pass through untouched from the host object's
+            // native model-condition bits. C++ never derives them from
+            // occupancy: RiderChangeContain.cpp:199 sets the exact per-slot
+            // authored `m_modelConditionFlagType` for the entering rider's
+            // RiderN template slot, and RiderChangeContain.cpp:269 clears
+            // exactly that slot's mask when it leaves (WeaponSet.h:74-81 maps
+            // WEAPONSET_RIDER1..8 onto MODELCONDITION_RIDER1..8). Riders in
+            // non-contiguous slots accumulate non-contiguous bits (slots 1+3
+            // -> RIDER1+RIDER3), never RIDER1..n contiguously from occupant
+            // count, and ordinary transports never raise RIDER bits at all.
         }
         // Wave 508: body-damage / disguised / stunned model-condition residual.
         {
