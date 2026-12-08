@@ -325,21 +325,8 @@ fn with_texture_caches<R>(f: impl FnOnce(&mut TerrainTextureCaches) -> R) -> R {
         let mut guard = cache.caches.lock();
         return f(&mut guard);
     }
-    #[cfg(test)]
-    {
-        return TEST_TEXTURE_CACHES.with(|slot| f(&mut slot.borrow_mut()));
-    }
-    #[cfg(not(test))]
-    {
-        let mut ephemeral = TerrainTextureCaches::default();
-        f(&mut ephemeral)
-    }
-}
-
-#[cfg(test)]
-std::thread_local! {
-    static TEST_TEXTURE_CACHES: std::cell::RefCell<TerrainTextureCaches> =
-        std::cell::RefCell::new(TerrainTextureCaches::default());
+    let mut ephemeral = TerrainTextureCaches::default();
+    f(&mut ephemeral)
 }
 
 fn normalized_texture_key(path: &str) -> String {
