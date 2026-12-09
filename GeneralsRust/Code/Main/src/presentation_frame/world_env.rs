@@ -549,9 +549,14 @@ pub struct PresentationWorldEnv {
     /// Wave 509: snow weather residual for mesh model-condition SNOW bank.
     #[serde(default)]
     pub is_snow: bool,
-    /// Wave 509: night residual for mesh model-condition NIGHT bank.
+    /// Raw TIME_OF_DAY_NIGHT observation (indicator colors, ambient sound),
+    /// NOT gated by ForceModelsToFollowTimeOfDay.
     #[serde(default)]
     pub is_night: bool,
+    /// Mesh model-condition NIGHT bank. C++ Object.cpp:2971-2973 only drives
+    /// MODELCONDITION_NIGHT when ForceModelsToFollowTimeOfDay is set.
+    #[serde(default)]
+    pub night_model_condition: bool,
     pub world_min: [f32; 3],
     pub world_max: [f32; 3],
     pub heightmap_hint: Option<String>,
@@ -861,7 +866,10 @@ impl PresentationWorldEnv {
             })
             .collect();
 
-        let (is_snow, is_night) = current_model_environment(logic);
+        let (is_snow, night_model_condition) = current_model_environment(logic);
+        // Drawable.cpp:4143/4173 pick night indicator colors straight from
+        // time-of-day, ignoring ForceModelsToFollowTimeOfDay.
+        let is_night = matches!(logic.lighting_rules().time_of_day, TimeOfDay::Night);
 
         // C++ W3DDisplay::setTimeOfDay applies all 3 object lights; TerrainVisual
         // uses the terrain array. Map objects-lighting wins for units/shadows.
@@ -891,6 +899,7 @@ impl PresentationWorldEnv {
             map_name: logic.get_current_map_name().trim().to_string(),
             is_snow,
             is_night,
+            night_model_condition,
             world_min: [wmin.x, wmin.y, wmin.z],
             world_max: [wmax.x, wmax.y, wmax.z],
             heightmap_hint,
@@ -1219,6 +1228,32 @@ mod lighting_parity_tests {
     }
 
     #[test]
+    fn night_model_condition_follows_force_models_flag_not_raw_time_of_day() {
+        use crate::game_logic::GameLogic;
+        // Object.cpp:2971-2973: ForceModelsToFollowTimeOfDay = No keeps day
+        // models even at TIME_OF_DAY_NIGHT, while Drawable.cpp:4143 still
+        // picks night indicator colors straight from time-of-day.
+        let mut logic = GameLogic::new();
+        let mut rules = crate::game_logic::lighting_rules::LightingContentRules::default();
+        rules.time_of_day = TimeOfDay::Night;
+        rules.force_models_to_follow_time_of_day = false;
+        logic.admit_lighting_rules_base(rules);
+        let env = PresentationWorldEnv::from_logic(&logic);
+        assert!(env.is_night, "indicator/ambient night is raw time-of-day");
+        assert!(
+            !env.night_model_condition,
+            "MODELCONDITION_NIGHT stays clear when the force flag is off"
+        );
+
+        let mut following = GameLogic::new();
+        let mut rules = crate::game_logic::lighting_rules::LightingContentRules::default();
+        rules.time_of_day = TimeOfDay::Night;
+        rules.force_models_to_follow_time_of_day = true;
+        following.admit_lighting_rules_base(rules);
+        assert!(PresentationWorldEnv::from_logic(&following).night_model_condition);
+    }
+
+    #[test]
     fn world_env_shroud_alphas_follow_the_receiving_rules_owner() {
         use crate::game_logic::{GameLogic, lighting_rules::LightingContentRules};
         let mut first = GameLogic::new();
@@ -1247,7 +1282,11 @@ mod lighting_parity_tests {
 pub(super) fn current_model_environment(logic: &GameLogic) -> (bool, bool) {
     let rules = logic.lighting_rules();
     let follow_weather = rules.force_models_to_follow_weather;
-    let is_night = matches!(rules.time_of_day, TimeOfDay::Night);
+    // C++ Object.cpp:2971-2973 / Drawable.cpp:4353: MODELCONDITION_NIGHT is
+    // only driven when ForceModelsToFollowTimeOfDay is set; otherwise models
+    // keep their day variants even at TIME_OF_DAY_NIGHT.
+    let is_night = rules.force_models_to_follow_time_of_day
+        && matches!(rules.time_of_day, TimeOfDay::Night);
     let is_snow = follow_weather && logic.weather_state().is_snowy();
     (is_snow, is_night)
 }

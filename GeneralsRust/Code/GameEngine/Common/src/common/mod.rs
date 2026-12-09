@@ -39,6 +39,7 @@ pub mod os_display;
 pub mod partition_solver;
 pub mod perf_timer;
 pub mod preferences;
+pub mod crt_rand;
 pub mod random_value;
 pub mod recorder;
 pub mod skirmish_battle_honors;

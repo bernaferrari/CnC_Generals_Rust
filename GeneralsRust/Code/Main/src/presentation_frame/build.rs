@@ -1703,7 +1703,7 @@ impl PresentationFrame {
         // DumbProjectileBehavior writes the pose without changing the Draw
         // condition bank. Freeze the receiving source and environment here.
         use crate::game_logic::host_enum_table_residual::{night_model_bit, snow_model_bit};
-        let projectile_conditions = (u128::from(world_env.is_night) << night_model_bit())
+        let projectile_conditions = (u128::from(world_env.night_model_condition) << night_model_bit())
             | (u128::from(world_env.is_snow) << snow_model_bit());
         let projectiles: Vec<PresentationProjectile> = logic
             .combat_system()

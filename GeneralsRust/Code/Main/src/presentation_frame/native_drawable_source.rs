@@ -10,7 +10,7 @@ impl PresentationFrame {
                     self.asset_owner.0.as_deref(),
                     &direct.object,
                     self.world_env.is_snow,
-                    self.world_env.is_night,
+                    self.world_env.night_model_condition,
                     self.frame.0,
                 );
                 input.structure_topple_matrix =

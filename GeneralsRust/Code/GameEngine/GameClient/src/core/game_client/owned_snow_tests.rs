@@ -30,12 +30,13 @@ fn receiving_snow_lifecycle_and_snapshots_do_not_mutate_peer() {
         snow_velocity: 4.,
         ..Default::default()
     };
-    owner.snow.init_with_definition(&definition, &mut |_, _| 7);
+    owner.snow.init_with_definition(&definition);
     owner.snow_definition = definition.clone();
     owner.update_cpp_snow_and_anim2d(0.75, 1);
     owner.snow.set_visible(false);
     let snapshot = owner.snow_render_state();
-    peer.snow.init_with_definition(&definition, &mut |_, _| 19);
+    let heights_at_snapshot = owner.snow.starting_heights().to_vec();
+    peer.snow.init_with_definition(&definition);
     peer.update_cpp_snow_and_anim2d(0.25, 1);
     peer.snow.reset();
     assert_eq!(owner.snow.time(), 0.75);
@@ -53,19 +54,18 @@ fn receiving_snow_lifecycle_and_snapshots_do_not_mutate_peer() {
         peer.snow
             .starting_heights()
             .iter()
-            .all(|height| *height == 19.)
+            .all(|height| *height >= 0. && *height < 64.)
     );
     owner.snow.reset();
     assert!(owner.snow.is_visible());
     assert_eq!(owner.snow.time(), 0.75);
     assert!(!snapshot.manager.is_visible());
     assert_eq!(snapshot.manager.time(), 0.75);
-    assert!(
-        snapshot
-            .manager
-            .starting_heights()
-            .iter()
-            .all(|height| *height == 7.)
+    // The snapshot froze the pre-admission CRT-rand noise table even though
+    // the later Weather block rerolled the owner's heights.
+    assert_eq!(
+        snapshot.manager.starting_heights(),
+        heights_at_snapshot.as_slice()
     );
     assert_eq!(snapshot.definition.snow_velocity, 4.);
 }
@@ -105,7 +105,7 @@ fn base_definition_admission_preserves_cached_map_snow_until_next_weather_block(
         ..Default::default()
     };
     let original = owner.snow_base_definition.clone();
-    owner.snow.init_with_definition(&original, &mut |_, _| 9);
+    owner.snow.init_with_definition(&original);
     owner.snow.update(0.5);
     owner.snow.set_visible(false);
     let changed = crate::snow::WeatherSetting {

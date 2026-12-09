@@ -813,7 +813,7 @@ mod tests {
         }
         // This deliberate foreign-service fixture stays in the existing bounded
         // test child. Local WeatherSystem instances have no retail snow owner.
-        let retail = crate::snow::initialize_snow_manager(&mut Default::default());
+        let retail = crate::snow::initialize_snow_manager();
         retail.lock().unwrap().set_visible(true);
         let mut owner = WeatherSystem::new();
         let mut peer = WeatherSystem::new();

@@ -442,7 +442,9 @@ impl TerrainVisualImpl {
         if any_motion {
             self.overlay.water_grid_dirty = true;
         }
-        self.overlay.bump_frame = (self.overlay.bump_frame + 1) % NUM_BUMP_FRAMES;
+        // C++ W3DWater.cpp:1208-1211 advances m_iBumpFrame per client frame in
+        // WaterRenderObjClass::update, not inside the logic-frame grid step;
+        // the advance lives in update_with_motion.
     }
 
     fn upload_shoreline_meshes(&mut self) {

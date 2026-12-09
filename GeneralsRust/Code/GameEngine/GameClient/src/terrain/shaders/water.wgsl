@@ -52,12 +52,11 @@ fn vs_main(vertex: WaterVertex) -> VertexOutput {
 // WaterTransparency opacity comes from the ini waterDiffuse alpha byte.
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    // C++ trapezoid pixel shader `mul r0, v0, t0`: vertex diffuse modulates
+    // the sampled water texture in rgb AND alpha. No shader-side fallback
+    // colour — a missing texture is a host binding decision, never a palette.
     let tex = textureSample(water_texture, water_sampler, in.tex_coords);
-    let tex_luma = dot(tex.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let teal = vec4<f32>(0.13, 0.42, 0.50, 0.70);
-    let use_tex = tex_luma > 0.02 || tex.a > 0.02;
-    let water = select(teal, tex, use_tex);
-    let rgb = in.color * water.rgb;
-    let alpha = clamp(water.a * in.alpha, 0.0, 1.0);
+    let rgb = in.color * tex.rgb;
+    let alpha = clamp(tex.a * in.alpha, 0.0, 1.0);
     return vec4<f32>(rgb, alpha);
 }

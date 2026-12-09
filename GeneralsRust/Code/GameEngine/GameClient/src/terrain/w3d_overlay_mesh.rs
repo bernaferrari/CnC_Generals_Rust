@@ -1335,14 +1335,17 @@ mod tests {
             assert_eq!(uploaded.tex_coords, [cpu.tu, cpu.tv]);
             assert!((uploaded.alpha - 128.0 / 255.0).abs() < 1e-5);
         }
-        let shader = include_str!("../shaders/water.wgsl");
+        // The live pipeline shader (terrain/shaders/water.wgsl, bound by
+        // impl_pipelines.rs) — C++ `mul r0, v0, t0` modulates the sampled
+        // texture by the packed vertex colour instead of discarding it.
+        let shader = include_str!("shaders/water.wgsl");
         assert!(
             shader.contains("out.color = vertex.color"),
             "water VS must pass SeaPatchVertex.c"
         );
         assert!(
-            shader.contains("return vec4<f32>(in.color, in.alpha)"),
-            "water FS must use packed c, not fake shallow/deep"
+            shader.contains("in.color * tex.rgb"),
+            "water FS must modulate the sampled texture with packed c"
         );
     }
 

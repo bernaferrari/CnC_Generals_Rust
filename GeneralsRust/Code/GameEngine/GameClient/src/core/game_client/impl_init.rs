@@ -1260,11 +1260,7 @@ impl GameClient {
                 .map(crate::snow::WeatherSetting::from_common)
                 .unwrap_or_default();
         self.snow_definition = self.snow_base_definition.clone();
-        let client_random = &mut self.client_random;
-        self.snow
-            .init_with_definition(&self.snow_definition, &mut |low, high| {
-                crate::GameClientRandomValue!(client_random, low, high)
-            });
+        self.snow.init_with_definition(&self.snow_definition);
 
         if self.subsystem_manager.video_player.is_none() {
             let slot = self.ensure_video_player_slot();

@@ -120,7 +120,7 @@ mod tests {
         // C++ ScriptActions.cpp:3804 TheSnowManager->setVisible
         #[cfg(feature = "game_client")]
         {
-            let snow = game_client::snow::initialize_snow_manager(&mut Default::default());
+            let snow = game_client::snow::initialize_snow_manager();
             snow.lock().expect("snow lock").set_visible(true);
             let mut logic = crate::game_logic::GameLogic::new();
             logic.set_weather_visible(false);

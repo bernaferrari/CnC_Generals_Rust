@@ -547,17 +547,18 @@ impl TerrainVisualImpl {
         let water_started = crate::ClientInstant::now();
         self.water_system.update()?;
         // C++ runs W3DTerrainVisual::update once per GameClient::update (one
-        // client frame, which keeps running while the game is paused). The
-        // port draws more often than that, so a client frame is a new logic
-        // frame, or any draw while paused. The water grid itself only steps
-        // when the logic frame changed (W3DWater.cpp lastLogicFrame check).
-        let (client_frame, new_logic_frame) = match motion {
+        // client frame, which keeps running while the game is paused), and
+        // WaterRenderObjClass::update advances the river scroll and bump frame
+        // on EVERY client frame regardless of the logic rate
+        // (W3DWater.cpp:1201-1211). The water grid itself only steps when the
+        // logic frame changed (W3DWater.cpp lastLogicFrame check).
+        let new_logic_frame = match motion {
             Some(motion) => {
                 let new_frame = self.last_water_frame != Some(motion.frame);
                 self.last_water_frame = Some(motion.frame);
-                (new_frame || motion.paused, new_frame)
+                new_frame
             }
-            None => (true, true),
+            None => true,
         };
         if new_logic_frame {
             match motion {
@@ -565,16 +566,18 @@ impl TerrainVisualImpl {
                 None => self.simulate_water_grid(1.0 / 30.0),
             }
         }
-        if client_frame {
-            // C++ WaterRenderObjClass::update (W3DWater.cpp:1201) accumulates
-            // m_riverVOrigin without wrapping; the wave phases (sin(25v + x),
-            // cos(11v)) would visibly pop on every wrap.
-            self.overlay.river_v_origin += 0.002;
-            // C++ rebuilds the trapezoid/river vertex buffers every draw with
-            // the current phase; rebake so polygon water scrolls/wobbles.
-            if let Some(device) = self.device.clone() {
-                let _ = self.sync_polygon_water_meshes(device.as_ref());
-            }
+        // C++ WaterRenderObjClass::update (W3DWater.cpp:1201) accumulates
+        // m_riverVOrigin without wrapping; the wave phases (sin(25v + x),
+        // cos(11v)) would visibly pop on every wrap. Per client frame, not
+        // per logic frame.
+        self.overlay.river_v_origin += 0.002;
+        // C++ W3DWater.cpp:1208-1211: m_iBumpFrame cycles 0..NUM_BUMP_FRAMES
+        // every update, outside the logic-frame gate.
+        self.overlay.bump_frame = (self.overlay.bump_frame + 1) % NUM_BUMP_FRAMES;
+        // C++ rebuilds the trapezoid/river vertex buffers every draw with
+        // the current phase; rebake so polygon water scrolls/wobbles.
+        if let Some(device) = self.device.clone() {
+            let _ = self.sync_polygon_water_meshes(device.as_ref());
         }
         self.overlay.cloud_map.update(1000.0 / 30.0);
         // C++ GameClient.cpp:560 is the only SnowManager::UPDATE; TerrainVisual
@@ -692,5 +695,28 @@ mod native_motion_owner_tests {
         second.clear_scorches();
         drop(second);
         assert_eq!(first.get_water_grid_height(0.0, 0.0), Some(a));
+    }
+
+    #[test]
+    fn river_scroll_and_bump_frame_advance_per_client_frame_not_logic_frame() {
+        crate::test_support::ensure_ambient_host();
+        // C++ WaterRenderObjClass::update (W3DWater.cpp:1201-1211) runs once
+        // per client frame regardless of the 30 Hz logic rate: at 60 fps the
+        // same logic frame is observed twice and the scroll still advances.
+        let mut visual = water_owner();
+        let motion = TerrainVisualMotion {
+            frame: 7,
+            paused: false,
+            gravity: 0.0,
+            breeze: Default::default(),
+        };
+        visual.update_native(motion, None).unwrap();
+        visual.update_native(motion, None).unwrap();
+        assert!(
+            (visual.overlay.river_v_origin - 0.004).abs() < 1e-9,
+            "two client frames at one logic frame: {}",
+            visual.overlay.river_v_origin
+        );
+        assert_eq!(visual.overlay.bump_frame, 2);
     }
 }

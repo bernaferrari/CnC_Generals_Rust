@@ -165,13 +165,11 @@ pub fn ensure_weather_setting() -> Arc<RwLock<WeatherSetting>> {
     settings
 }
 
-pub fn initialize_snow_manager(
-    client_random: &mut game_engine::common::random_value::RandomState,
-) -> Arc<Mutex<SnowManager>> {
+pub fn initialize_snow_manager() -> Arc<Mutex<SnowManager>> {
     let _ = ensure_weather_setting();
     let manager = snow_manager_handle();
     if let Ok(mut guard) = manager.lock() {
-        guard.init(client_random);
+        guard.init();
     }
     manager
 }
@@ -293,51 +291,35 @@ impl SnowManager {
         }
     }
 
-    /// Standalone adapter. Instance owners should supply their effective definition and RNG.
-    pub fn init(&mut self, client_random: &mut game_engine::common::random_value::RandomState) {
+    /// Standalone adapter. Instance owners should supply their effective definition.
+    pub fn init(&mut self) {
         let Some(settings) = get_weather_setting() else {
             return;
         };
         let settings = settings.read().unwrap_or_else(|e| e.into_inner()).clone();
-        self.init_with_definition(&settings, &mut |low, high| {
-            crate::GameClientRandomValue!(client_random, low, high)
-        });
+        self.init_with_definition(&settings);
     }
 
     /// C++ SnowManager::init: allocate noise, reset time, then apply the definition.
     /// Construction and initialization never publish this manager.
-    pub fn init_with_definition(
-        &mut self,
-        settings: &WeatherSetting,
-        random: &mut impl FnMut(i32, i32) -> i32,
-    ) {
+    pub fn init_with_definition(&mut self, settings: &WeatherSetting) {
         self.starting_heights = vec![0.0; SNOW_NOISE_X * SNOW_NOISE_Y];
         self.time = 0.0;
-        self.update_ini_settings_with_definition(settings, random);
+        self.update_ini_settings_with_definition(settings);
     }
 
     /// Standalone adapter for callers not yet migrated to an explicit owner.
-    pub fn update_ini_settings(
-        &mut self,
-        client_random: &mut game_engine::common::random_value::RandomState,
-    ) {
+    pub fn update_ini_settings(&mut self) {
         let Some(settings) = get_weather_setting() else {
             return;
         };
         let settings = settings.read().unwrap_or_else(|e| e.into_inner()).clone();
-        self.update_ini_settings_with_definition(&settings, &mut |low, high| {
-            crate::GameClientRandomValue!(client_random, low, high)
-        });
+        self.update_ini_settings_with_definition(&settings);
     }
 
-    /// Apply effective INI values and reroll exactly 4096 bounded integer heights.
-    /// The caller owns the random stream; bounds are inclusive. Time and script
-    /// visibility survive definition updates, as in Snow.cpp.
-    pub fn update_ini_settings_with_definition(
-        &mut self,
-        settings: &WeatherSetting,
-        random: &mut impl FnMut(i32, i32) -> i32,
-    ) {
+    /// Apply effective INI values and reroll exactly 4096 starting heights.
+    /// Time and script visibility survive definition updates, as in Snow.cpp.
+    pub fn update_ini_settings_with_definition(&mut self, settings: &WeatherSetting) {
         // C++ SnowManager::updateIniSettings never touches m_isVisible.
         if self.starting_heights.len() != SNOW_NOISE_X * SNOW_NOISE_Y {
             self.starting_heights = vec![0.0; SNOW_NOISE_X * SNOW_NOISE_Y];
@@ -345,8 +327,10 @@ impl SnowManager {
         let box_dimensions = settings.snow_box_dimensions.max(0.0);
         let box_i = box_dimensions.max(1.0) as i32;
         for height in &mut self.starting_heights {
-            // C++: rand() % boxDimensions → [0, box_i); client stream inclusive [0, box_i-1]
-            *height = random(0, box_i - 1) as f32;
+            // C++ Snow.cpp:44: `*dst = (Real)(rand() % boxDimensions)` — the
+            // process-global CRT stream, NOT the GameClient RandomValue stream
+            // that drives particles, FX and recoil.
+            *height = (game_engine::common::crt_rand::rand() % box_i) as f32;
         }
 
         self.velocity = settings.snow_velocity;
@@ -590,9 +574,9 @@ mod tests {
             ..WeatherSetting::default()
         };
         let mut snow = SnowManager::new();
-        snow.init_with_definition(&settings, &mut |low, _| low);
+        snow.init_with_definition(&settings);
         snow.set_visible(false);
-        snow.update_ini_settings_with_definition(&settings, &mut |low, _| low);
+        snow.update_ini_settings_with_definition(&settings);
         assert!(
             !snow.is_visible(),
             "C++ updateIniSettings never derives m_isVisible from SnowEnabled"
@@ -625,61 +609,59 @@ mod tests {
             snow_velocity: 5.0,
             ..WeatherSetting::default()
         };
-        let mut draws = 0;
+        // C++ Snow.cpp:44 draws `rand() % boxDimensions` from the CRT stream;
+        // heights land in [0, boxDimensions) and are not constant.
         first.set_visible(false);
-        first.init_with_definition(&settings, &mut |low, high| {
-            assert_eq!((low, high), (0, 49));
-            draws += 1;
-            high
-        });
-        assert_eq!(draws, 4096);
+        first.init_with_definition(&settings);
+        assert_eq!(first.starting_heights().len(), SNOW_NOISE_X * SNOW_NOISE_Y);
         assert!(
             first
                 .starting_heights()
                 .iter()
-                .all(|height| *height == 49.0)
+                .all(|height| *height >= 0.0 && *height < 50.0)
+        );
+        assert!(
+            first
+                .starting_heights()
+                .iter()
+                .any(|height| *height != first.starting_heights()[0]),
+            "CRT rand() must not produce a constant noise table"
         );
         assert!(!first.is_visible());
         first.update(0.75);
-        peer.init_with_definition(&WeatherSetting::default(), &mut |low, _| low);
+        peer.init_with_definition(&WeatherSetting::default());
         peer.update(0.25);
         let peer_heights = peer.starting_heights().to_vec();
 
         settings.snow_box_dimensions = 80.0;
         settings.snow_velocity = 8.0;
         settings.snow_box_density = 2.0;
-        first.update_ini_settings_with_definition(&settings, &mut |low, high| {
-            assert_eq!((low, high), (0, 79));
-            draws += 1;
-            17
-        });
-        assert_eq!(draws, 8192);
+        first.update_ini_settings_with_definition(&settings);
+        assert!(
+            first
+                .starting_heights()
+                .iter()
+                .all(|height| *height >= 0.0 && *height < 80.0)
+        );
         assert_eq!(first.time(), 0.75);
         assert!(!first.is_visible());
         assert_eq!(first.velocity, 8.0);
         assert_eq!(first.emitter_spacing, 0.5);
         assert_eq!(first.full_time_period, 10.0);
-        assert!(
-            first
-                .starting_heights()
-                .iter()
-                .all(|height| *height == 17.0)
-        );
         first.reset();
         assert!(first.is_visible());
         assert_eq!(first.time(), 0.75);
+        assert_eq!(peer.time(), 0.25);
+        assert_eq!(peer.starting_heights(), peer_heights.as_slice());
+
+        first.init_with_definition(&settings);
+        assert_eq!(first.time(), 0.0);
         assert!(
             first
                 .starting_heights()
                 .iter()
-                .all(|height| *height == 17.0)
+                .all(|height| *height >= 0.0 && *height < 80.0)
         );
-        assert_eq!(peer.time(), 0.25);
-        assert_eq!(peer.starting_heights(), peer_heights.as_slice());
-
-        first.init_with_definition(&settings, &mut |_, _| 3);
-        assert_eq!(first.time(), 0.0);
-        assert!(first.starting_heights().iter().all(|height| *height == 3.0));
     }
 
     #[test]
@@ -706,7 +688,7 @@ mod tests {
             ..WeatherSetting::default()
         };
         let mut snow = SnowManager::new();
-        snow.init_with_definition(&settings, &mut |low, _| low);
+        snow.init_with_definition(&settings);
         snow.set_visible(true);
         let unclipped = snow.flake_positions_y_up([0.0, 10.0, 0.0]);
         assert_eq!(unclipped.len(), 50 * 50);
