@@ -996,6 +996,10 @@ impl AIUpdateInterface for UnitAIUpdate {
         UnitAIUpdate::get_ignored_obstacle_id(self)
     }
 
+    fn has_jet_ai_update(&self) -> bool {
+        self.runtime.components.jet_ai.is_some()
+    }
+
     fn is_ai_in_dead_state(&self) -> bool {
         UnitAIUpdate::is_ai_in_dead_state(self)
     }

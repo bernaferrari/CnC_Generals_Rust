@@ -189,6 +189,12 @@ pub(crate) trait AiStateRuntime {
         &mut self,
         id: ObjectID,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+    fn get_ignored_obstacle_id(&self) -> ObjectID {
+        crate::common::INVALID_ID
+    }
+    fn has_jet_ai_update(&self) -> bool {
+        false
+    }
     fn set_current_goal_path_index(
         &mut self,
         _index: i32,
@@ -436,6 +442,12 @@ impl AiStateRuntime for AiUpdateRuntimeAdapter<'_> {
         id: ObjectID,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         AIUpdateInterface::ignore_obstacle_id(self.0, id)
+    }
+    fn get_ignored_obstacle_id(&self) -> ObjectID {
+        AIUpdateInterface::get_ignored_obstacle_id(self.0)
+    }
+    fn has_jet_ai_update(&self) -> bool {
+        AIUpdateInterface::has_jet_ai_update(self.0)
     }
     fn set_current_goal_path_index(
         &mut self,
@@ -730,6 +742,12 @@ impl<T: AIUpdateInterface> AiStateRuntime for T {
         id: ObjectID,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         AIUpdateInterface::ignore_obstacle_id(self, id)
+    }
+    fn get_ignored_obstacle_id(&self) -> ObjectID {
+        AIUpdateInterface::get_ignored_obstacle_id(self)
+    }
+    fn has_jet_ai_update(&self) -> bool {
+        AIUpdateInterface::has_jet_ai_update(self)
     }
     fn set_current_goal_path_index(
         &mut self,

@@ -967,3 +967,229 @@ fn attack_on_exit_clears_leech_range_mode() {
     }
     OBJECT_REGISTRY.unregister_object(id);
 }
+
+#[test]
+fn move_and_delete_disables_destination_adjustment_enables_invalid_pos_and_appends_goal() {
+    #[derive(Debug, Default)]
+    struct OffMapMockAi {
+        allow_invalid: bool,
+        waiting_for_path: bool,
+        has_path: bool,
+        appended_goals: Vec<Coord3D>,
+    }
+    impl AIUpdateInterface for OffMapMockAi {
+        fn update(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            Ok(())
+        }
+        fn is_moving(&self) -> bool {
+            true
+        }
+        fn is_idle(&self) -> bool {
+            false
+        }
+        fn set_movement_target(&mut self, _target: &Coord3D) -> Result<(), String> {
+            Ok(())
+        }
+        fn set_allow_invalid_position(
+            &mut self,
+            allow: bool,
+        ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            self.allow_invalid = allow;
+            Ok(())
+        }
+        fn is_waiting_for_path(&self) -> bool {
+            self.waiting_for_path
+        }
+        fn get_path(&self) -> Option<()> {
+            self.has_path.then_some(())
+        }
+        fn append_goal_position_to_path(&mut self, goal: &Coord3D) -> Result<(), String> {
+            self.appended_goals.push(*goal);
+            Ok(())
+        }
+    }
+
+    let _guard = test_guard();
+    let id = 9_102_001;
+    let owner = Arc::new(RwLock::new(Object::new_test(id, 100.0)));
+    OBJECT_REGISTRY.register_object(id, &owner);
+
+    let goal = Coord3D::new(500.0, 600.0, 12.0);
+    let machine = StateMachine::new(Some(Arc::downgrade(&owner)), "move-and-delete");
+    let mut state = AIMoveAndDeleteState::new(&machine);
+    let mut ai = OffMapMockAi {
+        allow_invalid: false,
+        waiting_for_path: true,
+        has_path: false,
+        appended_goals: Vec::new(),
+    };
+
+    let _ = state.on_enter_with_ai(&mut ai, INVALID_ID, goal);
+    // C++ AIStates.cpp:3700, 3707: disables destination adjustment and arms append_goal_position.
+    assert_eq!(state.base.adjust_destinations_override, Some(false));
+    assert!(state.append_goal_position);
+
+    // While still waiting for path: enables invalid position, does NOT append yet.
+    let _ = state.update_with_ai(&mut ai);
+    assert!(ai.allow_invalid);
+    assert!(ai.appended_goals.is_empty());
+    assert!(state.append_goal_position);
+
+    // Once path arrives: appends goal position and clears append_goal_position.
+    ai.waiting_for_path = false;
+    ai.has_path = true;
+    let _ = state.update_with_ai(&mut ai);
+    assert!(ai.allow_invalid);
+    assert_eq!(ai.appended_goals.len(), 1);
+    assert!((ai.appended_goals[0].x - goal.x).abs() < 1e-3);
+    assert!((ai.appended_goals[0].y - goal.y).abs() < 1e-3);
+    assert!(!state.append_goal_position);
+
+    // Snapshot roundtrip preserves append_goal_position (C++ AIStates.cpp:3686).
+    state.append_goal_position = true;
+    let mut save_cursor = Cursor::new(Vec::new());
+    {
+        let mut save_xfer = XferSave::new(&mut save_cursor, 1);
+        Snapshotable::xfer(&mut state, &mut save_xfer).expect("save AIMoveAndDeleteState");
+    }
+    let mut loaded = AIMoveAndDeleteState::new(&machine);
+    assert!(!loaded.append_goal_position);
+    let mut load_xfer = XferLoad::new(Cursor::new(save_cursor.into_inner()), 1);
+    Snapshotable::xfer(&mut loaded, &mut load_xfer).expect("load AIMoveAndDeleteState");
+    assert!(loaded.append_goal_position);
+
+    OBJECT_REGISTRY.unregister_object(id);
+}
+
+#[test]
+fn move_to_disables_destination_adjustment_when_goal_is_ignored_obstacle() {
+    #[derive(Debug)]
+    struct IgnoreObstacleAi {
+        ignored: ObjectID,
+    }
+    impl AIUpdateInterface for IgnoreObstacleAi {
+        fn update(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            Ok(())
+        }
+        fn is_moving(&self) -> bool {
+            false
+        }
+        fn is_idle(&self) -> bool {
+            true
+        }
+        fn set_movement_target(&mut self, _target: &Coord3D) -> Result<(), String> {
+            Ok(())
+        }
+        fn get_ignored_obstacle_id(&self) -> ObjectID {
+            self.ignored
+        }
+    }
+
+    let _guard = test_guard();
+    let owner_id = 9_102_010;
+    let target_id = 9_102_011;
+    let other_id = 9_102_012;
+    let owner = Arc::new(RwLock::new(Object::new_test(owner_id, 100.0)));
+    let target = Arc::new(RwLock::new(Object::new_test(target_id, 100.0)));
+    let other = Arc::new(RwLock::new(Object::new_test(other_id, 100.0)));
+    OBJECT_REGISTRY.register_object(owner_id, &owner);
+    OBJECT_REGISTRY.register_object(target_id, &target);
+    OBJECT_REGISTRY.register_object(other_id, &other);
+
+    let machine = StateMachine::new(Some(Arc::downgrade(&owner)), "move-to-ignore");
+
+    // Case 1: goal object == ignored_obstacle_id -> adjust_destinations becomes false.
+    let mut state_ignored = AIMoveToState::new(&machine);
+    state_ignored.bind_goal_object_id(target_id);
+    let mut ai_match = IgnoreObstacleAi { ignored: target_id };
+    let _ = state_ignored.cpp_on_enter_with_ai(&mut ai_match);
+    assert!(
+        !state_ignored.adjust_destinations,
+        "AIMoveToState must disable destination adjustment when goal == ignoredObstacleID"
+    );
+
+    // Case 2: goal object != ignored_obstacle_id -> adjust_destinations stays true.
+    let mut state_other = AIMoveToState::new(&machine);
+    state_other.bind_goal_object_id(other_id);
+    let mut ai_mismatch = IgnoreObstacleAi { ignored: target_id };
+    let _ = state_other.cpp_on_enter_with_ai(&mut ai_mismatch);
+    assert!(
+        state_other.adjust_destinations,
+        "AIMoveToState must keep destination adjustment enabled when goal != ignoredObstacleID"
+    );
+
+    OBJECT_REGISTRY.unregister_object(owner_id);
+    OBJECT_REGISTRY.unregister_object(target_id);
+    OBJECT_REGISTRY.unregister_object(other_id);
+}
+
+#[test]
+fn guard_and_tunnel_network_guard_fail_on_out_of_ammo_like_cpp() {
+    #[derive(Debug)]
+    struct JetFlagAi {
+        is_jet: bool,
+    }
+    impl AIUpdateInterface for JetFlagAi {
+        fn update(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            Ok(())
+        }
+        fn is_moving(&self) -> bool {
+            false
+        }
+        fn is_idle(&self) -> bool {
+            true
+        }
+        fn set_movement_target(&mut self, _target: &Coord3D) -> Result<(), String> {
+            Ok(())
+        }
+        fn has_jet_ai_update(&self) -> bool {
+            self.is_jet
+        }
+    }
+
+    let _guard = test_guard();
+    let owner_id = 9_102_020;
+    let owner = Arc::new(RwLock::new(Object::new_test(owner_id, 100.0)));
+    OBJECT_REGISTRY.register_object(owner_id, &owner);
+    {
+        let mut o = owner.write().expect("owner write");
+        let mut tmpl = crate::weapon::WeaponTemplate::new("EmptyJetMissile".to_string());
+        tmpl.clip_size = 2;
+        tmpl.auto_reload_when_idle_frames = 0;
+        tmpl.clip_reload_time = 0;
+        let mut set = crate::weapon::WeaponTemplateSet::new();
+        set.weapon_templates[0] = Some(Arc::new(tmpl));
+        o.weapon_set.add_weapon_template_set(set);
+        o.refresh_weapon_set().expect("refresh weapon set");
+        let weapon = o
+            .weapon_set
+            .get_weapon_in_slot_mut(WeaponSlotType::Primary)
+            .expect("primary weapon");
+        weapon.ammo_in_clip = 0;
+        weapon.set_status(WeaponStatus::OutOfAmmo);
+        assert!(o.observe_out_of_ammo_at(TheGameLogic::get_frame()));
+    }
+
+    let machine = StateMachine::new(Some(Arc::downgrade(&owner)), "guard-ammo");
+
+    // 1. AIGuardState fails when owner has JetAIUpdate and is out of ammo.
+    let mut guard_jet = AIGuardState::new(&machine);
+    guard_jet.guard_machine = Some(AIGuardMachine::new(Arc::downgrade(&owner)));
+    let mut jet_ai = JetFlagAi { is_jet: true };
+    assert_eq!(
+        guard_jet.cpp_on_update_with_ai(&mut jet_ai).expect("jet guard update"),
+        StateReturnType::Failure,
+        "AIGuardState must fail when jet AI unit is out of ammo"
+    );
+
+    // 2. AITunnelNetworkGuardState fails whenever non-projectile owner is out of ammo.
+    let mut tn_guard = AITunnelNetworkGuardState::new(&machine);
+    tn_guard.guard_machine = Some(AITNGuardMachine::new(Arc::downgrade(&owner)));
+    assert_eq!(
+        tn_guard.cpp_on_update().expect("tn guard update"),
+        StateReturnType::Failure,
+        "AITunnelNetworkGuardState must fail when non-projectile owner is out of ammo"
+    );
+
+    OBJECT_REGISTRY.unregister_object(owner_id);
+}

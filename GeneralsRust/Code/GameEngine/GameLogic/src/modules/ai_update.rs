@@ -705,6 +705,11 @@ pub trait AIUpdateInterface: Send + Sync + std::fmt::Debug {
         crate::common::INVALID_ID
     }
 
+    /// Whether this AI update owns a `JetAIUpdate` (matches `AIUpdateInterface::getJetAIUpdate() != NULL`).
+    fn has_jet_ai_update(&self) -> bool {
+        false
+    }
+
     /// Apply bump speed limit logic when blocked (matches AIUpdateInterface::doLocomotor).
     fn apply_bump_speed_limit(&mut self, desired_speed: Real, _blocked: bool) -> Real {
         desired_speed

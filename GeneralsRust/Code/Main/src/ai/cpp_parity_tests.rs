@@ -4686,3 +4686,45 @@ fn skirmish_base_rotation_pivots_on_last_cc_and_gates_on_head_entry() {
     );
     assert_eq!(unrotated[1].0.position, Vec3::new(100.0, 0.0, 0.0));
 }
+
+#[test]
+fn boss_ai_does_not_inherit_china_skillsets_or_base_defense() {
+    let mut logic = crate::game_logic::GameLogic::new();
+    let boss_player = crate::game_logic::Player::new(1, Team::China, "Boss AI", false);
+    logic.add_player(boss_player);
+    let boss_identity = logic
+        .player_template_identity_from_name("FactionBossGeneral")
+        .expect("Boss player template identity");
+    assert!(logic.bind_player_template_identity(1, boss_identity));
+
+    let china_player = crate::game_logic::Player::new(2, Team::China, "China AI", false);
+    logic.add_player(china_player);
+
+    let boss_ai = AIPlayer::new(1, Team::China, AIDifficulty::Medium);
+    let china_ai = AIPlayer::new(2, Team::China, AIDifficulty::Medium);
+
+    // Without loaded AIData, Boss has no SideInfo and must not inherit China's
+    // hardcoded skillsets or base defense via the Team::China fallback.
+    let boss_sets = boss_ai.live_side_skillsets(&logic);
+    assert!(
+        boss_sets.iter().all(|s| s.is_empty()),
+        "Boss AI must not inherit China skillsets without Boss SideInfo, got {boss_sets:?}"
+    );
+    let view = AiWorldView::new(&logic);
+    assert_eq!(
+        boss_ai.live_base_defense_structure(Some(&view)),
+        None,
+        "Boss AI must not inherit China base defense without Boss SideInfo"
+    );
+
+    // Regular China AI still resolves China's skillsets and base defense.
+    let china_sets = china_ai.live_side_skillsets(&logic);
+    assert!(
+        !china_sets[0].is_empty(),
+        "China AI must still resolve China skillsets"
+    );
+    assert!(
+        china_ai.live_base_defense_structure(Some(&view)).is_some(),
+        "China AI must still resolve China base defense"
+    );
+}

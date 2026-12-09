@@ -983,20 +983,39 @@ impl AIPlayer {
         game_logic: &(impl AiReadSource + ?Sized),
         ai_data: &AiDataView,
     ) -> [Vec<String>; 5] {
+        use crate::game_logic::host_faction_skirmish_residual::{
+            SIDE_AMERICA, SIDE_CHINA, SIDE_GLA,
+        };
         let game_logic = &AiWorldView::new(game_logic);
         let side = self
             .live_player_side(game_logic)
             .or_else(|| self.side_info_name().map(str::to_string));
-        if let Some(side) = side.as_deref() {
-            if let Some(sets) = Self::aidata_side_skillsets(ai_data, side) {
-                return sets;
-            }
-            if let Some(sets) = Self::residual_general_skillsets(side) {
-                return sets;
-            }
+        let Some(side) = side.as_deref() else {
+            return [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        };
+        // C++ AIPlayer.cpp:2919-2926 walks m_sideInfo comparing
+        // sideInfo->m_side == m_player->getSide() and returns with no skills
+        // when no entry matches (e.g. Boss). Never fall through to the 3-value
+        // Team fallback for a resolved non-base side.
+        if ai_data
+            .catalog()
+            .is_some_and(|data| !data.side_info.is_empty())
+        {
+            return Self::aidata_side_skillsets(ai_data, side)
+                .unwrap_or_else(|| [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
         }
-        self.side_skillsets()
-            .map(|set| set.iter().map(|name| (*name).to_string()).collect())
+        if let Some(sets) = Self::residual_general_skillsets(side) {
+            return sets;
+        }
+        if side.eq_ignore_ascii_case(SIDE_AMERICA)
+            || side.eq_ignore_ascii_case(SIDE_CHINA)
+            || side.eq_ignore_ascii_case(SIDE_GLA)
+        {
+            return self
+                .side_skillsets()
+                .map(|set| set.iter().map(|name| (*name).to_string()).collect());
+        }
+        [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()]
     }
 
     /// C++ `AISideInfo::m_baseDefenseStructure1` for this host team.
@@ -1012,7 +1031,8 @@ impl AIPlayer {
     /// C++ `AISkirmishPlayer::buildAIBaseDefense` (`AISkirmishPlayer.cpp:544-555`):
     /// walk parsed `AIData::side_info` for this player's live side and read
     /// `m_baseDefenseStructure1`, falling back to the compiled residual table
-    /// only when no `GameLogic` or no parsed `SideInfo` entry for that side exists.
+    /// only when no parsed `SideInfo` catalog is loaded, and never falling back
+    /// through the 3-value `Team` enum when a live side has no `SideInfo`.
     pub(super) fn live_base_defense_structure(
         &self,
         game_logic: Option<&AiWorldView<'_>>,
@@ -1023,23 +1043,24 @@ impl AIPlayer {
             let side = self
                 .live_player_side(gl)
                 .or_else(|| self.side_info_name().map(str::to_string));
-            if let Some(side) = side.as_deref() {
-                if let Some(info) = ai_data.catalog().and_then(|data| {
-                    data.side_info
-                        .iter()
-                        .find(|info| info.side.eq_ignore_ascii_case(side))
-                }) {
-                    return (!info.base_defense_structure_1.is_empty())
-                        .then(|| info.base_defense_structure_1.clone());
-                }
-                if let Some(info) = SKIRMISH_AI_SIDE_INFO_RESIDUAL
+            let side = side.as_deref()?;
+            if let Some(data) = ai_data.catalog().filter(|data| !data.side_info.is_empty()) {
+                return data
+                    .side_info
                     .iter()
                     .find(|info| info.side.eq_ignore_ascii_case(side))
-                {
-                    return (!info.base_defense_structure1.is_empty())
-                        .then(|| info.base_defense_structure1.to_string());
-                }
+                    .and_then(|info| {
+                        (!info.base_defense_structure_1.is_empty())
+                            .then(|| info.base_defense_structure_1.clone())
+                    });
             }
+            return SKIRMISH_AI_SIDE_INFO_RESIDUAL
+                .iter()
+                .find(|info| info.side.eq_ignore_ascii_case(side))
+                .and_then(|info| {
+                    (!info.base_defense_structure1.is_empty())
+                        .then(|| info.base_defense_structure1.to_string())
+                });
         }
         self.base_defense_structure().map(str::to_string)
     }

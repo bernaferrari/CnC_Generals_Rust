@@ -182,14 +182,28 @@ impl GameLogic {
         }) {
             return;
         }
+        // C++ AIPlayer.cpp:176-191 compares SideInfo::m_side == m_player->getSide().
+        let live_side = self
+            .player_template_identity(owner)
+            .and_then(|identity| {
+                crate::game_logic::host_faction_skirmish_residual::find_player_template_residual(
+                    &identity.template_name,
+                )
+                .map(|residual| residual.side.to_string())
+            })
+            .or_else(|| {
+                self.resolved_player_template(owner)
+                    .map(|template| template.get_side().to_string())
+                    .filter(|side| !side.is_empty())
+            });
         let Some(ai) = self.ai_manager.ai_players.get_mut(&owner) else {
             return;
         };
-        let side = ai.side_info_name();
+        let side = live_side.or_else(|| ai.side_info_name().map(str::to_string));
         let desired = self.ai_definitions.data()
             .side_info
             .iter()
-            .filter(|info| side.is_some_and(|side| info.side == side))
+            .filter(|info| side.as_deref().is_some_and(|side| info.side.eq_ignore_ascii_case(side)))
             .last()
             .map_or(0, |info| match ai.difficulty {
                 AIDifficulty::Easy => info.easy,

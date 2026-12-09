@@ -911,13 +911,41 @@ impl CppState for AIMoveAndTightenState {
 #[derive(Debug)]
 pub struct AIMoveAndDeleteState {
     pub(crate) base: AIMoveToState,
+    pub(crate) append_goal_position: bool,
 }
 
 impl AIMoveAndDeleteState {
     pub fn new(machine: &StateMachine) -> Self {
         let mut base = AIMoveToState::new(machine);
         base.base.name = "AIMoveAndDelete".to_string();
-        Self { base }
+        Self {
+            base,
+            append_goal_position: false,
+        }
+    }
+
+    /// C++ `AIMoveAndDeleteState::update` (`AIStates.cpp:3721-3733`):
+    /// enable invalid-position movement every frame and append `m_goalPosition`
+    /// at ground height once the path has been generated.
+    fn prepare_off_map_leg(&mut self, ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime) {
+        let _ = ai.set_allow_invalid_position(true);
+        if self.append_goal_position && !ai.is_waiting_for_path() && ai.get_path().is_some() {
+            if let Some(world) = ai.world() {
+                self.base.goal_position.z = world.terrain_layer_height(
+                    self.base.goal_position.x,
+                    self.base.goal_position.y,
+                    crate::common::PathfindLayerEnum::Ground,
+                );
+            } else if let Ok(terrain) = get_terrain_logic().read() {
+                self.base.goal_position.z = terrain.get_ground_height(
+                    self.base.goal_position.x,
+                    self.base.goal_position.y,
+                    None,
+                );
+            }
+            let _ = ai.append_goal_position_to_path(&self.base.goal_position);
+            self.append_goal_position = false;
+        }
     }
 }
 
@@ -940,7 +968,10 @@ impl StateImplementation for AIMoveAndDeleteState {
         goal_id: crate::common::ObjectID,
         goal_pos: Coord3D,
     ) -> StateReturnType {
-        self.base.set_adjusts_destination(true);
+        // C++ AIStates.cpp:3700, 3707 — disable destination adjustment and
+        // append the off-map goal position once the path is available.
+        self.base.set_adjusts_destination(false);
+        self.append_goal_position = true;
         if goal_id != crate::common::INVALID_ID {
             if let Some(goal_obj) = crate::helpers::TheGameLogic::find_object_by_id(goal_id)
                 .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(goal_id))
@@ -991,21 +1022,14 @@ impl StateImplementation for AIMoveAndDeleteState {
         if owner_guard.is_effectively_dead() {
             return StateReturnType::Failure;
         }
-        let close_enough = {
-            let mut __close = 5.0;
-            ai.with_cur_locomotor(&mut |loco| __close = loco.get_close_enough_dist());
-            __close
-        };
-        if ai.is_waiting_for_path()
-            || ai.get_locomotor_distance_to_goal(self.base.base.get_machine_goal_position())
-                > close_enough
-        {
-            return StateReturnType::Continue;
-        }
         let owner_id = owner_guard.get_id();
         drop(owner_guard);
-        let _ = TheGameLogic::destroy_object_by_id(owner_id);
-        StateReturnType::Success
+        self.prepare_off_map_leg(ai);
+        let status = self.base.update_with_ai(ai);
+        if status != StateReturnType::Continue {
+            let _ = TheGameLogic::destroy_object_by_id(owner_id);
+        }
+        status
     }
 
     fn on_exit(&mut self, _status: StateExitType) {
@@ -1026,31 +1050,81 @@ impl CppState for AIMoveAndDeleteState {
         &mut self.base.base
     }
 
+    fn cpp_locks_machine(&self) -> bool {
+        true
+    }
+
     fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
         Snapshotable::xfer(self, xfer)
     }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
-        self.base.set_adjusts_destination(true);
+        // C++ AIStates.cpp:3700, 3707
+        self.base.set_adjusts_destination(false);
+        self.append_goal_position = true;
         self.base.cpp_on_enter()
     }
 
+    fn cpp_on_enter_with_ai(
+        &mut self,
+        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
+    ) -> Result<StateReturnType, String> {
+        // C++ AIStates.cpp:3700, 3707
+        self.base.set_adjusts_destination(false);
+        self.append_goal_position = true;
+        self.base.cpp_on_enter_with_ai(ai)
+    }
+
     fn cpp_on_update(&mut self) -> Result<StateReturnType, String> {
-        let status = self.base.cpp_on_update()?;
-        if status != StateReturnType::Continue {
-            let owner = self
-                .base
-                .base
-                .get_machine_owner()
-                .ok_or_else(|| "move+delete missing owner".to_string())?;
+        let owner = self
+            .base
+            .base
+            .get_machine_owner()
+            .ok_or_else(|| "move+delete missing owner".to_string())?;
+        let (owner_id, ai_arc) = {
             let owner_guard = owner
                 .read()
                 .map_err(|_| "move+delete owner lock poisoned".to_string())?;
             if owner_guard.is_effectively_dead() {
                 return Ok(StateReturnType::Failure);
             }
-            let owner_id = owner_guard.get_id();
-            drop(owner_guard);
+            (owner_guard.get_id(), owner_guard.get_ai_update_interface())
+        };
+        if let Some(ai_arc) = ai_arc {
+            if let Ok(mut ai_guard) = ai_arc.lock() {
+                let mut adapter =
+                    crate::modules::ai_state_runtime::AiUpdateRuntimeAdapter(&mut *ai_guard);
+                self.prepare_off_map_leg(&mut adapter);
+            }
+        }
+        let status = self.base.cpp_on_update()?;
+        if status != StateReturnType::Continue {
+            let _ = TheGameLogic::destroy_object_by_id(owner_id);
+        }
+        Ok(status)
+    }
+
+    fn cpp_on_update_with_ai(
+        &mut self,
+        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
+    ) -> Result<StateReturnType, String> {
+        let owner = self
+            .base
+            .base
+            .get_machine_owner()
+            .ok_or_else(|| "move+delete missing owner".to_string())?;
+        let owner_id = {
+            let owner_guard = owner
+                .read()
+                .map_err(|_| "move+delete owner lock poisoned".to_string())?;
+            if owner_guard.is_effectively_dead() {
+                return Ok(StateReturnType::Failure);
+            }
+            owner_guard.get_id()
+        };
+        self.prepare_off_map_leg(ai);
+        let status = self.base.cpp_on_update_with_ai(ai)?;
+        if status != StateReturnType::Continue {
             let _ = TheGameLogic::destroy_object_by_id(owner_id);
         }
         Ok(status)
@@ -2251,6 +2325,32 @@ impl AIMoveToState {
                 .map(|goal| goal.read().map_err(|_| "goal object lock poisoned".to_string()))
                 .transpose()?;
             if let Some(goal_guard) = known.or(goal_guard.as_deref()) {
+                // C++ AIStates.cpp:2013-2019: if the goal object is the obstacle
+                // currently ignored by AI, disable destination adjustment so the
+                // unit can path directly into the target's footprint.
+                let ignored_obstacle_id = if let Some(ai) = borrowed.as_deref() {
+                    ai.get_ignored_obstacle_id()
+                } else {
+                    self.preset_owner
+                        .as_ref()
+                        .cloned()
+                        .or_else(|| self.base.get_machine_owner())
+                        .and_then(|owner| {
+                            owner
+                                .read()
+                                .ok()
+                                .and_then(|guard| guard.get_ai_update_interface())
+                        })
+                        .and_then(|ai_arc| {
+                            ai_arc.lock().ok().map(|ai| ai.get_ignored_obstacle_id())
+                        })
+                        .unwrap_or(crate::common::INVALID_ID)
+                };
+                if ignored_obstacle_id != crate::common::INVALID_ID
+                    && goal_guard.get_id() == ignored_obstacle_id
+                {
+                    self.adjust_destinations = false;
+                }
                 self.goal_position = *goal_guard.get_position();
                 if let Some(owner) = self.base.get_machine_owner() {
                     if let Ok(owner_guard) = owner.read() {
@@ -2780,7 +2880,10 @@ impl Snapshotable for AIMoveAndDeleteState {
         xfer.xfer_version(&mut version, 1)
             .map_err(|e| format!("AIMoveAndDeleteState xfer version failed: {:?}", e))?;
 
-        Snapshotable::xfer(&mut self.base, xfer)
+        Snapshotable::xfer(&mut self.base, xfer)?;
+        xfer.xfer_bool(&mut self.append_goal_position)
+            .map_err(|e| format!("AIMoveAndDeleteState xfer append_goal_position failed: {:?}", e))?;
+        Ok(())
     }
 
     fn load_post_process(&mut self) -> Result<(), String> {

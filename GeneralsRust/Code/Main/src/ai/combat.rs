@@ -463,9 +463,12 @@ impl AIPlayer {
                     break;
                 };
                 if sneak {
+                    let ref_template = reference_object
+                        .as_deref()
+                        .unwrap_or(crate::game_logic::GLA_SNEAK_TUNNEL_TEMPLATE);
                     if let Some(legal) = self.calc_closest_construction_zone_location(
                         game_logic,
-                        crate::game_logic::GLA_SNEAK_TUNNEL_TEMPLATE,
+                        ref_template,
                         location,
                     ) {
                         location = legal;

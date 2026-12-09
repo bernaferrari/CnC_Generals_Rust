@@ -2517,6 +2517,12 @@ impl AiStateRuntime for UnitAiStateRuntime<'_, '_> {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.runtime.ignore_obstacle_id(id)
     }
+    fn get_ignored_obstacle_id(&self) -> ObjectID {
+        self.runtime.data.get_ignored_obstacle_id()
+    }
+    fn has_jet_ai_update(&self) -> bool {
+        self.runtime.components.jet_ai.is_some()
+    }
     fn set_current_goal_path_index(
         &mut self,
         _index: i32,

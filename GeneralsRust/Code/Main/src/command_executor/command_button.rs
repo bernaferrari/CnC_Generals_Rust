@@ -19,9 +19,34 @@ use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
 
 impl<'a> CommandExecutor<'a> {
+    fn authored_command_is_cpp_do_command_button(command: &str) -> bool {
+        matches!(
+            command.trim().to_ascii_uppercase().as_str(),
+            "STOP"
+                | "SWITCH_WEAPON"
+                | "FIRE_WEAPON"
+                | "OBJECT_UPGRADE"
+                | "PLAYER_UPGRADE"
+                | "UNIT_BUILD"
+                | "DOZER_CONSTRUCT"
+                | "HACK_INTERNET"
+                | "SELL"
+                | "ATTACK_MOVE"
+                | "COMBATDROP"
+                | "HIJACK_VEHICLE"
+                | "CONVERT_TO_CARBOMB"
+                | "SABOTAGE_BUILDING"
+                | "SPECIAL_POWER"
+                | "SPECIAL_POWER_FROM_SHORTCUT"
+                | "SPECIAL_POWER_CONSTRUCT"
+                | "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT"
+        )
+    }
+
     /// Dispatch a supplied effective definition without interpreting its name.
-    /// C++ Object::doCommandButton dispatches the authored GUI command; the
-    /// special-power module resolves the exact authored template on each object.
+    /// C++ Object::doCommandButton / doCommandButtonAtObject /
+    /// doCommandButtonAtPosition (`Object.cpp:5395-5735`) dispatches on the
+    /// parsed `Command` field.
     pub(crate) fn execute_authored_command_button(
         &mut self,
         units: &[ObjectId],
@@ -29,48 +54,179 @@ impl<'a> CommandExecutor<'a> {
         location: Option<Vec3>,
         target: Option<ObjectId>,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        if definition.command.eq_ignore_ascii_case("STOP") {
-            return self.execute_stop(units);
-        }
-        // C++ Object::doCommandButton dispatches the authored GUI command,
-        // independently of the special-power source used by the script query.
-        if definition.command.eq_ignore_ascii_case("HIJACK_VEHICLE") {
-            let Some(target) = target else {
-                return Ok(CommandResult::InvalidTarget);
-            };
-            return self.execute_hijack(units, target);
-        }
-        if !definition.command.eq_ignore_ascii_case("SPECIAL_POWER") {
-            return Ok(CommandResult::InvalidCommand);
-        }
-        let Some(template) = definition.special_power_template.as_deref() else {
-            return Ok(CommandResult::InvalidCommand);
-        };
-        let target = target
-            .map(PowerTarget::Object)
-            .or_else(|| location.map(PowerTarget::Location))
-            .unwrap_or(PowerTarget::None);
-        let mut result = CommandResult::InvalidCommand;
-        for &id in units {
-            let power = self.game_logic.host_object(id).and_then(|object| {
-                object
-                    .thing()
-                    .template
-                    .special_power_modules
-                    .iter()
-                    .find(|module| module.special_power_template == template)
-                    .and_then(|module| module.command_power.clone())
-            });
-            if let Some(power) = power {
-                result = if matches!(&target, PowerTarget::Location(_)) {
-                    // Object::doCommandButtonAtPosition sets forced for CMD_FROM_SCRIPT.
-                    self.execute_special_power_with_position_policy(&[id], &power, &target, true)?
-                } else {
-                    self.execute_special_power(&[id], &power, &target)?
+        use game_engine::common::rts::WeaponSlotType;
+
+        const COMMAND_OPTION_NEED_OBJECT_TARGET: u32 = 0x0000_000F;
+        const NEED_TARGET_POS: u32 = 0x0000_0020;
+        const ATTACK_OBJECTS_POSITION: u32 = 0x0000_1000;
+
+        let command = definition.command.trim().to_ascii_uppercase();
+        match command.as_str() {
+            "STOP" => self.execute_stop(units),
+            "SWITCH_WEAPON" => {
+                if target.is_some() || location.is_some() {
+                    return Ok(CommandResult::InvalidCommand);
+                }
+                let slot = match definition.weapon_slot {
+                    WeaponSlotType::Primary => 0,
+                    WeaponSlotType::Secondary => 1,
+                    WeaponSlotType::Tertiary => 2,
                 };
+                // C++ Object.cpp:5421-5426: setWeaponLock(weaponSlot, LOCKED_PERMANENTLY)
+                self.execute_set_weapon_lock(units, slot, 2)
             }
+            "FIRE_WEAPON" => {
+                let slot = match definition.weapon_slot {
+                    WeaponSlotType::Primary => WeaponSlot::Primary,
+                    WeaponSlotType::Secondary => WeaponSlot::Secondary,
+                    WeaponSlotType::Tertiary => WeaponSlot::Tertiary,
+                };
+                let weapon_target = if let Some(tid) = target {
+                    // C++ Object.cpp:5558-5588
+                    if (definition.options_bits & COMMAND_OPTION_NEED_OBJECT_TARGET) == 0 {
+                        return Ok(CommandResult::InvalidTarget);
+                    }
+                    if (definition.options_bits & ATTACK_OBJECTS_POSITION) != 0 {
+                        let Some(pos) = self.game_logic.host_object(tid).map(|o| o.get_position()) else {
+                            return Ok(CommandResult::InvalidTarget);
+                        };
+                        WeaponTarget::Location(pos)
+                    } else {
+                        WeaponTarget::Object(tid)
+                    }
+                } else if let Some(loc) = location {
+                    // C++ Object.cpp:5678-5697
+                    if (definition.options_bits & NEED_TARGET_POS) == 0 {
+                        return Ok(CommandResult::InvalidLocation);
+                    }
+                    WeaponTarget::Location(loc)
+                } else {
+                    // C++ Object.cpp:5429-5444
+                    if (definition.options_bits
+                        & (COMMAND_OPTION_NEED_OBJECT_TARGET | NEED_TARGET_POS))
+                        != 0
+                    {
+                        return Ok(CommandResult::InvalidCommand);
+                    }
+                    WeaponTarget::None
+                };
+                self.execute_weapon(units, &slot, definition.max_shots_to_fire, &weapon_target)
+            }
+            "OBJECT_UPGRADE" | "PLAYER_UPGRADE" => {
+                // C++ Object.cpp:5447-5466
+                if target.is_some() || location.is_some() || definition.upgrade.trim().is_empty() {
+                    return Ok(CommandResult::InvalidCommand);
+                }
+                Ok(self.execute_queue_upgrade(units, &definition.upgrade))
+            }
+            "UNIT_BUILD" => {
+                // C++ Object.cpp:5467-5476
+                if target.is_some() || location.is_some() || definition.object.trim().is_empty() {
+                    return Ok(CommandResult::InvalidCommand);
+                }
+                Ok(self.execute_queue_unit(units, &definition.object, 1))
+            }
+            "DOZER_CONSTRUCT" => {
+                if target.is_some() || definition.object.trim().is_empty() {
+                    return Ok(CommandResult::InvalidCommand);
+                }
+                if let Some(loc) = location {
+                    // C++ Object.cpp:5674-5676: doCommandButtonAtPosition
+                    self.execute_dozer_construct(units, &definition.object, loc, 0.0)
+                } else {
+                    // C++ Object.cpp:5468-5476: no-arg doCommandButton shares UNIT_BUILD arm
+                    Ok(self.execute_queue_unit(units, &definition.object, 1))
+                }
+            }
+            "HACK_INTERNET" => {
+                // C++ Object.cpp:5477-5483
+                if target.is_some() || location.is_some() {
+                    return Ok(CommandResult::InvalidCommand);
+                }
+                self.execute_hack_internet(units)
+            }
+            "SELL" => {
+                // C++ Object.cpp:5486-5488
+                if target.is_some() || location.is_some() {
+                    return Ok(CommandResult::InvalidCommand);
+                }
+                self.execute_sell_selected(units, self.current_player_id)
+            }
+            "ATTACK_MOVE" => {
+                // C++ Object.cpp:5659-5665
+                let Some(loc) = location else {
+                    return Ok(CommandResult::InvalidLocation);
+                };
+                self.execute_attack_move(units, loc, definition.max_shots_to_fire)
+            }
+            "COMBATDROP" => {
+                // C++ Object.cpp:5534-5539
+                if let Some(tid) = target {
+                    self.execute_combat_drop(units, &DropTarget::Object(tid))
+                } else if let Some(loc) = location {
+                    self.execute_combat_drop(units, &DropTarget::Location(loc))
+                } else {
+                    Ok(CommandResult::InvalidTarget)
+                }
+            }
+            "HIJACK_VEHICLE" => {
+                let Some(target) = target else {
+                    return Ok(CommandResult::InvalidTarget);
+                };
+                self.execute_hijack(units, target)
+            }
+            "CONVERT_TO_CARBOMB" => {
+                let Some(target) = target else {
+                    return Ok(CommandResult::InvalidTarget);
+                };
+                self.execute_convert_carbomb(units, target)
+            }
+            "SABOTAGE_BUILDING" => {
+                let Some(target) = target else {
+                    return Ok(CommandResult::InvalidTarget);
+                };
+                self.execute_sabotage(units, target)
+            }
+            "SPECIAL_POWER"
+            | "SPECIAL_POWER_FROM_SHORTCUT"
+            | "SPECIAL_POWER_CONSTRUCT"
+            | "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT" => {
+                let Some(template) = definition.special_power_template.as_deref() else {
+                    return Ok(CommandResult::InvalidCommand);
+                };
+                let target = target
+                    .map(PowerTarget::Object)
+                    .or_else(|| location.map(PowerTarget::Location))
+                    .unwrap_or(PowerTarget::None);
+                let mut result = CommandResult::InvalidCommand;
+                for &id in units {
+                    let power = self.game_logic.host_object(id).and_then(|object| {
+                        object
+                            .thing()
+                            .template
+                            .special_power_modules
+                            .iter()
+                            .find(|module| module.special_power_template == template)
+                            .and_then(|module| module.command_power.clone())
+                    });
+                    if let Some(power) = power {
+                        result = if matches!(&target, PowerTarget::Location(_)) {
+                            // Object::doCommandButtonAtPosition sets forced for CMD_FROM_SCRIPT.
+                            self.execute_special_power_with_position_policy(
+                                &[id],
+                                &power,
+                                &target,
+                                true,
+                            )?
+                        } else {
+                            self.execute_special_power(&[id], &power, &target)?
+                        };
+                    }
+                }
+                Ok(result)
+            }
+            _ => Ok(CommandResult::InvalidCommand),
         }
-        Ok(result)
     }
 
     /// C++ AIGroup::groupDoCommandButtonUsingWaypoints residual.
@@ -130,19 +286,35 @@ impl<'a> CommandExecutor<'a> {
         if button.trim().is_empty() {
             return Ok(CommandResult::InvalidCommand);
         }
-        // CPP Object.cpp5413 and AIUpdate.cpp4826 dispatch the authored
-        // Command type, independently of the button's definition name.
-        // Keep the immutable catalog borrow bounded before executing commands.
-        let authored_stop = self
+        // C++ Object.cpp:5395-5735 and AIUpdate.cpp:4826 dispatch on the
+        // parsed `Command` field of the CommandButton, independently of the
+        // button's definition name. Keep the immutable catalog borrow bounded
+        // before executing commands.
+        let definition = self
             .game_logic
             .command_definitions()
-            .find_command_button(button)
-            .is_some_and(|definition| definition.command.eq_ignore_ascii_case("STOP"));
-        let Some(mut ct) = (if authored_stop {
-            Some(CommandType::Stop)
-        } else {
-            command_type_from_button_name(button)
-        }) else {
+            .find_command_button(button);
+        if let Some(definition) = definition {
+            if Self::authored_command_is_cpp_do_command_button(&definition.command) {
+                let result = self.execute_authored_command_button(
+                    units,
+                    &definition,
+                    location,
+                    target,
+                )?;
+                let is_special_power = matches!(
+                    definition.command.trim().to_ascii_uppercase().as_str(),
+                    "SPECIAL_POWER"
+                        | "SPECIAL_POWER_FROM_SHORTCUT"
+                        | "SPECIAL_POWER_CONSTRUCT"
+                        | "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT"
+                );
+                if !(is_special_power && result == CommandResult::InvalidCommand) {
+                    return Ok(result);
+                }
+            }
+        }
+        let Some(mut ct) = command_type_from_button_name(button) else {
             return Ok(CommandResult::InvalidCommand);
         };
 

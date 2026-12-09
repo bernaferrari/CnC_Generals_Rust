@@ -126,10 +126,49 @@ impl AIGuardState {
         result
     }
 
+    /// C++ `AIGuardState::update` (`AIStates.cpp:6720-6724`):
+    /// fail guard when a jet AI unit is out of ammo (non-projectile, non-enter-guard).
+    fn is_dry_jet_guard_failure(
+        &self,
+        ai: Option<&dyn crate::modules::ai_state_runtime::AiStateRuntime>,
+    ) -> bool {
+        let Some(owner) = self.base.get_machine_owner() else {
+            return false;
+        };
+        let has_jet_ai = if let Some(ai) = ai {
+            ai.has_jet_ai_update()
+        } else {
+            owner
+                .read()
+                .ok()
+                .and_then(|guard| guard.get_ai_update_interface())
+                .and_then(|ai_arc| ai_arc.lock().ok().map(|ai| ai.has_jet_ai_update()))
+                .unwrap_or(false)
+        };
+        if !has_jet_ai {
+            return false;
+        }
+        let now = ai
+            .and_then(|ai| ai.world().map(|world| world.frame()))
+            .unwrap_or_else(TheGameLogic::get_frame);
+        let Ok(mut owner_guard) = owner.write() else {
+            return false;
+        };
+        owner_guard.observe_out_of_ammo_at(now)
+            && !owner_guard.is_kind_of(KindOf::Projectile)
+            && !owner_guard.get_template().is_enter_guard()
+    }
+
     fn update_with_ai(
         &mut self,
         ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
     ) -> StateReturnType {
+        if self.guard_machine.is_none() {
+            return StateReturnType::Failure;
+        }
+        if self.is_dry_jet_guard_failure(Some(ai)) {
+            return StateReturnType::Failure;
+        }
         self.guard_machine
             .as_mut()
             .map(|guard_machine| guard_machine.update_with_ai(ai))
@@ -284,6 +323,12 @@ impl CppState for AIGuardState {
     }
 
     fn cpp_on_update(&mut self) -> Result<StateReturnType, String> {
+        if self.guard_machine.is_none() {
+            return Ok(StateReturnType::Failure);
+        }
+        if self.is_dry_jet_guard_failure(None) {
+            return Ok(StateReturnType::Failure);
+        }
         let Some(guard_machine) = self.guard_machine.as_mut() else {
             return Ok(StateReturnType::Failure);
         };
@@ -626,6 +671,21 @@ impl CppState for AITunnelNetworkGuardState {
     }
 
     fn cpp_on_update(&mut self) -> Result<StateReturnType, String> {
+        if self.guard_machine.is_none() {
+            return Ok(StateReturnType::Failure);
+        }
+        // C++ AIStates.cpp:6998-7002 — AITunnelNetworkGuardState fails on out-of-ammo
+        // for non-projectiles.
+        if let Some(owner) = self.base.get_machine_owner() {
+            let now = TheGameLogic::get_frame();
+            if let Ok(mut owner_guard) = owner.write() {
+                if owner_guard.observe_out_of_ammo_at(now)
+                    && !owner_guard.is_kind_of(KindOf::Projectile)
+                {
+                    return Ok(StateReturnType::Failure);
+                }
+            }
+        }
         let Some(guard_machine) = self.guard_machine.as_mut() else {
             return Ok(StateReturnType::Failure);
         };

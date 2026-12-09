@@ -2486,3 +2486,198 @@ fn targetless_do_weapon_locks_slot_and_attacks_own_position() {
     assert_eq!(unit.target_location, Some(pos));
     assert_eq!(unit.max_shots_to_fire, 1);
 }
+
+#[test]
+fn authored_and_do_command_button_dispatch_from_parsed_command_field() {
+    use super::CommandExecutor;
+    use crate::command_system::CommandResult;
+    use crate::game_logic::{AIState, GameLogic, KindOf, Player, Team, ThingTemplate, Weapon};
+    use glam::Vec3;
+
+    let mut logic = GameLogic::new();
+    let mut player = Player::new(0, Team::China, "China", true);
+    player.resources.supplies = 10_000;
+    logic.add_player(player);
+
+    logic.load_own_command_ini_for_test(
+        "CommandButton Command_CustomScriptSwitch\n\
+           Command = SWITCH_WEAPON\n\
+           WeaponSlot = SECONDARY\n\
+         End\n\
+         CommandButton Command_CustomScriptFire\n\
+           Command = FIRE_WEAPON\n\
+           WeaponSlot = PRIMARY\n\
+           MaxShotsToFire = 2\n\
+         End\n\
+         CommandButton Command_CustomScriptTrain\n\
+           Command = UNIT_BUILD\n\
+           Object = CustomScriptTank\n\
+         End\n\
+         CommandButton Command_CustomScriptUpgrade\n\
+           Command = OBJECT_UPGRADE\n\
+           Upgrade = Upgrade_CustomArmor\n\
+         End\n\
+         CommandButton Command_CustomScriptHack\n\
+           Command = HACK_INTERNET\n\
+         End\n\
+         CommandButton Command_CustomScriptSell\n\
+           Command = SELL\n\
+         End\n",
+    );
+
+    let mut tank_t = ThingTemplate::new("CustomScriptTank");
+    tank_t
+        .add_kind_of(KindOf::Vehicle)
+        .add_kind_of(KindOf::Selectable)
+        .set_cost(500, 0)
+        .set_health(300.0);
+    tank_t.build_time = 5.0;
+    logic.templates.insert("CustomScriptTank".into(), tank_t);
+
+    let mut factory_t = ThingTemplate::new("CustomScriptFactory");
+    factory_t
+        .add_kind_of(KindOf::Structure)
+        .add_kind_of(KindOf::FSWarFactory)
+        .add_kind_of(KindOf::Selectable)
+        .set_cost(2000, 0)
+        .set_health(1000.0);
+    logic.templates.insert("CustomScriptFactory".into(), factory_t);
+
+    let mut hacker_t = ThingTemplate::new("CustomScriptHacker");
+    hacker_t
+        .add_kind_of(KindOf::Infantry)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(100.0);
+    hacker_t.hack_internet_ai_update = Some(
+        crate::game_logic::HackInternetAIUpdateMetadata {
+            unpack_time_frames: 30,
+            pack_time_frames: 30,
+            cash_update_delay_frames: 60,
+            cash_update_delay_fast_frames: 30,
+            regular_cash_amount: 5,
+            veteran_cash_amount: 6,
+            elite_cash_amount: 8,
+            heroic_cash_amount: 10,
+            xp_per_cash_update: 1.0,
+            pack_unpack_variation_factor: 0.0,
+        },
+    );
+    logic.templates.insert("CustomScriptHacker".into(), hacker_t);
+
+    let unit_id = logic
+        .create_object_for_player("CustomScriptTank", 0, Vec3::new(10.0, 0.0, 10.0))
+        .unwrap();
+    {
+        let u = logic.host_object_mut(unit_id).unwrap();
+        crate::fixture_content::arm_slot_with_stats(
+            u,
+            0,
+            Weapon {
+                damage: 50.0,
+                range: 100.0,
+                ..Weapon::default()
+            },
+        );
+        crate::fixture_content::arm_slot_with_stats(
+            u,
+            1,
+            Weapon {
+                damage: 80.0,
+                range: 120.0,
+                ..Weapon::default()
+            },
+        );
+    }
+    let factory_id = logic
+        .create_object_for_player("CustomScriptFactory", 0, Vec3::new(50.0, 0.0, 50.0))
+        .unwrap();
+    if let Some(factory) = logic.host_object_mut(factory_id) {
+        factory.building_data = Some(crate::game_logic::buildings::BuildingData::new(
+            crate::game_logic::buildings::BuildingType::WarFactory,
+        ));
+    }
+    let hacker_id = logic
+        .create_object_for_player("CustomScriptHacker", 0, Vec3::new(20.0, 0.0, 20.0))
+        .unwrap();
+
+    // 1. SWITCH_WEAPON via non-heuristic button name
+    {
+        let mut exec = CommandExecutor::new(&mut logic, 0);
+        let res = exec
+            .execute_do_command_button(&[unit_id], "Command_CustomScriptSwitch", None, None)
+            .unwrap();
+        assert_eq!(res, CommandResult::Success);
+    }
+    assert_eq!(logic.host_object(unit_id).unwrap().weapon_lock_slot, 1);
+
+    // 2. FIRE_WEAPON (no target) via non-heuristic button name
+    {
+        let mut exec = CommandExecutor::new(&mut logic, 0);
+        let res = exec
+            .execute_do_command_button(&[unit_id], "Command_CustomScriptFire", None, None)
+            .unwrap();
+        assert_eq!(res, CommandResult::Success);
+    }
+    assert_eq!(logic.host_object(unit_id).unwrap().ai_state(), AIState::AttackingGround);
+    assert_eq!(logic.host_object(unit_id).unwrap().max_shots_to_fire, 2);
+
+    // 3. UNIT_BUILD via non-heuristic button name
+    {
+        let mut exec = CommandExecutor::new(&mut logic, 0);
+        let res = exec
+            .execute_do_command_button(&[factory_id], "Command_CustomScriptTrain", None, None)
+            .unwrap();
+        assert_eq!(res, CommandResult::Success);
+    }
+    assert_eq!(
+        logic
+            .host_object(factory_id)
+            .unwrap()
+            .building_data
+            .as_ref()
+            .unwrap()
+            .production_queue
+            .len(),
+        1
+    );
+
+    // 4. OBJECT_UPGRADE via non-heuristic button name
+    {
+        let mut exec = CommandExecutor::new(&mut logic, 0);
+        let res = exec
+            .execute_do_command_button(&[factory_id], "Command_CustomScriptUpgrade", None, None)
+            .unwrap();
+        assert_eq!(res, CommandResult::Success);
+    }
+    assert!(
+        logic
+            .host_object(factory_id)
+            .unwrap()
+            .building_data
+            .as_ref()
+            .unwrap()
+            .production_queue
+            .iter()
+            .any(|item| item.is_upgrade() && item.template_name == "Upgrade_CustomArmor")
+    );
+
+    // 5. HACK_INTERNET via non-heuristic button name
+    {
+        let mut exec = CommandExecutor::new(&mut logic, 0);
+        let res = exec
+            .execute_do_command_button(&[hacker_id], "Command_CustomScriptHack", None, None)
+            .unwrap();
+        assert_eq!(res, CommandResult::Success);
+    }
+    assert!(logic.hacker_income.is_hacking(hacker_id));
+
+    // 6. SELL via non-heuristic button name
+    {
+        let mut exec = CommandExecutor::new(&mut logic, 0);
+        let res = exec
+            .execute_do_command_button(&[factory_id], "Command_CustomScriptSell", None, None)
+            .unwrap();
+        assert_eq!(res, CommandResult::Success);
+    }
+    assert!(logic.host_object(factory_id).unwrap().status.sold);
+}
