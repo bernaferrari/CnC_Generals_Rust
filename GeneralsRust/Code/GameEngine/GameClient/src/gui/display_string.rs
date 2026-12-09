@@ -594,62 +594,89 @@ impl DisplayString {
         line_widths: &mut Vec<i32>,
         max_width: &mut i32,
     ) {
+        if raw_line.is_empty() {
+            lines.push(String::new());
+            line_widths.push(0);
+            return;
+        }
+        if wrap_width <= 0 {
+            let width = font.measure_text(raw_line);
+            *max_width = (*max_width).max(width);
+            lines.push(raw_line.to_string());
+            line_widths.push(width);
+            return;
+        }
+
+        // C++ WWVegas/WW3D2/render2dsentence.cpp:746-827 & :985-1065:
+        // preserve original whitespace runs (leading spaces, repeated spaces,
+        // tabs) verbatim instead of collapsing via split_whitespace(), and
+        // wrap on `>= wrap_width` in both soft-wrap and hard-wrap modes.
+        let bytes = raw_line.as_bytes();
         let mut current = String::new();
-        for word in raw_line.split_whitespace() {
-            // C++ `useHardWordWrap` splits a word that cannot fit a fresh
-            // line at the wrap column instead of letting it overflow
-            // (render2dsentence.cpp:1006, 1061-1064).
-            if hard_wrap && font.measure_text(word) > wrap_width {
-                let space_width = font.measure_text(" ");
+        let mut idx = 0usize;
+
+        while idx < bytes.len() {
+            if bytes[idx] == b' ' {
+                // Look ahead across the contiguous non-space word following this
+                // space (empty when another space or end-of-line follows).
+                let word_start = idx + 1;
+                let mut word_end = word_start;
+                while word_end < bytes.len() && bytes[word_end] != b' ' {
+                    word_end += 1;
+                }
+                let space_and_word = &raw_line[idx..word_end];
+                if !current.is_empty() {
+                    let candidate = format!("{current}{space_and_word}");
+                    if font.measure_text(&candidate) >= wrap_width {
+                        let width = font.measure_text(&current);
+                        *max_width = (*max_width).max(width);
+                        lines.push(std::mem::take(&mut current));
+                        line_widths.push(width);
+                        idx += 1;
+                        continue;
+                    }
+                }
+                current.push(' ');
+                idx += 1;
+                continue;
+            }
+
+            let word_start = idx;
+            while idx < bytes.len() && bytes[idx] != b' ' {
+                idx += 1;
+            }
+            let word = &raw_line[word_start..idx];
+
+            // C++ `useHardWordWrap` splits a word that reaches or exceeds
+            // `WrapWidth` character-by-character using `>= WrapWidth`
+            // (render2dsentence.cpp:777, :1006, :1049).
+            let candidate = if current.is_empty() {
+                word.to_string()
+            } else {
+                format!("{current}{word}")
+            };
+            if hard_wrap && font.measure_text(&candidate) >= wrap_width {
                 let mut line = current;
                 let mut line_width = if line.is_empty() {
                     0
                 } else {
                     font.measure_text(&line)
                 };
-                let mut word_started = false;
                 for ch in word.chars() {
                     let ch_width = font.measure_text(&ch.to_string());
-                    if word_started && line_width + ch_width > wrap_width {
+                    if !line.is_empty() && line_width + ch_width >= wrap_width {
                         *max_width = (*max_width).max(line_width);
                         lines.push(std::mem::take(&mut line));
                         line_widths.push(line_width);
                         line_width = 0;
-                        word_started = false;
-                    }
-                    if !word_started && !line.is_empty() {
-                        line.push(' ');
-                        line_width += space_width;
                     }
                     line.push(ch);
                     line_width += ch_width;
-                    word_started = true;
                 }
                 current = line;
-                continue;
-            }
-            let candidate = if current.is_empty() {
-                word.to_string()
-            } else {
-                format!("{} {}", current, word)
-            };
-            // C++ render2dsentence.cpp:783 wraps when line_width + word_width >= WrapWidth:
-            // an exact-fit word moves to the next line rather than staying.
-            if font.measure_text(&candidate) >= wrap_width && !current.is_empty() {
-                let width = font.measure_text(&current);
-                *max_width = (*max_width).max(width);
-                lines.push(current);
-                line_widths.push(width);
-                current = word.to_string();
             } else {
                 current = candidate;
             }
-        }
-
-        if current.is_empty() && raw_line.is_empty() {
-            lines.push(String::new());
-            line_widths.push(0);
-            return;
         }
 
         if !current.is_empty() {
@@ -1051,5 +1078,104 @@ mod tests {
             assert!(!string.dirty, "freed strings rebuild on demand");
         }
         assert!(!never_rendered.borrow().dirty);
+    }
+
+    #[test]
+    fn hard_and_soft_word_wrap_break_at_greater_or_equal_wrap_width() {
+        crate::test_support::ensure_ambient_host();
+        let font = counting_font(Arc::new(AtomicU32::new(0))); // 8px per char
+        let string = DisplayString::new();
+
+        // Soft-wrap exact fit: "alpha beta" = 10 chars = 80px == wrap_width -> wraps.
+        let mut lines = Vec::new();
+        let mut widths = Vec::new();
+        let mut max_w = 0;
+        string.wrap_line("alpha beta", 80, &font, false, &mut lines, &mut widths, &mut max_w);
+        assert_eq!(lines, vec!["alpha", "beta"]);
+        assert_eq!(widths, vec![40, 32]);
+        assert_eq!(max_w, 40);
+
+        // Hard-wrap exact fit on a single word: "abcdefghij" = 80px == wrap_width ->
+        // must break BEFORE the 10th char so line 0 stays strictly < wrap_width (72px).
+        let mut h_lines = Vec::new();
+        let mut h_widths = Vec::new();
+        let mut h_max = 0;
+        string.wrap_line("abcdefghij", 80, &font, true, &mut h_lines, &mut h_widths, &mut h_max);
+        assert_eq!(h_lines, vec!["abcdefghi", "j"]);
+        assert_eq!(h_widths, vec![72, 8]);
+        assert_eq!(h_max, 72);
+
+        // Hard-wrap after a space break: "ab cdefghijkl" (wrap_width = 80) wraps at the
+        // space after "ab" and then splits "cdefghijkl" (80px == wrap_width) at >= 80.
+        let mut h2_lines = Vec::new();
+        let mut h2_widths = Vec::new();
+        let mut h2_max = 0;
+        string.wrap_line(
+            "ab cdefghijkl",
+            80,
+            &font,
+            true,
+            &mut h2_lines,
+            &mut h2_widths,
+            &mut h2_max,
+        );
+        assert_eq!(h2_lines, vec!["ab", "cdefghijk", "l"]);
+        assert_eq!(h2_widths, vec![16, 72, 8]);
+        assert_eq!(h2_max, 72);
+    }
+
+    #[test]
+    fn word_wrap_preserves_whitespace_runs_and_leading_spaces() {
+        crate::test_support::ensure_ambient_host();
+        let font = counting_font(Arc::new(AtomicU32::new(0))); // 8px per char
+        let string = DisplayString::new();
+
+        // Double space preserved verbatim (render2dsentence.cpp:746-810).
+        let mut lines = Vec::new();
+        let mut widths = Vec::new();
+        let mut max_w = 0;
+        string.wrap_line("a  b", 100, &font, false, &mut lines, &mut widths, &mut max_w);
+        assert_eq!(lines, vec!["a  b"]);
+        assert_eq!(widths, vec![32]);
+
+        // Leading spaces preserved verbatim.
+        let mut lead_lines = Vec::new();
+        let mut lead_widths = Vec::new();
+        let mut lead_max = 0;
+        string.wrap_line(
+            "  a  b",
+            100,
+            &font,
+            false,
+            &mut lead_lines,
+            &mut lead_widths,
+            &mut lead_max,
+        );
+        assert_eq!(lead_lines, vec!["  a  b"]);
+        assert_eq!(lead_widths, vec![48]);
+
+        // Whitespace runs preserved on both sides of a wrap break.
+        let mut wrap_lines = Vec::new();
+        let mut wrap_widths = Vec::new();
+        let mut wrap_max = 0;
+        string.wrap_line(
+            "a  b c  d",
+            48,
+            &font,
+            false,
+            &mut wrap_lines,
+            &mut wrap_widths,
+            &mut wrap_max,
+        );
+        assert_eq!(wrap_lines, vec!["a  b", "c  d"]);
+        assert_eq!(wrap_widths, vec![32, 32]);
+
+        // Whitespace-only non-empty line is preserved instead of disappearing.
+        let mut ws_lines = Vec::new();
+        let mut ws_widths = Vec::new();
+        let mut ws_max = 0;
+        string.wrap_line("   ", 100, &font, false, &mut ws_lines, &mut ws_widths, &mut ws_max);
+        assert_eq!(ws_lines, vec!["   "]);
+        assert_eq!(ws_widths, vec![24]);
     }
 }
