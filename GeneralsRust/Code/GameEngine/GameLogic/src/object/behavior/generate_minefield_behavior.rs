@@ -175,10 +175,10 @@ fn smart_border_ring_count(
     let mut rings = 0;
     loop {
         rings += 1;
+        bounding_circle_radius += mine_diameter;
         if bounding_circle_radius >= distance {
             return rings;
         }
-        bounding_circle_radius += mine_diameter;
     }
 }
 
@@ -610,6 +610,9 @@ pub(crate) fn mine_would_collide(
 pub(crate) trait MinefieldPlacement {
     fn preflight(&self, owner: ObjectId, template: &str) -> BehaviorResult<(GeometryInfo, f32)>;
     fn random_real(&mut self, low: f32, high: f32) -> f32;
+    fn ground_height(&self, _x: f32, _y: f32) -> Option<f32> {
+        None
+    }
     fn place(
         &mut self,
         owner: ObjectId,
@@ -652,6 +655,9 @@ impl MinefieldPlacement for ScheduledMinefield<'_> {
     fn random_real(&mut self, low: f32, high: f32) -> f32 {
         self.0.random_real( low, high)
     }
+    fn ground_height(&self, x: f32, y: f32) -> Option<f32> {
+        self.0.ground_height(x, y)
+    }
     fn place(
         &mut self,
         owner: ObjectId,
@@ -674,6 +680,128 @@ impl MinefieldPlacement for ScheduledMinefield<'_> {
 }
 
 impl GenerateMinefieldBehavior {
+    fn place_single_mine_owned(
+        &mut self,
+        services: &mut dyn MinefieldPlacement,
+        mine_name: &str,
+        position: &Coord3D,
+        skip: f32,
+        upgradable: bool,
+    ) -> BehaviorResult<bool> {
+        match services.place(self.object_id, mine_name, position, skip) {
+            Ok(id) => {
+                if upgradable {
+                    self.state.mine_list.push(id);
+                }
+                Ok(true)
+            }
+            Err(BehaviorError::NoSpaceAvailable | BehaviorError::InvalidPosition) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn place_mines_around_circle_owned(
+        &mut self,
+        services: &mut dyn MinefieldPlacement,
+        center: &Coord3D,
+        radius: f32,
+        mine_name: &str,
+        mine_radius: f32,
+        jitter: f32,
+        skip: f32,
+        upgradable: bool,
+    ) -> BehaviorResult<()> {
+        for mut position in circle_positions(*center, radius, mine_radius) {
+            // C++ GenerateMinefieldBehavior.cpp:307: snap to local ground height before jitter.
+            if let Some(ground_z) = services.ground_height(position.x, position.y) {
+                position.z = ground_z;
+            }
+            if jitter > 0.0 {
+                position.x += services.random_real(-jitter, jitter);
+                position.y += services.random_real(-jitter, jitter);
+            }
+            self.place_single_mine_owned(services, mine_name, &position, skip, upgradable)?;
+        }
+        Ok(())
+    }
+
+    fn place_mines_along_line_owned(
+        &mut self,
+        services: &mut dyn MinefieldPlacement,
+        start: &Coord3D,
+        end: &Coord3D,
+        mine_name: &str,
+        mine_radius: f32,
+        skip_one_at_start: bool,
+        jitter: f32,
+        skip: f32,
+        upgradable: bool,
+    ) -> BehaviorResult<()> {
+        let distance = start.distance_2d(end);
+        if distance <= f32::EPSILON {
+            return Ok(());
+        }
+        let num_mines = line_segment_count(distance, mine_radius);
+        let spacing = distance / num_mines as f32;
+
+        let mut place = if skip_one_at_start { spacing } else { 0.0 };
+        while place <= distance {
+            let t = place / distance;
+            let mut position = Coord3D::new(
+                start.x + (end.x - start.x) * t,
+                start.y + (end.y - start.y) * t,
+                start.z + (end.z - start.z) * t,
+            );
+            // C++ GenerateMinefieldBehavior.cpp:246: snap to local ground height before jitter.
+            if let Some(ground_z) = services.ground_height(position.x, position.y) {
+                position.z = ground_z;
+            }
+            if jitter > 0.0 {
+                position.x += services.random_real(-jitter, jitter);
+                position.y += services.random_real(-jitter, jitter);
+            }
+            self.place_single_mine_owned(services, mine_name, &position, skip, upgradable)?;
+            place += spacing;
+        }
+        Ok(())
+    }
+
+    fn place_mines_around_rect_owned(
+        &mut self,
+        services: &mut dyn MinefieldPlacement,
+        owner_center: &Coord3D,
+        major_radius: f32,
+        minor_radius: f32,
+        rotation: f32,
+        mine_name: &str,
+        mine_radius: f32,
+        jitter: f32,
+        skip: f32,
+        upgradable: bool,
+    ) -> BehaviorResult<()> {
+        // C++ GenerateMinefieldBehavior.cpp:254-283: makeCorner transforms by
+        // obj->getTransformMatrix(), anchoring the rectangular ring to the
+        // owner's world transform regardless of m_target.
+        let corners = rotated_rect_corners(owner_center, major_radius, minor_radius, rotation);
+        self.place_mines_along_line_owned(
+            services, &corners[0], &corners[1], mine_name, mine_radius, true, jitter, skip,
+            upgradable,
+        )?;
+        self.place_mines_along_line_owned(
+            services, &corners[1], &corners[2], mine_name, mine_radius, true, jitter, skip,
+            upgradable,
+        )?;
+        self.place_mines_along_line_owned(
+            services, &corners[2], &corners[3], mine_name, mine_radius, true, jitter, skip,
+            upgradable,
+        )?;
+        self.place_mines_along_line_owned(
+            services, &corners[3], &corners[0], mine_name, mine_radius, true, jitter, skip,
+            upgradable,
+        )?;
+        Ok(())
+    }
+
     pub(crate) fn place_mines_owned(
         &mut self,
         services: &mut dyn MinefieldPlacement,
@@ -681,60 +809,179 @@ impl GenerateMinefieldBehavior {
         if self.state.generated {
             return Err(BehaviorError::MinefieldAlreadyGenerated);
         }
-        let supported = {
-            let config = self.config.read();
-            !config.smart_border && config.border_only && config.always_circular
-        };
-        if !supported
-        {
-            return Err(BehaviorError::ServiceUnavailable(
-                "owned minefield admits normal circular border only".into(),
-            ));
-        }
         // GenerateMinefieldBehavior.cpp:354: m_generated is set before the
         // owner/template resolve, so resolve failures surface already generated.
         self.state.generated = true;
         // GenerateMinefieldBehavior.cpp:365-374: upgraded picks UpgradedMineName;
         // a missing template returns after m_generated is already set.
-        let mine_name = if self.state.upgraded {
-            match self.config.read().mine_name_upgraded.clone() {
-                Some(name) => name,
-                None => return Ok(()),
+        let (
+            mine_name,
+            smart_border,
+            smart_border_skip_interior,
+            border_only,
+            always_circular,
+            distance_around_object,
+            mines_per_square_foot,
+            random_jitter,
+            skip,
+            upgradable,
+            generation_fx,
+        ) = {
+            let config = self.config.read();
+            let mine_name = if self.state.upgraded {
+                match config.mine_name_upgraded.clone() {
+                    Some(name) => name,
+                    None => return Ok(()),
+                }
+            } else {
+                config.mine_name.clone()
+            };
+            (
+                mine_name,
+                config.smart_border,
+                config.smart_border_skip_interior,
+                config.border_only,
+                config.always_circular,
+                config.distance_around_object,
+                config.mines_per_square_foot,
+                config.random_jitter,
+                config.skip_if_this_much_under_structure,
+                config.upgradable,
+                config.generation_fx.clone(),
+            )
+        };
+        let (owner_geometry, mine_radius) = services.preflight(self.object_id, &mine_name)?;
+        let target = self.state.target.unwrap_or(owner_geometry.center);
+        let jitter = mine_radius * random_jitter;
+
+        if smart_border {
+            // C++ GenerateMinefieldBehavior.cpp:377-405
+            let mine_diameter = mine_radius * 2.0;
+            let mut ring_geometry = if smart_border_skip_interior {
+                owner_geometry.clone()
+            } else {
+                self.place_single_mine_owned(services, &mine_name, &target, skip, upgradable)?;
+                GeometryInfo {
+                    center: target,
+                    major_radius: mine_radius,
+                    minor_radius: mine_radius,
+                    rotation: owner_geometry.rotation,
+                    is_circular: true,
+                }
+            };
+            if always_circular {
+                let radius = ring_geometry.bounding_circle_radius();
+                ring_geometry.major_radius = radius;
+                ring_geometry.minor_radius = radius;
+                ring_geometry.is_circular = true;
+            }
+            ring_geometry.expand(mine_radius);
+            loop {
+                if !ring_geometry.is_circular && !always_circular {
+                    self.place_mines_around_rect_owned(
+                        services,
+                        &owner_geometry.center,
+                        ring_geometry.major_radius,
+                        ring_geometry.minor_radius,
+                        owner_geometry.rotation,
+                        &mine_name,
+                        mine_radius,
+                        jitter,
+                        skip,
+                        upgradable,
+                    )?;
+                } else {
+                    self.place_mines_around_circle_owned(
+                        services,
+                        &target,
+                        ring_geometry.major_radius,
+                        &mine_name,
+                        mine_radius,
+                        jitter,
+                        skip,
+                        upgradable,
+                    )?;
+                }
+                ring_geometry.expand(mine_diameter);
+                if ring_geometry.bounding_circle_radius() >= distance_around_object {
+                    break;
+                }
+            }
+        } else if border_only {
+            // C++ GenerateMinefieldBehavior.cpp:406-419
+            let mut geom = owner_geometry.clone();
+            geom.expand(distance_around_object);
+            if !geom.is_circular && !always_circular {
+                self.place_mines_around_rect_owned(
+                    services,
+                    &owner_geometry.center,
+                    geom.major_radius,
+                    geom.minor_radius,
+                    owner_geometry.rotation,
+                    &mine_name,
+                    mine_radius,
+                    jitter,
+                    skip,
+                    upgradable,
+                )?;
+            } else {
+                self.place_mines_around_circle_owned(
+                    services,
+                    &target,
+                    geom.major_radius,
+                    &mine_name,
+                    mine_radius,
+                    jitter,
+                    skip,
+                    upgradable,
+                )?;
             }
         } else {
-            self.config.read().mine_name.clone()
-        };
-        let (mut geometry, mine_radius) = services.preflight(self.object_id, &mine_name)?;
-        if let Some(target) = self.state.target {
-            geometry.center = target;
-        }
-        let radius = geometry.major_radius + self.config.read().distance_around_object;
-        let jitter = mine_radius * self.config.read().random_jitter;
-        for mut position in circle_positions(geometry.center, radius, mine_radius) {
-            if jitter > 0.0 {
-                position.x += services.random_real(-jitter, jitter);
-                position.y += services.random_real(-jitter, jitter);
+            // C++ GenerateMinefieldBehavior.cpp:420-429 & 315-350
+            let mut expanded = owner_geometry.clone();
+            expanded.center = target;
+            expanded.expand(distance_around_object);
+            if always_circular {
+                let radius = expanded.bounding_circle_radius();
+                expanded.major_radius = radius;
+                expanded.minor_radius = radius;
+                expanded.is_circular = true;
             }
-            let skip = self.config.read().skip_if_this_much_under_structure;
-            match services.place(
-                self.object_id,
-                &mine_name,
-                &position,
-                skip,
-            ) {
-                Ok(id) => {
-                    if self.config.read().upgradable {
-                        self.state.mine_list.push(id);
+            let num_mines = footprint_mine_count(expanded.footprint_area(), mines_per_square_foot);
+            let min_dist_sqr = (mine_radius * 2.0) * (mine_radius * 2.0);
+            let mut created_positions = Vec::new();
+            for _ in 0..num_mines {
+                let mut max_retry = 100;
+                let position = loop {
+                    let candidate = if expanded.is_circular {
+                        let angle = services.random_real(0.0, 2.0 * std::f32::consts::PI);
+                        let radius = services.random_real(0.0, 1.0).sqrt() * expanded.major_radius;
+                        expanded.offset_to_world(&target, radius * angle.cos(), radius * angle.sin())
+                    } else {
+                        let x = services.random_real(-expanded.major_radius, expanded.major_radius);
+                        let y = services.random_real(-expanded.minor_radius, expanded.minor_radius);
+                        expanded.offset_to_world(&target, x, y)
+                    };
+                    max_retry -= 1;
+                    if !is_any_position_too_close_2d(&created_positions, &candidate, min_dist_sqr)
+                        || max_retry == 0
+                    {
+                        break candidate;
                     }
+                };
+                if owner_geometry.contains_point_2d(&target, &position) {
+                    continue;
                 }
-                Err(BehaviorError::NoSpaceAvailable | BehaviorError::InvalidPosition) => {}
-                Err(error) => return Err(error),
+                if self.place_single_mine_owned(services, &mine_name, &position, skip, upgradable)? {
+                    created_positions.push(position);
+                }
             }
         }
+
         self.state.current_mine_template = mine_name;
         // GenerateMinefieldBehavior.cpp:431: FXList::doFXObj(m_genFX) after placement.
-        if let Some(ref fx_template) = self.config.read().generation_fx {
-            self.play_fx(fx_template, &geometry.center)?;
+        if let Some(ref fx_template) = generation_fx {
+            self.play_fx(fx_template, &owner_geometry.center)?;
         }
         Ok(())
     }
@@ -945,6 +1192,7 @@ impl GenerateMinefieldBehavior {
             return Err(BehaviorError::ObjectNotFound { id: self.object_id });
         }
         let geometry = self.get_object_geometry()?;
+        let owner_center = geometry.center;
         // Resolve the host-position fallback here so geometry remains the final fallback.
         let target = self
             .state
@@ -969,7 +1217,7 @@ impl GenerateMinefieldBehavior {
 
         // Place mines based on configuration
         let pattern = self.determine_placement_pattern(&placement_geometry);
-        self.place_mines_with_pattern(&placement_geometry, &mine_template, pattern)?;
+        self.place_mines_with_pattern(&placement_geometry, &owner_center, &mine_template, pattern)?;
         self.state.current_mine_template = mine_template;
 
         // GenerateMinefieldBehavior.cpp:431: FXList::doFXObj after placement.
@@ -1000,6 +1248,7 @@ impl GenerateMinefieldBehavior {
     fn place_mines_with_pattern(
         &mut self,
         geometry: &GeometryInfo,
+        owner_center: &Coord3D,
         mine_template: &str,
         pattern: MinePlacementPattern,
     ) -> BehaviorResult<()> {
@@ -1017,8 +1266,10 @@ impl GenerateMinefieldBehavior {
             }
             MinePlacementPattern::Rectangular => {
                 let distance = self.config.read().distance_around_object;
+                // C++ GenerateMinefieldBehavior.cpp:254-283: makeCorner uses
+                // obj->getTransformMatrix(), anchoring rect rings on owner_center.
                 self.place_mines_around_rect(
-                    &geometry.center,
+                    owner_center,
                     geometry.major_radius + distance,
                     geometry.minor_radius + distance,
                     geometry.rotation,
@@ -1030,7 +1281,7 @@ impl GenerateMinefieldBehavior {
                 self.place_mines_in_footprint(geometry, mine_template, mine_radius)?;
             }
             MinePlacementPattern::SmartBorder => {
-                self.place_mines_smart_border(geometry, mine_template)?;
+                self.place_mines_smart_border(geometry, owner_center, mine_template)?;
             }
         }
         Ok(())
@@ -1057,7 +1308,11 @@ impl GenerateMinefieldBehavior {
         mine_radius: f32,
     ) -> BehaviorResult<()> {
         let mine_jitter = mine_radius * self.config.read().random_jitter;
+        let terrain = crate::helpers::TheTerrainLogic::get();
         for mut position in circle_positions(*center, radius, mine_radius) {
+            if let Some(ref terrain) = terrain {
+                position.z = terrain.get_ground_height(position.x, position.y, None);
+            }
             if mine_jitter > 0.0 {
                 position.x += self.random_value(-mine_jitter, mine_jitter);
                 position.y += self.random_value(-mine_jitter, mine_jitter);
@@ -1161,6 +1416,7 @@ impl GenerateMinefieldBehavior {
     fn place_mines_smart_border(
         &mut self,
         geometry: &GeometryInfo,
+        owner_center: &Coord3D,
         mine_template: &str,
     ) -> BehaviorResult<()> {
         let mine_radius = self.mine_template_radius(mine_template)?;
@@ -1201,7 +1457,7 @@ impl GenerateMinefieldBehavior {
         loop {
             if !ring_geometry.is_circular && !self.config.read().always_circular {
                 self.place_mines_around_rect(
-                    &ring_geometry.center,
+                    owner_center,
                     ring_geometry.major_radius,
                     ring_geometry.minor_radius,
                     ring_geometry.rotation,
@@ -1217,10 +1473,10 @@ impl GenerateMinefieldBehavior {
                 )?;
             }
 
+            ring_geometry.expand(mine_diameter);
             if ring_geometry.bounding_circle_radius() >= self.config.read().distance_around_object {
                 break;
             }
-            ring_geometry.expand(mine_diameter);
         }
 
         Ok(())
@@ -1242,6 +1498,7 @@ impl GenerateMinefieldBehavior {
         let num_mines = line_segment_count(distance, mine_radius);
         let spacing = distance / num_mines as f32;
         let mine_jitter = mine_radius * self.config.read().random_jitter;
+        let terrain = crate::helpers::TheTerrainLogic::get();
 
         let mut place = if skip_one_at_start { spacing } else { 0.0 };
         while place <= distance {
@@ -1251,6 +1508,9 @@ impl GenerateMinefieldBehavior {
                 start.y + (end.y - start.y) * t,
                 start.z + (end.z - start.z) * t,
             );
+            if let Some(ref terrain) = terrain {
+                position.z = terrain.get_ground_height(position.x, position.y, None);
+            }
 
             if mine_jitter > 0.0 {
                 position.x += self.random_value(-mine_jitter, mine_jitter);
@@ -1416,12 +1676,14 @@ impl GenerateMinefieldBehavior {
                 let bounds = geom.bounds().clone();
                 let major_radius = ((bounds.max.x - bounds.min.x).abs()) * 0.5;
                 let minor_radius = ((bounds.max.y - bounds.min.y).abs()) * 0.5;
+                let is_circular = geom.get_geometry_type()
+                    != game_engine::common::system::GeometryType::Box;
                 GeometryInfo {
                     center: Coord3D::new(pos.x, pos.y, pos.z),
                     major_radius,
                     minor_radius,
                     rotation: obj_guard.get_orientation(),
-                    is_circular: false,
+                    is_circular,
                 }
             })
         {
@@ -2032,9 +2294,11 @@ mod tests {
         };
 
         assert!((box_bounds.bounding_circle_radius() - 14.142136).abs() < 0.0001);
+        // C++ GenerateMinefieldBehavior.cpp:393-404 expands by mineDiameter BEFORE
+        // checking boundingCircleRadius < distanceAroundObject (19.14 -> 29.14 -> 39.14 -> 49.14 stops).
         assert_eq!(
             smart_border_ring_count(box_bounds.bounding_circle_radius(), 40.0, 5.0),
-            4
+            3
         );
         assert_eq!(smart_border_ring_count(45.0, 40.0, 5.0), 1);
     }
@@ -2426,5 +2690,147 @@ mod tests {
         assert_eq!(context.services.removed, initial, "missing old mines are skipped");
         assert_eq!(context.services.placed.last().map(String::as_str), Some("EMPMine"));
         assert_eq!(behavior.state.current_mine_template, "EMPMine");
+    }
+
+    struct RecordingMinefieldStub {
+        footprint: game_engine::common::thing::update_module::MinefieldFootprint,
+        ground_fn: fn(f32, f32) -> f32,
+        removed: Vec<u32>,
+        placed: Vec<(String, [f32; 3])>,
+        next_id: u32,
+    }
+
+    impl OwnedMinefieldServices for RecordingMinefieldStub {
+        fn preflight(
+            &self,
+            _owner: u32,
+            _template: &str,
+        ) -> Result<game_engine::common::thing::update_module::MinefieldFootprint, MinefieldServiceError>
+        {
+            Ok(self.footprint)
+        }
+        fn random_real(&mut self, low: f32, _high: f32) -> f32 {
+            low
+        }
+        fn ground_height(&self, x: f32, y: f32) -> Option<f32> {
+            Some((self.ground_fn)(x, y))
+        }
+        fn place(
+            &mut self,
+            _owner: u32,
+            template: &str,
+            position: [f32; 3],
+            _skip: f32,
+        ) -> Result<u32, MinefieldServiceError> {
+            self.next_id += 1;
+            self.placed.push((template.to_string(), position));
+            Ok(self.next_id)
+        }
+        fn remove(&mut self, _owner: u32, mine: u32) -> Result<(), MinefieldServiceError> {
+            self.removed.push(mine);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn smart_border_upgrade_replaces_old_mines_and_snaps_to_ground_height() {
+        let config = GenerateMinefieldBehaviorModuleData {
+            mine_name: "ChinaStandardMine".into(),
+            mine_name_upgraded: Some("ChinaEMPMine".into()),
+            distance_around_object: 40.0,
+            random_jitter: 0.0,
+            smart_border: true,
+            smart_border_skip_interior: true,
+            border_only: false,
+            always_circular: true,
+            upgradable: true,
+            ..GenerateMinefieldBehaviorModuleData::default()
+        };
+        let mut behavior = GenerateMinefieldBehavior::new_from_config(55, config);
+        let mut stub = RecordingMinefieldStub {
+            footprint: game_engine::common::thing::update_module::MinefieldFootprint {
+                center: [100.0, 200.0, 0.0],
+                major_radius: 20.0,
+                minor_radius: 20.0,
+                rotation: 0.0,
+                is_circular: true,
+                mine_radius: 5.0,
+            },
+            ground_fn: |x, y| 10.0 + x * 0.1 + y * 0.05,
+            removed: Vec::new(),
+            placed: Vec::new(),
+            next_id: 0,
+        };
+        behavior
+            .place_mines_owned(&mut ScheduledMinefield(&mut stub))
+            .expect("SmartBorder initial placement must succeed");
+        let initial_ids = behavior.state.mine_list.clone();
+        assert!(!initial_ids.is_empty());
+        // Verify every ring mine was snapped to terrain ground height (cnc-mtyx).
+        for (_, pos) in &stub.placed {
+            let expected_z = 10.0 + pos[0] * 0.1 + pos[1] * 0.05;
+            assert!(
+                (pos[2] - expected_z).abs() < 1e-4,
+                "mine z {} should match ground height {}",
+                pos[2],
+                expected_z
+            );
+        }
+
+        // EMP upgrade destroys old mines and places SmartBorder EMP mines (cnc-g8i5).
+        stub.placed.clear();
+        let sleep = behavior
+            .update_upgrade_owned(true, &mut ScheduledMinefield(&mut stub))
+            .expect("SmartBorder EMP upgrade must replace mines instead of failing");
+        assert_eq!(sleep, UpdateSleepTime::None);
+        assert_eq!(stub.removed, initial_ids);
+        assert!(!stub.placed.is_empty());
+        assert!(stub.placed.iter().all(|(tpl, _)| tpl == "ChinaEMPMine"));
+    }
+
+    #[test]
+    fn owned_rectangular_minefield_anchors_on_object_transform_not_target() {
+        let config = GenerateMinefieldBehaviorModuleData {
+            mine_name: "RectMine".into(),
+            distance_around_object: 10.0,
+            random_jitter: 0.0,
+            smart_border: false,
+            border_only: true,
+            always_circular: false,
+            upgradable: true,
+            ..GenerateMinefieldBehaviorModuleData::default()
+        };
+        let mut behavior = GenerateMinefieldBehavior::new_from_config(56, config);
+        // Set a target far away from the object's world position (100, 200, 5).
+        behavior.set_minefield_target(Some(Coord3D::new(900.0, 900.0, 0.0)));
+        let mut stub = RecordingMinefieldStub {
+            footprint: game_engine::common::thing::update_module::MinefieldFootprint {
+                center: [100.0, 200.0, 5.0],
+                major_radius: 20.0,
+                minor_radius: 10.0,
+                rotation: 0.0,
+                is_circular: false,
+                mine_radius: 5.0,
+            },
+            ground_fn: |x, _| 42.0 + x * 0.01,
+            removed: Vec::new(),
+            placed: Vec::new(),
+            next_id: 0,
+        };
+        behavior
+            .place_mines_owned(&mut ScheduledMinefield(&mut stub))
+            .expect("rectangular border placement succeeds");
+        assert!(!stub.placed.is_empty());
+        // C++ GenerateMinefieldBehavior.cpp:254-283: makeCorner uses owner transform (100, 200),
+        // NOT m_target (900, 900), and line points snap to ground height.
+        for (_, pos) in &stub.placed {
+            assert!(
+                (pos[0] - 100.0).abs() <= 30.1 && (pos[1] - 200.0).abs() <= 20.1,
+                "rect mine {:?} should surround owner (100,200), not target (900,900)",
+                pos
+            );
+            let expected_z = 42.0 + pos[0] * 0.01;
+            assert!((pos[2] - expected_z).abs() < 1e-4);
+        }
     }
 }

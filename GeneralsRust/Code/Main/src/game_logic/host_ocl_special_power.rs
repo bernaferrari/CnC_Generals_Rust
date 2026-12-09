@@ -391,9 +391,14 @@ pub fn compute_creation_coord(
     }
 }
 
-/// C++ `createOwner` for a location fire. USE_OWNER_OBJECT passes false.
-pub fn ocl_create_owner_for_create_loc(create_loc: OclCreateLocType) -> bool {
-    create_loc != OclCreateLocType::UseOwnerObject
+/// C++ `createOwner` for a location fire.
+/// C++ `OCLSpecialPower.cpp:183-185`: `USE_OWNER_OBJECT` calls
+/// `ObjectCreationList::create(..., angle, false)`, which resolves to the
+/// `Real angle` overload (`ObjectCreationList.h:126-131`, `ObjectCreationList.cpp:251-254`),
+/// forwarding `createOwner = true` to `DeliverPayloadNugget` (matching
+/// `GameLogic/src/object/special_powers/ocl_special_power.rs:326-338`).
+pub fn ocl_create_owner_for_create_loc(_create_loc: OclCreateLocType) -> bool {
+    true
 }
 
 /// C++ `OCLSpecialPower::doSpecialPower` always passes `createOwner=false`.
@@ -1043,7 +1048,7 @@ mod tests {
         // Flag off never moves the click.
         let raw = adjust_ocl_target_to_passable(click, false, Some(&is_clear));
         assert_eq!(raw, click);
-        assert!(!ocl_create_owner_for_create_loc(
+        assert!(ocl_create_owner_for_create_loc(
             OclCreateLocType::UseOwnerObject
         ));
         assert!(!ocl_create_owner_for_no_target());

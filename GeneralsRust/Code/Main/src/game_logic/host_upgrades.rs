@@ -591,8 +591,8 @@ impl HostUpgradeKind {
             HostUpgradeKind::SuicideBomb => 2000,
             HostUpgradeKind::AdvancedControlRods => 1500,
             HostUpgradeKind::SubliminalMessaging => 2000,
-            HostUpgradeKind::ScorpionRocket => 800,
-            HostUpgradeKind::ApRockets => 1500,
+            HostUpgradeKind::ScorpionRocket => 1000,
+            HostUpgradeKind::ApRockets => 2000,
             HostUpgradeKind::LaserMissiles => 1500,
             HostUpgradeKind::Nationalism => 2000,
             HostUpgradeKind::Fanaticism => 2000,
@@ -600,8 +600,8 @@ impl HostUpgradeKind {
             HostUpgradeKind::ChainGuns => 1500,
             HostUpgradeKind::UraniumShells => 2000,
             HostUpgradeKind::BlackNapalm => 2000,
-            HostUpgradeKind::ApBullets => 1500,
-            HostUpgradeKind::AnthraxBeta => 2000,
+            HostUpgradeKind::ApBullets => 2000,
+            HostUpgradeKind::AnthraxBeta => 2500,
             HostUpgradeKind::ToxinShells => 1000,
             HostUpgradeKind::AdvancedTraining => 1500,
             HostUpgradeKind::TacticalNukeMig => 2000,
@@ -610,7 +610,7 @@ impl HostUpgradeKind {
             HostUpgradeKind::ChinaMines => 1000,
             HostUpgradeKind::EmpMines => 1500,
             HostUpgradeKind::FortifiedStructure => 1000,
-            HostUpgradeKind::Radar => 1000,
+            HostUpgradeKind::Radar => 500,
             HostUpgradeKind::RadarVanScan => 500,
             HostUpgradeKind::ChemicalSuits => 1000,
             HostUpgradeKind::Moab => 2500,
@@ -645,7 +645,7 @@ impl HostUpgradeKind {
             HostUpgradeKind::AdvancedControlRods => 60.0,
             HostUpgradeKind::SubliminalMessaging => 60.0,
             HostUpgradeKind::ScorpionRocket => 30.0,
-            HostUpgradeKind::ApRockets => 45.0,
+            HostUpgradeKind::ApRockets => 60.0,
             HostUpgradeKind::LaserMissiles => 40.0,
             HostUpgradeKind::Nationalism => 60.0,
             HostUpgradeKind::Fanaticism => 60.0,
@@ -653,8 +653,8 @@ impl HostUpgradeKind {
             HostUpgradeKind::ChainGuns => 40.0,
             HostUpgradeKind::UraniumShells => 60.0,
             HostUpgradeKind::BlackNapalm => 60.0,
-            HostUpgradeKind::ApBullets => 45.0,
-            HostUpgradeKind::AnthraxBeta => 60.0,
+            HostUpgradeKind::ApBullets => 60.0,
+            HostUpgradeKind::AnthraxBeta => 30.0,
             HostUpgradeKind::ToxinShells => 30.0,
             HostUpgradeKind::AdvancedTraining => 30.0,
             HostUpgradeKind::TacticalNukeMig => 60.0,
@@ -663,8 +663,8 @@ impl HostUpgradeKind {
             HostUpgradeKind::ChinaMines => 30.0,
             HostUpgradeKind::EmpMines => 45.0,
             HostUpgradeKind::FortifiedStructure => 30.0,
-            HostUpgradeKind::Radar => 30.0,
-            HostUpgradeKind::RadarVanScan => 15.0,
+            HostUpgradeKind::Radar => 10.0,
+            HostUpgradeKind::RadarVanScan => 20.0,
             HostUpgradeKind::ChemicalSuits => 30.0,
             HostUpgradeKind::Moab => 60.0,
             HostUpgradeKind::SatelliteHack => 30.0,
@@ -1311,6 +1311,22 @@ mod camouflage_template_tests {
             HostUpgradeKind::from_name("Upgrade_ChinaChainGuns"),
             HostUpgradeKind::ChainGuns
         );
+    }
+
+    #[test]
+    fn gla_upgrade_fallback_costs_and_times_match_retail_ini() {
+        assert_eq!(HostUpgradeKind::ScorpionRocket.retail_build_cost(), 1000);
+        assert_eq!(HostUpgradeKind::ScorpionRocket.retail_build_time_secs(), 30.0);
+        assert_eq!(HostUpgradeKind::ApRockets.retail_build_cost(), 2000);
+        assert_eq!(HostUpgradeKind::ApRockets.retail_build_time_secs(), 60.0);
+        assert_eq!(HostUpgradeKind::ApBullets.retail_build_cost(), 2000);
+        assert_eq!(HostUpgradeKind::ApBullets.retail_build_time_secs(), 60.0);
+        assert_eq!(HostUpgradeKind::AnthraxBeta.retail_build_cost(), 2500);
+        assert_eq!(HostUpgradeKind::AnthraxBeta.retail_build_time_secs(), 30.0);
+        assert_eq!(HostUpgradeKind::Radar.retail_build_cost(), 500);
+        assert_eq!(HostUpgradeKind::Radar.retail_build_time_secs(), 10.0);
+        assert_eq!(HostUpgradeKind::RadarVanScan.retail_build_cost(), 500);
+        assert_eq!(HostUpgradeKind::RadarVanScan.retail_build_time_secs(), 20.0);
     }
 
     #[test]

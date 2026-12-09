@@ -33,6 +33,12 @@ impl GameLogic {
         let Some(destination) = caster.team_instance_id else {
             return Ok(false);
         };
+        // C++ DefectorSpecialPower.cpp:104-108: pass SpecialPowerTemplate::getDetectionTime().
+        let detection_frames = caster
+            .thing()
+            .template
+            .defector_detection_frames
+            .unwrap_or(DEFECTOR_DETECTION_FRAMES);
         let Some(victim) = self.objects.get(&victim_id) else {
             return Ok(false);
         };
@@ -51,13 +57,13 @@ impl GameLogic {
         if !self.defect_host_object_with_effects(
             victim_id,
             destination,
-            DEFECTOR_DETECTION_FRAMES,
+            detection_frames,
             presentation_effects,
         )? {
             return Ok(false);
         }
         self.defector_special
-            .record(victim_id.0, DEFECTOR_DETECTION_FRAMES);
+            .record(victim_id.0, detection_frames);
         Ok(true)
     }
 }

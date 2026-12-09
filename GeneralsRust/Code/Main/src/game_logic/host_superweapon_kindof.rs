@@ -169,6 +169,10 @@ pub fn is_superweapon_link_key_template(template_name: &str) -> bool {
             | "Lazr_AmericaParticleCannonUplink"
             | "Nuke_ChinaNuclearMissileLauncher"
             | "Chem_GLAScudStorm"
+            | "Boss_ParticleCannonUplink"
+            | "Boss_ScudStorm"
+            | "Boss_GLAScudStorm"
+            | "Boss_NuclearMissileLauncher"
     )
 }
 
@@ -313,6 +317,34 @@ mod tests {
         );
         assert_eq!(apply_energy_production_to_power(SUPERWEAPON_ENERGY_DRAIN), (0, 10));
         assert_eq!(apply_energy_production_to_power(0), (0, 0));
+
+        // C++ BossGeneral.ini: Boss superweapons share the Superweapon link key and power drain.
+        for (name, energy, power) in [
+            (
+                "Boss_ParticleCannonUplink",
+                SUPERWEAPON_ENERGY_DRAIN,
+                crate::command_system::SpecialPowerType::ParticleCannon,
+            ),
+            (
+                "Boss_ScudStorm",
+                SCUD_STORM_ENERGY_PRODUCTION,
+                crate::command_system::SpecialPowerType::ScudStorm,
+            ),
+            (
+                "Boss_GLAScudStorm",
+                SCUD_STORM_ENERGY_PRODUCTION,
+                crate::command_system::SpecialPowerType::ScudStorm,
+            ),
+            (
+                "Boss_NuclearMissileLauncher",
+                SUPERWEAPON_ENERGY_DRAIN,
+                crate::command_system::SpecialPowerType::NuclearMissile,
+            ),
+        ] {
+            assert!(is_superweapon_link_key_template(name), "{name} should be link-key");
+            assert_eq!(superweapon_energy_production_for_template(name), Some(energy), "{name}");
+            assert_eq!(special_power_for_superweapon_structure(name), Some(power), "{name}");
+        }
         assert_eq!(
             special_power_for_superweapon_structure(AMERICA_PARTICLE_CANNON_UPLINK),
             Some(crate::command_system::SpecialPowerType::ParticleCannon)

@@ -212,7 +212,8 @@ impl MinefieldPlacement for MinefieldFixture {
         let actor = actor
             .read()
             .map_err(|_| BehaviorError::ServiceUnavailable("owner poisoned".into()))?;
-        let bounds = actor.get_geometry_info().bounds();
+        let geom = actor.get_geometry_info();
+        let bounds = geom.bounds();
         let definition = self.definition(template);
         if !definition.get_behavior_module_info().is_empty()
             || !definition.get_draw_module_info().is_empty()
@@ -221,13 +222,15 @@ impl MinefieldPlacement for MinefieldFixture {
                 "mine module callbacks require supplied scoot/arming services".into(),
             ));
         }
+        let is_circular =
+            geom.get_geometry_type() != game_engine::common::system::GeometryType::Box;
         Ok((
             GeometryInfo {
                 center: *actor.get_position(),
                 major_radius: (bounds.max.x - bounds.min.x) * 0.5,
                 minor_radius: (bounds.max.y - bounds.min.y) * 0.5,
                 rotation: actor.get_orientation(),
-                is_circular: true,
+                is_circular,
             },
             definition
                 .get_template_geometry_info()
@@ -236,6 +239,9 @@ impl MinefieldPlacement for MinefieldFixture {
     }
     fn random_real(&mut self, low: f32, high: f32) -> f32 {
         self.random.next_real(low, high)
+    }
+    fn ground_height(&self, x: f32, y: f32) -> Option<f32> {
+        Some(self.terrain.get_ground_height(x, y, None))
     }
     fn place(
         &mut self,

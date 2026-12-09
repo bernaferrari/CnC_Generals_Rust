@@ -1220,6 +1220,10 @@ pub struct ThingTemplate {
     /// `UpgradeMoneyAmount` table (`CashHackSpecialPower.cpp:20-102`).
     #[serde(default)]
     pub cash_hack_module: Option<CashHackModuleMetadata>,
+    /// Authored `DefectorSpecialPower`'s `SpecialPowerTemplate::DetectionTime`
+    /// in logic frames (`DefectorSpecialPower.cpp:104-108`).
+    #[serde(default)]
+    pub defector_detection_frames: Option<u32>,
     /// Effective C++ Object INI `EnergyProduction` for receiving content,
     /// including the inherited or built-in default. Detached templates may
     /// leave this unset for the older building compatibility path.
@@ -1886,6 +1890,7 @@ impl ThingTemplate {
             charge_plant_abilities: Vec::new(),
             special_power_modules: Vec::new(),
             cash_hack_module: None,
+            defector_detection_frames: None,
             energy_production: None,
             max_simultaneous_link_key: None,
             max_simultaneous_determined_by_superweapon_restriction: false,

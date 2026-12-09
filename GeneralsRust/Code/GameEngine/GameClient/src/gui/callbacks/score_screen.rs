@@ -1607,9 +1607,11 @@ fn set_observer_windows(
 
 const LOGICFRAMES_PER_SECOND: u32 = 30;
 
+// C++ ScoreScreen.cpp:1949-1960: Apocalypse battle honor counts only the 4
+// non-Boss variants per superweapon (Boss variants appear only in the icon
+// lookup at ScoreScreen.cpp:1105-1149).
 const SUPERWEAPON_TEMPLATES_SCUD: &[&str] = &[
     "GLAScudStorm",
-    "Boss_GLAScudStorm",
     "Chem_GLAScudStorm",
     "Slth_GLAScudStorm",
     "Demo_GLAScudStorm",
@@ -1619,11 +1621,9 @@ const SUPERWEAPON_TEMPLATES_PPC: &[&str] = &[
     "AirF_AmericaParticleCannonUplink",
     "Lazr_AmericaParticleCannonUplink",
     "SupW_AmericaParticleCannonUplink",
-    "Boss_ParticleCannonUplink",
 ];
 const SUPERWEAPON_TEMPLATES_NUKE: &[&str] = &[
     "ChinaNuclearMissileLauncher",
-    "Boss_NuclearMissileLauncher",
     "Infa_ChinaNuclearMissileLauncher",
     "Nuke_ChinaNuclearMissileLauncher",
     "Tank_ChinaNuclearMissileLauncher",
@@ -2886,6 +2886,18 @@ mod tests {
             !desc.contains("GUI:AutoSave") || desc.contains('1'),
             "between-mission save must not be bare GUI:AutoSave: {desc}"
         );
+    }
+
+    #[test]
+    fn boss_superweapons_are_excluded_from_apocalypse_honor_lists() {
+        // C++ ScoreScreen.cpp:1949-1960 counts only the 4 non-Boss templates per superweapon.
+        assert!(!SUPERWEAPON_TEMPLATES_SCUD.contains(&"Boss_GLAScudStorm"));
+        assert!(!SUPERWEAPON_TEMPLATES_SCUD.contains(&"Boss_ScudStorm"));
+        assert!(!SUPERWEAPON_TEMPLATES_PPC.contains(&"Boss_ParticleCannonUplink"));
+        assert!(!SUPERWEAPON_TEMPLATES_NUKE.contains(&"Boss_NuclearMissileLauncher"));
+        assert_eq!(SUPERWEAPON_TEMPLATES_SCUD.len(), 4);
+        assert_eq!(SUPERWEAPON_TEMPLATES_PPC.len(), 4);
+        assert_eq!(SUPERWEAPON_TEMPLATES_NUKE.len(), 4);
     }
 
     #[test]

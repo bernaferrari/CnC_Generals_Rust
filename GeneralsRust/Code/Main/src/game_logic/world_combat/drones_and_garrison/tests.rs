@@ -2084,6 +2084,32 @@ fn defector_idles_and_kicks_cargo() {
     assert_eq!(rider.team, Team::GLA);
 }
 
+#[test]
+fn defector_uses_authored_special_power_detection_time() {
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+    logic.add_player(Player::new(2, Team::GLA, "GLA", false));
+    logic
+        .get_player_mut(0)
+        .unwrap()
+        .set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
+    let mut caster_tpl = ThingTemplate::new("DefectorCaster");
+    caster_tpl.add_kind_of(KindOf::Structure).set_health(1000.0);
+    caster_tpl.defector_detection_frames = Some(123);
+    logic.templates.insert("DefectorCaster".into(), caster_tpl);
+    let mut victim_tpl = ThingTemplate::new("GLATechnical");
+    victim_tpl.add_kind_of(KindOf::Vehicle).set_health(200.0);
+    logic.templates.insert("GLATechnical".into(), victim_tpl);
+    let caster = logic
+        .create_object("DefectorCaster", Team::USA, Vec3::ZERO)
+        .unwrap();
+    let victim = logic
+        .create_object("GLATechnical", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
+        .unwrap();
+    assert!(logic.activate_defector(caster, victim));
+    assert_eq!(logic.defector_special.last_detection_frames, 123);
+}
+
 /// hq-am2jn: garrison auto-fire must skip undetected stealth (C++ acquire filters).
 #[test]
 fn garrison_residual_fire_skips_undetected_stealth() {

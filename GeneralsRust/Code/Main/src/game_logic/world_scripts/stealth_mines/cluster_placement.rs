@@ -98,7 +98,12 @@ impl GameLogic {
         }
         let positions = cluster_smart_border_positions(center);
         let mut ids = Vec::with_capacity(positions.len());
-        for pos in positions {
+        for mut pos in positions {
+            // C++ GenerateMinefieldBehavior.cpp:246,307: snap each ring mine
+            // to local ground height before placement and collision checks.
+            if let Some(ground_y) = self.terrain_height_at(pos) {
+                pos.y = ground_y;
+            }
             if self.mine_spot_blocked(pos) {
                 continue;
             }

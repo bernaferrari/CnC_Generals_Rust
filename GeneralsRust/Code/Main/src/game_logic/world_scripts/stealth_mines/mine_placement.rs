@@ -505,7 +505,12 @@ impl GameLogic {
             );
         }
         let mut placed = 0u32;
-        for spot in structure_minefield_positions_for_geom(position, major, minor, is_box) {
+        for mut spot in structure_minefield_positions_for_geom(position, major, minor, is_box) {
+            // C++ GenerateMinefieldBehavior.cpp:246,307: snap each ring/line mine
+            // to local ground height before placement and collision checks.
+            if let Some(ground_y) = self.terrain_height_at(spot) {
+                spot.y = ground_y;
+            }
             if self.mine_spot_blocked(spot) {
                 continue;
             }

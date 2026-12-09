@@ -73,6 +73,12 @@ pub trait OwnedMinefieldServices {
     fn owner_completed_upgrades(&self, _owner: u32) -> Option<u128> {
         None
     }
+    /// C++ `TheTerrainLogic->getGroundHeight(x, y)` for ring/line mine points
+    /// (`GenerateMinefieldBehavior.cpp:246, 307`). Returns `None` when the
+    /// service carries no terrain (e.g. unit stub), keeping the caller's Z.
+    fn ground_height(&self, _x: f32, _y: f32) -> Option<f32> {
+        None
+    }
 }
 
 pub trait UpdateScheduleContext {

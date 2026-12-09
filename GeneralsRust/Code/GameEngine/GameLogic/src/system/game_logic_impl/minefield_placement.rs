@@ -49,6 +49,11 @@ pub trait MinefieldPlacementServices {
         template: &str,
     ) -> Result<MinefieldFootprint, MinefieldServiceError>;
     fn random_real(&mut self, low: f32, high: f32) -> f32;
+    /// C++ `TheTerrainLogic->getGroundHeight(x, y)` (`GenerateMinefieldBehavior.cpp:246, 307`).
+    fn ground_height(&self, x: f32, y: f32) -> Option<f32> {
+        let _ = (x, y);
+        None
+    }
     /// Validate and construct a mine under the already-allocated `id`.
     fn construct(
         &mut self,
@@ -143,7 +148,8 @@ impl MinefieldPlacementServices for OwnedMinefieldPlacementServices<'_> {
             .find(owner)
             .ok_or(MinefieldServiceError::ObjectNotFound(owner))?;
         let actor = actor.read().map_err(|_| unavailable("owner poisoned"))?;
-        let bounds = actor.get_geometry_info().bounds();
+        let geom = actor.get_geometry_info();
+        let bounds = geom.bounds();
         let definition = self.definition(template)?;
         if !definition.get_behavior_module_info().is_empty()
             || !definition.get_draw_module_info().is_empty()
@@ -153,12 +159,14 @@ impl MinefieldPlacementServices for OwnedMinefieldPlacementServices<'_> {
             ));
         }
         let center = actor.get_position();
+        let is_circular =
+            geom.get_geometry_type() != game_engine::common::system::GeometryType::Box;
         Ok(MinefieldFootprint {
             center: [center.x, center.y, center.z],
             major_radius: (bounds.max.x - bounds.min.x) * 0.5,
             minor_radius: (bounds.max.y - bounds.min.y) * 0.5,
             rotation: actor.get_orientation(),
-            is_circular: true,
+            is_circular,
             mine_radius: definition
                 .get_template_geometry_info()
                 .get_bounding_circle_radius(),
@@ -167,6 +175,10 @@ impl MinefieldPlacementServices for OwnedMinefieldPlacementServices<'_> {
 
     fn random_real(&mut self, low: f32, high: f32) -> f32 {
         self.random.next_real(low, high)
+    }
+
+    fn ground_height(&self, x: f32, y: f32) -> Option<f32> {
+        Some(self.terrain.get_ground_height(x, y, None))
     }
 
     fn construct(
@@ -355,6 +367,9 @@ impl OwnedMinefieldServices for MinefieldWindow<'_> {
         let view = MinefieldView { objects: self.objects, born: &self.born };
         let owner = view.find(owner)?.read().ok()?;
         Some(owner.completed_upgrades().bits())
+    }
+    fn ground_height(&self, x: f32, y: f32) -> Option<f32> {
+        self.services.ground_height(x, y)
     }
 }
 

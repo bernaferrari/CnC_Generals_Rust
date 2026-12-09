@@ -2066,6 +2066,7 @@ impl GameLogic {
 
         template.special_power_modules.clear();
         template.cash_hack_module = None;
+        template.defector_detection_frames = None;
         let standalone;
         let power_store = if let Some(content) = receiving {
             &content.action_definitions().powers
@@ -2111,6 +2112,11 @@ impl GameLogic {
             let Some(power) = power_store.find_template(stripped_value(raw_template_name)) else {
                 continue;
             };
+            if module_kind == SpecialPowerModuleKind::DefectorSpecialPower
+                && template.defector_detection_frames.is_none()
+            {
+                template.defector_detection_frames = Some(power.detection_time);
+            }
             let required_science = if power.required_science == SCIENCE_INVALID {
                 Some(None)
             } else {
