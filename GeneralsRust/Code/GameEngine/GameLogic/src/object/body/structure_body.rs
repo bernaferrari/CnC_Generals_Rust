@@ -140,6 +140,32 @@ impl StructureBody {
 // This allows StructureBody to behave exactly like an ActiveBody while
 // adding structure-specific functionality
 impl BodyModuleInterface for StructureBody {
+    fn assess_owned_native_damage(&mut self, damage: &DamageInfo) -> BodyResult<bool> {
+        self.active_body.assess_owned_native_damage(damage)
+    }
+
+    fn begin_owned_native_damage(
+        &mut self,
+        damage: &mut DamageInfo,
+        observations: super::active_body::OwnedDamageObservation,
+    ) -> BodyResult<super::active_body::OwnedDamageOutcome> {
+        self.active_body
+            .begin_owned_native_damage(damage, observations)
+    }
+
+    fn validate_owned_ordinary_damage(&mut self, damage: &DamageInfo) -> BodyResult<()> {
+        self.active_body.validate_owned_ordinary_damage(damage)
+    }
+
+    fn begin_owned_ordinary_damage(
+        &mut self,
+        damage: &mut DamageInfo,
+        observations: super::active_body::OwnedDamageObservation,
+    ) -> BodyResult<super::active_body::OwnedDamageOutcome> {
+        self.active_body
+            .begin_owned_ordinary_damage(damage, observations)
+    }
+
     fn attempt_damage(&mut self, damage_info: &mut DamageInfo) -> BodyResult<()> {
         self.active_body.attempt_damage(damage_info)
     }

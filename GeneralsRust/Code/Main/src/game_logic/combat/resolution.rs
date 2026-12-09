@@ -688,18 +688,18 @@ impl CombatSystem {
                     .with_damage_status(*damage_status_type);
                     if let Some(target) = objects.get_mut(target_id) {
                         let before = target.health.current;
-                        let destroyed = target.take_damage_with_context(
-                            *damage,
-                            Some(*shooter_id),
-                            *damage_type,
-                            *death_type,
-                            None,
-                            frame,
-                            &context,
-                            health_events,
-                            Some(ownership_events),
-                        );
-                        let hp_lost = (before - target.health.current).max(0.0);
+                        let (destroyed, actual_damage_dealt) = target
+                            .take_damage_with_context_and_actual_damage(
+                                *damage,
+                                Some(*shooter_id),
+                                *damage_type,
+                                *death_type,
+                                None,
+                                frame,
+                                &context,
+                                health_events,
+                                Some(ownership_events),
+                            );
                         self.note_kill_for_on_die(
                             *target_id,
                             before,
@@ -707,7 +707,11 @@ impl CombatSystem {
                             target.health.is_alive(),
                             target.status.on_die_started,
                         );
-                        self.queue_under_attack_if_dealt(*target_id, *damage_type, hp_lost);
+                        self.queue_under_attack_if_dealt(
+                            *target_id,
+                            *damage_type,
+                            actual_damage_dealt,
+                        );
                         if destroyed {
                             log::debug!(
                                 "Projectile destroyed object {} (damage: {:.1}, type: {:?})",
@@ -872,18 +876,18 @@ impl CombatSystem {
                             },
                         );
                         let before = obj.health.current;
-                        let destroyed = obj.take_damage_with_context(
-                            hit.amount,
-                            Some(*shooter_id),
-                            *damage_type,
-                            *death_type,
-                            None,
-                            frame,
-                            &context,
-                            health_events,
-                            Some(ownership_events),
-                        );
-                        let hp_lost = (before - obj.health.current).max(0.0);
+                        let (destroyed, actual_damage_dealt) = obj
+                            .take_damage_with_context_and_actual_damage(
+                                hit.amount,
+                                Some(*shooter_id),
+                                *damage_type,
+                                *death_type,
+                                None,
+                                frame,
+                                &context,
+                                health_events,
+                                Some(ownership_events),
+                            );
                         self.note_kill_for_on_die(
                             *vid,
                             before,
@@ -891,7 +895,7 @@ impl CombatSystem {
                             obj.health.is_alive(),
                             obj.status.on_die_started,
                         );
-                        self.queue_under_attack_if_dealt(*vid, *damage_type, hp_lost);
+                        self.queue_under_attack_if_dealt(*vid, *damage_type, actual_damage_dealt);
                         if let Some(force) =
                             generals_sim::combat::damage_admission::evaluate_shockwave_force(
                                 hit.shock_wave_vector,

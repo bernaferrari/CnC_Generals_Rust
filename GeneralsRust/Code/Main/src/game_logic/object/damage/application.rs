@@ -7,7 +7,10 @@ use crate::game_logic::host_transition_damage_fx::HostDamageFxVictim;
 #[must_use = "complete this impact synchronously before processing another hit"]
 pub(in crate::game_logic) enum DamageApplication {
     // Special/no-HP branches already complete their existing effects.
-    Complete(bool),
+    Complete {
+        killed: bool,
+        actual_damage_dealt: f32,
+    },
     KillPilot(KillPilotContinuation),
     Active(ActiveDamageContinuation),
     Healing(HealingContinuation),
@@ -18,6 +21,7 @@ pub(in crate::game_logic) enum DamageApplication {
 pub(in crate::game_logic) enum KillPilotAction {
     Unman,
     MovingRiderChange,
+    StationaryRiderChange,
 }
 
 /// Paused Body callback, resumed after the released world-effect boundary.
@@ -34,6 +38,7 @@ pub(in crate::game_logic) struct KillPilotContinuation {
     pub(in crate::game_logic) damage_type: crate::game_logic::combat::DamageType,
     pub(in crate::game_logic) fx_type: crate::game_logic::combat::DamageType,
     pub(in crate::game_logic) amount: f32,
+    pub(in crate::game_logic) actual_damage_dealt: f32,
     pub(in crate::game_logic) frame: u32,
     pub(in crate::game_logic) is_kill: bool,
     pub(in crate::game_logic) rebuild_model_bits_after_transition: bool,
@@ -85,21 +90,42 @@ pub(in crate::game_logic) struct ActiveDamageContinuation {
 pub(in crate::game_logic) struct DamageAfterFx(DamageApplication);
 
 impl DamageApplication {
+    pub(in crate::game_logic) fn complete(killed: bool) -> Self {
+        Self::Complete {
+            killed,
+            actual_damage_dealt: 0.0,
+        }
+    }
+
+    pub(in crate::game_logic) fn complete_with_actual_damage(
+        killed: bool,
+        actual_damage_dealt: f32,
+    ) -> Self {
+        Self::Complete {
+            killed,
+            actual_damage_dealt,
+        }
+    }
+
     pub(in crate::game_logic) fn killed(&self) -> bool {
         match self {
-            Self::Complete(killed) => *killed,
+            Self::Complete { killed, .. } => *killed,
             Self::KillPilot(tail) => tail.action == KillPilotAction::MovingRiderChange,
             Self::Active(tail) => tail.lethal,
             Self::Healing(_) => false,
         }
     }
 
-    /// Actual post-armor DamageInfo amount at ActiveBody's released onDamage
-    /// point. Overkill is not truncated to the remaining hit points.
+    /// Actual post-armor DamageInfo amount (`damageInfo->out.m_actualDamageDealt`).
+    /// Overkill is not truncated to the remaining hit points, and special
+    /// alreadyHandled branches (KillPilot, KillGarrisoned, Status, Subdual)
+    /// report their positive post-armor amount like C++ ActiveBody.cpp:539-541.
     pub(in crate::game_logic) fn actual_damage_dealt(&self) -> Option<f32> {
         match self {
             Self::Active(tail) => Some(tail.actual_damage),
-            Self::Complete(_) | Self::KillPilot(_) | Self::Healing(_) => None,
+            Self::KillPilot(tail) => (tail.actual_damage_dealt > 0.0).then_some(tail.actual_damage_dealt),
+            Self::Complete { actual_damage_dealt, .. } => (*actual_damage_dealt > 0.0).then_some(*actual_damage_dealt),
+            Self::Healing(_) => None,
         }
     }
 
@@ -111,7 +137,7 @@ impl DamageApplication {
 
     pub(in crate::game_logic) fn source_id(&self) -> Option<ObjectId> {
         match self {
-            Self::Complete(_) => None,
+            Self::Complete { .. } => None,
             Self::KillPilot(tail) => tail.source,
             Self::Active(tail) => tail.source,
             Self::Healing(tail) => tail.source,
@@ -122,7 +148,7 @@ impl DamageApplication {
         match self {
             Self::Active(tail) => tail.bridge_callbacks,
             Self::Healing(tail) => tail.bridge_callbacks,
-            Self::Complete(_) | Self::KillPilot(_) => None,
+            Self::Complete { .. } | Self::KillPilot(_) => None,
         }
     }
 
@@ -131,13 +157,17 @@ impl DamageApplication {
     ) -> Option<KillPilotContinuation> {
         if matches!(self, Self::KillPilot(_)) {
             let Self::KillPilot(continuation) =
-                std::mem::replace(self, Self::Complete(false))
+                std::mem::replace(self, Self::complete(false))
             else {
                 unreachable!("matched pilot damage continuation")
             };
-            // The Unman branch can call a nested Object::kill, which owns
-            // scoring and onDie itself. Keep the outer Body impact nonlethal.
-            *self = Self::Complete(continuation.action == KillPilotAction::MovingRiderChange);
+            // The Unman and StationaryRiderChange branches can call a nested
+            // Object::kill, which owns scoring and onDie itself. Keep the outer
+            // Body impact nonlethal while preserving actual_damage_dealt.
+            *self = Self::Complete {
+                killed: continuation.action == KillPilotAction::MovingRiderChange,
+                actual_damage_dealt: continuation.actual_damage_dealt,
+            };
             Some(continuation)
         } else {
             None
@@ -233,7 +263,7 @@ impl DamageApplication {
                 tail.frame,
                 false,
             ),
-            Self::Complete(_) => return None,
+            Self::Complete { .. } => return None,
             Self::KillPilot(_) => return None,
         };
         assert_eq!(
@@ -296,7 +326,7 @@ impl DamageApplication {
                 tail.frame,
                 false,
             ),
-            Self::Complete(_) => return,
+            Self::Complete { .. } => return,
             Self::KillPilot(_) => return,
         };
         assert_eq!(
@@ -441,6 +471,7 @@ impl DamageAfterFx {
             body_fx,
             0,
             &mut Default::default(),
+            None,
         )
     }
 
@@ -452,6 +483,7 @@ impl DamageAfterFx {
         body_fx: &mut BodyStateFxReceiver<'_>,
         operation_frame: u32,
         partition: &mut crate::game_logic::partition_manager::PartitionManager,
+        logic_random: Option<&game_engine::common::random_value::SessionRandom>,
     ) -> bool {
         self.finish_with_body_fx_with_operation(
             victim,
@@ -462,7 +494,8 @@ impl DamageAfterFx {
             &mut crate::game_logic::ScriptPresentationEffects {
                 partition: Some(partition),
                 ..Default::default()
-},
+            },
+            logic_random,
         )
     }
 
@@ -474,9 +507,10 @@ impl DamageAfterFx {
         body_fx: &mut BodyStateFxReceiver<'_>,
         operation_frame: u32,
         operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        logic_random: Option<&game_engine::common::random_value::SessionRandom>,
     ) -> bool {
         match self.0 {
-            DamageApplication::Complete(killed) => killed,
+            DamageApplication::Complete { killed, .. } => killed,
             DamageApplication::KillPilot(tail) => tail.action == KillPilotAction::MovingRiderChange,
             DamageApplication::Healing(_) => false,
             DamageApplication::Active(tail) => tail.finish_after_damage_fx(
@@ -486,6 +520,7 @@ impl DamageAfterFx {
                 body_fx,
                 operation_frame,
                 operation_effects,
+                logic_random,
             ),
         }
     }
@@ -500,6 +535,7 @@ impl ActiveDamageContinuation {
         body_fx: &mut BodyStateFxReceiver<'_>,
         operation_frame: u32,
         operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        logic_random: Option<&game_engine::common::random_value::SessionRandom>,
     ) -> bool {
         assert_eq!(
             self.victim_id, victim.id,
@@ -518,6 +554,7 @@ impl ActiveDamageContinuation {
                 body_fx,
                 operation_frame,
                 operation_effects,
+                logic_random,
             );
         }
 

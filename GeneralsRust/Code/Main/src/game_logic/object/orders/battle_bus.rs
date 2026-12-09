@@ -56,6 +56,7 @@ impl Object {
             body_fx,
             0,
             &mut Default::default(),
+            None,
         )
     }
 
@@ -66,6 +67,7 @@ impl Object {
         body_fx: &mut BodyStateFxReceiver<'_>,
         operation_frame: u32,
         operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        logic_random: Option<&game_engine::common::random_value::SessionRandom>,
     ) {
         use crate::game_logic::host_battle_bus::{
             BATTLE_BUS_MC_BIT_SECOND_LIFE, BATTLE_BUS_SECOND_LIFE_MAX_HEALTH,
@@ -90,6 +92,12 @@ impl Object {
         );
         self.armor_set_second_life = true;
         self.status.effectively_dead = false;
+        // C++ UndeadBody.cpp:91-104: always draws GameLogicRandomValue(1, total)
+        // when selecting the SlowDeathBehavior for second life, even when total == 1,
+        // advancing the deterministic logic RNG stream.
+        if let Some(random) = logic_random {
+            let _ = random.next_int(1, 1);
+        }
         // C++ BattleBusSlowDeathBehavior::beginSlowDeath: "First do the special
         // effects" -- FXList::doFXObj(m_fxStartUndeath, me) runs before aiIdle
         // and before the physics stop/throw.

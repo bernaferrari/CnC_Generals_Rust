@@ -284,7 +284,7 @@ fn slow_death_module_kind(module: &mut dyn Module) -> Option<SlowDeathModuleKind
     None
 }
 
-fn with_slow_death_interface<R>(
+pub(crate) fn with_slow_death_interface<R>(
     module: &mut dyn Module,
     f: impl FnOnce(&mut dyn SlowDeathBehaviorInterface) -> R,
 ) -> Option<R> {
@@ -338,18 +338,22 @@ impl UndeadBody {
     }
 }
 
-// The native damage driver owns callbacks and cannot enter the legacy
-// registry-based start_second_life. Admit ordinary hits only until that
-// continuation is available, rejecting the original raw-damage intercept
-// before ActiveBody changes health.
-impl BodyModuleInterface for UndeadBody {
-    fn assess_owned_native_damage(&mut self, damage: &DamageInfo) -> BodyResult<bool> {
-        if !self.is_second_life
+impl UndeadBody {
+    fn should_start_second_life_for(&self, damage: &DamageInfo) -> bool {
+        !self.is_second_life
             && damage.input.damage_type != DamageType::Unresistable
             && Self::is_health_damaging_damage(damage.input.damage_type)
             && damage.input.amount >= self.get_health()
-        {
-            return Err(BodyError::OperationNotSupported);
+    }
+}
+
+impl BodyModuleInterface for UndeadBody {
+    fn assess_owned_native_damage(&mut self, damage: &DamageInfo) -> BodyResult<bool> {
+        if self.should_start_second_life_for(damage) {
+            let mut clamped = damage.clone();
+            let current_health = self.get_health();
+            clamped.input.amount = clamped.input.amount.min(current_health - 1.0);
+            return self.active_body.assess_owned_native_damage(&clamped);
         }
         self.active_body.assess_owned_native_damage(damage)
     }
@@ -359,8 +363,58 @@ impl BodyModuleInterface for UndeadBody {
         damage: &mut DamageInfo,
         observations: super::active_body::OwnedDamageObservation,
     ) -> BodyResult<super::active_body::OwnedDamageOutcome> {
-        self.assess_owned_native_damage(damage)?;
-        self.active_body.begin_owned_native_damage(damage, observations)
+        let should_start_second_life = self.should_start_second_life_for(damage);
+        if should_start_second_life {
+            let current_health = self.get_health();
+            damage.input.amount = damage.input.amount.min(current_health - 1.0);
+        }
+        let mut outcome = self
+            .active_body
+            .begin_owned_native_damage(damage, observations)?;
+        outcome.start_second_life = should_start_second_life;
+        Ok(outcome)
+    }
+
+    fn validate_owned_ordinary_damage(&mut self, damage: &DamageInfo) -> BodyResult<()> {
+        if self.assess_owned_native_damage(damage)? {
+            return Err(BodyError::OperationNotSupported);
+        }
+        Ok(())
+    }
+
+    fn begin_owned_ordinary_damage(
+        &mut self,
+        damage: &mut DamageInfo,
+        observations: super::active_body::OwnedDamageObservation,
+    ) -> BodyResult<super::active_body::OwnedDamageOutcome> {
+        self.validate_owned_ordinary_damage(damage)?;
+        self.begin_owned_native_damage(damage, observations)
+    }
+
+    fn finish_owned_second_life(&mut self, is_structure: bool) -> BodyResult<()> {
+        self.is_second_life = true;
+        let second_life_max_health = match &self.shared_module_data {
+            Some(data) => data.read().second_life_max_health,
+            None => self.module_data.second_life_max_health,
+        };
+        if let super::body_module::OwnerMaxHealthChange::Active {
+            first_delta: Some(delta),
+        } = self
+            .active_body
+            .begin_owner_max_health_change(second_life_max_health, MaxHealthChangeType::FullyHeal)?
+        {
+            self.active_body
+                .change_health_for_borrowed_owner(delta, is_structure)?;
+        }
+        let now = self.active_body.get_health();
+        if now > second_life_max_health {
+            self.active_body
+                .change_health_for_borrowed_owner(second_life_max_health - now, is_structure)?;
+        }
+        self.active_body
+            .set_armor_set_flag(ArmorSetType::SecondLife)?;
+        self.active_body.validate_armor_and_damage_fx_owned()?;
+        Ok(())
     }
 
     fn attempt_damage(&mut self, damage_info: &mut DamageInfo) -> BodyResult<()> {
@@ -392,20 +446,8 @@ impl BodyModuleInterface for UndeadBody {
     }
 
     fn estimate_damage(&self, damage_info: &DamageInfoInput) -> BodyResult<f32> {
-        let estimated = self.active_body.estimate_damage(damage_info)?;
-
-        // If on first life and damage would kill, limit to current health - 1
-        if !self.is_second_life()
-            && damage_info.damage_type != DamageType::Unresistable
-            && Self::is_health_damaging_damage(damage_info.damage_type)
-        {
-            let current_health = self.get_health();
-            if estimated >= current_health {
-                return Ok(estimated.min(current_health - 1.0));
-            }
-        }
-
-        Ok(estimated)
+        // C++ UndeadBody does not override estimateDamage; inherits ActiveBody::estimateDamage.
+        self.active_body.estimate_damage(damage_info)
     }
 
     fn get_health(&self) -> f32 {
@@ -752,7 +794,7 @@ mod tests {
         let estimated = body.estimate_damage(&normal_damage).unwrap();
         assert_eq!(estimated, 50.0);
 
-        // Lethal damage should be limited in estimation
+        // C++ UndeadBody inherits ActiveBody::estimateDamage directly (no clamping).
         let lethal_damage = DamageInfoInput {
             damage_type: DamageType::Explosion,
             amount: 150.0,
@@ -760,7 +802,7 @@ mod tests {
         };
 
         let estimated_lethal = body.estimate_damage(&lethal_damage).unwrap();
-        assert_eq!(estimated_lethal, 99.0); // Current health (100) - 1
+        assert_eq!(estimated_lethal, 150.0);
     }
 
     #[test]

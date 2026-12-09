@@ -295,9 +295,12 @@ impl Object {
         if self.subdual_heal_rate_frames == 0 || self.subdual_heal_amount <= 0.0 {
             return;
         }
+        // C++ SubdualDamageHelper.cpp:36-40: decrement first, heal on reaching 0.
         if self.subdual_heal_countdown > 0 {
             self.subdual_heal_countdown -= 1;
-            return;
+            if self.subdual_heal_countdown > 0 {
+                return;
+            }
         }
         let was = self.is_subdued();
         self.subdual_damage = (self.subdual_damage - self.subdual_heal_amount).max(0.0);

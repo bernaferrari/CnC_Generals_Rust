@@ -154,7 +154,7 @@ fn hit(source: u32, amount: f32) -> DamageInfo {
     damage
 }
 #[test]
-fn undead_native_nonlethal_damage_is_owned_and_first_death_is_rejected_before_mutation() {
+fn undead_native_damage_transitions_to_second_life_and_kills_on_second_death() {
     fn receiving_undead() -> NativeMatch {
         let mut game = NativeMatch::new(150.0);
         let mut base = DefaultThingTemplate::new("OwnedUndead".into());
@@ -203,12 +203,121 @@ fn undead_native_nonlethal_damage_is_owned_and_first_death_is_rejected_before_mu
         assert_eq!(world.attempt_damage_owned(&owner, &mut damage).unwrap(), 20.0);
     });
     assert_eq!(health(&first.source), 80.0);
+    // First lethal non-unresistable hit clamps to 1 HP then transitions to second life.
     let mut lethal = hit(0, 80.0);
     lethal.input.damage_type = DamageType::SmallArms;
-    first.operate(101, |world| assert!(world.attempt_damage_owned(&owner, &mut lethal).is_err()));
-    assert_eq!(health(&first.source), 80.0);
+    first.operate(101, |world| {
+        assert_eq!(world.attempt_damage_owned(&owner, &mut lethal).unwrap(), 79.0);
+    });
+    assert_eq!(health(&first.source), 200.0);
+    assert!(
+        first
+            .source
+            .read()
+            .unwrap()
+            .get_body_module()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .test_armor_set_flag(crate::object::body::body_module::ArmorSetType::SecondLife)
+    );
+    assert!(!first.source.read().unwrap().is_effectively_dead());
+    // Second lethal hit in second life kills normally.
+    let mut second_lethal = hit(0, 200.0);
+    second_lethal.input.damage_type = DamageType::SmallArms;
+    first.operate(102, |world| {
+        assert_eq!(
+            world.attempt_damage_owned(&owner, &mut second_lethal).unwrap(),
+            200.0
+        );
+    });
+    assert_eq!(health(&first.source), 0.0);
+    assert!(first.source.read().unwrap().is_effectively_dead());
     drop(peer_guard);
     assert_eq!(health(&peer.source), 100.0);
+}
+
+#[test]
+fn highlander_and_immortal_bodies_support_owned_native_damage() {
+    fn receiving_body(body_name: &str) -> NativeMatch {
+        let mut game = NativeMatch::new(150.0);
+        let mut base = DefaultThingTemplate::new(format!("Owned{body_name}").into());
+        base.add_kind_of(KindOf::Infantry);
+        let data = ActiveBodyModuleData {
+            max_health: 100.0,
+            initial_health: 100.0,
+            ..Default::default()
+        };
+        let template: Arc<dyn ThingTemplate> = Arc::new(EntryTemplate {
+            base,
+            modules: vec![TemplateModuleInfo {
+                name: body_name.into(),
+                module_tag: format!("Owned{body_name}Tag").into(),
+                data: game_engine::common::thing::module::ModuleDataHandle::new(data),
+                interface_mask: ModuleInterfaceType::BODY,
+            }],
+        });
+        let mut catalog = game_engine::common::thing::module_factory::ModuleFactory::new();
+        crate::contain_module_overrides::register_native_module_overrides(&mut catalog).unwrap();
+        for entry in template.get_behavior_module_info() {
+            catalog.add_module_internal(
+                None,
+                None,
+                game_engine::common::thing::module::ModuleType::Behavior,
+                &entry.name,
+                entry.interface_flags(),
+            );
+        }
+        let definitions = Arc::new(
+            BodyDefinitionCatalog::new(
+                Some(&game_engine::common::global_data::GlobalData::default()),
+                HashMap::new(),
+                HashMap::new(),
+            )
+            .unwrap(),
+        );
+        let mut factory = ObjectFactory::new();
+        factory
+            .prepare_saved_object(
+                template,
+                1,
+                &mut |_name: &str| Ok(None),
+                definitions,
+                &catalog,
+                Some(false),
+            )
+            .unwrap();
+        game.source = factory.get_object(1).unwrap().get_base_object().unwrap();
+        game.factory = factory;
+        game
+    }
+
+    // HighlanderBody: non-unresistable clamps to 1 HP, Unresistable kills.
+    let mut hl = receiving_body("HighlanderBody");
+    let hl_owner = Arc::clone(&hl.source);
+    let mut normal = hit(0, 150.0);
+    normal.input.damage_type = DamageType::SmallArms;
+    hl.operate(100, |world| {
+        assert_eq!(world.attempt_damage_owned(&hl_owner, &mut normal).unwrap(), 99.0);
+    });
+    assert_eq!(health(&hl.source), 1.0);
+    assert!(!hl.source.read().unwrap().is_effectively_dead());
+    let mut unres = hit(0, 10.0);
+    hl.operate(101, |world| {
+        assert_eq!(world.attempt_damage_owned(&hl_owner, &mut unres).unwrap(), 10.0);
+    });
+    assert_eq!(health(&hl.source), 0.0);
+    assert!(hl.source.read().unwrap().is_effectively_dead());
+
+    // ImmortalBody: never drops below 1 HP even under Unresistable damage.
+    let mut imm = receiving_body("ImmortalBody");
+    let imm_owner = Arc::clone(&imm.source);
+    let mut huge = hit(0, 500.0);
+    imm.operate(100, |world| {
+        assert_eq!(world.attempt_damage_owned(&imm_owner, &mut huge).unwrap(), 500.0);
+    });
+    assert_eq!(health(&imm.source), 1.0);
+    assert!(!imm.source.read().unwrap().is_effectively_dead());
 }
 
 #[test]

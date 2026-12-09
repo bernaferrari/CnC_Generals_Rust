@@ -44,9 +44,9 @@ pub fn highlander_clamp_damage(
     if unresistable || current_health <= 0.0 {
         return (raw_amount, false);
     }
-    if raw_amount >= current_health {
-        let clamped = (current_health - 1.0).max(0.0);
-        return (clamped, true);
+    let limit = (current_health - 1.0).max(0.0);
+    if raw_amount > limit {
+        return (limit, true);
     }
     (raw_amount, false)
 }
@@ -66,5 +66,8 @@ mod tests {
         let (d3, c3) = highlander_clamp_damage(50.0, 10.0, false);
         assert!(!c3);
         assert!((d3 - 10.0).abs() < 0.01);
+        let (d4, c4) = highlander_clamp_damage(50.0, 49.5, false);
+        assert!(c4);
+        assert!((d4 - 49.0).abs() < 0.01);
     }
 }

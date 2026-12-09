@@ -293,6 +293,34 @@ impl Object {
         )
     }
 
+    pub(in crate::game_logic) fn take_damage_with_context_and_actual_damage(
+        &mut self,
+        damage: f32,
+        source: Option<ObjectId>,
+        damage_type: crate::game_logic::combat::DamageType,
+        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
+        fx_override: Option<crate::game_logic::combat::DamageType>,
+        frame: u32,
+        context: &DamageHitContext,
+        health_events: &mut crate::game_logic::HostHealthEvents,
+        ownership_events: Option<&mut crate::game_logic::host_owner_log::OwnershipEvents>,
+    ) -> (bool, f32) {
+        let application = self.begin_damage_with_context(
+            damage,
+            source,
+            damage_type,
+            death_type,
+            fx_override,
+            frame,
+            context,
+            health_events,
+            ownership_events,
+        );
+        let actual_damage = application.actual_damage_dealt().unwrap_or(0.0);
+        let killed = application.finish_standalone(self, context.source(), &false);
+        (killed, actual_damage)
+    }
+
     /// Mutate one impact and return its owned synchronous completion.
     pub(in crate::game_logic) fn begin_damage_with_context(
         &mut self,
@@ -377,6 +405,7 @@ impl Object {
             0,
             &mut Default::default(),
             false,
+            None,
         )
     }
 
@@ -396,11 +425,12 @@ impl Object {
         operation_frame: u32,
         operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         yield_kill_pilot: bool,
+        logic_random: Option<&game_engine::common::random_value::SessionRandom>,
     ) -> DamageApplication {
         // C++ InactiveBody::attemptDamage (InactiveBody.cpp:53-86): no HP except
         // DAMAGE_UNRESISTABLE (onDie once, never DamageFX).
         if self.is_inactive_body() {
-            return DamageApplication::Complete(
+            return DamageApplication::complete(
                 self.apply_inactive_body_damage(damage_type, death_type),
             );
         }
@@ -423,31 +453,55 @@ impl Object {
                     body_fx,
                     operation_frame,
                     operation_effects,
+                    logic_random,
                 );
             }
-            return DamageApplication::Complete(false);
+            return DamageApplication::complete(false);
         }
         // CPP ActiveBody337 rejects every damage request on a dead body.
         // Only Object::attemptHealing reaches the bridge exception at795.
         if !direct_healing && self.status.effectively_dead {
-            return DamageApplication::Complete(false);
+            return DamageApplication::complete(false);
+        }
+
+        // C++ HighlanderBody.cpp:30-37: clamp DamageInfo.in.m_amount =
+        // min(amount, health - 1) for every non-DAMAGE_UNRESISTABLE type
+        // BEFORE ActiveBody::attemptDamage switches on type (including Healing
+        // delivered via attemptDamage, KillGarrisoned, KillPilot, Subdual, Status).
+        let mut damage = damage;
+        if self.highlander_body
+            && !direct_healing
+            && !self.battle_bus_should_intercept_lethal(damage_type, damage)
+        {
+            let unres = matches!(
+                damage_type,
+                crate::game_logic::combat::DamageType::Unresistable
+            );
+            let (clamped, did) = crate::game_logic::host_highlander_body::highlander_clamp_damage(
+                self.health.current,
+                damage,
+                unres,
+            );
+            if did {
+                damage = clamped;
+            }
         }
 
         // C++ DAMAGE_DISARM residual: destroy mine without detonation splash.
         if matches!(damage_type, crate::game_logic::combat::DamageType::Disarm) {
             let _ = (source, death_type, damage);
-            return DamageApplication::Complete(self.disarm_mine_safe());
+            return DamageApplication::complete(self.disarm_mine_safe());
         }
         // C++ DAMAGE_DEPLOY residual: no HP on victim.
         // AssaultTransportAI::beginAssault is source-side (GameLogic combat path).
         if matches!(damage_type, crate::game_logic::combat::DamageType::Deploy) {
             let _ = (source, death_type, damage);
-            return DamageApplication::Complete(false);
+            return DamageApplication::complete(false);
         }
         // C++ DAMAGE_HACK residual: fire does not deal HP (effect is timer-driven).
         if matches!(damage_type, crate::game_logic::combat::DamageType::Hack) {
             let _ = (source, death_type, damage);
-            return DamageApplication::Complete(false);
+            return DamageApplication::complete(false);
         }
         // C++ ActiveBody.cpp:353-488 type dispatch is sim-owned. Main supplies
         // lazy object facts; the branches below execute only the returned effect.
@@ -466,7 +520,7 @@ impl Object {
             ) {
                 generals_sim::object::body_damage::ActiveBodyDamageTypeDecision::DelegateToHealing => None,
                 generals_sim::object::body_damage::ActiveBodyDamageTypeDecision::ReturnNoEffect => {
-                    return DamageApplication::Complete(false);
+                    return DamageApplication::complete(false);
                 }
                 generals_sim::object::body_damage::ActiveBodyDamageTypeDecision::Continue(cont) => Some(cont),
             }
@@ -492,29 +546,32 @@ impl Object {
                 self.status.pending_kill_garrisoned =
                     self.status.pending_kill_garrisoned.saturating_add(kills);
             }
-            if amount > 0.0 || context.is_kill() {
+            let actual_damage = if amount > 0.0 || context.is_kill() {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
                 player_effects(BodyPlayerEffect::AttackedBy {
                     victim_player: self.owner_player_id,
                     selected_source: self.last_damage_source,
                 });
-            }
+                if context.is_kill() {
+                    self.health.current
+                } else {
+                    amount.max(0.0)
+                }
+            } else {
+                0.0
+            };
             let fx_type = fx_override.unwrap_or(damage_type);
             body_fx(
                 self,
                 BodyStateFx::ArmorDamage {
                     damage_type: fx_type,
-                    actual_damage: if context.is_kill() {
-                        self.health.current
-                    } else {
-                        amount.max(0.0)
-                    },
+                    actual_damage,
                     frame: frame,
                 },
                 context.source(),
             );
             let _ = (source, death_type);
-            return DamageApplication::Complete(false);
+            return DamageApplication::complete_with_actual_damage(false, actual_damage);
         }
         // DAMAGE_PENALTY: normal HP path (no special intercept).
         // C++ DAMAGE_HEALING residual: restore HP via attemptHealing; never destroys.
@@ -525,14 +582,14 @@ impl Object {
             // CPP ActiveBody355: Healing delivered as damage ignores m_kill.
             // Direct attemptHealing has its own admission and no such guard.
             if !direct_healing && context.is_kill() {
-                return DamageApplication::Complete(false);
+                return DamageApplication::complete(false);
             }
             let is_bridge = self.is_host_bridge_member();
             if self.status.effectively_dead && !is_bridge {
-                return DamageApplication::Complete(false);
+                return DamageApplication::complete(false);
             }
             if self.status.destroyed && !self.status.keep_as_rubble && !is_bridge {
-                return DamageApplication::Complete(false);
+                return DamageApplication::complete(false);
             }
             let slow_dying = self.slow_death.as_ref().is_some_and(|s| s.is_active())
                 || self.jet_slow_death.as_ref().is_some_and(|j| j.is_active())
@@ -541,7 +598,7 @@ impl Object {
                     .as_ref()
                     .is_some_and(|h| h.is_active());
             if !is_bridge && (self.status.keep_as_rubble || slow_dying) {
-                return DamageApplication::Complete(false);
+                return DamageApplication::complete(false);
             }
             let old_state = self.body_damage_state;
             let before_hp = self.health.current;
@@ -616,6 +673,15 @@ impl Object {
             crate::game_logic::combat::DamageType::KillPilot
         ) {
             let amount = type_branch_amount;
+            let actual_damage_dealt = if amount > 0.0 || context.is_kill() {
+                if context.is_kill() {
+                    self.health.current
+                } else {
+                    amount.max(0.0)
+                }
+            } else {
+                0.0
+            };
             let fx_type = fx_override.unwrap_or(damage_type);
             let Some(generals_sim::object::body_damage::ActiveBodyDamageTypeEffect::KillPilot(
                 pilot_decision,
@@ -667,6 +733,7 @@ impl Object {
                             damage_type,
                             fx_type,
                             amount,
+                            actual_damage_dealt,
                             frame,
                             is_kill: context.is_kill(),
                         };
@@ -679,7 +746,29 @@ impl Object {
                             player_effects,
                             body_fx,
                         );
-                        return DamageApplication::Complete(true);
+                        return DamageApplication::complete_with_actual_damage(
+                            true,
+                            actual_damage_dealt,
+                        );
+                    }
+                    if yield_kill_pilot {
+                        let (incoming, previous) = context.last_damage_observations();
+                        return DamageApplication::KillPilot(KillPilotContinuation {
+                            victim_id: self.id,
+                            action: KillPilotAction::StationaryRiderChange,
+                            source,
+                            transition: None,
+                            source_fx: context.source().cloned(),
+                            incoming,
+                            previous,
+                            damage_type,
+                            fx_type,
+                            amount,
+                            actual_damage_dealt,
+                            frame,
+                            is_kill: context.is_kill(),
+                            rebuild_model_bits_after_transition: false,
+                        });
                     }
                     self.occupants.clear();
                     self.rider_change.ensure_scuttled();
@@ -694,11 +783,7 @@ impl Object {
                         self,
                         BodyStateFx::ArmorDamage {
                             damage_type: fx_type,
-                            actual_damage: if context.is_kill() {
-                                self.health.current
-                            } else {
-                                amount.max(0.0)
-                            },
+                            actual_damage: actual_damage_dealt,
                             frame: frame,
                         },
                         context.source(),
@@ -706,7 +791,10 @@ impl Object {
                     if pilot_decision.record_vehicle_sniped {
                         player_effects(BodyPlayerEffect::NeutralVehicleSniped);
                     }
-                    return DamageApplication::Complete(false);
+                    return DamageApplication::complete_with_actual_damage(
+                        false,
+                        actual_damage_dealt,
+                    );
                 }
                 if yield_kill_pilot {
                     let (incoming, previous) = context.last_damage_observations();
@@ -721,6 +809,7 @@ impl Object {
                         damage_type,
                         fx_type,
                         amount,
+                        actual_damage_dealt,
                         frame,
                         is_kill: context.is_kill(),
                         rebuild_model_bits_after_transition: false,
@@ -763,17 +852,13 @@ impl Object {
                 self,
                 BodyStateFx::ArmorDamage {
                     damage_type: fx_type,
-                    actual_damage: if context.is_kill() {
-                        self.health.current
-                    } else {
-                        amount.max(0.0)
-                    },
+                    actual_damage: actual_damage_dealt,
                     frame: frame,
                 },
                 context.source(),
             );
             let _ = (source, death_type);
-            return DamageApplication::Complete(false);
+            return DamageApplication::complete_with_actual_damage(false, actual_damage_dealt);
         }
 
         // C++ DAMAGE_MICROWAVE (Damage.h:63) is ordinary HP through armor.
@@ -783,7 +868,7 @@ impl Object {
         // C++ SUBDUAL_* is not HP and is not DAMAGE_UNRESISTABLE.
         if damage_type.is_subdual() {
             if !self.can_be_subdued() {
-                return DamageApplication::Complete(false);
+                return DamageApplication::complete(false);
             }
             let typed = type_branch_amount;
             self.apply_subdual_damage(
@@ -793,29 +878,32 @@ impl Object {
                     body_fx(object, BodyStateFx::MovementStop(request), None)
                 }),
             );
-            if typed > 0.0 || context.is_kill() {
+            let actual_damage = if typed > 0.0 || context.is_kill() {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
                 player_effects(BodyPlayerEffect::AttackedBy {
                     victim_player: self.owner_player_id,
                     selected_source: self.last_damage_source,
                 });
-            }
+                if context.is_kill() {
+                    self.health.current
+                } else {
+                    typed.max(0.0)
+                }
+            } else {
+                0.0
+            };
             let fx_type = fx_override.unwrap_or(damage_type);
             body_fx(
                 self,
                 BodyStateFx::ArmorDamage {
                     damage_type: fx_type,
-                    actual_damage: if context.is_kill() {
-                        self.health.current
-                    } else {
-                        typed.max(0.0)
-                    },
+                    actual_damage,
                     frame: frame,
                 },
                 context.source(),
             );
             let _ = (source, death_type);
-            return DamageApplication::Complete(false);
+            return DamageApplication::complete_with_actual_damage(false, actual_damage);
         }
         // C++ DAMAGE_STATUS residual: amount is duration msec, not hitpoints.
         if matches!(damage_type, crate::game_logic::combat::DamageType::Status) {
@@ -836,29 +924,32 @@ impl Object {
                     self.do_status_damage(name, frames, frame);
                 }
             }
-            if amount > 0.0 || context.is_kill() {
+            let actual_damage = if amount > 0.0 || context.is_kill() {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
                 player_effects(BodyPlayerEffect::AttackedBy {
                     victim_player: self.owner_player_id,
                     selected_source: self.last_damage_source,
                 });
-            }
+                if context.is_kill() {
+                    self.health.current
+                } else {
+                    amount.max(0.0)
+                }
+            } else {
+                0.0
+            };
             let fx_type = fx_override.unwrap_or(damage_type);
             body_fx(
                 self,
                 BodyStateFx::ArmorDamage {
                     damage_type: fx_type,
-                    actual_damage: if context.is_kill() {
-                        self.health.current
-                    } else {
-                        amount.max(0.0)
-                    },
+                    actual_damage,
                     frame: frame,
                 },
                 context.source(),
             );
             let _ = (source, death_type);
-            return DamageApplication::Complete(false);
+            return DamageApplication::complete_with_actual_damage(false, actual_damage);
         }
 
         self.begin_damage_from_typed_death_with_effects_with_operation(
@@ -875,6 +966,7 @@ impl Object {
             body_fx,
             operation_frame,
             operation_effects,
+            logic_random,
         )
     }
 
@@ -934,6 +1026,7 @@ impl Object {
             body_fx,
             frame,
             &mut Default::default(),
+            None,
         )
     }
 
@@ -952,22 +1045,23 @@ impl Object {
         body_fx: &mut BodyStateFxReceiver<'_>,
         operation_frame: u32,
         operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        logic_random: Option<&game_engine::common::random_value::SessionRandom>,
     ) -> DamageApplication {
         // Queued GameLogic::destroyObject is not ActiveBody effectivelyDead.
         // Object.cpp UC iteration can still call kill on this installed birth.
         if self.is_inactive_body() {
-            return DamageApplication::Complete(
+            return DamageApplication::complete(
                 self.apply_inactive_body_damage(damage_type, death_type),
             );
         }
         // C++ ActiveBody::attemptDamage returns when isEffectivelyDead,
         // before armor, repulsor, and onDie.
         if self.status.effectively_dead {
-            return DamageApplication::Complete(false);
+            return DamageApplication::complete(false);
         }
         // OCL InvulnerableTime residual (post-eject pilot shield).
         if self.status.eject_invulnerable {
-            return DamageApplication::Complete(false);
+            return DamageApplication::complete(false);
         }
         let prev_health = self.health.current;
         let max_health = if self.health.maximum > 0.0 {
@@ -1015,9 +1109,10 @@ impl Object {
                     body_fx,
                     operation_frame,
                     operation_effects,
+                    logic_random,
                 );
             }
-            return DamageApplication::Complete(false);
+            return DamageApplication::complete(false);
         }
 
         // C++ ActiveBody::attemptDamage: ArmorTemplate::adjustDamage, then

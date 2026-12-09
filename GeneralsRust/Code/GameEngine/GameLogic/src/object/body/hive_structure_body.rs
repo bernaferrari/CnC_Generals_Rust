@@ -365,6 +365,32 @@ impl BodyModuleInterface for HiveStructureBody {
             data.damage_types_to_swallow.test_damage_type(damage_type),
         )))
     }
+    fn assess_owned_native_damage(&mut self, damage: &DamageInfo) -> BodyResult<bool> {
+        self.structure_body.assess_owned_native_damage(damage)
+    }
+
+    fn begin_owned_native_damage(
+        &mut self,
+        damage: &mut DamageInfo,
+        observations: super::active_body::OwnedDamageObservation,
+    ) -> BodyResult<super::active_body::OwnedDamageOutcome> {
+        self.structure_body
+            .begin_owned_native_damage(damage, observations)
+    }
+
+    fn validate_owned_ordinary_damage(&mut self, damage: &DamageInfo) -> BodyResult<()> {
+        self.structure_body.validate_owned_ordinary_damage(damage)
+    }
+
+    fn begin_owned_ordinary_damage(
+        &mut self,
+        damage: &mut DamageInfo,
+        observations: super::active_body::OwnedDamageObservation,
+    ) -> BodyResult<super::active_body::OwnedDamageOutcome> {
+        self.structure_body
+            .begin_owned_ordinary_damage(damage, observations)
+    }
+
     fn attempt_damage(&mut self, damage_info: &mut DamageInfo) -> BodyResult<()> {
         self.attempt_damage_with_context_inner(damage_info, None)
     }

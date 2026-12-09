@@ -162,10 +162,12 @@ mod owned_audio_tests {
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             );
             assert!(object.status.disabled_subdued);
+            // C++ SubdualDamageHelper.cpp:36-40: healRate=1 heals on tick 1.
             object.tick_subdual_damage(
                 outputs,
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             );
+            assert!(!object.status.disabled_subdued);
             object.tick_subdual_damage(
                 outputs,
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),

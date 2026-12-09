@@ -42,6 +42,35 @@ impl ImmortalBody {
 // Delegate most BodyModuleInterface methods to the underlying ActiveBody
 // The key override is internal_change_health to enforce the immortality constraint
 impl BodyModuleInterface for ImmortalBody {
+    fn assess_owned_native_damage(&mut self, damage: &DamageInfo) -> BodyResult<bool> {
+        let _ = self.active_body.assess_owned_native_damage(damage)?;
+        // ImmortalBody enforces a 1-HP floor in internalChangeHealth so damage is never lethal.
+        Ok(false)
+    }
+
+    fn begin_owned_native_damage(
+        &mut self,
+        damage: &mut DamageInfo,
+        observations: super::active_body::OwnedDamageObservation,
+    ) -> BodyResult<super::active_body::OwnedDamageOutcome> {
+        self.active_body
+            .begin_owned_native_damage(damage, observations)
+    }
+
+    fn validate_owned_ordinary_damage(&mut self, damage: &DamageInfo) -> BodyResult<()> {
+        let _ = self.assess_owned_native_damage(damage)?;
+        Ok(())
+    }
+
+    fn begin_owned_ordinary_damage(
+        &mut self,
+        damage: &mut DamageInfo,
+        observations: super::active_body::OwnedDamageObservation,
+    ) -> BodyResult<super::active_body::OwnedDamageOutcome> {
+        self.validate_owned_ordinary_damage(damage)?;
+        self.begin_owned_native_damage(damage, observations)
+    }
+
     fn attempt_damage(&mut self, damage_info: &mut DamageInfo) -> BodyResult<()> {
         self.active_body.attempt_damage(damage_info)
     }

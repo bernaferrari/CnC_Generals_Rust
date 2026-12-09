@@ -194,8 +194,9 @@ impl BorrowedAiWorld<'_> {
                     let _ = self.add_audio_event(&sound);
                 }
             }
-            if outcome.previous_health / outcome.max_health > 0.5
-                && outcome.current_health / outcome.max_health < 0.5
+            // C++ ActiveBody.cpp:46, 626-638: YELLOW_DAMAGE_PERCENT = 0.25f.
+            if outcome.previous_health / outcome.max_health > 0.25
+                && outcome.current_health / outcome.max_health < 0.25
                 && outcome.current_health > 0.0
                 && self.services.random.next_u32() % 100 < 25
             {
@@ -216,6 +217,59 @@ impl BorrowedAiWorld<'_> {
                 .write()
                 .map_err(|_| "damage owner poisoned")?
                 .set_status(ObjectStatusTypes::Repulsor.into(), true);
+        }
+        if outcome.start_second_life {
+            // C++ UndeadBody.cpp:68-118: after ActiveBody::attemptDamage finishes,
+            // transition body to second life and fire one SlowDeath candidate
+            // using GameLogicRandomValue(1, total).
+            {
+                let mut body = body.try_lock().map_err(|_| "damage body unavailable")?;
+                body.finish_owned_second_life(observations.is_structure)
+                    .map_err(|error| error.to_string())?;
+            }
+            let behavior_modules = owner
+                .try_read()
+                .map_err(|_| "second-life owner unavailable")?
+                .behavior_modules();
+            let mut total_probability: i32 = 0;
+            for module in &behavior_modules {
+                module.with_module(|module| {
+                    let _ = crate::object::body::undead_body::with_slow_death_interface(
+                        module,
+                        |slow_death| {
+                            if slow_death.is_die_applicable(&candidate) {
+                                total_probability +=
+                                    slow_death.get_probability_modifier(&candidate);
+                            }
+                        },
+                    );
+                });
+            }
+            if total_probability > 0 {
+                let mut roll = self.services.random.next_int(1, total_probability);
+                for module in behavior_modules {
+                    let mut selected = false;
+                    let mut result: Result<(), Box<dyn std::error::Error + Send + Sync>> = Ok(());
+                    module.with_module(|module| {
+                        let _ = crate::object::body::undead_body::with_slow_death_interface(
+                            module,
+                            |slow_death| {
+                                if slow_death.is_die_applicable(&candidate) {
+                                    roll -= slow_death.get_probability_modifier(&candidate);
+                                    if roll <= 0 {
+                                        selected = true;
+                                        result = slow_death.begin_slow_death(&candidate);
+                                    }
+                                }
+                            },
+                        );
+                    });
+                    if selected {
+                        result.map_err(|error| error.to_string())?;
+                        break;
+                    }
+                }
+            }
         }
         self.finish_damage_shock(owner, &candidate)?;
         *damage = candidate;

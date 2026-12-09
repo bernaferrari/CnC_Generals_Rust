@@ -40,6 +40,44 @@ impl HighlanderBody {
 // Delegate most BodyModuleInterface methods to the underlying ActiveBody
 // The key override is attempt_damage to limit damage amounts before processing
 impl BodyModuleInterface for HighlanderBody {
+    fn assess_owned_native_damage(&mut self, damage: &DamageInfo) -> BodyResult<bool> {
+        let mut clamped = damage.clone();
+        if clamped.input.damage_type != DamageType::Unresistable {
+            let current_health = self.get_health();
+            clamped.input.amount = clamped.input.amount.min(current_health - 1.0);
+        }
+        self.active_body.assess_owned_native_damage(&clamped)
+    }
+
+    fn begin_owned_native_damage(
+        &mut self,
+        damage: &mut DamageInfo,
+        observations: super::active_body::OwnedDamageObservation,
+    ) -> BodyResult<super::active_body::OwnedDamageOutcome> {
+        if damage.input.damage_type != DamageType::Unresistable {
+            let current_health = self.get_health();
+            damage.input.amount = damage.input.amount.min(current_health - 1.0);
+        }
+        self.active_body
+            .begin_owned_native_damage(damage, observations)
+    }
+
+    fn validate_owned_ordinary_damage(&mut self, damage: &DamageInfo) -> BodyResult<()> {
+        if self.assess_owned_native_damage(damage)? {
+            return Err(super::body_module::BodyError::OperationNotSupported);
+        }
+        Ok(())
+    }
+
+    fn begin_owned_ordinary_damage(
+        &mut self,
+        damage: &mut DamageInfo,
+        observations: super::active_body::OwnedDamageObservation,
+    ) -> BodyResult<super::active_body::OwnedDamageOutcome> {
+        self.validate_owned_ordinary_damage(damage)?;
+        self.begin_owned_native_damage(damage, observations)
+    }
+
     /// Override attempt_damage to limit damage amount to preserve at least 1 health
     fn attempt_damage(&mut self, damage_info: &mut DamageInfo) -> BodyResult<()> {
         // Limit damage to leave at least 1 health, unless it's unresistable damage
@@ -82,15 +120,8 @@ impl BodyModuleInterface for HighlanderBody {
     }
 
     fn estimate_damage(&self, damage_info: &DamageInfoInput) -> BodyResult<f32> {
-        // For estimation, also apply the highlander constraint
-        let estimated = self.active_body.estimate_damage(damage_info)?;
-
-        if damage_info.damage_type != DamageType::Unresistable {
-            let current_health = self.get_health();
-            Ok(estimated.min(current_health - 1.0))
-        } else {
-            Ok(estimated)
-        }
+        // C++ HighlanderBody does not override estimateDamage; inherits ActiveBody::estimateDamage.
+        self.active_body.estimate_damage(damage_info)
     }
 
     fn get_health(&self) -> f32 {
@@ -374,18 +405,17 @@ mod tests {
     fn test_damage_estimation() {
         let body = create_test_highlander_body();
 
-        // Normal damage should be limited in estimation too
+        // C++ HighlanderBody inherits ActiveBody::estimateDamage directly (no clamping).
         let normal_damage = DamageInfoInput {
             damage_type: DamageType::Sniper,
             amount: 100.0,
             ..Default::default()
         };
 
-        // Should estimate damage limited to (current_health - 1) = 99
         let estimated = body.estimate_damage(&normal_damage).unwrap();
-        assert_eq!(estimated, 99.0);
+        assert_eq!(estimated, 100.0);
 
-        // Unresistable damage should not be limited
+        // Unresistable damage should also not be limited
         let unresistable_damage = DamageInfoInput {
             damage_type: DamageType::Unresistable,
             amount: 100.0,

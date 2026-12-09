@@ -17,8 +17,17 @@ pub struct OwnedDamageOutcome {
     /// C++ `amount > 0 || m_kill` block entered (setAttackedBy gate).
     pub applied: bool,
     pub processed: bool,
+    /// C++ `UndeadBody::attemptDamage`: first lethal hit intercepted; caller
+    /// runs `startSecondLife` after `ActiveBody::attemptDamage` finishes.
+    pub start_second_life: bool,
 }
 impl ActiveBody {
+    pub(crate) fn validate_armor_and_damage_fx_owned(&mut self) -> BodyResult<()> {
+        if self.definitions.is_some() {
+            self.validate_armor_and_damage_fx()?;
+        }
+        Ok(())
+    }
     pub(super) fn scale_ordinary_damage(&self, amount: f32) -> f32 {
         amount * self.get_damage_scalar()
     }
@@ -124,6 +133,7 @@ impl ActiveBody {
                 damaged: false,
                 applied: false,
                 processed: false,
+                start_second_life: false,
             });
         }
         damage.output.actual_damage_dealt = 0.0;
@@ -187,6 +197,7 @@ impl ActiveBody {
             damaged: changed && self.get_health() < previous,
             applied: changed,
             processed: true,
+            start_second_life: false,
         })
     }
 }

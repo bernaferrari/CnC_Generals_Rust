@@ -15,6 +15,9 @@ pub(crate) struct OwnedDamageResult {
     pub(in crate::game_logic) destroyed: bool,
     /// HP delta for this impact, before world callbacks can damage/heal again.
     pub(in crate::game_logic) hp_lost: f32,
+    /// C++ `damageInfo->out.m_actualDamageDealt`, including non-HP handled branches
+    /// (`KillPilot`, `KillGarrisoned`, `Status`, `Subdual`) and unclipped damage.
+    pub(in crate::game_logic) actual_damage_dealt: f32,
     pub(in crate::game_logic) victim_position: glam::Vec3,
     pub(in crate::game_logic) victim_team: Team,
 }
@@ -699,6 +702,7 @@ impl GameLogic {
                     &mut crate::game_logic::ScriptPresentationEffects::default()
                         .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     true,
+                    Some(&self.logic_random),
                 )
             },
         );
@@ -748,6 +752,7 @@ impl GameLogic {
                     &mut crate::game_logic::ScriptPresentationEffects::default()
                         .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     true,
+                    Some(&self.logic_random),
                 )
         };
         // ActiveBody.cpp:583-593 invokes DamageModuleInterface::onDamage only
@@ -768,7 +773,72 @@ impl GameLogic {
             }
         }
         if let Some(continuation) = application.take_kill_pilot() {
-            if continuation.action == KillPilotAction::Unman {
+            if continuation.action == KillPilotAction::StationaryRiderChange {
+                // C++ ActiveBody.cpp:386-397: stationary RiderChange bike evacuates
+                // instantly (which scuttles the bike), then damager->scoreTheKill(rider)
+                // and rider->kill().
+                let Some((birth, riders)) = self.objects.get(&victim_id).map(|victim| {
+                    (
+                        std::sync::Arc::downgrade(&victim.visual_draw_identity_token),
+                        victim.contained_unit_ids().to_vec(),
+                    )
+                }) else {
+                    return Ok(None);
+                };
+                let first_rider = riders.first().copied();
+                for rider_id in &riders {
+                    if !self.rider_change_remove_occupant_with_effects(
+                        victim_id,
+                        *rider_id,
+                        effects,
+                    ) {
+                        if let Some(victim) = self.objects.get_mut(&victim_id) {
+                            victim.remove_occupant_with_partition_owner(
+                                *rider_id,
+                                &mut self.ownership_events,
+                                &mut self.partition_manager,
+                            );
+                            victim.rider_change.mark_scuttled(self.frame);
+                        }
+                        if let Some(rider) = self.objects.get_mut(rider_id) {
+                            rider.finish_containment_reference_with_partition_owner(
+                                None,
+                                true,
+                                &mut self.partition_manager,
+                            );
+                        }
+                    }
+                }
+                if riders.is_empty()
+                    && let Some(victim) = self.objects.get_mut(&victim_id)
+                {
+                    victim.rider_change.mark_scuttled(self.frame);
+                }
+                if let Some(rider_id) = first_rider {
+                    if let Some(damager_id) = continuation.source
+                        && self.objects.contains_key(&damager_id)
+                        && self.objects.contains_key(&rider_id)
+                    {
+                        self.score_the_kill_experience_with_effects_and_interpreter(
+                            damager_id,
+                            rider_id,
+                            None,
+                            effects,
+                        )?;
+                    }
+                    if self.objects.contains_key(&rider_id) {
+                        self.apply_owned_kill_with_effects(
+                            rider_id,
+                            crate::game_logic::combat::DamageType::Unresistable,
+                            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                            effects,
+                        )?;
+                    }
+                }
+                if !self.object_birth_matches(victim_id, &birth) {
+                    return Ok(None);
+                }
+            } else if continuation.action == KillPilotAction::Unman {
                 let Some(victim) = self.objects.get_mut(&victim_id) else {
                     return Ok(None);
                 };
@@ -1252,6 +1322,7 @@ impl GameLogic {
                 effects,
             )?;
         }
+        let actual_damage_dealt = application.actual_damage_dealt().unwrap_or(0.0);
         let source = application
             .source_id()
             .and_then(|id| self.objects.get(&id))
@@ -1404,6 +1475,7 @@ impl GameLogic {
                     },
                     self.frame,
                     &mut self.partition_manager,
+                    Some(&self.logic_random),
                 )
             },
         );
@@ -1430,6 +1502,7 @@ impl GameLogic {
                 },
                 self.frame,
                 &mut self.partition_manager,
+                Some(&self.logic_random),
             )
         };
         self.admit_object_drawable_deselection(victim_id);
@@ -1437,6 +1510,7 @@ impl GameLogic {
         Ok(Some(OwnedDamageResult {
             destroyed,
             hp_lost,
+            actual_damage_dealt,
             victim_position,
             victim_team,
         }))
@@ -1551,6 +1625,7 @@ impl GameLogic {
                 return Ok(Some(OwnedDamageResult {
                     destroyed: false,
                     hp_lost: 0.0,
+                    actual_damage_dealt: 0.0,
                     victim_position: position,
                     victim_team: team,
                 }));
@@ -1646,6 +1721,7 @@ impl GameLogic {
                 return Ok(Some(OwnedDamageResult {
                     destroyed: false,
                     hp_lost: 0.0,
+                    actual_damage_dealt: 0.0,
                     victim_position: position,
                     victim_team: team,
                 }));
@@ -1677,11 +1753,12 @@ impl GameLogic {
             self.combat_system.queue_under_attack_if_dealt(
                 child_id,
                 damage_type,
-                child_result.hp_lost,
+                child_result.actual_damage_dealt,
             );
             return Ok(Some(OwnedDamageResult {
                 destroyed: false,
                 hp_lost: child_result.hp_lost,
+                actual_damage_dealt: child_result.actual_damage_dealt,
                 victim_position: position,
                 victim_team: team,
             }));
@@ -1691,6 +1768,7 @@ impl GameLogic {
             return Ok(Some(OwnedDamageResult {
                 destroyed: false,
                 hp_lost: 0.0,
+                actual_damage_dealt: 0.0,
                 victim_position: position,
                 victim_team: team,
             }));
@@ -2654,7 +2732,7 @@ impl GameLogic {
                 self.combat_system.queue_under_attack_if_dealt(
                     target_id,
                     damage_type,
-                    result.hp_lost,
+                    result.actual_damage_dealt,
                 );
                 // Intended-only residual (PrimaryDamageRadius 0): count each
                 // victim a Helix's Direct shot actually damaged, never asserted
@@ -2787,7 +2865,7 @@ impl GameLogic {
                 self.combat_system.queue_under_attack_if_dealt(
                     victim_id,
                     *damage_type,
-                    result.hp_lost,
+                    result.actual_damage_dealt,
                 );
             }
         }

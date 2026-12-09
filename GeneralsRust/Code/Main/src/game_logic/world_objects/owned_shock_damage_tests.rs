@@ -91,3 +91,168 @@ fn owned_area_uses_strict_componentwise_epsilon_for_shock_direction() {
         assert_shock_acceleration(&owner, expected);
     }
 }
+
+#[test]
+fn battle_bus_second_life_consumes_one_logic_rng_draw_like_cpp() {
+    let mut world = GameLogic::new();
+    let mut tmpl = ThingTemplate::new("GLAVehicleBattleBus");
+    tmpl.add_kind_of(KindOf::Vehicle).set_health(50.0);
+    let mut bus = Object::new(tmpl, VICTIM, Team::GLA);
+    bus.install_battle_bus_transport();
+    bus.health.maximum = 50.0;
+    bus.health.current = 50.0;
+    world.objects.insert(VICTIM, bus);
+
+    // Drop into ReallyDamaged first so the subsequent lethal hit triggers only
+    // UndeadBody::startSecondLife without an intervening VoiceFear state roll.
+    let ctx = DamageHitContext::new(None, None, DamageType::Explosive);
+    let _ = world
+        .apply_owned_damage(
+            VICTIM,
+            45.0,
+            None,
+            DamageType::Explosive,
+            HostDeathType::Normal,
+            None,
+            &ctx,
+        )
+        .unwrap()
+        .unwrap();
+
+    let before_seed = world.logic_random.snapshot().seed_words();
+    let expected_rng = game_engine::common::random_value::SessionRandom::from_state(
+        world.logic_random.snapshot(),
+    );
+    let _ = expected_rng.next_int(1, 1);
+    let expected_seed = expected_rng.snapshot().seed_words();
+
+    let res = world
+        .apply_owned_damage(
+            VICTIM,
+            200.0,
+            None,
+            DamageType::Explosive,
+            HostDeathType::Normal,
+            None,
+            &ctx,
+        )
+        .unwrap()
+        .unwrap();
+    assert!(!res.destroyed);
+    assert!(world.objects[&VICTIM].armor_set_second_life);
+    let after_seed = world.logic_random.snapshot().seed_words();
+    assert_ne!(after_seed, before_seed, "UndeadBody::startSecondLife must advance logic_random");
+    assert_eq!(after_seed, expected_seed, "must consume exactly one GameLogicRandomValue(1, total) draw");
+}
+
+#[test]
+fn stationary_rider_change_kill_pilot_evacuates_scuttles_and_kills_rider() {
+    let mut world = GameLogic::new();
+    let mut sniper_tmpl = ThingTemplate::new("USASniper");
+    sniper_tmpl.add_kind_of(KindOf::Infantry).set_health(100.0);
+    let sniper = Object::new(sniper_tmpl, SOURCE, Team::USA);
+    world.objects.insert(SOURCE, sniper);
+
+    let mut bike_tmpl = ThingTemplate::new("GLAVehicleCombatBike");
+    bike_tmpl.add_kind_of(KindOf::Vehicle).set_health(150.0);
+    let mut bike = Object::new(bike_tmpl, VICTIM, Team::GLA);
+    bike.is_combat_cycle_transport = true;
+    bike.status.moving = false;
+    let rider_id = ObjectId(903);
+    let mut rider_tmpl = ThingTemplate::new("GLAInfantryRebel");
+    rider_tmpl.add_kind_of(KindOf::Infantry).set_health(100.0);
+    let mut rider = Object::new(rider_tmpl, rider_id, Team::GLA);
+    rider.contained_by = Some(VICTIM);
+    bike.occupants.push(rider_id);
+    world.objects.insert(VICTIM, bike);
+    world.objects.insert(rider_id, rider);
+
+    let ctx = DamageHitContext::new(world.objects.get(&SOURCE), None, DamageType::KillPilot);
+    let res = world
+        .apply_owned_damage(
+            VICTIM,
+            50.0,
+            Some(SOURCE),
+            DamageType::KillPilot,
+            HostDeathType::Normal,
+            None,
+            &ctx,
+        )
+        .unwrap()
+        .unwrap();
+    assert!(!res.destroyed, "stationary bike is scuttled, not immediately destroyed");
+    assert!(world.objects[&VICTIM].rider_change.is_scuttled());
+    assert!(world.objects[&VICTIM].occupants.is_empty());
+    assert!(
+        world.objects.get(&rider_id).is_none_or(|r| r.status.effectively_dead || r.status.destroyed),
+        "evacuated rider must be killed by KillPilot"
+    );
+    assert!(res.actual_damage_dealt > 0.0);
+}
+
+#[test]
+fn special_non_hp_damage_types_queue_under_attack_like_cpp() {
+    for damage_type in [
+        DamageType::KillPilot,
+        DamageType::SubdualVehicle,
+        DamageType::Status,
+    ] {
+        let mut world = world(Vec3::ZERO);
+        if damage_type.is_subdual() {
+            world.objects.get_mut(&VICTIM).unwrap().subdual_damage_cap = 200.0;
+        }
+        let event = DamageEvent::Direct {
+            target_id: VICTIM,
+            position: Vec3::ZERO,
+            damage: 25.0,
+            damage_type,
+            death_type: HostDeathType::Normal,
+            shooter_id: SOURCE,
+            damage_status_type: None,
+        };
+        world
+            .apply_owned_combat_damage_with_effects(
+                &event,
+                &mut crate::game_logic::ScriptPresentationEffects::default(),
+            )
+            .unwrap();
+        let queued = world.combat_system.take_pending_under_attack();
+        assert_eq!(
+            queued,
+            vec![VICTIM],
+            "C++ Object.cpp:1847-1854 queues under-attack on actual_damage_dealt > 0 for {damage_type:?}"
+        );
+    }
+}
+
+#[test]
+fn highlander_pre_damage_clamp_applies_to_special_branches() {
+    let mut world = GameLogic::new();
+    let mut tmpl = ThingTemplate::new("HighlanderTarget");
+    tmpl.add_kind_of(KindOf::Vehicle).set_health(10.0);
+    tmpl.highlander_body = true;
+    let mut target = Object::new(tmpl, VICTIM, Team::USA);
+    target.install_highlander_body();
+    target.subdual_damage_cap = 100.0;
+    target.health.current = 10.0;
+    target.health.maximum = 10.0;
+    world.objects.insert(VICTIM, target);
+
+    // Subdual damage of 50 must be clamped to health - 1 = 9 before ActiveBody applies it.
+    let ctx = DamageHitContext::new(None, None, DamageType::SubdualVehicle);
+    let res = world
+        .apply_owned_damage(
+            VICTIM,
+            50.0,
+            None,
+            DamageType::SubdualVehicle,
+            HostDeathType::Normal,
+            None,
+            &ctx,
+        )
+        .unwrap()
+        .unwrap();
+    assert!((res.actual_damage_dealt - 9.0).abs() < 1e-3);
+    assert!((world.objects[&VICTIM].subdual_damage - 9.0).abs() < 1e-3);
+}
+

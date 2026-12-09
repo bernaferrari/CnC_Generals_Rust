@@ -151,6 +151,10 @@ pub trait BodyModuleInterface: Send + Sync {
         Err(BodyError::OperationNotSupported)
     }
 
+    fn finish_owned_second_life(&mut self, _is_structure: bool) -> BodyResult<()> {
+        Err(BodyError::OperationNotSupported)
+    }
+
     /// Try to damage this object
     fn attempt_damage(&mut self, damage_info: &mut DamageInfo) -> BodyResult<()>;
 
