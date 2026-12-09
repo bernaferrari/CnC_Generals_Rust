@@ -760,7 +760,7 @@ impl CombatParticleRegistryMainExt for CombatParticleHost {
                 (Vec3::ZERO, 0.0)
             } else {
                 let Some(source) = source else {
-                    log::error!(
+                    log::debug!(
                         "receiving ParticleSysBone source unavailable for named bone {} on {:?}",
                         bone,
                         owner
@@ -770,15 +770,15 @@ impl CombatParticleRegistryMainExt for CombatParticleHost {
                 match particle_sys_bone_pose_from_receiver(bone, source, particle_owner) {
                     Ok(Some(pose)) => pose,
                     Ok(None) => {
-                        log::error!(
-                            "receiving ParticleSysBone named bone {} has no transform on {:?}",
+                        log::trace!(
+                            "receiving ParticleSysBone capability unavailable for named bone {} on {:?}",
                             bone,
                             owner
                         );
                         continue;
                     }
                     Err(error) => {
-                        log::error!(
+                        log::debug!(
                             "receiving ParticleSysBone pose unavailable for named bone {} on {:?}: {error}",
                             bone,
                             owner
@@ -861,9 +861,13 @@ impl CombatParticleRegistryMainExt for CombatParticleHost {
                     MAX_BODY_PARTICLE_BONES,
                     particle_owner,
                 ) {
-                    Ok(locals) => locals,
+                    Ok(Some(locals)) => locals,
+                    Ok(None) => {
+                        log::trace!("receiving pristine-bone capability unavailable in headless run");
+                        Vec::new()
+                    }
                     Err(error) => {
-                        log::error!("receiving body particle bones unavailable: {error}");
+                        log::debug!("receiving body particle bones unavailable: {error}");
                         Vec::new()
                     }
                 },
@@ -995,9 +999,10 @@ fn particle_sys_bone_pose_from_receiver(
     if bone.trim().is_empty() || bone.eq_ignore_ascii_case("none") {
         return Ok(None);
     }
-    let transforms = particle_owner
-        .current_bone_transforms(source, bone, 0, 1)?
-        .ok_or_else(|| "receiving installed-draw bone capability unavailable".to_string())?;
+    let Some(transforms) = particle_owner.current_bone_transforms(source, bone, 0, 1)? else {
+        // Headless simulation has no installed-draw bone capability.
+        return Ok(None);
+    };
     let Some(transform) = transforms.into_iter().next() else {
         // C++ Get_Bone_Index returns zero for an unknown name; its caller then
         // still creates the system at the object origin.
@@ -1017,22 +1022,24 @@ fn body_prefix_bone_locals_from_receiver(
     prefix: &str,
     max: usize,
     particle_owner: &mut dyn crate::game_logic::combat_particles::ReceivingParticlePoseAccess,
-) -> Result<Vec<Vec3>, String> {
+) -> Result<Option<Vec<Vec3>>, String> {
     if prefix.is_empty() || max == 0 {
-        return Ok(Vec::new());
+        return Ok(Some(Vec::new()));
     }
     // ActiveBody::createParticleSystems specifically calls the receiving
     // pristine-bone path; current animated HAnim transforms are not equivalent.
-    let transforms = particle_owner
-        .pristine_bone_transforms(source, prefix, 1, max)?
-        .ok_or_else(|| "receiving pristine-bone capability unavailable".to_string())?;
-    Ok(transforms
-        .into_iter()
-        .map(|transform| {
-            let translation = transform.w_axis.truncate();
-            Vec3::new(translation.x, translation.z, translation.y)
-        })
-        .collect())
+    let Some(transforms) = particle_owner.pristine_bone_transforms(source, prefix, 1, max)? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        transforms
+            .into_iter()
+            .map(|transform| {
+                let translation = transform.w_axis.truncate();
+                Vec3::new(translation.x, translation.z, translation.y)
+            })
+            .collect(),
+    ))
 }
 
 /// C++ current-state `ParticleSysBone` list for a live host object.

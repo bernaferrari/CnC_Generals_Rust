@@ -177,20 +177,28 @@ impl GameSpyBuddyMessageQueue {
 /// never held across an `.await`.
 type SharedBuddyQueue = Arc<Mutex<GameSpyBuddyMessageQueue>>;
 
-static THE_GAMESPY_BUDDY_QUEUE: OnceLock<SharedBuddyQueue> = OnceLock::new();
+#[derive(Default)]
+struct BuddyQueueAppState(std::sync::OnceLock<SharedBuddyQueue>);
+
+fn buddy_queue_app_state() -> Arc<BuddyQueueAppState> {
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(BuddyQueueAppState::default)
+}
 
 pub fn init_buddy_message_queue() -> SharedBuddyQueue {
-    THE_GAMESPY_BUDDY_QUEUE
+    buddy_queue_app_state()
+        .0
         .get_or_init(|| Arc::new(Mutex::new(GameSpyBuddyMessageQueue::default())))
         .clone()
 }
 
 pub fn get_buddy_message_queue() -> Option<SharedBuddyQueue> {
-    THE_GAMESPY_BUDDY_QUEUE.get().cloned()
+    buddy_queue_app_state().0.get().cloned()
 }
 
 pub fn teardown_buddy_message_queue() {
-    if let Some(queue) = THE_GAMESPY_BUDDY_QUEUE.get() {
+    if let Some(queue) = buddy_queue_app_state().0.get() {
         if let Ok(mut guard) = queue.lock() {
             guard.requests.clear();
             guard.responses.clear();

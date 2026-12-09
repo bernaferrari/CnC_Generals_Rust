@@ -447,20 +447,28 @@ impl GameSpyPeerMessageQueue {
 /// and is never held across an `.await`.
 type SharedPeerQueue = Arc<Mutex<GameSpyPeerMessageQueue>>;
 
-static THE_GAMESPY_PEER_QUEUE: OnceLock<SharedPeerQueue> = OnceLock::new();
+#[derive(Default)]
+struct PeerQueueAppState(std::sync::OnceLock<SharedPeerQueue>);
+
+fn peer_queue_app_state() -> Arc<PeerQueueAppState> {
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(PeerQueueAppState::default)
+}
 
 pub fn init_peer_message_queue() -> SharedPeerQueue {
-    THE_GAMESPY_PEER_QUEUE
+    peer_queue_app_state()
+        .0
         .get_or_init(|| Arc::new(Mutex::new(GameSpyPeerMessageQueue::default())))
         .clone()
 }
 
 pub fn get_peer_message_queue() -> Option<SharedPeerQueue> {
-    THE_GAMESPY_PEER_QUEUE.get().cloned()
+    peer_queue_app_state().0.get().cloned()
 }
 
 pub fn teardown_peer_message_queue() {
-    if let Some(queue) = THE_GAMESPY_PEER_QUEUE.get() {
+    if let Some(queue) = peer_queue_app_state().0.get() {
         if let Ok(mut guard) = queue.lock() {
             guard.requests.clear();
             guard.responses.clear();

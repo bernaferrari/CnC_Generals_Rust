@@ -40,6 +40,14 @@ impl UnifiedTransport {
         Self::new_udp().await
     }
 
+    /// Return the bound local socket address once `bind()` succeeds.
+    pub fn local_addr(&self) -> Option<SocketAddr> {
+        match self {
+            Self::Quic(t) => t.local_addr(),
+            Self::Udp(t) => t.local_addr(),
+        }
+    }
+
     /// Bind to configured address
     pub async fn bind(&self) -> NetworkResult<()> {
         match self {

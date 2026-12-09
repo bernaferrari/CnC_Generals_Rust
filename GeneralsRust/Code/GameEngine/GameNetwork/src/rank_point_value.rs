@@ -52,12 +52,10 @@ impl Default for RankPoints {
 /// callbacks (wol_lobby_menu / wol_welcome_menu) and from `calculate_rank` on
 /// the GameSpy persistent-storage thread, so the read lock stays part of the
 /// public accessor's contract.
-static THE_RANK_POINTS: OnceLock<Arc<RwLock<RankPoints>>> = OnceLock::new();
-
 pub fn get_rank_point_values() -> Arc<RwLock<RankPoints>> {
-    THE_RANK_POINTS
-        .get_or_init(|| Arc::new(RwLock::new(RankPoints::default())))
-        .clone()
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(|| RwLock::new(RankPoints::default()))
 }
 
 pub fn calculate_rank(stats: &PSPlayerStats) -> i32 {

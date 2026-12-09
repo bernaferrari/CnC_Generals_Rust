@@ -78,20 +78,28 @@ fn estimate_ping_ms(hostname: &str) -> i32 {
 /// an `.await`.
 type SharedPingQueue = Arc<Mutex<GameSpyPingQueue>>;
 
-static THE_GAMESPY_PING_QUEUE: OnceLock<SharedPingQueue> = OnceLock::new();
+#[derive(Default)]
+struct PingQueueAppState(std::sync::OnceLock<SharedPingQueue>);
+
+fn ping_queue_app_state() -> Arc<PingQueueAppState> {
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(PingQueueAppState::default)
+}
 
 pub fn init_ping_queue() -> SharedPingQueue {
-    THE_GAMESPY_PING_QUEUE
+    ping_queue_app_state()
+        .0
         .get_or_init(|| Arc::new(Mutex::new(GameSpyPingQueue::default())))
         .clone()
 }
 
 pub fn get_ping_queue() -> Option<SharedPingQueue> {
-    THE_GAMESPY_PING_QUEUE.get().cloned()
+    ping_queue_app_state().0.get().cloned()
 }
 
 pub fn teardown_ping_queue() {
-    if let Some(queue) = THE_GAMESPY_PING_QUEUE.get() {
+    if let Some(queue) = ping_queue_app_state().0.get() {
         if let Ok(mut guard) = queue.lock() {
             guard.requests.clear();
             guard.responses.clear();

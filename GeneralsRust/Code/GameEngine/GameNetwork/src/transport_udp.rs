@@ -334,6 +334,15 @@ impl Transport {
         })
     }
 
+    /// Return the actual bound local socket address once `bind()` succeeds.
+    pub fn local_addr(&self) -> Option<SocketAddr> {
+        let runtime = self.runtime.lock();
+        runtime
+            .socket
+            .as_ref()
+            .and_then(|sock| sock.local_addr().ok())
+    }
+
     /// Bind socket to configured address
     pub async fn bind(&self) -> NetworkResult<()> {
         let (bind_address, enable_broadcast) = {

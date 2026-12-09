@@ -9,12 +9,12 @@ workspace = true
 
 [features]
 # Default features for a standard game build
-default = ["game_client"]
+default = ["game_client", "network"]
 
 # Core features
 game_client = ["dep:game_client"]
 gpui-menu = ["game_client", "dep:gpui-kit", "gpui-kit/component", "gpui-kit/assets"]
-network = ["dep:game_network", "dep:tokio"]
+network = ["dep:game_network", "dep:tokio", "game_client?/network"]
 
 # Platform-specific features
 windows = []

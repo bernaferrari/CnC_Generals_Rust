@@ -332,20 +332,28 @@ fn map_for_key<'a>(stats: &'a mut PSPlayerStats, key: &str) -> Option<&'a mut Pe
 /// held across an `.await`.
 type SharedPSQueue = Arc<Mutex<GameSpyPSMessageQueue>>;
 
-static THE_GAMESPY_PS_QUEUE: OnceLock<SharedPSQueue> = OnceLock::new();
+#[derive(Default)]
+struct PSQueueAppState(std::sync::OnceLock<SharedPSQueue>);
+
+fn ps_queue_app_state() -> Arc<PSQueueAppState> {
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(PSQueueAppState::default)
+}
 
 pub fn init_ps_message_queue() -> SharedPSQueue {
-    THE_GAMESPY_PS_QUEUE
+    ps_queue_app_state()
+        .0
         .get_or_init(|| Arc::new(Mutex::new(GameSpyPSMessageQueue::default())))
         .clone()
 }
 
 pub fn get_ps_message_queue() -> Option<SharedPSQueue> {
-    THE_GAMESPY_PS_QUEUE.get().cloned()
+    ps_queue_app_state().0.get().cloned()
 }
 
 pub fn teardown_ps_message_queue() {
-    if let Some(queue) = THE_GAMESPY_PS_QUEUE.get() {
+    if let Some(queue) = ps_queue_app_state().0.get() {
         if let Ok(mut guard) = queue.lock() {
             guard.requests.clear();
             guard.responses.clear();

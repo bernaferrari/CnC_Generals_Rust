@@ -812,20 +812,28 @@ fn now_timestamp() -> u64 {
 /// `.await`.
 type SharedGameSpyInfo = Arc<Mutex<GameSpyInfo>>;
 
-static THE_GAMESPY_INFO: OnceLock<SharedGameSpyInfo> = OnceLock::new();
+#[derive(Default)]
+struct GameSpyInfoAppState(std::sync::OnceLock<SharedGameSpyInfo>);
+
+fn gamespy_info_app_state() -> Arc<GameSpyInfoAppState> {
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(GameSpyInfoAppState::default)
+}
 
 pub fn init_gamespy_info() -> SharedGameSpyInfo {
-    THE_GAMESPY_INFO
+    gamespy_info_app_state()
+        .0
         .get_or_init(|| Arc::new(Mutex::new(GameSpyInfo::new())))
         .clone()
 }
 
 pub fn get_gamespy_info() -> Option<SharedGameSpyInfo> {
-    THE_GAMESPY_INFO.get().cloned()
+    gamespy_info_app_state().0.get().cloned()
 }
 
 pub fn teardown_gamespy_info() {
-    if let Some(info) = THE_GAMESPY_INFO.get() {
+    if let Some(info) = gamespy_info_app_state().0.get() {
         if let Ok(mut guard) = info.lock() {
             guard.reset();
         }

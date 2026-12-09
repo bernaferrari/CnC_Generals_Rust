@@ -213,25 +213,26 @@ impl TelemetrySystem {
         // Environment filter for log levels
         let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("debug"));
 
-        // Combine layers
-        if let Some(tracer) = tracer {
+        // Combine layers; tolerate an already-installed global tracing dispatcher when
+        // multiple game instances initialize telemetry within the same process.
+        let init_result = if let Some(tracer) = tracer {
             let telemetry_layer = OpenTelemetryLayer::new(tracer);
             Registry::default()
                 .with(filter)
                 .with(fmt_layer)
                 .with(telemetry_layer)
                 .try_init()
-                .map_err(|e| {
-                    NetworkError::generic(format!("Failed to initialize tracing: {}", e))
-                })?;
         } else {
             Registry::default()
                 .with(filter)
                 .with(fmt_layer)
                 .try_init()
-                .map_err(|e| {
-                    NetworkError::generic(format!("Failed to initialize tracing: {}", e))
-                })?;
+        };
+        if let Err(err) = init_result {
+            warn!(
+                "Tracing subscriber already initialized ({}); reusing active subscriber",
+                err
+            );
         }
 
         info!("✅ Distributed tracing configured successfully");
@@ -749,21 +750,29 @@ pub struct HealthReport {
     pub checks: Vec<HealthCheck>,
 }
 
-/// Global telemetry instance
-static TELEMETRY: std::sync::OnceLock<Arc<TelemetrySystem>> = std::sync::OnceLock::new();
+#[derive(Default)]
+struct TelemetryAppState(std::sync::OnceLock<Arc<TelemetrySystem>>);
 
-/// Initialize global telemetry system
+fn telemetry_app_state() -> Arc<TelemetryAppState> {
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(TelemetryAppState::default)
+}
+
+/// Initialize per-application telemetry system
 pub async fn initialize_telemetry(config: ObservabilityConfig) -> NetworkResult<()> {
     let system = Arc::new(TelemetrySystem::initialize(config).await?);
-    TELEMETRY
+    telemetry_app_state()
+        .0
         .set(system)
         .map_err(|_| NetworkError::generic("Telemetry already initialized".to_string()))?;
     Ok(())
 }
 
-/// Get global telemetry instance
-pub fn telemetry() -> Option<&'static Arc<TelemetrySystem>> {
-    TELEMETRY.get()
+/// Get per-application telemetry instance
+pub fn telemetry() -> Option<Arc<TelemetrySystem>> {
+    game_engine::common::common_services::try_common_services()
+        .and_then(|s| s.application.extension(TelemetryAppState::default).0.get().cloned())
 }
 
 /// Convenience macro for creating network spans

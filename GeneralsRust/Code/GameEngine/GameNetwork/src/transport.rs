@@ -138,28 +138,33 @@ struct SharedCertificate {
     private_key: Vec<u8>,
 }
 
-static SHARED_CERTIFICATE: OnceLock<Result<SharedCertificate, NetworkError>> = OnceLock::new();
+#[derive(Default)]
+struct SharedCertificateCache(OnceLock<Result<Arc<SharedCertificate>, NetworkError>>);
 
-fn shared_certificate() -> NetworkResult<&'static SharedCertificate> {
-    SHARED_CERTIFICATE
-        .get_or_init(|| {
-            let cert = generate_simple_self_signed(vec![
-                "generals-zero-hour".to_string(),
-                "localhost".to_string(),
-            ])
-            .map_err(|err| {
-                NetworkError::transport(format!("Failed to generate certificate: {}", err))
-            })?;
-
-            let cert_der = cert.cert.der().clone();
-            let key_der = cert.signing_key.serialize_der();
-
-            Ok(SharedCertificate {
-                cert_chain: vec![cert_der],
-                private_key: key_der,
-            })
-        })
+fn shared_certificate() -> NetworkResult<Arc<SharedCertificate>> {
+    let generate = || {
+        let cert = generate_simple_self_signed(vec![
+            "generals-zero-hour".to_string(),
+            "localhost".to_string(),
+        ])
+        .map_err(|err| {
+            NetworkError::transport(format!("Failed to generate certificate: {}", err))
+        })?;
+        let cert_der = cert.cert.der().clone();
+        let key_der = cert.signing_key.serialize_der();
+        Ok(Arc::new(SharedCertificate {
+            cert_chain: vec![cert_der],
+            private_key: key_der,
+        }))
+    };
+    let Some(services) = game_engine::common::common_services::try_common_services() else {
+        return generate();
+    };
+    let slot = services.application.extension(SharedCertificateCache::default);
+    slot.0
+        .get_or_init(generate)
         .as_ref()
+        .cloned()
         .map_err(|err| NetworkError::transport(err.to_string()))
 }
 
@@ -402,6 +407,15 @@ impl Transport {
             shutdown_tx,
             client_config,
         })
+    }
+
+    /// Return the actual bound local socket address once `bind()` succeeds.
+    pub fn local_addr(&self) -> Option<SocketAddr> {
+        let runtime = self.runtime.lock();
+        runtime
+            .endpoint
+            .as_ref()
+            .and_then(|ep| ep.local_addr().ok())
     }
 
     /// Bind to the configured local address and start accepting connections.

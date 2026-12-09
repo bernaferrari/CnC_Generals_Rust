@@ -123,9 +123,13 @@ fn collect_world_spawn_point_bones(
     if !parent.has_drawable {
         return None;
     }
+    let Some(assets) = assets else {
+        log::trace!("SpawnPoint pristine bone query skipped without pristine asset service");
+        return None;
+    };
     let prefix = authored_template_spawn_point_bone_name(parent.get_template())?;
     match world.query_pristine_world_bone_poses(
-        parent, assets, &prefix, 1, MAX_SPAWN_POINTS, 0, 0,
+        parent, Some(assets), &prefix, 1, MAX_SPAWN_POINTS, 0, 0,
     ) {
         Ok(poses) => Some(poses),
         Err(error) => {

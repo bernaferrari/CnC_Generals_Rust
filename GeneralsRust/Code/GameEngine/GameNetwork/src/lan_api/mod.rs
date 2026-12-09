@@ -1514,15 +1514,24 @@ impl LanApi {
     }
 }
 
-/// THREAD: process-global singleton guard for the C++ `TheLAN` object. All
-/// user-facing callers (shell callbacks, `Code/Main`) serialise on this mutex,
-/// which is what makes single-owner access to [`LanApi`] sound.
-static THE_LAN: LazyLock<tokio::sync::Mutex<Option<LanApi>>> =
-    LazyLock::new(|| tokio::sync::Mutex::new(None));
+/// Handle to the per-application `TheLAN` mutex whose `lock()` yields an
+/// owned guard without borrowing a temporary.
+#[derive(Clone)]
+pub struct TheLanHandle(Arc<tokio::sync::Mutex<Option<LanApi>>>);
 
-/// C++ `TheLAN` singleton.
-pub fn the_lan() -> &'static tokio::sync::Mutex<Option<LanApi>> {
-    &THE_LAN
+impl TheLanHandle {
+    pub async fn lock(&self) -> tokio::sync::OwnedMutexGuard<Option<LanApi>> {
+        Arc::clone(&self.0).lock_owned().await
+    }
+}
+
+/// Per-application `TheLAN` singleton guard (replaces process-wide static).
+pub fn the_lan() -> TheLanHandle {
+    TheLanHandle(
+        game_engine::common::common_services::common_services()
+            .application
+            .extension(|| tokio::sync::Mutex::new(None)),
+    )
 }
 
 /// Create or reuse `TheLAN` with the given player name (C++ LANAPI::init).
@@ -1655,36 +1664,23 @@ mod tests {
     }
 
     async fn ensure_telemetry() -> NetworkResult<()> {
-        static TELEMETRY_INIT: OnceCell<()> = OnceCell::const_new();
-
         if telemetry().is_some() {
             return Ok(());
         }
 
-        TELEMETRY_INIT
-            .get_or_try_init(|| {
-                Box::pin(async {
-                    if telemetry().is_some() {
-                        return Ok(());
-                    }
-
-                    let mut config = ObservabilityConfig::default();
-                    config.enable_metrics = false;
-                    config.enable_tracing = false;
-                    config.enable_console = false;
-                    match initialize_telemetry(config).await {
-                        Ok(_) => Ok(()),
-                        Err(NetworkError::Generic { message })
-                            if message == "Telemetry already initialized" =>
-                        {
-                            Ok(())
-                        }
-                        Err(err) => Err(err),
-                    }
-                })
-            })
-            .await
-            .map(|_| ())
+        let mut config = ObservabilityConfig::default();
+        config.enable_metrics = false;
+        config.enable_tracing = false;
+        config.enable_console = false;
+        match initialize_telemetry(config).await {
+            Ok(_) => Ok(()),
+            Err(NetworkError::Generic { message })
+                if message == "Telemetry already initialized" =>
+            {
+                Ok(())
+            }
+            Err(err) => Err(err),
+        }
     }
 
     async fn pump(api: &mut LanApi) -> NetworkResult<Option<LanEvent>> {

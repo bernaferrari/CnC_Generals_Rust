@@ -864,24 +864,29 @@ impl Default for TheNat {
 /// hole-punching) and read by `the_nat_state`/`the_nat_update`/
 /// `the_nat_failed_reason` from the game thread — a genuine process-wide
 /// cross-thread boundary, hence the single static mutex.
-static THE_NAT: std::sync::Mutex<TheNat> = std::sync::Mutex::new(TheNat {
-    manager: None,
-    state: NatState::Idle,
-    failed_reason: None,
-});
+fn the_nat() -> Arc<std::sync::Mutex<TheNat>> {
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(|| std::sync::Mutex::new(TheNat::default()))
+}
 
 pub fn reset_the_nat() {
-    if let Ok(mut nat) = THE_NAT.lock() {
+    let nat_slot = the_nat();
+    if let Ok(mut nat) = nat_slot.lock() {
         *nat = TheNat::default();
     }
 }
 
 pub fn the_nat_state() -> NatState {
-    THE_NAT.lock().map(|n| n.state).unwrap_or(NatState::Idle)
+    let nat_slot = the_nat();
+    let state = nat_slot.lock().map(|n| n.state).unwrap_or(NatState::Idle);
+    state
 }
 
 pub fn the_nat_failed_reason() -> Option<String> {
-    THE_NAT.lock().ok().and_then(|n| n.failed_reason.clone())
+    let nat_slot = the_nat();
+    let reason = nat_slot.lock().ok().and_then(|n| n.failed_reason.clone());
+    reason
 }
 
 /// Start C++-style connection pairing using mangler/probe.
@@ -892,8 +897,9 @@ pub async fn the_nat_establish(
     peers: Vec<(u8, SocketAddr, NatBehavior)>,
 ) -> NetworkResult<()> {
     reset_the_nat();
+    let nat_slot = the_nat();
     {
-        let mut nat = THE_NAT.lock().unwrap();
+        let mut nat = nat_slot.lock().unwrap();
         nat.state = NatState::DoConnectionPaths;
     }
     let service = Arc::new(NatService::new(crate::nat::NatConfig::default()));
@@ -904,13 +910,13 @@ pub async fn the_nat_establish(
     }
     match manager.establish_connections().await {
         Ok(()) => {
-            let mut nat = THE_NAT.lock().unwrap();
+            let mut nat = nat_slot.lock().unwrap();
             nat.manager = Some(manager);
             nat.state = NatState::Done;
             Ok(())
         }
         Err(err) => {
-            let mut nat = THE_NAT.lock().unwrap();
+            let mut nat = nat_slot.lock().unwrap();
             nat.failed_reason = Some(err.to_string());
             nat.state = NatState::Failed;
             Err(err)

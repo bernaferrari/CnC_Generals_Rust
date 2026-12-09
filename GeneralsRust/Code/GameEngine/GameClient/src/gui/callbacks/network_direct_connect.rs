@@ -233,7 +233,9 @@ fn update_local_ip_text(state: &NetworkDirectConnectState, local_ip: Ipv4Addr) {
     }
 }
 
-async fn ensure_lan_api(player_name: &str) -> Option<tokio::sync::MutexGuard<'_, Option<LanApi>>> {
+async fn ensure_lan_api(
+    player_name: &str,
+) -> Option<tokio::sync::OwnedMutexGuard<Option<LanApi>>> {
     if let Err(err) = ensure_the_lan(player_name).await {
         log::warn!("Failed to initialize LAN API: {}", err);
     }

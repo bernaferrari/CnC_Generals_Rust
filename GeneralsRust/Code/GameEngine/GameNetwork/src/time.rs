@@ -20,9 +20,12 @@ impl NetworkInstant {
     /// Returns the current timestamp.
     #[inline]
     pub fn now() -> Self {
-        if EXTERNAL_TIME_ACTIVE.load(Ordering::Relaxed) {
-            let nanos = EXTERNAL_TIME_NANOS.load(Ordering::Relaxed);
-            return Self::from_duration(Duration::from_nanos(nanos));
+        if let Some(services) = game_engine::common::common_services::try_common_services() {
+            let clock = services.application.extension(ExternalClockState::default);
+            if clock.active.load(Ordering::Relaxed) {
+                let nanos = clock.nanos.load(Ordering::Relaxed);
+                return Self::from_duration(Duration::from_nanos(nanos));
+            }
         }
         Self {
             since_start: clock_start().elapsed(),
@@ -135,23 +138,43 @@ impl NetworkClock {
     /// components use the same notion of "now" as the renderer/game loop.
     pub fn override_with_duration(duration: Duration) {
         let nanos = duration.as_nanos().min(u64::MAX as u128) as u64;
-        EXTERNAL_TIME_NANOS.store(nanos, Ordering::Relaxed);
-        EXTERNAL_TIME_ACTIVE.store(true, Ordering::Relaxed);
+        let clock = external_clock();
+        clock.nanos.store(nanos, Ordering::Relaxed);
+        clock.active.store(true, Ordering::Relaxed);
     }
 
     /// Clears any external override so the clock reverts to host monotonic time.
     pub fn clear_override() {
-        EXTERNAL_TIME_ACTIVE.store(false, Ordering::Relaxed);
+        external_clock().active.store(false, Ordering::Relaxed);
     }
+}
+
+struct ExternalClockState {
+    active: AtomicBool,
+    nanos: AtomicU64,
+    start: Instant,
+}
+
+impl Default for ExternalClockState {
+    fn default() -> Self {
+        Self {
+            active: AtomicBool::new(false),
+            nanos: AtomicU64::new(0),
+            start: Instant::now(),
+        }
+    }
+}
+
+fn external_clock() -> std::sync::Arc<ExternalClockState> {
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(ExternalClockState::default)
 }
 
 fn clock_start() -> Instant {
     static START: OnceLock<Instant> = OnceLock::new();
     *START.get_or_init(Instant::now)
 }
-
-static EXTERNAL_TIME_ACTIVE: AtomicBool = AtomicBool::new(false);
-static EXTERNAL_TIME_NANOS: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(test)]
 mod tests {

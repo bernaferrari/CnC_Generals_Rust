@@ -1238,6 +1238,32 @@ impl NetworkInterface {
         }
 
         self.sync_expected_players().await?;
+
+        // C++ Network::startGame -> FrameDataManager::zeroFrames(0, runAhead - 1):
+        // Prime initial run-ahead frames with empty FrameInfo counts for all
+        // expected players so lockstep execution advances cleanly to the first
+        // scheduled command frame (`current_frame + run_ahead`).
+        let run_ahead = self.run_ahead();
+        let players = self.player_ids().await;
+        if run_ahead > 0 && !players.is_empty() {
+            let manager = self.frame_manager.read().await;
+            for frame in 0..run_ahead {
+                for &pid in &players {
+                    let _ = manager
+                        .add_command(NetCommand::new(
+                            NetCommandType::FrameInfo,
+                            pid,
+                            frame,
+                            CommandPayload::FrameInfo(crate::commands::FrameInfoData {
+                                frame,
+                                command_count: 0,
+                                checksum: 0,
+                            }),
+                        ))
+                        .await;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -2355,28 +2381,38 @@ pub struct NetworkStats {
     pub frame_sync: FrameSyncSnapshot,
 }
 
-/// Global network interface singleton using tokio::sync::OnceCell
-static NETWORK_INTERFACE: OnceCell<Arc<NetworkInterface>> = OnceCell::const_new();
+#[derive(Default)]
+struct NetworkAppState(Mutex<Option<Arc<NetworkInterface>>>);
 
-/// Initialize the global network interface
+fn network_app_state() -> Arc<NetworkAppState> {
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(NetworkAppState::default)
+}
+
+/// Initialize the per-application network interface
 pub async fn init_network(config: NetworkConfig) -> NetResult<()> {
     let interface = Arc::new(NetworkInterface::new(config).await?);
-
-    NETWORK_INTERFACE
-        .set(interface)
-        .map_err(|_| NetError::generic("Network interface already initialized".to_string()))?;
-
+    let state = network_app_state();
+    let mut guard = state.0.lock();
+    if guard.is_some() {
+        return Err(NetError::generic(
+            "Network interface already initialized".to_string(),
+        ));
+    }
+    *guard = Some(interface);
     Ok(())
 }
 
-/// Get the global network interface
+/// Get the per-application network interface
 pub fn get_network() -> Option<Arc<NetworkInterface>> {
-    NETWORK_INTERFACE.get().cloned()
+    network_app_state().0.lock().clone()
 }
 
-/// Shutdown the global network interface
+/// Shutdown and clear the per-application network interface
 pub async fn shutdown_network() -> NetResult<()> {
-    if let Some(network) = get_network() {
+    let existing = network_app_state().0.lock().take();
+    if let Some(network) = existing {
         network.shutdown().await?;
     }
     Ok(())
@@ -2520,5 +2556,147 @@ mod tests {
 
         peer0.shutdown().await.unwrap();
         assert!(!peer0.is_player_connected(0).await);
+    }
+
+    #[tokio::test]
+    async fn test_live_two_peer_udp_lockstep_and_chat() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+
+        // Two distinct peers on localhost UDP sockets exchanging real commands & chat.
+        let mut cfg0 = NetworkConfig::default();
+        cfg0.player_id = 0;
+        cfg0.enable_encryption = false;
+        cfg0.enable_compression = false;
+
+        let mut cfg1 = NetworkConfig::default();
+        cfg1.player_id = 1;
+        cfg1.enable_encryption = false;
+        cfg1.enable_compression = false;
+
+        let peer0 = NetworkInterface::new(cfg0).await.unwrap();
+        let peer1 = NetworkInterface::new(cfg1).await.unwrap();
+
+        peer0
+            .transport
+            .set_bind_address("127.0.0.1:0".parse().unwrap())
+            .unwrap();
+        peer1
+            .transport
+            .set_bind_address("127.0.0.1:0".parse().unwrap())
+            .unwrap();
+        peer0.transport.bind().await.unwrap();
+        peer1.transport.bind().await.unwrap();
+
+        let addr0 = peer0
+            .transport
+            .local_addr()
+            .expect("peer0 bound local address");
+        let addr1 = peer1
+            .transport
+            .local_addr()
+            .expect("peer1 bound local address");
+        assert_ne!(addr0, addr1);
+
+        peer0.connect_player(1, addr1).await.unwrap();
+        peer1.connect_player(0, addr0).await.unwrap();
+        peer0.start_game().await.unwrap();
+        peer1.start_game().await.unwrap();
+
+        let mut chat_rx1 = peer1.subscribe_chat_events();
+
+        // Peer 0 sends a chat line to peer 1 over live UDP!
+        peer0
+            .send_chat_message("gg glhf".to_string(), 0b11)
+            .await
+            .unwrap();
+
+        // Peer 0 and Peer 1 both send synchronized commands (scheduled at 0 + run_ahead = frame 2)
+        let target_frame = peer0.run_ahead();
+        let cmd0 = NetCommand::game_command(
+            0,
+            0,
+            crate::commands::GameCommandData {
+                command_type: 1001,
+                target_id: Some(42),
+                position: Some((10.0, 0.0, 20.0)),
+                parameters: HashMap::new(),
+                checksum: 0,
+            },
+        );
+        let cmd1 = NetCommand::game_command(
+            1,
+            0,
+            crate::commands::GameCommandData {
+                command_type: 1002,
+                target_id: Some(99),
+                position: Some((30.0, 0.0, 40.0)),
+                parameters: HashMap::new(),
+                checksum: 0,
+            },
+        );
+        peer0.send_command(cmd0).await.unwrap();
+        peer1.send_command(cmd1).await.unwrap();
+
+        let mut saw_chat = false;
+        let mut peer0_frame_cmds = None;
+        let mut peer1_frame_cmds = None;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while tokio::time::Instant::now() < deadline
+            && !(saw_chat && peer0_frame_cmds.is_some() && peer1_frame_cmds.is_some())
+        {
+            let _ = peer0.update().await;
+            let _ = peer1.update().await;
+            if let Ok(ev) = chat_rx1.try_recv() {
+                if ev.message == "gg glhf" && ev.player_id == 0 {
+                    saw_chat = true;
+                }
+            }
+            for executed in peer0.drain_executed_frames() {
+                if executed.frame_number == target_frame {
+                    peer0_frame_cmds = Some(
+                        executed
+                            .commands
+                            .iter()
+                            .map(|c| (c.player_id, c.command_type))
+                            .collect::<Vec<_>>(),
+                    );
+                }
+            }
+            for executed in peer1.drain_executed_frames() {
+                if executed.frame_number == target_frame {
+                    peer1_frame_cmds = Some(
+                        executed
+                            .commands
+                            .iter()
+                            .map(|c| (c.player_id, c.command_type))
+                            .collect::<Vec<_>>(),
+                    );
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        assert!(saw_chat, "peer1 must receive live UDP chat from peer0");
+        let cmds0 = peer0_frame_cmds.expect("peer0 must execute lockstep command frame");
+        let cmds1 = peer1_frame_cmds.expect("peer1 must execute lockstep command frame");
+        assert_eq!(
+            cmds0, cmds1,
+            "both peers must execute identical commands in identical canonical order"
+        );
+        let game_cmds: Vec<_> = cmds0
+            .iter()
+            .copied()
+            .filter(|&(_, ty)| ty == NetCommandType::GameCommand)
+            .collect();
+        assert_eq!(
+            game_cmds,
+            vec![
+                (0, NetCommandType::GameCommand),
+                (1, NetCommandType::GameCommand),
+            ]
+        );
+
+        peer0.shutdown().await.unwrap();
+        peer1.shutdown().await.unwrap();
     }
 }

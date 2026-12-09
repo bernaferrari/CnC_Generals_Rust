@@ -90,6 +90,7 @@ parking_lot = {workspace = true}
 game_engine = { path = "../Common" }
 
 [dev-dependencies]
+game_engine = { path = "../Common", features = ["test-ambient-services"] }
 tempfile = {workspace = true}
 
 [[bench]]

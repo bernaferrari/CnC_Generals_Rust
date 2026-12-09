@@ -113,11 +113,16 @@ impl Detection {
 /// global. `behavior_detection_update` runs on the game loop thread (holding the
 /// lock across its blocking mangler probes, as in C++), while other threads poll
 /// `firewall_detection_done` / `get_firewall_behavior`.
-static DETECTION: Mutex<Detection> = Mutex::new(Detection::IDLE);
+fn detection_slot() -> std::sync::Arc<Mutex<Detection>> {
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(|| Mutex::new(Detection::IDLE))
+}
 
 /// C++ `TheFirewallHelper` — start TEST1–TEST5.
 pub fn detect_firewall() -> bool {
-    let mut det = DETECTION.lock();
+    let slot = detection_slot();
+    let mut det = slot.lock();
     det.state = FirewallDetectionState::Begin;
     det.behavior = FirewallBehavior::UNKNOWN;
     det.port_delta = 0;
@@ -130,7 +135,8 @@ pub fn detect_firewall() -> bool {
 
 /// C++ `behaviorDetectionUpdate` — advance one detection step per frame.
 pub fn behavior_detection_update() -> bool {
-    let mut det = DETECTION.lock();
+    let slot = detection_slot();
+    let mut det = slot.lock();
     match det.state {
         FirewallDetectionState::Idle => true,
         FirewallDetectionState::Done => true,
@@ -156,19 +162,20 @@ pub fn behavior_detection_update() -> bool {
 }
 
 pub fn firewall_detection_done() -> bool {
-    DETECTION.lock().state == FirewallDetectionState::Done
+    detection_slot().lock().state == FirewallDetectionState::Done
 }
 
 pub fn get_firewall_behavior() -> FirewallBehavior {
-    DETECTION.lock().behavior
+    detection_slot().lock().behavior
 }
 
 pub fn get_source_port_allocation_delta() -> i32 {
-    DETECTION.lock().port_delta
+    detection_slot().lock().port_delta
 }
 
 pub fn write_firewall_behavior() {
-    let det = DETECTION.lock();
+    let slot = detection_slot();
+    let det = slot.lock();
     persist(&det);
 }
 
@@ -184,7 +191,8 @@ pub fn read_firewall_behavior() {
                 delta = v.trim().parse().unwrap_or(0);
             }
         }
-        let mut det = DETECTION.lock();
+        let slot = detection_slot();
+        let mut det = slot.lock();
         if behavior.0 != 0 {
             det.behavior = behavior;
             det.port_delta = delta;

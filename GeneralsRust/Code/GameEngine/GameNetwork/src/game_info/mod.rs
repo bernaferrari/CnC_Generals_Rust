@@ -27,19 +27,6 @@ pub const LAN_MAX_OPTIONS_LENGTH: usize = 1400;
 
 type MapPlayersProvider = Arc<dyn Fn(&str) -> Option<i32> + Send + Sync>;
 
-static MAP_PLAYERS_PROVIDER: OnceLock<MapPlayersProvider> = OnceLock::new();
-
-pub fn set_map_players_provider(provider: MapPlayersProvider) -> bool {
-    MAP_PLAYERS_PROVIDER.set(provider).is_ok()
-}
-
-fn lookup_map_players(map_name: &str) -> Option<i32> {
-    let normalized = map_name.to_lowercase();
-    MAP_PLAYERS_PROVIDER
-        .get()
-        .and_then(|provider| (provider)(&normalized))
-}
-
 #[derive(Debug, Clone)]
 pub struct MultiplayerSettingsView {
     pub show_random_player_template: bool,
@@ -51,47 +38,98 @@ pub struct MultiplayerSettingsView {
 }
 
 type MultiplayerSettingsProvider = Arc<dyn Fn() -> MultiplayerSettingsView + Send + Sync>;
+type GameTextProvider = Arc<dyn Fn(&str) -> String + Send + Sync>;
+type PlayerTemplateDisplayNameProvider = Arc<dyn Fn(i32) -> Option<String> + Send + Sync>;
 
-static MULTIPLAYER_SETTINGS_PROVIDER: OnceLock<MultiplayerSettingsProvider> = OnceLock::new();
+/// Per-application GameInfo provider callbacks and local slot view (replaces
+/// the five legacy process-wide statics).
+struct GameInfoAppState {
+    map_players_provider: OnceLock<MapPlayersProvider>,
+    multiplayer_settings_provider: OnceLock<MultiplayerSettingsProvider>,
+    game_text_provider: OnceLock<GameTextProvider>,
+    player_template_display_name_provider: OnceLock<PlayerTemplateDisplayNameProvider>,
+    local_slot_view: LocalSlotViewCell,
+}
+
+impl Default for GameInfoAppState {
+    fn default() -> Self {
+        Self {
+            map_players_provider: OnceLock::new(),
+            multiplayer_settings_provider: OnceLock::new(),
+            game_text_provider: OnceLock::new(),
+            player_template_display_name_provider: OnceLock::new(),
+            local_slot_view: LocalSlotViewCell {
+                local_ip: AtomicU32::new(0),
+                local_team: AtomicI32::new(-1),
+                local_orig_player_template: AtomicI32::new(PLAYERTEMPLATE_RANDOM),
+                has_local: AtomicBool::new(false),
+            },
+        }
+    }
+}
+
+fn game_info_app_state() -> Arc<GameInfoAppState> {
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(GameInfoAppState::default)
+}
+
+pub fn set_map_players_provider(provider: MapPlayersProvider) -> bool {
+    game_info_app_state()
+        .map_players_provider
+        .set(provider)
+        .is_ok()
+}
+
+fn lookup_map_players(map_name: &str) -> Option<i32> {
+    let normalized = map_name.to_lowercase();
+    game_info_app_state()
+        .map_players_provider
+        .get()
+        .and_then(|provider| (provider)(&normalized))
+}
 
 pub fn set_multiplayer_settings_provider(provider: MultiplayerSettingsProvider) -> bool {
-    MULTIPLAYER_SETTINGS_PROVIDER.set(provider).is_ok()
+    game_info_app_state()
+        .multiplayer_settings_provider
+        .set(provider)
+        .is_ok()
 }
 
 pub(crate) fn lookup_multiplayer_settings() -> Option<MultiplayerSettingsView> {
-    MULTIPLAYER_SETTINGS_PROVIDER
+    game_info_app_state()
+        .multiplayer_settings_provider
         .get()
         .map(|provider| (provider)())
 }
 
-type GameTextProvider = Arc<dyn Fn(&str) -> String + Send + Sync>;
-
-static GAME_TEXT_PROVIDER: OnceLock<GameTextProvider> = OnceLock::new();
-
 pub fn set_game_text_provider(provider: GameTextProvider) -> bool {
-    GAME_TEXT_PROVIDER.set(provider).is_ok()
+    game_info_app_state()
+        .game_text_provider
+        .set(provider)
+        .is_ok()
 }
 
 pub(crate) fn lookup_game_text(key: &str) -> String {
-    GAME_TEXT_PROVIDER
+    game_info_app_state()
+        .game_text_provider
         .get()
         .map(|provider| (provider)(key))
         .unwrap_or_else(|| key.to_string())
 }
 
-type PlayerTemplateDisplayNameProvider = Arc<dyn Fn(i32) -> Option<String> + Send + Sync>;
-
-static PLAYER_TEMPLATE_DISPLAY_NAME_PROVIDER: OnceLock<PlayerTemplateDisplayNameProvider> =
-    OnceLock::new();
-
 pub fn set_player_template_display_name_provider(
     provider: PlayerTemplateDisplayNameProvider,
 ) -> bool {
-    PLAYER_TEMPLATE_DISPLAY_NAME_PROVIDER.set(provider).is_ok()
+    game_info_app_state()
+        .player_template_display_name_provider
+        .set(provider)
+        .is_ok()
 }
 
 fn lookup_player_template_display_name(index: i32) -> Option<String> {
-    PLAYER_TEMPLATE_DISPLAY_NAME_PROVIDER
+    game_info_app_state()
+        .player_template_display_name_provider
         .get()
         .and_then(|provider| (provider)(index))
 }
@@ -127,15 +165,9 @@ struct LocalSlotViewCell {
     has_local: AtomicBool,
 }
 
-static LOCAL_SLOT_VIEW: LocalSlotViewCell = LocalSlotViewCell {
-    local_ip: AtomicU32::new(0),
-    local_team: AtomicI32::new(-1),
-    local_orig_player_template: AtomicI32::new(PLAYERTEMPLATE_RANDOM),
-    has_local: AtomicBool::new(false),
-};
-
 fn update_local_slot_view(view: LocalSlotView) {
-    let cell = &LOCAL_SLOT_VIEW;
+    let state = game_info_app_state();
+    let cell = &state.local_slot_view;
     cell.local_ip.store(view.local_ip, Ordering::Relaxed);
     cell.local_team.store(view.local_team, Ordering::Relaxed);
     cell.local_orig_player_template
@@ -144,7 +176,8 @@ fn update_local_slot_view(view: LocalSlotView) {
 }
 
 fn get_local_slot_view() -> LocalSlotView {
-    let cell = &LOCAL_SLOT_VIEW;
+    let state = game_info_app_state();
+    let cell = &state.local_slot_view;
     let has_local = cell.has_local.load(Ordering::Acquire);
     LocalSlotView {
         local_ip: cell.local_ip.load(Ordering::Relaxed),

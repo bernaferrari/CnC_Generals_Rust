@@ -231,19 +231,27 @@ impl LadderList {
 /// `.await`.
 type SharedLadderList = Arc<RwLock<LadderList>>;
 
-static THE_LADDER_LIST: OnceLock<SharedLadderList> = OnceLock::new();
+#[derive(Default)]
+struct LadderListAppState(std::sync::OnceLock<SharedLadderList>);
+
+fn ladder_list_app_state() -> Arc<LadderListAppState> {
+    game_engine::common::common_services::common_services()
+        .application
+        .extension(LadderListAppState::default)
+}
 
 pub fn init_ladder_list(
     config: &GameSpyConfig,
     provider: Option<&dyn LadderMapProvider>,
 ) -> SharedLadderList {
-    THE_LADDER_LIST
+    ladder_list_app_state()
+        .0
         .get_or_init(|| Arc::new(RwLock::new(LadderList::new(config, provider))))
         .clone()
 }
 
 pub fn get_ladder_list() -> Option<SharedLadderList> {
-    THE_LADDER_LIST.get().cloned()
+    ladder_list_app_state().0.get().cloned()
 }
 
 fn parse_ladder(raw: &str, maps: &LadderMaps<'_>) -> Option<LadderInfo> {
