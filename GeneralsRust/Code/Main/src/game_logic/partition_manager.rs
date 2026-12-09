@@ -98,6 +98,33 @@ impl PartitionManager {
         self.map_extent = Some((min, max));
     }
 
+    /// Deterministic read-only checksum of this world's partition registrations
+    /// and reveal latches. Shroud cells themselves live on `ShroudManager`.
+    pub(in crate::game_logic) fn write_crc(&self, crc: &mut game_engine::common::crc::WordCrc) {
+        let mut revealed: Vec<u32> = self.revealed_players.iter().copied().collect();
+        revealed.sort_unstable();
+        crc.write_u32(revealed.len() as u32);
+        for player_id in revealed {
+            crc.write_u32(player_id);
+        }
+
+        let mut registered: Vec<(u32, &[(i32, i32)])> = self
+            .object_cells
+            .iter()
+            .map(|(&id, entry)| (id, entry.cells.as_slice()))
+            .collect();
+        registered.sort_unstable_by_key(|&(id, _)| id);
+        crc.write_u32(registered.len() as u32);
+        for (id, cells) in registered {
+            crc.write_u32(id);
+            crc.write_u32(cells.len() as u32);
+            for &(cx, cz) in cells {
+                crc.write_i32(cx);
+                crc.write_i32(cz);
+            }
+        }
+    }
+
     pub(in crate::game_logic) fn refresh_object_map_status(
         &self,
         object: &mut crate::game_logic::Object,

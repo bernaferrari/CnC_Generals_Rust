@@ -1458,6 +1458,33 @@ impl ShroudManager {
         self.shroud_grid.is_some()
     }
 
+    /// C++ `PartitionManager::crc` / `PartitionCell::crc` (`PartitionManager.cpp:4541, 1473`).
+    /// Walks every initialized partition cell in row-major order and writes
+    /// `m_shroudLevel[MAX_PLAYER_COUNT]` (packed `i16` pairs, one transfer),
+    /// `m_cellX`, and `m_cellY`.
+    pub fn write_crc(&self, crc: &mut game_engine::common::crc::WordCrc) {
+        let Some(grid) = &self.shroud_grid else {
+            return;
+        };
+        let mut shroud_bytes = [0u8; MAX_PLAYER_COUNT * 4];
+        for y in 0..grid.height {
+            let row_offset = y * grid.width;
+            for x in 0..grid.width {
+                let cell = &grid.cells[row_offset + x];
+                for (player, level) in cell.shroud_levels.iter().enumerate() {
+                    let base = player * 4;
+                    shroud_bytes[base..base + 2]
+                        .copy_from_slice(&(level.current_shroud as i16).to_ne_bytes());
+                    shroud_bytes[base + 2..base + 4]
+                        .copy_from_slice(&(level.active_shroud_level as i16).to_ne_bytes());
+                }
+                crc.write_bytes(&shroud_bytes);
+                crc.write_i16(x as i16);
+                crc.write_i16(y as i16);
+            }
+        }
+    }
+
     /// Grid dimensions when initialized: `(width_cells, height_cells, cell_size_world)`.
     ///
     /// Used by presentation FOW grid snapshots for terrain / minimap overlay sizing.
@@ -3001,5 +3028,42 @@ mod receiving_prop_shroud_tests {
             Some(ObjectShroudStatus::Fogged)
         );
         assert_eq!(ShroudManager::new().prop_shroud_status(0, &position), None);
+    }
+
+    #[test]
+    fn shroud_write_crc_detects_cell_looker_and_shrouder_changes() {
+        use game_engine::common::crc::WordCrc;
+
+        let mut a = ShroudManager::new();
+        let mut b = ShroudManager::new();
+        a.init_shroud_grid(120.0, 120.0);
+        b.init_shroud_grid(120.0, 120.0);
+
+        let digest = |mgr: &ShroudManager| {
+            let mut crc = WordCrc::new();
+            mgr.write_crc(&mut crc);
+            crc.digest()
+        };
+
+        let base = digest(&a);
+        assert_eq!(base, digest(&b));
+        assert_ne!(base, 0);
+
+        b.shroud_grid
+            .as_mut()
+            .unwrap()
+            .get_cell_mut(1, 1)
+            .unwrap()
+            .add_looker(0);
+        let after_looker = digest(&b);
+        assert_ne!(after_looker, base);
+
+        b.shroud_grid
+            .as_mut()
+            .unwrap()
+            .get_cell_mut(1, 1)
+            .unwrap()
+            .add_shrouder(0);
+        assert_ne!(digest(&b), after_looker);
     }
 }

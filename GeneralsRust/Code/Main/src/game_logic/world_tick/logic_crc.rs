@@ -1,76 +1,344 @@
-//! Recorder checksum of the authoritative Main simulation, never Core runtime.
-//! C++ GameLogic.cpp:3988-4137 names Objects/RNG/Partition/Players/AI components.
-//! This is a deterministic Rust checksum, not a retail checksum implementation:
-//! object insertion order/full module fields, partition shroud cells, Player
-//! battle-plan bonuses and Pathfinder ring/wall/AIGroup fields are still missing.
-//! The RNG component is the exact C++ six-word ADC state.
+//! Lockstep and recorder checksum of the authoritative Main simulation, never
+//! Core runtime.
+//!
+//! Uses C++ `XferCRC` (`WordCrc`) and follows `GameLogic::getCRC(CRC_RECALC)`
+//! (`GameLogic.cpp:3988-4098`) section order without hashing `self.frame`:
+//! 1. `MARKER:Objects` — objects in `m_objList` (`ordered_ids`) order, starting
+//!    with C++ `Object::crc` fields (`m_privateStatus`, 3x4 `Matrix3D`, `m_id`,
+//!    upgrades, experience, health, weapon bonus condition, damage scalar, and
+//!    weapons) followed by authoritative Main combat/movement/production state.
+//! 2. `GetGameLogicRandomSeedCRC()` — exact C++ byte-CRC over the six ADC seed
+//!    words written as one `u32`.
+//! 3. `MARKER:ThePartitionManager` — `ShroudManager` cells (`PartitionCell::crc`)
+//!    and `PartitionManager` registrations/reveals.
+//! 4. `MARKER:ThePlayerList` — player count, `BattlePlanBonuses`, skill/science
+//!    points, and authoritative Main economy/power/tech fields.
+//! 5. `MARKER:TheAI` — `PathfindingSystem`, `TAiData` override layers, and
+//!    `AIGroup` memberships.
+
 use super::super::*;
-use game_engine::common::crc::Crc;
+use game_engine::common::crc::{Crc, WordCrc};
+use generals_sim::weapon::{Weapon, WeaponInstanceState};
 
 impl GameLogic {
     /// Read only this match. No callbacks, draws, or ambient simulation lookup.
     pub(crate) fn logic_crc(&self) -> u32 {
-        let mut crc = Crc::new();
-        crc.compute_crc(&self.frame.to_le_bytes());
-        crc.compute_crc(b"MARKER:Objects");
-        // Main currently has no original m_objList: stable ID order is the
-        // explicit Rust encoding until original object visitation is transferred.
-        let mut ids: Vec<_> = self.objects.registered_keys().copied().collect();
-        ids.sort_unstable_by_key(|id| id.0);
-        for id in ids {
+        let mut crc = WordCrc::new();
+
+        crc.write_ascii("MARKER:Objects");
+        for &id in self.objects.ordered_ids() {
             let object = &self.objects[&id];
-            crc.compute_crc(&id.0.to_le_bytes());
-            for value in [
-                object.get_position().x,
-                object.get_position().y,
-                object.get_position().z,
-                object.health.current,
-                object.health.maximum,
-            ] {
-                crc.compute_crc(&value.to_bits().to_le_bytes());
-            }
+            write_object_crc(&mut crc, object);
         }
+
+        let mut seed_crc = Crc::new();
         for word in self.logic_random.seed_words() {
-            crc.compute_crc(&word.to_le_bytes());
+            seed_crc.compute_single(&word);
         }
+        crc.write_u32(seed_crc.get());
 
-        crc.compute_crc(b"MARKER:ThePartitionManager");
-        let (width, height, passability) = self.snapshot_pathfinding_passability();
-        crc.compute_crc(&width.to_le_bytes());
-        crc.compute_crc(&height.to_le_bytes());
-        for passable in passability {
-            crc.compute_crc(&[u8::from(passable)]);
+        crc.write_ascii("MARKER:ThePartitionManager");
+        if let Ok(shroud) = self.world_services.shroud().lock() {
+            shroud.write_crc(&mut crc);
         }
+        self.partition_manager.write_crc(&mut crc);
 
-        crc.compute_crc(b"MARKER:ThePlayerList");
-        crc.compute_crc(&(self.players.len() as u32).to_le_bytes());
+        crc.write_ascii("MARKER:ThePlayerList");
+        crc.write_i32(self.players.len() as i32);
         let mut players: Vec<_> = self.players.values().collect();
         players.sort_unstable_by_key(|player| player.id);
         for player in players {
-            crc.compute_crc(&player.id.to_le_bytes());
-            crc.compute_crc(&player.skill_points.to_le_bytes());
-            crc.compute_crc(&player.science_purchase_points.to_le_bytes());
-            // Canonical Rust economy/controller observations; these additional
-            // fields are deliberate Rust encoding, not Player::crc wire parity.
-            crc.compute_crc(&player.resources.supplies.to_le_bytes());
-            crc.compute_crc(&player.power_available.to_le_bytes());
-            crc.compute_crc(&[u8::from(player.is_human), u8::from(player.is_alive)]);
+            write_player_crc(&mut crc, player, &self.battle_plans);
         }
 
-        crc.compute_crc(b"MARKER:TheAI");
-        crc.compute_crc(&(self.pathfinding_system.pending_path_count() as u32).to_le_bytes());
-        for request in self.pathfinding_system.pending_paths() {
-            crc.compute_crc(&request.unit_id.0.to_le_bytes());
-            let destination = self
-                .objects
-                .get(&request.unit_id)
-                .and_then(|object| object.requested_destination)
-                .unwrap_or(glam::Vec3::ZERO);
-            for value in [destination.x, destination.y, destination.z] {
-                crc.compute_crc(&value.to_bits().to_le_bytes());
-            }
-        }
+        crc.write_ascii("MARKER:TheAI");
+        self.pathfinding_system.write_crc(&mut crc);
         self.ai_definitions.fold_crc(&mut crc);
-        crc.get()
+        for group_id in self.ai_groups.group_ids_sorted() {
+            crc.write_ascii("MARKER:AIGroup");
+            let members = self.ai_group_members(group_id);
+            for member in &members {
+                crc.write_u32(member.0);
+            }
+            crc.write_u32(members.len() as u32);
+            crc.write_u32(0); // C++ INVALID_ID (unused legacy leader)
+            crc.write_f32(0.0);
+            crc.write_bool(false);
+            crc.write_u32(group_id);
+        }
+
+        crc.digest()
     }
+}
+
+fn write_object_crc(crc: &mut WordCrc, object: &Object) {
+    // --- C++ Object::crc core fields (Object.cpp:3880-3992) ---
+    let private_status = u8::from(object.status.effectively_dead)
+        | (u8::from(object.is_undetected_defector()) << 1)
+        | (u8::from(object.is_private_captured()) << 2)
+        | (u8::from(object.status.off_map) << 3);
+    crc.write_u8(private_status);
+    crc.write_matrix3d_from_cols(object.get_transform_matrix().to_cols_array());
+    crc.write_u32(object.id.0);
+
+    write_sorted_string_set(crc, &object.completed_object_upgrades);
+    write_sorted_string_set(crc, &object.applied_upgrades);
+
+    crc.write_f32(object.experience.current);
+    crc.write_i32(object.experience.level as i32);
+
+    crc.write_f32(object.health.current);
+    crc.write_f32(object.health.maximum);
+    crc.write_u32(object.weapon_bonus_condition_flags().bits() as u32);
+    crc.write_f32(object.body_damage_scalar);
+
+    let weapon_slots: [(u32, Option<&Weapon>, &WeaponInstanceState, bool); 3] = [
+        (
+            0,
+            object.weapon.as_ref(),
+            &object.weapon_instances[0],
+            object.leech_range_active_primary,
+        ),
+        (
+            1,
+            object.secondary_weapon.as_ref(),
+            &object.weapon_instances[1],
+            object.leech_range_active_secondary,
+        ),
+        (
+            2,
+            object.tertiary_weapon.as_ref(),
+            &object.weapon_instances[2],
+            object.leech_range_active_tertiary,
+        ),
+    ];
+    for (slot, weapon, instance, leech_active) in weapon_slots {
+        crc.write_bool(weapon.is_some());
+        if let Some(weapon) = weapon {
+            write_weapon_slot_crc(
+                crc,
+                slot,
+                weapon,
+                instance,
+                leech_active,
+                object.max_shots_to_fire,
+            );
+        }
+    }
+
+    // --- Authoritative Main simulation state ---
+    write_option_u32(crc, object.owner_player_id);
+    crc.write_u8(object.team as u8);
+
+    crc.write_u64(object.core.object_status_bits);
+    let core_flags = u8::from(object.core.selectable)
+        | (u8::from(object.core.script_unsellable) << 1)
+        | (u8::from(object.core.single_use_command_used) << 2)
+        | (u8::from(object.core.script_unstealthed) << 3)
+        | (u8::from(object.core.script_targetable) << 4);
+    crc.write_u8(core_flags);
+
+    let status_flags = pack_status_flags(&object.status);
+    crc.write_u32(status_flags);
+    crc.write_u32(object.status.disabled_hacked_until_frame);
+    crc.write_u32(object.status.disabled_emp_until_frame);
+    crc.write_u32(object.status.disabled_paralyzed_until_frame);
+
+    crc.write_f32(object.construction_percent);
+
+    write_option_object_id(crc, object.target);
+    write_option_vec3(crc, object.target_location);
+    crc.write_bool(object.force_attack);
+    crc.write_u8(object.active_weapon_slot);
+    crc.write_u8(object.weapon_lock_type as u8);
+    crc.write_u8(object.weapon_lock_slot);
+    crc.write_u32(object.weapon_condition_flags);
+
+    write_vec3(crc, object.movement.velocity);
+    write_option_vec3(crc, object.movement.target_position);
+    write_option_vec3(crc, object.requested_destination);
+    write_option_vec3(crc, object.path_goal_position);
+    write_option_vec3(crc, object.pending_move);
+    crc.write_bool(object.movement.path.blocked_by_ally);
+    let path_nodes = object.movement.path.nodes();
+    crc.write_u32(path_nodes.len() as u32);
+    for node in path_nodes {
+        write_vec3(crc, node.position);
+        crc.write_u8(node.layer.unwrap_or(u8::MAX));
+    }
+    write_option_u32(crc, object.movement.path_cursor.previous().map(|i| i as u32));
+    write_option_u32(crc, object.movement.path_cursor.current().map(|i| i as u32));
+
+    write_option_object_id(crc, object.contained_by);
+    crc.write_u32(object.occupants.len() as u32);
+    for occupant in &object.occupants {
+        crc.write_u32(occupant.0);
+    }
+
+    crc.write_bool(object.building_data.is_some());
+    if let Some(building) = &object.building_data {
+        crc.write_bool(building.production_paused);
+        write_option_vec3(crc, building.rally_point);
+        crc.write_u32(building.garrisoned_units.len() as u32);
+        for unit in &building.garrisoned_units {
+            crc.write_u32(unit.0);
+        }
+        crc.write_u32(building.production_queue.len() as u32);
+        for item in &building.production_queue {
+            crc.write_ascii(&item.template_name);
+            crc.write_u32(item.construction_frames);
+            crc.write_u32(item.quantity_total);
+            crc.write_u32(item.quantity_produced);
+            crc.write_bool(item.is_upgrade());
+        }
+    }
+}
+
+fn write_weapon_slot_crc(
+    crc: &mut WordCrc,
+    slot: u32,
+    weapon: &Weapon,
+    instance: &WeaponInstanceState,
+    leech_active: bool,
+    max_shots_to_fire: i32,
+) {
+    crc.write_u32(slot);
+    write_option_u32(crc, weapon.ammo);
+    crc.write_u32(weapon.next_fire_frame);
+    crc.write_u32(weapon.reload_started_frame);
+    crc.write_u32(weapon.last_fire_frame);
+    crc.write_bool(weapon.reloading_clip);
+    crc.write_bool(weapon.frame_clock_active);
+    crc.write_u8(weapon.frame_clock_status as u8);
+    crc.write_i32(max_shots_to_fire);
+    crc.write_u8(instance.current_barrel);
+    crc.write_u32(instance.shots_left_on_barrel);
+    if let Some(scatter) = instance.scatter_targets() {
+        let remaining = scatter.remaining();
+        crc.write_u16(remaining.len() as u16);
+        for &target in remaining {
+            crc.write_i32(target);
+        }
+    } else {
+        crc.write_u16(0);
+    }
+    crc.write_bool(leech_active);
+}
+
+fn write_player_crc(
+    crc: &mut WordCrc,
+    player: &Player,
+    battle_plans: &crate::game_logic::host_strategy_center::HostBattlePlanRegistry,
+) {
+    // --- C++ Player::crc (Player.cpp:3939) ---
+    let bonuses = battle_plans.current_battle_plan_bonuses_for_player(player.id);
+    crc.write_bool(bonuses.is_some());
+    if let Some(bonuses) = bonuses {
+        bonuses.write_retail_crc_payload(crc);
+    }
+    crc.write_i32(player.skill_points);
+    crc.write_i32(player.science_purchase_points);
+
+    // --- Authoritative Main economy / power / tech state ---
+    crc.write_u32(player.id);
+    crc.write_u32(player.resources.supplies);
+    crc.write_i32(player.power_available);
+    crc.write_i32(player.power_produced);
+    crc.write_i32(player.power_consumed);
+    crc.write_u32(player.power_sabotaged_till_frame);
+    let flags = u8::from(player.is_human)
+        | (u8::from(player.is_alive) << 1)
+        | (u8::from(player.is_observer) << 2)
+        | (u8::from(player.can_build_units) << 3)
+        | (u8::from(player.can_build_base) << 4)
+        | (u8::from(player.units_should_hunt) << 5)
+        | (u8::from(player.radar_disabled) << 6);
+    crc.write_u8(flags);
+    crc.write_u32(player.rank_level);
+    crc.write_i32(player.alliance_team);
+    crc.write_i32(player.radar_count);
+    write_sorted_string_set(crc, &player.unlocked_sciences);
+    write_sorted_string_set(crc, &player.completed_upgrades);
+    write_sorted_string_set(crc, &player.queued_upgrades);
+}
+
+fn pack_status_flags(status: &ObjectStatus) -> u32 {
+    let bits = [
+        status.destroyed,
+        status.on_die_started,
+        status.keep_as_rubble,
+        status.under_construction,
+        status.sold,
+        status.reconstructing,
+        status.deployed,
+        status.moving,
+        status.attacking,
+        status.is_firing_weapon,
+        status.is_aiming_weapon,
+        status.using_ability,
+        status.airborne_target,
+        status.stealthed,
+        status.detected,
+        status.disabled_underpowered,
+        status.disabled_default,
+        status.disabled_unmanned,
+        status.disabled_hacked,
+        status.disabled_emp,
+        status.disabled_paralyzed,
+        status.disabled_subdued,
+        status.disabled_freefall,
+        status.weapons_jammed,
+        status.is_carbomb,
+        status.hijacked,
+        status.disguised,
+        status.faerie_fire,
+        status.booby_trapped,
+        status.repulsor,
+        status.no_collisions,
+        status.masked,
+    ];
+    let mut packed = 0u32;
+    for (idx, flag) in bits.into_iter().enumerate() {
+        if flag {
+            packed |= 1u32 << idx;
+        }
+    }
+    packed
+}
+
+fn write_sorted_string_set(crc: &mut WordCrc, set: &std::collections::HashSet<String>) {
+    crc.write_u32(set.len() as u32);
+    if set.is_empty() {
+        return;
+    }
+    let mut entries: Vec<&str> = set.iter().map(String::as_str).collect();
+    entries.sort_unstable();
+    for entry in entries {
+        crc.write_u32(entry.len() as u32);
+        crc.write_ascii(entry);
+    }
+}
+
+fn write_vec3(crc: &mut WordCrc, v: glam::Vec3) {
+    crc.write_f32(v.x);
+    crc.write_f32(v.y);
+    crc.write_f32(v.z);
+}
+
+fn write_option_vec3(crc: &mut WordCrc, v: Option<glam::Vec3>) {
+    crc.write_bool(v.is_some());
+    if let Some(v) = v {
+        write_vec3(crc, v);
+    }
+}
+
+fn write_option_u32(crc: &mut WordCrc, v: Option<u32>) {
+    crc.write_bool(v.is_some());
+    if let Some(v) = v {
+        crc.write_u32(v);
+    }
+}
+
+fn write_option_object_id(crc: &mut WordCrc, v: Option<ObjectId>) {
+    write_option_u32(crc, v.map(|id| id.0));
 }

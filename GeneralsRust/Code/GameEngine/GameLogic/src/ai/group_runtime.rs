@@ -45,6 +45,18 @@ impl AiGroup {
         }
     }
 
+    /// C++ `AIGroup::crc` (`AIGroup.cpp:3252-3276`).
+    pub fn write_crc(&self, crc: &mut game_engine::common::crc::WordCrc) {
+        for &id in &self.member_list {
+            crc.write_u32(id);
+        }
+        crc.write_u32(self.member_list.len() as u32);
+        crc.write_u32(crate::common::INVALID_ID);
+        crc.write_f32(self.speed);
+        crc.write_bool(self.dirty);
+        crc.write_u32(self.id);
+    }
+
     /// Observation is per-instance and test-only. Production has no state
     /// or side effects here; field order and the runtime representation stay put.
     #[inline]

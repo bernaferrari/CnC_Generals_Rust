@@ -21,6 +21,8 @@ mod crates;
 mod disabled_expiry;
 mod flight_terrain;
 mod logic_crc;
+#[cfg(test)]
+mod logic_crc_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod projectile_terrain_owner_tests;
 pub(crate) use flight_terrain::FlightTerrainView;

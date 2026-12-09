@@ -91,6 +91,12 @@ impl AiGroupOwner {
         self.groups.get(&group).map(Vec::as_slice)
     }
 
+    pub(in crate::game_logic) fn group_ids_sorted(&self) -> Vec<u32> {
+        let mut ids: Vec<u32> = self.groups.keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+
     pub(crate) fn clear_groups(&mut self) {
         self.groups.clear();
         self.membership.clear();

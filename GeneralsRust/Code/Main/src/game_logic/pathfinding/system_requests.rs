@@ -887,6 +887,52 @@ impl PathfindingSystem {
         self.path_schedule.iter()
     }
 
+    /// Deterministic checksum of Pathfinder state (`AIPathfind.cpp:11043-11082`
+    /// plus Main's static/dynamic passability bitsets).
+    pub(in crate::game_logic) fn write_crc(&self, crc: &mut game_engine::common::crc::WordCrc) {
+        crc.write_i32(self.grid.logical_extent_lo.x);
+        crc.write_i32(self.grid.logical_extent_lo.y);
+        crc.write_i32(self.grid.logical_extent_hi.x);
+        crc.write_i32(self.grid.logical_extent_hi.y);
+
+        crc.write_bool(self.map_ready);
+        crc.write_u32(self.ignore_obstacle_id.map_or(0, |id| id.0));
+
+        crc.write_u32(self.pending_path_count() as u32);
+        for request in self.pending_paths() {
+            crc.write_u32(request.unit_id.0);
+            crc.write_u32(request.waypoints.len() as u32);
+            for waypoint in &request.waypoints {
+                crc.write_f32(waypoint.x);
+                crc.write_f32(waypoint.y);
+                crc.write_f32(waypoint.z);
+            }
+            crc.write_u32(request.follow_path_appends.len() as u32);
+            for waypoint in &request.follow_path_appends {
+                crc.write_f32(waypoint.x);
+                crc.write_f32(waypoint.y);
+                crc.write_f32(waypoint.z);
+            }
+        }
+
+        crc.write_i32(self.grid.wall_pieces.len() as i32);
+        for piece in &self.grid.wall_pieces {
+            crc.write_u32(piece.id);
+        }
+        crc.write_f32(self.grid.wall_height);
+        crc.write_i32(self.path_schedule.cells_allocated());
+
+        crc.write_i32(self.grid.width);
+        crc.write_i32(self.grid.height);
+        for &word in &self.grid.blocked_bits {
+            crc.write_u64(word);
+        }
+        for &word in &self.grid.explicit_dynamic_bits {
+            crc.write_u64(word);
+        }
+        crc.write_bytes(&self.grid.cell_types);
+    }
+
     pub fn stamp_rubble_at_world(&mut self, world: Vec3, radius_cells: i32) {
         let cell = self.grid.world_to_grid(world);
         self.grid.stamp_rubble_footprint(cell, radius_cells);

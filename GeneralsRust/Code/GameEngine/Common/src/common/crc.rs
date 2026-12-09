@@ -102,6 +102,21 @@ impl WordCrc {
         self.update(&bytes);
     }
 
+    /// C++ `xferUser((Matrix3D *)getTransformMatrix(), sizeof(Matrix3D))`:
+    /// WWMath `Matrix3D` is 3x4 `Real`s (48 bytes), row-major.
+    pub fn write_matrix3d_from_cols(&mut self, cols: [f32; 16]) {
+        const CPP_MATRIX3D_FLOATS: usize = 12;
+        let mut bytes = [0u8; CPP_MATRIX3D_FLOATS * std::mem::size_of::<f32>()];
+        for row in 0..3 {
+            for col in 0..4 {
+                let value = cols[col * 4 + row];
+                let offset = (row * 4 + col) * 4;
+                bytes[offset..offset + 4].copy_from_slice(&value.to_ne_bytes());
+            }
+        }
+        self.write_bytes(&bytes);
+    }
+
     pub fn digest(&self) -> u32 {
         self.0.to_be()
     }
@@ -661,5 +676,28 @@ mod tests {
             word_crc.digest(),
             fold_crc_bytes(0, &[0x11, 0x22, 0x33, 0x44, 0xAB]).to_be()
         );
+    }
+
+    #[test]
+    fn word_crc_matrix3d_from_cols_matches_row_major_3x4_bytes() {
+        // Column-major 4x4 matrix where element (row, col) = (row * 10 + col) as f32.
+        let mut cols = [0.0f32; 16];
+        for col in 0..4 {
+            for row in 0..4 {
+                cols[col * 4 + row] = (row * 10 + col) as f32;
+            }
+        }
+        let mut via_helper = WordCrc::new();
+        via_helper.write_matrix3d_from_cols(cols);
+
+        let mut expected_bytes = Vec::with_capacity(48);
+        for row in 0..3 {
+            for col in 0..4 {
+                expected_bytes.extend_from_slice(&((row * 10 + col) as f32).to_ne_bytes());
+            }
+        }
+        let mut direct = WordCrc::new();
+        direct.write_bytes(&expected_bytes);
+        assert_eq!(via_helper.digest(), direct.digest());
     }
 }

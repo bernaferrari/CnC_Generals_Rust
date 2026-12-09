@@ -2008,6 +2008,12 @@ impl GameLogic {
             }
             crc.write_ascii("MARKER:TAiData");
             ai.get_ai_data().write_crc(&mut crc);
+            for group_arc in ai.groups() {
+                if let Ok(group) = group_arc.read() {
+                    crc.write_ascii("MARKER:AIGroup");
+                    group.write_crc(&mut crc);
+                }
+            }
         }
 
         crc.digest()
