@@ -4380,3 +4380,309 @@ fn sneak_attack_legalizes_against_module_reference_template() {
         "sneak must not fire when the module's own reference template fits nowhere"
     );
 }
+
+#[test]
+fn skirmish_skillset_choice_draws_from_shared_logic_rng() {
+    let mut logic = crate::game_logic::GameLogic::new();
+    let mut player = crate::game_logic::Player::new(1, Team::USA, "USA AI", false);
+    player.science_purchase_points = 1;
+    player.map_side.is_skirmish_ai = true;
+    logic.add_player(player);
+    logic.logic_random.script_int(0, 4, 3);
+
+    let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+    let ai_data = AiDataView::from_world(&logic);
+    let _sciences = ai.prepare_skillset_sciences(&logic, &ai_data);
+    assert_eq!(ai.skillset_selector, 3, "must pick the scripted logic RNG skillset index");
+    assert_eq!(
+        logic.logic_random.script_remaining(),
+        0,
+        "skillset selection must consume the world's shared logic RNG"
+    );
+}
+
+#[test]
+fn base_defense_structure_reads_parsed_aidata_side_info() {
+    let mut logic = crate::game_logic::GameLogic::new();
+    let mut player = crate::game_logic::Player::new(1, Team::USA, "USA AI", false);
+    player.start_position = 0;
+    logic.add_player(player);
+    logic.override_world_size(2000.0, 2000.0);
+
+    let mut mod_defense = crate::game_logic::ThingTemplate::new("ModAmericaPatriot");
+    mod_defense
+        .add_kind_of(crate::game_logic::KindOf::Structure)
+        .add_kind_of(crate::game_logic::KindOf::FSBaseDefense)
+        .set_health(1000.0);
+    logic
+        .templates
+        .insert("ModAmericaPatriot".into(), mod_defense);
+
+    let mut defs = logic.ai_definitions.data().clone();
+    let mut america = game_engine::common::ini::AiSideInfo::default();
+    america.side = "America".into();
+    america.base_defense_structure_1 = "ModAmericaPatriot".into();
+    defs.add_side_info(america);
+    logic.set_ai_definition_base(defs);
+
+    let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+    ai.base_center = Vec3::new(100.0, 0.0, 100.0);
+    ai.base_radius = 80.0;
+    assert!(ai.build_script_base_defense(Some(&logic), false));
+    assert_eq!(
+        ai.building_queue
+            .last()
+            .expect("queued defense")
+            .template_name,
+        "ModAmericaPatriot",
+        "must use BaseDefenseStructure1 from parsed AIData SideInfo, not hardcoded residual"
+    );
+}
+
+#[test]
+fn base_defense_fan_aims_at_center_flank_backdoor_waypoints_and_aborts_missing_flank() {
+    let mut logic = crate::game_logic::GameLogic::new();
+    let mut ai_player = crate::game_logic::Player::new(1, Team::USA, "USA AI", false);
+    ai_player.start_position = 0;
+    logic.add_player(ai_player);
+    logic.add_player(crate::game_logic::Player::new(2, Team::GLA, "GLA", true));
+    logic.override_world_size(2000.0, 2000.0);
+
+    // Place an enemy structure directly South (-Z) so we can distinguish it
+    // from authored waypoints in North (+Z), East (+X), and West (-X).
+    let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
+    cc.add_kind_of(crate::game_logic::KindOf::Structure)
+        .set_health(2000.0);
+    logic.templates.insert("GLACommandCenter".into(), cc);
+    logic
+        .create_object_for_player("GLACommandCenter", 2, Vec3::new(0.0, 0.0, -500.0))
+        .unwrap();
+
+    let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+    ai.enemy_player_id = Some(2);
+    ai.base_center = Vec3::ZERO;
+    ai.base_radius = 50.0;
+
+    // Without waypoints: flank aborts (None), front falls back to enemy (-Z).
+    let view = AiWorldView::new(&logic);
+    assert_eq!(ai.approach_goal(Some(&view), true), None);
+    let fallback_front = ai
+        .approach_goal(Some(&view), false)
+        .expect("front fallback to enemy");
+    assert!(fallback_front.z < -100.0, "expected enemy fallback south, got {fallback_front:?}");
+
+    // Author Center1 (+Z), Backdoor1 (-X), Flank1 (+X) waypoints.
+    // Terrain waypoints store C++ (x, y, z) where terrain y maps to host z.
+    let mut map = game_engine::map_data::MapData::new();
+    map.width = 64;
+    map.height = 64;
+    map.heightmap = vec![0; 64 * 64];
+    map.boundaries = vec![glam::IVec2::new(64, 64)];
+    for (id, name, loc, label) in [
+        (1, "CenterPt", glam::Vec3::new(0.0, 400.0, 0.0), "Center1"),
+        (2, "BackdoorPt", glam::Vec3::new(-400.0, 0.0, 0.0), "Backdoor1"),
+        (3, "FlankPt", glam::Vec3::new(400.0, 0.0, 0.0), "Flank1"),
+    ] {
+        map.waypoints.push(game_engine::map_data::MapWaypoint {
+            id,
+            name: name.into(),
+            location: loc,
+            path_label1: label.into(),
+            path_label2: String::new(),
+            path_label3: String::new(),
+            bi_directional: false,
+        });
+    }
+    logic
+        .world_services
+        .terrain()
+        .write()
+        .unwrap()
+        .load_map_data(map);
+
+    let view = AiWorldView::new(&logic);
+    // Front aims at Center1 (+Z), NOT enemy (-Z).
+    let front_goal = ai.approach_goal(Some(&view), false).expect("Center1 goal");
+    assert!((front_goal - Vec3::new(0.0, 0.0, 400.0)).length() < 0.1);
+
+    // Flank 0 (even) aims at Backdoor1 (-X); flank 1 (odd) aims at Flank1 (+X).
+    let flank0 = ai.approach_goal(Some(&view), true).expect("Backdoor1 goal");
+    assert!((flank0 - Vec3::new(-400.0, 0.0, 0.0)).length() < 0.1);
+    ai.cur_flank_base_defense = 1;
+    let flank1 = ai.approach_goal(Some(&view), true).expect("Flank1 goal");
+    assert!((flank1 - Vec3::new(400.0, 0.0, 0.0)).length() < 0.1);
+}
+
+#[test]
+fn base_defense_fan_spacing_uses_template_bounding_circle_radius() {
+    let mut logic = crate::game_logic::GameLogic::new();
+    let mut ai_player = crate::game_logic::Player::new(1, Team::USA, "USA AI", false);
+    ai_player.start_position = 0;
+    logic.add_player(ai_player);
+    logic.override_world_size(4000.0, 4000.0);
+
+    for (name, radius) in [("SmallDefense", 10.0f32), ("WideDefense", 40.0f32)] {
+        let mut t = crate::game_logic::ThingTemplate::new(name);
+        t.add_kind_of(crate::game_logic::KindOf::Structure)
+            .add_kind_of(crate::game_logic::KindOf::FSBaseDefense)
+            .set_health(1000.0);
+        t.geometry_info.authored = true;
+        t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Cylinder;
+        t.geometry_info.major_radius = radius;
+        t.geometry_info.minor_radius = radius;
+        logic.templates.insert(name.into(), t);
+    }
+
+    let angle_step_for = |template: &str| -> f32 {
+        let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+        ai.base_center = Vec3::new(100.0, 0.0, 0.0);
+        ai.base_radius = 150.0;
+        let view = AiWorldView::new(&logic);
+        let p0 = ai
+            .place_next_base_defense_structure(Some(&view), template, false)
+            .expect("first slot");
+        let p1 = ai
+            .place_next_base_defense_structure(Some(&view), template, false)
+            .expect("second slot");
+        let v0 = Vec3::new(p0.x - ai.base_center.x, 0.0, p0.z - ai.base_center.z).normalize();
+        let v1 = Vec3::new(p1.x - ai.base_center.x, 0.0, p1.z - ai.base_center.z).normalize();
+        v0.dot(v1).clamp(-1.0, 1.0).acos()
+    };
+
+    let small_angle = angle_step_for("SmallDefense");
+    let wide_angle = angle_step_for("WideDefense");
+    let defense_distance = 150.0 + AIPlayer::SKIRMISH_BASE_DEFENSE_EXTRA_DISTANCE;
+    let expected_small = 10.0 * 4.0 / defense_distance;
+    let expected_wide = 40.0 * 4.0 / defense_distance;
+    assert!(
+        (small_angle - expected_small).abs() < 0.01,
+        "small radius angle {small_angle} != expected {expected_small}"
+    );
+    assert!(
+        (wide_angle - expected_wide).abs() < 0.01,
+        "wide radius angle {wide_angle} != expected {expected_wide}"
+    );
+    assert!(wide_angle > small_angle * 3.5);
+}
+
+#[test]
+fn team_selection_is_not_capped_at_three_queued_teams() {
+    let mut logic = crate::game_logic::GameLogic::new();
+    logic.add_player(crate::game_logic::Player::new(1, Team::USA, "USA AI", false));
+
+    let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+    for i in 0..5 {
+        ai.team_queue.push_back(AITeamQueue::new(
+            format!("QueuedTeam{i}"),
+            vec![AIWorkOrder::new("AmericaTankCrusader".into(), 1, 900)],
+            false,
+            0,
+        ));
+    }
+    assert!(
+        ai.can_attempt_team_selection(&logic),
+        "C++ selectTeamToBuild has no 3-team queue cap"
+    );
+
+    logic.get_player_mut(1).unwrap().set_can_build_units(false);
+    assert!(
+        !ai.can_attempt_team_selection(&logic),
+        "can_build_units=false still gates team selection"
+    );
+}
+
+#[test]
+fn skirmish_base_rotation_pivots_on_last_cc_and_gates_on_head_entry() {
+    let mut logic = crate::game_logic::GameLogic::new();
+    logic.add_player(crate::game_logic::Player::new(1, Team::USA, "USA AI", false));
+    logic.override_world_size(1800.0, 1800.0);
+
+    let mut cc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
+    cc.add_kind_of(crate::game_logic::KindOf::Structure)
+        .add_kind_of(crate::game_logic::KindOf::CommandCenter)
+        .set_health(5000.0);
+    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    let mut pp = crate::game_logic::ThingTemplate::new("AmericaPowerPlant");
+    pp.add_kind_of(crate::game_logic::KindOf::Structure)
+        .set_health(1000.0);
+    logic.templates.insert("AmericaPowerPlant".into(), pp);
+
+    let ai_data = AiDataView::from_world(&logic);
+    let start_pos = Vec3::new(100.0, 0.0, 100.0);
+
+    // Case 1: Head is a CC and a second CC appears later -> pivot on LAST CC.
+    let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+    let pads = ai
+        .prepare_skirmish_new_map(
+            &logic,
+            &ai_data,
+            start_pos,
+            vec![
+                SideBuildPad {
+                    template: "AmericaCommandCenter".into(),
+                    position: Vec3::new(0.0, 0.0, 0.0),
+                    rebuilds: -1,
+                    initially_built: false,
+                    automatically_build: true,
+                },
+                SideBuildPad {
+                    template: "AmericaCommandCenter".into(),
+                    position: Vec3::new(100.0, 0.0, 0.0),
+                    rebuilds: -1,
+                    initially_built: false,
+                    automatically_build: true,
+                },
+                SideBuildPad {
+                    template: "AmericaPowerPlant".into(),
+                    position: Vec3::new(150.0, 0.0, 0.0),
+                    rebuilds: -1,
+                    initially_built: false,
+                    automatically_build: true,
+                },
+            ],
+        )
+        .expect("rotated pads");
+    let last_cc_pos = pads[1].0.position;
+    let pp_pos = pads[2].0.position;
+    assert!(
+        (last_cc_pos - start_pos).length() < 0.01,
+        "last CC must land at start_pos, got {last_cc_pos:?}"
+    );
+    let pp_dist = (pp_pos - start_pos).length();
+    assert!(
+        (pp_dist - 50.0).abs() < 0.05,
+        "PowerPlant must sit 50 units from start_pos (pivoted on last CC), got {pp_dist}"
+    );
+
+    // Case 2: Head is NOT a CC (CC is second) -> C++ skips rotating all entries.
+    let mut ai2 = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+    let unrotated = ai2
+        .prepare_skirmish_new_map(
+            &logic,
+            &ai_data,
+            start_pos,
+            vec![
+                SideBuildPad {
+                    template: "AmericaPowerPlant".into(),
+                    position: Vec3::new(250.0, 0.0, 320.0),
+                    rebuilds: -1,
+                    initially_built: false,
+                    automatically_build: true,
+                },
+                SideBuildPad {
+                    template: "AmericaCommandCenter".into(),
+                    position: Vec3::new(100.0, 0.0, 0.0),
+                    rebuilds: -1,
+                    initially_built: false,
+                    automatically_build: true,
+                },
+            ],
+        )
+        .expect("unrotated pads");
+    assert_eq!(
+        unrotated[0].0.position,
+        Vec3::new(250.0, 0.0, 320.0),
+        "when build-list head is not a CC, entries must not be rotated/translated"
+    );
+    assert_eq!(unrotated[1].0.position, Vec3::new(100.0, 0.0, 0.0));
+}

@@ -1155,6 +1155,7 @@ impl GameLogic {
             0,
             launch,
             &points,
+            &self.logic_random,
         );
         self.scud_storm_missile_flight_reg
             .scheduled

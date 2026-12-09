@@ -168,7 +168,10 @@ impl HostSpecialPowerStrikeRegistry {
                     } else if strike.kind.is_scatter_multi_strike() {
                         artillery_shell_impact_frame(strike.activate_frame, idx)
                     } else if strike.kind.is_scud_multi_strike() {
-                        scud_missile_impact_frame(strike.activate_frame, idx)
+                        strike
+                            .activate_frame
+                            .saturating_add(SCUD_STORM_PRE_ATTACK_FRAMES)
+                            .saturating_add(idx.saturating_mul(SCUD_STORM_DELAY_BETWEEN_MAX_FRAMES))
                     } else {
                         carpet_bomb_impact_frame_for_tier(
                             strike.activate_frame,

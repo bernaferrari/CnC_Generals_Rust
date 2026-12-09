@@ -869,6 +869,41 @@ impl HostSpecialPowerStrikeRegistry {
         phase: HostStrikePhase,
         carrier_artillery: bool,
     ) -> u32 {
+        let fallback_random = game_engine::common::random_value::SessionRandom::default();
+        self.queue_with_all_tiers_and_random(
+            kind,
+            source_object,
+            source_team,
+            target_position,
+            activate_frame,
+            artillery_tier,
+            spectre_tier,
+            scud_anthrax_tier,
+            a10_tier,
+            phase,
+            carrier_artillery,
+            &fallback_random,
+        )
+    }
+
+    /// Queue with Artillery + Spectre + ScudStorm anthrax tiers using the
+    /// owning world's shared logic RNG (`Weapon.cpp:475-487`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn queue_with_all_tiers_and_random(
+        &mut self,
+        kind: HostSuperweaponKind,
+        source_object: ObjectId,
+        source_team: Team,
+        target_position: Vec3,
+        activate_frame: u32,
+        artillery_tier: ArtilleryBarrageScienceTier,
+        spectre_tier: SpectreGunshipScienceTier,
+        scud_anthrax_tier: ScudStormAnthraxTier,
+        a10_tier: A10StrikeScienceTier,
+        phase: HostStrikePhase,
+        carrier_artillery: bool,
+        random: &game_engine::common::random_value::SessionRandom,
+    ) -> u32 {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1).max(1);
         // First multi-strike shell/bomb/missile due frame residual.
@@ -1003,11 +1038,16 @@ impl HostSpecialPowerStrikeRegistry {
                     .unwrap_or_default()
             };
             let mut frames = Vec::with_capacity(points.len());
+            let mut scud_frame = activate_frame.saturating_add(SCUD_STORM_PRE_ATTACK_FRAMES);
             for i in 0..points.len() as u32 {
                 let shell_frame = if kind.is_scatter_multi_strike() {
                     artillery_shell_impact_frame(activate_frame, i)
                 } else if kind.is_scud_multi_strike() {
-                    scud_missile_impact_frame(activate_frame, i)
+                    if i > 0 {
+                        scud_frame =
+                            scud_frame.saturating_add(scud_delay_between_frames(i, random));
+                    }
+                    scud_frame
                 } else {
                     carpet_bomb_impact_frame_for_tier(activate_frame, i, strike.carpet_tier)
                 };

@@ -205,6 +205,14 @@ impl Default for AIData {
 
 impl AIData {
     pub fn add_side_info(&mut self, info: AiSideInfo) {
+        if let Some(existing) = self
+            .side_info
+            .iter_mut()
+            .find(|existing| existing.side == info.side)
+        {
+            *existing = info;
+            return;
+        }
         self.side_info.push(info);
     }
 
@@ -708,6 +716,13 @@ fn parse_ai_data_retaliation_friends_radius(
 
 fn parse_ai_data_side_info(ini: &mut INI, data: &mut AIData, tokens: &[&str]) -> INIResult<()> {
     let side = tokens.first().ok_or(INIError::InvalidData)?.to_string();
+    // C++ AI.cpp:206-216 (`parseSideInfo`): reuse an existing entry for the
+    // same side so later SideInfo blocks merge on top and override present
+    // fields while preserving earlier values for absent fields.
+    if let Some(existing) = data.side_info.iter_mut().find(|info| info.side == side) {
+        ini.init_from_ini_with_fields(existing, AI_SIDE_INFO_FIELDS)?;
+        return Ok(());
+    }
     let mut info = AiSideInfo::default();
     info.side = side;
     ini.init_from_ini_with_fields(&mut info, AI_SIDE_INFO_FIELDS)?;
@@ -1140,4 +1155,42 @@ fn parse_ai_data_into_store(ini: &mut INI, store: &mut AIDataStore) -> INIResult
 
     ini.init_from_ini_with_fields(active, AI_DATA_FIELDS)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_side_info_blocks_merge_preserving_earlier_fields() {
+        let text = r#"
+AIData
+  SideInfo America
+    ResourceGatherersEasy = 1
+    ResourceGatherersNormal = 2
+    BaseDefenseStructure1 = AmericaPatriotBattery
+  End
+  SideInfo America
+    ResourceGatherersHard = 3
+    BaseDefenseStructure1 = ModAmericaPatriot
+  End
+End
+"#;
+        let mut ini = INI::new();
+        ini.set_owned_ai_data_store_target(AIDataStore::default());
+        ini.with_inline_source(text, |ini| ini.parse_current_file())
+            .expect("parse AIData");
+        let store = ini.take_owned_ai_data_store_target().expect("owned store");
+        let active = store.get_active().expect("active AIData");
+        assert_eq!(active.side_info.len(), 1, "repeated SideInfo must merge into one entry");
+        let america = &active.side_info[0];
+        assert_eq!(america.side, "America");
+        assert_eq!(america.easy, 1, "absent earlier field must be retained");
+        assert_eq!(america.normal, 2, "absent earlier field must be retained");
+        assert_eq!(america.hard, 3, "later field must be applied");
+        assert_eq!(
+            america.base_defense_structure_1, "ModAmericaPatriot",
+            "later field must override earlier value"
+        );
+    }
 }

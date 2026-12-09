@@ -113,7 +113,7 @@ impl GameLogic {
         };
         // Authored SCUD dispatches an AI order now; its weapon owns all
         // later effects. Completed = dispatch recorded, no registry impact.
-        let id = self.special_power_strikes.queue_with_all_tiers(
+        let id = self.special_power_strikes.queue_with_all_tiers_and_random(
             kind,
             source_object,
             source_team,
@@ -129,6 +129,7 @@ impl GameLogic {
                 HostStrikePhase::Queued
             },
             kind == HostSuperweaponKind::ArtilleryBarrage,
+            &self.logic_random,
         );
         if kind == HostSuperweaponKind::ParticleCannon
             && let Some(strike) = self.special_power_strikes.get_mut(id)

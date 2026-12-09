@@ -1353,10 +1353,11 @@ impl AIPlayer {
                     }
                 }
             }
-            // C++ AIPlayer.cpp:2944-2948 — only AISkirmishPlayer randomizes.
+            // C++ AIPlayer.cpp:2944-2948 — only AISkirmishPlayer randomizes,
+            // drawing once from GameLogicRandomValue(0, limit).
             // Campaign/script AIPlayer always buys SkillSet1 (selector 0).
             if self.receiving_is_skirmish_ai(game_logic) {
-                self.skillset_selector = self.placement_rng.next_int(0, limit);
+                self.skillset_selector = AiWorldView::new(game_logic).logic_random_next_int(0, limit);
             } else {
                 self.skillset_selector = 0;
             }
@@ -1483,11 +1484,13 @@ impl AIPlayer {
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
     ) -> bool {
-        self.team_queue.len() < 3
-            && game_logic
-                .ai_view()
-                .get_player(self.player_id)
-                .is_none_or(|player| player.can_build_units)
+        // C++ AIPlayer::selectTeamToBuild (AIPlayer.cpp:1630-1711) has no
+        // queue-length cap; gating is solely per-prototype limits, factories,
+        // money, and `Player::getCanBuildUnits`.
+        game_logic
+            .ai_view()
+            .get_player(self.player_id)
+            .is_none_or(|player| player.can_build_units)
     }
 
     #[cfg(test)]

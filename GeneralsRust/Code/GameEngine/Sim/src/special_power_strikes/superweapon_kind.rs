@@ -582,7 +582,13 @@ pub fn multi_strike_last_impact_frame(
         // Default America Payload 15 residual (tier-aware path uses ocl_shell_frames).
         carpet_bomb_impact_frame(activate_frame, CARPET_BOMB_COUNT.saturating_sub(1))
     } else if kind.is_scud_multi_strike() {
-        scud_missile_impact_frame(activate_frame, SCUD_STORM_MISSILE_COUNT.saturating_sub(1))
+        activate_frame
+            .saturating_add(SCUD_STORM_PRE_ATTACK_FRAMES)
+            .saturating_add(
+                SCUD_STORM_MISSILE_COUNT
+                    .saturating_sub(1)
+                    .saturating_mul(SCUD_STORM_DELAY_BETWEEN_MAX_FRAMES),
+            )
     } else {
         activate_frame.saturating_add(kind.impact_delay_frames())
     }
@@ -710,28 +716,40 @@ pub fn artillery_barrage_points_for_tier(
     points
 }
 
-/// Residual DelayBetweenShots frames for ScudStorm missile index.
+/// DelayBetweenShots frames for ScudStorm missile index.
 ///
-/// Retail: DelayBetweenShots Min:100 Max:1000 (ms). Host residual: missile 0
-/// has no inter-shot delay (PreAttack covers first); remaining missiles draw
-/// via pure ADC GameLogicRandomValue algorithm in [min, max] inclusive frames.
-pub fn scud_delay_between_frames(missile_index: u32) -> u32 {
+/// C++ `WeaponTemplate::getDelayBetweenShots` (`Weapon.cpp:475-487`):
+/// retail `DelayBetweenShots Min:100 Max:1000` (ms). Missile 0 has no
+/// inter-shot delay (`PreAttack` covers first); each subsequent missile draws
+/// once from the shared logic RNG in `[min, max]` inclusive frames.
+pub fn scud_delay_between_frames(
+    missile_index: u32,
+    random: &game_engine::common::random_value::SessionRandom,
+) -> u32 {
     if missile_index == 0 {
         return 0;
     }
     let min = SCUD_STORM_DELAY_BETWEEN_MIN_FRAMES as i32;
     let max = SCUD_STORM_DELAY_BETWEEN_MAX_FRAMES as i32;
-    let mut s = HostRandomState::seeded(missile_index.wrapping_add(0x5C1D));
-    s.next_int(min, max).max(0) as u32
+    if min == max {
+        min.max(0) as u32
+    } else {
+        random.next_int(min, max).max(0) as u32
+    }
 }
 
 /// Absolute impact frame for ScudStorm missile `missile_index`.
 ///
-/// Base PreAttackDelay residual + cumulative DelayBetweenShots stagger.
-pub fn scud_missile_impact_frame(activate_frame: u32, missile_index: u32) -> u32 {
+/// Base PreAttackDelay + cumulative DelayBetweenShots stagger drawn from the
+/// shared logic RNG (`Weapon.cpp:475-487`).
+pub fn scud_missile_impact_frame(
+    activate_frame: u32,
+    missile_index: u32,
+    random: &game_engine::common::random_value::SessionRandom,
+) -> u32 {
     let mut frame = activate_frame.saturating_add(SCUD_STORM_PRE_ATTACK_FRAMES);
     for i in 1..=missile_index {
-        frame = frame.saturating_add(scud_delay_between_frames(i));
+        frame = frame.saturating_add(scud_delay_between_frames(i, random));
     }
     frame
 }

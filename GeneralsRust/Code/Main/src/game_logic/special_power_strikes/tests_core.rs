@@ -1761,17 +1761,22 @@ fn scud_storm_multi_missile_scatter_and_poison_residual() {
     assert!((points[4].x - (100.0 + 0.767 * 120.0)).abs() < 0.1);
     assert!((points[4].z - 50.0).abs() < 0.1);
 
-    // Stagger residual: first at PreAttack; later missiles later.
+    // Stagger residual: first at PreAttack; later missiles draw from logic RNG.
+    let scud_rng = game_engine::common::random_value::SessionRandom::default();
     assert_eq!(
-        scud_missile_impact_frame(0, 0),
+        scud_missile_impact_frame(0, 0, &scud_rng),
         SCUD_STORM_PRE_ATTACK_FRAMES
     );
-    assert!(scud_missile_impact_frame(0, 1) > scud_missile_impact_frame(0, 0));
-    assert!(scud_missile_impact_frame(0, 8) > scud_missile_impact_frame(0, 1));
+    let m1 = scud_missile_impact_frame(0, 1, &scud_rng);
+    let m8 = scud_missile_impact_frame(0, 8, &scud_rng);
+    assert!(m1 > SCUD_STORM_PRE_ATTACK_FRAMES);
+    assert!(m8 > m1);
     let last = multi_strike_last_impact_frame(kind, 0, ArtilleryBarrageScienceTier::Level1);
+    assert!(last >= m8);
     assert_eq!(
         last,
-        scud_missile_impact_frame(0, SCUD_STORM_MISSILE_COUNT - 1)
+        SCUD_STORM_PRE_ATTACK_FRAMES
+            + (SCUD_STORM_MISSILE_COUNT - 1) * SCUD_STORM_DELAY_BETWEEN_MAX_FRAMES
     );
 
     // Multi-wave impact + LargePoisonField on complete.

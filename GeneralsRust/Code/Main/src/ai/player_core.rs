@@ -662,12 +662,18 @@ impl AIPlayer {
         for entry in &mut entries {
             if Self::template_is_command_center(game_logic, &entry.template) {
                 entry.initially_built = true;
-                if list_cc.is_none() {
-                    list_cc = Some(entry.position);
-                }
+                // C++ AISkirmishPlayer.cpp:972-980 overwrites buildPos on each
+                // CC entry, so the last CC in the build list wins.
+                list_cc = Some(entry.position);
             }
         }
         let build_pos = list_cc?;
+        // C++ AISkirmishPlayer.cpp:1025-1038 tests `list->getTemplateName()`
+        // (the head entry) before transforming each entry; if the head entry
+        // is not a CommandCenter, no entries are rotated or translated.
+        let rotate_all = entries
+            .first()
+            .is_some_and(|head| Self::template_is_command_center(game_logic, &head.template));
 
         let rotate = Self::aidata_rotate_skirmish_bases(ai_data);
         let (lo, hi) = game_logic.world_bounds();
@@ -710,12 +716,14 @@ impl AIPlayer {
         let mut pads = Vec::with_capacity(entries.len());
         for entry in entries {
             let mut pos = entry.position;
-            pos.x -= build_pos.x;
-            pos.z -= build_pos.z;
-            let new_x = pos.x * c - pos.z * s;
-            let new_z = pos.z * c + pos.x * s;
-            pos.x = new_x + start_pos.x;
-            pos.z = new_z + start_pos.z;
+            if rotate_all {
+                pos.x -= build_pos.x;
+                pos.z -= build_pos.z;
+                let new_x = pos.x * c - pos.z * s;
+                let new_z = pos.z * c + pos.x * s;
+                pos.x = new_x + start_pos.x;
+                pos.z = new_z + start_pos.z;
+            }
             pos.y = 0.0;
 
             let rebuilds = if entry.rebuilds < 0 {
@@ -1001,6 +1009,41 @@ impl AIPlayer {
             .map(|info| info.base_defense_structure1)
     }
 
+    /// C++ `AISkirmishPlayer::buildAIBaseDefense` (`AISkirmishPlayer.cpp:544-555`):
+    /// walk parsed `AIData::side_info` for this player's live side and read
+    /// `m_baseDefenseStructure1`, falling back to the compiled residual table
+    /// only when no `GameLogic` or no parsed `SideInfo` entry for that side exists.
+    pub(super) fn live_base_defense_structure(
+        &self,
+        game_logic: Option<&AiWorldView<'_>>,
+    ) -> Option<String> {
+        use crate::game_logic::host_faction_skirmish_residual::SKIRMISH_AI_SIDE_INFO_RESIDUAL;
+        if let Some(gl) = game_logic {
+            let ai_data = AiDataView::from_source(gl);
+            let side = self
+                .live_player_side(gl)
+                .or_else(|| self.side_info_name().map(str::to_string));
+            if let Some(side) = side.as_deref() {
+                if let Some(info) = ai_data.catalog().and_then(|data| {
+                    data.side_info
+                        .iter()
+                        .find(|info| info.side.eq_ignore_ascii_case(side))
+                }) {
+                    return (!info.base_defense_structure_1.is_empty())
+                        .then(|| info.base_defense_structure_1.clone());
+                }
+                if let Some(info) = SKIRMISH_AI_SIDE_INFO_RESIDUAL
+                    .iter()
+                    .find(|info| info.side.eq_ignore_ascii_case(side))
+                {
+                    return (!info.base_defense_structure1.is_empty())
+                        .then(|| info.base_defense_structure1.to_string());
+                }
+            }
+        }
+        self.base_defense_structure().map(str::to_string)
+    }
+
     pub fn add_building(&mut self, template_name: &str, position: Vec3, max_rebuilds: u32) {
         let mut building = AIBuildingInfo::new(template_name.to_string(), position, max_rebuilds);
         // Explicit requests (tests / leftover script stamp) are priority pads,
@@ -1049,11 +1092,12 @@ impl AIPlayer {
     pub(super) fn queue_front_base_defense(&mut self, game_logic: Option<&GameLogic>) {
         let game_logic = game_logic.map(AiWorldView::new);
         let game_logic = game_logic.as_ref();
-        let Some(defense) = self.base_defense_structure() else {
+        let Some(defense) = self.live_base_defense_structure(game_logic) else {
             return;
         };
-        if let Some(position) = self.place_next_base_defense_structure(game_logic, defense, false) {
-            self.add_layout_building(defense, position, UNLIMITED_REBUILDS);
+        if let Some(position) = self.place_next_base_defense_structure(game_logic, &defense, false)
+        {
+            self.add_layout_building(&defense, position, UNLIMITED_REBUILDS);
         }
     }
 
@@ -1065,10 +1109,10 @@ impl AIPlayer {
     ) -> bool {
         let game_logic = game_logic.map(AiWorldView::new);
         let game_logic = game_logic.as_ref();
-        let Some(defense) = self.base_defense_structure() else {
+        let Some(defense) = self.live_base_defense_structure(game_logic) else {
             return false;
         };
-        self.build_script_base_defense_structure_in_view(game_logic, defense, flank)
+        self.build_script_base_defense_structure_in_view(game_logic, &defense, flank)
     }
 
     /// C++ `AISkirmishPlayer::buildAIBaseDefenseStructure` — script
@@ -1099,15 +1143,35 @@ impl AIPlayer {
 
     /// Approach goal for the defense fan.
     ///
-    /// C++ `buildAIBaseDefenseStructure` (`AISkirmishPlayer.cpp:599-609`):
-    /// closest Center/Flank/Backdoor waypoint, else enemy structure bounds
-    /// center for front, else abort for flank.
+    /// C++ `buildAIBaseDefenseStructure` (`AISkirmishPlayer.cpp:588-609`,
+    /// `Scripts.h:31-33`): closest `Center`/`Flank`/`Backdoor` + `(mpStartIndex + 1)`
+    /// waypoint from `m_baseCenter`; if none exists, abort for flank or fall
+    /// back to enemy structure bounds center for front.
     pub(super) fn approach_goal(
         &self,
         game_logic: Option<&AiWorldView<'_>>,
         flank: bool,
     ) -> Option<Vec3> {
         if let Some(gl) = game_logic {
+            if let Some(player) = gl.get_player(self.player_id) {
+                let mp_start = player.start_position + 1;
+                let path_label = if flank {
+                    if self.cur_flank_base_defense & 1 != 0 {
+                        format!("Flank{mp_start}")
+                    } else {
+                        format!("Backdoor{mp_start}")
+                    }
+                } else {
+                    format!("Center{mp_start}")
+                };
+                if let Some(way_pos) = gl.closest_waypoint_on_path_host(self.base_center, &path_label)
+                {
+                    return Some(way_pos);
+                }
+            }
+            if flank {
+                return None;
+            }
             if let Some(enemy_id) = self.enemy_player_id {
                 if gl.get_player(enemy_id).is_some() {
                     return Some(self.find_enemy_base_center(gl, enemy_id));
@@ -1158,7 +1222,13 @@ impl AIPlayer {
             offset_x *= defense_distance;
             offset_z *= defense_distance;
 
-            let structure_radius = 20.0;
+            // C++ AISkirmishPlayer.cpp:619:
+            // `structureRadius = tTemplate->getTemplateGeometryInfo().getBoundingCircleRadius()`.
+            let structure_radius = game_logic
+                .and_then(|gl| gl.template(thing_name))
+                .map(|t| t.geometry_info.bounding_circle_radius())
+                .filter(|&r| r > 0.0)
+                .unwrap_or(20.0);
             let base_circumference = 2.0 * std::f32::consts::PI * defense_distance.max(1.0);
             let angle_offset =
                 2.0 * std::f32::consts::PI * (structure_radius * 4.0 / base_circumference);
@@ -1228,7 +1298,7 @@ impl AIPlayer {
         };
         let name = building.template_name.clone();
         let position = building.position;
-        if self.base_defense_structure() != Some(name.as_str()) {
+        if self.live_base_defense_structure(Some(game_logic)).as_deref() != Some(name.as_str()) {
             return;
         }
         if game_logic.is_location_legal_to_build(self.player_id, position, &name) {

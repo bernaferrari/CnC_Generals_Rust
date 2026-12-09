@@ -221,6 +221,7 @@ impl HostScudStormMissileFlightRegistry {
         team_ordinal: u8,
         launch: Vec3,
         targets: &[Vec3],
+        random: &game_engine::common::random_value::SessionRandom,
     ) {
         use crate::game_logic::special_power_strikes::{
             SCUD_STORM_PRE_ATTACK_FRAMES, scud_delay_between_frames,
@@ -228,7 +229,7 @@ impl HostScudStormMissileFlightRegistry {
         let mut frame = activate_frame.saturating_add(SCUD_STORM_PRE_ATTACK_FRAMES);
         for (i, target) in targets.iter().enumerate() {
             if i > 0 {
-                frame = frame.saturating_add(scud_delay_between_frames(i as u32));
+                frame = frame.saturating_add(scud_delay_between_frames(i as u32, random));
             }
             self.pending.push(PendingScudMissileSpawn {
                 spawn_frame: frame,
@@ -283,7 +284,8 @@ mod tests {
 
         let mut reg = HostScudStormMissileFlightRegistry::new();
         let pts = scud_storm_points(Vec3::new(100.0, 0.0, 0.0));
-        reg.schedule_wave(0, 1, 0, Vec3::ZERO, &pts);
+        let rng = game_engine::common::random_value::SessionRandom::default();
+        reg.schedule_wave(0, 1, 0, Vec3::ZERO, &pts, &rng);
         assert_eq!(reg.pending.len(), 9);
         assert_eq!(
             reg.pending[0].spawn_frame,
@@ -292,6 +294,66 @@ mod tests {
         assert!(reg.pending[1].spawn_frame > reg.pending[0].spawn_frame);
         assert_eq!(reg.cancel_unlaunched_for_source(1), 9);
         assert!(reg.pending.is_empty());
+
+        // C++ Weapon.cpp:475-487: each inter-missile delay draws once from the
+        // shared logic RNG stream in [min, max] frames.
+        let scripted_rng = game_engine::common::random_value::SessionRandom::default();
+        let min = crate::game_logic::special_power_strikes::SCUD_STORM_DELAY_BETWEEN_MIN_FRAMES as i32;
+        let max = crate::game_logic::special_power_strikes::SCUD_STORM_DELAY_BETWEEN_MAX_FRAMES as i32;
+        let scripted_delays = [4i32, 7, 11, 5, 9, 13, 6, 8];
+        for &d in &scripted_delays {
+            scripted_rng.script_int(min, max, d);
+        }
+        reg.schedule_wave(10, 2, 0, Vec3::ZERO, &pts, &scripted_rng);
+        assert_eq!(
+            scripted_rng.script_remaining(),
+            0,
+            "schedule_wave must consume exactly one logic RNG draw per inter-missile delay"
+        );
+        let mut expected_frame =
+            10 + crate::game_logic::special_power_strikes::SCUD_STORM_PRE_ATTACK_FRAMES;
+        assert_eq!(reg.pending[0].spawn_frame, expected_frame);
+        for (i, &delay) in scripted_delays.iter().enumerate() {
+            expected_frame += delay as u32;
+            assert_eq!(reg.pending[i + 1].spawn_frame, expected_frame);
+        }
+        assert_eq!(reg.cancel_unlaunched_for_source(2), 9);
+
+        // Strike registry queue_with_all_tiers_and_random also draws linearly
+        // from the shared logic RNG (one draw per inter-missile gap).
+        let strike_rng = game_engine::common::random_value::SessionRandom::default();
+        for &d in &scripted_delays {
+            strike_rng.script_int(min, max, d);
+        }
+        let mut strikes =
+            crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistry::new();
+        let strike_id = strikes.queue_with_all_tiers_and_random(
+            crate::game_logic::special_power_strikes::HostSuperweaponKind::ScudStorm,
+            crate::game_logic::ObjectId(1),
+            crate::game_logic::Team::GLA,
+            Vec3::new(100.0, 0.0, 0.0),
+            10,
+            crate::game_logic::special_power_strikes::ArtilleryBarrageScienceTier::Level1,
+            crate::game_logic::special_power_strikes::SpectreGunshipScienceTier::Level2,
+            crate::game_logic::special_power_strikes::ScudStormAnthraxTier::Base,
+            crate::game_logic::special_power_strikes::A10StrikeScienceTier::Level1,
+            crate::game_logic::special_power_strikes::HostStrikePhase::Queued,
+            false,
+            &strike_rng,
+        );
+        assert_eq!(
+            strike_rng.script_remaining(),
+            0,
+            "ScudStorm strike queue must consume one logic RNG draw per inter-missile gap"
+        );
+        let strike = strikes.get(strike_id).expect("queued scud strike");
+        let mut expected_shell =
+            10 + crate::game_logic::special_power_strikes::SCUD_STORM_PRE_ATTACK_FRAMES;
+        assert_eq!(strike.ocl_shell_frames[0], expected_shell);
+        for (i, &delay) in scripted_delays.iter().enumerate() {
+            expected_shell += delay as u32;
+            assert_eq!(strike.ocl_shell_frames[i + 1], expected_shell);
+        }
 
         let mut d = HostScudStormMissileFlightData::start(
             Vec3::new(0.0, 0.0, 0.0),
