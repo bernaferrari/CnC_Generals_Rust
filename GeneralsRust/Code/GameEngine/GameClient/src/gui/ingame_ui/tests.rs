@@ -1206,6 +1206,7 @@ mod tests {
                 crate::gui::font::FontDesc::new("Courier New", 12, false),
             ],
             0.7,
+            1,
         );
         start_military_subtitle(&mut hud, "SCRIPT:Typed", 5000, 1, &mut wm);
         let mut visible = 0;
@@ -1240,6 +1241,7 @@ mod tests {
                 crate::gui::font::FontDesc::new("Courier New", 12, false),
             ],
             0.7,
+            1,
         );
         let frame = TheGameLogic::get_frame();
         start_military_subtitle(&mut hud, "SCRIPT:Briefing", 5000, frame, &mut wm);

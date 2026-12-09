@@ -77,7 +77,9 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> [Vec<ScienceButtonSta
     let facts = content.science_facts_ref();
     let sciences = facts.definitions();
     let access = PlayerScienceAccess { player, facts };
-    let freeze_set = |set: &game_engine::common::ini::ini_command_set::CommandSet, limit: usize| {
+    let freeze_set = |set: &game_engine::common::ini::ini_command_set::CommandSet,
+                      limit: usize,
+                      hide_invalid_science: bool| {
         (0..limit)
             .map(|slot| {
                 let name = logic
@@ -103,7 +105,12 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> [Vec<ScienceButtonSta
                     is_enabled: false,
                     is_purchased: false,
                 };
+                if science == SCIENCE_INVALID {
+                    state.is_hidden = hide_invalid_science;
+                    return state;
+                }
                 let Some(name) = facts.name(science) else {
+                    state.is_hidden = hide_invalid_science;
                     return state;
                 };
                 if player.is_science_disabled(name) {
@@ -124,9 +131,9 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> [Vec<ScienceButtonSta
             .collect()
     };
     [
-        freeze_set(rank1, MAX_PURCHASE_SCIENCE_RANK_1),
-        freeze_set(rank3, MAX_PURCHASE_SCIENCE_RANK_3),
-        freeze_set(rank8, MAX_PURCHASE_SCIENCE_RANK_8),
+        freeze_set(rank1, MAX_PURCHASE_SCIENCE_RANK_1, false),
+        freeze_set(rank3, MAX_PURCHASE_SCIENCE_RANK_3, true),
+        freeze_set(rank8, MAX_PURCHASE_SCIENCE_RANK_8, true),
     ]
 }
 

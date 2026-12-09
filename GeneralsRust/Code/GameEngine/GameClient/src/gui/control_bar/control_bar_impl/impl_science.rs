@@ -768,11 +768,11 @@ impl ControlBar {
         };
 
         let rank1_buttons =
-            self.science_buttons_from_set(&player, &store, &common_bar, &set1, MAX_PURCHASE_SCIENCE_RANK_1);
+            self.science_buttons_from_set(&player, &store, &common_bar, &set1, MAX_PURCHASE_SCIENCE_RANK_1, false);
         let rank3_buttons =
-            self.science_buttons_from_set(&player, &store, &common_bar, &set3, MAX_PURCHASE_SCIENCE_RANK_3);
+            self.science_buttons_from_set(&player, &store, &common_bar, &set3, MAX_PURCHASE_SCIENCE_RANK_3, true);
         let rank8_buttons =
-            self.science_buttons_from_set(&player, &store, &common_bar, &set8, MAX_PURCHASE_SCIENCE_RANK_8);
+            self.science_buttons_from_set(&player, &store, &common_bar, &set8, MAX_PURCHASE_SCIENCE_RANK_8, true);
         self.science_state.rank1_buttons = rank1_buttons;
         self.science_state.rank3_buttons = rank3_buttons;
         self.science_state.rank8_buttons = rank8_buttons;
@@ -787,6 +787,7 @@ impl ControlBar {
         common_bar: &game_engine::common::ini::ini_command_button::ControlBar,
         command_set: &game_engine::common::ini::ini_command_set::CommandSet,
         limit: usize,
+        hide_invalid_science: bool,
     ) -> Vec<ScienceButtonState> {
         let hidden_slot = || ScienceButtonState {
             command_name: String::new(),
@@ -817,23 +818,23 @@ impl ControlBar {
             let mut is_hidden = false;
             let mut is_enabled = false;
             let mut is_purchased = false;
-            if science != SCIENCE_INVALID {
-                if player.is_science_disabled(science) {
-                    is_enabled = false;
-                } else if player.is_science_hidden(science) {
+            if science == SCIENCE_INVALID {
+                is_hidden = hide_invalid_science;
+            } else if player.is_science_disabled(science) {
+                is_enabled = false;
+            } else if player.is_science_hidden(science) {
+                is_hidden = true;
+            } else {
+                let cost = store.get_science_purchase_cost(science);
+                if !player.has_science(science)
+                    && store.player_has_prereqs_for_science(player, science)
+                    && cost <= player.get_science_purchase_points()
+                {
+                    is_enabled = true;
+                }
+                is_purchased = player.has_science(science);
+                if !store.player_has_root_prereqs_for_science(player, science) {
                     is_hidden = true;
-                } else {
-                    let cost = store.get_science_purchase_cost(science);
-                    if !player.has_science(science)
-                        && store.player_has_prereqs_for_science(player, science)
-                        && cost <= player.get_science_purchase_points()
-                    {
-                        is_enabled = true;
-                    }
-                    is_purchased = player.has_science(science);
-                    if !store.player_has_root_prereqs_for_science(player, science) {
-                        is_hidden = true;
-                    }
                 }
             }
             buttons.push(ScienceButtonState {
