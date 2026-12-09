@@ -3372,6 +3372,90 @@ fn cia_intelligence_looker_follows_moving_enemy() {
     }
 }
 
+#[test]
+fn cia_intelligence_expiry_clears_only_expiring_spy_player_bit() {
+    // C++ SpyVisionUpdate::doActivationWork (SpyVisionUpdate.cpp:176-183):
+    // expiry calls setUnitsVisionSpied(FALSE, kindof, spyingPlayerIndex) —
+    // per-spy-player bit clear. With two spies from DIFFERENT players
+    // covering one unit, the first expiry must leave the second spy's bit
+    // set; clearing the whole mask would strip vision the second player
+    // still owns.
+    use crate::game_logic::host_cia_intelligence::CIA_INTELLIGENCE_DURATION_FRAMES;
+
+    let mut logic = GameLogic::new();
+    {
+        let shroud_manager = logic.world_services.shroud();
+        let mut shroud = shroud_manager.lock().expect("shroud");
+        shroud.clear_all();
+        shroud.init_shroud_grid(1024.0, 1024.0);
+    }
+    let mut usa = Player::new(0, Team::USA, "USA", true);
+    usa.resources.supplies = 1000;
+    logic.add_player(usa);
+    let mut gla = Player::new(1, Team::GLA, "GLA", true);
+    gla.resources.supplies = 1000;
+    logic.add_player(gla);
+    ensure_test_tank_template(&mut logic);
+
+    let usa_caster = logic
+        .create_object("TestTank", Team::USA, Vec3::new(10.0, 0.0, 10.0))
+        .expect("usa caster");
+    let gla_caster = logic
+        .create_object("TestTank", Team::GLA, Vec3::new(20.0, 0.0, 20.0))
+        .expect("gla caster");
+    let enemy = logic
+        .create_object("TestTank", Team::China, Vec3::new(400.0, 0.0, 400.0))
+        .expect("enemy");
+
+    // Player 0 spies at frame 0 (expires at DURATION); player 1 spies at
+    // frame 100 (expires at DURATION + 100).
+    logic.frame = 0;
+    assert!(logic.activate_cia_intelligence(0, Team::USA, Some(usa_caster)));
+    logic.frame = 100;
+    assert!(logic.activate_cia_intelligence(1, Team::GLA, Some(gla_caster)));
+    assert_eq!(logic.cia_intelligence().active_count(), 2);
+    assert!(
+        logic.host_object(enemy).unwrap().is_vision_spied_by_player(0),
+        "usa spy bit set"
+    );
+    assert!(
+        logic.host_object(enemy).unwrap().is_vision_spied_by_player(1),
+        "gla spy bit set"
+    );
+
+    // Expire ONLY the USA scan: the GLA bit must survive.
+    logic.frame = CIA_INTELLIGENCE_DURATION_FRAMES + 1;
+    logic.update_cia_intelligence();
+    assert_eq!(logic.cia_intelligence().active_count(), 1);
+    assert!(
+        !logic.host_object(enemy).unwrap().is_vision_spied_by_player(0),
+        "expired usa spy bit must clear"
+    );
+    assert!(
+        logic.host_object(enemy).unwrap().is_vision_spied_by_player(1),
+        "active gla spy bit must survive the usa expiry"
+    );
+
+    // Expire the GLA scan: both bits now clear.
+    logic.frame = CIA_INTELLIGENCE_DURATION_FRAMES + 101;
+    logic.update_cia_intelligence();
+    assert_eq!(logic.cia_intelligence().active_count(), 0);
+    assert!(
+        !logic.host_object(enemy).unwrap().is_vision_spied_by_player(1),
+        "expired gla spy bit must clear"
+    );
+    assert!(
+        logic.host_object(enemy).unwrap().vision_spies.is_empty(),
+        "no spy bits remain after both expiries"
+    );
+
+    if let Ok(mut shroud) = logic.world_services.shroud().lock() {
+        shroud.clear_all();
+        shroud.init_shroud_grid(1.0, 1.0);
+        shroud.clear_all();
+    }
+}
+
 #[path = "supply_and_superweapons/firewall_special_power.rs"]
 mod firewall_special_power;
 

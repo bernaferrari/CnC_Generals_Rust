@@ -269,20 +269,21 @@ impl GameLogic {
         }
 
         let cleared = self.cia_intelligence.prune_expired(self.frame);
-        // Clear vision_spied residual marks only if no other active spy still covers them.
-        for obj_id in cleared {
-            let still_spied = self
-                .cia_intelligence
-                .active_scans()
-                .iter()
-                .any(|a| a.is_object_spied(obj_id));
-            if still_spied {
-                continue;
-            }
+        // C++ SpyVisionUpdate::update → doActivationWork(FALSE)
+        // (SpyVisionUpdate.cpp:142-183): expiry calls
+        // player->setUnitsVisionSpied(FALSE, kindof, spyingPlayerIndex) for
+        // every enemy player, i.e. it clears only the EXPIRING spy's own
+        // per-player bit — never the whole mask. Object::m_visionSpiedBy is
+        // refcounted, so each scan's expiry exactly balances the increment
+        // its own activation applied; bits of other players whose scans
+        // still cover the unit stay set.
+        for (obj_id, player_id) in cleared {
             if let Some(obj) = self.objects.get_mut(&obj_id) {
-                // Clear all spy player bits that no longer have an active residual.
-                // Residual simplification: clear full mask when no active spy covers unit.
-                obj.vision_spies = Default::default();
+                obj.set_vision_spied_by_player_with_partition_owner(
+                    player_id,
+                    false,
+                    &mut self.partition_manager,
+                );
             }
         }
         if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.world_services.shroud()).lock() {

@@ -3028,6 +3028,124 @@ fn live_ai_fires_ready_superweapon_at_enemy_cluster() {
     );
 }
 
+fn two_ready_particle_cannons() -> (
+    crate::game_logic::GameLogic,
+    crate::game_logic::ObjectId,
+    crate::game_logic::ObjectId,
+) {
+    use crate::game_logic::{
+        GameLogic, KindOf, Player, SpecialPowerModuleKind, SpecialPowerModuleMetadata, Team,
+        ThingTemplate,
+    };
+
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(1, Team::USA, "USA AI", false));
+    logic.add_player(Player::new(2, Team::GLA, "GLA", true));
+
+    let mut puc = ThingTemplate::new("AiSwPuc2");
+    puc.set_health(4000.0);
+    puc.add_kind_of(KindOf::Structure);
+    puc.add_kind_of(KindOf::FSSuperweapon);
+    puc.special_power_modules.push(SpecialPowerModuleMetadata {
+        source_index: 0,
+        module_tag: Some("ModuleTag_SpecialPower".into()),
+        module_kind: SpecialPowerModuleKind::OclSpecialPower,
+        special_power_template: "SuperweaponParticleUplinkCannon".into(),
+        special_power_template_id: 1,
+        command_power: Some(crate::command_system::SpecialPowerType::ParticleCannon),
+        reload_time_frames: 0,
+        required_science: None,
+        public_timer: true,
+        shared_n_sync: false,
+        shortcut_power: false,
+        update_module_starts_attack: false,
+        starts_paused: false,
+        scripted_special_power_only: false,
+        cash_bounty: None,
+    });
+    logic.templates.insert("AiSwPuc2".into(), puc);
+
+    let mut barracks = ThingTemplate::new("AiSwBarracks2");
+    barracks.set_health(1000.0);
+    barracks.set_cost(500, 0);
+    barracks.add_kind_of(KindOf::Structure);
+    barracks.add_kind_of(KindOf::Attackable);
+    logic.templates.insert("AiSwBarracks2".into(), barracks);
+
+    let caster_a = logic
+        .create_object("AiSwPuc2", Team::USA, glam::Vec3::new(-40.0, 0.0, 0.0))
+        .expect("puc a");
+    let caster_b = logic
+        .create_object("AiSwPuc2", Team::USA, glam::Vec3::new(-80.0, 0.0, 0.0))
+        .expect("puc b");
+    let _ = logic.create_object("AiSwBarracks2", Team::GLA, glam::Vec3::new(80.0, 0.0, 0.0));
+    (logic, caster_a, caster_b)
+}
+
+#[test]
+fn live_ai_fires_one_superweapon_per_team_instance() {
+    // C++ ScriptActions::doSkirmishFireSpecialPowerAtMostCost
+    // (ScriptActions.cpp:4164-4211): the break at 4207 exits only the
+    // innermost object loop, so every team instance fires its first ready
+    // module. Two ready superweapons in DIFFERENT team instances must both
+    // fire in one action evaluation.
+    let (mut logic, caster_a, caster_b) = two_ready_particle_cannons();
+    logic
+        .host_object_mut(caster_a)
+        .expect("caster a")
+        .team_instance_id = Some(101);
+    logic
+        .host_object_mut(caster_b)
+        .expect("caster b")
+        .team_instance_id = Some(102);
+
+    let mut ai = AIPlayer::new(1, crate::game_logic::Team::USA, AIDifficulty::Medium);
+    ai.enemy_player_id = Some(2);
+    ai.is_active = true;
+    ai.fire_named_special_power(&mut logic, "SuperweaponParticleUplinkCannon");
+    logic.process_commands();
+
+    assert_eq!(
+        logic
+            .special_power_strikes()
+            .pending_of_kind(crate::game_logic::HostSuperweaponKind::ParticleCannon)
+            .len(),
+        2,
+        "each team instance must fire its own ready superweapon"
+    );
+}
+
+#[test]
+fn live_ai_fires_at_most_one_superweapon_per_team_instance() {
+    // Same C++ loop structure: the break at 4207 ends the object loop of the
+    // team instance after the first ready module, so two ready superweapons
+    // in the SAME team instance fire only once per action evaluation.
+    let (mut logic, caster_a, caster_b) = two_ready_particle_cannons();
+    logic
+        .host_object_mut(caster_a)
+        .expect("caster a")
+        .team_instance_id = Some(101);
+    logic
+        .host_object_mut(caster_b)
+        .expect("caster b")
+        .team_instance_id = Some(101);
+
+    let mut ai = AIPlayer::new(1, crate::game_logic::Team::USA, AIDifficulty::Medium);
+    ai.enemy_player_id = Some(2);
+    ai.is_active = true;
+    ai.fire_named_special_power(&mut logic, "SuperweaponParticleUplinkCannon");
+    logic.process_commands();
+
+    assert_eq!(
+        logic
+            .special_power_strikes()
+            .pending_of_kind(crate::game_logic::HostSuperweaponKind::ParticleCannon)
+            .len(),
+        1,
+        "one team instance must fire at most one ready superweapon"
+    );
+}
+
 #[test]
 fn process_building_queue_skips_automatic_layout_pads() {
     // C++ processBaseBuilding never selects automatic pads

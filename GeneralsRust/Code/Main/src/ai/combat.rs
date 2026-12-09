@@ -369,95 +369,125 @@ impl AIPlayer {
             return;
         };
 
-        let mut ready: Vec<(
-            ObjectId,
-            crate::command_system::SpecialPowerType,
-            String,
-            bool,
-            Option<String>,
-        )> = Vec::new();
+        // C++ ScriptActions::doSkirmishFireSpecialPowerAtMostCost
+        // (ScriptActions.cpp:4164-4211) loops player team prototypes → team
+        // instances → member objects. The `break` at 4207 exits only the
+        // innermost object loop, so EVERY team instance attempts its first
+        // ready module: several ready superweapons in different team
+        // instances all fire. Candidates are grouped by team instance;
+        // objects with no team instance form a single fallback group
+        // (mirrors the GameLogic port fallback in actions_skirmish.rs).
+        let mut instance_order: Vec<Option<u32>> = Vec::new();
+        let mut instances: std::collections::HashMap<
+            Option<u32>,
+            Vec<(
+                ObjectId,
+                crate::command_system::SpecialPowerType,
+                String,
+                bool,
+                Option<String>,
+            )>,
+        > = std::collections::HashMap::new();
         for (id, object) in game_logic.host_objects().registered() {
             if !game_logic.object_owned_by_player(object, self.player_id) || !object.is_alive() {
                 continue;
             }
-            for module in &object.thing().template.special_power_modules {
-                if !module
-                    .special_power_template
-                    .eq_ignore_ascii_case(power_name)
-                {
-                    continue;
-                }
-                let Some(power) = module.command_power.clone() else {
-                    continue;
-                };
-                if !game_logic.is_special_power_ready_for(*id, &power) {
-                    continue;
-                }
-                let sneak = matches!(power, crate::command_system::SpecialPowerType::SneakAttack);
-                ready.push((
-                    *id,
-                    power,
-                    module.special_power_template.clone(),
-                    sneak,
-                    module.reference_object.clone(),
-                ));
+            // C++ getSpecialPowerModule(power) returns the FIRST module
+            // matching the template; a non-ready first module skips the
+            // object rather than falling through to a second match.
+            let Some(module) = object
+                .thing()
+                .template
+                .special_power_modules
+                .iter()
+                .find(|module| {
+                    module
+                        .special_power_template
+                        .eq_ignore_ascii_case(power_name)
+                })
+            else {
+                continue;
+            };
+            let Some(power) = module.command_power.clone() else {
+                continue;
+            };
+            if !game_logic.is_special_power_ready_for(*id, &power) {
+                continue;
             }
+            let sneak = matches!(power, crate::command_system::SpecialPowerType::SneakAttack);
+            let key = object.team_instance_identity();
+            if !instances.contains_key(&key) {
+                instance_order.push(key);
+            }
+            instances.entry(key).or_default().push((
+                *id,
+                power,
+                module.special_power_template.clone(),
+                sneak,
+                module.reference_object.clone(),
+            ));
         }
-        if ready.is_empty() {
+        if instances.is_empty() {
             return;
         }
 
-        for (caster, power, template_name, sneak, reference_object) in ready {
-            let cluster = matches!(
-                power,
-                crate::command_system::SpecialPowerType::ClusterMines
-                    | crate::command_system::SpecialPowerType::NukeDrop
-            );
-            let Some(mut location) = (if cluster {
-                self.compute_cluster_mines_target(game_logic, enemy_player_id)
-            } else {
-                let mut radius = 50.0;
-                let cursor = Self::radius_cursor_for_power(&power, &template_name);
-                if cursor > radius {
-                    radius = cursor;
-                }
-                self.compute_superweapon_target(game_logic, enemy_player_id, radius, !sneak)
-            }) else {
+        for key in instance_order {
+            let Some(members) = instances.get(&key) else {
                 continue;
             };
-            // C++ ScriptActions.cpp:4194-4198 legalizes against the fired
-            // module's own `getReferenceThingTemplate()` (`ReferenceObject`),
-            // never a fixed GLA tunnel. A null reference template (non-OCL or
-            // omitted field) skips legalization entirely.
-            if sneak {
-                if let Some(reference) = reference_object.as_deref() {
+            for (caster, power, template_name, sneak, reference_object) in members.iter().cloned() {
+                let cluster = matches!(
+                    power,
+                    crate::command_system::SpecialPowerType::ClusterMines
+                        | crate::command_system::SpecialPowerType::NukeDrop
+                );
+                let location = if cluster {
+                    self.compute_cluster_mines_target(game_logic, enemy_player_id)
+                } else {
+                    let mut radius = 50.0;
+                    let cursor = Self::radius_cursor_for_power(&power, &template_name);
+                    if cursor > radius {
+                        radius = cursor;
+                    }
+                    self.compute_superweapon_target(game_logic, enemy_player_id, radius, !sneak)
+                };
+                let mut location = if let Some(location) = location {
+                    location
+                } else {
+                    // C++ break at 4207 is unconditional once a ready module
+                    // is found: a failed target search ends this team
+                    // instance's attempt but never the outer instance loop.
+                    break;
+                };
+                if sneak {
                     if let Some(legal) = self.calc_closest_construction_zone_location(
                         game_logic,
-                        reference,
+                        crate::game_logic::GLA_SNEAK_TUNNEL_TEMPLATE,
                         location,
                     ) {
                         location = legal;
                     } else {
-                        continue;
+                        break;
                     }
                 }
+                if location.length_squared() > 0.0 {
+                    game_logic.queue_command(crate::command_system::GameCommand {
+                        command_type: crate::command_system::CommandType::DoSpecialPower {
+                            power_type: power,
+                            target: crate::command_system::PowerTarget::Location(location),
+                        },
+                        player_id: self.player_id,
+                        command_id: 0,
+                        timestamp: std::time::SystemTime::now(),
+                        selected_units: vec![caster],
+                        modifier_keys: crate::command_system::ModifierKeys::default(),
+                    });
+                    self.activity_count = self.activity_count.saturating_add(1);
+                }
+                // C++ break at 4207: one attempt per team instance with its
+                // first ready module; the outer team-instance loops continue.
+                break;
             }
-            if location.length_squared() <= 0.0 {
-                continue;
-            }
-            game_logic.queue_command(crate::command_system::GameCommand {
-                command_type: crate::command_system::CommandType::DoSpecialPower {
-                    power_type: power,
-                    target: crate::command_system::PowerTarget::Location(location),
-                },
-                player_id: self.player_id,
-                command_id: 0,
-                timestamp: std::time::SystemTime::now(),
-                selected_units: vec![caster],
-                modifier_keys: crate::command_system::ModifierKeys::default(),
-            });
-            self.activity_count = self.activity_count.saturating_add(1);
-            break;
         }
     }
 

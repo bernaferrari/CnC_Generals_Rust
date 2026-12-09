@@ -222,15 +222,17 @@ impl HostCiaIntelligenceRegistry {
         self.active.push(act);
     }
 
-    /// Drop expired bookkeeping entries. Returns object ids that were spied
-    /// by just-expired activations (for clearing vision_spied residual marks).
-    pub fn prune_expired(&mut self, current_frame: u32) -> Vec<ObjectId> {
+    /// Drop expired bookkeeping entries. Returns `(object_id, player_id)`
+    /// pairs spied by just-expired activations, so expiry clears only the
+    /// expiring spy's own per-player vision bit (C++
+    /// SpyVisionUpdate::doActivationWork(FALSE), SpyVisionUpdate.cpp:176-183).
+    pub fn prune_expired(&mut self, current_frame: u32) -> Vec<(ObjectId, u32)> {
         let mut cleared = Vec::new();
         let mut kept = Vec::with_capacity(self.active.len());
         for act in self.active.drain(..) {
             if act.is_expired(current_frame) {
                 for u in &act.spied_units {
-                    cleared.push(u.object_id);
+                    cleared.push((u.object_id, act.player_id));
                 }
                 self.expirations = self.expirations.saturating_add(1);
             } else {
@@ -320,7 +322,7 @@ mod tests {
         assert!(!reg.is_object_vision_spied(0, ObjectId(99)));
 
         let cleared = reg.prune_expired(CIA_INTELLIGENCE_DURATION_FRAMES);
-        assert_eq!(cleared, vec![ObjectId(42)]);
+        assert_eq!(cleared, vec![(ObjectId(42), 0)]);
         assert_eq!(reg.active_count(), 0);
         assert_eq!(reg.expirations(), 1);
         // Activation history remains after expiry.
