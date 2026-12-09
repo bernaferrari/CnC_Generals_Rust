@@ -29,28 +29,22 @@ pub struct RebuildHoleState {
     /// C++ RebuildHoleBehavior module presence residual: this object is a
     /// rebuild hole. Set once when the crater spawns; never cleared while the
     /// object lives (the completed hole is destroyed, not converted back).
-    #[serde(default)]
     pub present: bool,
     /// C++ `RebuildHoleBehavior::m_rebuildTemplate` as the template name the
     /// behavior's xfer persists (`xferAsciiString` of the template name).
-    #[serde(default)]
     pub template_name: Option<String>,
     /// Absolute frame when the hole may spawn its reconstruction worker.
     /// C++ `m_workerWaitCounter` residual as an absolute deadline; `0` is the
     /// unscheduled sentinel and never elapses.
-    #[serde(default)]
     pub ready_frame: u32,
     /// C++ `RebuildHoleBehavior::m_spawnerObjectID` (`INVALID_ID` as `None`):
     /// the original structure whose death exposed this hole.
-    #[serde(default)]
     pub spawner_id: Option<ObjectId>,
     /// C++ `RebuildHoleBehavior::m_workerID` (`INVALID_ID` as `None`): the
     /// generated unselectable worker performing the reconstruction.
-    #[serde(default)]
     pub worker_id: Option<ObjectId>,
     /// C++ `RebuildHoleBehavior::m_reconstructingID` (`INVALID_ID` as `None`):
     /// the scaffold this hole is currently reconstructing.
-    #[serde(default)]
     pub reconstructing_id: Option<ObjectId>,
 }
 

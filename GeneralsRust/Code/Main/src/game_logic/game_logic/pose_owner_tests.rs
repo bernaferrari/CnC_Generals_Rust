@@ -128,11 +128,7 @@ fn pose_physics_translation_notifies_own_trigger_before_census_case() {
     let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
         .create_world_snapshot(&a)
         .unwrap();
-    let saved = snapshot
-        .object_triggers
-        .iter()
-        .find(|e| e.object_id == aid)
-        .unwrap();
+    let saved = snapshot.objects[&aid].triggers.as_ref().unwrap();
     assert_eq!((saved.i_x, saved.i_y), trigger_pose(&a, aid));
 }
 

@@ -575,9 +575,9 @@ fn continuation_preserves_attack_entry_position_through_save_load() {
     assert!(source.unit_command_attack(attacker, victim).unwrap());
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let ai = serde_json::to_value(&saved.objects[&attacker].modules["ReceivingBaseAI"]).unwrap();
+    let ai = serde_json::to_value(saved.objects[&attacker].modules.base_ai.as_ref().unwrap()).unwrap();
     assert_eq!(
-        ai["BaseAi"]["continuation"]["attack_original_victim_pos"],
+        ai["continuation"]["attack_original_victim_pos"],
         serde_json::json!([40.0, 0.0, 20.0])
     );
     let (mut restored, peer_attacker, peer_victim, peer_next) =
@@ -594,17 +594,14 @@ fn continuation_preserves_attack_entry_position_through_save_load() {
     let mut shifted_save: generals_main::save_load::snapshot::WorldSnapshot =
         generals_save::codec::decode_exact(&generals_save::codec::encode(&saved).unwrap()).unwrap();
     let mut shifted_ai = ai;
-    shifted_ai["BaseAi"]["continuation"]["attack_original_victim_pos"] =
+    shifted_ai["continuation"]["attack_original_victim_pos"] =
         serde_json::json!([120.0, 0.0, 20.0]);
     shifted_save
         .objects
         .get_mut(&attacker)
         .unwrap()
         .modules
-        .insert(
-            "ReceivingBaseAI".into(),
-            serde_json::from_value(shifted_ai).unwrap(),
-        );
+        .base_ai = Some(serde_json::from_value(shifted_ai).unwrap());
     let (mut shifted, _, _, _) = world(30.0, "OriginalPositionWeapon");
     builder
         .restore_from_snapshot(&shifted_save, &mut shifted)

@@ -1,7 +1,7 @@
 //! Long AI state belongs to its receiving world and survives a real Xfer round trip.
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
-use generals_main::save_load::{ModuleSnapshot, SnapshotBuilder, WorldSnapshot};
+use generals_main::save_load::{SnapshotBuilder, WorldSnapshot};
 use glam::Vec3;
 
 fn world() -> GameLogic {
@@ -31,14 +31,14 @@ fn live_ai_continuation_round_trips_without_touching_a_peer() {
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let peer_before = builder.create_world_snapshot(&peer).unwrap();
-    let modules = &snapshot.objects.get(&actor).unwrap().modules;
-    let native = modules
-        .values()
-        .find_map(|module| match module {
-            ModuleSnapshot::BaseAi(value) => Some(serde_json::to_string(value).unwrap()),
-            _ => None,
-        })
-        .expect("live AI source has a native continuation");
+    let native = serde_json::to_string(
+        snapshot.objects[&actor]
+            .modules
+            .base_ai
+            .as_ref()
+            .expect("live AI source has a native continuation"),
+    )
+    .unwrap();
     assert!(
         native.len() > 255,
         "this witness exercises the former one-byte limit"
@@ -54,25 +54,25 @@ fn live_ai_continuation_round_trips_without_touching_a_peer() {
         source.host_object(actor).unwrap().ai_state()
     );
     let restored_snapshot = builder.create_world_snapshot(&restored).unwrap();
-    let restored_native = restored_snapshot.objects[&actor]
-        .modules
-        .values()
-        .find_map(|module| match module {
-            ModuleSnapshot::BaseAi(value) => Some(serde_json::to_string(value).unwrap()),
-            _ => None,
-        })
-        .unwrap();
+    let restored_native = serde_json::to_string(
+        restored_snapshot.objects[&actor]
+            .modules
+            .base_ai
+            .as_ref()
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(restored_native, native);
     let peer_after = builder.create_world_snapshot(&peer).unwrap();
     let peer_native = |snapshot: &WorldSnapshot| {
-        snapshot.objects[&peer_actor]
-            .modules
-            .values()
-            .find_map(|module| match module {
-                ModuleSnapshot::BaseAi(value) => Some(serde_json::to_string(value).unwrap()),
-                _ => None,
-            })
-            .unwrap()
+        serde_json::to_string(
+            snapshot.objects[&peer_actor]
+                .modules
+                .base_ai
+                .as_ref()
+                .unwrap(),
+        )
+        .unwrap()
     };
     assert_eq!(peer_native(&peer_after), peer_native(&peer_before));
 

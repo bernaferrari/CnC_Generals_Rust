@@ -547,13 +547,17 @@ fn direct_snapshot_rejects_foreign_action_definition_before_receiving_mutation()
     let mut snapshot = builder
         .create_world_snapshot(&source)
         .expect("entered source save");
-    let saved = snapshot.objects.get_mut(&id).unwrap()
+    let saved = snapshot
+        .objects
+        .get_mut(&id)
+        .unwrap()
         .modules
-        .get_mut("ReceivingDozerTasks")
+        .dozer_tasks
+        .as_mut()
         .expect("actual source task payload");
     // Corrupt only detached input, never live task/action state.
     let mut value = serde_json::to_value(&*saved).unwrap();
-    value["ActiveDozerTask"]["action"]["task"] = serde_json::to_value(DozerTask::Fortify).unwrap();
+    value["action"]["task"] = serde_json::to_value(DozerTask::Fortify).unwrap();
     *saved = serde_json::from_value(value).unwrap();
     let (mut receiving, _, _) = world();
     receiving.frame = 77;
@@ -885,7 +889,7 @@ fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_o
             .create_world_snapshot(world)
             .unwrap();
         let object = snapshot.objects.get(&builder).unwrap();
-        let module = object.modules.get("ReceivingDozerTasks").unwrap();
+        let module = object.modules.dozer_tasks.as_ref().unwrap();
         generals_save::codec::encode(module).unwrap()
     }
     let (mut source, builder, site) = action_build_world();

@@ -69,8 +69,7 @@ fn malformed_apparent_player_fails_before_replacing_running_world() {
     let (world, id) = identity_world();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&world).unwrap();
-    snapshot.object_disguises.push(ObjectDisguiseSnapshot {
-        object_id: id,
+    snapshot.objects.get_mut(&id).unwrap().disguise = Some(ObjectDisguiseSnapshot {
         disguise_pending_template: "IdentityTank".into(),
         disguise_pending_team: 0,
         disguise_pending_player_id: Some(999),

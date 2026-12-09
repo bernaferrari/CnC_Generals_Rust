@@ -5,10 +5,11 @@ fn validate_cave_tracker(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     snapshot
         .cave_system
         .validate_registered_indices(snapshot.objects.iter().filter_map(|(id, object)| {
-            match object.modules.get("CaveContain") {
-                Some(ModuleSnapshot::CaveContain(payload)) => Some((*id, payload.cave_index)),
-                _ => None,
-            }
+            object
+                .modules
+                .cave_contain
+                .as_ref()
+                .map(|payload| (*id, payload.cave_index))
         }))
         .map_err(SaveLoadError::Corrupted)
 }
@@ -105,7 +106,6 @@ impl SnapshotBuilder {
         super::super::world_codec::validate_entity_records(snapshot)?;
         snapshot.lifecycle_records.validate()?;
         super::super::world_codec::validate_session_records(snapshot)?;
-        super::super::mob_member_persist::validate(snapshot)?;
         // Native input owns squads; validate its typed wire before world mutation.
         let _ = super::super::hotkey_squad_persist::read_typed_control_groups(
             &snapshot.lifecycle_records,
@@ -197,7 +197,6 @@ impl SnapshotBuilder {
         use crate::save_load::snapshot;
         let lifecycle_records = snapshot::LifecycleRecordSnapshots {
             object_order: snapshot::object_order_persist::capture_record(game_logic),
-            subdual: snapshot::subdual_persist::capture_record(game_logic)?,
             supply_drops: snapshot::supply_drop_persist::capture_record(game_logic)?,
             warehouse_crippling: snapshot::warehouse_crippling_persist::capture_record(game_logic)?,
             battle_plans: snapshot::battle_plan_persist::capture_record(game_logic)?,
@@ -212,8 +211,6 @@ impl SnapshotBuilder {
             gps_scrambler: snapshot::gps_scrambler_persist::capture_record(game_logic)?,
             dynamic_shroud: snapshot::dynamic_shroud_persist::capture_record(game_logic)?,
             angry_mob: snapshot::angry_mob_persist::capture_record(game_logic)?,
-            mob_members: snapshot::mob_member_persist::capture(game_logic),
-            power_plant_rods: snapshot::power_plant_rods_persist::capture_record(game_logic)?,
             cleanup_hazard: snapshot::cleanup_hazard_persist::capture_record(game_logic)?,
             bridge_behavior: snapshot::bridge_behavior_persist::capture_record(game_logic)?,
             inferno_fire: snapshot::inferno_fire_persist::capture_record(game_logic)?,
@@ -221,7 +218,6 @@ impl SnapshotBuilder {
             neutron_slow_death: snapshot::neutron_slow_death_persist::capture_record(game_logic)?,
             score_keeper: snapshot::score_keeper_persist::capture_record(game_logic)?,
             garrison_firepoint: snapshot::garrison_firepoint_persist::capture_record(game_logic)?,
-            rebuild_holes: snapshot::rebuild_hole_persist::capture_record(game_logic)?,
             projectile_streams: snapshot::projectile_stream_persist::capture_record(game_logic)?,
             ai_teams: snapshot::ai_team_persist::capture_record(game_logic)?,
             carpet_bomb: snapshot::carpet_bomb_persist::capture_record(game_logic)?,
@@ -230,7 +226,6 @@ impl SnapshotBuilder {
             chinook_ai: snapshot::chinook_ai_persist::capture_record(game_logic)?,
             auto_deposits: snapshot::auto_deposit_persist::capture_record(game_logic)?,
             hacker_income: snapshot::hacker_income_persist::capture_record(game_logic)?,
-            weapon_leech: snapshot::weapon_leech_persist::capture_record(game_logic),
             ..Default::default()
         };
 
@@ -283,15 +278,9 @@ impl SnapshotBuilder {
                 game_logic.host_objects().registered_values().map(|object| object.id),
             ),
             camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
-            object_instance_guards: self.snapshot_object_instance_guards(game_logic),
-            overcharge_active: self.snapshot_overcharge_active(game_logic),
             cia_intelligence: game_logic.cia_intelligence().clone(),
-            vision_spied: self.snapshot_vision_spied(game_logic),
-            builder_tasks: self.snapshot_builder_tasks(game_logic),
             sell_list: self.snapshot_sell_list(game_logic),
-            object_persist: self.snapshot_object_persist(game_logic),
             client_drawable_visuals: self.snapshot_client_drawable_visuals(game_logic),
-            object_triggers: self.snapshot_object_triggers(game_logic),
             is_scoring_enabled: game_logic.is_scoring_enabled(),
             limit_superweapons: game_logic.skirmish_rules().limit_superweapons,
             cave_system: game_logic.cave_system_residual().clone(),
@@ -310,9 +299,6 @@ impl SnapshotBuilder {
                 runtime.side_scripts = Some(snapshot::script_lists_persist::capture(game_logic)?);
                 runtime
             },
-            object_experience_trackers: self.snapshot_object_experience_trackers(game_logic),
-            object_command_sets: self.snapshot_object_command_sets(game_logic),
-            object_disguises: self.snapshot_object_disguises(game_logic),
             // Driving instance's C++ ADC RNG continuation. Restoring it after
             // reconstruction preserves the source world's future draws.
             logic_rng_seed_words: game_logic.logic_random.seed_words(),
@@ -419,7 +405,6 @@ impl SnapshotBuilder {
         super::super::world_codec::validate_entity_records(snapshot)?;
         snapshot.lifecycle_records.validate()?;
         super::super::world_codec::validate_session_records(snapshot)?;
-        super::super::mob_member_persist::validate(snapshot)?;
         let bridge_behavior =
             super::super::bridge_behavior_persist::prepare(
                 snapshot.lifecycle_records.bridge_behavior.as_ref(),
@@ -438,8 +423,8 @@ impl SnapshotBuilder {
             super::super::script_lists_persist::prepare_from_snapshot(snapshot, game_logic)?;
         if script_tail.is_none()
             && snapshot
-                .object_instance_guards
-                .iter()
+                .objects
+                .values()
                 .any(|object| !object.instance_name.is_empty())
         {
             return Err(SaveLoadError::Corrupted(
@@ -462,58 +447,52 @@ impl SnapshotBuilder {
                 ));
             }
         }
-        for entry in &snapshot.object_disguises {
-            if (!entry.disguise_as_template.is_empty() && entry.disguise_as_player_id.is_none())
-                || (!entry.disguise_pending_template.is_empty()
-                    && entry.disguise_pending_player_id.is_none())
-                || (entry.disguise_as_player_id.is_some() && entry.disguise_as_template.is_empty())
-                || (entry.disguise_pending_player_id.is_some()
-                    && entry.disguise_pending_template.is_empty())
-                || (!entry.disguise_as_template.is_empty() && entry.disguise_as_team > 3)
-                || (!entry.disguise_pending_template.is_empty() && entry.disguise_pending_team > 3)
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "inconsistent disguise identity/template continuation".into(),
-                ));
-            }
-
-            for id in [
-                entry.disguise_as_player_id,
-                entry.disguise_pending_player_id,
-            ]
-            .into_iter()
-            .flatten()
-            {
-                if !snapshot.players.iter().any(|player| player.id == id) {
-                    return Err(SaveLoadError::Corrupted(format!(
-                        "disguise references absent player {id}"
-                    )));
-                }
-            }
-        }
-        for entry in &snapshot.object_persist {
-            if let Some(id) = entry.original_garrison_player_id {
-                if entry.original_team.is_none()
-                    || !snapshot.players.iter().any(|player| player.id == id)
-                {
-                    return Err(SaveLoadError::Corrupted(format!(
-                        "original garrison references invalid player {id}"
-                    )));
-                }
-            }
-        }
         for object in snapshot.objects.values() {
-            for module in object.modules.values() {
-                if let ModuleSnapshot::OpenContainEntered(player_id) = module {
-                    if !snapshot
-                        .players
-                        .iter()
-                        .any(|player| player.id == *player_id)
-                    {
+            if let Some(entry) = &object.disguise {
+                if (!entry.disguise_as_template.is_empty() && entry.disguise_as_player_id.is_none())
+                    || (!entry.disguise_pending_template.is_empty()
+                        && entry.disguise_pending_player_id.is_none())
+                    || (entry.disguise_as_player_id.is_some() && entry.disguise_as_template.is_empty())
+                    || (entry.disguise_pending_player_id.is_some()
+                        && entry.disguise_pending_template.is_empty())
+                    || (!entry.disguise_as_template.is_empty() && entry.disguise_as_team > 3)
+                    || (!entry.disguise_pending_template.is_empty() && entry.disguise_pending_team > 3)
+                {
+                    return Err(SaveLoadError::Corrupted(
+                        "inconsistent disguise identity/template continuation".into(),
+                    ));
+                }
+
+                for id in [
+                    entry.disguise_as_player_id,
+                    entry.disguise_pending_player_id,
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if !snapshot.players.iter().any(|player| player.id == id) {
                         return Err(SaveLoadError::Corrupted(format!(
-                            "OpenContain entrant references absent player {player_id}"
+                            "disguise references absent player {id}"
                         )));
                     }
+                }
+            }
+            if let Some(entry) = &object.persist_tail {
+                if let Some(id) = entry.original_garrison_player_id {
+                    if entry.original_team.is_none()
+                        || !snapshot.players.iter().any(|player| player.id == id)
+                    {
+                        return Err(SaveLoadError::Corrupted(format!(
+                            "original garrison references invalid player {id}"
+                        )));
+                    }
+                }
+            }
+            if let Some(player_id) = object.modules.open_contain_entered {
+                if !snapshot.players.iter().any(|player| player.id == player_id) {
+                    return Err(SaveLoadError::Corrupted(format!(
+                        "OpenContain entrant references absent player {player_id}"
+                    )));
                 }
             }
         }
@@ -592,17 +571,8 @@ impl SnapshotBuilder {
         )?;
         super::super::object_lifecycle::validate_repair_docks(&snapshot.objects, game_logic)?;
         let object_order = &snapshot.lifecycle_records.object_order;
-        let power_plant_rods =
-            super::super::power_plant_rods_persist::prepare(
-                snapshot.lifecycle_records.power_plant_rods.as_deref(),
-                &snapshot.objects,
-            )?;
         super::super::native_die_persist::validate(snapshot, game_logic)?;
         super::super::transport_movement_persist::validate(snapshot)?;
-        let subdual = super::super::subdual_persist::prepare(
-            snapshot.lifecycle_records.subdual.as_deref(),
-            snapshot,
-        )?;
         let carpet_delivery = super::super::carpet_bomb_persist::prepare(
             snapshot.lifecycle_records.carpet_bomb.as_ref(),
             &snapshot.special_power_strikes.strikes,
@@ -793,14 +763,8 @@ impl SnapshotBuilder {
             }
         }
         super::super::native_die_persist::apply(snapshot, game_logic);
-        self.restore_object_instance_guards(snapshot, game_logic)?;
-        self.restore_overcharge_active(snapshot, game_logic)?;
-        self.restore_object_experience_trackers(snapshot, game_logic)?;
-        self.restore_object_command_sets(snapshot, game_logic)?;
-        self.restore_object_disguises(snapshot, game_logic)?;
-
-        self.restore_cia_vision_builder_sell(snapshot, game_logic)?;
-        self.restore_object_persist(snapshot, game_logic)?;
+        self.restore_object_continuations(snapshot, game_logic);
+        self.restore_cia_and_sell(snapshot, game_logic);
         self.restore_client_drawable_visuals(snapshot, game_logic);
 
         self.restore_terrain(&snapshot.terrain, game_logic)?;
@@ -901,7 +865,6 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.battle_plans.as_ref(),
             game_logic,
         )?;
-        super::super::subdual_persist::apply(subdual, game_logic)?;
         super::super::booby_trap_persist::apply(
             snapshot.lifecycle_records.booby_traps.as_ref(),
             game_logic,
@@ -921,10 +884,6 @@ impl SnapshotBuilder {
                 }
             }
         }
-        super::super::rebuild_hole_persist::apply(
-            snapshot.lifecycle_records.rebuild_holes.as_deref(),
-            game_logic,
-        );
         for (&id, saved) in &snapshot.objects {
             if let Some(object) = game_logic.host_object_mut(id) {
                 saved.lifecycle.weapon_set.apply(object);
@@ -1012,11 +971,6 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.angry_mob.as_ref(),
             game_logic,
         )?;
-        super::super::mob_member_persist::apply(
-            &snapshot.lifecycle_records.mob_members,
-            game_logic,
-        );
-        super::super::power_plant_rods_persist::apply(power_plant_rods, game_logic);
         super::super::cleanup_hazard_persist::apply(
             snapshot.lifecycle_records.cleanup_hazard.as_deref(),
             game_logic,
@@ -1060,10 +1014,6 @@ impl SnapshotBuilder {
                 saved.stealth.apply(object);
             }
         }
-        super::super::weapon_leech_persist::apply(
-            snapshot.lifecycle_records.weapon_leech.as_deref(),
-            game_logic,
-        )?;
         super::super::score_keeper_persist::apply(
             snapshot.lifecycle_records.score_keeper.as_ref(),
             game_logic,
@@ -1114,20 +1064,15 @@ impl SnapshotBuilder {
             let object = game_logic.host_object_mut(*id).ok_or_else(|| {
                 SaveLoadError::Corrupted("missing admitted BaseAI receiver".into())
             })?;
-            let owner = match saved.modules.get("ReceivingBaseAI") {
-                Some(ModuleSnapshot::BaseAi(owner)) => owner,
-                _ => {
-                    return Err(SaveLoadError::Corrupted(
-                        "missing admitted BaseAI capsule".into(),
-                    ));
-                }
-            };
+            let owner = saved.modules.base_ai.as_ref().ok_or_else(|| {
+                SaveLoadError::Corrupted("missing admitted BaseAI capsule".into())
+            })?;
             owner.apply_after_admission(object)?;
             object.set_transport_movement(saved.transport_movement.unwrap_or_default());
-            if let Some(ModuleSnapshot::FollowPath(index)) = saved.modules.get("FollowPath") {
+            if let Some(index) = saved.modules.follow_path {
                 object
                     .unit_ai_runtime
-                    .restore_follow_path_index(*index)
+                    .restore_follow_path_index(index)
                     .map_err(SaveLoadError::Corrupted)?;
             }
         }

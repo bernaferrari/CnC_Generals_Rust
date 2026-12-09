@@ -315,12 +315,7 @@ fn snapshot_round_trips_object_instance_name() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-    assert!(
-        snapshot
-            .object_instance_guards
-            .iter()
-            .any(|entry| entry.object_id == id && entry.instance_name == "ScriptNamedRanger")
-    );
+    assert_eq!(snapshot.objects[&id].instance_name, "ScriptNamedRanger");
 
     let mut restored = GameLogic::new();
     restored.templates = source.templates.clone();
@@ -379,34 +374,38 @@ fn snapshot_round_trips_guard_anchors() {
 
 #[test]
 fn typed_world_round_trips_instance_name_and_guard_tail() {
-
-    let mut world = WorldSnapshot::default();
-    world
-        .object_instance_guards
-        .push(ObjectInstanceGuardSnapshot {
-            object_id: ObjectId(42),
-            instance_name: "NamedGuard".to_string(),
-            guard_position: Some(Vec3::new(3.0, 0.0, 7.0)),
-            guard_target: Some(ObjectId(9)),
-            guard_radius: 120.0,
-            guard_mode: GuardMode::FlyingUnitsOnly,
-        });
+    let mut source = GameLogic::new();
+    source
+        .templates
+        .insert("NamedGuard".to_string(), ThingTemplate::new("NamedGuard"));
+    let id = source
+        .create_object("NamedGuard", Team::USA, Vec3::ZERO)
+        .unwrap();
+    let mut world = SnapshotBuilder::new()
+        .create_world_snapshot(&source)
+        .unwrap();
+    let obj = world.objects.get_mut(&id).unwrap();
+    obj.instance_name = "NamedGuard".to_string();
+    obj.guard = ObjectGuardSnapshot {
+        guard_position: Some(Vec3::new(3.0, 0.0, 7.0)),
+        guard_target: Some(ObjectId(9)),
+        guard_radius: 120.0,
+        guard_mode: GuardMode::FlyingUnitsOnly,
+    };
 
     let bytes = world.to_bytes().unwrap();
     let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
 
+    assert_eq!(restored.objects[&id].instance_name, "NamedGuard");
     assert_eq!(
-        restored.object_instance_guards,
-        vec![ObjectInstanceGuardSnapshot {
-            object_id: ObjectId(42),
-            instance_name: "NamedGuard".to_string(),
+        restored.objects[&id].guard,
+        ObjectGuardSnapshot {
             guard_position: Some(Vec3::new(3.0, 0.0, 7.0)),
             guard_target: Some(ObjectId(9)),
             guard_radius: 120.0,
             guard_mode: GuardMode::FlyingUnitsOnly,
-        }]
+        }
     );
-
 }
 
 #[test]
@@ -435,10 +434,9 @@ fn snapshot_round_trips_cia_vision_spied_and_registry() {
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
     assert!(
-        snapshot
-            .vision_spied
-            .iter()
-            .any(|entry| entry.object_id == enemy && entry.spies.mask() != 0)
+        snapshot.objects[&enemy]
+            .vision_spies
+            .is_some_and(|spies| spies.mask() != 0)
     );
     assert_eq!(snapshot.cia_intelligence.active_count(), 1);
 
@@ -478,12 +476,7 @@ fn snapshot_round_trips_builder_id_and_dozer_build_task() {
     );
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-    assert!(
-        snapshot
-            .builder_tasks
-            .iter()
-            .any(|entry| entry.object_id == scaffold && entry.builder_id == Some(dozer))
-    );
+    assert_eq!(snapshot.objects[&scaffold].builder_id, Some(dozer));
     let bytes = snapshot.to_bytes().unwrap();
     let mut decoded = crate::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut restored, rd, rs) = admitted_builder_native_world();
@@ -587,17 +580,10 @@ fn typed_world_round_trips_cia_builder_sell_tail() {
     let mut world = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();
-    world.builder_tasks.clear();
     let mut spies = generals_sim::object::VisionSpies::default();
     spies.update(0, true);
-    world.vision_spied.push(ObjectVisionSpiedSnapshot {
-        object_id: ObjectId(7),
-        spies,
-    });
-    world.builder_tasks.push(ObjectBuilderTaskSnapshot {
-        object_id: scaffold,
-        builder_id: Some(dozer),
-    });
+    world.objects.get_mut(&dozer).unwrap().vision_spies = Some(spies);
+    world.objects.get_mut(&scaffold).unwrap().builder_id = Some(dozer);
     world.sell_list.push(SellListEntrySnapshot {
         object_id: ObjectId(10),
         sell_frame: 33,
@@ -606,20 +592,8 @@ fn typed_world_round_trips_cia_builder_sell_tail() {
     let bytes = world.to_bytes().unwrap();
     let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
 
-    assert_eq!(
-        restored.vision_spied,
-        vec![ObjectVisionSpiedSnapshot {
-            object_id: ObjectId(7),
-            spies,
-        }]
-    );
-    assert_eq!(
-        restored.builder_tasks,
-        vec![ObjectBuilderTaskSnapshot {
-            object_id: scaffold,
-            builder_id: Some(dozer),
-        }]
-    );
+    assert_eq!(restored.objects[&dozer].vision_spies, Some(spies));
+    assert_eq!(restored.objects[&scaffold].builder_id, Some(dozer));
     assert_eq!(
         restored.sell_list,
         vec![SellListEntrySnapshot {
@@ -632,17 +606,12 @@ fn typed_world_round_trips_cia_builder_sell_tail() {
         .objects
         .get(&dozer)
         .expect("actual admitted dozer");
-    let task = dozer_snapshot
+    let task = &dozer_snapshot
         .modules
-        .values()
-        .find_map(|module| {
-            if let ModuleSnapshot::DozerTasks(task) = module {
-                Some(task)
-            } else {
-                None
-            }
-        })
-        .expect("sole native Dozer source continuation");
+        .dozer_tasks
+        .as_ref()
+        .expect("sole native Dozer source continuation")
+        .tasks;
     assert_eq!(task.requests[0], (scaffold.0, 12));
     assert_eq!(
         task.current,
@@ -692,20 +661,19 @@ fn snapshot_round_trips_sole_heal_contain_original_team_formation() {
     let snapshot = builder
         .create_world_snapshot(&source)
         .expect("persist snapshot");
-    assert!(
-        snapshot
-            .object_persist
-            .iter()
-            .any(|entry| entry.object_id == patient
-                && entry.sole_healing_benefactor == Some(healer)
-                && entry.contained_by_frame == Some(350)
-                && entry.formation_id == 7)
-    );
-    assert!(
-        snapshot
-            .object_persist
-            .iter()
-            .any(|entry| entry.object_id == building && entry.original_team == Some(Team::China))
+    let patient_tail = snapshot.objects[&patient]
+        .persist_tail
+        .as_ref()
+        .expect("patient persist_tail");
+    assert_eq!(patient_tail.sole_healing_benefactor, Some(healer));
+    assert_eq!(patient_tail.contained_by_frame, Some(350));
+    assert_eq!(patient_tail.formation_id, 7);
+    assert_eq!(
+        snapshot.objects[&building]
+            .persist_tail
+            .as_ref()
+            .and_then(|tail| tail.original_team),
+        Some(Team::China)
     );
 
     let mut restored = GameLogic::new();
@@ -751,14 +719,8 @@ fn snapshot_round_trips_experience_sink_and_scalar() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("xp snapshot");
-    assert!(
-        snapshot.object_experience_trackers.iter().any(|entry| {
-            entry.object_id == rider
-                && entry.experience_sink == Some(tank)
-                && (entry.experience_scalar - 2.0).abs() < f32::EPSILON
-        }),
-        "C++ ExperienceTracker::xfer sink+scalar must persist"
-    );
+    assert_eq!(snapshot.objects[&rider].experience_sink, Some(tank));
+    assert!((snapshot.objects[&rider].experience_scalar - 2.0).abs() < f32::EPSILON);
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "USA", true));

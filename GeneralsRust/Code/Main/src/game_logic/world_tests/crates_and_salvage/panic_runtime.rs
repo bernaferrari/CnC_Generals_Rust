@@ -458,7 +458,7 @@ fn panic_state_and_waypoint_path_survive_world_snapshot_roundtrip() {
 
     let mut missing = decode_again();
     let modules = &mut missing.objects.get_mut(&PANIC_UNIT).expect("saved actor").modules;
-    assert!(matches!(modules.remove("Panic"), Some(crate::save_load::snapshot::ModuleSnapshot::Panic(_))));
+    assert!(modules.panic.take().is_some());
     let mut missing_world = GameLogic::new();
     install_panic_waypoint_path(&missing_world);
     admit_panic_content(&mut missing_world);
@@ -468,24 +468,11 @@ fn panic_state_and_waypoint_path_survive_world_snapshot_roundtrip() {
             .is_err()
     );
 
-    let mut duplicate = decode_again();
-    let modules = &mut duplicate.objects.get_mut(&PANIC_UNIT).expect("saved actor").modules;
-    let panic = modules.get("Panic").expect("saved panic state").clone();
-    modules.insert("DuplicatePanic".into(), panic);
-    let mut duplicate_world = GameLogic::new();
-    install_panic_waypoint_path(&duplicate_world);
-    admit_panic_content(&mut duplicate_world);
-    assert!(
-        builder
-            .restore_from_snapshot(&duplicate, &mut duplicate_world)
-            .is_err()
-    );
-
     let mut missing_waypoint = decode_again();
-    if let Some(crate::save_load::snapshot::ModuleSnapshot::Panic(state)) = missing_waypoint
+    if let Some(state) = missing_waypoint
         .objects
         .get_mut(&PANIC_UNIT)
-        .and_then(|object| object.modules.get_mut("Panic"))
+        .and_then(|object| object.modules.panic.as_mut())
     {
         state.panic.current_waypoint_id = u32::MAX;
     }

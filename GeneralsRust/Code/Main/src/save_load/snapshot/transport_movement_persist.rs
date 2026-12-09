@@ -1,7 +1,7 @@
 //! Object-owned transport orders. The temporary-move deadline and saved
 //! destinations belong to the same Object's BaseAI continuation.
 
-use super::{ModuleSnapshot, WorldSnapshot};
+use super::WorldSnapshot;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::object::ai::TransportReturnState;
 
@@ -11,12 +11,12 @@ pub(super) fn validate(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     let frame = snapshot.frame_number as u32;
     for object in snapshot.objects.values() {
         let state = object.transport_movement.and_then(|record| record.state);
-        let temporary = match object.modules.get("ReceivingBaseAI") {
-            Some(ModuleSnapshot::BaseAi(owner)) => owner
-                .continuation()
-                .and_then(|control| control.temporary_move()),
-            _ => None, // Object preflight validates the BaseAI record and key.
-        };
+        let temporary = object
+            .modules
+            .base_ai
+            .as_ref()
+            .and_then(|owner| owner.continuation())
+            .and_then(|control| control.temporary_move());
         let active_temporary = temporary.filter(|value| frame <= value.deadline);
         if active_temporary.is_some_and(|value| value.deadline - frame >= 601) {
             return Err(SaveLoadError::Corrupted(format!(

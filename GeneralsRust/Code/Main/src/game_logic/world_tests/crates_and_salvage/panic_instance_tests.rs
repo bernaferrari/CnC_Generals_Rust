@@ -208,10 +208,10 @@ fn panic_snapshot_rejects_invalid_internal_move_layer_ordinals() {
     for invalid_layer in [0u8, 255u8] {
         let mut malformed: crate::save_load::snapshot::WorldSnapshot =
             generals_save::codec::decode_exact(&encoded).expect("decode fresh panic snapshot");
-        let Some(crate::save_load::snapshot::ModuleSnapshot::Panic(state)) = malformed
+        let Some(state) = malformed
             .objects
             .get_mut(&PANIC_UNIT)
-            .and_then(|object| object.modules.get_mut("Panic"))
+            .and_then(|object| object.modules.panic.as_mut())
         else {
             panic!("panic module snapshot exists");
         };
@@ -249,10 +249,10 @@ fn panic_snapshot_rejects_unreachable_timer_and_nonfinite_width_capsules() {
     for (timer, wait_frames) in malformed_cases {
         let mut malformed: crate::save_load::snapshot::WorldSnapshot =
             generals_save::codec::decode_exact(&encoded).expect("decode fresh panic snapshot");
-        let Some(crate::save_load::snapshot::ModuleSnapshot::Panic(state)) = malformed
+        let Some(state) = malformed
             .objects
             .get_mut(&PANIC_UNIT)
-            .and_then(|object| object.modules.get_mut("Panic"))
+            .and_then(|object| object.modules.panic.as_mut())
         else {
             panic!("panic module snapshot exists");
         };
@@ -272,10 +272,10 @@ fn panic_snapshot_rejects_unreachable_timer_and_nonfinite_width_capsules() {
 
     // A decoded nonfinite width must never reach waypoint offset arithmetic.
     let mut malformed = snapshot;
-    let Some(crate::save_load::snapshot::ModuleSnapshot::Panic(state)) = malformed
+    let Some(state) = malformed
         .objects
         .get_mut(&PANIC_UNIT)
-        .and_then(|object| object.modules.get_mut("Panic"))
+        .and_then(|object| object.modules.panic.as_mut())
     else {
         panic!("panic module snapshot exists");
     };

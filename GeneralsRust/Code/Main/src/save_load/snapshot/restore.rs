@@ -20,13 +20,6 @@ mod structure_topple_admission_tests;
 mod armor_definition_owner_tests;
 
 fn validate_object_transform(object: &ObjectSnapshot) -> SaveLoadResult<()> {
-    if object.modules.iter().any(|(key, value)| {
-        matches!(value, ModuleSnapshot::ObjectTransform(_)) && key != "ObjectTransform"
-    }) || object.modules.get("ObjectTransform").is_some_and(|value| {
-        !matches!(value, ModuleSnapshot::ObjectTransform(_))
-    }) {
-        return Err(SaveLoadError::Corrupted("Invalid Object transform owner".into()));
-    }
     // setOrientation normalizes to (-π, π], while setTransformMatrix may
     // derive the exact -π endpoint from atan2. Both are valid Thing caches.
     if !object.geometry.position.is_finite()
@@ -34,7 +27,7 @@ fn validate_object_transform(object: &ObjectSnapshot) -> SaveLoadResult<()> {
     {
         return Err(SaveLoadError::Corrupted("Invalid Object pose".into()));
     }
-    if let Some(ModuleSnapshot::ObjectTransform(matrix)) = object.modules.get("ObjectTransform") {
+    if let Some(matrix) = &object.modules.object_transform {
         if !matrix.iter().all(|value| value.is_finite())
             || glam::Vec3::new(matrix[12], matrix[13], matrix[14]) != object.geometry.position
         {
@@ -168,22 +161,20 @@ impl SnapshotBuilder {
                     )));
                 }
             }
-            for module in objects[id].modules.values() {
-                if let ModuleSnapshot::Production(production) = module {
-                    for entry in &production.production_queue {
-                        if entry.is_upgrade {
-                            if game_logic.upgrade_template(&entry.template_name).is_none() {
-                                return Err(SaveLoadError::Corrupted(format!(
-                                    "Queued upgrade '{}' is absent from loaded definitions",
-                                    entry.template_name
-                                )));
-                            }
-                        } else if !game_logic.templates.contains_key(&entry.template_name) {
+            if let Some(production) = &objects[id].modules.production {
+                for entry in &production.production_queue {
+                    if entry.is_upgrade {
+                        if game_logic.upgrade_template(&entry.template_name).is_none() {
                             return Err(SaveLoadError::Corrupted(format!(
-                                "Queued production template '{}' is absent from loaded definitions",
+                                "Queued upgrade '{}' is absent from loaded definitions",
                                 entry.template_name
                             )));
                         }
+                    } else if !game_logic.templates.contains_key(&entry.template_name) {
+                        return Err(SaveLoadError::Corrupted(format!(
+                            "Queued production template '{}' is absent from loaded definitions",
+                            entry.template_name
+                        )));
                     }
                 }
             }
@@ -296,43 +287,9 @@ impl SnapshotBuilder {
             super::money_crate_persist::validate_crate(object)?;
             object.validate_module_continuations()?;
             super::dozer_task_module::validate(object, game_logic)?;
-            if object.modules.iter().any(|(key, value)| {
-                matches!(value, ModuleSnapshot::OpenContainEntered(_))
-                    && key != "OpenContainEntered"
-            }) || object
-                .modules
-                .get("OpenContainEntered")
-                .is_some_and(|value| !matches!(value, ModuleSnapshot::OpenContainEntered(_)))
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "Invalid OpenContain entrant module owner".into(),
-                ));
-            }
-            if object.modules.iter().any(|(key, value)| {
-                matches!(value, ModuleSnapshot::OpenContainDoor(_)) && key != "OpenContainDoor"
-            }) || object
-                .modules
-                .get("OpenContainDoor")
-                .is_some_and(|value| !matches!(value, ModuleSnapshot::OpenContainDoor(_)))
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "Invalid OpenContain door module owner".into(),
-                ));
-            }
-            if object.modules.iter().any(|(key, value)| {
-                matches!(value, ModuleSnapshot::CaveContain(_)) && key != "CaveContain"
-            }) || object
-                .modules
-                .get("CaveContain")
-                .is_some_and(|value| !matches!(value, ModuleSnapshot::CaveContain(_)))
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "Invalid CaveContain module owner".into(),
-                ));
-            }
-            if object.modules.contains_key("OpenContainEntered")
-                || object.modules.contains_key("OpenContainDoor")
-                || object.modules.contains_key("CaveContain")
+            if object.modules.open_contain_entered.is_some()
+                || object.modules.open_contain_door.is_some()
+                || object.modules.cave_contain.is_some()
             {
                 let cached = game_logic.templates.get(&object.template_name);
                 let rebuilt;
@@ -380,7 +337,7 @@ impl SnapshotBuilder {
                         "OpenContain state is attached to a non-container template".into(),
                     ));
                 }
-                if object.modules.contains_key("CaveContain")
+                if object.modules.cave_contain.is_some()
                     && template
                         .is_none_or(|template| !template.contain_module.kind.is_cave_contain())
                 {
@@ -389,18 +346,6 @@ impl SnapshotBuilder {
                     ));
                 }
             }
-            if object.modules.iter().any(|(key, value)| {
-                matches!(value, ModuleSnapshot::ActiveWeaponStatus(_))
-                    && key != "ActiveWeaponStatus"
-            }) || object
-                .modules
-                .get("ActiveWeaponStatus")
-                .is_some_and(|value| !matches!(value, ModuleSnapshot::ActiveWeaponStatus(_)))
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "Invalid active weapon status owner".into(),
-                ));
-            }
             if id.0 == 0 || *id != object.id {
                 return Err(SaveLoadError::Corrupted(
                     "saved Object roster key must equal its nonzero identity".into(),
@@ -408,21 +353,9 @@ impl SnapshotBuilder {
             }
         }
         for snapshot in objects.values() {
-            let capsule = match snapshot.modules.get("ReceivingBaseAI") {
-                Some(ModuleSnapshot::BaseAi(value)) => value,
-                _ => {
-                    return Err(SaveLoadError::Corrupted(
-                        "saved Object lacks ReceivingBaseAI owner".into(),
-                    ));
-                }
-            };
-            if snapshot.modules.iter().any(|(key, value)| {
-                matches!(value, ModuleSnapshot::BaseAi(_)) && key != "ReceivingBaseAI"
-            }) {
-                return Err(SaveLoadError::Corrupted(
-                    "duplicate or foreign ReceivingBaseAI key".into(),
-                ));
-            }
+            let capsule = snapshot.modules.base_ai.as_ref().ok_or_else(|| {
+                SaveLoadError::Corrupted("saved Object lacks ReceivingBaseAI owner".into())
+            })?;
             let cached = game_logic.templates.get(&snapshot.template_name);
             let rebuilt;
             let fallback;
@@ -471,17 +404,7 @@ impl SnapshotBuilder {
             };
             capsule.validate_for_template(template)?;
             capsule.validate_ai_state_projection(&snapshot.status.ai_state)?;
-            if snapshot.modules.iter().any(|(key, value)| {
-                matches!(value, ModuleSnapshot::FollowPath(_)) != (key == "FollowPath")
-            }) {
-                return Err(SaveLoadError::Corrupted(
-                    "invalid FollowPath module identity".into(),
-                ));
-            }
-            let index = match snapshot.modules.get("FollowPath") {
-                Some(ModuleSnapshot::FollowPath(index)) => Some(*index),
-                _ => None,
-            };
+            let index = snapshot.modules.follow_path;
             if let Some(control) = capsule.continuation() {
                 control.validate_follow_path_index(index).map_err(SaveLoadError::Corrupted)?;
             } else if index.is_some() {
@@ -630,9 +553,10 @@ impl SnapshotBuilder {
 
         // Install the saved matrix before admission: the receiving partition
         // attaches the new Object using this pose, not a detached grid.
-        if let Some(ModuleSnapshot::ObjectTransform(matrix)) = snapshot.modules.get("ObjectTransform") {
+        if let Some(matrix) = &snapshot.modules.object_transform {
             object.restore_snapshot_transform(
-                glam::Mat4::from_cols_array(matrix), snapshot.geometry.rotation,
+                glam::Mat4::from_cols_array(matrix),
+                snapshot.geometry.rotation,
             );
         } else {
             object.set_position(snapshot.geometry.position);
@@ -913,264 +837,258 @@ impl SnapshotBuilder {
 
     pub(super) fn restore_object_modules(
         &self,
-        modules: &BTreeMap<String, ModuleSnapshot>,
+        modules: &ObjectModulesSnapshot,
         saved_state: AIState,
         object: &mut Object,
         game_logic: &GameLogic,
     ) -> SaveLoadResult<()> {
-        let mut restored_panic = None;
-        for module_snapshot in modules.values() {
-            match module_snapshot {
-                ModuleSnapshot::OpenContainEntered(player_id) => {
-                    if game_logic.get_player(*player_id).is_none()
-                        || object.get_template().contain_module.kind
-                            == crate::game_logic::ContainModuleKind::None
-                    {
-                        return Err(SaveLoadError::Corrupted(
-                            "OpenContain entrant has no receiving player or container".into(),
-                        ));
-                    }
-                    object.player_who_entered = Some(*player_id);
+        if let Some(player_id) = modules.open_contain_entered {
+            if game_logic.get_player(player_id).is_none()
+                || object.get_template().contain_module.kind
+                    == crate::game_logic::ContainModuleKind::None
+            {
+                return Err(SaveLoadError::Corrupted(
+                    "OpenContain entrant has no receiving player or container".into(),
+                ));
+            }
+            object.player_who_entered = Some(player_id);
+        }
+        if let Some(countdown) = modules.open_contain_door {
+            if object.get_template().contain_module.kind
+                == crate::game_logic::ContainModuleKind::None
+            {
+                return Err(SaveLoadError::Corrupted(
+                    "OpenContain door timer has no receiving container".into(),
+                ));
+            }
+            object.containment_door =
+                generals_sim::containment_door::OpenContainDoor::from_countdown(countdown);
+        }
+        if let Some(payload) = &modules.cave_contain {
+            if !object.get_template().contain_module.kind.is_cave_contain() {
+                return Err(SaveLoadError::Corrupted(
+                    "CaveContain state has no receiving cave".into(),
+                ));
+            }
+            object.cave_needs_build_complete = payload.needs_build_complete;
+            object.cave_index = payload.cave_index;
+        }
+        if let Some(status) = modules.active_weapon_status {
+            object.weapon_fire_status = status;
+        }
+        if let Some(panic) = &modules.panic {
+            // C++ AIFollowWaypointPathState::computeGoal initializes
+            // m_goalLayer to LAYER_GROUND and changes it only to
+            // LAYER_WALL when the waypoint is on a wall. Reject
+            // malformed enum bytes instead of accepting an
+            // arbitrary u8 into the restored continuation.
+            if !matches!(panic.panic.goal_layer, 1 | 15) {
+                return Err(SaveLoadError::Corrupted(format!(
+                    "Invalid AI_PANIC goal layer {}",
+                    panic.panic.goal_layer
+                )));
+            }
+            let expected_wait_frames =
+                generals_sim::object::ai::repulsor_scan_interval(object.id.0);
+            if panic.panic.wait_frames != expected_wait_frames
+                || panic.panic.timer < 0
+                || panic.panic.timer > expected_wait_frames
+            {
+                return Err(SaveLoadError::Corrupted(
+                    "Invalid AI_PANIC repulsor timer continuation".to_owned(),
+                ));
+            }
+            if !panic.wander_width_factor.is_finite() {
+                return Err(SaveLoadError::Corrupted(
+                    "Invalid AI_PANIC wander width".to_owned(),
+                ));
+            }
+            if !panic.panic.group_offset.is_finite()
+                || !panic.panic.angle.is_finite()
+                || !panic.path_extra_distance.is_finite()
+                || panic.requested_destination.is_some_and(|point| !point.is_finite())
+                || panic.path_goal_position.is_some_and(|point| !point.is_finite())
+            {
+                return Err(SaveLoadError::Corrupted(
+                    "Invalid AI_PANIC movement continuation".to_owned(),
+                ));
+            }
+            let terrain_owner_handle =
+                std::sync::Arc::clone(game_logic.world_services.terrain());
+            let terrain = terrain_owner_handle.read().map_err(|_| {
+                SaveLoadError::Corrupted(
+                    "AI_PANIC waypoint catalog is unavailable".to_owned(),
+                )
+            })?;
+            if terrain
+                .waypoints()
+                .by_id(panic.panic.current_waypoint_id)
+                .is_none()
+                || panic
+                    .panic
+                    .prior_waypoint_id
+                    .is_some_and(|id| terrain.waypoints().by_id(id).is_none())
+            {
+                return Err(SaveLoadError::Corrupted(
+                    "AI_PANIC continuation references a missing waypoint".to_owned(),
+                ));
+            }
+        }
+        if let Some(state) = modules.queue_exit {
+            if !object
+                .get_template()
+                .production_exit_metadata
+                .is_some_and(|m| m.is_queue())
+            {
+                return Err(SaveLoadError::Corrupted(
+                    "QueueExit continuation has no receiving module".into(),
+                ));
+            }
+            object.production_exit_state = state;
+        }
+        if let Some(snapshot) = &modules.production {
+            if object.building_data.is_none() {
+                let building_type = BuildingType::from_template_name(&object.template_name);
+                object.building_data = Some(BuildingData::new(building_type));
+            }
+
+            // A saved controlling player can be defeated but retained.
+            // Reference validity is independent of live eligibility to
+            // produce. Faction-only producers can queue live. On load
+            // their faction must resolve to one retained player.
+            let production_owner = match object.owner_player_id {
+                Some(id) => game_logic
+                    .get_player(id)
+                    .filter(|player| player.team == object.team)
+                    .map(|player| player.id),
+                None => {
+                    let mut candidates = game_logic
+                        .get_players()
+                        .values()
+                        .filter(|player| player.team == object.team);
+                    let first = candidates.next();
+                    first
+                        .filter(|_| candidates.next().is_none())
+                        .map(|player| player.id)
                 }
-                ModuleSnapshot::OpenContainDoor(countdown) => {
-                    if object.get_template().contain_module.kind
-                        == crate::game_logic::ContainModuleKind::None
-                    {
-                        return Err(SaveLoadError::Corrupted(
-                            "OpenContain door timer has no receiving container".into(),
-                        ));
-                    }
-                    object.containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(*countdown);
-                }
-                ModuleSnapshot::CaveContain(payload) => {
-                    if !object.get_template().contain_module.kind.is_cave_contain() {
-                        return Err(SaveLoadError::Corrupted(
-                            "CaveContain state has no receiving cave".into(),
-                        ));
-                    }
-                    object.cave_needs_build_complete = payload.needs_build_complete;
-                    object.cave_index = payload.cave_index;
-                }
-                ModuleSnapshot::BaseAi(_) | ModuleSnapshot::FollowPath(_) => {}
-                ModuleSnapshot::ObjectTransform(_) => {}
-                ModuleSnapshot::DozerTasks(_) | ModuleSnapshot::ActiveDozerTask(_) => {}
-                ModuleSnapshot::ActiveWeaponStatus(status) => object.weapon_fire_status = *status,
-                ModuleSnapshot::Panic(panic) => {
-                    if restored_panic.is_some() {
-                        return Err(SaveLoadError::Corrupted(
-                            "Object has duplicate AI_PANIC continuations".to_owned(),
-                        ));
-                    }
-                    // C++ AIFollowWaypointPathState::computeGoal initializes
-                    // m_goalLayer to LAYER_GROUND and changes it only to
-                    // LAYER_WALL when the waypoint is on a wall. Reject
-                    // malformed enum bytes instead of accepting an
-                    // arbitrary u8 into the restored continuation.
-                    if !matches!(panic.panic.goal_layer, 1 | 15) {
-                        return Err(SaveLoadError::Corrupted(format!(
-                            "Invalid AI_PANIC goal layer {}",
-                            panic.panic.goal_layer
-                        )));
-                    }
-                    let expected_wait_frames =
-                        generals_sim::object::ai::repulsor_scan_interval(object.id.0);
-                    if panic.panic.wait_frames != expected_wait_frames
-                        || panic.panic.timer < 0
-                        || panic.panic.timer > expected_wait_frames
-                    {
-                        return Err(SaveLoadError::Corrupted(
-                            "Invalid AI_PANIC repulsor timer continuation".to_owned(),
-                        ));
-                    }
-                    if !panic.wander_width_factor.is_finite() {
-                        return Err(SaveLoadError::Corrupted(
-                            "Invalid AI_PANIC wander width".to_owned(),
-                        ));
-                    }
-                    if !panic.panic.group_offset.is_finite()
-                        || !panic.panic.angle.is_finite()
-                        || !panic.path_extra_distance.is_finite()
-                        || panic.requested_destination.is_some_and(|point| !point.is_finite())
-                        || panic.path_goal_position.is_some_and(|point| !point.is_finite())
-                    {
-                        return Err(SaveLoadError::Corrupted(
-                            "Invalid AI_PANIC movement continuation".to_owned(),
-                        ));
-                    }
-                    let terrain_owner_handle =
-                        std::sync::Arc::clone(game_logic.world_services.terrain());
-                    let terrain = terrain_owner_handle.read().map_err(|_| {
-                        SaveLoadError::Corrupted(
-                            "AI_PANIC waypoint catalog is unavailable".to_owned(),
+            };
+            if let Some(building_data) = object.building_data.as_mut() {
+                building_data.rally_point = snapshot.rally_point;
+                building_data.production_queue.clear();
+
+                for (index, entry) in snapshot.production_queue.iter().enumerate() {
+                    let template = game_logic.templates.get(&entry.template_name);
+                    // C++ ProductionUpdate::update recomputes the integer
+                    // threshold from UpgradeTemplate::calcTimeToBuild
+                    // (m_buildTime * LOGICFRAMES_PER_SECOND). Upgrade.ini
+                    // lives in UpgradeCenter, not the ThingTemplate catalog,
+                    // so a catalog miss must not fall back to 30s.
+                    let total_time = if entry.is_upgrade {
+                        // Upgrade.cpp:133–145 applies neither General
+                        // nor handicap modifiers in the release path.
+                        // Preserve authored zero/fractional seconds;
+                        // runtime unknown-name fallbacks cannot supply
+                        // a saved UpgradeTemplate's missing identity.
+                        game_logic
+                            .upgrade_template(&entry.template_name)
+                            .ok_or_else(|| {
+                                SaveLoadError::Corrupted(format!(
+                                    "Queued upgrade '{}' is absent from loaded definitions",
+                                    entry.template_name
+                                ))
+                            })?
+                            .get_build_time()
+                    } else {
+                        let template = template.ok_or_else(|| {
+                            SaveLoadError::Corrupted(format!(
+                                "Queued production template '{}' is absent from loaded definitions",
+                                entry.template_name
+                            ))
+                        })?;
+                        let player_id = production_owner.ok_or_else(|| {
+                            SaveLoadError::Corrupted(format!(
+                                "Queued production on object {} has no valid controlling player",
+                                object.id
+                            ))
+                        })?;
+                        // ProductionUpdate.cpp:687–700 recomputes
+                        // calcTimeToBuild(player) from its saved frame
+                        // counter. Preserve handicap -> General ->
+                        // integer rounding before per-tick power.
+                        game_logic.modified_build_time_seconds(
+                            player_id,
+                            &entry.template_name,
+                            template.build_time,
                         )
-                    })?;
-                    if terrain
-                        .waypoints()
-                        .by_id(panic.panic.current_waypoint_id)
-                        .is_none()
-                        || panic
-                            .panic
-                            .prior_waypoint_id
-                            .is_some_and(|id| terrain.waypoints().by_id(id).is_none())
-                    {
-                        return Err(SaveLoadError::Corrupted(
-                            "AI_PANIC continuation references a missing waypoint".to_owned(),
-                        ));
-                    }
-                    restored_panic = Some(panic);
-                }
-                ModuleSnapshot::QueueExit(state) => {
-                    if !object.get_template().production_exit_metadata.is_some_and(|m| m.is_queue()) {
-                        return Err(SaveLoadError::Corrupted("QueueExit continuation has no receiving module".into()));
-                    }
-                    object.production_exit_state = *state;
-                }
-                ModuleSnapshot::Production(snapshot) => {
-                    if object.building_data.is_none() {
-                        let building_type = BuildingType::from_template_name(&object.template_name);
-                        object.building_data = Some(BuildingData::new(building_type));
-                    }
-
-                    // A saved controlling player can be defeated but retained.
-                    // Reference validity is independent of live eligibility to
-                    // produce. Faction-only producers can queue live. On load
-                    // their faction must resolve to one retained player.
-                    let production_owner = match object.owner_player_id {
-                        Some(id) => game_logic
-                            .get_player(id)
-                            .filter(|player| player.team == object.team)
-                            .map(|player| player.id),
-                        None => {
-                            let mut candidates = game_logic
-                                .get_players()
-                                .values()
-                                .filter(|player| player.team == object.team);
-                            let first = candidates.next();
-                            first
-                                .filter(|_| candidates.next().is_none())
-                                .map(|player| player.id)
-                        }
                     };
-                    if let Some(building_data) = object.building_data.as_mut() {
-                        building_data.rally_point = snapshot.rally_point;
-                        building_data.production_queue.clear();
+                    // Upgrade.cpp:154–156 has only a money cost.
+                    // A same-name ThingTemplate must not invent a power
+                    // refund when this research entry is cancelled.
+                    let template_power = if entry.is_upgrade {
+                        0
+                    } else {
+                        template.map(|t| t.build_cost.power).unwrap_or(0)
+                    };
 
-                        for (index, entry) in snapshot.production_queue.iter().enumerate() {
-                            let template = game_logic.templates.get(&entry.template_name);
-                            // C++ ProductionUpdate::update recomputes the integer
-                            // threshold from UpgradeTemplate::calcTimeToBuild
-                            // (m_buildTime * LOGICFRAMES_PER_SECOND). Upgrade.ini
-                            // lives in UpgradeCenter, not the ThingTemplate catalog,
-                            // so a catalog miss must not fall back to 30s.
-                            let total_time = if entry.is_upgrade {
-                                // Upgrade.cpp:133–145 applies neither General
-                                // nor handicap modifiers in the release path.
-                                // Preserve authored zero/fractional seconds;
-                                // runtime unknown-name fallbacks cannot supply
-                                // a saved UpgradeTemplate's missing identity.
-                                game_logic
-                                    .upgrade_template(&entry.template_name)
-                                    .ok_or_else(|| {
-                                        SaveLoadError::Corrupted(format!(
-                                            "Queued upgrade '{}' is absent from loaded definitions",
-                                            entry.template_name
-                                        ))
-                                    })?
-                                    .get_build_time()
-                            } else {
-                                let template = template.ok_or_else(|| {
-                                    SaveLoadError::Corrupted(format!(
-                                        "Queued production template '{}' is absent from loaded definitions",
-                                        entry.template_name
-                                    ))
-                                })?;
-                                let player_id = production_owner.ok_or_else(|| {
-                                    SaveLoadError::Corrupted(format!(
-                                        "Queued production on object {} has no valid controlling player",
-                                        object.id
-                                    ))
-                                })?;
-                                // ProductionUpdate.cpp:687–700 recomputes
-                                // calcTimeToBuild(player) from its saved frame
-                                // counter. Preserve handicap -> General ->
-                                // integer rounding before per-tick power.
-                                game_logic.modified_build_time_seconds(
-                                    player_id,
-                                    &entry.template_name,
-                                    template.build_time,
-                                )
-                            };
-                            // Upgrade.cpp:154–156 has only a money cost.
-                            // A same-name ThingTemplate must not invent a power
-                            // refund when this research entry is cancelled.
-                            let template_power = if entry.is_upgrade {
-                                0
-                            } else {
-                                template.map(|t| t.build_cost.power).unwrap_or(0)
-                            };
+                    let mut progress = entry.progress.max(0.0);
+                    if index == 0 && progress <= 0.0 && snapshot.production_progress > 0.0 {
+                        progress =
+                            snapshot.production_progress.clamp(0.0, 1.0) * total_time;
+                    }
+                    progress = progress.min(total_time);
 
-                            let mut progress = entry.progress.max(0.0);
-                            if index == 0 && progress <= 0.0 && snapshot.production_progress > 0.0 {
-                                progress =
-                                    snapshot.production_progress.clamp(0.0, 1.0) * total_time;
-                            }
-                            progress = progress.min(total_time);
-
-                            building_data.production_queue.push(ProductionItem {
-                                runtime_entry_identity: 0,
-                                template_name: entry.template_name.clone(),
-                                progress,
-                                total_time,
-                                construction_frames: entry.construction_frames,
-                                cost: Resources {
-                                    supplies: entry.cost,
-                                    power: template_power,
-                                },
-                                quantity_total: entry.quantity_total.max(1),
-                                quantity_produced: entry
-                                    .quantity_produced
-                                    .min(entry.quantity_total.max(1)),
-                                kind: if entry.is_upgrade {
-                                    crate::game_logic::buildings::ProductionKind::Upgrade
-                                } else {
-                                    crate::game_logic::buildings::ProductionKind::Unit
-                                },
-                            });
-                        }
-                    }
+                    building_data.production_queue.push(ProductionItem {
+                        runtime_entry_identity: 0,
+                        template_name: entry.template_name.clone(),
+                        progress,
+                        total_time,
+                        construction_frames: entry.construction_frames,
+                        cost: Resources {
+                            supplies: entry.cost,
+                            power: template_power,
+                        },
+                        quantity_total: entry.quantity_total.max(1),
+                        quantity_produced: entry
+                            .quantity_produced
+                            .min(entry.quantity_total.max(1)),
+                        kind: if entry.is_upgrade {
+                            crate::game_logic::buildings::ProductionKind::Upgrade
+                        } else {
+                            crate::game_logic::buildings::ProductionKind::Unit
+                        },
+                    });
                 }
-                ModuleSnapshot::Upgrade(snapshot) => {
-                    object.applied_upgrades = snapshot
-                        .active_upgrades
-                        .iter()
-                        .filter(|name| !name.trim().is_empty())
-                        .cloned()
-                        .collect();
-                }
-                ModuleSnapshot::Contain(snapshot) => {
-                    // Leftover TransportContain xfer already matches C++
-                    // (`OpenContain.cpp:1574+`). Live host restore rebuilds a
-                    // bare Object; reinstall identity without wiping restored
-                    // weapons / stealth delay (those overlay in restore_object).
-                    if snapshot.contain_type == "ListeningOutpost"
-                        && !object.is_listening_outpost_style_container()
-                    {
-                        object.is_listening_outpost_transport = true;
-                        object.passengers_allowed_to_fire = true;
-                        object.armed_riders_upgrade_weapon_set = true;
-                        object.detector.enabled = true;
-                        object.detector.range = crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_DETECTION_RANGE;
-                        object.template_mut().add_kind_of(KindOf::Attackable);
-                    }
-                    if snapshot.max_capacity > 0 {
-                        object.max_transport = snapshot.max_capacity;
-                    }
-                }
-                _ => {}
+            }
+        }
+        if let Some(snapshot) = &modules.upgrade {
+            object.applied_upgrades = snapshot
+                .active_upgrades
+                .iter()
+                .filter(|name| !name.trim().is_empty())
+                .cloned()
+                .collect();
+        }
+        if let Some(snapshot) = &modules.contain {
+            // Leftover TransportContain xfer already matches C++
+            // (`OpenContain.cpp:1574+`). Live host restore rebuilds a
+            // bare Object; reinstall identity without wiping restored
+            // weapons / stealth delay (those overlay in restore_object).
+            if snapshot.contain_type == "ListeningOutpost"
+                && !object.is_listening_outpost_style_container()
+            {
+                object.is_listening_outpost_transport = true;
+                object.passengers_allowed_to_fire = true;
+                object.armed_riders_upgrade_weapon_set = true;
+                object.detector.enabled = true;
+                object.detector.range = crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_DETECTION_RANGE;
+                object.template_mut().add_kind_of(KindOf::Attackable);
+            }
+            if snapshot.max_capacity > 0 {
+                object.max_transport = snapshot.max_capacity;
             }
         }
 
-        match (&saved_state, restored_panic) {
+        match (&saved_state, modules.panic.as_ref()) {
             (AIState::Panic, Some(panic)) => {
                 panic.clone().restore_into(object);
             }
@@ -1642,39 +1560,6 @@ impl SnapshotBuilder {
         }
     }
 
-    /// C++ `Object::xfer` (`Object.cpp:4068`) `m_name` and
-    /// `AIUpdateInterface::xfer` (`AIUpdate.cpp:5015-5019`) guard anchors.
-    pub(super) fn restore_object_instance_guards(
-        &self,
-        snapshot: &WorldSnapshot,
-        game_logic: &mut GameLogic,
-    ) -> SaveLoadResult<()> {
-        let mut seen = HashSet::new();
-        for entry in &snapshot.object_instance_guards {
-            if !seen.insert(entry.object_id) {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "Duplicate ObjectInstanceGuard snapshot for object {}",
-                    entry.object_id
-                )));
-            }
-            let Some(object) = game_logic.host_objects_mut().get_mut(&entry.object_id) else {
-                log::warn!(
-                    "ObjectInstanceGuard snapshot references missing object {}",
-                    entry.object_id
-                );
-                continue;
-            };
-            object.name = entry.instance_name.clone();
-            // Direct field writes: `set_guard_position` / `set_guard_target`
-            // would overwrite independently restored AIState.
-            object.restore_raw_guard_position(entry.guard_position);
-            object.restore_raw_guard_target(entry.guard_target);
-            object.guard_radius = entry.guard_radius;
-            object.guard_mode = entry.guard_mode;
-        }
-        Ok(())
-    }
-
     pub(super) fn sync_all_garrisoned_units_from_occupants(&self, game_logic: &mut GameLogic) {
         let ids: Vec<ObjectId> = game_logic
             .host_objects()
@@ -1755,32 +1640,21 @@ mod admission_lifetime_tests {
         let before_order = receiver.objects.ordered_ids().to_vec();
         let before_audio = receiver.queued_audio_events.len();
 
-        for (foreign_tag, expected_error) in [
-            (None, "lacks ReceivingBaseAI owner"),
-            (Some("ForeignAI"), "duplicate or foreign ReceivingBaseAI key"),
-        ] {
-            let mut malformed = WorldSnapshot::from_bytes(&valid_bytes).unwrap();
-            let modules = &mut malformed.objects.get_mut(&id).unwrap().modules;
-            if let Some(tag) = foreign_tag {
-                let duplicate = modules["ReceivingBaseAI"].clone();
-                modules.insert(tag.into(), duplicate);
-            } else {
-                assert!(modules.remove("ReceivingBaseAI").is_some());
-            }
-            let bytes = generals_save::codec::encode(&malformed).unwrap();
-            let decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
-            let error = builder
-                .restore_from_snapshot(&decoded, &mut receiver)
-                .unwrap_err();
-            assert!(error.to_string().contains(expected_error), "{error}");
-            assert_eq!(receiver.frame, 421);
-            assert_eq!(receiver.objects.ordered_ids(), before_order);
-            assert_eq!(
-                receiver.host_object(id).unwrap().visual_object_generation,
-                before_generation
-            );
-            assert_eq!(receiver.queued_audio_events.len(), before_audio);
-        }
+        let mut malformed = WorldSnapshot::from_bytes(&valid_bytes).unwrap();
+        assert!(malformed.objects.get_mut(&id).unwrap().modules.base_ai.take().is_some());
+        let bytes = generals_save::codec::encode(&malformed).unwrap();
+        let decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
+        let error = builder
+            .restore_from_snapshot(&decoded, &mut receiver)
+            .unwrap_err();
+        assert!(error.to_string().contains("lacks ReceivingBaseAI owner"), "{error}");
+        assert_eq!(receiver.frame, 421);
+        assert_eq!(receiver.objects.ordered_ids(), before_order);
+        assert_eq!(
+            receiver.host_object(id).unwrap().visual_object_generation,
+            before_generation
+        );
+        assert_eq!(receiver.queued_audio_events.len(), before_audio);
 
         let decoded = WorldSnapshot::from_bytes(&valid_bytes).unwrap();
         builder

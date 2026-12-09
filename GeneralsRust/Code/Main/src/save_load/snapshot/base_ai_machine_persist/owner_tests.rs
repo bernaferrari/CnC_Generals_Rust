@@ -193,17 +193,19 @@ fn actual_hunt_command_preserves_parent_and_scan_in_receiving_native_owner() {
 
 #[test]
 fn invalid_retained_parent_is_rejected_before_typed_world_restore() {
-    use crate::save_load::snapshot::{ModuleSnapshot, SnapshotBuilder, decode_bincode_world_snapshot};
+    use crate::save_load::snapshot::{SnapshotBuilder, decode_bincode_world_snapshot};
 
     let (mut source, actor) = world();
     assert!(source.unit_command_move_to(actor, Vec3::new(60., 0., 12.)));
     let factory = SnapshotBuilder::new();
     let mut snapshot = factory.create_world_snapshot(&source).unwrap();
-    let payload = snapshot.objects.get_mut(&actor).unwrap().modules.values_mut()
-        .find_map(|module| match module {
-            ModuleSnapshot::BaseAi(payload) => Some(payload),
-            _ => None,
-        })
+    let payload = snapshot
+        .objects
+        .get_mut(&actor)
+        .unwrap()
+        .modules
+        .base_ai
+        .as_mut()
         .expect("receiving AI contribution");
     let mut invalid = serde_json::to_value(payload.continuation.as_ref().unwrap()).unwrap();
     invalid["parent"] = serde_json::json!({
@@ -224,7 +226,6 @@ fn invalid_retained_parent_is_rejected_before_typed_world_restore() {
 
 #[test]
 fn foreign_native_source_preflights_before_frame_or_object_replacement() {
-    use crate::save_load::snapshot::ModuleSnapshot;
     let (mut source, actor) = world();
     source.set_current_frame(11);
     assert!(source.unit_command_move_to(actor, Vec3::new(70., 0., 9.)));
@@ -233,14 +234,8 @@ fn foreign_native_source_preflights_before_frame_or_object_replacement() {
     let record = snapshot.objects.get_mut(&actor).unwrap();
     let payload = record
         .modules
-        .values_mut()
-        .find_map(|module| {
-            if let ModuleSnapshot::BaseAi(payload) = module {
-                Some(payload)
-            } else {
-                None
-            }
-        })
+        .base_ai
+        .as_mut()
         .expect("actual source native14 record");
     payload.source.as_mut().unwrap().1 = "ForeignNativeSource".into();
     let (mut receiving, receiving_actor) = world();

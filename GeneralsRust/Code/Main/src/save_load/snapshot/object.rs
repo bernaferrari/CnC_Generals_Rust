@@ -1,9 +1,9 @@
 //! Typed records for object snapshots.
 
-use super::{DozerTaskObjectSnapshot, object_lifecycle::ObjectLifecycleSnapshot};
+use super::{DozerTaskModuleSnapshot, object_lifecycle::ObjectLifecycleSnapshot};
 use crate::game_logic::{
-    AIState, Experience, GeometryInfo, HackerDisableChannelState, Health, Movement, ObjectId,
-    SupplyTruckState, Team, Weapon, WeaponFireStatus, WeaponLockType,
+    AIState, Experience, GeometryInfo, GuardMode, HackerDisableChannelState, Health, Movement,
+    ObjectId, SupplyTruckState, Team, Weapon, WeaponFireStatus, WeaponLockType,
 };
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -42,15 +42,102 @@ pub struct SupplyRuntimeSnapshot {
     pub generic_stored_supplies: u32,
 }
 
+/// C++ `AIUpdateInterface::xfer` (`AIUpdate.cpp:5015-5019`) guard anchors.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObjectGuardSnapshot {
+    pub guard_position: Option<Vec3>,
+    pub guard_target: Option<ObjectId>,
+    pub guard_radius: f32,
+    pub guard_mode: GuardMode,
+}
+
+impl Default for ObjectGuardSnapshot {
+    fn default() -> Self {
+        Self {
+            guard_position: None,
+            guard_target: None,
+            guard_radius: 0.0,
+            guard_mode: GuardMode::Normal,
+        }
+    }
+}
+
+/// C++ `Object::xfer` sole-heal / contain-frame / original team / formation / decal residuals.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObjectPersistTail {
+    pub sole_healing_benefactor: Option<ObjectId>,
+    pub sole_healing_benefactor_expiration_frame: u32,
+    pub contained_by_frame: Option<u32>,
+    pub original_team: Option<Team>,
+    pub original_garrison_player_id: Option<u32>,
+    pub formation_id: u32,
+    pub formation_offset: [f32; 2],
+    pub stealth_opacity: f32,
+    pub terrain_decal_type: u8,
+    pub terrain_decal_size: f32,
+}
+
+/// C++ `Object::xfer` per-area trigger slot (`entered` / `exited` / `isInside`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ObjectTriggerSlotSnapshot {
+    pub trigger_id: i32,
+    pub trigger_name: String,
+    pub is_inside: bool,
+    pub entered: bool,
+    pub exited: bool,
+}
+
+/// C++ `Object::xfer` trigger housekeeping for one object.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ObjectTriggerSnapshot {
+    pub i_x: i32,
+    pub i_y: i32,
+    pub entered_or_exited_frame: u32,
+    pub slots: Vec<ObjectTriggerSlotSnapshot>,
+}
+
+/// C++ `StealthUpdate::xfer` disguise persist (`StealthUpdate.cpp:1141-1177`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ObjectDisguiseSnapshot {
+    pub disguise_as_template: String,
+    pub disguise_as_team: u8,
+    pub disguise_as_player_id: Option<u32>,
+    pub disguise_pending_template: String,
+    pub disguise_pending_team: u8,
+    pub disguise_pending_player_id: Option<u32>,
+    pub disguised: bool,
+    pub disguise_transition_frames: u32,
+    pub disguise_transitioning_to: bool,
+    pub disguise_halfpoint_reached: bool,
+}
+
+/// C++ `ActiveBody::m_currentSubdualDamage` + `SubdualDamageHelper::m_healingStepCountdown`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ObjectSubdualSnapshot {
+    pub current_subdual_damage: f32,
+    pub healing_step_countdown: u32,
+}
+
+/// C++ `MobMemberSlavedUpdate::xfer` per-object continuation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobMemberSnapshot {
+    pub slaver: Option<ObjectId>,
+    pub self_tasking: bool,
+    pub state: generals_sim::object::mob_member_slaved_update::MobMemberSlavedUpdateState,
+}
+
 /// Complete object state snapshot
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ObjectSnapshot {
     pub id: ObjectId,
+    pub instance_name: String,
     pub template_name: String,
     pub team: Team,
     pub owner_player_id: Option<u32>,
     /// C++ Object::m_producerID, retained even after the producer is destroyed.
     pub producer_id: Option<ObjectId>,
+    /// C++ Object::m_builderID.
+    pub builder_id: Option<ObjectId>,
 
     // Physical state
     pub geometry: GeometryInfo,
@@ -64,64 +151,46 @@ pub struct ObjectSnapshot {
 
     // Gameplay state
     pub experience: Experience,
+    /// C++ `ExperienceTracker::xfer` `m_experienceSink` + `m_experienceScalar`.
+    pub experience_sink: Option<ObjectId>,
+    pub experience_scalar: f32,
     /// Primary, secondary, and tertiary. Empty slots carry no weapon state.
     pub weapons: [Option<WeaponSlotSnapshot>; 3],
     pub contained_objects: Vec<ObjectId>,
     pub container_object: Option<ObjectId>,
     pub target: Option<ObjectId>,
     pub target_location: Option<Vec3>,
+    pub guard: ObjectGuardSnapshot,
     pub supply: SupplyRuntimeSnapshot,
 
-    // Module states
-    /// Keyed by explicit module name; ordered so archives encode
-    /// deterministically (a `HashMap` would leak random iteration to wire).
-    pub modules: BTreeMap<String, ModuleSnapshot>,
+    // Typed per-object module continuations
+    pub modules: ObjectModulesSnapshot,
 
     // Special object-specific data
     pub object_type: ObjectTypeSnapshot,
 
-    /// Live C++ `SpecialAbilityUpdate` state for a parsed Hacker Disable
-    /// Building channel.  This is deliberately trailing: bincode snapshots
-    /// written before the channel have a distinct predecessor mirror, while
-    /// the current schema preserves a source/target channel across save/load.
-    #[serde(default)]
+    /// Live C++ `SpecialAbilityUpdate` state for a parsed Hacker Disable Building channel.
     pub hacker_disable_channel: Option<HackerDisableChannelState>,
 
     /// Last normalized accepted-discharge marker. A zero sequence is the
     /// sole unseen sentinel; slot/barrel/frame are meaningful only then.
-    #[serde(default)]
     pub last_weapon_discharge_sequence: u64,
-    #[serde(default)]
     pub last_weapon_discharge_slot: u8,
-    #[serde(default)]
     pub last_weapon_discharge_barrel: u8,
-    #[serde(default)]
     pub last_weapon_discharge_frame: u32,
 
-    /// v8 source-keyed C++ FireWeaponWhenDamaged/Dead behavior runtime.
-    /// This tail is deliberately separate from ordinary WeaponSet slots:
-    /// every damaged role owns an independent PRIMARY Weapon allocation.
-    #[serde(default)]
+    /// Source-keyed C++ FireWeaponWhenDamaged/Dead behavior runtime.
     pub temporary_weapon_runtime:
         Option<generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle>,
 
-    /// C++ `TempWeaponBonusHelper::xfer` (`TempWeaponBonusHelper.cpp:112-113`)
-    /// persists `m_currentBonus` + `m_frameToRemove`. Host Frenzy is the
-    /// live residual of that helper: active flag, 1..=3 tier, expiry frame.
-    /// Trailing + `serde(default)` so current v12 bincode records still
-    /// decode when the tail is absent.
-    #[serde(default)]
+    /// C++ `TempWeaponBonusHelper::xfer` active flag, 1..=3 tier, expiry frame.
     pub weapon_bonus_frenzy: bool,
-    #[serde(default)]
     pub weapon_bonus_frenzy_level: u8,
-    #[serde(default)]
     pub weapon_bonus_frenzy_until_frame: u32,
 
     /// Retained target-condition edge for owned weapon bonus callbacks.
-    #[serde(default)]
     pub weapon_bonus_target_faerie_fire: bool,
     /// Explicit applied garrison bonus, independent of containment references.
-    #[serde(default)]
     pub weapon_bonus_garrisoned: bool,
     /// CountermeasuresBehavior timers, magazine, and live flare identities.
     pub aircraft_countermeasures: Option<generals_sim::combat::countermeasures::AircraftCountermeasures>,
@@ -135,6 +204,29 @@ pub struct ObjectSnapshot {
     pub laser_beam: Option<generals_sim::combat::laser_beam::LaserBeamLifetime>,
     /// Scripted transport movement and pending unload on this Object.
     pub transport_movement: Option<super::TransportMovementSnapshot>,
+
+    /// C++ `OverchargeBehavior::xfer` active flag.
+    pub overcharge_enabled: bool,
+    /// C++ `Object::xfer` vision-spy reference counts.
+    pub vision_spies: Option<generals_sim::object::VisionSpies>,
+    /// C++ `Object::xfer` sole-heal / contain-frame / original team / formation / decal residuals.
+    pub persist_tail: Option<ObjectPersistTail>,
+    /// C++ `Object::xfer` trigger-area slots.
+    pub triggers: Option<ObjectTriggerSnapshot>,
+    /// C++ `Object::xfer` `m_commandSetStringOverride`.
+    pub command_set_override: Option<String>,
+    /// C++ `StealthUpdate::xfer` disguise state.
+    pub disguise: Option<ObjectDisguiseSnapshot>,
+    /// C++ `Weapon::xfer` leech-range latches for primary/secondary/tertiary slots.
+    pub leech_range_active: [bool; 3],
+    /// C++ `PowerPlantUpdate::xfer` rod extend continuation.
+    pub power_plant_rods: Option<generals_sim::object::PowerPlantRods>,
+    /// C++ `ActiveBody` / `SubdualDamageHelper` subdual pool and heal countdown.
+    pub subdual: Option<ObjectSubdualSnapshot>,
+    /// C++ `RebuildHoleBehavior::xfer` crater reconstruction state.
+    pub rebuild_hole: Option<generals_sim::rebuild_hole::RebuildHoleState>,
+    /// C++ `MobMemberSlavedUpdate::xfer` per-member slaved update state.
+    pub mob_member: Option<MobMemberSnapshot>,
 }
 
 /// Mutable ProductionUpdate door phases and construction model condition deadline.
@@ -184,6 +276,40 @@ impl ObjectSnapshot {
                 return Err(SaveLoadError::Corrupted("invalid stealth-detector range".into()));
             }
         }
+        if let Some(subdual) = self.subdual {
+            if !subdual.current_subdual_damage.is_finite() {
+                return Err(SaveLoadError::Corrupted(format!(
+                    "non-finite subdual damage for object {}",
+                    self.id
+                )));
+            }
+        }
+        if let Some(hole) = &self.rebuild_hole {
+            if hole.spawner_id.is_some_and(|id| id.0 == 0)
+                || hole.worker_id.is_some_and(|id| id.0 == 0)
+                || hole.reconstructing_id.is_some_and(|id| id.0 == 0)
+            {
+                return Err(SaveLoadError::Corrupted(format!(
+                    "invalid rebuild-hole object reference for object {}",
+                    self.id
+                )));
+            }
+        }
+        if let Some(mob) = &self.mob_member {
+            if !(0..=20).contains(&mob.state.frames_to_wait)
+                || !(0.0..=1.0).contains(&mob.state.squirrelliness_ratio())
+                || !mob
+                    .state
+                    .personal_color_bits
+                    .iter()
+                    .all(|&channel| (0.0..=1.0).contains(&f32::from_bits(channel)))
+            {
+                return Err(SaveLoadError::Corrupted(format!(
+                    "invalid mob member continuation for object {}",
+                    self.id
+                )));
+            }
+        }
         Ok(())
     }
 }
@@ -203,8 +329,7 @@ pub struct ObjectStatusSnapshot {
     pub attacking: bool,
     pub airborne_target: bool,
     pub stealthed: bool,
-    /// C++ OBJECT_STATUS_DETECTED residual. Serde default for older snapshots.
-    #[serde(default)]
+    /// C++ OBJECT_STATUS_DETECTED residual.
     pub detected: bool,
     pub garrisoned: bool,
     pub being_repaired: bool,
@@ -219,54 +344,35 @@ pub struct ObjectStatusSnapshot {
     pub disabled_awestruck_until_frame: u32,
     pub disabled_brainwashed: bool,
     pub disabled_brainwashed_until_frame: u32,
-    /// C++ DISABLED_UNMANNED residual (Jarmen Kell kill-pilot). Serde default for older snaps.
-    #[serde(default)]
+    /// C++ DISABLED_UNMANNED residual (Jarmen Kell kill-pilot).
     pub disabled_unmanned: bool,
-    /// C++ DISABLED_HACKED residual (Black Lotus DisableVehicleHack). Serde default for older snaps.
-    #[serde(default)]
+    /// C++ DISABLED_HACKED residual (Black Lotus DisableVehicleHack).
     pub disabled_hacked: bool,
     /// Absolute host logic frame when DISABLED_HACKED expires (0 = inactive).
-    #[serde(default)]
     pub disabled_hacked_until_frame: u32,
-    /// C++ DISABLED_EMP residual (EMPUpdate / SuperweaponEMPPulse). Serde default for older snaps.
-    #[serde(default)]
+    /// C++ DISABLED_EMP residual (EMPUpdate / SuperweaponEMPPulse).
     pub disabled_emp: bool,
     /// Absolute host logic frame when DISABLED_EMP expires (0 = inactive).
-    #[serde(default)]
     pub disabled_emp_until_frame: u32,
     /// Host ECM tank / jammer residual: weapons cannot fire in jam radius.
-    /// Serde default for older snaps.
-    #[serde(default)]
     pub weapons_jammed: bool,
-    /// C++ DISABLED_SUBDUED residual (Microwave structure cook). Serde default for older snaps.
-    #[serde(default)]
+    /// C++ DISABLED_SUBDUED residual (Microwave structure cook).
     pub disabled_subdued: bool,
-    /// C++ OBJECT_STATUS_IS_CARBOMB residual. Serde default for older snaps.
-    #[serde(default)]
+    /// C++ OBJECT_STATUS_IS_CARBOMB residual.
     pub is_carbomb: bool,
-    /// C++ OBJECT_STATUS_HIJACKED residual. Serde default for older snaps.
-    #[serde(default)]
+    /// C++ OBJECT_STATUS_HIJACKED residual.
     pub hijacked: bool,
     /// Active concrete WeaponSet slot (`0` primary, `1` secondary, `2` tertiary).
-    #[serde(default)]
     pub active_weapon_slot: u8,
-    /// C++ WeaponSet lock mode.  Defaults for save files created before lock
-    /// state was persisted.
-    #[serde(default)]
+    /// C++ WeaponSet lock mode.
     pub weapon_lock_type: WeaponLockType,
     /// Concrete slot guarded by `weapon_lock_type`.
-    #[serde(default)]
     pub weapon_lock_slot: u8,
-    /// Wave 79 Drawable residual: CamoNetting / Camouflage `StealthLookType` ordinal
-    /// (`Object::camo_stealth_look` / C++ `Drawable::m_stealthLook`).
-    /// Serde default for older snapshots.
-    #[serde(default)]
+    /// CamoNetting / Camouflage `StealthLookType` ordinal (`Drawable::m_stealthLook`).
     pub camo_stealth_look: u8,
     /// C++ OBJECT_STATUS_UNSELECTABLE (`Object.cpp` named m_status bits).
-    #[serde(default)]
     pub unselectable: bool,
     /// C++ OBJECT_STATUS_DEPLOYED (DeployStyle pack/unpack).
-    #[serde(default)]
     pub deployed: bool,
     /// Propagated disable mask and its deadline, independent of the script bit.
     pub disabled_script_disabled: bool,
@@ -276,64 +382,43 @@ pub struct ObjectStatusSnapshot {
     pub disabled_script_underpowered_until_frame: u32,
     pub script_status_underpowered: bool,
     /// C++ OBJECT_STATUS_SCRIPT_UNSELLABLE (`ObjectScriptStatusBits.h`).
-    #[serde(default)]
     pub script_unsellable: bool,
     /// C++ OBJECT_STATUS_SCRIPT_UNSTEALTHED (`ObjectScriptStatusBits.h`).
-    #[serde(default)]
     pub script_unstealthed: bool,
     /// C++ DISABLED_PARALYZED residual (BattlePlanChangeParalyzeTime).
-    #[serde(default)]
     pub disabled_paralyzed: bool,
     /// Absolute host logic frame when DISABLED_PARALYZED expires (0 = inactive).
-    #[serde(default)]
     pub disabled_paralyzed_until_frame: u32,
     /// C++ SpyVisionUpdate::m_disabledUntilFrame (Internet Center sabotage).
-    #[serde(default)]
     pub spy_vision_disabled_until_frame: u32,
     /// C++ SpyVisionUpdate::m_resetTimersNextUpdate.
-    #[serde(default)]
     pub spy_vision_reset_timers: bool,
     /// C++ SpyVisionUpdate self-powered Hack II next wake (`m_deactivateFrame` + interval).
-    #[serde(default)]
     pub spy_vision_hack_two_wake_frame: u32,
     /// C++ OBJECT_STATUS_PARACHUTING residual.
-    #[serde(default)]
     pub parachuting: bool,
     /// AmericaParachute OpenClose residual (`ParachuteContain::m_opened`).
-    #[serde(default)]
     pub parachute_open: bool,
     /// C++ ParachuteContain::m_startZ (OpenDist freefall origin).
-    #[serde(default)]
     pub parachute_start_height: f32,
     /// C++ ParachuteContain `m_pitch` / `m_roll` / rates while chute open.
-    #[serde(default)]
     pub parachute_pitch: f32,
-    #[serde(default)]
     pub parachute_roll: f32,
-    #[serde(default)]
     pub parachute_pitch_rate: f32,
-    #[serde(default)]
     pub parachute_roll_rate: f32,
     /// C++ ParachuteContain::m_landingOverride.
-    #[serde(default)]
     pub parachute_landing_override: Option<Vec3>,
     /// C++ ParachuteContain::m_isLandingOverrideSet.
-    #[serde(default)]
     pub parachute_landing_override_set: bool,
     /// C++ OBJECT_STATUS_FAERIE_FIRE residual (Avenger paint).
-    #[serde(default)]
     pub faerie_fire: bool,
     /// C++ StatusDamageHelper::m_frameToHeal (absolute expiry frame).
-    #[serde(default)]
     pub faerie_fire_until_frame: u32,
     /// C++ StatusDamageHelper::m_statusToHeal ("" = none).
-    #[serde(default)]
     pub status_damage_tracked: String,
     /// C++ StatusDamageHelper::m_frameToHeal for the tracked status.
-    #[serde(default)]
     pub status_damage_heal_frame: u32,
     /// C++ DISABLED_HELD (`Object.cpp:4150` disabled mask). Script NAMED_SET_HELD.
-    #[serde(default)]
     pub disabled_held: bool,
     pub disabled_held_until_frame: u32,
 }
@@ -413,35 +498,28 @@ impl Default for ObjectStatusSnapshot {
     }
 }
 
-/// Module state snapshot (generic module data)
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum ModuleSnapshot {
-    Panic(crate::game_logic::object::PanicSaveState),
-    Production(ProductionModuleSnapshot),
-    Weapon(WeaponModuleSnapshot),
-    Body(BodyModuleSnapshot),
-    Locomotor(LocomotorModuleSnapshot),
-    Physics(PhysicsModuleSnapshot),
-    Contain(ContainModuleSnapshot),
-    Upgrade(UpgradeModuleSnapshot),
-    DozerTasks(DozerTaskObjectSnapshot),
-    BaseAi(super::base_ai_machine_persist::BaseAiObjectSnapshot),
-    /// Current host projection; C++ keeps this independently per Weapon.
-    ActiveWeaponStatus(WeaponFireStatus),
+/// Typed per-object module continuations (no stringly-typed keys or duplicate modules).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ObjectModulesSnapshot {
+    /// Authoritative Object transform, in column-major order.
+    pub object_transform: Option<[f32; 16]>,
     /// C++ OpenContain::m_playerEnteredMask, represented by its one player ID.
-    OpenContainEntered(u32),
+    pub open_contain_entered: Option<u32>,
     /// C++ OpenContain::m_doorCloseCountdown in logic frames.
-    OpenContainDoor(u32),
-    /// CaveContain's per-object state; original Team identity uses the
-    /// existing validated original-Team snapshot capsule.
-    CaveContain(generals_sim::cave::CaveContainSnapshot),
-    QueueExit(crate::game_logic::buildings::ProductionExitRuntimeState),
-    /// Authoritative Object transform, in column-major order. Older records
-    /// without this capsule retain their historical position/yaw restore.
-    ObjectTransform([f32; 16]),
+    pub open_contain_door: Option<u32>,
+    /// CaveContain's per-object state.
+    pub cave_contain: Option<generals_sim::cave::CaveContainSnapshot>,
+    /// Current host projection; C++ keeps this independently per Weapon.
+    pub active_weapon_status: Option<WeaponFireStatus>,
+    pub panic: Option<crate::game_logic::object::PanicSaveState>,
+    pub dozer_tasks: Option<DozerTaskModuleSnapshot>,
+    pub base_ai: Option<super::base_ai_machine_persist::BaseAiObjectSnapshot>,
     /// AIFollowPathState::m_index into this Object's ReceivingBaseAI goal path.
-    FollowPath(u32),
-    ActiveDozerTask(super::dozer_task_module::ActiveDozerTaskSnapshot),
+    pub follow_path: Option<u32>,
+    pub queue_exit: Option<crate::game_logic::buildings::ProductionExitRuntimeState>,
+    pub production: Option<ProductionModuleSnapshot>,
+    pub upgrade: Option<UpgradeModuleSnapshot>,
+    pub contain: Option<ContainModuleSnapshot>,
 }
 
 /// Production module snapshot  
@@ -460,83 +538,11 @@ pub struct ProductionQueueEntry {
     pub cost: u32,
     /// C++ `ProductionEntry::m_framesUnderConstruction`.
     pub construction_frames: u32,
-    /// C++ ProductionEntry quantity state.  It must survive with Queue exit
-    /// delay so a save after the first member of a modifier batch does not
-    /// recreate or discard remaining members on load.
-    #[serde(default = "production_quantity_one")]
+    /// C++ ProductionEntry quantity state.
     pub quantity_total: u32,
-    #[serde(default)]
     pub quantity_produced: u32,
-    /// `false` is C++ PRODUCTION_UNIT, preserving legacy snapshot behavior.
-    #[serde(default)]
+    /// `false` is C++ PRODUCTION_UNIT.
     pub is_upgrade: bool,
-}
-
-fn production_quantity_one() -> u32 {
-    1
-}
-
-/// Weapon module snapshot
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WeaponModuleSnapshot {
-    pub weapons: Vec<Weapon>,
-    pub current_target: Option<ObjectId>,
-    pub firing_state: FiringState,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum FiringState {
-    Idle,
-    Acquiring,
-    Firing,
-    Reloading,
-}
-
-/// Body module snapshot
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BodyModuleSnapshot {
-    pub body_type: String,
-    pub max_health: f32,
-    pub armor_type: String,
-    pub damage_states: Vec<DamageState>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DamageState {
-    pub threshold: f32,
-    pub effects_active: Vec<String>,
-}
-
-/// Locomotor module snapshot
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LocomotorModuleSnapshot {
-    pub locomotor_type: String,
-    pub movement_state: MovementState,
-    pub path: Vec<glam::Vec3>,
-    pub path_index: usize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum MovementState {
-    Idle,
-    Moving,
-    Turning,
-    Blocked,
-}
-
-/// Physics module snapshot
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PhysicsModuleSnapshot {
-    pub velocity: glam::Vec3,
-    pub angular_velocity: f32,
-    pub forces: Vec<Force>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Force {
-    pub direction: glam::Vec3,
-    pub magnitude: f32,
-    pub duration: f32,
 }
 
 /// Contain module snapshot

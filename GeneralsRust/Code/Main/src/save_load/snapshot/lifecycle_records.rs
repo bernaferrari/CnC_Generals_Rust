@@ -24,13 +24,9 @@ use super::ai_team_persist::AiTeamRecordSnapshot;
 use super::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
 use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
 use super::partition_continuation_persist::PartitionContinuationRecordSnapshot;
-use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
 use super::projectile_stream_persist::ProjectileStreamRecordSnapshot;
-use super::rebuild_hole_persist::RebuildHoleRecordSnapshot;
-use super::subdual_persist::SubdualRecordSnapshot;
 use super::supply_drop_persist::SupplyDropZoneRegistrySnapshot;
 use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
-use super::weapon_leech_persist::WeaponLeechRecordSnapshot;
 use crate::game_logic::ObjectId;
 use crate::save_load::SaveLoadResult;
 use serde::{Deserialize, Serialize};
@@ -41,88 +37,43 @@ pub struct LifecycleRecordSnapshots {
     pub partition_continuation: PartitionContinuationRecordSnapshot,
     /// Global Object order in the saved world, from head to tail.
     pub object_order: Vec<ObjectId>,
-    #[serde(default)]
     pub battle_plans: Option<BattlePlanRecordSnapshot>,
-    #[serde(default)]
-    pub subdual: Option<Vec<SubdualRecordSnapshot>>,
-    #[serde(default)]
     pub hotkey_squads: Option<HotkeySquadRecordSnapshot>,
-    #[serde(default)]
     pub booby_traps: Option<BoobyTrapRecordSnapshot>,
-    #[serde(default)]
     pub carpet_bomb: Option<CarpetBombRecordSnapshot>,
-    #[serde(default)]
-    pub rebuild_holes: Option<Vec<RebuildHoleRecordSnapshot>>,
     /// AI orders, waypoint identities, and pathing continuation.
-    #[serde(default)]
     pub ai_teams: Option<AiTeamRecordSnapshot>,
-    #[serde(default)]
     pub dock_queues: Option<DockQueueRecordSnapshot>,
-    #[serde(default)]
     pub deliver_payloads: Option<DeliverPayloadRecordSnapshot>,
-    #[serde(default)]
     pub auto_deposits: Option<AutoDepositRecordSnapshot>,
-    #[serde(default)]
     pub supply_drops: Option<SupplyDropZoneRegistrySnapshot>,
-    #[serde(default)]
     pub jet_ai: Option<JetAiRecordSnapshot>,
-    #[serde(default)]
     pub chinook_ai: Option<ChinookAiRecordSnapshot>,
-    #[serde(default)]
     pub hacker_income: Option<HackerIncomeRecordSnapshot>,
-    #[serde(default)]
     pub warehouse_crippling: Option<Vec<WarehouseCripplingRecordSnapshot>>,
-    #[serde(default)]
     pub helix_napalm: Option<HelixNapalmRecordSnapshot>,
-    #[serde(default)]
     pub money_crate_pickup_history: Option<MoneyCratePickupHistorySnapshot>,
-    #[serde(default)]
     pub gps_scrambler: Option<GpsScramblerRecordSnapshot>,
-    #[serde(default)]
     pub dynamic_shroud: Option<DynamicShroudRegistrySnapshot>,
-    #[serde(default)]
     pub angry_mob: Option<AngryMobRecordSnapshot>,
-    #[serde(default)]
-    pub mob_members: Vec<super::mob_member_persist::MobMemberRecord>,
-    #[serde(default)]
-    pub power_plant_rods: Option<Vec<PowerPlantRodsRecordSnapshot>>,
-    #[serde(default)]
     pub cleanup_hazard: Option<Vec<CleanupHazardRecordSnapshot>>,
-    #[serde(default)]
     pub projectile_streams: Option<Vec<ProjectileStreamRecordSnapshot>>,
-    #[serde(default)]
     pub bridge_behavior: Option<BridgeBehaviorRecordSnapshot>,
-    #[serde(default)]
     pub inferno_fire: Option<InfernoFireRecordSnapshot>,
-    #[serde(default)]
     pub firewall: Option<FireWallRecordSnapshot>,
-    #[serde(default)]
     pub neutron_slow_death: Option<NeutronSlowDeathRecordSnapshot>,
-    #[serde(default)]
-    pub weapon_leech: Option<Vec<WeaponLeechRecordSnapshot>>,
-    #[serde(default)]
     pub score_keeper: Option<ScoreKeeperRecordSnapshot>,
-    #[serde(default)]
     pub garrison_firepoint: Option<Vec<GarrisonFirepointRecordSnapshot>>,
 }
 
 impl LifecycleRecordSnapshots {
     /// Validate each world continuation before creating a receiving world.
     pub(super) fn validate(&self) -> SaveLoadResult<()> {
-        if let Some(rows) = &self.rebuild_holes {
-            super::rebuild_hole_persist::validate_typed_payload(rows)?;
-        }
-        if let Some(rows) = &self.power_plant_rods {
-            super::power_plant_rods_persist::validate_typed_payload(rows)?;
-        }
         if let Some(rows) = &self.warehouse_crippling {
             super::warehouse_crippling_persist::validate_typed_payload(rows)?;
         }
         if let Some(rows) = &self.cleanup_hazard {
             super::cleanup_hazard_persist::validate_typed_payload(rows)?;
-        }
-        if let Some(rows) = &self.subdual {
-            super::subdual_persist::validate_typed_payload(rows)?;
         }
         if let Some(record) = &self.ai_teams {
             super::ai_team_persist::validate_typed_payload(record)?;
@@ -186,9 +137,6 @@ impl LifecycleRecordSnapshots {
         }
         if let Some(row) = &self.booby_traps {
             super::booby_trap_persist::validate_typed_payload(row)?;
-        }
-        if let Some(row) = &self.weapon_leech {
-            super::weapon_leech_persist::validate_typed_payload(row)?;
         }
         if let Some(row) = &self.hotkey_squads {
             super::hotkey_squad_persist::validate_typed_payload(row)?;

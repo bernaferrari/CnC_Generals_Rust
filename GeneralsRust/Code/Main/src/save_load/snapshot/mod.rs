@@ -88,19 +88,16 @@ mod object;
 pub(crate) mod world_runtime_persist;
 mod player;
 mod player_upgrade_persist;
-mod rebuild_hole_persist;
 mod receiving_template;
 mod restore;
 #[cfg(test)]
 mod power_owner_tests;
 mod special_powers;
-mod subdual_persist;
 mod world_codec;
 
 pub(crate) mod ai_player_queue_persist;
 mod ai_team_persist;
 mod angry_mob_persist;
-mod mob_member_persist;
 mod auto_deposit_persist;
 pub(crate) use auto_deposit_persist::{BlackMarketRegistrySnapshot, OilDerrickRegistrySnapshot};
 mod bridge_behavior_persist;
@@ -130,14 +127,12 @@ mod object_module_restore_tests;
 mod body_damage_history_persist;
 mod object_runtime;
 mod transport_movement_persist;
-mod power_plant_rods_persist;
 pub(crate) mod projectile_stream_persist;
 mod score_keeper_persist;
 mod script_lists_persist;
 mod object_stealth;
 mod supply_drop_persist;
 mod warehouse_crippling_persist;
-mod weapon_leech_persist;
 
 pub(crate) mod initial_skirmish;
 mod player_team_chunks;
@@ -188,7 +183,6 @@ pub use hotkey_squad_persist::{
 pub use neutron_slow_death_persist::{
     NeutronSlowDeathFieldSnapshot, NeutronSlowDeathMetaSnapshot, NeutronSlowDeathRecordSnapshot,
 };
-pub use subdual_persist::SubdualRecordSnapshot;
 pub use supply_drop_persist::{
     SupplyDropZoneNextDropSnapshot, SupplyDropZoneRegistrySnapshot,
 };
@@ -225,7 +219,6 @@ pub use w3d_ghost_save::{
     W3DRenderObjectSnapshotArchive, capture_w3d_ghost_archive, decode_w3d_ghost_archive,
 };
 pub use warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
-pub use weapon_leech_persist::WeaponLeechRecordSnapshot;
 pub(crate) use world_codec::{decode_bincode_world_snapshot, validate_decoded_world_snapshot};
 
 
@@ -251,7 +244,7 @@ mod promotion_owner_tests;
 pub(crate) mod base_ai_machine_persist;
 
 mod dozer_task_module;
-use dozer_task_module::DozerTaskObjectSnapshot;
+pub use dozer_task_module::{DozerTaskModuleSnapshot, DozerTaskObjectSnapshot};
 
 #[cfg(test)]
 mod production_door_restore_tests;

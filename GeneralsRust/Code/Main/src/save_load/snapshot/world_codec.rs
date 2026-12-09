@@ -73,7 +73,6 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveL
     validate_entity_records(snapshot)?;
     snapshot.lifecycle_records.validate()?;
     snapshot.combat_projectile.decode(Some(&snapshot.objects))?;
-    super::mob_member_persist::validate(snapshot)?;
     validate_session_records(snapshot)?;
     super::player_team_chunks::validate_world_capsule(snapshot)?;
     snapshot
@@ -198,17 +197,10 @@ mod tests {
         let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
-        let typed = snapshot
-            .lifecycle_records
-            .weapon_leech
-            .clone()
-            .expect("typed WLCH record");
+        let typed = snapshot.objects[&id].leech_range_active;
+        assert_eq!(typed, [true, false, false]);
         let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.weapon_leech.as_ref(),
-            Some(&typed),
-            "typed save must preserve rows"
-        );
+        assert_eq!(snapshot.objects[&id].leech_range_active, typed);
     }
 
     #[test]
@@ -286,17 +278,10 @@ mod tests {
     #[test]
     fn typed_power_plant_rods_record_round_trips() {
         let snapshot = typed_power_plant_rods_snapshot();
-        let typed = snapshot
-            .lifecycle_records
-            .power_plant_rods
-            .clone()
-            .expect("typed PPRD record");
+        let (&id, object) = snapshot.objects.first_key_value().unwrap();
+        let typed = object.power_plant_rods.expect("power_plant_rods");
         let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.power_plant_rods.as_ref(),
-            Some(&typed),
-            "typed save must preserve rows"
-        );
+        assert_eq!(snapshot.objects[&id].power_plant_rods, Some(typed));
     }
 
     fn typed_rebuild_hole_snapshot() -> WorldSnapshot {
@@ -325,17 +310,10 @@ mod tests {
     #[test]
     fn typed_rebuild_hole_record_round_trips() {
         let snapshot = typed_rebuild_hole_snapshot();
-        let typed = snapshot
-            .lifecycle_records
-            .rebuild_holes
-            .clone()
-            .expect("typed RHBH record");
+        let (&id, object) = snapshot.objects.first_key_value().unwrap();
+        let typed = object.rebuild_hole.clone().expect("rebuild_hole");
         let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.rebuild_holes.as_ref(),
-            Some(&typed),
-            "typed save must preserve rows"
-        );
+        assert_eq!(snapshot.objects[&id].rebuild_hole.as_ref(), Some(&typed));
     }
 
     fn typed_stealth_grant_snapshot() -> WorldSnapshot {
@@ -626,12 +604,10 @@ mod tests {
     #[test]
     fn schema83_typed_subd_round_trips() {
         let snapshot = subdual_snapshot();
-        let typed_before = snapshot.lifecycle_records.subdual.clone().unwrap();
+        let (&id, object) = snapshot.objects.first_key_value().unwrap();
+        let typed_before = object.subdual.unwrap();
         let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.subdual.as_ref().unwrap(),
-            &typed_before
-        );
+        assert_eq!(snapshot.objects[&id].subdual, Some(typed_before));
     }
 
     #[test]

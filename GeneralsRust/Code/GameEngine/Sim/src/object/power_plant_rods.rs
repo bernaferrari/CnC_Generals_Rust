@@ -1,5 +1,7 @@
 //! The installed PowerPlantUpdate module's per-object rod continuation.
 
+use serde::{Deserialize, Serialize};
+
 /// C++ `PowerPlantUpdate::m_extended` plus the host wake-frame bookkeeping.
 ///
 /// PowerPlantUpdate.cpp: `extendRods(TRUE)` sets `m_extended` immediately and
@@ -9,12 +11,8 @@
 /// absolute completion frame explicitly (`0` = no pending completion).
 ///
 /// The idle pair (`extended == false && done_frame == 0`) is the canonical
-/// absent state in the sparse roster: roster writes normalize it to removal,
-/// matching the legacy flat Object fields whose capture skipped exactly that
-/// pair. `PowerPlantUpdate::xfer` v1 serializes `m_extended` through the
-/// receiving world's typed PPRD rows, so this analogue needs no serde codec
-/// of its own.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+/// absent state in the sparse roster: roster writes normalize it to removal.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PowerPlantRods {
     /// C++ `PowerPlantUpdate::m_extended` (PowerPlantUpdate.cpp:42,69,81,97).
     pub extended: bool,

@@ -821,14 +821,11 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
     assert_eq!(peer.cave_system_residual().index_of(peer_cave), None);
 
     let mut wrong_owner = clone_bincode_snapshot(&snapshot);
-    wrong_owner.objects.get_mut(&host).unwrap().modules.insert(
-        "CaveContain".into(),
-        generals_main::save_load::snapshot::ModuleSnapshot::CaveContain(
-            generals_sim::cave::CaveContainSnapshot {
-                needs_build_complete: true,
-                cave_index: 7,
-            },
-        ),
+    wrong_owner.objects.get_mut(&host).unwrap().modules.cave_contain = Some(
+        generals_sim::cave::CaveContainSnapshot {
+            needs_build_complete: true,
+            cave_index: 7,
+        },
     );
     let (mut rejecting, rejecting_host, _) = world(&map, false);
     rejecting
@@ -876,17 +873,14 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
     );
     assert_eq!(reloaded.cave_system_residual().index_of(cave), Some(9));
     let mut conflicting = clone_bincode_snapshot(&switched);
-    let module = conflicting
+    let state = conflicting
         .objects
         .get_mut(&cave)
         .unwrap()
         .modules
-        .get_mut("CaveContain")
-        .unwrap();
-    let generals_main::save_load::snapshot::ModuleSnapshot::CaveContain(state) = module
-    else {
-        panic!("cave module must retain its state");
-    };
+        .cave_contain
+        .as_mut()
+        .expect("cave module must retain its state");
     state.cave_index = 8;
     assert!(
         builder
@@ -1461,10 +1455,12 @@ End
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&original).unwrap();
     let mut corrupt = clone_bincode_snapshot(&snapshot);
-    corrupt.objects.get_mut(&plain).unwrap().modules.insert(
-        "OpenContainDoor".into(),
-        generals_main::save_load::snapshot::ModuleSnapshot::OpenContainDoor(2),
-    );
+    corrupt
+        .objects
+        .get_mut(&plain)
+        .unwrap()
+        .modules
+        .open_contain_door = Some(2);
     let (mut rejecting, rejecting_host, _) = world(&map, false);
     assert!(rejecting.templates.remove("PlainNonContainer").is_some());
     rejecting
@@ -2110,10 +2106,7 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
         .get_mut(&host)
         .unwrap()
         .modules
-        .insert(
-            "OpenContainEntered".into(),
-            generals_main::save_load::snapshot::ModuleSnapshot::OpenContainEntered(u32::MAX),
-        );
+        .open_contain_entered = Some(u32::MAX);
     let (mut unchanged, unchanged_host, _) = world(&map, false);
     let before = unchanged
         .host_object(unchanged_host)
@@ -2140,10 +2133,7 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
         .get_mut(&rider)
         .unwrap()
         .modules
-        .insert(
-            "OpenContainEntered".into(),
-            generals_main::save_load::snapshot::ModuleSnapshot::OpenContainEntered(2),
-        );
+        .open_contain_entered = Some(2);
     assert!(
         builder
             .restore_from_snapshot(&invalid_container, &mut unchanged)
@@ -2166,10 +2156,7 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
         .get_mut(&plain)
         .unwrap()
         .modules
-        .insert(
-            "OpenContainEntered".into(),
-            generals_main::save_load::snapshot::ModuleSnapshot::OpenContainEntered(2),
-        );
+        .open_contain_entered = Some(2);
     assert!(unchanged.templates.remove("PlainNonContainer").is_some());
     unchanged
         .host_object_mut(unchanged_host)

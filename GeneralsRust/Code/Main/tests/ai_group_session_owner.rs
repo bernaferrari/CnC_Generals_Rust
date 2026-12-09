@@ -1114,9 +1114,10 @@ fn locked_attack_move_parent_allows_child_attack_to_finish() {
     fn machine(snapshot: &WorldSnapshot, id: ObjectId) -> serde_json::Value {
         let module = snapshot.objects[&id]
             .modules
-            .get("ReceivingBaseAI")
+            .base_ai
+            .as_ref()
             .unwrap();
-        serde_json::to_value(module).unwrap()["BaseAi"]["continuation"].clone()
+        serde_json::to_value(module).unwrap()["continuation"].clone()
     }
 
     let root = tempfile::tempdir().unwrap();
@@ -1163,10 +1164,11 @@ fn locked_attack_move_parent_allows_child_attack_to_finish() {
         .get_mut(&actor)
         .unwrap()
         .modules
-        .get_mut("ReceivingBaseAI")
+        .base_ai
+        .as_mut()
         .unwrap();
     let mut value = serde_json::to_value(&*module).unwrap();
-    value["BaseAi"]["continuation"]["locked"] = true.into();
+    value["continuation"]["locked"] = true.into();
     *module = serde_json::from_value(value).unwrap();
     let (mut receiver, receiver_id, _, _) = world_with_options(&map, true, true, false);
     let (mut peer, peer_id, _, _) = world_with_options(&map, true, true, false);
@@ -1286,23 +1288,24 @@ fn guard_retaliate_restores_its_victim_and_anchor_in_the_receiving_session() {
 
     // Invalid IDs are rejected before the running session is changed.
     let mut invalid = builder.create_world_snapshot(&peer).unwrap();
-    let before = serde_json::to_value(&invalid.objects[&actor].modules["ReceivingBaseAI"]).unwrap();
+    let before = serde_json::to_value(&invalid.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap();
     let frame = invalid.frame_number;
     let module = invalid
         .objects
         .get_mut(&actor)
         .unwrap()
         .modules
-        .get_mut("ReceivingBaseAI")
+        .base_ai
+        .as_mut()
         .unwrap();
     let mut value = serde_json::to_value(&*module).unwrap();
-    value["BaseAi"]["continuation"]["retaliate"]["victim"] = 0.into();
+    value["continuation"]["retaliate"]["victim"] = 0.into();
     *module = serde_json::from_value(value).unwrap();
     assert!(builder.restore_from_snapshot(&invalid, &mut peer).is_err());
     let after = builder.create_world_snapshot(&peer).unwrap();
     assert_eq!(after.frame_number, frame);
     assert_eq!(
-        serde_json::to_value(&after.objects[&actor].modules["ReceivingBaseAI"]).unwrap(),
+        serde_json::to_value(&after.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap(),
         before
     );
     peer.reset();
@@ -1314,10 +1317,11 @@ fn guard_retaliate_restores_its_victim_and_anchor_in_the_receiving_session() {
         .get_mut(&actor)
         .unwrap()
         .modules
-        .get_mut("ReceivingBaseAI")
+        .base_ai
+        .as_mut()
         .unwrap();
     let mut value = serde_json::to_value(&*module).unwrap();
-    value["BaseAi"]["continuation"]["retaliate"]["victim"] = absent.0.into();
+    value["continuation"]["retaliate"]["victim"] = absent.0.into();
     *module = serde_json::from_value(value).unwrap();
     let (mut missing_peer, _, _, _) = world_with_options(&map, true, true, false);
     admit_players(&mut missing_peer);
@@ -1440,12 +1444,12 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
     let snapshot = generals_main::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    let value = serde_json::to_value(&snapshot.objects[&actor].modules["ReceivingBaseAI"]).unwrap();
+    let value = serde_json::to_value(&snapshot.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap();
     assert_eq!(
-        value["BaseAi"]["continuation"]["parent"]["state"],
+        value["continuation"]["parent"]["state"],
         serde_json::to_value(generals_main::game_logic::AIState::GuardingArea).unwrap()
     );
-    assert!(!value["BaseAi"]["continuation"]["attack_original_victim_pos"].is_null());
+    assert!(!value["continuation"]["attack_original_victim_pos"].is_null());
     assert_eq!(
         world.host_object(actor).unwrap().clearable_last_attacker(),
         None
@@ -1610,11 +1614,12 @@ fn retaliation_keeps_new_attacker_pending_while_chasing() {
             .get_mut(&actor)
             .unwrap()
             .modules
-            .get_mut("ReceivingBaseAI")
+            .base_ai
+            .as_mut()
             .unwrap();
         let mut value = serde_json::to_value(&*module).unwrap();
-        value["BaseAi"]["continuation"]["guard"]["chase_phase"] = phase.into();
-        value["BaseAi"]["continuation"]["guard"]["chase_give_up_frame"] = serde_json::Value::Null;
+        value["continuation"]["guard"]["chase_phase"] = phase.into();
+        value["continuation"]["guard"]["chase_give_up_frame"] = serde_json::Value::Null;
         *module = serde_json::from_value(value).unwrap();
         builder.restore_from_snapshot(&snapshot, &mut peer).unwrap();
         peer.tick_guard_retaliate_states().unwrap();
@@ -1634,11 +1639,12 @@ fn retaliation_keeps_new_attacker_pending_while_chasing() {
         .get_mut(&actor)
         .unwrap()
         .modules
-        .get_mut("ReceivingBaseAI")
+        .base_ai
+        .as_mut()
         .unwrap();
     let mut value = serde_json::to_value(&*module).unwrap();
-    value["BaseAi"]["continuation"]["guard"]["chase_phase"] = "None".into();
-    value["BaseAi"]["continuation"]["guard"]["chase_give_up_frame"] = serde_json::Value::Null;
+    value["continuation"]["guard"]["chase_phase"] = "None".into();
+    value["continuation"]["guard"]["chase_give_up_frame"] = serde_json::Value::Null;
     *module = serde_json::from_value(value).unwrap();
     builder.restore_from_snapshot(&snapshot, &mut peer).unwrap();
     peer.tick_guard_retaliate_states().unwrap();
@@ -1764,10 +1770,11 @@ fn guard_retaliation_load_restarts_the_original_chase_deadline() {
         .get_mut(&actor)
         .unwrap()
         .modules
-        .get_mut("ReceivingBaseAI")
+        .base_ai
+        .as_mut()
         .unwrap();
     let mut value = serde_json::to_value(&*module).unwrap();
-    value["BaseAi"]["continuation"]["guard"]["chase_give_up_frame"] = 1.into();
+    value["continuation"]["guard"]["chase_give_up_frame"] = 1.into();
     *module = serde_json::from_value(value).unwrap();
     let expected = (snapshot.frame_number as u32).wrapping_add(frames);
     builder
@@ -1786,10 +1793,11 @@ fn guard_retaliation_load_restarts_the_original_chase_deadline() {
         .get_mut(&actor)
         .unwrap()
         .modules
-        .get_mut("ReceivingBaseAI")
+        .base_ai
+        .as_mut()
         .unwrap();
     let mut value = serde_json::to_value(&*module).unwrap();
-    value["BaseAi"]["continuation"]["guard"]["chase_phase"] = "Outer".into();
+    value["continuation"]["guard"]["chase_phase"] = "Outer".into();
     *module = serde_json::from_value(value).unwrap();
     builder
         .restore_from_snapshot(&snapshot, &mut world)
@@ -1841,10 +1849,11 @@ fn guard_aggressor_load_restarts_the_original_chase_deadline() {
         .get_mut(&actor)
         .unwrap()
         .modules
-        .get_mut("ReceivingBaseAI")
+        .base_ai
+        .as_mut()
         .unwrap();
     let mut value = serde_json::to_value(&*module).unwrap();
-    value["BaseAi"]["continuation"]["guard"]["chase_give_up_frame"] = 1.into();
+    value["continuation"]["guard"]["chase_give_up_frame"] = 1.into();
     *module = serde_json::from_value(value).unwrap();
     let expected = (snapshot.frame_number as u32).wrapping_add(frames);
     builder
@@ -1863,10 +1872,11 @@ fn guard_aggressor_load_restarts_the_original_chase_deadline() {
         .get_mut(&actor)
         .unwrap()
         .modules
-        .get_mut("ReceivingBaseAI")
+        .base_ai
+        .as_mut()
         .unwrap();
     let mut value = serde_json::to_value(&*module).unwrap();
-    value["BaseAi"]["continuation"]["guard"]["chase_phase"] = "Outer".into();
+    value["continuation"]["guard"]["chase_phase"] = "Outer".into();
     *module = serde_json::from_value(value).unwrap();
     builder
         .restore_from_snapshot(&snapshot, &mut world)
@@ -1917,8 +1927,8 @@ fn guard_aggressor_attack_keeps_the_receiving_guard_parent() {
     assert_eq!(owner.host_object(actor).unwrap().target, Some(victim));
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let value = serde_json::to_value(&snapshot.objects[&actor].modules["ReceivingBaseAI"]).unwrap();
-    let machine = &value["BaseAi"]["continuation"];
+    let value = serde_json::to_value(&snapshot.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap();
+    let machine = &value["continuation"];
     assert_eq!(
         machine["ai_state"],
         serde_json::to_value(AIState::Attacking).unwrap()
@@ -1972,18 +1982,19 @@ fn guard_aggressor_attack_keeps_the_receiving_guard_parent() {
     );
     let mut invalid = builder.create_world_snapshot(&fresh).unwrap();
     let before_failed_load =
-        serde_json::to_value(&invalid.objects[&actor].modules["ReceivingBaseAI"]).unwrap();
+        serde_json::to_value(&invalid.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap();
     let frame_before_failed_load = invalid.frame_number;
     let invalid_module = invalid
         .objects
         .get_mut(&actor)
         .unwrap()
         .modules
-        .get_mut("ReceivingBaseAI")
+        .base_ai
+        .as_mut()
         .unwrap();
     let mut invalid_value = serde_json::to_value(&*invalid_module).unwrap();
-    invalid_value["BaseAi"]["continuation"]["guard"]["chase_phase"] = "None".into();
-    invalid_value["BaseAi"]["continuation"]["guard"]["chase_give_up_frame"] = 1.into();
+    invalid_value["continuation"]["guard"]["chase_phase"] = "None".into();
+    invalid_value["continuation"]["guard"]["chase_give_up_frame"] = 1.into();
     *invalid_module = serde_json::from_value(invalid_value).unwrap();
     assert!(builder.restore_from_snapshot(&invalid, &mut fresh).is_err());
     assert_eq!(
@@ -1993,7 +2004,7 @@ fn guard_aggressor_attack_keeps_the_receiving_guard_parent() {
     let after_failed_load = builder.create_world_snapshot(&fresh).unwrap();
     assert_eq!(after_failed_load.frame_number, frame_before_failed_load);
     assert_eq!(
-        serde_json::to_value(&after_failed_load.objects[&actor].modules["ReceivingBaseAI"])
+        serde_json::to_value(&after_failed_load.objects[&actor].modules.base_ai.as_ref().unwrap())
             .unwrap(),
         before_failed_load
     );
@@ -2008,12 +2019,12 @@ fn guard_aggressor_attack_keeps_the_receiving_guard_parent() {
     );
     let restored = builder.create_world_snapshot(&owner).unwrap();
     let mut expected = value;
-    expected["BaseAi"]["continuation"]["guard"]["chase_give_up_frame"] = (snapshot.frame_number
+    expected["continuation"]["guard"]["chase_give_up_frame"] = (snapshot.frame_number
         as u32)
         .wrapping_add(owner.host_guard_chase_unit_frames())
         .into();
     assert_eq!(
-        serde_json::to_value(&restored.objects[&actor].modules["ReceivingBaseAI"]).unwrap(),
+        serde_json::to_value(&restored.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap(),
         expected
     );
     owner.destroy_object(victim).unwrap();
@@ -2060,10 +2071,11 @@ fn hunt_scan_refreshes_goal_without_replacing_a_running_child() {
         .get_mut(&actor)
         .unwrap()
         .modules
-        .get_mut("ReceivingBaseAI")
+        .base_ai
+        .as_mut()
         .unwrap();
     let mut value = serde_json::to_value(&*module).unwrap();
-    value["BaseAi"]["continuation"]["ai_state"] = serde_json::to_value(AIState::Moving).unwrap();
+    value["continuation"]["ai_state"] = serde_json::to_value(AIState::Moving).unwrap();
     *module = serde_json::from_value(value).unwrap();
     builder.restore_from_snapshot(&saved, &mut source).unwrap();
     let (mut peer, peer_actor, _, _) = world_with_options(&map, true, true, false);
@@ -2074,8 +2086,8 @@ fn hunt_scan_refreshes_goal_without_replacing_a_running_child() {
         source.update_with_dt(1.0 / 30.0);
         let result = builder.create_world_snapshot(&source).unwrap();
         let continuation =
-            serde_json::to_value(&result.objects[&actor].modules["ReceivingBaseAI"]).unwrap();
-        if continuation["BaseAi"]["continuation"]["goals"]["object"]
+            serde_json::to_value(&result.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap();
+        if continuation["continuation"]["goals"]["object"]
             == serde_json::to_value(victim).unwrap()
         {
             break;
@@ -2084,8 +2096,8 @@ fn hunt_scan_refreshes_goal_without_replacing_a_running_child() {
 
     let result = builder.create_world_snapshot(&source).unwrap();
     let continuation =
-        serde_json::to_value(&result.objects[&actor].modules["ReceivingBaseAI"]).unwrap();
-    let machine = &continuation["BaseAi"]["continuation"];
+        serde_json::to_value(&result.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap();
+    let machine = &continuation["continuation"];
     assert_eq!(
         machine["ai_state"],
         serde_json::to_value(AIState::Moving).unwrap()
@@ -2096,13 +2108,13 @@ fn hunt_scan_refreshes_goal_without_replacing_a_running_child() {
     );
     let peer_snapshot = builder.create_world_snapshot(&peer).unwrap();
     assert_eq!(
-        serde_json::to_value(&peer_snapshot.objects[&actor].modules["ReceivingBaseAI"]).unwrap(),
-        serde_json::to_value(&saved.objects[&actor].modules["ReceivingBaseAI"]).unwrap(),
+        serde_json::to_value(&peer_snapshot.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap(),
+        serde_json::to_value(&saved.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap(),
     );
     builder.restore_from_snapshot(&result, &mut peer).unwrap();
     let restored = builder.create_world_snapshot(&peer).unwrap();
     assert_eq!(
-        serde_json::to_value(&restored.objects[&actor].modules["ReceivingBaseAI"]).unwrap(),
+        serde_json::to_value(&restored.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap(),
         continuation,
     );
 
@@ -2112,12 +2124,12 @@ fn hunt_scan_refreshes_goal_without_replacing_a_running_child() {
     }
     let cleared = builder.create_world_snapshot(&source).unwrap();
     let cleared =
-        serde_json::to_value(&cleared.objects[&actor].modules["ReceivingBaseAI"]).unwrap();
+        serde_json::to_value(&cleared.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap();
     assert_eq!(
-        cleared["BaseAi"]["continuation"]["ai_state"],
+        cleared["continuation"]["ai_state"],
         serde_json::to_value(AIState::Moving).unwrap()
     );
-    assert!(cleared["BaseAi"]["continuation"]["goals"]["object"].is_null());
+    assert!(cleared["continuation"]["goals"]["object"].is_null());
 }
 
 #[test]
@@ -2153,8 +2165,8 @@ fn hunt_scan_retargets_a_running_attack_without_reentering_it() {
     assert_eq!(world.host_object(actor).unwrap().target, Some(first));
     let builder = SnapshotBuilder::new();
     let before = builder.create_world_snapshot(&world).unwrap();
-    let before = serde_json::to_value(&before.objects[&actor].modules["ReceivingBaseAI"]).unwrap();
-    let original_position = before["BaseAi"]["continuation"]["attack_original_victim_pos"].clone();
+    let before = serde_json::to_value(&before.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap();
+    let original_position = before["continuation"]["attack_original_victim_pos"].clone();
     assert!(!original_position.is_null());
     let near = world.host_object(actor).unwrap().get_position() + Vec3::new(5.0, 0.0, 0.0);
     let second = world
@@ -2169,8 +2181,8 @@ fn hunt_scan_retargets_a_running_attack_without_reentering_it() {
     }
     assert_eq!(world.host_object(actor).unwrap().target, Some(second));
     let after = builder.create_world_snapshot(&world).unwrap();
-    let after = serde_json::to_value(&after.objects[&actor].modules["ReceivingBaseAI"]).unwrap();
-    let machine = &after["BaseAi"]["continuation"];
+    let after = serde_json::to_value(&after.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap();
+    let machine = &after["continuation"];
     assert_eq!(
         machine["ai_state"],
         serde_json::to_value(AIState::Attacking).unwrap()
@@ -2190,9 +2202,10 @@ fn locked_hunt_parent_allows_child_attack_to_finish() {
     fn machine(snapshot: &WorldSnapshot, id: ObjectId) -> serde_json::Value {
         let module = snapshot.objects[&id]
             .modules
-            .get("ReceivingBaseAI")
+            .base_ai
+            .as_ref()
             .unwrap();
-        serde_json::to_value(module).unwrap()["BaseAi"]["continuation"].clone()
+        serde_json::to_value(module).unwrap()["continuation"].clone()
     }
     fn admit_players(session: &mut GameLogic) {
         let player = session.get_player_mut(1).unwrap();
@@ -2244,10 +2257,11 @@ fn locked_hunt_parent_allows_child_attack_to_finish() {
         .get_mut(&actor)
         .unwrap()
         .modules
-        .get_mut("ReceivingBaseAI")
+        .base_ai
+        .as_mut()
         .unwrap();
     let mut value = serde_json::to_value(&*module).unwrap();
-    value["BaseAi"]["continuation"]["locked"] = true.into();
+    value["continuation"]["locked"] = true.into();
     *module = serde_json::from_value(value).unwrap();
     let (mut receiver, receiver_id, _, _) = world_with_options(&map, true, true, false);
     let (mut peer, peer_id, _, _) = world_with_options(&map, true, true, false);
@@ -2319,8 +2333,8 @@ fn guard_replacement_saves_only_the_active_type_in_each_session() {
     let peer_saved = builder.create_world_snapshot(&peer).unwrap();
     let types = |snapshot: &generals_main::save_load::snapshot::WorldSnapshot| {
         let payload =
-            serde_json::to_value(&snapshot.objects[&first].modules["ReceivingBaseAI"]).unwrap();
-        payload["BaseAi"]["continuation"]["guard_target_types"].clone()
+            serde_json::to_value(&snapshot.objects[&first].modules.base_ai.as_ref().unwrap()).unwrap();
+        payload["continuation"]["guard_target_types"].clone()
     };
     assert_eq!(types(&saved), serde_json::json!(["Object", "None"]));
     assert_eq!(types(&peer_saved), serde_json::json!(["Area", "None"]));
@@ -2358,9 +2372,9 @@ fn repeated_direct_guard_assignment_does_not_save_a_phantom_pending_type() {
     let saved = generals_main::save_load::snapshot::SnapshotBuilder::new()
         .create_world_snapshot(&owner)
         .unwrap();
-    let payload = serde_json::to_value(&saved.objects[&first].modules["ReceivingBaseAI"]).unwrap();
+    let payload = serde_json::to_value(&saved.objects[&first].modules.base_ai.as_ref().unwrap()).unwrap();
     assert_eq!(
-        payload["BaseAi"]["continuation"]["guard_target_types"],
+        payload["continuation"]["guard_target_types"],
         serde_json::json!(["Location", "None"])
     );
 }
@@ -2373,19 +2387,26 @@ fn typed_guard_continuation_retains_the_staged_target() {
     guard_position(&mut owner, "HuntTeam", "OwnedWaypoint");
     let builder = generals_main::save_load::snapshot::SnapshotBuilder::new();
     let mut saved = builder.create_world_snapshot(&owner).unwrap();
-    let modules = &mut saved.objects.get_mut(&first).unwrap().modules;
-    let mut record = serde_json::to_value(&modules["ReceivingBaseAI"]).unwrap();
+    let module = saved
+        .objects
+        .get_mut(&first)
+        .unwrap()
+        .modules
+        .base_ai
+        .as_mut()
+        .unwrap();
+    let mut record = serde_json::to_value(&*module).unwrap();
     let expected = serde_json::json!(["Location", "Object"]);
-    record["BaseAi"]["continuation"]["guard_target_types"] = expected.clone();
-    modules.insert("ReceivingBaseAI".into(), serde_json::from_value(record).unwrap());
+    record["continuation"]["guard_target_types"] = expected.clone();
+    *module = serde_json::from_value(record).unwrap();
 
     let decoded = generals_save::codec::decode_exact(&generals_save::codec::encode(&saved).unwrap()).unwrap();
     let (mut receiver, _, _, _) = world(&map);
     builder.restore_from_snapshot(&decoded, &mut receiver).unwrap();
     let roundtrip = builder.create_world_snapshot(&receiver).unwrap();
-    let restored = serde_json::to_value(&roundtrip.objects[&first].modules["ReceivingBaseAI"]).unwrap();
+    let restored = serde_json::to_value(&roundtrip.objects[&first].modules.base_ai.as_ref().unwrap()).unwrap();
     assert_eq!(
-        restored["BaseAi"]["continuation"]["guard_target_types"],
+        restored["continuation"]["guard_target_types"],
         expected
     );
 }

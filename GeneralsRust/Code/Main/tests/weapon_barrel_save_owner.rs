@@ -2,7 +2,7 @@
 //! checks it against the current Drawable barrel count before the next shot.
 use generals_main::game_logic::object::WeaponFireStatus;
 use generals_main::game_logic::{GameLogic, Team, ThingTemplate, Weapon};
-use generals_main::save_load::{SnapshotBuilder, snapshot::ModuleSnapshot};
+use generals_main::save_load::SnapshotBuilder;
 use glam::Vec3;
 
 fn world() -> GameLogic {
@@ -11,33 +11,6 @@ fn world() -> GameLogic {
         .templates
         .insert("BarrelOwner".into(), ThingTemplate::new("BarrelOwner"));
     world
-}
-
-#[test]
-fn misplaced_weapon_status_is_rejected_before_replacing_receiver() {
-    let mut source = world();
-    let id = source
-        .create_object("BarrelOwner", Team::USA, Vec3::ZERO)
-        .unwrap();
-    let builder = SnapshotBuilder::new();
-    let mut saved = builder.create_world_snapshot(&source).unwrap();
-    saved.objects.get_mut(&id).unwrap().modules.insert(
-        "ForeignWeaponStatus".into(),
-        ModuleSnapshot::ActiveWeaponStatus(WeaponFireStatus::ReloadingClip),
-    );
-    let mut receiver = world();
-    let receiver_id = receiver
-        .create_object("BarrelOwner", Team::USA, Vec3::new(8., 0., 0.))
-        .unwrap();
-    assert!(
-        builder
-            .restore_from_snapshot(&saved, &mut receiver)
-            .is_err()
-    );
-    assert_eq!(
-        receiver.host_object(receiver_id).unwrap().get_position(),
-        Vec3::new(8., 0., 0.)
-    );
 }
 
 #[test]

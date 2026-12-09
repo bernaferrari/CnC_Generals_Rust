@@ -1,6 +1,6 @@
 use crate::game_logic::{AIState, GameLogic, ObjectAudio, Player};
 use crate::save_load::snapshot::{
-    ClientDrawableWorldSnapshot, ModuleSnapshot, SnapshotBuilder, WorldSnapshot,
+    ClientDrawableWorldSnapshot, SnapshotBuilder, WorldSnapshot,
 };
 use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo, SaveLoadError};
 use generals_game_domain::{ObjectId, Team};
@@ -171,16 +171,14 @@ fn cave_snapshot_rejects_mismatched_registered_tracker_index() {
             let (source, first, _, _, _) = occupied_cave_source();
             let builder = SnapshotBuilder::new();
             let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-            let module = snapshot
+            let payload = snapshot
                 .objects
                 .get_mut(&first)
                 .unwrap()
                 .modules
-                .get_mut("CaveContain")
+                .cave_contain
+                .as_mut()
                 .unwrap();
-            let ModuleSnapshot::CaveContain(payload) = module else {
-                panic!("CaveContain module must use its cave payload");
-            };
             payload.cave_index = 4;
 
             let (mut receiving, _, _, _, _) = cave_world(2);
@@ -213,57 +211,6 @@ fn cave_snapshot_rejects_cave_contain_on_non_cave_template() {
                 .unwrap_err();
             assert!(
                 matches!(&error, SaveLoadError::Corrupted(message) if message == "CaveContain state is attached to a non-cave template"),
-                "unexpected error: {error}"
-            );
-        },
-    );
-}
-
-#[test]
-fn cave_snapshot_rejects_cave_contain_payload_under_wrong_key() {
-    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
-        module_path!(),
-        "cave_snapshot_rejects_cave_contain_payload_under_wrong_key",
-        || {
-            let (source, first, _, _, _) = occupied_cave_source();
-            let builder = SnapshotBuilder::new();
-            let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-            let modules = &mut snapshot.objects.get_mut(&first).unwrap().modules;
-            let payload = modules.remove("CaveContain").unwrap();
-            modules.insert("NotCaveContain".to_string(), payload);
-
-            let (mut receiving, _, _, _, _) = cave_world(2);
-            let error = builder
-                .restore_from_snapshot(&snapshot, &mut receiving)
-                .unwrap_err();
-            assert!(
-                matches!(&error, SaveLoadError::Corrupted(message) if message == "Invalid CaveContain module owner"),
-                "unexpected error: {error}"
-            );
-        },
-    );
-}
-
-#[test]
-fn cave_snapshot_rejects_wrong_payload_under_cave_contain_key() {
-    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
-        module_path!(),
-        "cave_snapshot_rejects_wrong_payload_under_cave_contain_key",
-        || {
-            let (source, first, _, _, _) = occupied_cave_source();
-            let builder = SnapshotBuilder::new();
-            let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-            snapshot.objects.get_mut(&first).unwrap().modules.insert(
-                "CaveContain".to_string(),
-                ModuleSnapshot::FollowPath(7),
-            );
-
-            let (mut receiving, _, _, _, _) = cave_world(2);
-            let error = builder
-                .restore_from_snapshot(&snapshot, &mut receiving)
-                .unwrap_err();
-            assert!(
-                matches!(&error, SaveLoadError::Corrupted(message) if message == "Invalid CaveContain module owner"),
                 "unexpected error: {error}"
             );
         },

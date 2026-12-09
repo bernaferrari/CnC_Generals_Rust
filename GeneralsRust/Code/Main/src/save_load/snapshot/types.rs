@@ -156,24 +156,15 @@ pub struct WorldSnapshot {
     /// Session camera state and optional native input.
     pub camera_continuation: Option<CameraContinuationSnapshot>,
 
-    pub object_instance_guards: Vec<ObjectInstanceGuardSnapshot>,
-    pub overcharge_active: Vec<ObjectOverchargeSnapshot>,
     pub cia_intelligence: crate::game_logic::host_cia_intelligence::HostCiaIntelligenceRegistry,
-    pub vision_spied: Vec<ObjectVisionSpiedSnapshot>,
-    pub builder_tasks: Vec<ObjectBuilderTaskSnapshot>,
     pub sell_list: Vec<SellListEntrySnapshot>,
-    pub object_persist: Vec<ObjectPersistTailSnapshot>,
     pub client_drawable_visuals: Vec<ClientDrawableVisualSnapshot>,
-    pub object_triggers: Vec<ObjectTriggerPersistSnapshot>,
     pub is_scoring_enabled: bool,
     pub limit_superweapons: bool,
     pub cave_system: generals_sim::cave::CaveSystem,
     pub tunnel_network: crate::game_logic::HostTunnelNetworkRegistry,
     pub airfield_parking: AirfieldParkingWorldSnapshot,
     pub world_runtime: super::world_runtime_persist::WorldRuntimeSnapshot,
-    pub object_experience_trackers: Vec<ObjectExperienceTrackerSnapshot>,
-    pub object_command_sets: Vec<ObjectCommandSetSnapshot>,
-    pub object_disguises: Vec<ObjectDisguiseSnapshot>,
 
     /// The driving logic instance's exact six C++ `theGameLogicSeed` words.
     pub logic_rng_seed_words: [u32; 6],
@@ -200,114 +191,11 @@ pub struct WorldSnapshot {
     pub(crate) w3d_ghost_archive: Option<super::w3d_ghost_save::W3DGhostObjectManagerArchive>,
 }
 
-/// C++ `ExperienceTracker::xfer` `m_experienceSink` + `m_experienceScalar`.
-/// World tail so nested `ObjectSnapshot` stays aligned with v1-v17 streams.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ObjectExperienceTrackerSnapshot {
-    pub object_id: ObjectId,
-    pub experience_sink: Option<ObjectId>,
-    pub experience_scalar: f32,
-}
-
-impl Default for ObjectExperienceTrackerSnapshot {
-    fn default() -> Self {
-        Self {
-            object_id: ObjectId(0),
-            experience_sink: None,
-            experience_scalar: 1.0,
-        }
-    }
-}
-
-/// C++ `Object::xfer` (`Object.cpp:4403`) `m_commandSetStringOverride`.
-/// Empty string is none. World tail so nested object records stay aligned.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct ObjectCommandSetSnapshot {
-    pub object_id: ObjectId,
-    pub command_set_override: String,
-}
-
-/// C++ `StealthUpdate::xfer` disguise persist (`StealthUpdate.cpp:1141-1177`).
-/// Empty template / team 255 is none. Pending fields cover pre-halfpoint live
-/// residual (`disguise_pending_*`); C++ stores the target on
-/// `m_disguiseAsTemplate` before the visual swap.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct ObjectDisguiseSnapshot {
-    pub object_id: ObjectId,
-    pub disguise_as_template: String,
-    pub disguise_as_team: u8,
-    pub disguise_as_player_id: Option<u32>,
-    pub disguise_pending_template: String,
-    pub disguise_pending_team: u8,
-    pub disguise_pending_player_id: Option<u32>,
-    pub disguised: bool,
-    pub disguise_transition_frames: u32,
-    pub disguise_transitioning_to: bool,
-    pub disguise_halfpoint_reached: bool,
-}
-
-/// C++ `OverchargeBehavior::xfer` (`OverchargeBehavior.cpp:275-289`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ObjectOverchargeSnapshot {
-    pub object_id: ObjectId,
-    pub overcharge_enabled: bool,
-}
-
-/// C++ `Object::xfer` (`Object.cpp:4126-4130`) vision-spy reference counts.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ObjectVisionSpiedSnapshot {
-    pub object_id: ObjectId,
-    pub spies: generals_sim::object::VisionSpies,
-}
-
-/// C++ `Object::xfer` builder provenance; requested Dozer tasks use native module Xfer.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ObjectBuilderTaskSnapshot {
-    pub object_id: ObjectId,
-    pub builder_id: Option<ObjectId>,
-}
-
 /// C++ `BuildAssistant::xferTheSellList` (`ObjectSellInfo` id + sell frame).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SellListEntrySnapshot {
     pub object_id: ObjectId,
     pub sell_frame: u32,
-}
-
-/// C++ `Object::xfer` residuals that must not change nested object layout.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ObjectPersistTailSnapshot {
-    pub object_id: ObjectId,
-    pub sole_healing_benefactor: Option<ObjectId>,
-    pub sole_healing_benefactor_expiration_frame: u32,
-    pub contained_by_frame: Option<u32>,
-    pub original_team: Option<Team>,
-    pub original_garrison_player_id: Option<u32>,
-    pub formation_id: u32,
-    pub formation_offset: [f32; 2],
-    pub stealth_opacity: f32,
-    pub terrain_decal_type: u8,
-    pub terrain_decal_size: f32,
-}
-
-/// C++ `Object::xfer` per-area trigger slot (`entered` / `exited` / `isInside`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct ObjectTriggerSlotSnapshot {
-    pub trigger_id: i32,
-    pub trigger_name: String,
-    pub is_inside: bool,
-    pub entered: bool,
-    pub exited: bool,
-}
-
-/// C++ `Object::xfer` trigger housekeeping keyed by object id.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ObjectTriggerPersistSnapshot {
-    pub object_id: ObjectId,
-    pub i_x: i32,
-    pub i_y: i32,
-    pub entered_or_exited_frame: u32,
-    pub slots: Vec<ObjectTriggerSlotSnapshot>,
 }
 
 /// C++ `Drawable::xfer` v7 companion extras keyed by draw module.
@@ -324,19 +212,6 @@ pub struct ClientDrawableVisualSnapshot {
     pub expiration_date: u32,
     pub terrain_decal: u8,
     pub sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
-}
-
-/// C++ `Object::xfer` (`Object.cpp:4068`) `m_name` plus `AIUpdateInterface::xfer`
-/// (`AIUpdate.cpp:5015-5019`) guard anchors. Stored as a world tail so
-/// historical nested `ObjectSnapshot` records stay aligned.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ObjectInstanceGuardSnapshot {
-    pub object_id: ObjectId,
-    pub instance_name: String,
-    pub guard_position: Option<Vec3>,
-    pub guard_target: Option<ObjectId>,
-    pub guard_radius: f32,
-    pub guard_mode: GuardMode,
 }
 
 pub const fn default_scoring_enabled() -> bool {
@@ -459,25 +334,16 @@ impl Default for WorldSnapshot {
             object_sightings: ObjectSightingsSnapshot::default(),
             railroad_cars: Vec::new(),
             camera_continuation: None,
-            object_instance_guards: Vec::new(),
-            overcharge_active: Vec::new(),
             cia_intelligence:
                 crate::game_logic::host_cia_intelligence::HostCiaIntelligenceRegistry::new(),
-            vision_spied: Vec::new(),
-            builder_tasks: Vec::new(),
             sell_list: Vec::new(),
-            object_persist: Vec::new(),
             client_drawable_visuals: Vec::new(),
-            object_triggers: Vec::new(),
             is_scoring_enabled: true,
             limit_superweapons: false,
             cave_system: generals_sim::cave::CaveSystem::new(),
             tunnel_network: crate::game_logic::HostTunnelNetworkRegistry::new(),
             airfield_parking: AirfieldParkingWorldSnapshot::default(),
             world_runtime: super::world_runtime_persist::WorldRuntimeSnapshot::default(),
-            object_experience_trackers: Vec::new(),
-            object_command_sets: Vec::new(),
-            object_disguises: Vec::new(),
             logic_rng_seed_words: game_engine::common::random_value::RandomState::default()
                 .seed_words(),
             next_object_id: 1,

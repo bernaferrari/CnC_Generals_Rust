@@ -218,11 +218,7 @@ fn live_warehouse_twitch_updates_only_the_receiving_world_trigger() {
     let owner_snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&owner.0)
         .unwrap();
-    let owner_trigger = owner_snapshot
-        .object_triggers
-        .iter()
-        .find(|entry| entry.object_id == owner.1)
-        .unwrap();
+    let owner_trigger = owner_snapshot.objects[&owner.1].triggers.as_ref().unwrap();
     assert!(owner_trigger.slots.iter().any(|slot| {
         slot.trigger_name == "OwnerWarehouseTwitchArea" && slot.entered && slot.is_inside
     }));
@@ -230,11 +226,7 @@ fn live_warehouse_twitch_updates_only_the_receiving_world_trigger() {
     let peer_snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&peer.0)
         .unwrap();
-    let peer_trigger = peer_snapshot
-        .object_triggers
-        .iter()
-        .find(|entry| entry.object_id == peer.1)
-        .unwrap();
+    let peer_trigger = peer_snapshot.objects[&peer.1].triggers.as_ref().unwrap();
     assert!(
         !peer_trigger
             .slots

@@ -2011,32 +2011,19 @@ fn tighten_blocked_retry_and_lock_are_owned_and_survive_restore() {
     // Restore a locked live actor using the same serialized machine state
     // that the production save/load boundary consumes.
     let mut locked_save = builder.create_world_snapshot(&stuck).unwrap();
-    let mut found_machine = false;
-    for module in locked_save
-        .objects
-        .get_mut(&stuck_id)
-        .unwrap()
-        .modules
-        .values_mut()
     {
-        let Ok(mut value) = serde_json::to_value(&*module) else {
-            continue;
-        };
-        let Some(machine) = value
-            .get_mut("BaseAi")
-            .and_then(|v| v.get_mut("continuation"))
-        else {
-            continue;
-        };
-        machine["locked"] = true.into();
+        let module = locked_save
+            .objects
+            .get_mut(&stuck_id)
+            .unwrap()
+            .modules
+            .base_ai
+            .as_mut()
+            .expect("the test must lock the saved live AI machine");
+        let mut value = serde_json::to_value(&*module).unwrap();
+        value["continuation"]["locked"] = true.into();
         *module = serde_json::from_value(value).unwrap();
-        found_machine = true;
-        break;
     }
-    assert!(
-        found_machine,
-        "the test must lock the saved live AI machine"
-    );
     let mut locked = world(&map);
     builder
         .restore_from_snapshot(&locked_save, &mut locked)
@@ -2116,32 +2103,19 @@ fn tighten_blocked_retry_and_lock_are_owned_and_survive_restore() {
     // is detached, without changing either live same-ID session.
     assert_eq!(peer.host_object(peer_id).unwrap().ai_state(), AIState::Idle);
     let mut malformed = builder.create_world_snapshot(&peer).unwrap();
-    let mut changed = false;
-    for module in malformed
-        .objects
-        .get_mut(&peer_id)
-        .unwrap()
-        .modules
-        .values_mut()
     {
-        let Ok(mut value) = serde_json::to_value(&*module) else {
-            continue;
-        };
-        let Some(machine) = value
-            .get_mut("BaseAi")
-            .and_then(|v| v.get_mut("continuation"))
-        else {
-            continue;
-        };
-        machine["tighten_repath_available"] = true.into();
+        let module = malformed
+            .objects
+            .get_mut(&peer_id)
+            .unwrap()
+            .modules
+            .base_ai
+            .as_mut()
+            .expect("the malformed snapshot must contain the actor's AI owner");
+        let mut value = serde_json::to_value(&*module).unwrap();
+        value["continuation"]["tighten_repath_available"] = true.into();
         *module = serde_json::from_value(value).unwrap();
-        changed = true;
-        break;
     }
-    assert!(
-        changed,
-        "the malformed snapshot must contain the actor's AI owner"
-    );
     let receiver_frame = lock_peer.get_current_frame();
     let receiver_position = lock_peer.host_object(stuck_id).unwrap().get_position();
     let receiver_state = lock_peer.host_object(stuck_id).unwrap().ai_state();
@@ -2211,18 +2185,15 @@ fn temporary_ai_move_over_tighten_state_can_be_restored() {
     let overlay_save = builder.create_world_snapshot(&overlay).unwrap();
     let has_overlay = overlay_save.objects[&overlay_id]
         .modules
-        .values()
-        .any(|module| {
-            serde_json::to_value(module)
-                .ok()
-                .and_then(|v| {
-                    v.get("BaseAi")
-                        .and_then(|v| v.get("continuation"))
-                        .and_then(|v| v.get("temporary_move"))
-                        .map(|v| !v.is_null())
-                })
-                .unwrap_or(false)
-        });
+        .base_ai
+        .as_ref()
+        .and_then(|module| serde_json::to_value(module).ok())
+        .and_then(|v| {
+            v.get("continuation")
+                .and_then(|v| v.get("temporary_move"))
+                .map(|v| !v.is_null())
+        })
+        .unwrap_or(false);
     assert!(
         has_overlay,
         "the real AI move must create the temporary overlay"
@@ -2236,35 +2207,25 @@ fn temporary_ai_move_over_tighten_state_can_be_restored() {
         AIState::Moving
     );
     let mut older_format = builder.create_world_snapshot(&overlay).unwrap();
-    let mut removed = false;
-    for module in older_format
-        .objects
-        .get_mut(&overlay_id)
-        .unwrap()
-        .modules
-        .values_mut()
     {
-        let Ok(mut value) = serde_json::to_value(&*module) else {
-            continue;
-        };
-        let Some(machine) = value
-            .get_mut("BaseAi")
-            .and_then(|v| v.get_mut("continuation"))
-        else {
-            continue;
-        };
+        let module = older_format
+            .objects
+            .get_mut(&overlay_id)
+            .unwrap()
+            .modules
+            .base_ai
+            .as_mut()
+            .unwrap();
+        let mut value = serde_json::to_value(&*module).unwrap();
         assert!(
-            machine
+            value["continuation"]
                 .as_object_mut()
                 .unwrap()
                 .remove("tighten_repath_available")
                 .is_some()
         );
         *module = serde_json::from_value(value).unwrap();
-        removed = true;
-        break;
     }
-    assert!(removed);
     let mut older_restored = world(&map);
     builder
         .restore_from_snapshot(&older_format, &mut older_restored)

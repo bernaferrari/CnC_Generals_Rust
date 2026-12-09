@@ -67,14 +67,11 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     let shape = object.lifecycle.geometry_shape.expect("saved Object shape");
     let typed_order = &snapshot.lifecycle_records.object_order;
     let typed_repair = object.lifecycle.repair_dock.expect("saved RepairDock");
-    let typed_weapon_leech = snapshot
-        .lifecycle_records
-        .weapon_leech
-        .clone()
-        .expect("typed WLCH continuation must be captured");
+    let typed_weapon_leech = object.leech_range_active;
     assert_eq!(typed_order, &[id]);
     assert_eq!(typed_repair.last_repair, Some(crate::game_logic::ObjectId(900)));
     assert_eq!(typed_repair.health_per_frame_bits, 0.25f32.to_bits());
+    assert_eq!(typed_weapon_leech, [false, true, false]);
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
@@ -94,11 +91,10 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         "the owning Object must retain its repair cache through compression"
     );
     assert_eq!(
-        archive.snapshot.lifecycle_records.weapon_leech.as_ref(),
-        Some(&typed_weapon_leech),
-        "typed WLCH state must survive compressed archive encoding"
+        restored_object.leech_range_active,
+        typed_weapon_leech,
+        "the owning Object must retain its weapon leech state through compression"
     );
-    assert_eq!(id, typed_weapon_leech[0].object_id);
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
@@ -208,22 +204,18 @@ fn versioned_archive_roundtrip_preserves_typed_power_plant_rods_record() {
     );
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
-        .lifecycle_records
+    let typed = snapshot.objects[&plant]
         .power_plant_rods
-        .clone()
-        .expect("typed PPRD continuation must be captured");
-    let rows = &typed;
-    assert_eq!(rows[0].object_id, plant);
-    assert!(rows[0].rods_extended);
-    assert_eq!(rows[0].done_frame, 120);
+        .expect("power_plant_rods continuation must be captured");
+    assert!(typed.extended);
+    assert_eq!(typed.done_frame, 120);
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(
-        archive.snapshot.lifecycle_records.power_plant_rods.as_ref(),
-        Some(&typed),
-        "typed PPRD state must survive compressed archive encoding"
+        archive.snapshot.objects[&plant].power_plant_rods,
+        Some(typed),
+        "power_plant_rods state must survive compressed archive encoding"
     );
     assert_eq!(
         encode_versioned_archive(&archive),
@@ -266,25 +258,19 @@ fn versioned_archive_roundtrip_preserves_typed_rebuild_hole_record() {
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
-        .lifecycle_records
-        .rebuild_holes
+    let typed = snapshot.objects[&hole]
+        .rebuild_hole
         .clone()
-        .expect("typed RHBH continuation must be captured");
-    let rows = &typed;
-    assert_eq!(rows[0].object_id, hole);
-    assert_eq!(
-        rows[0].rebuild_template_name.as_deref(),
-        Some("GLABarracks")
-    );
-    assert_eq!(rows[0].rebuild_ready_frame, 780);
+        .expect("rebuild_hole continuation must be captured");
+    assert_eq!(typed.template_name.as_deref(), Some("GLABarracks"));
+    assert_eq!(typed.ready_frame, 780);
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(
-        archive.snapshot.lifecycle_records.rebuild_holes.as_ref(),
+        archive.snapshot.objects[&hole].rebuild_hole.as_ref(),
         Some(&typed),
-        "typed RHBH state must survive compressed archive encoding"
+        "rebuild_hole state must survive compressed archive encoding"
     );
     assert_eq!(
         encode_versioned_archive(&archive),

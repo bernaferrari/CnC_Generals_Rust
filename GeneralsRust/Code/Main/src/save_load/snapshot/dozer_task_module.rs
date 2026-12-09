@@ -17,23 +17,26 @@ pub struct DozerTaskObjectSnapshot {
 }
 
 /// DozerActionStateMachine::xfer transfers only the task (C++ 820–831).
-/// Rust's native save also keeps the entered action so its next tick can run.
+/// Rust's native save also keeps the entered action when active so its next tick can run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ActiveDozerTaskSnapshot {
-    tasks: DozerTaskObjectSnapshot,
-    action: ActionMachine,
+pub struct DozerTaskModuleSnapshot {
+    pub tasks: DozerTaskObjectSnapshot,
+    pub action: Option<ActionMachine>,
 }
 
-impl ActiveDozerTaskSnapshot {
-    pub(super) fn capture_module(object: &Object) -> SaveLoadResult<ModuleSnapshot> {
+impl DozerTaskModuleSnapshot {
+    pub(super) fn capture_module(object: &Object) -> SaveLoadResult<Self> {
         let tasks = DozerTaskObjectSnapshot::capture(object)?;
         let current = object.dozer_tasks.current;
         if tasks.source.is_none() || current == DozerTask::Invalid {
-            return Ok(ModuleSnapshot::DozerTasks(tasks));
+            return Ok(Self { tasks, action: None });
         }
         let action = object.dozer_tasks.primary.actions[current as usize].clone();
         tasks.validate_active_action(&action)?;
-        Ok(ModuleSnapshot::ActiveDozerTask(Self { tasks, action }))
+        Ok(Self {
+            tasks,
+            action: Some(action),
+        })
     }
 }
 
@@ -105,20 +108,11 @@ impl DozerTaskObjectSnapshot {
 }
 fn payload(
     o: &ObjectSnapshot,
-) -> SaveLoadResult<Option<(&DozerTaskObjectSnapshot, Option<&ActionMachine>)>> {
-    let mut found = None;
-    for (name, module) in &o.modules {
-        let data = match module {
-            ModuleSnapshot::DozerTasks(tasks) => (tasks, None),
-            ModuleSnapshot::ActiveDozerTask(active) => (&active.tasks, Some(&active.action)),
-            _ => continue,
-        };
-        if name != "ReceivingDozerTasks" || found.is_some() {
-            return Err(bad("duplicate/foreign source payload"));
-        }
-        found = Some(data);
-    }
-    Ok(found)
+) -> Option<(&DozerTaskObjectSnapshot, Option<&ActionMachine>)> {
+    o.modules
+        .dozer_tasks
+        .as_ref()
+        .map(|module| (&module.tasks, module.action.as_ref()))
 }
 pub(super) fn validate(o: &ObjectSnapshot, w: &GameLogic) -> SaveLoadResult<()> {
     let expected = w
@@ -126,7 +120,7 @@ pub(super) fn validate(o: &ObjectSnapshot, w: &GameLogic) -> SaveLoadResult<()> 
         .get(&o.template_name)
         .and_then(|t| t.receiving_client_template.as_ref())
         .and_then(|d| d.dozer_ai_identity());
-    let Some((saved, action)) = payload(o)? else {
+    let Some((saved, action)) = payload(o) else {
         return if expected.is_none() {
             Ok(())
         } else {
@@ -151,7 +145,7 @@ pub(super) fn validate(o: &ObjectSnapshot, w: &GameLogic) -> SaveLoadResult<()> 
     Ok(())
 }
 pub(super) fn apply_after_admission(o: &ObjectSnapshot, w: &mut GameLogic) -> SaveLoadResult<()> {
-    let Some((saved, action)) = payload(o)? else {
+    let Some((saved, action)) = payload(o) else {
         return Ok(());
     };
     // Decode against fresh receiving action definitions before touching the

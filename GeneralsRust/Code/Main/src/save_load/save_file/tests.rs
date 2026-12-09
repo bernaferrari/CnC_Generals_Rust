@@ -495,14 +495,14 @@ fn subdual_archive_round_trip_uses_typed_subd_without_legacy_frame() {
     source.host_object_mut(id).unwrap().subdual_heal_countdown = 8;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    assert!(snapshot.lifecycle_records.subdual.is_some());
+    assert!(snapshot.objects[&id].subdual.is_some());
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
     let decoded = decode_versioned_archive(&archive);
     assert_eq!(
-        decoded.snapshot.lifecycle_records.subdual,
-        snapshot.lifecycle_records.subdual
+        decoded.snapshot.objects[&id].subdual,
+        snapshot.objects[&id].subdual
     );
     assert_eq!(
         encode_snapshot_archive(&decoded.snapshot, &save_info),

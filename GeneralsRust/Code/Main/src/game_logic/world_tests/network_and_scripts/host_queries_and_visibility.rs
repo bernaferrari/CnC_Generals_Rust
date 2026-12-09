@@ -3372,10 +3372,9 @@ fn host_trigger_snapshot_capture_is_isolated_between_live_worlds() {
     let snapshot_a = builder
         .create_world_snapshot(&world_a)
         .expect("capture world A");
-    let a_before = snapshot_a
-        .object_triggers
-        .iter()
-        .find(|entry| entry.object_id == id_a)
+    let a_before = snapshot_a.objects[&id_a]
+        .triggers
+        .as_ref()
         .expect("A trigger record");
     assert_eq!((a_before.i_x, a_before.i_y), (110, 110));
     assert_eq!(a_before.slots[0].trigger_id, 19021);
@@ -3385,10 +3384,9 @@ fn host_trigger_snapshot_capture_is_isolated_between_live_worlds() {
     let snapshot_b = builder
         .create_world_snapshot(&world_b)
         .expect("capture world B");
-    let b_record = snapshot_b
-        .object_triggers
-        .iter()
-        .find(|entry| entry.object_id == id_b)
+    let b_record = snapshot_b.objects[&id_b]
+        .triggers
+        .as_ref()
         .expect("B trigger record");
     assert_eq!((b_record.i_x, b_record.i_y), (210, 210));
     assert_eq!(b_record.slots[0].trigger_id, 19022);
@@ -3397,10 +3395,9 @@ fn host_trigger_snapshot_capture_is_isolated_between_live_worlds() {
     let snapshot_a_after_b = builder
         .create_world_snapshot(&world_a)
         .expect("recapture world A after B");
-    let a_after = snapshot_a_after_b
-        .object_triggers
-        .iter()
-        .find(|entry| entry.object_id == id_a)
+    let a_after = snapshot_a_after_b.objects[&id_a]
+        .triggers
+        .as_ref()
         .expect("A trigger record after B");
     assert_eq!(
         (a_after.i_x, a_after.i_y),
@@ -3427,20 +3424,18 @@ fn host_trigger_snapshot_capture_is_isolated_between_live_worlds() {
     let snapshot_c = builder
         .create_world_snapshot(&world_c)
         .expect("capture receiving world after clone move");
-    let c_record = snapshot_c
-        .object_triggers
-        .iter()
-        .find(|entry| entry.object_id == id_a)
+    let c_record = snapshot_c.objects[&id_a]
+        .triggers
+        .as_ref()
         .expect("receiving-world trigger record");
     assert_eq!((c_record.i_x, c_record.i_y), (210, 210));
     assert_eq!(c_record.slots[0].trigger_id, 19022);
     let snapshot_a_after_clone_move = builder
         .create_world_snapshot(&world_a)
         .expect("world A must remain isolated after clone admission");
-    let a_after_clone_move = snapshot_a_after_clone_move
-        .object_triggers
-        .iter()
-        .find(|entry| entry.object_id == id_a)
+    let a_after_clone_move = snapshot_a_after_clone_move.objects[&id_a]
+        .triggers
+        .as_ref()
         .expect("source-world trigger record after clone move");
     assert_eq!((a_after_clone_move.i_x, a_after_clone_move.i_y), (110, 110));
     assert_eq!(a_after_clone_move.slots[0].trigger_id, 19021);
