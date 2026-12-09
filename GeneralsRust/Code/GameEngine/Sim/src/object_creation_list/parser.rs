@@ -407,43 +407,32 @@ fn parse_first_percent(value: &str) -> Option<f32> {
 
 fn parse_duration_to_frames(value: &str) -> Option<u32> {
     let token = value.split_whitespace().next()?;
-    let lowered = token.to_ascii_lowercase();
-    if let Some(raw) = lowered.strip_suffix("frames") {
-        return raw.parse::<f32>().ok().map(|v| v.round().max(0.0) as u32);
-    }
-    if let Some(raw) = lowered.strip_suffix("frame") {
-        return raw.parse::<f32>().ok().map(|v| v.round().max(0.0) as u32);
-    }
-    if let Some(raw) = lowered.strip_suffix('f') {
-        return raw.parse::<f32>().ok().map(|v| v.round().max(0.0) as u32);
-    }
-    if let Some(raw) = lowered.strip_suffix("ms") {
-        let ms: f32 = raw.parse().ok()?;
-        return Some(((ms * 30.0) / 1000.0).round().max(0.0) as u32);
-    }
-    if let Some(raw) = lowered.strip_suffix('s') {
-        let secs: f32 = raw.parse().ok()?;
-        return Some((secs * 30.0).round().max(0.0) as u32);
+    if let Ok(frames) = game_engine::common::ini::INI::parse_duration_unsigned_int(token) {
+        return Some(frames);
     }
 
-    lowered
-        .parse::<f32>()
-        .ok()
-        .map(|ms| ((ms * 30.0) / 1000.0).round().max(0.0) as u32)
+    // C++ INI::parseDurationUnsignedInt (INI.cpp:1693-1697) scans leading
+    // unsigned milliseconds via sscanf("%u") and rounds up with ceilf.
+    // Tokens like "10frames" or "10f" therefore parse as 10 ms -> 1 frame.
+    let digits_len = token
+        .as_bytes()
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    if digits_len == 0 {
+        return None;
+    }
+    let msecs = token[..digits_len].parse::<u32>().ok()? as f32;
+    Some(
+        game_engine::common::ini::INI::convert_duration_msecs_to_frames(msecs)
+            .ceil()
+            .max(0.0) as u32,
+    )
 }
 
-// The original DeliverPayload fields use INI::parseDurationUnsignedInt,
-// including its ceiling to whole logic frames. Retain the explicit frame
-// notation supported by the receiving INI reader.
+// C++ DeliverPayload fields also use INI::parseDurationUnsignedInt.
 fn parse_delivery_duration_to_frames(value: &str) -> Option<u32> {
-    let token = value.split_whitespace().next()?;
-    let duration = game_engine::common::ini::INI::parse_duration_unsigned_int(token);
-    duration.ok().or_else(|| {
-        let token = token.to_ascii_lowercase();
-        (token.ends_with("frames") || token.ends_with("frame") || token.ends_with('f'))
-            .then(|| parse_duration_to_frames(&token))
-            .flatten()
-    })
+    parse_duration_to_frames(value)
 }
 
 fn parse_color_rgba(value: &str) -> Option<u32> {
@@ -1067,7 +1056,11 @@ mod tests {
         assert_eq!(parse_duration_to_frames("1000"), Some(30));
         assert_eq!(parse_duration_to_frames("1s"), Some(30));
         assert_eq!(parse_duration_to_frames("500ms"), Some(15));
-        assert_eq!(parse_duration_to_frames("10frames"), Some(10));
+        assert_eq!(parse_duration_to_frames("170"), Some(6));
+        assert_eq!(parse_duration_to_frames("40"), Some(2));
+        // C++ INI::parseDurationUnsignedInt scans leading digits as milliseconds and ceils.
+        assert_eq!(parse_duration_to_frames("10frames"), Some(1));
+        assert_eq!(parse_duration_to_frames("10f"), Some(1));
     }
 
     #[test]
@@ -1075,7 +1068,7 @@ mod tests {
         assert_eq!(parse_delivery_duration_to_frames("1"), Some(1));
         assert_eq!(parse_delivery_duration_to_frames("170"), Some(6));
         assert_eq!(parse_delivery_duration_to_frames("1000"), Some(30));
-        assert_eq!(parse_delivery_duration_to_frames("6frames"), Some(6));
+        assert_eq!(parse_delivery_duration_to_frames("6frames"), Some(1));
     }
 
     #[test]

@@ -2057,16 +2057,15 @@ impl GameLogic {
         obj.status.effectively_dead
     }
 
-    /// C++ DozerAIUpdate.cpp:1692-1696 flattenTerrain + getGroundHeight Z snap.
-    /// C++ `TerrainLogic::flattenTerrain` uses GEOMETRY_BOX two-triangle coverage
-    /// (TerrainLogic.cpp:2620-2746); cylinder/sphere uses majorRadius disk.
-    pub(in super::super) fn flatten_and_snap_construction(
+    /// C++ TerrainLogic::flattenTerrain + getGroundHeight Z snap (shared by
+    /// DozerAIUpdate::build and OCL LIKE_EXISTING structure placement).
+    pub(in super::super) fn flatten_and_snap_structure_terrain(
         &mut self,
         id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> bool {
         let Some(obj) = self.objects.get(&id) else {
-            return;
+            return false;
         };
         let pos = obj.get_position();
         let angle = obj.get_orientation();
@@ -2128,14 +2127,26 @@ impl GameLogic {
         // Release the terrain loan before object callbacks and mine effects.
         // Source order remains flatten -> snap -> pathfinder admission.
         if let Some(h) = snapped_height.or_else(|| self.terrain_height_at(pos)) {
-            if !self.set_owned_object_position_with_effects(
+            return self.set_owned_object_position_with_effects(
                 id,
                 glam::Vec3::new(pos.x, h, pos.z),
                 self.frame,
                 effects,
-            ) {
-                return;
-            }
+            );
+        }
+        true
+    }
+
+    /// C++ DozerAIUpdate.cpp:1692-1696 flattenTerrain + getGroundHeight Z snap.
+    /// C++ `TerrainLogic::flattenTerrain` uses GEOMETRY_BOX two-triangle coverage
+    /// (TerrainLogic.cpp:2620-2746); cylinder/sphere uses majorRadius disk.
+    pub(in super::super) fn flatten_and_snap_construction(
+        &mut self,
+        id: ObjectId,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        if !self.flatten_and_snap_structure_terrain(id, effects) {
+            return;
         }
         self.sweep_under_construction_footprint_mines_with_effects(id, effects);
     }

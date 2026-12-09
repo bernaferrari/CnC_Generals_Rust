@@ -1190,7 +1190,7 @@ impl GameLogic {
     /// OpenContain::addToContain for reinforcement creation: list insertion,
     /// world removal, TransportContain onContaining, owner stamp, and load
     /// sound, without fabricating an Enter path.
-    fn reinforcement_add_to_contain_with_effects(
+    pub(in crate::game_logic) fn reinforcement_add_to_contain_with_effects(
         &mut self,
         container_id: ObjectId,
         rider_id: ObjectId,

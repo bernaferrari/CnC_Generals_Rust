@@ -10,9 +10,11 @@ fn world(
     max_lifetime: u32,
 ) -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
+    let min_ms = min_lifetime * 1000 / 30;
+    let max_ms = max_lifetime * 1000 / 30;
     world
             .admit_object_creation_list_sources([format!(
-                "ObjectCreationList OCL_ReceivingBridgeDebris\nCreateDebris\nModelNames = {model_names}\nCount = {count}\nMass = {mass}\nOffset = 1 2 3\nMinLifetime = {min_lifetime}f\nMaxLifetime = {max_lifetime}f\nDisposition = SEND_IT_FLYING\nDispositionIntensity = 1\nEnd\nEnd\n"
+                "ObjectCreationList OCL_ReceivingBridgeDebris\nCreateDebris\nModelNames = {model_names}\nCount = {count}\nMass = {mass}\nOffset = 1 2 3\nMinLifetime = {min_ms}\nMaxLifetime = {max_ms}\nDisposition = SEND_IT_FLYING\nDispositionIntensity = 1\nEnd\nEnd\n"
             )])
             .expect("OCL belongs to this session");
     // C++ ThingFactory builds both Objects from parsed INI module data

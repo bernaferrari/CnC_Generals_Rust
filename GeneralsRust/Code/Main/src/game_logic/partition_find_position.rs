@@ -136,6 +136,89 @@ impl GameLogic {
             self.try_owned_ground_position(candidate, center.y, angle, None, None, None)
         }))
     }
+
+    /// C++ ObjectCreationList.cpp:1371-1378 (`SpreadFormation`):
+    /// `PartitionManager::findPositionAround` with `FPF_USE_HIGHEST_LAYER`.
+    pub(crate) fn find_owned_spread_formation_position(
+        &self,
+        center: Vec3,
+        min_radius: f32,
+        max_radius: f32,
+    ) -> Vec3 {
+        if center.x < self.world_min.x
+            || center.x > self.world_max.x
+            || center.z < self.world_min.z
+            || center.z > self.world_max.z
+        {
+            return center;
+        }
+        let start = std::f32::consts::TAU * (self.logic_random.next_u32() as f32 / u32::MAX as f32);
+        find_position_around(center, min_radius, max_radius, start, |mut candidate, angle| {
+            let owner = self.world_services.terrain();
+            let terrain = super::world_tick::FlightTerrainView {
+                logical: Some(owner.as_ref()),
+                grid: &self.pathfinding_system.grid,
+                terrain: self.terrain.as_ref(),
+            };
+            let raw_ground = terrain.raw_ground(candidate, 0.);
+            let probe = Vec3::new(candidate.x, 99_999.0, candidate.z);
+            let layer = terrain.highest_layer(probe, raw_ground, false);
+            let layer_y = self
+                .pathfinding_system
+                .grid
+                .layer_height_clipped(candidate, layer, raw_ground);
+            let is_ground = layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+            if is_ground && self.terrain_is_cliff_at(candidate) {
+                return None;
+            }
+            candidate.y = layer_y;
+            if (candidate.y - center.y).abs() > 1e10 {
+                return None;
+            }
+            let cell = self.pathfinding_system.grid.world_to_grid(candidate);
+            if !self.pathfinding_system.grid.is_valid_pos(cell) {
+                return None;
+            }
+            let cell_ty = if is_ground {
+                self.pathfinding_system.grid.cell_type(cell)
+            } else {
+                self.pathfinding_system
+                    .grid
+                    .layer_cell_type(layer, cell)
+                    .unwrap_or(generals_sim::pathfinding::PathfindCellType::Impassable)
+            };
+            if cell_ty == generals_sim::pathfinding::PathfindCellType::Impassable
+                || (is_ground && self.is_underwater_at(candidate))
+            {
+                return None;
+            }
+            let query = HostGeometryInfo {
+                geom_type: HostGeometryType::Sphere,
+                is_small: true,
+                height: 5.,
+                major_radius: 5.,
+                minor_radius: 5.,
+                authored: true,
+            };
+            let blocked = self
+                .partition_manager
+                .ids_in_radius(candidate.x, candidate.z, 5.5)
+                .into_iter()
+                .filter_map(|id| self.objects.get(&ObjectId(id)))
+                .any(|object| {
+                    crate::game_logic::partition_geometry::object_would_collide_2d(
+                        candidate,
+                        &query,
+                        angle,
+                        object.get_position(),
+                        &object.geometry_info(),
+                        object.get_orientation(),
+                    )
+                });
+            (!blocked).then_some(candidate)
+        })
+        .unwrap_or(center)
+    }
     /// CreateCrateDie.cpp:181–203. The tight query ignores friendly vehicles
     /// and infantry. The wide fallback uses a separate random start angle.
     pub(crate) fn find_owned_crate_drop_position(

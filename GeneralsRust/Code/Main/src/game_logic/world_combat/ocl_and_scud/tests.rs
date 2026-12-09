@@ -1024,3 +1024,400 @@ End
     assert_eq!(peer.objects[&peer_id].get_position(), source_pos);
     assert!(!peer.objects.contains_key(child));
 }
+
+#[test]
+fn on_ground_aligned_assigns_highest_layer_and_adds_non_ground_lift() {
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([(
+            "ocl-on-ground-layer.ini".into(),
+            "Object SourceActor\n KindOf = VEHICLE\n Body = ActiveBody Body\n  MaxHealth = 100\n  InitialHealth = 100\n End\nEnd\n\
+Object GroundSpawn\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 50\n  InitialHealth = 50\n End\nEnd\n\
+Object RaisedWall\n KindOf = STRUCTURE WALK_ON_TOP_OF_WALL\n Geometry = BOX\n GeometryMajorRadius = 20\n GeometryMinorRadius = 20\n GeometryHeight = 20\n Body = ActiveBody Body\n  MaxHealth = 500\n  InitialHealth = 500\n End\nEnd\n"
+                .into(),
+        )])
+        .unwrap();
+    world
+        .admit_object_creation_list_sources([
+            "ObjectCreationList OCL_OnGroundOverLayer\n CreateObject\n  ObjectNames = GroundSpawn\n  Count = 1\n  Disposition = ON_GROUND_ALIGNED\n End\nEnd\n"
+                .into(),
+        ])
+        .unwrap();
+    let wall_pos = Vec3::new(50.0, 0.0, 50.0);
+    let wall_id = world
+        .create_object("RaisedWall", Team::USA, wall_pos)
+        .unwrap();
+    let wall = world.objects[&wall_id].clone();
+    world
+        .pathfinding_system
+        .add_wall_piece_from_object(&wall, 20.0);
+    world
+        .pathfinding_system
+        .grid
+        .allocate_and_classify_wall_layer();
+
+    let source = world
+        .create_object("SourceActor", Team::USA, wall_pos)
+        .unwrap();
+    let outcome = world.execute_receiving_object_ocl_with_births(
+        "OCL_OnGroundOverLayer",
+        source,
+        None,
+        &mut Default::default(),
+    );
+    assert!(outcome.error.is_none());
+    let [(spawned, _)] = outcome.created.as_slice() else {
+        panic!("expected one spawned object");
+    };
+    let obj = &world.objects[spawned];
+    assert_eq!(
+        obj.pathfind_layer,
+        generals_sim::pathfinding::PathfindLayerEnum::Wall as u8
+    );
+    assert!(
+        (obj.get_position().y - 21.0).abs() < 1e-4,
+        "non-ground layer should receive +1.0 lift above deck height 20.0, got {}",
+        obj.get_position().y
+    );
+}
+
+#[test]
+fn like_existing_structure_flattens_terrain_and_registers_pathfind_footprint() {
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([(
+            "ocl-like-existing-struct.ini".into(),
+            "Object TunnelCaster\n KindOf = VEHICLE\n Body = ActiveBody Body\n  MaxHealth = 100\n  InitialHealth = 100\n End\nEnd\n\
+Object SneakStructure\n KindOf = STRUCTURE IMMOBILE\n Geometry = BOX\n GeometryMajorRadius = 15\n GeometryMinorRadius = 15\n GeometryHeight = 20\n Body = ActiveBody Body\n  MaxHealth = 500\n  InitialHealth = 500\n End\nEnd\n"
+                .into(),
+        )])
+        .unwrap();
+    world
+        .admit_object_creation_list_sources([
+            "ObjectCreationList OCL_SneakStructure\n CreateObject\n  ObjectNames = SneakStructure\n  Count = 1\n  Disposition = LIKE_EXISTING\n End\nEnd\n"
+                .into(),
+        ])
+        .unwrap();
+    let pos = Vec3::new(60.0, 0.0, 60.0);
+    let cell = world.pathfinding_system.grid.world_to_grid(pos);
+    assert_eq!(
+        world.pathfinding_system.grid.cell_type(cell),
+        generals_sim::pathfinding::PathfindCellType::Clear
+    );
+    let caster = world.create_object("TunnelCaster", Team::GLA, pos).unwrap();
+    let outcome = world.execute_receiving_object_ocl_with_births(
+        "OCL_SneakStructure",
+        caster,
+        None,
+        &mut Default::default(),
+    );
+    assert!(outcome.error.is_none());
+    let [(structure_id, _)] = outcome.created.as_slice() else {
+        panic!("expected one LIKE_EXISTING structure");
+    };
+    assert_eq!(world.objects[structure_id].template_name, "SneakStructure");
+    assert_ne!(
+        world.pathfinding_system.grid.cell_type(cell),
+        generals_sim::pathfinding::PathfindCellType::Clear,
+        "LIKE_EXISTING structure must be stamped into the pathfind map"
+    );
+}
+
+#[test]
+fn inherit_velocity_applies_physics_force_instead_of_overwriting_velocity() {
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([(
+            "ocl-inherit-vel.ini".into(),
+            "Object MovingSource\n KindOf = VEHICLE\n Body = ActiveBody Body\n  MaxHealth = 100\n  InitialHealth = 100\n End\n Behavior = PhysicsBehavior Phys\n  Mass = 10\n End\nEnd\n\
+Object InheritingChild\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHealth = 50\n  InitialHealth = 50\n End\n Behavior = PhysicsBehavior Phys\n  Mass = 4\n End\nEnd\n"
+                .into(),
+        )])
+        .unwrap();
+    world
+        .admit_object_creation_list_sources([
+            "ObjectCreationList OCL_InheritVel\n CreateObject\n  ObjectNames = InheritingChild\n  Count = 1\n  Disposition = INHERIT_VELOCITY\n End\nEnd\n"
+                .into(),
+        ])
+        .unwrap();
+    let source = world
+        .create_object("MovingSource", Team::USA, Vec3::new(20.0, 0.0, 20.0))
+        .unwrap();
+    let vel = Vec3::new(8.0, 2.0, -4.0);
+    world.objects.get_mut(&source).unwrap().movement.velocity = vel;
+
+    let outcome = world.execute_receiving_object_ocl_with_births(
+        "OCL_InheritVel",
+        source,
+        None,
+        &mut Default::default(),
+    );
+    assert!(outcome.error.is_none());
+    let [(child, _)] = outcome.created.as_slice() else {
+        panic!("expected one child");
+    };
+    let obj = &world.objects[child];
+    assert_eq!(obj.movement.velocity, Vec3::ZERO);
+    let expected_accel = vel / obj.physics_get_mass();
+    assert!(
+        (obj.physics_accel - expected_accel).length() < 1e-5,
+        "expected accel {:?}, got {:?}",
+        expected_accel,
+        obj.physics_accel
+    );
+}
+
+#[test]
+fn create_object_die_transfer_previous_health_targets_put_in_container() {
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([(
+            "ocl-put-in-container-die.ini".into(),
+            "Object DyingUnit\n KindOf = VEHICLE\n Body = ActiveBody Body\n  MaxHealth = 100\n  InitialHealth = 100\n End\n Behavior = CreateObjectDie DieOcl\n  CreationList = OCL_DropInChute\n  TransferPreviousHealth = Yes\n End\nEnd\n\
+Object DropChute\n KindOf = PARACHUTE\n Body = ActiveBody Body\n  MaxHealth = 100\n  InitialHealth = 100\n End\n Behavior = ParachuteContain Chute\n  AllowInsideKindOf = INFANTRY\n End\nEnd\n\
+Object DropRider\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 100\n  InitialHealth = 100\n End\nEnd\n"
+                .into(),
+        )])
+        .unwrap();
+    world
+        .admit_object_creation_list_sources([
+            "ObjectCreationList OCL_DropInChute\n CreateObject\n  ObjectNames = DropRider\n  PutInContainer = DropChute\n  Count = 1\n  Disposition = ON_GROUND_ALIGNED\n End\nEnd\n"
+                .into(),
+        ])
+        .unwrap();
+    let dying = world
+        .create_object("DyingUnit", Team::USA, Vec3::new(30.0, 0.0, 30.0))
+        .unwrap();
+    // Damage from 100 -> 60, then deal lethal damage so previous_health == 60.
+    world.apply_owned_damage_with_effects(
+        dying,
+        40.0,
+        None,
+        crate::game_logic::combat::DamageType::Explosive,
+        crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+        None,
+        &crate::game_logic::DamageHitContext::default(),
+        &mut Default::default(),
+    );
+    world.apply_owned_damage_with_effects(
+        dying,
+        200.0,
+        None,
+        crate::game_logic::combat::DamageType::Explosive,
+        crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+        None,
+        &crate::game_logic::DamageHitContext::default(),
+        &mut Default::default(),
+    );
+    let chute = world
+        .objects
+        .registered_values()
+        .find(|o| o.template_name == "DropChute")
+        .expect("container created");
+    let rider = world
+        .objects
+        .registered_values()
+        .find(|o| o.template_name == "DropRider")
+        .expect("rider created");
+    assert!(
+        (chute.health.current - 60.0).abs() < 1e-4,
+        "TransferPreviousHealth must apply to PutInContainer container (got {})",
+        chute.health.current
+    );
+    assert!(
+        (rider.health.current - 100.0).abs() < 1e-4,
+        "TransferPreviousHealth must not fall through to the child rider (got {})",
+        rider.health.current
+    );
+}
+
+#[test]
+fn create_object_supports_send_it_out_whirling_floating_spread_and_dies_on_bad_land() {
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([(
+            "ocl-dispositions.ini".into(),
+            "Object Emitter\n KindOf = VEHICLE\n Body = ActiveBody Body\n  MaxHealth = 100\n  InitialHealth = 100\n End\nEnd\n\
+Object FloatPhysChild\n KindOf = VEHICLE\n Body = ActiveBody Body\n  MaxHealth = 100\n  InitialHealth = 100\n End\n Behavior = PhysicsBehavior Phys\n  Mass = 5\n End\n Behavior = FloatUpdate Float\n  Enabled = No\n End\nEnd\n"
+                .into(),
+        )])
+        .unwrap();
+    world
+        .admit_object_creation_list_sources([
+            "ObjectCreationList OCL_SendOutWhirlFloat\n CreateObject\n  ObjectNames = FloatPhysChild\n  Count = 1\n  Disposition = SEND_IT_OUT WHIRLING FLOATING\n  DispositionIntensity = 2.0\n  SpreadFormation = Yes\n  MinDistanceAFormation = 5\n  MinDistanceBFormation = 10\n  MaxDistanceFormation = 25\n End\nEnd\n".into(),
+            "ObjectCreationList OCL_DiesBadLand\n CreateObject\n  ObjectNames = FloatPhysChild\n  Count = 1\n  Disposition = ON_GROUND_ALIGNED\n  DiesOnBadLand = Yes\n End\nEnd\n".into(),
+        ])
+        .unwrap();
+    let emitter = world
+        .create_object("Emitter", Team::USA, Vec3::new(50.0, 0.0, 50.0))
+        .unwrap();
+    let outcome = world.execute_receiving_object_ocl_with_births(
+        "OCL_SendOutWhirlFloat",
+        emitter,
+        None,
+        &mut Default::default(),
+    );
+    assert!(outcome.error.is_none());
+    let [(child, _)] = outcome.created.as_slice() else {
+        panic!("expected one spawned child");
+    };
+    let obj = &world.objects[child];
+    assert_eq!(obj.physics_accel.y, 0.0);
+    assert!(obj.physics_accel.x != 0.0 || obj.physics_accel.z != 0.0);
+    assert!(obj.shock.yaw_rate.abs() <= 2.0 && obj.shock.yaw_rate != 0.0);
+    assert!(obj.float_update.as_ref().is_some_and(|f| f.enabled));
+
+    // Mark a cell impassable and spawn with DiesOnBadLand = Yes.
+    let bad_pos = Vec3::new(80.0, 0.0, 80.0);
+    let bad_cell = world.pathfinding_system.grid.world_to_grid(bad_pos);
+    world
+        .pathfinding_system
+        .grid
+        .set_cell_type(bad_cell, generals_sim::pathfinding::PathfindCellType::Cliff);
+    let bad_outcome = world.execute_receiving_positional_ocl_with_births(
+        "OCL_DiesBadLand",
+        emitter,
+        bad_pos,
+        &mut Default::default(),
+    );
+    assert!(bad_outcome.error.is_none());
+    let [(doomed, _)] = bad_outcome.created.as_slice() else {
+        panic!("expected doomed object");
+    };
+    assert!(
+        !world.objects.get(doomed).is_some_and(|o| o.is_alive()),
+        "DiesOnBadLand must kill an object spawned on a cliff cell"
+    );
+}
+
+#[test]
+fn create_debris_supports_default_on_ground_aligned_and_anim_sets() {
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([(
+            "ocl-default-debris.ini".into(),
+            "Object SourceDebris\n KindOf = VEHICLE\n Body = ActiveBody Body\n  MaxHealth = 100\n  InitialHealth = 100\n End\nEnd\n\
+Object GenericDebris\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHealth = 100\n  InitialHealth = 100\n End\n Draw = W3DDebrisDraw DebrisDraw\n End\nEnd\n"
+                .into(),
+        )])
+        .unwrap();
+    world
+        .admit_object_creation_list_sources([
+            // Default disposition (no Disposition line) is ON_GROUND_ALIGNED.
+            "ObjectCreationList OCL_DefaultGroundDebris\n CreateDebris\n  ModelNames = ChunkGround\n  Count = 1\n  AnimationSet = AnimInit AnimFly AnimEnd\n  FXFinal = FX_DebrisFinal\n End\nEnd\n".into(),
+            "ObjectCreationList OCL_WhirlingDebris\n CreateDebris\n  ModelNames = ChunkWhirl\n  Count = 1\n  Mass = 3\n  Disposition = SEND_IT_OUT WHIRLING\n  DispositionIntensity = 1.5\n End\nEnd\n".into(),
+        ])
+        .unwrap();
+    let source = world
+        .create_object("SourceDebris", Team::USA, Vec3::new(40.0, 0.0, 40.0))
+        .unwrap();
+
+    let ground_outcome = world.execute_receiving_object_ocl_with_births(
+        "OCL_DefaultGroundDebris",
+        source,
+        None,
+        &mut Default::default(),
+    );
+    assert!(ground_outcome.error.is_none());
+    let [(ground_debris, _)] = ground_outcome.created.as_slice() else {
+        panic!("default ON_GROUND_ALIGNED CreateDebris must not be dropped");
+    };
+    let draw = world.objects[ground_debris]
+        .debris_draw
+        .as_ref()
+        .expect("DebrisDrawState installed");
+    assert_eq!(draw.model_name, "ChunkGround");
+    assert_eq!(draw.anim_initial, "AnimInit");
+    assert_eq!(draw.anim_flying, "AnimFly");
+    assert_eq!(draw.anim_final, "AnimEnd");
+    assert_eq!(draw.fx_final.as_deref(), Some("FX_DebrisFinal"));
+
+    let whirl_outcome = world.execute_receiving_object_ocl_with_births(
+        "OCL_WhirlingDebris",
+        source,
+        None,
+        &mut Default::default(),
+    );
+    assert!(whirl_outcome.error.is_none());
+    let [(whirl_debris, _)] = whirl_outcome.created.as_slice() else {
+        panic!("SEND_IT_OUT WHIRLING CreateDebris must spawn");
+    };
+    let obj = &world.objects[whirl_debris];
+    assert_eq!(obj.physics_mass, 3.0);
+    assert!(obj.physics_accel.x != 0.0 || obj.physics_accel.z != 0.0);
+    assert!(obj.shock.yaw_rate != 0.0);
+}
+
+#[test]
+fn generic_ocl_executes_attack_and_deliver_payload_nuggets() {
+    let mut world = GameLogic::new();
+    world.add_player(crate::game_logic::Player::new(1, Team::USA, "USA", true));
+    world
+        .admit_object_ini_sources([(
+            "ocl-attack-deliver.ini".into(),
+            "Object StrikeCaster\n KindOf = STRUCTURE\n Body = ActiveBody Body\n  MaxHealth = 500\n  InitialHealth = 500\n End\n Behavior = RadiusDecalUpdate DecalTag\n End\nEnd\n\
+Object DeliveryPlane\n KindOf = AIRCRAFT\n Body = ActiveBody Body\n  MaxHealth = 300\n  InitialHealth = 300\n End\n Behavior = TransportContain Cargo\n  Slots = 8\n  AllowInsideKindOf = INFANTRY PARACHUTE\n End\n Behavior = DeliverPayloadAIUpdate Delivery\n  DoorDelay = 0\n End\nEnd\n\
+Object DropCanopy\n KindOf = PARACHUTE\n Body = ActiveBody Body\n  MaxHealth = 50\n  InitialHealth = 50\n End\n Behavior = ParachuteContain Chute\n  AllowInsideKindOf = INFANTRY\n End\nEnd\n\
+Object ParaTrooper\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 100\n  InitialHealth = 100\n End\nEnd\n"
+                .into(),
+        )])
+        .unwrap();
+    world
+        .admit_object_creation_list_sources([
+            "ObjectCreationList OCL_GenericAttack\n Attack\n  NumberOfShots = 3\n  WeaponSlot = PRIMARY\n  DeliveryDecalRadius = 45\n  DeliveryDecal\n   Texture = SCCScudTarget\n  End\n End\nEnd\n".into(),
+            "ObjectCreationList OCL_GenericDeliver\n DeliverPayload\n  Transport = DeliveryPlane\n  FormationSize = 2\n  FormationSpacing = 40\n  StartAtPreferredHeight = Yes\n  Payload = ParaTrooper 2\n  PutInContainer = DropCanopy\n  DeliveryDistance = 50\n  DeliveryDecalRadius = 35\n  DeliveryDecal\n   Texture = SCCParadrop\n  End\n End\nEnd\n".into(),
+        ])
+        .unwrap();
+    let caster = world
+        .create_object_for_player("StrikeCaster", 1, Vec3::new(10.0, 0.0, 10.0))
+        .unwrap();
+    let target = Vec3::new(200.0, 0.0, 150.0);
+
+    let attack_outcome = world.execute_receiving_positional_ocl_with_target_and_births(
+        "OCL_GenericAttack",
+        caster,
+        Vec3::new(10.0, 0.0, 10.0),
+        Some(target),
+        &mut Default::default(),
+    );
+    assert!(attack_outcome.error.is_none());
+    let decal = world.objects[&caster]
+        .radius_decal_update
+        .as_ref()
+        .expect("Attack nugget stamped RadiusDecalUpdate");
+    assert!(!decal.delivery_decal.is_empty());
+
+    let deliver_outcome = world.execute_receiving_positional_ocl_with_target_and_births(
+        "OCL_GenericDeliver",
+        caster,
+        Vec3::new(10.0, 0.0, 10.0),
+        Some(target),
+        &mut Default::default(),
+    );
+    assert!(deliver_outcome.error.is_none());
+    assert_eq!(
+        deliver_outcome.created.len(),
+        2,
+        "DeliverPayload with FormationSize = 2 creates 2 transports"
+    );
+    let lead = deliver_outcome.created[0].0;
+    let wingman = deliver_outcome.created[1].0;
+    assert_eq!(world.objects[&lead].template_name, "DeliveryPlane");
+    assert_eq!(world.objects[&wingman].template_name, "DeliveryPlane");
+    assert!(world.objects[&lead].artillery_barrage_transport.is_some());
+    assert!(world.objects[&wingman].artillery_barrage_transport.is_some());
+    // Only formation 0 gets the delivery decal.
+    assert!(world.objects[&lead].radius_decal_update.is_some());
+    assert!(world.objects[&wingman].radius_decal_update.is_none());
+    // Each transport holds 2 DropCanopy containers, each containing 1 ParaTrooper.
+    for plane in [lead, wingman] {
+        let chutes = world.objects[&plane].contained_units();
+        assert_eq!(chutes.len(), 2);
+        for chute in chutes {
+            assert_eq!(world.objects[&chute].template_name, "DropCanopy");
+            let riders = world.objects[&chute].contained_units();
+            assert_eq!(riders.len(), 1);
+            assert_eq!(world.objects[&riders[0]].template_name, "ParaTrooper");
+        }
+    }
+}

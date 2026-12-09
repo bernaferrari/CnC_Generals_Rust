@@ -146,14 +146,11 @@ impl GameLogic {
             return Err(error);
         }
         if config.transfer_previous_health {
-            if let Some(first) =
-                outcome
-                    .created
-                    .into_iter()
-                    .find_map(|(id, (generation, epoch))| {
-                        self.spawn_identity_matches(id, generation, epoch)
-                            .then_some(id)
-                    })
+            // C++ ObjectCreationList::create returns the first created object
+            // (the PutInContainer container when present, otherwise the first
+            // child). Do not fall through to a child if that first birth died.
+            if let Some(&(first, (generation, epoch))) = outcome.created.first()
+                && self.spawn_identity_matches(first, generation, epoch)
             {
                 // C++ create returns the first created object after every
                 // nugget has run. Re-read the dying Body after synchronous

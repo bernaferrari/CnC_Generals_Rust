@@ -471,6 +471,74 @@ impl GameLogic {
         Some(id)
     }
 
+    /// C++ AttackNugget::create (ObjectCreationList.cpp:163-195): temp-lock the
+    /// authored slot, order aiAttackPosition(CMD_FROM_AI), then stamp the
+    /// authored RadiusDecalUpdate delivery decal.
+    pub(in crate::game_logic) fn execute_receiving_attack_nugget(
+        &mut self,
+        source_id: ObjectId,
+        target: Vec3,
+        attack: &generals_sim::object_creation_list::AttackNugget,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        use crate::game_logic::host_radius_decal_update::HostRadiusDecalTemplate;
+
+        let Some((declares_decal, owner_player_id)) = self.objects.get(&source_id).map(|source| {
+            // C++ findUpdateModule(RadiusDecalUpdate) on the same primary object.
+            let declares_decal = source
+                .get_template()
+                .receiving_object_definition
+                .as_ref()
+                .is_some_and(|definition| {
+                    definition.behavior_modules.iter().any(|module| {
+                        module.class_name.eq_ignore_ascii_case("RadiusDecalUpdate")
+                    })
+                });
+            (declares_decal, source.owner_player_id)
+        }) else {
+            return;
+        };
+        if let Some(slot) =
+            generals_sim::weapon::WeaponSlotType::from_u32(attack.weapon_slot as u32)
+        {
+            self.order_ocl_attack_position(source_id, slot, target, attack.number_of_shots);
+        }
+        // The decal is stamped unconditionally — a failed order still
+        // creates it (ObjectCreationList.cpp:188-193), and the template
+        // create is allowed to produce an empty decal.
+        let decal = &attack.delivery_decal_template;
+        if !declares_decal {
+            return;
+        }
+        let players = self.radius_decal_player_view(owner_player_id);
+        let frame = self.frame;
+        // Even an empty decal replaces the previous marker.
+        let Some(source) = self.objects.get_mut(&source_id) else {
+            return;
+        };
+        let rd = source
+            .radius_decal_update
+            .get_or_insert_with(Default::default);
+        rd.create_radius_decal_with_player_view_and_effects(
+            HostRadiusDecalTemplate {
+                name: decal.texture_name.as_str().to_owned(),
+                texture: decal.texture_name.as_str().to_owned(),
+                opacity_min: decal.min_opacity,
+                opacity_max: decal.max_opacity,
+                throb_frames: decal.opacity_throb_time,
+                only_visible_to_owner: decal.only_visible_to_owning_player,
+                color: decal.color,
+            },
+            attack.delivery_decal_radius,
+            target,
+            frame,
+            owner_player_id.map(|id| id as i32),
+            players,
+            effects,
+        );
+        rd.set_kill_when_no_longer_attacking(true);
+    }
+
     /// C++ AttackNugget::create (ObjectCreationList.cpp:163-195) per receiving
     /// nugget in declaration order: temp-lock the authored slot, order
     /// aiAttackPosition(CMD_FROM_AI), then stamp the authored RadiusDecalUpdate
@@ -481,7 +549,6 @@ impl GameLogic {
         target: Vec3,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        use crate::game_logic::host_radius_decal_update::HostRadiusDecalTemplate;
         use generals_sim::object_creation_list::ObjectCreationNugget;
 
         let Some(source) = self.objects.get(&source_id) else {
@@ -491,65 +558,11 @@ impl GameLogic {
         else {
             return;
         };
-        // C++ findUpdateModule(RadiusDecalUpdate) on the same primary object.
-        let declares_decal = source
-            .get_template()
-            .receiving_object_definition
-            .as_ref()
-            .is_some_and(|definition| {
-                definition.behavior_modules.iter().any(|module| {
-                    module.class_name.eq_ignore_ascii_case("RadiusDecalUpdate")
-                })
-            });
-        let owner_player_id = source.owner_player_id;
-        let players = self.radius_decal_player_view(owner_player_id);
-        let frame = self.frame;
         for nugget in list.nuggets() {
             let ObjectCreationNugget::Attack(attack) = nugget else {
                 continue;
             };
-            if let Some(slot) =
-                generals_sim::weapon::WeaponSlotType::from_u32(attack.weapon_slot as u32)
-            {
-                self.order_ocl_attack_position(
-                    source_id,
-                    slot,
-                    target,
-                    attack.number_of_shots,
-                );
-            }
-            // The decal is stamped unconditionally — a failed order still
-            // creates it (ObjectCreationList.cpp:188-193), and the template
-            // create is allowed to produce an empty decal.
-            let decal = &attack.delivery_decal_template;
-            if !declares_decal {
-                continue;
-            }
-            // Even an empty decal replaces the previous marker.
-            let Some(source) = self.objects.get_mut(&source_id) else {
-                continue;
-            };
-            let rd = source
-                .radius_decal_update
-                .get_or_insert_with(Default::default);
-            rd.create_radius_decal_with_player_view_and_effects(
-                HostRadiusDecalTemplate {
-                    name: decal.texture_name.as_str().to_owned(),
-                    texture: decal.texture_name.as_str().to_owned(),
-                    opacity_min: decal.min_opacity,
-                    opacity_max: decal.max_opacity,
-                    throb_frames: decal.opacity_throb_time,
-                    only_visible_to_owner: decal.only_visible_to_owning_player,
-                    color: decal.color,
-                },
-                attack.delivery_decal_radius,
-                target,
-                frame,
-                owner_player_id.map(|id| id as i32),
-                players,
-                effects,
-            );
-            rd.set_kill_when_no_longer_attacking(true);
+            self.execute_receiving_attack_nugget(source_id, target, attack, effects);
         }
     }
 

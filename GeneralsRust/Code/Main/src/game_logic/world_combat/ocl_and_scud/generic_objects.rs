@@ -71,14 +71,7 @@ enum OclObject {
 }
 
 fn supports_generic_object_creation(nugget: &GenericObjectCreationNugget) -> bool {
-    let unsupported_disposition =
-        DebrisDisposition::SEND_IT_OUT | DebrisDisposition::FLOATING | DebrisDisposition::WHIRLING;
-
     !nugget.names.is_empty()
-        && !nugget.disposition.has(unsupported_disposition)
-        && !(nugget.contain_inside_source_object && !nugget.put_in_container.is_empty())
-        && !nugget.spread_formation
-        && !nugget.dies_on_bad_land
 }
 
 impl GameLogic {
@@ -120,24 +113,33 @@ impl GameLogic {
         if !source_matches(self) {
             return Ok(());
         }
+        let (source_layer, source_has_physics, source_above_terrain) = match actor {
+            OclActor::Object { id, .. } => self
+                .objects
+                .get(&id)
+                .map(|o| {
+                    (
+                        o.pathfind_layer,
+                        o.authors_behavior_module("PhysicsBehavior"),
+                        o.is_above_terrain(),
+                    )
+                })
+                .unwrap_or((
+                    generals_sim::pathfinding::PathfindLayerEnum::Ground as u8,
+                    false,
+                    false,
+                )),
+            OclActor::Projectile { layer, .. } => (layer, true, false),
+        };
 
         // reallyCreate allocates the container at the factory pose before
         // choosing any child names. A missing template leaves standalone
         // children, as in the original.
-        let container_name = generic.put_in_container.as_str();
+        let container_name = generic.put_in_container.trim();
         let container = if !container_name.is_empty()
-            && let Some(template) = self.templates.get(container_name)
+            && !container_name.eq_ignore_ascii_case("None")
+            && self.templates.contains_key(container_name)
         {
-            use crate::game_logic::ContainModuleKind;
-            if !matches!(
-                template.contain_module.kind,
-                ContainModuleKind::None | ContainModuleKind::Parachute
-            ) {
-                log::warn!(
-                    "receiving OCL `{ocl_name}` cannot create PutInContainer `{container_name}` with this contain module"
-                );
-                return Ok(());
-            }
             match self.create_object_for_owner_or_team_with_birth_checked(
                 container_name,
                 source_team,
@@ -179,6 +181,7 @@ impl GameLogic {
         let on_ground = generic
             .disposition
             .has(DebrisDisposition::ON_GROUND_ALIGNED);
+        let send_it_out = generic.disposition.has(DebrisDisposition::SEND_IT_OUT);
         let uses_flight = generic.disposition.has(
             DebrisDisposition::RANDOM_FORCE
                 | DebrisDisposition::SEND_IT_FLYING
@@ -196,11 +199,6 @@ impl GameLogic {
                 return Ok(());
             }
             let mut spawn_position = placement_origin + offset;
-            if on_ground {
-                spawn_position.y = self
-                    .terrain_height_at(spawn_position)
-                    .unwrap_or(spawn_position.y);
-            }
             let (created_id, created_birth) = match entry {
                 OclObject::Container(id, birth) => (id, birth),
                 OclObject::Child => {
@@ -277,11 +275,20 @@ impl GameLogic {
                 if child.has_native_emp_update() {
                     child.target = source_victim;
                 }
-                if let Some((chute, (generation, epoch))) = container
-                    && self.spawn_identity_matches(chute, generation, epoch)
-                    && self.parachute_can_contain(chute, created_id)
+                if generic.preserve_layer
+                    && container.is_none()
+                    && source_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
                 {
-                    self.attach_parachute_rider_owned(chute, created_id, presentation_effects)?;
+                    self.set_owned_pathfinder_layer(created_id, source_layer);
+                }
+                if let Some((cont_id, (generation, epoch))) = container
+                    && self.spawn_identity_matches(cont_id, generation, epoch)
+                {
+                    let _ = self.ocl_add_to_container_with_effects(
+                        cont_id,
+                        created_id,
+                        presentation_effects,
+                    )?;
                     if !birth_matches(self) {
                         continue;
                     }
@@ -289,38 +296,33 @@ impl GameLogic {
                         return Ok(());
                     }
                 }
+                // C++ ObjectCreationList.cpp:1371-1378: SpreadFormation queries
+                // PartitionManager::findPositionAround(FPF_USE_HIGHEST_LAYER).
+                if generic.spread_formation {
+                    let min_radius = self.logic_random.next_real(
+                        generic.min_distance_a_formation,
+                        generic.min_distance_b_formation,
+                    );
+                    let spread_base = self.find_owned_spread_formation_position(
+                        placement_origin,
+                        min_radius,
+                        generic.max_distance_formation,
+                    );
+                    spawn_position = spread_base + offset;
+                    if container.is_none() {
+                        self.set_owned_object_position_with_effects(
+                            created_id,
+                            spawn_position,
+                            self.frame,
+                            presentation_effects,
+                        );
+                        if !birth_matches(self) {
+                            continue;
+                        }
+                    }
+                }
             }
 
-            if let Some(mut transform) = source_transform.filter(|_| copy_basis) {
-                transform.w_axis = spawn_position.extend(1.0);
-                self.set_owned_object_transform_with_effects(
-                    created_id,
-                    transform,
-                    self.frame,
-                    presentation_effects,
-                );
-            } else {
-                if like_existing {
-                    self.objects
-                        .get_mut(&created_id)
-                        .unwrap()
-                        .set_orientation_with_partition_owner(
-                            source_orientation,
-                            &mut self.partition_manager,
-                        );
-                }
-                if container.is_some() && (copy_basis || on_ground) {
-                    self.set_owned_object_position_with_effects(
-                        created_id,
-                        spawn_position,
-                        self.frame,
-                        presentation_effects,
-                    );
-                }
-            }
-            if !birth_matches(self) {
-                continue;
-            }
             if generic.ignore_primary_obstacle
                 && source_matches(self)
                 && let Some(object) = self.objects.get_mut(&created_id)
@@ -344,13 +346,6 @@ impl GameLogic {
                 .with_object_veterancy_feedback_and_locomotors(
                     created_id,
                     |object, audio, feedback, locomotors| {
-                        if generic.disposition.has(DebrisDisposition::INHERIT_VELOCITY) {
-                            // The host's movement/physics state is the concrete
-                            // equivalent of C++ PhysicsBehavior::applyForce for this
-                            // disposition.  It also preserves DragonTank FireWall
-                            // segment direction without inspecting an OCL name.
-                            object.movement.velocity = source_velocity;
-                        }
                         // C++ ObjectCreationList.cpp:996-1006 — inherit rank and
                         // transferObjectName only when the created tracker isTrainable.
                         // ExperienceTracker::setVeterancyLevel is exact: it replaces
@@ -382,72 +377,204 @@ impl GameLogic {
                 }
                 return Ok(());
             }
-            let Some(object) = self.objects.get_mut(&created_id) else {
+            let frame = self.frame;
+            if let Some(object) = self.objects.get_mut(&created_id) {
+                if lifetime_frames != 0 {
+                    // Caller lifetime overrides the nugget lifetime on an
+                    // existing LifetimeUpdate only; no timer is synthesized.
+                    let _ = object.set_native_lifetime_range(
+                        frame,
+                        generals_sim::object::lifetime::LifetimeFrameRange {
+                            minimum: lifetime_frames,
+                            maximum: lifetime_frames,
+                        },
+                        &self.logic_random,
+                    );
+                } else if generic.max_frames > 0 && object.native_lifecycle.is_some() {
+                    object.set_native_lifetime_range(
+                        frame,
+                        generals_sim::object::lifetime::LifetimeFrameRange {
+                            minimum: generic.min_frames,
+                            maximum: generic.max_frames,
+                        },
+                        &self.logic_random,
+                    );
+                } else if generic.max_frames > 0 {
+                    let min_frames = i32::try_from(generic.min_frames).unwrap_or(i32::MAX);
+                    let max_frames = i32::try_from(generic.max_frames).unwrap_or(i32::MAX);
+                    let chosen_frames = self.logic_random.next_int(min_frames, max_frames);
+                    let delay_frames = u32::try_from(chosen_frames).unwrap_or(generic.min_frames);
+                    object.lifetime_update = Some(
+                        generals_sim::object::lifetime::LifetimeTimer::from_delay_frames(
+                            frame,
+                            delay_frames,
+                        ),
+                    );
+                }
+
+                // C++ calls BodyModuleInterface::setInitialHealth with a
+                // game-logic random percent after the object is created.
+                let health_percent = self
+                    .logic_random
+                    .next_real(generic.min_health, generic.max_health)
+                    .clamp(0.0, 1.0);
+                let target_health = object.body_initial_health() * health_percent;
+                object.internal_change_health(target_health - object.health.current);
+
+                if generic.invulnerable_time > 0 {
+                    object.apply_eject_invulnerable_at(
+                        frame.saturating_add(generic.invulnerable_time),
+                        frame,
+                    );
+                }
+
+                // C++ ObjectCreationList.cpp:1013-1021: INHERIT_VELOCITY applies
+                // source velocity as a physics force when both have PhysicsBehavior.
+                if generic.disposition.has(DebrisDisposition::INHERIT_VELOCITY)
+                    && source_has_physics
+                    && object.authors_behavior_module("PhysicsBehavior")
+                {
+                    object.apply_physics_force(source_velocity, frame);
+                }
+            } else {
                 continue;
-            };
-            if lifetime_frames != 0 {
-                // Caller lifetime overrides the nugget lifetime on an
-                // existing LifetimeUpdate only; no timer is synthesized.
-                let _ = object.set_native_lifetime_range(
-                    self.frame,
-                    generals_sim::object::lifetime::LifetimeFrameRange {
-                        minimum: lifetime_frames,
-                        maximum: lifetime_frames,
-                    },
-                    &self.logic_random,
-                );
-            } else if generic.max_frames > 0 && object.native_lifecycle.is_some() {
-                object.set_native_lifetime_range(
-                    self.frame,
-                    generals_sim::object::lifetime::LifetimeFrameRange {
-                        minimum: generic.min_frames,
-                        maximum: generic.max_frames,
-                    },
-                    &self.logic_random,
-                );
-            } else if generic.max_frames > 0 {
-                let min_frames = i32::try_from(generic.min_frames).unwrap_or(i32::MAX);
-                let max_frames = i32::try_from(generic.max_frames).unwrap_or(i32::MAX);
-                let chosen_frames = self.logic_random.next_int(min_frames, max_frames);
-                let delay_frames = u32::try_from(chosen_frames).unwrap_or(generic.min_frames);
-                object.lifetime_update = Some(
-                    generals_sim::object::lifetime::LifetimeTimer::from_delay_frames(
+            }
+
+            // C++ ObjectCreationList.cpp:1023-1051: LIKE_EXISTING
+            if like_existing {
+                if let Some(mut transform) = source_transform {
+                    transform.w_axis = spawn_position.extend(1.0);
+                    self.set_owned_object_transform_with_effects(
+                        created_id,
+                        transform,
                         self.frame,
-                        delay_frames,
-                    ),
-                );
+                        presentation_effects,
+                    );
+                } else {
+                    self.objects
+                        .get_mut(&created_id)
+                        .unwrap()
+                        .set_orientation_with_partition_owner(
+                            source_orientation,
+                            &mut self.partition_manager,
+                        );
+                    self.set_owned_object_position_with_effects(
+                        created_id,
+                        spawn_position,
+                        self.frame,
+                        presentation_effects,
+                    );
+                }
+                if !birth_matches(self) {
+                    continue;
+                }
+                if source_above_terrain
+                    && let Some(object) = self.objects.get_mut(&created_id)
+                    && object.authors_behavior_module("PhysicsBehavior")
+                {
+                    object.physics_motion.allow_to_fall = true;
+                }
+                self.apply_ocl_like_existing_structure_grounding(created_id, presentation_effects);
+                if !birth_matches(self) {
+                    continue;
+                }
+            } else if container.is_some() && copy_basis {
+                if let Some(mut transform) = source_transform {
+                    transform.w_axis = spawn_position.extend(1.0);
+                    self.set_owned_object_transform_with_effects(
+                        created_id,
+                        transform,
+                        self.frame,
+                        presentation_effects,
+                    );
+                } else {
+                    self.set_owned_object_position_with_effects(
+                        created_id,
+                        spawn_position,
+                        self.frame,
+                        presentation_effects,
+                    );
+                }
+                if !birth_matches(self) {
+                    continue;
+                }
             }
 
-            // C++ calls BodyModuleInterface::setInitialHealth with a
-            // game-logic random percent after the object is created.
-            let health_percent = self
-                .logic_random
-                .next_real(generic.min_health, generic.max_health)
-                .clamp(0.0, 1.0);
-            let target_health = object.body_initial_health() * health_percent;
-            object.internal_change_health(target_health - object.health.current);
-
-            if generic.invulnerable_time > 0 {
-                object.apply_eject_invulnerable_at(
-                    self.frame.saturating_add(generic.invulnerable_time),
-                    self.frame,
-                );
-            }
+            // C++ ObjectCreationList.cpp:1061-1072: ON_GROUND_ALIGNED
             if on_ground {
-                // `ON_GROUND_ALIGNED` gives every spawned object a random
-                // yaw after terrain placement (ObjectCreationList.cpp).
-                object.set_orientation_with_partition_owner(
-                    self.logic_random.next_real(0.0, std::f32::consts::TAU),
-                    &mut self.partition_manager,
+                spawn_position = self.apply_ocl_on_ground_aligned(
+                    created_id,
+                    spawn_position,
+                    presentation_effects,
                 );
+                if !birth_matches(self) {
+                    continue;
+                }
             }
-            // C++ ObjectCreationList.cpp:1086/1121-1124 ExtraFriction/Bounciness/BounceSound.
+
+            // C++ ObjectCreationList.cpp:1074-1099: SEND_IT_OUT
+            let mut effective_orientation = source_orientation;
+            if send_it_out {
+                let yaw = self.logic_random.next_real(0.0, std::f32::consts::TAU);
+                if let Some(object) = self.objects.get_mut(&created_id) {
+                    object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
+                }
+                spawn_position.y = self
+                    .terrain_height_at(spawn_position)
+                    .unwrap_or(spawn_position.y);
+                self.set_owned_object_position_with_effects(
+                    created_id,
+                    spawn_position,
+                    self.frame,
+                    presentation_effects,
+                );
+                if !birth_matches(self) {
+                    continue;
+                }
+                if let Some(object) = self.objects.get_mut(&created_id)
+                    && object.authors_behavior_module("PhysicsBehavior")
+                {
+                    object.set_extra_friction(generic.extra_friction);
+                    let horiz = 4.0 * generic.disposition_intensity;
+                    let fx = self.logic_random.next_real(-horiz, horiz);
+                    let fy = self.logic_random.next_real(-horiz, horiz);
+                    object.apply_physics_force(Vec3::new(fx, 0.0, fy), self.frame);
+                    if generic.orient_in_force_direction {
+                        effective_orientation = fy.atan2(fx);
+                    }
+                }
+            }
+
+            // C++ ObjectCreationList.cpp:1101-1196: SEND_IT_FLYING | SEND_IT_UP | RANDOM_FORCE
             if uses_flight {
+                if !like_existing && !(container.is_some() && copy_basis) {
+                    if let Some(mut transform) = source_transform {
+                        transform.w_axis = spawn_position.extend(1.0);
+                        self.set_owned_object_transform_with_effects(
+                            created_id,
+                            transform,
+                            self.frame,
+                            presentation_effects,
+                        );
+                    } else if container.is_some() {
+                        self.set_owned_object_position_with_effects(
+                            created_id,
+                            spawn_position,
+                            self.frame,
+                            presentation_effects,
+                        );
+                    }
+                    if !birth_matches(self) {
+                        continue;
+                    }
+                }
                 // C++ doStuffToObj guards the whole flight block on the
                 // created object having a PhysicsBehavior: a physics-less
                 // template still births but draws no force and keeps
                 // default bounce/friction properties.
-                if object.authors_behavior_module("PhysicsBehavior") {
+                if let Some(object) = self.objects.get_mut(&created_id)
+                    && object.authors_behavior_module("PhysicsBehavior")
+                {
                     object.set_extra_friction(generic.extra_friction);
                     object.set_extra_bounciness(generic.extra_bounciness);
                     object.set_allow_bouncing(true);
@@ -463,27 +590,45 @@ impl GameLogic {
                     let orientation = if generic.orient_in_force_direction {
                         force.y.atan2(force.x)
                     } else {
-                        source_orientation
+                        effective_orientation
                     };
                     object.set_orientation_with_partition_owner(
                         orientation,
                         &mut self.partition_manager,
                     );
                 }
-            } else {
-                object.set_extra_friction(generic.extra_friction);
-                if !generic.bounce_sound.is_empty() {
-                    object.set_bounce_sound(generic.bounce_sound.clone());
+            } else if !send_it_out {
+                if let Some(object) = self.objects.get_mut(&created_id) {
+                    object.set_extra_friction(generic.extra_friction);
+                    if !generic.bounce_sound.is_empty() {
+                        object.set_bounce_sound(generic.bounce_sound.clone());
+                    }
                 }
             }
-            if matches!(entry, OclObject::Child) {
-                if generic.fade_in {
-                    object.start_drawable_fade_in(generic.fade_frames, self.frame);
-                } else if generic.fade_out {
-                    object.start_drawable_fade_out(generic.fade_frames, self.frame);
+
+            // C++ ObjectCreationList.cpp:1197-1220: WHIRLING and FLOATING
+            if let Some(object) = self.objects.get_mut(&created_id) {
+                if generic.disposition.has(DebrisDisposition::WHIRLING)
+                    && object.authors_behavior_module("PhysicsBehavior")
+                {
+                    let intensity = generic.disposition_intensity;
+                    object.shock.yaw_rate = self.logic_random.next_real(-intensity, intensity);
+                    object.shock.roll_rate = self.logic_random.next_real(-intensity, intensity);
+                    object.shock.pitch_rate = self.logic_random.next_real(-intensity, intensity);
+                }
+                if generic.disposition.has(DebrisDisposition::FLOATING)
+                    && let Some(float_update) = object.float_update.as_mut()
+                {
+                    float_update.enabled = true;
+                }
+                if matches!(entry, OclObject::Child) {
+                    if generic.fade_in {
+                        object.start_drawable_fade_in(generic.fade_frames, self.frame);
+                    } else if generic.fade_out {
+                        object.start_drawable_fade_out(generic.fade_frames, self.frame);
+                    }
                 }
             }
-            drop(object);
             if inherit_name {
                 if !source_matches(self) {
                     if generic.contain_inside_source_object && birth_matches(self) {
@@ -539,6 +684,10 @@ impl GameLogic {
                         return Err(error);
                     }
                 }
+            }
+            // C++ ObjectCreationList.cpp:1243-1284: DiesOnBadLand
+            if generic.dies_on_bad_land {
+                self.apply_ocl_dies_on_bad_land(created_id, created_birth, presentation_effects);
             }
         }
         Ok(())
