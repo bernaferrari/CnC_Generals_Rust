@@ -776,18 +776,29 @@ impl GameLogic {
         // `getObject()->getTeam()` — both join the new mine/charge to the
         // EXACT team of the generating object, so with two same-faction
         // players the owner is the producer's exact controlling player, never
-        // a first-faction-match lookup. Residual divergence note: the C++
-        // behavior-bearing object is alive at generation time, but this chain
-        // passes a producer link (invoker/transport) that can legitimately be
-        // gone or ownerless, so unresolved producers keep the legacy team-only
-        // fallback instead of failing closed.
-        let source_owner_player_id = producer.and_then(|pid| {
-            let source = self.objects.get(&pid)?;
-            if source.owner_player_id.is_some() {
-                self.player_owner_for_host_object(source)
-            } else {
-                None
-            }
+        // a first-faction-match lookup. A named producer that is already gone
+        // cannot generate anything in C++ (its behavior object is gone too), so
+        // fail closed instead of re-owning the output to another same-faction
+        // player. When the object is present, prefer its live Team controller;
+        // `owner_player_id` is only a cached projection of that controller.
+        let source = producer.and_then(|pid| self.objects.get(&pid));
+        if producer.is_some() && source.is_none() {
+            return None;
+        }
+        let source_owner_player_id = source.and_then(|source| {
+            self.player_owner_for_host_object(source).or_else(|| {
+                let team_id = source.team_instance_id?;
+                let team = self
+                    .team_factory
+                    .lock()
+                    .ok()?
+                    .instances()
+                    .find_by_id(team_id)?;
+                team.read()
+                    .ok()?
+                    .get_controlling_player_id()
+                    .filter(|player_id| self.players.contains_key(player_id))
+            })
         });
         let id = self.create_object_for_owner_or_team_with_effects(
             template_name,
