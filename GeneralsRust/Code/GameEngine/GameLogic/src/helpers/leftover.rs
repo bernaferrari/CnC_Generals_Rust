@@ -625,26 +625,64 @@ impl game_engine::common::system::radar::RadarEventOwner for VictimRadarOwner {
     }
     fn play_radar_audio(&mut self, event_name: &str, player_index: i32) {
         if let Some(world) = self.0.as_ref() {
-            TheAudio::of(world).add_audio_event(&radar_notify_audio_event(event_name, player_index));
+            if let Some(event) =
+                radar_notify_audio_event_for_world(world, event_name, player_index)
+            {
+                TheAudio::of(world).add_audio_event(&event);
+            }
         }
     }
 }
 
-/// C++ Radar.cpp: the radar sound names of an event, for `player_index`.
-pub(crate) fn radar_notify_audio_event(event_name: &str, player_index: i32) -> AudioEventRts {
-    {
-        let mapped = match event_name {
-            "RadarHarvesterUnderAttackSound" => "RadarNotifyHarvesterUnderAttackSound",
-            "RadarStructureUnderAttackSound" => "RadarNotifyStructureUnderAttackSound",
-            "RadarInfiltrationSound" => "RadarNotifyInfiltrationSound",
-            other => other,
-        };
-        let mut event = AudioEventRts::new(mapped);
-        if player_index >= 0 {
-            event.set_player_index(player_index as u32);
+/// C++ Radar.cpp:1180,1188,1206,1218,1261: resolve `TheAudio->getMiscAudio()->m_radar...Sound`
+/// from the world's parsed `MiscAudio` (falling back to the retail AudioEvent names, NOT
+/// the INI key names with trailing `Sound`), for `player_index`.
+pub(crate) fn radar_notify_audio_event_for_world(
+    world: &crate::system::engine_stores::WorldServices,
+    event_name: &str,
+    player_index: i32,
+) -> Option<AudioEventRts> {
+    let misc = world.common().ini.misc_audio.read();
+    let configured = |ev: &game_engine::common::ini::ini_misc_audio::AudioEventRTS,
+                      fallback: &'static str|
+     -> String {
+        let name = ev.playable_event_name();
+        if !name.is_empty() {
+            name.to_owned()
+        } else {
+            fallback.to_owned()
         }
-        event
+    };
+    let resolved = match event_name {
+        "RadarHarvesterUnderAttackSound" => configured(
+            &misc.radar_harvester_under_attack_sound,
+            "RadarNotifyHarvesterUnderAttack",
+        ),
+        "RadarStructureUnderAttackSound" => configured(
+            &misc.radar_structure_under_attack_sound,
+            "RadarNotifyStructureUnderAttack",
+        ),
+        "RadarUnitUnderAttackSound" => configured(
+            &misc.radar_unit_under_attack_sound,
+            "RadarNotifyUnitUnderAttack",
+        ),
+        "RadarUnderAttackSound" => configured(
+            &misc.radar_under_attack_sound,
+            "RadarNotifyUnderAttack",
+        ),
+        // Retail Speech.ini: RadarNotifyInfiltrationSound = NoSound.
+        "RadarInfiltrationSound" => configured(&misc.radar_infiltration_sound, ""),
+        other => other.to_owned(),
+    };
+    drop(misc);
+    if resolved.is_empty() || resolved.eq_ignore_ascii_case("NoSound") {
+        return None;
     }
+    let mut event = AudioEventRts::new(&resolved);
+    if player_index >= 0 {
+        event.set_player_index(player_index as u32);
+    }
+    Some(event)
 }
 
 fn radar_eva_event(eva_name: &str) -> Option<EvaEvent> {

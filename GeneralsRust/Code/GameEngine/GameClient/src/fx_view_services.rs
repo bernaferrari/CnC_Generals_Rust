@@ -34,67 +34,82 @@ pub(super) fn with_world_tactical_fx_view_services<R>(
     world: Option<&Arc<WorldServices>>,
     run: impl FnOnce(&mut FxViewServices<'_>) -> R,
 ) -> R {
-    // The retained tactical adapter has no receiving presentation stream.
-    let mut shake_random = game_engine::common::random_value::RandomState::default();
-    let mut shake = |position: &Coord3D, kind| {
-        with_tactical_view(|view| {
-            let point = ViewPoint3::new(position.x, position.y, position.z);
-            if let Some(world) = world {
-                let rules = world.common().system.runtime_global_data.read();
-                view.shake_with_services(&point, kind, &rules, &mut |lo, hi| {
-                    shake_random.next_real(lo, hi)
-                });
-            } else {
-                view.shake(&point, kind, &mut shake_random);
-            }
-        });
-    };
-    let mut find_list = |name: &str| {
-        world.and_then(|world| find_world_fx_list(world, name))
-    };
-    // This retained Core entrypoint has no receiving GameClient borrow.
-    // Leave bone lookup absent; FXListAtBonePos keeps its GameLogic Drawable fallback.
-    let mut bones = |_, _: &str, _, _| Vec::new();
-    let mut add_scorch = |position, radius, kind| {
-        crate::terrain::scorch_mesh::add_terrain_scorch(position, radius, kind);
-    };
-    // This adapter has no receiving FxClientState, so light pulses use a
-    // temporary scene.
-    let client_random = std::cell::RefCell::new(game_engine::common::random_value::RandomState::default());
-    let mut ephemeral = DisplayLightScene::default();
-    let mut create_light_pulse = |pulse: DisplayLightPulse| ephemeral.create_pulse(pulse);
-    let mut play_fx_audio = |name: &str, position: Option<MessageCoord3D>| {
-        let Some(world) = world else { return false };
-        if !name.is_empty() {
-            let dispatch = world
-                .common()
-                .system
-                .gameplay_audio_dispatch
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner())
-                .clone();
-            if let Some(dispatch) = dispatch {
-                if let Some(p) = position {
-                    dispatch.play_positional_sound(name, p.x, p.y, p.z);
+    // C++ FXList.cpp:150,430-435 draws from the ongoing client random stream
+    // rather than resetting to INITIAL_SEED on every bridge FX call.
+    let rng_world = world
+        .cloned()
+        .or_else(gamelogic::system::engine_stores::try_active_services);
+    let client_random = std::cell::RefCell::new(
+        rng_world
+            .as_ref()
+            .map(|w| w.snapshot_client_random())
+            .unwrap_or_default(),
+    );
+    let result = {
+        let mut shake = |position: &Coord3D, kind| {
+            with_tactical_view(|view| {
+                let point = ViewPoint3::new(position.x, position.y, position.z);
+                let mut rng = client_random.borrow_mut();
+                if let Some(world) = world {
+                    let rules = world.common().system.runtime_global_data.read();
+                    view.shake_with_services(&point, kind, &rules, &mut |lo, hi| {
+                        rng.next_real(lo, hi)
+                    });
                 } else {
-                    dispatch.play_2d_sound(name);
+                    view.shake(&point, kind, &mut rng);
+                }
+            });
+        };
+        let mut find_list = |name: &str| {
+            world.and_then(|world| find_world_fx_list(world, name))
+        };
+        // This retained Core entrypoint has no receiving GameClient borrow.
+        // Leave bone lookup absent; FXListAtBonePos keeps its GameLogic Drawable fallback.
+        let mut bones = |_, _: &str, _, _| Vec::new();
+        let mut add_scorch = |position, radius, kind| {
+            crate::terrain::scorch_mesh::add_terrain_scorch(position, radius, kind);
+        };
+        // This adapter has no receiving FxClientState, so light pulses use a
+        // temporary scene.
+        let mut ephemeral = DisplayLightScene::default();
+        let mut create_light_pulse = |pulse: DisplayLightPulse| ephemeral.create_pulse(pulse);
+        let mut play_fx_audio = |name: &str, position: Option<MessageCoord3D>| {
+            let Some(world) = world else { return false };
+            if !name.is_empty() {
+                let dispatch = world
+                    .common()
+                    .system
+                    .gameplay_audio_dispatch
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner())
+                    .clone();
+                if let Some(dispatch) = dispatch {
+                    if let Some(p) = position {
+                        dispatch.play_positional_sound(name, p.x, p.y, p.z);
+                    } else {
+                        dispatch.play_2d_sound(name);
+                    }
                 }
             }
-        }
-        // The bound world's decision is final even without an audio backend.
-        true
+            // The bound world's decision is final even without an audio backend.
+            true
+        };
+        let mut position_visible = |_: Option<&Coord3D>| false;
+        run(&mut FxViewServices {
+            add_scorch: &mut add_scorch,
+            shake: &mut shake,
+            find_list: &mut find_list,
+            bone_transforms: &mut bones,
+            position_visible: &mut position_visible,
+            create_light_pulse: &mut create_light_pulse,
+            play_fx_audio: &mut play_fx_audio,
+            client_random: &client_random,
+        })
     };
-    let mut position_visible = |_: Option<&Coord3D>| false;
-    run(&mut FxViewServices {
-        add_scorch: &mut add_scorch,
-        shake: &mut shake,
-        find_list: &mut find_list,
-        bone_transforms: &mut bones,
-        position_visible: &mut position_visible,
-        create_light_pulse: &mut create_light_pulse,
-        play_fx_audio: &mut play_fx_audio,
-        client_random: &client_random,
-    })
+    if let Some(rng_world) = rng_world {
+        rng_world.store_client_random(client_random.into_inner());
+    }
+    result
 }
 
 impl FXList {

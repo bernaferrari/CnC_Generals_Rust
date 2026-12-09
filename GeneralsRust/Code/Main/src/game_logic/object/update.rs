@@ -209,7 +209,20 @@ impl Object {
                 (self.special_power_cooldown_remaining - dt).max(0.0);
         }
         self.refresh_special_power_aggregate_cooldown();
-        let became_ready = !was_ready && self.special_power_ready;
+        // C++ InGameUI.cpp:3531-3536, 3554-3617: skip ready EVA while
+        // OBJECT_STATUS_UNDER_CONSTRUCTION; latch pending so the first tick
+        // after construction completes announces once instead of losing the edge.
+        if self.status.under_construction {
+            if self.special_power_ready {
+                self.eva_superweapon_ready_pending = true;
+            }
+            return false;
+        }
+        let became_ready =
+            self.special_power_ready && (!was_ready || self.eva_superweapon_ready_pending);
+        if became_ready || !self.special_power_ready {
+            self.eva_superweapon_ready_pending = false;
+        }
         became_ready
     }
 

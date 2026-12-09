@@ -314,7 +314,7 @@ impl GameLogic {
     /// from the legacy name helper above: live Object creation/readiness uses
     /// the exact parsed Behavior module, while the string helper remains a
     /// compatibility API for old scripted/test callers.
-    fn classify_superweapon_eva_power(
+    pub(in crate::game_logic) fn classify_superweapon_eva_power(
         power: &crate::command_system::SpecialPowerType,
     ) -> Option<&'static str> {
         use crate::command_system::SpecialPowerType as P;
@@ -718,6 +718,13 @@ impl GameLogic {
         owner_team: Team,
         template_name: &str,
     ) {
+        if self
+            .objects
+            .get(&source_id)
+            .is_some_and(|obj| obj.status.under_construction)
+        {
+            return;
+        }
         let Some(kind) = Self::classify_superweapon_eva_kind(template_name) else {
             return;
         };
@@ -753,6 +760,13 @@ impl GameLogic {
     /// Live cooldown-ready path: resolve family from the source's parsed
     /// module list rather than its template basename.
     pub fn try_eva_superweapon_ready_for_source(&mut self, source_id: ObjectId) {
+        if self
+            .objects
+            .get(&source_id)
+            .is_some_and(|obj| obj.status.under_construction)
+        {
+            return;
+        }
         let Some((owner_player_id, owner_team, kind)) =
             self.parsed_superweapon_eva_source(source_id)
         else {
@@ -1792,6 +1806,70 @@ mod tests {
         assert!(
             logic.eva_superweapon_ready == 0,
             "shared-timer ready must skip when every matching object is hidden"
+        );
+    }
+
+    #[test]
+    fn superweapon_ready_suppressed_while_under_construction_then_announces_on_completion() {
+        let mut logic = GameLogic::new();
+        let id = spawn_local_particle_cannon(&mut logic, None);
+        {
+            let obj = logic.objects.get_mut(&id).unwrap();
+            obj.status.under_construction = true;
+            obj.authored_special_power_timers.clear();
+            obj.authored_special_power_timers.insert(0, (0.05, 0));
+            obj.special_power_cooldowns.clear();
+            obj.refresh_special_power_aggregate_cooldown();
+            assert!(!obj.special_power_ready);
+        }
+        let _ = logic.take_eva_requests();
+        // Cooldown expires while still under construction: must NOT announce.
+        logic.update_construction(&[id], 0.1).unwrap();
+        assert_eq!(
+            logic.eva_superweapon_ready, 0,
+            "C++ InGameUI.cpp:3535 suppresses ready EVA while UNDER_CONSTRUCTION"
+        );
+        assert!(logic.objects.get(&id).unwrap().special_power_ready);
+        // Construction completes: next tick must announce once, not lose the edge.
+        logic.objects.get_mut(&id).unwrap().status.under_construction = false;
+        logic.update_construction(&[id], 0.1).unwrap();
+        assert_eq!(
+            logic.eva_superweapon_ready, 1,
+            "ready EVA must fire once after construction finishes"
+        );
+        let events = logic.take_eva_requests();
+        assert!(
+            events
+                .iter()
+                .any(|e| *e == EvaEvent::SuperweaponReadyOwnParticleCannon),
+            "{events:?}"
+        );
+        // Subsequent ticks must not re-announce while still ready.
+        logic.update_construction(&[id], 0.1).unwrap();
+        assert_eq!(logic.eva_superweapon_ready, 1);
+    }
+
+    #[test]
+    fn baikonur_rocket_does_not_announce_nuke_ready_or_launched_eva() {
+        let mut logic = GameLogic::new();
+        let mut player = Player::new(0, Team::China, "Local", true);
+        player.reset_shared_special_power_timer(
+            &crate::command_system::SpecialPowerType::BaikonurRocket,
+            0.05,
+        );
+        logic.add_player(player);
+        let _ = logic.take_eva_requests();
+        logic.tick_shared_special_power_timers(0.1);
+        assert_eq!(
+            logic.eva_superweapon_ready, 0,
+            "BaikonurRocket must not fire NuclearMissile ready EVA"
+        );
+        assert!(
+            GameLogic::classify_superweapon_eva_power(
+                &crate::command_system::SpecialPowerType::BaikonurRocket
+            )
+            .is_none(),
+            "C++ SpecialPowerModule.cpp:545 excludes SPECIAL_LAUNCH_BAIKONUR_ROCKET from nuke EVA"
         );
     }
 }

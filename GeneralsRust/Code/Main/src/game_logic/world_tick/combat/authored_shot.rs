@@ -360,6 +360,12 @@ impl GameLogic {
         else {
             return;
         };
+        // C++ FiringTracker.cpp:138-155: shotFired is mutually exclusive —
+        // when getFireSoundLoopTime() != 0, stamp_fire_sound_loop_after_shot
+        // owns the looping FireSound and no one-shot FireSound is queued.
+        if rule.fire_sound_loop_time != 0 {
+            return;
+        }
         let muzzle_pos = self
             .objects
             .get(&attacker_id)

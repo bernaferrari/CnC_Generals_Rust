@@ -594,8 +594,7 @@ impl GameLogic {
                     }
                     crate::command_system::SpecialPowerType::NuclearMissile
                     | crate::command_system::SpecialPowerType::NukeNeutronMissile
-                    | crate::command_system::SpecialPowerType::SuperweaponNeutronMissile
-                    | crate::command_system::SpecialPowerType::BaikonurRocket => {
+                    | crate::command_system::SpecialPowerType::SuperweaponNeutronMissile => {
                         "ChinaNuclearMissileLauncher"
                     }
                     crate::command_system::SpecialPowerType::ScudStorm => "GLAScudStorm",

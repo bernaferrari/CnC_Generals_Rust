@@ -1121,3 +1121,31 @@ fn scatter_sequence_continues_identically_after_same_id_world_restore() {
     assert!(source.weapon_scatter_targets_remaining(0).is_none());
     assert_eq!(peer.objects[&peer_shooter].weapon_scatter_targets_remaining(0), Some(&[][..]));
 }
+
+/// C++ FiringTracker.cpp:138-155: when FireSoundLoopTime != 0, shotFired
+/// starts/extends the looping FireSound and must NOT also emit a one-shot
+/// FireSound request on every shot.
+#[test]
+fn looping_fire_sound_skips_one_shot_and_emits_only_loop_event() {
+    let (mut world, ecm, victim, _) = ecm_world();
+    world.set_current_frame(10);
+    engage(&mut world, ecm, victim);
+    step(&mut world, &[ecm, victim]);
+
+    assert!(
+        !world
+            .queued_audio_events
+            .iter()
+            .any(|ev| ev.event_type == "FrequencyJammerWeaponLoop"),
+        "looping weapon must not queue a duplicate one-shot FireSound: {:?}",
+        world.queued_audio_events
+    );
+    world.combat_system.fire_sound_loop_events.complete_boundary();
+    let loop_events = world.combat_system.fire_sound_loop_events.take_completed();
+    assert!(
+        loop_events
+            .iter()
+            .any(|ev| ev.unit == ecm && ev.sound == "FrequencyJammerWeaponLoop" && ev.start),
+        "looping weapon must still emit its FireSoundLoop start event: {loop_events:?}"
+    );
+}

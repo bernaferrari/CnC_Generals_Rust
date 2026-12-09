@@ -631,10 +631,13 @@ impl game_engine::common::system::radar::RadarEventFeedback for WorldRadarAudioF
         let Some(world) = self.world.as_ref().and_then(std::sync::Weak::upgrade) else {
             return;
         };
-        TheAudio::of(&world).add_audio_event(&crate::helpers::radar_notify_audio_event(
+        if let Some(event) = crate::helpers::radar_notify_audio_event_for_world(
+            &world,
             event_name,
             player_index,
-        ));
+        ) {
+            TheAudio::of(&world).add_audio_event(&event);
+        }
     }
 }
 
@@ -1376,5 +1379,68 @@ mod leftover_the_audio_tests {
             game_engine::common::ini::ini_misc_audio::AudioEventRTS::from_event_name("PromotedInA".into());
         assert_eq!(TheAudio::of(&a).misc_audio().unit_promoted.get_event_name(), "PromotedInA");
         assert_ne!(TheAudio::of(&b).misc_audio().unit_promoted.get_event_name(), "PromotedInA");
+    }
+
+    #[test]
+    fn radar_notify_audio_uses_misc_audio_or_retail_event_names_not_ini_keys() {
+        let world = crate::system::engine_stores::WorldServices::new_for_world();
+        // Default fallback without MiscAudio.ini loaded must be the real retail
+        // AudioEvent names (no trailing "Sound"), and infiltration is silent.
+        let structure = crate::helpers::radar_notify_audio_event_for_world(
+            &world,
+            "RadarStructureUnderAttackSound",
+            0,
+        )
+        .expect("structure under-attack event");
+        assert_eq!(structure.get_event_name(), "RadarNotifyStructureUnderAttack");
+        let harvester = crate::helpers::radar_notify_audio_event_for_world(
+            &world,
+            "RadarHarvesterUnderAttackSound",
+            1,
+        )
+        .expect("harvester under-attack event");
+        assert_eq!(harvester.get_event_name(), "RadarNotifyHarvesterUnderAttack");
+        assert!(
+            crate::helpers::radar_notify_audio_event_for_world(
+                &world,
+                "RadarInfiltrationSound",
+                0,
+            )
+            .is_none(),
+            "infiltration defaults to NoSound unless configured in MiscAudio.ini"
+        );
+
+        // When MiscAudio.ini configures custom values, those take precedence.
+        {
+            let mut misc = world.common().ini.misc_audio.write();
+            misc.radar_structure_under_attack_sound =
+                game_engine::common::ini::ini_misc_audio::AudioEventRTS::from_event_name(
+                    "CustomStructureBeep".into(),
+                );
+            misc.radar_infiltration_sound =
+                game_engine::common::ini::ini_misc_audio::AudioEventRTS::from_event_name(
+                    "CustomInfiltrationBeep".into(),
+                );
+        }
+        assert_eq!(
+            crate::helpers::radar_notify_audio_event_for_world(
+                &world,
+                "RadarStructureUnderAttackSound",
+                0,
+            )
+            .unwrap()
+            .get_event_name(),
+            "CustomStructureBeep"
+        );
+        assert_eq!(
+            crate::helpers::radar_notify_audio_event_for_world(
+                &world,
+                "RadarInfiltrationSound",
+                0,
+            )
+            .unwrap()
+            .get_event_name(),
+            "CustomInfiltrationBeep"
+        );
     }
 }

@@ -1225,6 +1225,11 @@ pub struct Object {
     /// Legacy aggregate residual (HUD/presentation): ready when **all** tracked
     /// per-power cooldowns are clear, remaining = max remaining among them.
     pub special_power_ready: bool,
+    /// C++ InGameUI.cpp:3531-3536, 3554-3617: when a superweapon becomes ready
+    /// while `status.under_construction` is still true, defer the ready EVA
+    /// edge until the first tick after construction completes.
+    #[serde(default)]
+    pub eva_superweapon_ready_pending: bool,
     pub special_power_cooldown: f32,
     pub special_power_cooldown_remaining: f32,
     /// Per-power residual cooldown remaining (seconds). Independent timers so

@@ -416,6 +416,14 @@ impl WorldServices {
     pub fn client_random_value_real(&self, lo: f32, hi: f32) -> f32 {
         self.client_random.lock().unwrap_or_else(|e| e.into_inner()).next_real(lo, hi)
     }
+    /// Snapshot this world's client random stream for a synchronous client FX pass.
+    pub fn snapshot_client_random(&self) -> game_engine::common::random_value::RandomState {
+        self.client_random.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+    /// Store the updated client random stream after a synchronous client FX pass.
+    pub fn store_client_random(&self, state: game_engine::common::random_value::RandomState) {
+        *self.client_random.lock().unwrap_or_else(|e| e.into_inner()) = state;
+    }
     pub(crate) fn radar_updates(&self) -> &Mutex<VecDeque<RadarUpdate>> {
         &self.radar_updates
     }

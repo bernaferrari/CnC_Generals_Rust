@@ -409,12 +409,16 @@ impl GameLogic {
                     .apply_carpet_tier(id, carpet, frame, target_position);
         }
 
-        // C++ SpecialPowerModule SuperweaponLaunched EVA residual.
-        let source_owner_player_id = self
-            .objects
-            .get(&source_object)
-            .and_then(|obj| obj.owner_player_id);
-        self.try_eva_superweapon_launched_owned(source_owner_player_id, source_team, kind);
+        // C++ SpecialPowerModule.cpp:528-575 SuperweaponLaunched EVA: only
+        // ParticleCannon/NuclearMissile/ScudStorm variants announce, NOT
+        // BaikonurRocket / BlackMarketNuke / DetonateDirtyNuke.
+        if Self::classify_superweapon_eva_power(power).is_some() {
+            let source_owner_player_id = self
+                .objects
+                .get(&source_object)
+                .and_then(|obj| obj.owner_player_id);
+            self.try_eva_superweapon_launched_owned(source_owner_player_id, source_team, kind);
+        }
 
         // C++ SpecialPowerModule.cpp:513 aboutToDoSpecialPower.
         self.notify_script_engine_special_power_event_with_recipient(

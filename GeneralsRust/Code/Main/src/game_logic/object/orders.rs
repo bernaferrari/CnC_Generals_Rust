@@ -739,6 +739,9 @@ impl Object {
         }
         self.special_power_cooldown_remaining = max_rem;
         self.special_power_ready = max_rem <= 0.0;
+        if self.status.under_construction && self.special_power_ready {
+            self.eva_superweapon_ready_pending = true;
+        }
     }
 
     pub fn apply_upgrade_tag(&mut self, upgrade: &str) {

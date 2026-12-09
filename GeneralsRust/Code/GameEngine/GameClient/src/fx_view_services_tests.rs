@@ -356,3 +356,27 @@ fn world_bound_positional_sound_uses_receiving_dispatch_without_publishing_commo
     });
     assert!(peer_dispatch.events.lock().unwrap().is_empty());
 }
+
+#[test]
+fn bridge_fx_view_services_advances_world_client_random_across_invocations() {
+    let owner = Arc::new(WorldServices::new_for_world());
+    owner.seed_client_random(12345);
+    let first = with_world_tactical_fx_view_services(Some(&owner), |view| {
+        view.client_random.borrow_mut().next_u32()
+    });
+    let second = with_world_tactical_fx_view_services(Some(&owner), |view| {
+        view.client_random.borrow_mut().next_u32()
+    });
+    let third = with_world_tactical_fx_view_services(Some(&owner), |view| {
+        view.client_random.borrow_mut().next_u32()
+    });
+    assert!(
+        first != second || second != third,
+        "bridge FX invocations must advance the client RNG stream instead of repeating INITIAL_SEED"
+    );
+    let mut reference = game_engine::common::random_value::RandomState::default();
+    reference.seed_random(12345);
+    assert_eq!(first, reference.next_u32());
+    assert_eq!(second, reference.next_u32());
+    assert_eq!(third, reference.next_u32());
+}
