@@ -1039,9 +1039,12 @@ impl UnitAiStateRuntime<'_, '_> {
                 let subdued = guard.base_arc().try_read().ok().is_some_and(|obj| {
                     obj.is_disabled_by_type(crate::common::types::DisabledType::DisabledSubdued)
                 });
-                // C++ RailedTransportAIUpdate::privateEvacuate replaces the base
-                // evacuate. It does not check subdued and does not order passengers.
-                if !subdued && self.runtime.components.railed_transport_ai.is_none() {
+                // C++ RailedTransportAIUpdate.cpp:308-337 overrides only
+                // privateEvacuate, not privateEvacuateInstantly. EvacuateInstantly
+                // always uses the base instant evacuation path.
+                let use_railed_evacuate =
+                    !instantly && self.runtime.components.railed_transport_ai.is_some();
+                if !subdued && !use_railed_evacuate {
                     if let Ok(obj_guard) = guard.base_arc().write() {
                         if let Some(contain) = obj_guard.get_contain() {
                             if let Ok(mut contain_guard) = contain.lock() {
@@ -1054,15 +1057,18 @@ impl UnitAiStateRuntime<'_, '_> {
                         }
                     }
                 }
-                if let Some(mut railed_ai) = self.runtime.components.railed_transport_ai.take() {
-                    if let Some(owner) = self.owner() {
-                        let _ = railed_ai.handle_evacuate_with_runtime(
-                            command.int_value,
-                            command.cmd_source,
-                            &owner,
-                        );
+                if use_railed_evacuate {
+                    if let Some(mut railed_ai) = self.runtime.components.railed_transport_ai.take()
+                    {
+                        if let Some(owner) = self.owner() {
+                            let _ = railed_ai.handle_evacuate_with_runtime(
+                                command.int_value,
+                                command.cmd_source,
+                                &owner,
+                            );
+                        }
+                        self.runtime.components.railed_transport_ai = Some(railed_ai);
                     }
-                    self.runtime.components.railed_transport_ai = Some(railed_ai);
                 }
             }
             crate::ai::AiCommandType::CombatDrop => {

@@ -1291,7 +1291,7 @@ impl WorkerAIUpdate {
                             .get_controlling_player_id()
                             .and_then(|player_id| {
                                 crate::player::with_player(player_id as i32, |guard| {
-                                    guard.is_skirmish_ai()
+                                    guard.get_player_type() == crate::player::PlayerType::Computer
                                 })
                             })
                             .unwrap_or(false);

@@ -527,9 +527,10 @@ impl AssaultTransportAIUpdate {
                     self.new_member[i] = false;
                 }
                 self.current_members = self.current_members.saturating_sub(1);
-            } else {
-                i += 1;
             }
+            // C++ AssaultTransportAIUpdate.cpp:140: for (int i = 0; i < m_currentMembers; i++)
+            // always increments i even after swapping the last slot into i.
+            i += 1;
         }
     }
 
@@ -817,5 +818,44 @@ impl Snapshotable for AssaultTransportAIUpdate {
 
     fn load_post_process(&mut self) -> Result<(), String> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod prune_parity_tests {
+    use super::*;
+    use std::sync::RwLock;
+
+    #[test]
+    fn prune_missing_members_skips_swapped_entry_until_next_tick_like_cpp() {
+        let _serial = crate::test_sync::lock();
+        let common = Arc::new(game_engine::common::common_services::CommonServices::new());
+        game_engine::common::common_services::with_common_services(&common, || {
+            let stores = crate::system::engine_stores::new_for_world();
+            crate::system::engine_stores::with_active_stores(&stores, || {
+                // Register one unrelated live object so OBJECT_REGISTRY is non-empty.
+                let live_id = 500;
+                let live_obj = Arc::new(RwLock::new(crate::Object::new_test(live_id, 100.0)));
+                crate::object::registry::OBJECT_REGISTRY.register_object(live_id, &live_obj);
+
+                let data = ModuleDataHandle::new(AssaultTransportAIUpdateModuleData::default());
+                let mut ai = AssaultTransportAIUpdate::new(data, live_id);
+                // Two invalid (missing) member IDs at slots 0 and 1.
+                ai.member_ids[0] = 9001;
+                ai.member_ids[1] = 9002;
+                ai.current_members = 2;
+
+                // C++ for (i = 0; i < m_currentMembers; i++): removes slot 0,
+                // swaps slot 1 (9002) into slot 0, decrements m_currentMembers to 1,
+                // then increments i to 1 -> loop terminates with 9002 still present until next tick!
+                ai.prune_missing_members();
+                assert_eq!(ai.current_members, 1);
+                assert_eq!(ai.member_ids[0], 9002);
+
+                // Second tick removes the swapped-in invalid member.
+                ai.prune_missing_members();
+                assert_eq!(ai.current_members, 0);
+            });
+        });
     }
 }

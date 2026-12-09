@@ -120,7 +120,9 @@ fn preferred_dock_and_scan(query_id: ObjectId) -> (Option<ObjectID>, Real) {
     let is_ai_player = guard
         .get_controlling_player_id()
         .and_then(|player_id| {
-            player::with_player(player_id as i32, |player| player.is_skirmish_ai())
+            player::with_player(player_id as i32, |player| {
+                player.get_player_type() == player::PlayerType::Computer
+            })
         })
         .unwrap_or(false);
     let scan = truck
@@ -159,10 +161,15 @@ pub fn find_best_supply_warehouse(query_id: ObjectId) -> Option<ObjectId> {
         has_update_module(dock, "SupplyWarehouseDockUpdate")
             && relative_cost(query_id, dock).is_some()
     });
-    with_owner_resource_manager(query_id, |manager, _, truck_position| {
-        manager.retain_existing_warehouses(|id| OBJECT_REGISTRY.get_object(id).is_some());
-        let warehouses = manager.get_supply_warehouses().to_vec();
-        let (positions, available) = dock_maps(query_id, &warehouses);
+    let (warehouses, truck_position) =
+        with_owner_resource_manager(query_id, |manager, _, truck_position| {
+            manager.retain_existing_warehouses(|id| OBJECT_REGISTRY.get_object(id).is_some());
+            (manager.get_supply_warehouses().to_vec(), truck_position)
+        })?;
+    // Release the controlling player's write lock before dock_maps ->
+    // ActionManager::can_transfer_supplies_at reads the same player's shroud/type.
+    let (positions, available) = dock_maps(query_id, &warehouses);
+    with_owner_resource_manager(query_id, |manager, _, _| {
         manager.find_best_supply_warehouse(
             &truck_position,
             preferred,
@@ -181,10 +188,13 @@ pub fn find_best_supply_center(query_id: ObjectId) -> Option<ObjectId> {
         has_update_module(dock, "SupplyCenterDockUpdate")
             && relative_cost(query_id, dock).is_some()
     });
-    with_owner_resource_manager(query_id, |manager, _, truck_position| {
-        manager.retain_existing_centers(|id| OBJECT_REGISTRY.get_object(id).is_some());
-        let centers = manager.get_supply_centers().to_vec();
-        let (positions, available) = dock_maps(query_id, &centers);
+    let (centers, truck_position) =
+        with_owner_resource_manager(query_id, |manager, _, truck_position| {
+            manager.retain_existing_centers(|id| OBJECT_REGISTRY.get_object(id).is_some());
+            (manager.get_supply_centers().to_vec(), truck_position)
+        })?;
+    let (positions, available) = dock_maps(query_id, &centers);
+    with_owner_resource_manager(query_id, |manager, _, _| {
         manager.find_best_supply_center(
             &truck_position,
             preferred,

@@ -2132,14 +2132,14 @@ impl JetAIUpdate {
             return;
         }
 
+        // C++ JetAIUpdate.cpp:2079-2095: only erases dead targeter IDs; never
+        // clears m_untargetableExpireFrame (cleared only on expiry or explicit
+        // remove-targeter).
         if self.targeted_by.is_empty() {
             return;
         }
         self.targeted_by
             .retain(|id| OBJECT_REGISTRY.with_object(*id, |_| ()).is_some());
-        if self.targeted_by.is_empty() {
-            self.untargetable_expire_frame = 0;
-        }
     }
 
     fn position_lockon(&mut self) {
@@ -2419,7 +2419,8 @@ impl JetAIUpdate {
             self.engines_on = enable;
         }
 
-        self.prune_dead_targeters();
+        // C++ JetAIUpdate.cpp:1862 calls pruneDeadTargeters only in the
+        // out-of-special-reload-ammo branch, not on every update.
         self.position_lockon();
     }
 
@@ -3009,5 +3010,36 @@ mod tests {
     fn exit_production_does_not_leave_pending_replay() {
         let jet = JetAIUpdate::new(ModuleDataHandle::new(JetAIUpdateModuleData::default()), 1);
         assert!(!jet.has_pending_command());
+    }
+
+    #[test]
+    fn prune_dead_targeters_preserves_untargetable_expire_frame() {
+        let _serial = crate::test_sync::lock();
+        let common = Arc::new(game_engine::common::common_services::CommonServices::new());
+        game_engine::common::common_services::with_common_services(&common, || {
+            let stores = crate::system::engine_stores::new_for_world();
+            crate::system::engine_stores::with_active_stores(&stores, || {
+                // Seed OBJECT_REGISTRY with one live object so dual_world_registry_unavailable() is false.
+                let live_id = 777;
+                let live_obj = Arc::new(RwLock::new(crate::Object::new_test(live_id, 100.0)));
+                OBJECT_REGISTRY.register_object(live_id, &live_obj);
+
+                let mut data = JetAIUpdateModuleData::default();
+                data.lockon_time = 60;
+                let mut jet = JetAIUpdate::new(ModuleDataHandle::new(data), live_id);
+                jet.add_targeter(999, true); // Dead/missing targeter ID
+                assert_eq!(jet.targeted_by, vec![999]);
+                let expire = jet.untargetable_expire_frame;
+                assert!(expire > 0);
+
+                // Calling prune_dead_targeters erases the dead ID but MUST NOT clear untargetable_expire_frame.
+                jet.prune_dead_targeters();
+                assert!(jet.targeted_by.is_empty());
+                assert_eq!(
+                    jet.untargetable_expire_frame, expire,
+                    "C++ pruneDeadTargeters never clears m_untargetableExpireFrame"
+                );
+            });
+        });
     }
 }

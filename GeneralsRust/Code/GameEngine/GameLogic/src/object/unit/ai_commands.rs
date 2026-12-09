@@ -1309,9 +1309,12 @@ impl UnitAIUpdate {
                 let subdued = guard.base_arc().try_read().ok().is_some_and(|obj| {
                     obj.is_disabled_by_type(crate::common::types::DisabledType::DisabledSubdued)
                 });
-                // C++ RailedTransportAIUpdate::privateEvacuate replaces the base
-                // evacuate. It does not check subdued and does not order passengers.
-                if !subdued && self.runtime.components.railed_transport_ai.is_none() {
+                // C++ RailedTransportAIUpdate.cpp:308-337 overrides only
+                // privateEvacuate, not privateEvacuateInstantly. EvacuateInstantly
+                // always uses the base instant evacuation path.
+                let use_railed_evacuate =
+                    !instantly && self.runtime.components.railed_transport_ai.is_some();
+                if !subdued && !use_railed_evacuate {
                     if let Ok(obj_guard) = guard.base_arc().write() {
                         if let Some(contain) = obj_guard.get_contain() {
                             if let Ok(mut contain_guard) = contain.lock() {
@@ -1324,9 +1327,13 @@ impl UnitAIUpdate {
                         }
                     }
                 }
-                if let Some(mut railed_ai) = self.runtime.components.railed_transport_ai.take() {
-                    let _ = railed_ai.handle_evacuate(command.int_value, command.cmd_source, self);
-                    self.runtime.components.railed_transport_ai = Some(railed_ai);
+                if use_railed_evacuate {
+                    if let Some(mut railed_ai) = self.runtime.components.railed_transport_ai.take()
+                    {
+                        let _ =
+                            railed_ai.handle_evacuate(command.int_value, command.cmd_source, self);
+                        self.runtime.components.railed_transport_ai = Some(railed_ai);
+                    }
                 }
             }
             crate::ai::AiCommandType::CombatDrop => {
@@ -1593,5 +1600,117 @@ impl UnitAIUpdate {
                 worker_ai.drop_all_boxes_if_carrying();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod railed_evacuate_parity_tests {
+    use super::*;
+    use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
+    use crate::modules::{AIUpdateInterface, ContainModuleInterface};
+    use crate::object::contain::open_contain::{OpenContain, OpenContainModuleData};
+    use crate::object::unit::{UnitAIUpdate, UnitAiComponents};
+    use crate::object::update::ai_update::railed_transport_ai_update::{
+        RailedTransportAIUpdate, RailedTransportAIUpdateModuleData,
+    };
+    use game_engine::common::thing::module::ModuleDataHandle;
+    use std::sync::{Arc, Mutex, RwLock};
+
+    #[test]
+    fn railed_transport_evacuate_instantly_uses_base_instant_evacuation() {
+        let _serial = crate::test_sync::lock();
+        let common = Arc::new(game_engine::common::common_services::CommonServices::new());
+        game_engine::common::common_services::with_common_services(&common, || {
+            let stores = crate::system::engine_stores::new_for_world();
+            crate::system::engine_stores::with_active_stores(&stores, || {
+                let transport = Arc::new(RwLock::new(crate::Object::new_test(910, 100.0)));
+                let mut contain = OpenContain::new(
+                    Arc::downgrade(&transport),
+                    ModuleDataHandle::new(
+                        crate::contain_module_overrides::ContainModuleDataAdapter::new(
+                            OpenContainModuleData::default(),
+                        ),
+                    ),
+                )
+                .unwrap();
+                contain.bind_owning_world(&Arc::downgrade(stores.services()));
+
+                let passenger = Arc::new(RwLock::new(crate::Object::new_test(911, 100.0)));
+                let passenger_ai = UnitAIUpdate::new_for_object(
+                    911,
+                    &passenger,
+                    UnitAiComponents {
+                        supply_truck_ai: None,
+                        chinook_ai: None,
+                        jet_ai: None,
+                        worker_ai: None,
+                        dozer_ai: None,
+                        #[cfg(feature = "allow_surrender")]
+                        pow_truck_ai: None,
+                        railed_transport_ai: None,
+                        hack_internet_ai: None,
+                        assault_transport_ai: None,
+                        deliver_payload_ai: None,
+                        transport_ai: None,
+                        deploy_style_ai: None,
+                        wander_ai: None,
+                    },
+                );
+                passenger
+                    .write()
+                    .unwrap()
+                    .set_ai_update_interface(Some(Arc::new(Mutex::new(passenger_ai))));
+                crate::object::registry::OBJECT_REGISTRY.register_object(910, &transport);
+                crate::object::registry::OBJECT_REGISTRY.register_object(911, &passenger);
+                contain.add_to_contain_list(911).unwrap();
+                let contain_arc: Arc<Mutex<dyn ContainModuleInterface>> =
+                    Arc::new(Mutex::new(contain));
+                transport.write().unwrap().set_contain(Some(contain_arc.clone()));
+
+                let components = UnitAiComponents {
+                    supply_truck_ai: None,
+                    chinook_ai: None,
+                    jet_ai: None,
+                    worker_ai: None,
+                    dozer_ai: None,
+                    #[cfg(feature = "allow_surrender")]
+                    pow_truck_ai: None,
+                    railed_transport_ai: Some(RailedTransportAIUpdate::new(
+                        ModuleDataHandle::new(RailedTransportAIUpdateModuleData::default()),
+                        910,
+                    )),
+                    hack_internet_ai: None,
+                    assault_transport_ai: None,
+                    deliver_payload_ai: None,
+                    transport_ai: None,
+                    deploy_style_ai: None,
+                    wander_ai: None,
+                };
+                let mut unit_ai = UnitAIUpdate::new_for_object(910, &transport, components);
+
+                // Regular Evacuate routes through railed transport unload, not base instant exit.
+                let evac_params =
+                    AiCommandParams::new(AiCommandType::Evacuate, CommandSourceType::FromAi);
+                unit_ai.execute_command(&evac_params).unwrap();
+                assert_ne!(
+                    passenger.read().unwrap().ai_pending_exit,
+                    Some(true),
+                    "Evacuate on railed transport should use railed unload, not instant exit"
+                );
+
+                // AI/script EvacuateInstantly must bypass railed dock unload and invoke base
+                // instant evacuation (`order_all_passengers_to_exit(..., true)`).
+                let mut params =
+                    AiCommandParams::new(AiCommandType::EvacuateInstantly, CommandSourceType::FromAi);
+                params.int_value = 1;
+                unit_ai.execute_command(&params).unwrap();
+
+                assert_eq!(
+                    passenger.read().unwrap().ai_pending_exit,
+                    Some(true),
+                    "EvacuateInstantly on railed transport must execute base instant evacuation"
+                );
+            });
+        });
     }
 }

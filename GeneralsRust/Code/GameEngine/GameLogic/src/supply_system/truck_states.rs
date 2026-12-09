@@ -385,10 +385,13 @@ fn find_regroup_target(
             if obj_guard.is_destroyed() || !obj_guard.is_kind_of(kindof) {
                 continue;
             }
+            // C++ Player.cpp:110-124 (findClosestKindOf) compares candidates
+            // using FROM_CENTER_2D, unlike the separate FROM_BOUNDING_SPHERE_2D
+            // arrival check in SupplyTruckAIUpdate.cpp:582.
             let dist_sq = ThePartitionManager::get_distance_squared(
                 owner,
                 &obj_guard,
-                crate::common::FROM_BOUNDING_SPHERE_2D,
+                crate::common::FROM_CENTER_2D,
             );
             if best
                 .as_ref()
@@ -402,4 +405,93 @@ fn find_regroup_target(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod regroup_parity_tests {
+    use super::*;
+    use crate::common::{Coord3D, DefaultThingTemplate, GeometryInfo, KindOf, Thing};
+    use crate::player::Player;
+    use game_engine::common::system::geometry::{
+        GeometryInfo as EngineGeometryInfo, GeometryType as EngineGeometryType,
+    };
+
+    #[test]
+    fn find_regroup_target_ranks_by_center_distance_like_cpp_find_closest_kind_of() {
+        let _serial = crate::test_sync::lock();
+        let common = Arc::new(game_engine::common::common_services::CommonServices::new());
+        game_engine::common::common_services::with_common_services(&common, || {
+            let stores = crate::system::engine_stores::new_for_world();
+            crate::system::engine_stores::with_active_stores(&stores, || {
+                let mut player = Player::new(1);
+
+                // Owner truck at origin, radius 5.
+                let mut truck = Object::new_test(10, 100.0);
+                let _ = truck.set_position(&Coord3D::new(0.0, 0.0, 0.0));
+                truck.set_geometry_info(GeometryInfo {
+                    position: Coord3D::new(0.0, 0.0, 0.0),
+                    angle: 0.0,
+                    height_above_terrain: 0.0,
+                    shape: EngineGeometryInfo::new(
+                        EngineGeometryType::Cylinder,
+                        false,
+                        10.0,
+                        5.0,
+                        5.0,
+                    ),
+                });
+
+                // Small structure: center at x=50, radius 5 -> center dist = 50, sphere dist = 40.
+                let mut small_tmpl = DefaultThingTemplate::new("SmallStructure".to_string());
+                small_tmpl.add_kind_of(KindOf::Structure);
+                let mut small = Object::new_test_from_template(11, 100.0, Arc::new(small_tmpl));
+                let _ = small.set_position(&Coord3D::new(50.0, 0.0, 0.0));
+                small.set_geometry_info(GeometryInfo {
+                    position: Coord3D::new(50.0, 0.0, 0.0),
+                    angle: 0.0,
+                    height_above_terrain: 0.0,
+                    shape: EngineGeometryInfo::new(
+                        EngineGeometryType::Cylinder,
+                        false,
+                        10.0,
+                        5.0,
+                        5.0,
+                    ),
+                });
+                let small_arc = Arc::new(RwLock::new(small));
+                crate::object::registry::OBJECT_REGISTRY.register_object(11, &small_arc);
+                player.add_owned_object(11);
+
+                // Huge structure: center at x=60, radius 30 -> center dist = 60, sphere dist = 25.
+                // Under FROM_BOUNDING_SPHERE_2D, huge wins (25 < 40).
+                // Under C++ FROM_CENTER_2D, small wins (50 < 60).
+                let mut huge_tmpl = DefaultThingTemplate::new("HugeStructure".to_string());
+                huge_tmpl.add_kind_of(KindOf::Structure);
+                let mut huge = Object::new_test_from_template(12, 100.0, Arc::new(huge_tmpl));
+                let _ = huge.set_position(&Coord3D::new(60.0, 0.0, 0.0));
+                huge.set_geometry_info(GeometryInfo {
+                    position: Coord3D::new(60.0, 0.0, 0.0),
+                    angle: 0.0,
+                    height_above_terrain: 0.0,
+                    shape: EngineGeometryInfo::new(
+                        EngineGeometryType::Cylinder,
+                        false,
+                        10.0,
+                        30.0,
+                        30.0,
+                    ),
+                });
+                let huge_arc = Arc::new(RwLock::new(huge));
+                crate::object::registry::OBJECT_REGISTRY.register_object(12, &huge_arc);
+                player.add_owned_object(12);
+
+                let chosen = find_regroup_target(&truck, &player).expect("regroup target");
+                assert_eq!(
+                    chosen.read().unwrap().get_id(),
+                    11,
+                    "C++ Player::findClosestKindOf compares with FROM_CENTER_2D, not FROM_BOUNDING_SPHERE_2D"
+                );
+            });
+        });
+    }
 }
