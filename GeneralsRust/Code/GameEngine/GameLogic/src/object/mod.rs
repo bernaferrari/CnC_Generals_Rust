@@ -150,7 +150,7 @@ use crate::stealth_update::StealthUpdateHandle;
 use crate::team::{Team, TeamID};
 use crate::upgrade::UpgradeTemplate;
 use crate::upgrade::center::get_upgrade_center;
-use crate::upgrade_legacy::upgrade_mask_for_ascii;
+use crate::upgrade::upgrade_mask_for_ascii;
 use crate::weapon::{
     Weapon, WeaponAntiMask, WeaponBonusConditionType as WeaponModuleBonusConditionType,
     WeaponChoiceCriteria, WeaponLockType, WeaponSet, WeaponSetFlags, WeaponSetType, WeaponSlotType,

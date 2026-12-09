@@ -71,8 +71,18 @@ pub mod codec {
 /// File-family magic. First 8 bytes of every archive; identifies the framing.
 pub const SAVE_MAGIC: &[u8; 8] = b"GZHRSAV\0";
 
-/// Single archive format & schema version checked in the outer frame header.
+/// Single archive format & schema version written in the outer frame header.
 pub const FORMAT_VERSION: u32 = 1;
+
+/// Oldest archive format version accepted by [`decode_versioned`].
+pub const MIN_SUPPORTED_FORMAT_VERSION: u32 = 1;
+
+/// Parsed outer header of a `GZHRSAV\0` archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArchiveHeader {
+    pub format_version: u32,
+    pub plain_len: usize,
+}
 
 /// Hard cap on the decompressed payload. Bounds allocation against crafted
 /// length fields before `zstd` sees the frame.
@@ -213,6 +223,44 @@ pub fn decode<T: DeserializeOwned>(data: &[u8]) -> SaveResult<T> {
     codec::decode_exact(&decompress_payload(data)?)
 }
 
+/// Decompress and deserialize one archive payload using a version-aware
+/// migration callback across `MIN_SUPPORTED_FORMAT_VERSION..=FORMAT_VERSION`.
+pub fn decode_versioned<T, F>(data: &[u8], decode_payload: F) -> SaveResult<T>
+where
+    F: FnOnce(u32, &[u8]) -> SaveResult<T>,
+{
+    let header = inspect_header(data)?;
+    let plain = decompress_frame(&data[HEADER_BYTES..], header.plain_len)?;
+    decode_payload(header.format_version, &plain)
+}
+
+/// Validate and return the outer header of a `GZHRSAV\0` archive without
+/// decompressing the payload.
+pub fn inspect_header(data: &[u8]) -> SaveResult<ArchiveHeader> {
+    let rest = data.strip_prefix(SAVE_MAGIC).ok_or(SaveError::InvalidFormat)?;
+    let (version_bytes, rest) = rest
+        .split_first_chunk::<4>()
+        .ok_or(SaveError::InvalidFormat)?;
+    let (size_bytes, _) = rest
+        .split_first_chunk::<8>()
+        .ok_or(SaveError::InvalidFormat)?;
+    let format_version = u32::from_le_bytes(*version_bytes);
+    if !(MIN_SUPPORTED_FORMAT_VERSION..=FORMAT_VERSION).contains(&format_version) {
+        return Err(SaveError::VersionMismatch {
+            expected: FORMAT_VERSION,
+            actual: format_version,
+        });
+    }
+    let plain_len = u64::from_le_bytes(*size_bytes);
+    let plain_len = usize::try_from(plain_len)
+        .map_err(|_| SaveError::Corrupted("archive size does not fit this platform".into()))?;
+    check_payload_size(plain_len)?;
+    Ok(ArchiveHeader {
+        format_version,
+        plain_len,
+    })
+}
+
 /// Read, decompress, and deserialize one archive payload from a reader.
 pub fn decode_reader<T: DeserializeOwned>(reader: impl Read) -> SaveResult<T> {
     codec::decode_exact(&read_payload(reader)?)
@@ -268,25 +316,7 @@ fn decompress_frame(compressed: &[u8], plain_len: usize) -> SaveResult<Vec<u8>> 
 }
 
 fn parse_header(data: &[u8]) -> SaveResult<usize> {
-    let rest = data.strip_prefix(SAVE_MAGIC).ok_or(SaveError::InvalidFormat)?;
-    let (version_bytes, rest) = rest
-        .split_first_chunk::<4>()
-        .ok_or(SaveError::InvalidFormat)?;
-    let (size_bytes, _) = rest
-        .split_first_chunk::<8>()
-        .ok_or(SaveError::InvalidFormat)?;
-    let version = u32::from_le_bytes(*version_bytes);
-    if version != FORMAT_VERSION {
-        return Err(SaveError::VersionMismatch {
-            expected: FORMAT_VERSION,
-            actual: version,
-        });
-    }
-    let plain_len = u64::from_le_bytes(*size_bytes);
-    let plain_len = usize::try_from(plain_len)
-        .map_err(|_| SaveError::Corrupted("archive size does not fit this platform".into()))?;
-    check_payload_size(plain_len)?;
-    Ok(plain_len)
+    Ok(inspect_header(data)?.plain_len)
 }
 
 fn check_payload_size(len: usize) -> SaveResult<()> {
@@ -476,6 +506,28 @@ mod tests {
         assert!(matches!(
             decode::<Fixture>(&framed),
             Err(SaveError::Serialization(_)) | Err(SaveError::Corrupted(_))
+        ));
+    }
+
+    #[test]
+    fn inspect_header_and_decode_versioned_expose_format_version() {
+        let value = fixture();
+        let bytes = encode(&value).unwrap();
+        let header = inspect_header(&bytes).unwrap();
+        assert_eq!(header.format_version, FORMAT_VERSION);
+        assert!(header.plain_len > 0);
+
+        let decoded = decode_versioned(&bytes, |ver, plain| {
+            assert_eq!(ver, FORMAT_VERSION);
+            codec::decode_exact::<Fixture>(plain)
+        })
+        .unwrap();
+        assert_eq!(decoded, value);
+
+        // Foreign / retail legacy bytes fail cleanly as InvalidFormat.
+        assert!(matches!(
+            inspect_header(b"\x0fCHUNK_GameState..."),
+            Err(SaveError::InvalidFormat)
         ));
     }
 }

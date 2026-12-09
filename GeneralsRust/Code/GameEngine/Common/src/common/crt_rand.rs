@@ -2,23 +2,22 @@
 //! from the GameLogic/GameClient/Audio `RandomValue` add-with-carry streams).
 //!
 //! C++ code such as `SnowManager::updateIniSettings` draws straight from the
-//! C runtime: `rand() % boxDimensions`. The CRT holds one process-global
-//! `holdrand` state (seed 1 when `srand` was never called), stepped as
-//! `holdrand = holdrand * 214013 + 2531011` with the result in bits 16..30.
+//! C runtime: `rand() % boxDimensions`. State lives on the active instance's
+//! `CommonServices::random.crt_hold_rand` (default seed 1 when `srand` was
+//! never called), stepped as `holdrand = holdrand * 214013 + 2531011` with the
+//! result in bits 16..30.
 
-use parking_lot::Mutex;
+use crate::common::common_services::common_services;
 
-/// MSVC CRT default: `rand` before any `srand` behaves as if `srand(1)`.
-static HOLD_RAND: Mutex<u32> = Mutex::new(1);
-
-/// C++ `srand(seed)`: reseed the process-global stream.
+/// C++ `srand(seed)`: reseed the active instance's CRT random stream.
 pub fn srand(seed: u32) {
-    *HOLD_RAND.lock() = seed;
+    *common_services().random.crt_hold_rand.lock() = seed;
 }
 
 /// C++ `rand()`: step the stream and return bits 16..30 (`[0, 32767]`).
 pub fn rand() -> i32 {
-    let mut hold = HOLD_RAND.lock();
+    let services = common_services();
+    let mut hold = services.random.crt_hold_rand.lock();
     *hold = hold.wrapping_mul(214013).wrapping_add(2531011);
     ((*hold >> 16) & 0x7fff) as i32
 }

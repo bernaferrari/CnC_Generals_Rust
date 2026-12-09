@@ -83,7 +83,6 @@ pub mod terrain_bridge;
 pub mod thing_template;
 pub mod tunnel_tracker;
 pub mod upgrade;
-pub mod upgrade_legacy;
 
 // Internal/common modules
 pub mod common;

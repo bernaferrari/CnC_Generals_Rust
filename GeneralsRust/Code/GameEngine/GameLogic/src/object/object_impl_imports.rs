@@ -88,7 +88,7 @@ pub(super) use crate::stealth_update::StealthUpdateHandle;
 pub(super) use crate::team::{Team, TeamID};
 pub(super) use crate::upgrade::UpgradeTemplate;
 pub(super) use crate::upgrade::center::get_upgrade_center;
-pub(super) use crate::upgrade_legacy::upgrade_mask_for_ascii;
+pub(super) use crate::upgrade::upgrade_mask_for_ascii;
 pub(super) use crate::weapon::{
     Weapon, WeaponAntiMask, WeaponBonusConditionType as WeaponModuleBonusConditionType,
     WeaponChoiceCriteria, WeaponLockType, WeaponSet, WeaponSetFlags, WeaponSetType, WeaponSlotType,

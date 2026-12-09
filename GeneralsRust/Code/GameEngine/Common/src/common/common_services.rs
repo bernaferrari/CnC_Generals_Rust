@@ -47,6 +47,8 @@ use parking_lot::RwLock as ParkingRwLock;
 pub struct RandomServices {
     pub logic: Mutex<RandomState>,
     pub logic_base_seed: AtomicU32,
+    /// Instance-owned MSVC CRT `rand()` / `srand()` state (default seed 1).
+    pub crt_hold_rand: ParkingMutex<u32>,
 }
 
 impl Default for RandomServices {
@@ -54,6 +56,7 @@ impl Default for RandomServices {
         Self {
             logic: Mutex::new(RandomState::default()),
             logic_base_seed: AtomicU32::new(0),
+            crt_hold_rand: ParkingMutex::new(1),
         }
     }
 }

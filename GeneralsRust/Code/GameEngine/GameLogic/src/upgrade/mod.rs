@@ -39,8 +39,11 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-// Also export legacy upgrade functions for backwards compatibility
-pub use crate::upgrade_legacy::upgrade_mask_for_ascii;
+/// Allocate/fetch the bitmask for an upgrade name.
+pub fn upgrade_mask_for_ascii(name: &str) -> UpgradeMaskType {
+    let mask = crate::upgrade::mask::upgrade_mask_for_name(name);
+    UpgradeMaskType::from_bits_retain(mask.bits())
+}
 
 use crate::common::*;
 

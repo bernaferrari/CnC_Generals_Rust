@@ -297,7 +297,14 @@ fn archive_info(
 }
 
 fn decode_versioned_save_archive(data: &[u8]) -> SaveLoadResult<SaveArchive> {
-    validate_decoded_archive(generals_save::decode(data)?)
+    let archive: SaveArchive = generals_save::decode_versioned(data, |version, plain| match version {
+        generals_save::FORMAT_VERSION => generals_save::codec::decode_exact(plain),
+        other => Err(generals_save::SaveError::VersionMismatch {
+            expected: generals_save::FORMAT_VERSION,
+            actual: other,
+        }),
+    })?;
+    validate_decoded_archive(archive)
 }
 
 fn read_versioned_save_archive(file: impl Read) -> SaveLoadResult<SaveArchive> {
