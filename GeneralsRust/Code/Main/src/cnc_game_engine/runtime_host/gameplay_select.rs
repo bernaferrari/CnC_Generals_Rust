@@ -636,6 +636,10 @@ impl CnCGameEngine {
             .host_object(builder)
             .and_then(|object| object.dozer_task_build_target());
         self.place_structure_from_ui(template, position);
+        // `place_structure_from_ui` queues `DozerConstruct` through the command
+        // pipeline; flush the queued batch so the admitted build scaffold is
+        // visible immediately for this runtime-host observation.
+        self.host_process_commands_with_command_sound();
         self.runtime_host_construction = self
             .game_logic
             .host_object(builder)
@@ -809,6 +813,7 @@ impl CnCGameEngine {
                 return;
             };
             self.host_set_selection(player, vec![builder]);
+            self.host_process_commands_with_command_sound();
 
             // Location: explicit xyz, else near builder / local CC.
             let loc = if let (Some(x), Some(z)) = (
