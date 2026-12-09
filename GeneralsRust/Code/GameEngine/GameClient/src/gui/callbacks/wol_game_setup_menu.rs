@@ -1243,11 +1243,12 @@ fn start_pressed(state: &mut WolGameSetupState) {
     let map_name = game.get_map().to_string();
     let cache = get_map_cache_manager();
     let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    let map_data = cache_guard.find_map(&map_name);
-    let map_display_name = map_data
-        .as_ref()
-        .map(|meta| meta.display_name.as_str().to_string())
-        .unwrap_or_else(|| map_display_name(&map_name, map_data.as_ref()));
+    // C++ Menus/WOLGameSetupMenu.cpp:839-849: refuse to start when map metadata is missing.
+    let Some(map_meta) = cache_guard.find_map(&map_name) else {
+        return;
+    };
+    let will_transfer = !map_meta.is_official;
+    let map_display_name = map_meta.display_name.as_str().to_string();
 
     let mut is_ready = true;
     let mut all_have_map = true;
@@ -1258,7 +1259,9 @@ fn start_pressed(state: &mut WolGameSetupState) {
         if let Some(slot) = game.get_slot(i) {
             if slot.is_human() && !slot.is_accepted() {
                 is_ready = false;
-                if !slot.has_map() {
+                // C++ Menus/WOLGameSetupMenu.cpp:804-828: unofficial maps will be
+                // transferred, so only report PlayerNoMap when !hasMap && !willTransfer.
+                if !slot.has_map() && !will_transfer {
                     let msg = GameText::fetch("GUI:PlayerNoMap")
                         .replace("%s", slot.get_name())
                         .replace("%2", &map_display_name);
@@ -1283,23 +1286,21 @@ fn start_pressed(state: &mut WolGameSetupState) {
         }
     }
 
-    if let Some(meta) = map_data.as_ref() {
-        if meta.num_players < player_count {
-            if is_host() {
-                let msg = GameText::fetch("LAN:TooManyPlayers")
-                    .replace("%d", &meta.num_players.to_string());
-                if let Some(slot) = get_gamespy_info() {
-                    if let Ok(mut info) = slot.lock() {
-                        info.add_text(
-                            msg,
-                            default_gamespy_colors()[GameSpyColor::Default as usize],
-                            Some(state.listbox_chat_id as u32),
-                        );
-                    }
+    if map_meta.num_players < player_count {
+        if is_host() {
+            let msg = GameText::fetch("LAN:TooManyPlayers")
+                .replace("%d", &map_meta.num_players.to_string());
+            if let Some(slot) = get_gamespy_info() {
+                if let Ok(mut info) = slot.lock() {
+                    info.add_text(
+                        msg,
+                        default_gamespy_colors()[GameSpyColor::Default as usize],
+                        Some(state.listbox_chat_id as u32),
+                    );
                 }
             }
-            return;
         }
+        return;
     }
 
     let min_players = game_engine::common::ini::get_global_data()

@@ -53,6 +53,7 @@ impl GameClient {
         };
 
         self.create_frame_tick_message()?;
+        self.drain_network_bridge_chat(logic_frame);
         self.update_startup_movies()?;
         if self.startup_movies_active() {
             self.update_startup_movie_display()?;
@@ -1554,6 +1555,52 @@ impl GameClient {
 
     /// Host injection point for the InGameUI subsystem (creation order is
     /// host-owned; tests install a default subsystem to observe the HUD).
+    /// Drain inbound network chat lines from the frame bridge into the
+    /// in-game chat history / disconnect screen and HUD message area
+    /// (C++ ConnectionManager.cpp:599-653).
+    pub fn drain_network_bridge_chat(&mut self, logic_frame: u32) {
+        #[cfg(feature = "network")]
+        {
+            let Some(bridge) = self.network_bridge.as_ref() else {
+                return;
+            };
+            let incoming = bridge.take_incoming_chat();
+            if incoming.is_empty() {
+                return;
+            }
+            let local_slot = game_network::get_network()
+                .map(|net| net.local_player_id())
+                .unwrap_or(0);
+            for item in incoming {
+                let sender_name = format!("P{}", item.sender_id);
+                let line = self
+                    .menu_manager
+                    .ingame_ui_mut()
+                    .chat_mut()
+                    .receive_network_message_filtered(
+                        item.sender_id,
+                        &sender_name,
+                        item.message,
+                        item.target_mask,
+                        item.is_disconnect,
+                        local_slot,
+                        false,
+                        false,
+                        false,
+                    );
+                if let Some(display) = line {
+                    if !item.is_disconnect {
+                        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
+                            ui.push_hud_message_at(display, logic_frame);
+                        }
+                    }
+                }
+            }
+        }
+        #[cfg(not(feature = "network"))]
+        let _ = logic_frame;
+    }
+
     pub fn set_in_game_ui_subsystem(&mut self, ui: crate::core::subsystems::InGameUISubsystem) {
         let mut ui = ui;
         if self.input_authority == ClientInputAuthority::NativeHosted {

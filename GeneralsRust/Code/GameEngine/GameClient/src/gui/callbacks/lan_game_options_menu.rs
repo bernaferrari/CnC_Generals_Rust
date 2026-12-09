@@ -1196,6 +1196,16 @@ fn start_lan_game(
             }
         }
         info.start_game(0);
+        // C++ LANAPICallbacks.cpp:173-185: persist LAN preferences on game start.
+        let mut prefs = crate::gui::LanPreferences::new();
+        prefs.set_preferred_map(map_name.clone());
+        prefs.set_starting_cash(info.get_starting_cash());
+        prefs.set_superweapon_restricted(info.get_superweapon_restriction() != 0);
+        if let Some(slot0) = info.get_slot(0) {
+            prefs.set_preferred_color(slot0.get_color());
+            prefs.set_preferred_faction(slot0.get_player_template());
+        }
+        prefs.write();
     }
     // C++ LANAPI.cpp:775-787: notify LAN peers that the game is starting.
     #[cfg(feature = "network")]
@@ -1290,7 +1300,66 @@ pub fn lan_game_options_menu_init(
         set_lan_slot_updates_enabled(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"), true);
 
         choose_default_map(state);
+        // C++ Menus/LanGameOptionsMenu.cpp:842-884: host restores preferred LAN
+        // color/faction/map/cash/superweapon options; clients re-check map cache
+        // and announce actual map availability via RequestHasMap.
+        let (is_host, local_slot_idx, current_map_name) = {
+            let setup_handle = state.setup_handle();
+            let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+            let info = setup.game_info_mut();
+            let host = info.am_i_host() || info.get_local_slot_num() <= 0;
+            if host {
+                let prefs = crate::gui::LanPreferences::new();
+                if let Some(pref_map) = prefs.get_preferred_map() {
+                    let cache = get_map_cache_manager();
+                    let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+                    if cache_guard.find_map(&pref_map).is_some() {
+                        state.selected_map = Some(pref_map);
+                    }
+                }
+                if let Some(cash) = prefs.get_starting_cash() {
+                    info.set_starting_cash(cash);
+                }
+                info.set_superweapon_restriction(u16::from(prefs.get_superweapon_restricted()));
+                if let Some(slot0) = info.get_slot_mut(0) {
+                    let pref_color = prefs.get_preferred_color();
+                    if pref_color >= 0 {
+                        slot0.set_color(pref_color);
+                    }
+                    let pref_faction = prefs.get_preferred_faction();
+                    if pref_faction >= PLAYERTEMPLATE_RANDOM {
+                        slot0.set_player_template(pref_faction);
+                    }
+                }
+            }
+            (
+                host,
+                info.get_local_slot_num(),
+                state.selected_map.clone().unwrap_or_else(|| info.get_map().to_string()),
+            )
+        };
         sync_map_to_game_info(state);
+        let has_map = {
+            let cache = get_map_cache_manager();
+            let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+            cache_guard.find_map(&current_map_name).is_some()
+        };
+        if !is_host && local_slot_idx >= 0 {
+            let setup_handle = state.setup_handle();
+            let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(slot) = setup.game_info_mut().get_slot_mut(local_slot_idx as usize) {
+                slot.set_map_availability(has_map);
+            }
+            #[cfg(feature = "network")]
+            std::thread::spawn(move || {
+                let _ = pollster::block_on(async move {
+                    let guard = game_network::lan_api::the_lan().lock().await;
+                    if let Some(api) = guard.as_ref() {
+                        let _ = api.request_map_status(has_map).await;
+                    }
+                });
+            });
+        }
         effects.with_manager(|receiving_manager, effects| {
             update_map_preview(state, receiving_manager)
         });

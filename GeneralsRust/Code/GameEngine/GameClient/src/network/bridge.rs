@@ -172,7 +172,7 @@ fn handle_executed_frame(
                 // C++ Network.cpp:635-655: enqueue MSG_SELF_DESTRUCT for the
                 // target player index in GameLogic on every peer.
                 if let CommandPayload::DestroyPlayer(data) = &command.payload {
-                    let mut msg = GameMessage::new(GameMessageType::SelfDestruct);
+                    let mut msg = GameMessage::new(GameMessageType::SelfDestruct(data.player_index));
                     msg.set_player_index(data.player_index as i32);
                     append_to_command_list(msg);
                 }

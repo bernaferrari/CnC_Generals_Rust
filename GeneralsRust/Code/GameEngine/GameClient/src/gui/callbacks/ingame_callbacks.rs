@@ -469,6 +469,9 @@ impl InGameUISystem {
     pub fn chat(&self) -> &InGameChatCallbacks {
         &self.chat
     }
+    pub fn chat_mut(&mut self) -> &mut InGameChatCallbacks {
+        &mut self.chat
+    }
     pub fn replay(&self) -> &ReplayControlCallbacks {
         &self.replay
     }

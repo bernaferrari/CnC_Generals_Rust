@@ -40,8 +40,10 @@ pub struct DisconnectVoteConfig {
 impl Default for DisconnectVoteConfig {
     fn default() -> Self {
         Self {
-            minimum_votes_required: 2,
-            required_vote_percentage: 0.6, // 60% of players
+            minimum_votes_required: 1,
+            // C++ DisconnectManager.cpp:702-713: unanimous votes from all other
+            // players (`votes >= numPlayers - 1`).
+            required_vote_percentage: 1.0,
             vote_timeout: Duration::from_secs(30),
             vote_cooldown: Duration::from_secs(120),
             max_concurrent_votes: 3,

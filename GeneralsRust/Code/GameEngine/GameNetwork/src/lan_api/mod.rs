@@ -1258,9 +1258,28 @@ impl LanApi {
         lobby.request_accept(accepted).await
     }
 
-    /// Convenience helper matching the legacy API: mark that we have the map.
+    /// C++ LANAPI.cpp:717-732: announce the local slot's actual `has_map`
+    /// availability (never hardcoded to true).
     pub async fn request_has_map(&self) -> NetworkResult<()> {
-        self.request_map_status(true).await
+        let local_ip = self.local_ip;
+        let has_map = {
+            let tables = self.tables.lock();
+            tables
+                .current_game
+                .as_ref()
+                .and_then(|game| {
+                    game.slots
+                        .iter()
+                        .find_map(|slot| {
+                            slot.player
+                                .as_ref()
+                                .filter(|p| Some(p.ip) == local_ip)
+                                .map(|p| slot.has_map && p.has_map)
+                        })
+                })
+                .unwrap_or(false)
+        };
+        self.request_map_status(has_map).await
     }
 
     /// Announce local map availability status

@@ -98,6 +98,64 @@ impl LanPreferences {
         let key = format!("RemoteIP{}", index);
         self.data.insert(key, value);
     }
+
+    // C++ Menus/LanLobbyMenu.cpp:83-243 LANPreferences keys.
+    pub fn get_preferred_color(&self) -> i32 {
+        self.data
+            .get("Color")
+            .and_then(|v| v.parse::<i32>().ok())
+            .unwrap_or(-1)
+    }
+
+    pub fn set_preferred_color(&mut self, color: i32) {
+        self.data.insert("Color".to_string(), color.to_string());
+    }
+
+    pub fn get_preferred_faction(&self) -> i32 {
+        self.data
+            .get("PlayerTemplate")
+            .and_then(|v| v.parse::<i32>().ok())
+            .unwrap_or(-2)
+    }
+
+    pub fn set_preferred_faction(&mut self, template: i32) {
+        self.data
+            .insert("PlayerTemplate".to_string(), template.to_string());
+    }
+
+    pub fn get_preferred_map(&self) -> Option<String> {
+        self.data
+            .get("Map")
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    }
+
+    pub fn set_preferred_map(&mut self, map: String) {
+        self.data.insert("Map".to_string(), map);
+    }
+
+    pub fn get_starting_cash(&self) -> Option<u32> {
+        self.data.get("StartingCash").and_then(|v| v.parse::<u32>().ok())
+    }
+
+    pub fn set_starting_cash(&mut self, cash: u32) {
+        self.data
+            .insert("StartingCash".to_string(), cash.to_string());
+    }
+
+    pub fn get_superweapon_restricted(&self) -> bool {
+        self.data
+            .get("SuperweaponRestrict")
+            .map(|v| v.eq_ignore_ascii_case("yes") || v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false)
+    }
+
+    pub fn set_superweapon_restricted(&mut self, restricted: bool) {
+        self.data.insert(
+            "SuperweaponRestrict".to_string(),
+            if restricted { "yes" } else { "no" }.to_string(),
+        );
+    }
 }
 
 fn preferences_file() -> PathBuf {
