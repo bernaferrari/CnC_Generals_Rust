@@ -105,8 +105,10 @@ pub struct PresentationSpecializedDrawSnapshot {
     pub kind: PresentationSpecializedDrawKind,
     pub module_name: String,
     pub object_id: u32,
-    /// C++ `W3DTankDraw::updateTreadPositions` U offset in [0, 1).
+    /// C++ `W3DTankDraw::updateTreadPositions` left-tread U offset in [0, 1).
     pub tread_uv: f32,
+    /// C++ `W3DTankDraw::updateTreadPositions` right-tread U offset in [0, 1).
+    pub tread_uv_right: f32,
     /// C++ `W3DTruckDraw` wheel rotation residual (radians).
     pub wheel_angle: f32,
     /// C++ `W3DLaserDraw::getLaserTemplateWidth()` = OuterBeamWidth * 0.5.
@@ -120,7 +122,7 @@ pub struct PresentationSpecializedDrawSnapshot {
 }
 
 impl PresentationSpecializedDrawSnapshot {
-    /// C++ `W3DTankDraw.cpp:235-260` TREADS* leaf + left/right sign.
+    /// C++ `W3DTankDraw.cpp:235-260` TREADS* leaf + left/right offsets.
     pub fn tread_uv_for_mesh(&self, mesh_name: &str) -> Option<[f32; 2]> {
         if !self.kind.scrolls_treads() {
             return None;
@@ -135,10 +137,7 @@ impl PresentationSpecializedDrawSnapshot {
         }
         let u = match leaf.as_bytes().get(6) {
             Some(b'L' | b'l') => self.tread_uv,
-            Some(b'R' | b'r') => {
-                let v = 1.0 - self.tread_uv;
-                if v >= 1.0 { 0.0 } else { v }
-            }
+            Some(b'R' | b'r') => self.tread_uv_right,
             _ => self.tread_uv,
         };
         Some([u, 0.0])
@@ -315,6 +314,60 @@ fn leftover_truck_draw_module_data(template_name: &str) -> Option<W3DTruckDrawMo
     None
 }
 
+fn leftover_tank_draw_module_data(template_name: &str) -> Option<W3DTankDrawModuleData> {
+    if template_name.is_empty() {
+        return None;
+    }
+    let Ok(guard) = get_thing_factory() else {
+        return None;
+    };
+    let factory = guard.as_ref()?;
+    let template = factory.find_template(template_name, false)?;
+    for entry in template.get_draw_module_info().iter() {
+        let data = entry.data.read();
+        if let Some(data) = data.as_any().downcast_ref::<W3DTankDrawModuleData>() {
+            return Some(data.clone());
+        }
+        if let Some(data) = data
+            .as_any()
+            .downcast_ref::<W3DOverlordTankDrawModuleData>()
+        {
+            return Some(data.base.clone());
+        }
+    }
+    None
+}
+
+fn leftover_tread_animation_rate(template_name: &str) -> Option<f32> {
+    if template_name.is_empty() {
+        return None;
+    }
+    let Ok(guard) = get_thing_factory() else {
+        return None;
+    };
+    let factory = guard.as_ref()?;
+    let template = factory.find_template(template_name, false)?;
+    for entry in template.get_draw_module_info().iter() {
+        let data = entry.data.read();
+        if let Some(data) = data.as_any().downcast_ref::<W3DTankDrawModuleData>() {
+            return Some(data.tread_animation_rate);
+        }
+        if let Some(data) = data
+            .as_any()
+            .downcast_ref::<W3DOverlordTankDrawModuleData>()
+        {
+            return Some(data.base.tread_animation_rate);
+        }
+        if let Some(data) = data
+            .as_any()
+            .downcast_ref::<W3DTankTruckDrawModuleData>()
+        {
+            return Some(data.tread_animation_rate);
+        }
+    }
+    None
+}
+
 /// Live residual attached to a presentation `BasicDrawable`.
 #[derive(Debug)]
 struct PresentationSpecializedDrawModule {
@@ -325,6 +378,7 @@ struct PresentationSpecializedDrawModule {
     last_orientation: f32,
     has_last_pose: bool,
     tread_uv: f32,
+    tread_uv_right: f32,
     wheel_angle: f32,
     laser_width: f32,
     debris_state: u8,
@@ -349,6 +403,7 @@ impl PresentationSpecializedDrawModule {
             last_orientation: 0.0,
             has_last_pose: false,
             tread_uv: 0.0,
+            tread_uv_right: 0.0,
             wheel_angle: 0.0,
             laser_width: DEFAULT_LASER_OUTER_BEAM_WIDTH * 0.5,
             debris_state: 0,
@@ -365,6 +420,7 @@ impl PresentationSpecializedDrawModule {
             module_name,
             object_id: self.object_id,
             tread_uv: self.tread_uv,
+            tread_uv_right: self.tread_uv_right,
             wheel_angle: self.wheel_angle,
             laser_width: self.laser_width,
             debris_state: self.debris_state,
@@ -376,6 +432,11 @@ impl PresentationSpecializedDrawModule {
 
     fn tick(&mut self, e: &PresentationDrawableSync) {
         let pos = e.position;
+        let visual = if e.visual_template_name.is_empty() {
+            e.template_name.as_str()
+        } else {
+            e.visual_template_name.as_str()
+        };
         let mut vel_mag_sq = 0.0;
         if self.has_last_pose {
             let dx = pos[0] - self.last_pos[0];
@@ -385,20 +446,24 @@ impl PresentationSpecializedDrawModule {
             let turning = (e.orientation - self.last_orientation).abs();
 
             if self.kind.scrolls_treads() {
-                // C++ W3DTankDraw.cpp:338-377 — drive scroll when motive;
-                // pivot scroll when turning while nearly stationary.
-                let delta = if turning > 0.00001 && ground_speed < 0.35 {
-                    if e.orientation >= self.last_orientation {
-                        DEFAULT_TREAD_SCROLL
+                // C++ W3DTankDraw.cpp:338-378:
+                // - Pivot mode (turning while nearly stationary): left gets +uvDelta,
+                //   right gets -uvDelta (W3DTankDraw.cpp:198-215).
+                // - Drive mode: EVERY tread gets -m_treadAnimationRate.
+                let tread_rate =
+                    leftover_tread_animation_rate(visual).unwrap_or(DEFAULT_TREAD_SCROLL);
+                if turning > 0.00001 && ground_speed < 0.35 {
+                    let uv_delta = if e.orientation >= self.last_orientation {
+                        tread_rate
                     } else {
-                        -DEFAULT_TREAD_SCROLL
-                    }
+                        -tread_rate
+                    };
+                    self.tread_uv = wrap_uv(self.tread_uv + uv_delta);
+                    self.tread_uv_right = wrap_uv(self.tread_uv_right - uv_delta);
                 } else if ground_speed >= 0.05 {
-                    -DEFAULT_TREAD_SCROLL
-                } else {
-                    0.0
-                };
-                self.tread_uv = wrap_uv(self.tread_uv + delta);
+                    self.tread_uv = wrap_uv(self.tread_uv - tread_rate);
+                    self.tread_uv_right = wrap_uv(self.tread_uv_right - tread_rate);
+                }
             }
             if self.kind.spins_wheels() {
                 // C++ W3DTruckDraw wheel rotation from ground travel.
@@ -656,6 +721,7 @@ impl GameClient {
         let module_name = if let Some(previous) = previous {
             let snapshot = previous.snapshot;
             module.tread_uv = snapshot.tread_uv;
+            module.tread_uv_right = snapshot.tread_uv_right;
             module.wheel_angle = snapshot.wheel_angle;
             module.laser_width = snapshot.laser_width;
             module.debris_state = snapshot.debris_state;
@@ -699,6 +765,7 @@ struct LiveHostTick {
     position: [f32; 3],
     vel_mag_sq: Real,
     hidden: bool,
+    shrouded: bool,
     visual: String,
     physics: TruckDrawLivePhysics,
 }
@@ -706,6 +773,7 @@ struct LiveHostTick {
 fn live_host_tick_from_sync(
     e: &PresentationDrawableSync,
     previous_pose: Option<([f32; 3], f32)>,
+    shrouded: bool,
 ) -> LiveHostTick {
     let pos = e.position;
     let mut vel_mag_sq = 0.0;
@@ -739,6 +807,7 @@ fn live_host_tick_from_sync(
         position: pos,
         vel_mag_sq,
         hidden: e.scene_hidden_by_stealth || e.destroyed,
+        shrouded,
         visual,
         physics: TruckDrawLivePhysics {
             speed,
@@ -859,7 +928,9 @@ fn ensure_live_host_draw(
         push_logic_draw(drawable, "W3DTruckDraw", Box::new(draw));
     }
     if kind.has_tread_debris() && !has_tank {
-        let mut draw = W3DTankDraw::new(W3DTankDrawModuleData::new());
+        let data =
+            leftover_tank_draw_module_data(visual).unwrap_or_else(W3DTankDrawModuleData::new);
+        let mut draw = W3DTankDraw::new(data);
         draw.bind_owner_id(e.object_id);
         push_logic_draw(drawable, "W3DTankDraw", Box::new(draw));
     }
@@ -872,19 +943,21 @@ fn apply_live_host_draw(
     receiving: bool,
 ) {
     use game_engine::common::thing::module::Module;
+    use gamelogic::object::draw::DrawModule;
+    let hidden_or_shrouded = ctx.hidden || ctx.shrouded;
     if kind.has_tread_debris() {
         if let Some(draw) = Module::as_any_mut(module).downcast_mut::<W3DTankDraw>() {
             if !receiving {
                 draw.bind_owner_id(ctx.object_id);
             }
-            draw.tick_live_move_debris(ctx.position, ctx.vel_mag_sq, ctx.hidden, false);
+            draw.tick_live_move_debris(ctx.position, ctx.vel_mag_sq, ctx.hidden, ctx.shrouded);
             return;
         }
         if let Some(draw) = Module::as_any_mut(module).downcast_mut::<W3DOverlordTankDraw>() {
             if !receiving {
                 draw.bind_owner_id(ctx.object_id);
             }
-            draw.tick_live_tread_debris(ctx.position, ctx.vel_mag_sq, ctx.hidden, false);
+            draw.tick_live_tread_debris(ctx.position, ctx.vel_mag_sq, ctx.hidden, ctx.shrouded);
             return;
         }
     }
@@ -893,12 +966,16 @@ fn apply_live_host_draw(
             if !receiving {
                 draw.bind_owner_id(ctx.object_id);
             }
-            draw.tick_live_host_light(ctx.position, ctx.hidden);
+            draw.set_fully_obscured_by_shroud(ctx.shrouded);
+            draw.tick_live_host_light(ctx.position, hidden_or_shrouded);
             if kind.has_truck_dust() {
                 if receiving {
-                    draw.tick_live_host_dust_with_receiving_sounds(ctx.physics, ctx.hidden);
+                    draw.tick_live_host_dust_with_receiving_sounds(
+                        ctx.physics,
+                        hidden_or_shrouded,
+                    );
                 } else {
-                    draw.tick_live_host_dust(&ctx.visual, ctx.physics, ctx.hidden);
+                    draw.tick_live_host_dust(&ctx.visual, ctx.physics, hidden_or_shrouded);
                 }
             }
         }
@@ -909,10 +986,11 @@ fn apply_live_host_draw(
             if !receiving {
                 draw.bind_owner_id(ctx.object_id);
             }
+            draw.set_fully_obscured_by_shroud(ctx.shrouded);
             if receiving {
-                draw.tick_live_host_with_receiving_sounds(ctx.physics, ctx.hidden);
+                draw.tick_live_host_with_receiving_sounds(ctx.physics, hidden_or_shrouded);
             } else {
-                draw.tick_live_host(&ctx.visual, ctx.physics, ctx.hidden);
+                draw.tick_live_host(&ctx.visual, ctx.physics, hidden_or_shrouded);
             }
             return;
         }
@@ -920,10 +998,11 @@ fn apply_live_host_draw(
             if !receiving {
                 draw.bind_owner_id(ctx.object_id);
             }
+            draw.set_fully_obscured_by_shroud(ctx.shrouded);
             if receiving {
-                draw.tick_live_host_dust_with_receiving_sounds(ctx.physics, ctx.hidden);
+                draw.tick_live_host_dust_with_receiving_sounds(ctx.physics, hidden_or_shrouded);
             } else {
-                draw.tick_live_host_dust(&ctx.visual, ctx.physics, ctx.hidden);
+                draw.tick_live_host_dust(&ctx.visual, ctx.physics, hidden_or_shrouded);
             }
             return;
         }
@@ -931,10 +1010,11 @@ fn apply_live_host_draw(
             if !receiving {
                 draw.bind_owner_id(ctx.object_id);
             }
+            draw.set_fully_obscured_by_shroud(ctx.shrouded);
             if receiving {
-                draw.tick_live_host_dust_with_receiving_sounds(ctx.physics, ctx.hidden);
+                draw.tick_live_host_dust_with_receiving_sounds(ctx.physics, hidden_or_shrouded);
             } else {
-                draw.tick_live_host_dust(&ctx.visual, ctx.physics, ctx.hidden);
+                draw.tick_live_host_dust(&ctx.visual, ctx.physics, hidden_or_shrouded);
             }
         }
     }
@@ -955,6 +1035,7 @@ fn tick_persistent_live_host_draws(
     if e.module_admission.authored_template().is_none() {
         ensure_live_host_draw(drawable, e, kind);
     }
+    let shrouded = drawable.fully_obscured_by_shroud();
     let ctx = if e.module_admission.authored_template().is_some() {
         let source = e.draw_physics;
         LiveHostTick {
@@ -962,6 +1043,7 @@ fn tick_persistent_live_host_draws(
             position: e.position,
             vel_mag_sq: e.draw_velocity_magnitude_squared,
             hidden: e.scene_hidden_by_stealth || e.destroyed,
+            shrouded,
             visual: String::new(),
             physics: TruckDrawLivePhysics {
                 speed: source.speed,
@@ -979,7 +1061,7 @@ fn tick_persistent_live_host_draws(
             },
         }
     } else {
-        live_host_tick_from_sync(e, previous_pose)
+        live_host_tick_from_sync(e, previous_pose, shrouded)
     };
     for module in drawable.get_draw_modules_mut() {
         let Some(logic) = module.logic_module_mut() else {

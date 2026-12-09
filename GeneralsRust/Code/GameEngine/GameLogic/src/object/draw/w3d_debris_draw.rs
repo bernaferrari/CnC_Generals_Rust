@@ -5,11 +5,14 @@
 //!
 //! Renders flying debris from explosions and destruction
 
-use super::draw_module::{DebrisDrawInterface, DrawModule, DrawModuleData, ShadowType};
+use super::draw_module::{
+    DebrisDrawInterface, DrawModule, DrawModuleBindingContext, DrawModuleData, ModelDrawContext,
+    ShadowType,
+};
 use crate::common::*;
 use crate::effects::FXList;
 use crate::helpers::{TheGameClient, TheGameLogic};
-use generals_presentation::draw::ModelDrawState;
+use generals_presentation::draw::{ModelDrawState, TerrainDecalDesc};
 use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData};
 use log::debug;
@@ -114,12 +117,27 @@ fn color_from_packed_i32(value: i32) -> Color {
 
 const MIN_FINAL_FRAMES: u32 = 3;
 
+fn shadow_type_to_bits(shadow_type: ShadowType) -> u32 {
+    const SHADOW_DECAL: u32 = 0x0000_0001;
+    const SHADOW_VOLUME: u32 = 0x0000_0002;
+    match shadow_type {
+        ShadowType::None => 0,
+        ShadowType::Decal | ShadowType::Blob => SHADOW_DECAL,
+        ShadowType::Volume => SHADOW_VOLUME,
+        ShadowType::Hybrid => SHADOW_DECAL | SHADOW_VOLUME,
+    }
+}
+
 pub struct W3DDebrisDraw {
     _data: game_engine::common::thing::module::ModuleDataHandle,
     model_name: AsciiString,
     model_color: Color,
     model_created: bool,
     shadow_type: ShadowType,
+    shadow_allocated: bool,
+    shadow_enabled: bool,
+    hidden: bool,
+    fully_obscured_by_shroud: bool,
     anim_initial: AsciiString,
     anim_flying: AsciiString,
     anim_final: AsciiString,
@@ -130,6 +148,7 @@ pub struct W3DDebrisDraw {
     anim_time: Real,
     last_submitted_anim: AsciiString,
     owner_id: Option<ObjectID>,
+    visual_owner: Option<crate::helpers::DrawableVisualOwner>,
 }
 
 impl W3DDebrisDraw {
@@ -144,6 +163,10 @@ impl W3DDebrisDraw {
             model_color: Color::white(),
             model_created: false,
             shadow_type: ShadowType::None,
+            shadow_allocated: false,
+            shadow_enabled: true,
+            hidden: false,
+            fully_obscured_by_shroud: false,
             anim_initial: AsciiString::new(),
             anim_flying: AsciiString::new(),
             anim_final: AsciiString::new(),
@@ -154,11 +177,111 @@ impl W3DDebrisDraw {
             anim_time: 0.0,
             last_submitted_anim: AsciiString::new(),
             owner_id: None,
+            visual_owner: None,
         }
     }
 
     pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.owner_id = Some(owner_id);
+        if self.model_created && self.shadow_type != ShadowType::None {
+            self.allocate_debris_shadow();
+        }
+    }
+
+    fn visual_hook_port(&self) -> Option<crate::helpers::ClientVisualHookPort> {
+        if let Some(owner) = self.visual_owner.as_ref() {
+            return owner.visual_hook_port();
+        }
+        crate::system::engine_stores::try_active_services()
+            .map(|services| crate::helpers::ClientVisualHandle::new(services).visual_hook_port())
+    }
+
+    fn allocate_debris_shadow(&mut self) {
+        if self.shadow_allocated || !self.model_created {
+            return;
+        }
+        let shadow_bits = shadow_type_to_bits(self.shadow_type);
+        if shadow_bits == 0 {
+            return;
+        }
+        let Some(owner_id) = self.owner_id else {
+            return;
+        };
+        let Some(visual_hooks) = self.visual_hook_port() else {
+            return;
+        };
+        let (position, angle, layer_height, geom_x, geom_y) =
+            if let Some(object) = TheGameLogic::find_object_by_id(owner_id) {
+                if let Ok(obj) = object.read() {
+                    let pos = *obj.get_position();
+                    let geom = obj.get_geometry_info();
+                    let lh = visual_hooks.projected_decal_layer_height(pos.x, pos.y, obj.get_layer());
+                    (
+                        pos,
+                        obj.get_orientation(),
+                        lh,
+                        geom.shape.width.abs() * 2.0,
+                        geom.shape.depth.abs() * 2.0,
+                    )
+                } else {
+                    (Coord3D::origin(), 0.0, None, 0.0, 0.0)
+                }
+            } else {
+                (Coord3D::origin(), 0.0, None, 0.0, 0.0)
+            };
+        let (size_x, size_y) = visual_hooks
+            .lookup_model_obj_bounds(self.model_name.as_str())
+            .map(|(_, extent)| (extent[0].abs() * 2.0, extent[1].abs() * 2.0))
+            .unwrap_or((geom_x, geom_y));
+        visual_hooks.add_unit_shadow(&TerrainDecalDesc {
+            object_id: owner_id,
+            texture_name: String::new(),
+            size_x,
+            size_y,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            position,
+            angle,
+            hidden: self.hidden,
+            shrouded: self.fully_obscured_by_shroud,
+            shadow_enabled: self.shadow_enabled,
+            is_unit_blob: true,
+            shadow_type: shadow_bits,
+            layer_height,
+        });
+        self.shadow_allocated = true;
+    }
+
+    fn release_debris_shadow(&mut self) {
+        if !self.shadow_allocated {
+            return;
+        }
+        if let Some(owner_id) = self.owner_id {
+            if let Some(visual_hooks) = self.visual_hook_port() {
+                visual_hooks.release_unit_shadow(owner_id);
+            }
+        }
+        self.shadow_allocated = false;
+    }
+
+    fn sync_debris_shadow_pose(&self, transform_mtx: &Matrix3D) {
+        if !self.shadow_allocated {
+            return;
+        }
+        let Some(owner_id) = self.owner_id else {
+            return;
+        };
+        let Some(visual_hooks) = self.visual_hook_port() else {
+            return;
+        };
+        let position = Coord3D::new(
+            transform_mtx.w_axis.x,
+            transform_mtx.w_axis.y,
+            transform_mtx.w_axis.z,
+        );
+        let angle = transform_mtx.x_axis.y.atan2(transform_mtx.x_axis.x);
+        visual_hooks.set_terrain_decal_pose(owner_id, position, angle);
     }
 
     pub fn model_name(&self) -> &AsciiString {
@@ -191,13 +314,21 @@ impl W3DDebrisDraw {
         }
     }
 
+    fn should_play_final_fx(&self) -> bool {
+        // C++ W3DDebrisDraw.cpp:222-233: FINAL FX only fires inside
+        // `if (hanim != NULL && ...)`, i.e. when a final animation exists.
+        !self.anim_final.is_empty() && self.final_fx.is_some()
+    }
+
     fn transition_to_final(&mut self, position: &Coord3D, _transform: &Matrix3D) {
         if self.current_state == DebrisAnimState::Final {
             return;
         }
         self.current_state = DebrisAnimState::Final;
 
-        // Matches C++ W3DDebrisDraw.cpp:228 - Play final FX on transition to FINAL state
+        if !self.should_play_final_fx() {
+            return;
+        }
         if let Some(fx_list) = &self.final_fx {
             debug!(
                 "W3DDebrisDraw: Playing final FX at ({:.2}, {:.2}, {:.2})",
@@ -315,7 +446,9 @@ impl Module for W3DDebrisDraw {
     }
 
     fn on_drawable_bound_to_object(&mut self) {}
-    fn on_delete(&mut self) {}
+    fn on_delete(&mut self) {
+        self.release_debris_shadow();
+    }
     fn get_module_name_key(&self) -> NameKeyType {
         game_engine::common::name_key_generator::NameKeyGenerator::name_to_key("W3DDebrisDraw")
     }
@@ -335,6 +468,16 @@ impl Module for W3DDebrisDraw {
 }
 
 impl DrawModule for W3DDebrisDraw {
+    fn on_drawable_bound_to_object_with_context(
+        &mut self,
+        binding: &DrawModuleBindingContext,
+        _drawable: &ModelDrawContext,
+    ) -> bool {
+        self.visual_owner = binding.visual_owner.clone();
+        self.bind_owner_id(binding.owner_id);
+        true
+    }
+
     fn bind_owner_id(&mut self, owner_id: ObjectID) {
         W3DDebrisDraw::bind_owner_id(self, owner_id);
     }
@@ -347,6 +490,7 @@ impl DrawModule for W3DDebrisDraw {
         if !self.model_created {
             return;
         }
+        let _ = time;
 
         let old_state = self.current_state;
         if let Some((is_above_terrain, owner_pos)) = self.owner_terrain_state() {
@@ -374,19 +518,48 @@ impl DrawModule for W3DDebrisDraw {
         }
         self.state_frame_count += 1;
         self.submit_mesh(transform_mtx);
+        self.sync_debris_shadow_pose(transform_mtx);
     }
 
     fn set_shadows_enabled(&mut self, enable: bool) {
-        let _ = enable;
+        self.shadow_enabled = enable;
+        if self.shadow_allocated {
+            if let Some(owner_id) = self.owner_id {
+                if let Some(visual_hooks) = self.visual_hook_port() {
+                    visual_hooks.set_terrain_blob_render(owner_id, enable && !self.hidden);
+                }
+            }
+        }
     }
 
-    fn release_shadows(&mut self) {}
-    fn allocate_shadows(&mut self) {}
-    fn set_hidden(&mut self, hidden: bool) {
-        let _ = hidden;
+    fn release_shadows(&mut self) {
+        self.release_debris_shadow();
     }
+
+    fn allocate_shadows(&mut self) {
+        self.allocate_debris_shadow();
+    }
+
+    fn set_hidden(&mut self, hidden: bool) {
+        self.hidden = hidden;
+        if self.shadow_allocated {
+            if let Some(owner_id) = self.owner_id {
+                if let Some(visual_hooks) = self.visual_hook_port() {
+                    visual_hooks.set_terrain_blob_render(owner_id, !hidden && self.shadow_enabled);
+                }
+            }
+        }
+    }
+
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
-        let _ = fully_obscured;
+        self.fully_obscured_by_shroud = fully_obscured;
+        if self.shadow_allocated {
+            if let Some(owner_id) = self.owner_id {
+                if let Some(visual_hooks) = self.visual_hook_port() {
+                    visual_hooks.set_terrain_decal_shrouded(owner_id, fully_obscured);
+                }
+            }
+        }
     }
     fn react_to_transform_change(
         &mut self,
@@ -406,6 +579,7 @@ impl DrawModule for W3DDebrisDraw {
                     let transform = drawable_guard.get_transform_matrix();
                     drop(drawable_guard);
                     self.submit_mesh(&transform);
+                    self.sync_debris_shadow_pose(&transform);
                 }
             }
         });
@@ -430,6 +604,11 @@ impl DebrisDrawInterface for W3DDebrisDraw {
         self.model_color = color;
         self.model_created = true;
         self.shadow_type = shadow_type;
+        if shadow_type != ShadowType::None {
+            self.allocate_debris_shadow();
+        } else {
+            self.release_debris_shadow();
+        }
     }
 
     fn set_anim_names(
@@ -673,5 +852,64 @@ mod tests {
             draw.get_module_name_key(),
             NameKeyGenerator::name_to_key("W3DDebrisDraw")
         );
+    }
+
+    #[test]
+    fn final_fx_is_suppressed_when_final_animation_is_empty() {
+        let mut draw = W3DDebrisDraw::new(W3DDebrisDrawModuleData::new());
+        let fx = crate::effects::FXList::new("DebrisLandFX");
+        draw.set_anim_names(
+            AsciiString::from("INIT"),
+            AsciiString::from("FLY"),
+            AsciiString::new(),
+            Some(&fx),
+        );
+        assert!(
+            !draw.should_play_final_fx(),
+            "C++ W3DDebrisDraw.cpp:222-233 skips final FX when m_anims[FINAL] == NULL"
+        );
+
+        draw.set_anim_names(
+            AsciiString::from("INIT"),
+            AsciiString::from("FLY"),
+            AsciiString::from("FINAL"),
+            Some(&fx),
+        );
+        assert!(
+            draw.should_play_final_fx(),
+            "final FX fires when a final animation is present"
+        );
+
+        draw.set_anim_names(
+            AsciiString::from("INIT"),
+            AsciiString::from("FLY"),
+            AsciiString::from("STOP"),
+            Some(&fx),
+        );
+        assert!(
+            draw.should_play_final_fx(),
+            "STOP reuses non-empty flying animation as final animation, so final FX fires"
+        );
+    }
+
+    #[test]
+    fn debris_shadow_hooks_track_requested_shadow_state() {
+        let mut draw = W3DDebrisDraw::new(W3DDebrisDrawModuleData::new());
+        draw.set_model_name(
+            AsciiString::from("EXDebris01"),
+            Color::white(),
+            ShadowType::Decal,
+        );
+        assert_eq!(draw.shadow_type(), ShadowType::Decal);
+        assert_eq!(super::shadow_type_to_bits(ShadowType::Decal), 0x0000_0001);
+        assert_eq!(super::shadow_type_to_bits(ShadowType::Volume), 0x0000_0002);
+        assert_eq!(super::shadow_type_to_bits(ShadowType::None), 0);
+
+        draw.set_shadows_enabled(false);
+        assert!(!draw.shadow_enabled);
+        draw.set_fully_obscured_by_shroud(true);
+        assert!(draw.fully_obscured_by_shroud);
+        draw.set_hidden(true);
+        assert!(draw.hidden);
     }
 }

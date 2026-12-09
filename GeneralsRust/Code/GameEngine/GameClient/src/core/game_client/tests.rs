@@ -731,6 +731,7 @@ use crate::message_stream::game_message::GameMessageType;
             module_name: "W3DTankDraw".into(),
             object_id: 1,
             tread_uv: 0.25,
+            tread_uv_right: 0.75,
             wheel_angle: 0.0,
             laser_width: 0.5,
             debris_state: 0,

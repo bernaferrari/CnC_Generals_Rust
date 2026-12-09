@@ -145,11 +145,55 @@ impl PresentationProjectile {
 }
 
 /// Immutable feed for GameClient / renderer after each authoritative logic step.
-/// C++ ProjectileStreamUpdate residual frozen for presentation trail draw.
+/// C++ ProjectileStreamUpdate + W3DProjectileStreamDraw frozen for presentation trail draw.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PresentationProjectileStream {
     pub shooter_id: ObjectId,
     pub stream_name: String,
     pub points: Vec<(f32, f32, f32)>,
     pub target_id: Option<ObjectId>,
+    /// Authored `W3DProjectileStreamDraw` texture name (empty = untextured).
+    #[serde(default)]
+    pub texture_name: String,
+    /// Authored `W3DProjectileStreamDraw` line width (`Some` when authored draw data exists).
+    #[serde(default)]
+    pub width: Option<f32>,
+    /// Authored `W3DProjectileStreamDraw` tile factor (`Some` when authored draw data exists).
+    #[serde(default)]
+    pub tile_factor: Option<f32>,
+    /// Authored `W3DProjectileStreamDraw` UV scroll rate (`Some` when authored draw data exists).
+    #[serde(default)]
+    pub scroll_rate: Option<f32>,
+}
+
+impl PresentationProjectileStream {
+    pub fn has_authored_draw(&self) -> bool {
+        self.width.is_some() || self.tile_factor.is_some() || self.scroll_rate.is_some()
+    }
+
+    #[cfg(feature = "game_client")]
+    pub fn from_bridge_submission(
+        submission: game_client::render_bridge::ProjectileStreamSubmission,
+    ) -> Vec<Self> {
+        let texture_name = submission.texture_name;
+        let width = Some(submission.width);
+        let tile_factor = Some(submission.tile_factor);
+        let scroll_rate = Some(submission.scroll_rate);
+        submission
+            .lines
+            .into_iter()
+            .filter(|line| line.len() >= 2)
+            .map(|line| Self {
+                shooter_id: ObjectId(submission.drawable_id),
+                stream_name: String::new(),
+                // Core W3DProjectileStreamDraw points are C++ Z-up; freeze to Y-up.
+                points: line.into_iter().map(|p| (p.x, p.z, p.y)).collect(),
+                target_id: None,
+                texture_name: texture_name.clone(),
+                width,
+                tile_factor,
+                scroll_rate,
+            })
+            .collect()
+    }
 }

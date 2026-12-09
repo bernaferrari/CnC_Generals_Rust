@@ -139,6 +139,7 @@ mod specialized_draw_projection {
             module_name: "W3DTankDraw".into(),
             object_id: 0,
             tread_uv: 0.25,
+            tread_uv_right: 0.75,
             wheel_angle: 0.0,
             laser_width: 0.5,
             debris_state: 0,
@@ -165,14 +166,14 @@ mod specialized_draw_projection {
             [10.0, 0.0, 1.0],
             0.5,
         );
-        let context = live_host_tick_from_sync(&entry, Some(([0.0; 3], 0.0)));
+        let context = live_host_tick_from_sync(&entry, Some(([0.0; 3], 0.0)), false);
         assert_eq!(context.vel_mag_sq, 100.0);
         assert_eq!(context.physics.speed, 10.0);
         assert_eq!(context.physics.turning, 0.5);
         assert!(context.physics.is_motive);
         assert!(context.physics.airborne);
         entry.position = [10.0, 0.0, 0.0];
-        let initial = live_host_tick_from_sync(&entry, None);
+        let initial = live_host_tick_from_sync(&entry, None, false);
         assert_eq!(initial.physics.speed, 0.0);
         assert_eq!(initial.physics.turning, 0.0);
         assert!(!initial.physics.is_motive);
@@ -203,6 +204,44 @@ mod specialized_draw_projection {
         assert_eq!(current.module_name.as_ptr(), module_name_pointer);
         assert_eq!(current.model_name.as_ptr(), model_name_pointer);
         assert!((current.tread_uv - 0.95).abs() < 0.00001);
+        assert!((current.tread_uv_right - 0.95).abs() < 0.00001);
+    }
+
+    #[test]
+    fn tank_drive_scrolls_both_treads_same_direction_while_pivot_counter_rotates() {
+        crate::test_support::ensure_ambient_host();
+        let id = 910_043;
+        let mut client = GameClient::new().unwrap();
+        let mut entry = presentation_drawable_sync_for_test(
+            id,
+            1,
+            "AmericaTankCrusader",
+            true,
+            false,
+            [0.0; 3],
+            0.0,
+        );
+        entry.draw_module_names = Arc::new(vec!["W3DTankDraw".into()]);
+        client.sync_presentation_drawables([entry.clone()]).unwrap();
+
+        // Straight drive: C++ W3DTankDraw.cpp:370-378 scrolls both treads by -rate.
+        entry.position = [5.0, 0.0, 0.0];
+        client.sync_presentation_drawables([entry.clone()]).unwrap();
+        let drive = client.presentation_specialized_draw_snapshot(id).unwrap();
+        assert_eq!(drive.tread_uv_for_mesh("AV.TREADSL"), Some([drive.tread_uv, 0.0]));
+        assert_eq!(drive.tread_uv_for_mesh("AV.TREADSR"), Some([drive.tread_uv_right, 0.0]));
+        assert!(
+            (drive.tread_uv - drive.tread_uv_right).abs() < 1e-5,
+            "driving straight must scroll left and right treads in the same direction"
+        );
+        assert!((drive.tread_uv - 0.95).abs() < 1e-5);
+
+        // Stationary pivot: C++ W3DTankDraw.cpp:198-215 counter-rotates left (+rate) and right (-rate).
+        entry.orientation = 0.2;
+        client.sync_presentation_drawables([entry]).unwrap();
+        let pivot = client.presentation_specialized_draw_snapshot(id).unwrap();
+        assert!((pivot.tread_uv - 0.0).abs() < 1e-5);
+        assert!((pivot.tread_uv_right - 0.90).abs() < 1e-5);
     }
 }
 

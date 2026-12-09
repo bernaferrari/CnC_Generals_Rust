@@ -398,6 +398,10 @@ impl W3DModelDraw {
         self.fully_obscured_by_shroud
     }
 
+    pub fn is_hidden(&self) -> bool {
+        self.hidden
+    }
+
     pub fn last_model_conditions(&self) -> ModelConditionFlags {
         self.last_model_conditions
     }

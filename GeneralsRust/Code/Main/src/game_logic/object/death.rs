@@ -1226,10 +1226,16 @@ impl Object {
     }
 
     pub fn presentation_shadows_enabled(&self) -> bool {
-        let bits = crate::game_logic::host_battlemaster::leftover_template_shadow_type(
-            &self.template_name,
-            self.thing.template.shadow_type,
-        );
+        let bits = self
+            .debris_draw
+            .as_ref()
+            .map(|debris| debris.shadow_type)
+            .unwrap_or_else(|| {
+                crate::game_logic::host_battlemaster::leftover_template_shadow_type(
+                    &self.template_name,
+                    self.thing.template.shadow_type,
+                )
+            });
         self.presentation_shadows_enabled_for(bits)
     }
 

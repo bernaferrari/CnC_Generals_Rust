@@ -625,10 +625,16 @@ impl PresentationFrame {
             let (is_crate, is_salvage_crate) = logic.presentation_crate_flags(obj);
             let (bomb_type, bomb_timer_seconds) =
                 freeze_sticky_bomb_overlay(obj, logic.get_current_frame() as u32);
-            let shadow_type_bits = crate::game_logic::host_battlemaster::leftover_template_shadow_type(
-                &obj.template_name,
-                obj.thing().template.shadow_type,
-            );
+            let shadow_type_bits = obj
+                .debris_draw
+                .as_ref()
+                .map(|debris| debris.shadow_type)
+                .unwrap_or_else(|| {
+                    crate::game_logic::host_battlemaster::leftover_template_shadow_type(
+                        &obj.template_name,
+                        obj.thing().template.shadow_type,
+                    )
+                });
             let special_power_module_states = obj
                 .thing()
                 .template
@@ -1708,14 +1714,42 @@ impl PresentationFrame {
         let projectile_streams: Vec<PresentationProjectileStream> = logic
             .projectile_stream_snapshot()
             .into_iter()
-            .map(
-                |(shooter_id, stream_name, points, target_id)| PresentationProjectileStream {
+            .map(|(shooter_id, stream_name, points, target_id)| {
+                let authored = logic
+                    .receiving_module_content
+                    .as_ref()
+                    .and_then(|content| content.admitted_template(&stream_name))
+                    .and_then(|template| {
+                        template.draw_modules().iter().find_map(|entry| {
+                            let guard = entry.data.read();
+                            guard
+                                .as_any()
+                                .downcast_ref::<gamelogic::object::draw::W3DProjectileStreamDrawModuleData>()
+                                .map(|data| {
+                                    (
+                                        data.texture_name.as_str().to_string(),
+                                        data.width,
+                                        data.tile_factor,
+                                        data.scroll_rate,
+                                    )
+                                })
+                        })
+                    });
+                let (texture_name, width, tile_factor, scroll_rate) = match authored {
+                    Some((tex, w, tf, sr)) => (tex, Some(w), Some(tf), Some(sr)),
+                    None => (String::new(), None, None, None),
+                };
+                PresentationProjectileStream {
                     shooter_id,
                     stream_name,
                     points: points.into_iter().map(|p| (p.x, p.y, p.z)).collect(),
                     target_id,
-                },
-            )
+                    texture_name,
+                    width,
+                    tile_factor,
+                    scroll_rate,
+                }
+            })
             .collect();
 
         // DumbProjectileBehavior writes the pose without changing the Draw

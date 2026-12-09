@@ -21,6 +21,7 @@ fn snapshot(id: ObjectID, tread_uv: f32) -> PresentationSpecializedDrawSnapshot 
         module_name: "W3DTankDraw".into(),
         object_id: id.0,
         tread_uv,
+        tread_uv_right: tread_uv,
         wheel_angle: 0.0,
         laser_width: 0.5,
         debris_state: 0,

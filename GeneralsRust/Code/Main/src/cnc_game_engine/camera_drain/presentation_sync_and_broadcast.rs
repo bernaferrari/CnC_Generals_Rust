@@ -180,6 +180,20 @@ impl CnCGameEngine {
                 .into_iter()
                 .map(crate::presentation_frame::PresentationSceneLine::from),
         );
+        #[cfg(feature = "game_client")]
+        {
+            let bridge_streams = self
+                .game_client
+                .render_bridge_mut()
+                .drain_projectile_stream_submissions();
+            for submission in bridge_streams {
+                env_frame.projectile_streams.extend(
+                    crate::presentation_frame::PresentationProjectileStream::from_bridge_submission(
+                        submission,
+                    ),
+                );
+            }
+        }
         self.render_pipeline
             .set_presentation_frame(Some(env_frame.into()));
         Ok(())

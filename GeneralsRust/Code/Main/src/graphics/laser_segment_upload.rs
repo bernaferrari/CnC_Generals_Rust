@@ -56,18 +56,37 @@ impl LaserSegmentUpload {
 
     /// Pack all beams from a presentation snapshot (including projectile trails and client scene lines).
     pub fn pack_from_presentation(frame: &PresentationFrame) -> Self {
-        Self::pack_beams_streams_and_scene_lines(
+        let time_seconds = if frame.total_play_time_seconds > 0.0 {
+            frame.total_play_time_seconds
+        } else {
+            frame.frame.0 as f32 / 30.0
+        };
+        Self::pack_beams_streams_and_scene_lines_at_time(
             &frame.laser_beams,
             &frame.projectile_streams,
             &frame.scene_lines,
+            time_seconds,
         )
     }
 
-    /// Pack host lasers, projectile streams, and client scene lines (tracer/rope/W3DLaser).
+    /// Pack host lasers, projectile streams, and client scene lines at time `0.0`.
     pub fn pack_beams_streams_and_scene_lines(
         beams: &[PresentationLaserBeam],
         streams: &[crate::presentation_frame::PresentationProjectileStream],
         scene_lines: &[crate::presentation_frame::PresentationSceneLine],
+    ) -> Self {
+        Self::pack_beams_streams_and_scene_lines_at_time(beams, streams, scene_lines, 0.0)
+    }
+
+    /// Pack host lasers, projectile streams, and client scene lines at elapsed `time_seconds`.
+    ///
+    /// C++ `SegLineRendererClass::Render` (`seglinerenderer.cpp:198-206`) advances the
+    /// line V coordinate by `scroll_rate * elapsed_seconds` and wraps into `[0, 1)`.
+    pub fn pack_beams_streams_and_scene_lines_at_time(
+        beams: &[PresentationLaserBeam],
+        streams: &[crate::presentation_frame::PresentationProjectileStream],
+        scene_lines: &[crate::presentation_frame::PresentationSceneLine],
+        time_seconds: f32,
     ) -> Self {
         if beams.is_empty() && streams.iter().all(|s| s.points.len() < 2) && scene_lines.is_empty()
         {
@@ -94,7 +113,18 @@ impl LaserSegmentUpload {
             if stream.points.len() < 2 {
                 continue;
             }
-            let (color, width) = projectile_stream_draw_style(&stream.stream_name);
+            let authored = stream.has_authored_draw();
+            let (color, width, tile_factor, authored_scroll) = if authored {
+                // C++ W3DProjectileStreamDraw.cpp:190-195: additive sprite shader
+                // with authored Width, TileFactor, and ScrollRate (no name heuristic).
+                let width = stream.width.unwrap_or(1.0);
+                let tile_factor = stream.tile_factor.unwrap_or(1.0).max(0.0);
+                let scroll = scroll_uv_offset(stream.scroll_rate.unwrap_or(0.0), time_seconds);
+                ((1.0, 1.0, 1.0, 1.0), width, tile_factor, Some(scroll))
+            } else {
+                let (color, width) = projectile_stream_draw_style(&stream.stream_name);
+                (color, width, 1.0, None)
+            };
             for i in 0..stream.points.len() - 1 {
                 let start = stream.points[i];
                 let end = stream.points[i + 1];
@@ -109,8 +139,8 @@ impl LaserSegmentUpload {
                     start,
                     end,
                     width,
-                    tile_factor: 1.0,
-                    scroll_offset: (i as f32) * 0.05,
+                    tile_factor,
+                    scroll_offset: authored_scroll.unwrap_or_else(|| (i as f32) * 0.05),
                 };
                 let verts = segment_to_vertices(&host, color);
                 for v in verts {
@@ -124,7 +154,7 @@ impl LaserSegmentUpload {
                 end: line.end,
                 width: line.width,
                 tile_factor: line.tile_factor.max(0.001),
-                scroll_offset: line.scroll_rate,
+                scroll_offset: scroll_uv_offset(line.scroll_rate, time_seconds),
             };
             let verts = segment_to_vertices(&host, line.color);
             for v in verts {
@@ -135,6 +165,16 @@ impl LaserSegmentUpload {
             vertex_bytes: f32_slice_to_bytes(&floats),
         }
     }
+}
+
+/// C++ `SegLineRendererClass::Render` (`seglinerenderer.cpp:198-206`):
+/// `UVOffsetDeltaPerMS = rate * 0.001f`, wrapped to `[0, 1)`.
+fn scroll_uv_offset(scroll_rate: f32, time_seconds: f32) -> f32 {
+    if scroll_rate == 0.0 || !scroll_rate.is_finite() || !time_seconds.is_finite() {
+        return 0.0;
+    }
+    let raw = scroll_rate * time_seconds;
+    raw - raw.floor()
 }
 
 /// Color and width for projectile stream trails.
@@ -239,6 +279,10 @@ mod tests {
             stream_name: "DragonTankFlameStream".into(),
             points: vec![(1.0, 0.0, 0.0), (10.0, 0.0, 0.0), (20.0, 0.0, 5.0)],
             target_id: None,
+            texture_name: String::new(),
+            width: None,
+            tile_factor: None,
+            scroll_rate: None,
         }];
         let pack = LaserSegmentUpload::pack_beams_streams_and_scene_lines(&[], &streams, &[]);
         assert_eq!(pack.vertex_count(), 4);
@@ -259,9 +303,121 @@ mod tests {
                 (9.0, 0.0, 0.0),
             ],
             target_id: None,
+            texture_name: String::new(),
+            width: None,
+            tile_factor: None,
+            scroll_rate: None,
         }];
         let pack = LaserSegmentUpload::pack_beams_streams_and_scene_lines(&[], &streams, &[]);
         // Two live spans (1-2 and 8-9); hole-adjacent segments are skipped.
         assert_eq!(pack.vertex_count(), 4);
+    }
+
+    fn read_vertex_float(bytes: &[u8], vertex_index: usize, float_index: usize) -> f32 {
+        let offset = (vertex_index * LASER_VERTEX_FLOATS + float_index) * 4;
+        f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+    }
+
+    #[test]
+    fn scene_line_scroll_rate_advances_v_coordinate_over_time() {
+        let line = crate::presentation_frame::PresentationSceneLine {
+            start: (0.0, 0.0, 0.0),
+            end: (10.0, 0.0, 0.0),
+            width: 2.0,
+            color: (1.0, 0.5, 0.25, 1.0),
+            texture_name: "Laser.tga".into(),
+            tile_factor: 3.0,
+            scroll_rate: 2.0,
+        };
+        let t0 = LaserSegmentUpload::pack_beams_streams_and_scene_lines_at_time(
+            &[],
+            &[],
+            std::slice::from_ref(&line),
+            0.0,
+        );
+        let t1 = LaserSegmentUpload::pack_beams_streams_and_scene_lines_at_time(
+            &[],
+            &[],
+            std::slice::from_ref(&line),
+            0.2,
+        );
+        let t2 = LaserSegmentUpload::pack_beams_streams_and_scene_lines_at_time(
+            &[],
+            &[],
+            std::slice::from_ref(&line),
+            0.7,
+        );
+        // V coordinate is float index 4 (pos.xyz = 0..3, uv.x = 3, uv.y = 4).
+        let v0 = read_vertex_float(&t0.vertex_bytes, 0, 4);
+        let v1 = read_vertex_float(&t1.vertex_bytes, 0, 4);
+        let v2 = read_vertex_float(&t2.vertex_bytes, 0, 4);
+        assert!((v0 - 0.0).abs() < 1e-5);
+        assert!((v1 - 0.4).abs() < 1e-5);
+        assert!((v2 - 0.4).abs() < 1e-5, "2.0 * 0.7 = 1.4 wraps to 0.4 in [0, 1)");
+    }
+
+    #[test]
+    fn authored_projectile_stream_uses_authored_tile_scroll_and_white_additive_color() {
+        use crate::presentation_frame::PresentationProjectileStream;
+        let streams = vec![PresentationProjectileStream {
+            shooter_id: ObjectId(7),
+            stream_name: "DragonTankFlameStream".into(),
+            points: vec![(1.0, 0.0, 0.0), (10.0, 0.0, 0.0)],
+            target_id: None,
+            texture_name: "EXFlameStream.tga".into(),
+            width: Some(4.5),
+            tile_factor: Some(3.5),
+            scroll_rate: Some(-1.5),
+        }];
+        let pack = LaserSegmentUpload::pack_beams_streams_and_scene_lines_at_time(
+            &[],
+            &streams,
+            &[],
+            0.5,
+        );
+        assert_eq!(pack.vertex_count(), 2);
+        // End vertex U = authored tile_factor (3.5), not hardcoded 1.0.
+        let end_u = read_vertex_float(&pack.vertex_bytes, 1, 3);
+        assert!((end_u - 3.5).abs() < 1e-5);
+        // V = wrap(-1.5 * 0.5) = wrap(-0.75) = 0.25.
+        let v = read_vertex_float(&pack.vertex_bytes, 0, 4);
+        assert!((v - 0.25).abs() < 1e-5);
+        // Color = neutral additive white (1, 1, 1, 1), not the orange "flame" heuristic.
+        for c_idx in 5..9 {
+            assert!((read_vertex_float(&pack.vertex_bytes, 0, c_idx) - 1.0).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn debris_draw_state_shadow_type_reaches_presentation_renderable_object() {
+        use crate::game_logic::{GameLogic, Object, Team, ThingTemplate};
+        use crate::game_logic::host_enum_table_residual::SHADOW_DECAL;
+        use crate::game_logic::object::visual::DebrisDrawState;
+        use crate::presentation_frame::PresentationFrame;
+
+        let mut world = GameLogic::new();
+        let mut tmpl = ThingTemplate::new("GenericDebrisChunk");
+        tmpl.shadow_type = 0; // SHADOW_NONE on template
+        let mut obj = Object::new(tmpl, ObjectId(77), Team::USA);
+        obj.debris_draw = Some(DebrisDrawState {
+            model_name: "EXDebris01".into(),
+            anim_initial: String::new(),
+            anim_flying: String::new(),
+            anim_final: String::new(),
+            fx_final: None,
+            allow_model_color_change: false,
+            shadow_type: SHADOW_DECAL,
+        });
+        assert!(obj.presentation_shadows_enabled());
+        world.objects.insert(ObjectId(77), obj);
+
+        let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        let ro = frame
+            .objects
+            .iter()
+            .find(|o| o.id == ObjectId(77))
+            .expect("debris object frozen");
+        assert_eq!(ro.shadow_type_bits, SHADOW_DECAL);
+        assert!(ro.shadows_enabled);
     }
 }

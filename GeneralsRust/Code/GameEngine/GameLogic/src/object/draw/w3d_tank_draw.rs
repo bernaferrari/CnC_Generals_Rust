@@ -419,7 +419,7 @@ impl W3DTankDraw {
         if self.debris_active {
             return;
         }
-        if !self.base.is_visible() {
+        if self.base.is_hidden() || self.base.fully_obscured_by_shroud() {
             return;
         }
         if self.tread_debris_left.is_none() && self.tread_debris_right.is_none() {
@@ -465,7 +465,10 @@ impl W3DTankDraw {
 
     /// C++ `W3DTankDraw.cpp:309-335` start/stop + velocity/burst multipliers.
     fn update_move_debris(&mut self, vel_mag_sq: Real) {
-        if vel_mag_sq > DEBRIS_THRESHOLD && self.base.is_visible() {
+        if vel_mag_sq > DEBRIS_THRESHOLD
+            && !self.base.is_hidden()
+            && !self.base.fully_obscured_by_shroud()
+        {
             self.start_move_debris();
         } else {
             self.stop_move_debris();
@@ -1180,6 +1183,32 @@ mod tests {
         assert_eq!(draw.treads[0].mesh_name, "TREADSL");
         let _ = take_hlod_live_child_states_in(&owner_world, object_id);
         let _ = take_hlod_live_child_states_in(&foreign_world, object_id);
+    }
+
+    #[test]
+    fn shrouded_tank_does_not_restart_tread_move_debris() {
+        let mut draw = W3DTankDraw::new(W3DTankDrawModuleData::default());
+        draw.tread_debris_left = Some(1);
+        draw.tick_live_move_debris([0.0, 0.0, 0.0], 10.0, false, false);
+        assert!(draw.debris_active, "visible unshrouded moving tank activates move debris");
+
+        draw.tick_live_move_debris([0.0, 0.0, 0.0], 10.0, false, true);
+        assert!(
+            !draw.debris_active,
+            "C++ W3DTankDraw.cpp:312-315 must stop tread move debris when fully obscured by shroud"
+        );
+
+        draw.tick_live_move_debris([1.0, 0.0, 0.0], 10.0, false, true);
+        assert!(
+            !draw.debris_active,
+            "C++ W3DTankDraw.cpp:312-315 must keep tread move debris stopped while fully obscured by shroud"
+        );
+
+        draw.tick_live_move_debris([2.0, 0.0, 0.0], 10.0, false, false);
+        assert!(
+            draw.debris_active,
+            "unshrouding a moving tank resumes tread move debris"
+        );
     }
 }
 

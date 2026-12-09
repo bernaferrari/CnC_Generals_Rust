@@ -178,6 +178,20 @@ impl CnCGameEngine {
         );
         #[cfg(feature = "game_client")]
         {
+            let bridge_streams = self
+                .game_client
+                .render_bridge_mut()
+                .drain_projectile_stream_submissions();
+            for submission in bridge_streams {
+                frame.projectile_streams.extend(
+                    crate::presentation_frame::PresentationProjectileStream::from_bridge_submission(
+                        submission,
+                    ),
+                );
+            }
+        }
+        #[cfg(feature = "game_client")]
+        {
             // The asset cache is a native service shared with loader workers;
             // only immutable authored texture dimensions cross this boundary.
             let texture_store = self.application_assets.as_ref();

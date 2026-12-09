@@ -466,7 +466,7 @@ impl W3DTruckDraw {
             .unwrap_or(0)
     }
     fn create_emitters(&mut self) {
-        if !self.base.is_visible() {
+        if self.base.is_hidden() || self.base.fully_obscured_by_shroud() {
             return;
         }
         let Some(ps) = TheParticleSystemManager::get() else {
@@ -515,18 +515,20 @@ impl W3DTruckDraw {
         }
     }
     fn enable_emitters(&mut self, enable: bool) {
+        let effective_enable =
+            enable && !self.base.is_hidden() && !self.base.fully_obscured_by_shroud();
         // C++ always calls createEmitters (hidden-first-time tunnel case).
         self.create_emitters();
         self.effects_initialized = true;
         if let Some(ps) = TheParticleSystemManager::get() {
             for id in [self.dust_effect, self.dirt_effect].into_iter().flatten() {
-                if enable {
+                if effective_enable {
                     ps.start_particle_system(id)
                 } else {
                     ps.stop_particle_system(id)
                 }
             }
-            if !enable {
+            if !effective_enable {
                 if let Some(id) = self.powerslide_effect {
                     ps.stop_particle_system(id);
                 }
@@ -571,6 +573,11 @@ impl W3DTruckDraw {
     }
     /// C++ `W3DTruckDraw::doDrawModule` dust/dirt/powerslide + landing/slide audio.
     pub fn tick_live(&mut self, physics: TruckDrawLivePhysics) {
+        if self.base.is_hidden() || self.base.fully_obscured_by_shroud() {
+            self.enable_emitters(false);
+            self.is_powersliding = false;
+            return;
+        }
         const ACCEL_THRESHOLD: Real = 0.01;
         const SIZE_CAP: Real = 2.0;
         let frames_airborne = physics.frames_airborne;
@@ -1031,14 +1038,15 @@ impl DrawModule for W3DTruckDraw {
         self.base.allocate_shadows();
     }
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
-        if self.base.fully_obscured_by_shroud() != fully_obscured {
+        let changed = self.base.fully_obscured_by_shroud() != fully_obscured;
+        self.base.set_fully_obscured_by_shroud(fully_obscured);
+        if changed {
             if fully_obscured {
                 self.toss_emitters();
             } else {
                 self.create_emitters();
             }
         }
-        self.base.set_fully_obscured_by_shroud(fully_obscured);
     }
     fn set_hidden(&mut self, hidden: bool) {
         DrawModule::set_hidden(&mut self.base, hidden);
