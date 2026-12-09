@@ -212,6 +212,40 @@ impl<'a> AiWorldView<'a> {
             .map(|waypoint| *waypoint.get_location())
             .collect()
     }
+    /// Closest waypoint on an authored path, translated from terrain x/y/z
+    /// into host x/z-horizontal, y-up coordinates.
+    pub(super) fn closest_waypoint_on_path_host(&self, from: Vec3, path_label: &str) -> Option<Vec3> {
+        let terrain = self
+            .world
+            .world_services
+            .terrain()
+            .read()
+            .expect("owned AI waypoint path query");
+        let terrain_pos = Vec3::new(from.x, from.z, from.y);
+        terrain
+            .waypoints()
+            .closest_on_path(&terrain_pos, path_label)
+            .map(|waypoint| {
+                let location = waypoint.get_location();
+                Vec3::new(location.x, location.z, location.y)
+            })
+    }
+
+    /// Terrain height at a host x/z-horizontal position.
+    pub(super) fn terrain_ground_height(&self, position: Vec3) -> f32 {
+        let terrain = self
+            .world
+            .world_services
+            .terrain()
+            .read()
+            .expect("owned AI terrain height query");
+        terrain.get_ground_height(position.x, position.z, None)
+    }
+
+    /// Draw from this world's sole logic random stream.
+    pub(super) fn logic_random_next_int(&self, lo: i32, hi: i32) -> i32 {
+        self.world.logic_random.next_int(lo, hi)
+    }
     pub(super) fn default_host_team_instance_name(&self, owner: Option<u32>, team: Team) -> String {
         self.world.default_host_team_instance_name(owner, team)
     }

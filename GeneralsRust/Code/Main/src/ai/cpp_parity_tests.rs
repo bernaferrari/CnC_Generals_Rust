@@ -3457,6 +3457,116 @@ fn cluster_mines_land_on_own_approach_not_enemy_centroid() {
 }
 
 #[test]
+fn cluster_mines_draw_logic_stream_and_use_skirmish_waypoint() {
+    let mut logic = crate::game_logic::GameLogic::new();
+    let mut ai_owner = crate::game_logic::Player::new(1, Team::China, "China AI", false);
+    ai_owner.start_position = 0;
+    logic.add_player(ai_owner);
+    logic.add_player(crate::game_logic::Player::new(2, Team::USA, "USA", true));
+
+    let mut map = game_engine::map_data::MapData::new();
+    map.width = 64;
+    map.height = 64;
+    map.heightmap = vec![0; 64 * 64];
+    map.boundaries = vec![glam::IVec2::new(64, 64)];
+    map.waypoints.push(game_engine::map_data::MapWaypoint {
+        id: 9101,
+        name: "FlankWaypoint".into(),
+        // Terrain waypoints use C++ x/y ground coordinates; host z is terrain y.
+        location: glam::Vec3::new(10.0, 50.0, 0.0),
+        path_label1: "SkirmFlank1".into(),
+        path_label2: String::new(),
+        path_label3: String::new(),
+        bi_directional: false,
+    });
+    logic
+        .world_services
+        .terrain()
+        .write()
+        .unwrap()
+        .load_map_data(map);
+
+    logic.logic_random.script_int(0, 2, 1);
+    let mut ai = AIPlayer::new(1, Team::China, AIDifficulty::Medium);
+    ai.base_center = Vec3::new(10.0, 0.0, 10.0);
+    ai.base_radius = 20.0;
+    let target = ai
+        .compute_cluster_mines_target(&logic, 2)
+        .expect("waypoint target");
+    assert!((target.x - 10.0).abs() < 0.001, "{target:?}");
+    assert!((target.z - 30.0).abs() < 0.001, "{target:?}");
+    assert_eq!(
+        logic.logic_random.script_remaining(),
+        0,
+        "cluster-mine mode must consume the receiving world's logic stream"
+    );
+}
+
+#[test]
+fn superweapon_value_aircraft_skip_uses_height_above_terrain_only() {
+    let mut logic = crate::game_logic::GameLogic::new();
+    logic.add_player(crate::game_logic::Player::new(1, Team::USA, "USA AI", false));
+    logic.add_player(crate::game_logic::Player::new(2, Team::GLA, "GLA", true));
+    let mut aircraft = crate::game_logic::ThingTemplate::new("ValueAircraft");
+    aircraft
+        .add_kind_of(crate::game_logic::KindOf::Aircraft)
+        .set_cost(1_000, 0)
+        .set_health(1_000.0);
+    logic.templates.insert("ValueAircraft".into(), aircraft);
+    let id = logic
+        .create_object_for_player("ValueAircraft", 2, Vec3::new(0.0, 1_000.0, 0.0))
+        .expect("aircraft");
+
+    {
+        let object = logic.host_object_mut(id).expect("aircraft object");
+        object.ground_height = 1_000.0;
+        object.status.airborne_target = true;
+    }
+    let ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+    assert_eq!(
+        ai.player_superweapon_value(&logic, 2, Vec3::ZERO, 50.0, true),
+        1_000,
+        "absolute height and airborne_target must not skip an aircraft at terrain height"
+    );
+
+    {
+        let object = logic.host_object_mut(id).expect("aircraft object");
+        object.ground_height = 0.0;
+        object.status.airborne_target = false;
+    }
+    assert_eq!(
+        ai.player_superweapon_value(&logic, 2, Vec3::ZERO, 50.0, true),
+        0,
+        "an aircraft significantly above its terrain height is skipped"
+    );
+}
+
+#[test]
+fn superweapon_value_uses_owner_modified_build_cost() {
+    let mut logic = crate::game_logic::GameLogic::new();
+    logic.add_player(crate::game_logic::Player::new(1, Team::USA, "USA AI", false));
+    let mut enemy = crate::game_logic::Player::new(2, Team::GLA, "GLA", true);
+    enemy.map_side.handicap_build_cost_buildings = 0.5;
+    logic.add_player(enemy);
+    let mut structure = crate::game_logic::ThingTemplate::new("ValueStructure");
+    structure
+        .add_kind_of(crate::game_logic::KindOf::Structure)
+        .set_cost(1_000, 0)
+        .set_health(1_000.0);
+    logic.templates.insert("ValueStructure".into(), structure);
+    logic
+        .create_object_for_player("ValueStructure", 2, Vec3::ZERO)
+        .expect("structure");
+
+    let ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+    assert_eq!(
+        ai.player_superweapon_value(&logic, 2, Vec3::ZERO, 50.0, true),
+        500,
+        "target value must use calcCostToBuild's player-modified price"
+    );
+}
+
+#[test]
 fn skillset_selector_uses_chosen_ai_side_info_set() {
     let mut logic = crate::game_logic::GameLogic::new();
     let mut player = crate::game_logic::Player::new(1, Team::China, "China AI", false);

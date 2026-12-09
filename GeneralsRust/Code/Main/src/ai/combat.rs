@@ -661,24 +661,30 @@ impl AIPlayer {
             .get_player(self.player_id)
             .map(|p| p.start_position.max(0))
             .unwrap_or(0);
-        let mode = self.placement_rng.next_int(0, 2);
-        let _path_label = match mode {
+        let mode = game_logic.logic_random_next_int(0, 2);
+        let path_label = match mode {
             1 => format!("SkirmFlank{}", start_index + 1),
             2 => format!("SkirmBackdoor{}", start_index + 1),
             _ => format!("SkirmCenter{}", start_index + 1),
         };
-        // Host leftover has no TerrainLogic waypoint walk; C++ falls back to
-        // enemy structure-bounds center when the labeled path is missing.
-        let (min_x, min_z, max_x, max_z) =
-            self.player_structure_bounds(game_logic, enemy_player_id);
-        let goal = if min_x == 0.0 && min_z == 0.0 && max_x == 0.0 && max_z == 0.0 {
-            self.find_enemy_base_center(game_logic, enemy_player_id)
+        let goal = if let Some(waypoint) =
+            game_logic.closest_waypoint_on_path_host(self.base_center, &path_label)
+        {
+            waypoint
         } else {
-            Vec3::new(
-                min_x + (max_x - min_x) * 0.5,
-                0.0,
-                min_z + (max_z - min_z) * 0.5,
-            )
+            // C++ falls back to enemy structure-bounds center when the labeled
+            // path is missing.
+            let (min_x, min_z, max_x, max_z) =
+                self.player_structure_bounds(game_logic, enemy_player_id);
+            if min_x == 0.0 && min_z == 0.0 && max_x == 0.0 && max_z == 0.0 {
+                self.find_enemy_base_center(game_logic, enemy_player_id)
+            } else {
+                Vec3::new(
+                    min_x + (max_x - min_x) * 0.5,
+                    0.0,
+                    min_z + (max_z - min_z) * 0.5,
+                )
+            }
         };
         let mut offset_x = goal.x - self.base_center.x;
         let mut offset_z = goal.z - self.base_center.z;
@@ -689,11 +695,13 @@ impl AIPlayer {
         }
         offset_x *= self.base_radius;
         offset_z *= self.base_radius;
-        Some(Vec3::new(
+        let mut target = Vec3::new(
             self.base_center.x + offset_x,
             0.0,
             self.base_center.z + offset_z,
-        ))
+        );
+        target.y = game_logic.terrain_ground_height(target);
+        Some(target)
     }
 
     /// C++ `AIPlayer::repairStructure` (`AIPlayer.cpp:2254-2280`).
@@ -988,11 +996,7 @@ impl AIPlayer {
                 {
                     apply_neg = true;
                 }
-            } else if object.is_kind_of(KindOf::Aircraft)
-                && (object.status.airborne_target
-                    || crate::game_logic::host_usa_pilot::is_significantly_above_terrain(
-                        object.get_position().y,
-                    ))
+            } else if object.is_kind_of(KindOf::Aircraft) && object.is_significantly_above_terrain()
             {
                 continue;
             }
@@ -1005,7 +1009,11 @@ impl AIPlayer {
             }
             let dist = dist_sqr.sqrt();
             let factor = 1.0 - (dist / (2.0 * radius));
-            let mut value = object.thing().template.build_cost.supplies as f32;
+            let mut value = game_logic.modified_build_cost_supplies(
+                enemy_player_id,
+                &object.thing().template.name,
+                object.thing().template.build_cost.supplies,
+            ) as f32;
             if object.is_kind_of(KindOf::CommandCenter) || object.is_kind_of(KindOf::FSSuperweapon)
             {
                 if include_military_units {
