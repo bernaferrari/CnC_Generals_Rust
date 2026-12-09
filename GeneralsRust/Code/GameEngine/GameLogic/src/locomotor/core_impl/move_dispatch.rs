@@ -335,6 +335,20 @@ impl Locomotor {
 
         let allow_2d = self.template.allow_motive_force_while_airborne || !treat_as_airborne;
 
+        let thrust_3d = if self.template.appearance == LocomotorAppearance::Thrust {
+            let forward = object
+                .as_deref()
+                .map(|obj| obj.get_transform_matrix().x_axis.truncate())
+                .unwrap_or_else(|| Coord3D::new(current_angle.cos(), current_angle.sin(), 0.0));
+            let vel = physics
+                .as_mut()
+                .map(|p| p.with(|p| p.get_velocity()))
+                .transpose()?
+                .unwrap_or_else(|| forward * current_speed);
+            Some((forward, vel))
+        } else {
+            None
+        };
 
         let (mut pos, mut angle, mut speed) = if allow_2d {
             self.dispatch_appearance_move(
@@ -350,6 +364,7 @@ impl Locomotor {
                 pivot_radius,
                 object_major_radius,
                 observations.as_deref(),
+                thrust_3d,
             )
         } else {
             (current, current_angle, current_speed)
@@ -382,7 +397,8 @@ impl Locomotor {
                     target
                 };
                 let limit = self.get_max_turn_rate_with_penalty(condition, observations.penalty)
-                    * delta_time.max(0.0);
+                    * delta_time.max(0.0)
+                    * self.wheeled_turn_factor.clamp(0.0, 1.0);
                 let (matrix, turning) = self.owned_pivot_rotation(
                     owner.get_transform_matrix(),
                     pivot_radius,
@@ -392,9 +408,17 @@ impl Locomotor {
                 );
                 (observations.change_pose)(owner, LocomotorPoseChange::Transform(matrix))?;
                 pos = *owner.get_position();
-                if self.template.appearance == LocomotorAppearance::LegsTwo {
-                    // CPP applies infantry force along the direction reread
-                    // after rotateObjAroundLocoPivot changed the full pose.
+                if matches!(
+                    self.template.appearance,
+                    LocomotorAppearance::LegsTwo
+                        | LocomotorAppearance::Treads
+                        | LocomotorAppearance::WheelsFour
+                        | LocomotorAppearance::Motorcycle
+                        | LocomotorAppearance::Climber
+                ) {
+                    // CPP applies motive force along the direction reread
+                    // after rotateObjAroundLocoPivot changed the full pose
+                    // (Locomotor.cpp:1164/1245, :1453/1487, :1637/1677, :1757/1808).
                     let accel = self.last_motive_accel.x * angle.cos()
                         + self.last_motive_accel.y * angle.sin();
                     let (x, y) = owner.get_unit_direction_vector_2d();
@@ -453,22 +477,23 @@ impl Locomotor {
                         turn *= 3.0;
                     }
                     if desired.length_squared() > 1.0e-8 {
-                        let x_axis = obj.get_drawable().and_then(|drawable| {
-                            drawable.read().ok().map(|draw| {
-                                crate::drawable::Drawable::get_transform(&*draw)
-                                    .x_axis
-                                    .truncate()
+                        let x_axis = obj
+                            .get_drawable()
+                            .and_then(|drawable| {
+                                drawable.read().ok().map(|draw| {
+                                    crate::drawable::Drawable::get_transform(&*draw)
+                                        .x_axis
+                                        .truncate()
+                                })
                             })
-                        });
-                        if let Some(x_axis) = x_axis {
-                            let (dir, rel) = try_to_rotate_vector3d(turn, x_axis, desired);
-                            if rel != 0.0 && dir.length_squared() > 1.0e-8 {
-                                let at = *obj.get_position();
-                                obj.set_transform_matrix(&crate::common::build_transform_matrix(
-                                    at,
-                                    dir.normalize(),
-                                ));
-                            }
+                            .unwrap_or_else(|| obj.get_transform_matrix().x_axis.truncate());
+                        let (dir, rel) = try_to_rotate_vector3d(turn, x_axis, desired);
+                        if rel != 0.0 && dir.length_squared() > 1.0e-8 {
+                            let at = *obj.get_position();
+                            obj.set_transform_matrix(&crate::common::build_transform_matrix(
+                                at,
+                                dir.normalize(),
+                            ));
                         }
                     }
                 }
@@ -642,6 +667,7 @@ impl Locomotor {
         pivot_radius: Real,
         object_major_radius: Real,
         observations: Option<&LocomotorMovementObservations<'_>>,
+        thrust_3d: Option<(Coord3D, Coord3D)>,
     ) -> (Coord3D, Real, Real) {
         self.last_motive_accel = Coord3D::new(0.0, 0.0, 0.0);
         let current_frame = observations
@@ -707,15 +733,28 @@ impl Locomotor {
                 (ang, acc, false)
             }
             LocomotorAppearance::Thrust => {
-                let (_pos, ang, acc) = self.move_towards_position_thrust_physics(
-                    current,
-                    current_angle,
-                    target,
-                    on_path_dist_to_goal,
-                    desired_speed,
-                    current_speed,
-                    condition,
-                );
+                let (_pos, ang, acc) = if let Some((forward, cur_vel)) = thrust_3d {
+                    self.move_towards_position_thrust_physics_3d(
+                        current,
+                        current_angle,
+                        forward,
+                        cur_vel,
+                        target,
+                        on_path_dist_to_goal,
+                        desired_speed,
+                        condition,
+                    )
+                } else {
+                    self.move_towards_position_thrust_physics(
+                        current,
+                        current_angle,
+                        target,
+                        on_path_dist_to_goal,
+                        desired_speed,
+                        current_speed,
+                        condition,
+                    )
+                };
                 (ang, acc, false)
             }
             LocomotorAppearance::Wings => {
@@ -761,19 +800,36 @@ impl Locomotor {
             }
         };
 
-        if self.last_motive_accel.length_squared() < 1.0e-12 {
+        if self.template.appearance != LocomotorAppearance::Thrust
+            && self.last_motive_accel.length_squared() < 1.0e-12
+        {
             let penalty = observations
                 .map(|o| o.penalty)
                 .unwrap_or_else(movement_penalty_damage_state);
+            // C++ Locomotor.cpp:
+            // - Legs (:1637/:1677), Treads (:1164/:1245), Wheels/Motorcycle
+            //   (:1453/:1487), Climber (:1757/:1808): rotate first, then apply
+            //   force along the post-turn facing.
+            // - Other (:2345), Hover (:1866 -> Other), Wings (:1859 -> Other):
+            //   capture dirToApplyForce BEFORE rotating (unless ULTRA_ACCURATE
+            //   slide-into-place overrides it with goal direction).
             let force_angle = match self.template.appearance {
-                LocomotorAppearance::LegsTwo => self.step_angle_with_penalty(
+                LocomotorAppearance::LegsTwo
+                | LocomotorAppearance::Treads
+                | LocomotorAppearance::WheelsFour
+                | LocomotorAppearance::Motorcycle
+                | LocomotorAppearance::Climber => self.step_angle_with_penalty(
                     current_angle,
                     desired_angle,
                     condition,
                     delta_time,
                     penalty,
                 ),
-                LocomotorAppearance::Other if !self.get_flag(FLAG_SLIDING_INTO_PLACE) => {
+                LocomotorAppearance::Other
+                | LocomotorAppearance::Hover
+                | LocomotorAppearance::Wings
+                    if !self.get_flag(FLAG_SLIDING_INTO_PLACE) =>
+                {
                     current_angle
                 }
                 _ => desired_angle,

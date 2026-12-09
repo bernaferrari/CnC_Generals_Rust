@@ -76,6 +76,23 @@ pub trait PhysicsBehavior: Send + Sync + std::fmt::Debug {
         // Default implementation - subclasses should override
     }
 
+    /// Set rotation angles while the exact Object owner is already mutably borrowed.
+    fn set_angles_on_object(
+        &mut self,
+        obj: &mut crate::object::Object,
+        yaw: Real,
+        pitch: Real,
+        roll: Real,
+    ) {
+        self.set_angles(yaw, pitch, roll);
+        let pos = *obj.get_position();
+        let xfrm = glam::Mat4::from_translation(pos)
+            * glam::Mat4::from_rotation_z(yaw)
+            * glam::Mat4::from_rotation_y(pitch)
+            * glam::Mat4::from_rotation_x(-roll);
+        obj.set_transform_matrix(&xfrm);
+    }
+
     /// Get mass of the physics object
     fn get_mass(&self) -> Real {
         // Default implementation - return default mass
@@ -346,6 +363,13 @@ pub trait PhysicsBehaviorExt {
     fn get_center_of_mass_offset(&self) -> Real;
     fn set_turning(&self, turning: i32);
     fn set_angles(&self, yaw: Real, pitch: Real, roll: Real);
+    fn set_angles_on_object(
+        &self,
+        obj: &mut crate::object::Object,
+        yaw: Real,
+        pitch: Real,
+        roll: Real,
+    );
     fn apply_angular_velocity(&self, angular_velocity: &Vec3D);
     fn apply_motive_force(&self, force: &Vec3D);
     fn get_turning(&self) -> Real;
@@ -505,6 +529,18 @@ impl<T: PhysicsStorageAccess> PhysicsBehaviorExt for T {
 
     fn set_angles(&self, yaw: Real, pitch: Real, roll: Real) {
         with_physics_mut(self, |physics| physics.set_angles(yaw, pitch, roll));
+    }
+
+    fn set_angles_on_object(
+        &self,
+        obj: &mut crate::object::Object,
+        yaw: Real,
+        pitch: Real,
+        roll: Real,
+    ) {
+        with_physics_mut(self, |physics| {
+            physics.set_angles_on_object(obj, yaw, pitch, roll)
+        });
     }
 
     fn get_mass(&self) -> Real {

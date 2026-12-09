@@ -371,7 +371,8 @@ impl PhysicsBehaviorHandle {
         now: u32,
         schedule: bool,
     ) {
-        if !force.x.is_finite() || !force.y.is_finite() || !force.z.is_finite() {
+        // C++ PhysicsUpdate.cpp:298-303: reject only NaN, not infinity.
+        if force.x.is_nan() || force.y.is_nan() || force.z.is_nan() {
             return;
         }
 
@@ -425,8 +426,8 @@ impl PhysicsBehaviorTrait for PhysicsBehaviorHandle {
     }
 
     fn add_velocity_to(&mut self, velocity: &Vec3) {
+        // C++ PhysicsUpdate.cpp:1051-1055: m_vel.add(vel) does not invalidate m_velMag.
         self.state.vel += *velocity;
-        self.state.vel_mag = INVALID_VEL_MAG;
     }
 
     fn is_on_ground(&self) -> bool {
@@ -493,6 +494,38 @@ impl PhysicsBehaviorTrait for PhysicsBehaviorHandle {
         self.state.yaw_angle = yaw;
         self.state.pitch_angle = pitch;
         self.state.roll_angle = roll;
+        // C++ PhysicsUpdate.cpp:1058-1070: synchronously rebuild and install
+        // the transform matrix preserving position:
+        //   Translate(pos), In_Place_Pre_Rotate_X(-roll),
+        //   In_Place_Pre_Rotate_Y(pitch), In_Place_Pre_Rotate_Z(yaw).
+        if let Some(owner) = self.object_arc() {
+            if let Ok(mut obj) = owner.try_write() {
+                let pos = *obj.get_position();
+                let xfrm = Mat4::from_translation(pos)
+                    * Mat4::from_rotation_z(yaw)
+                    * Mat4::from_rotation_y(pitch)
+                    * Mat4::from_rotation_x(-roll);
+                obj.set_transform_matrix(&xfrm);
+            }
+        }
+    }
+
+    fn set_angles_on_object(
+        &mut self,
+        obj: &mut GameObject,
+        yaw: Real,
+        pitch: Real,
+        roll: Real,
+    ) {
+        self.state.yaw_angle = yaw;
+        self.state.pitch_angle = pitch;
+        self.state.roll_angle = roll;
+        let pos = *obj.get_position();
+        let xfrm = Mat4::from_translation(pos)
+            * Mat4::from_rotation_z(yaw)
+            * Mat4::from_rotation_y(pitch)
+            * Mat4::from_rotation_x(-roll);
+        obj.set_transform_matrix(&xfrm);
     }
 
     fn get_mass(&self) -> Real {
@@ -1150,9 +1183,13 @@ impl UpdateModuleInterface for PhysicsBehaviorUpdate {
         }
 
         let state = &mut handle.state;
+        // C++ PhysicsUpdate.cpp:216-228 & :843: m_pui is non-null only for a
+        // KINDOF_PROJECTILE object that owns a ProjectileUpdateInterface.
+        let has_pui = obj.is_kind_of(KindOf::Projectile)
+            && obj.get_projectile_update_interface().is_some();
         if was_airborne && !airborne_at_end && !immune_fall {
             let net_speed = -active_vel_z - module_data.definition.min_fall_speed_for_damage;
-            if net_speed > 0.0 && !obj.is_kind_of(KindOf::Projectile) {
+            if net_speed > 0.0 && !has_pui {
                 if (state.vel.x.abs() <= TINY_DELTA
                     || (active_vel_z / state.vel.x).abs() >= MIN_ANGLE_TAN)
                     && (state.vel.y.abs() <= TINY_DELTA
@@ -1638,5 +1675,106 @@ mod tests {
             .parse_ini_tokens("AllowBouncing", &["maybe"], || -1.0)
             .expect_err("invalid bool");
         assert!(matches!(err, INIError::InvalidData));
+    }
+
+    /// cnc-eb6s, cnc-1bzq, cnc-wvwp: addVelocityTo keeps cached vel_mag,
+    /// setAngles synchronously updates the object transform matrix, and
+    /// applyForce rejects only NaN (not infinity).
+    #[test]
+    fn physics_parity_add_velocity_set_angles_and_infinity_force() {
+        let owner = Arc::new(RwLock::new(GameObject::new_test(100_799, 100.0)));
+        owner
+            .write()
+            .unwrap()
+            .set_position(&Coord3D::new(10.0, 20.0, 30.0))
+            .unwrap();
+        let mut module = module_for_owner(&owner, 2.0);
+
+        // cnc-eb6s: add_velocity_to does not invalidate cached vel_mag.
+        module.physics_handle.set_velocity(&Vec3::new(3.0, 4.0, 0.0));
+        let cached = module.physics_handle.velocity_magnitude();
+        assert!((cached - 5.0).abs() < 1.0e-5);
+        module.physics_handle.add_velocity_to(&Vec3::new(10.0, 0.0, 0.0));
+        assert_eq!(module.physics_handle.get_velocity(), Vec3::new(13.0, 4.0, 0.0));
+        assert!(
+            (module.physics_handle.velocity_magnitude() - 5.0).abs() < 1.0e-5,
+            "addVelocityTo must keep cached m_velMag like C++ PhysicsUpdate.cpp:1051-1055"
+        );
+
+        // cnc-1bzq: set_angles immediately updates the owner transform matrix.
+        module
+            .physics_handle
+            .set_angles(std::f32::consts::FRAC_PI_2, 0.0, 0.0);
+        let obj_read = owner.read().unwrap();
+        assert_eq!(*obj_read.get_position(), Coord3D::new(10.0, 20.0, 30.0));
+        assert!(
+            (obj_read.get_orientation() - std::f32::consts::FRAC_PI_2).abs() < 1.0e-4,
+            "setAngles must synchronously rotate owner transform"
+        );
+        drop(obj_read);
+
+        // cnc-wvwp: applyForce rejects NaN but accepts infinity like C++ _isnan.
+        module.physics_handle.state.accel = Vec3::ZERO;
+        module
+            .physics_handle
+            .apply_force(&Vec3::new(f32::NAN, 1.0, 0.0));
+        assert_eq!(module.physics_handle.state.accel, Vec3::ZERO);
+        module
+            .physics_handle
+            .apply_force(&Vec3::new(f32::INFINITY, 0.0, 0.0));
+        assert!(
+            module.physics_handle.state.accel.x.is_infinite(),
+            "applyForce must admit infinity like C++ PhysicsUpdate.cpp:298-303"
+        );
+    }
+
+    /// cnc-ued5: KINDOF_PROJECTILE without a ProjectileUpdateInterface still
+    /// takes falling damage in C++ (m_pui == NULL).
+    #[test]
+    fn projectile_without_pui_takes_falling_damage() {
+        let mut tmpl = crate::common::DefaultThingTemplate::new("NoPuiProj".to_string());
+        tmpl.add_kind_of(KindOf::Projectile);
+        let owner = crate::object::Object::new_with_id(
+            Arc::new(tmpl),
+            100_801,
+            crate::common::ObjectStatusMaskType::none(),
+            None,
+        )
+        .expect("projectile owner");
+        {
+            let mut obj = owner.write().unwrap();
+            let body = crate::object::ActiveBody::new_with_owner(
+                crate::object::ActiveBodyModuleData {
+                    max_health: 100.0,
+                    initial_health: 100.0,
+                    ..Default::default()
+                },
+                100_801,
+            );
+            obj.set_body_module(Some(Arc::new(std::sync::Mutex::new(body))));
+            obj.set_position(&Coord3D::new(0.0, 0.0, 1.0)).unwrap();
+        }
+        let data = ModuleDataHandle::new({
+            let mut data = PhysicsBehaviorModuleData::default();
+            data.definition.mass = 2.0;
+            data.definition.min_fall_speed_for_damage = 1.0;
+            data.definition.fall_height_damage_factor = 10.0;
+            data
+        });
+        let mut module = PhysicsBehaviorUpdate::new(Arc::clone(&owner), data).expect("real physics");
+        module
+            .physics_handle
+            .state
+            .set_flag(FLAG_WAS_AIRBORNE_LAST_FRAME, true);
+        module.physics_handle.state.set_flag(FLAG_ALLOW_TO_FALL, true);
+        module.physics_handle.set_velocity(&Vec3::new(0.0, 0.0, -5.0));
+
+        let health_before = owner.read().unwrap().get_health();
+        let _ = module.update_simple();
+        let health_after = owner.read().unwrap().get_health();
+        assert!(
+            health_after < health_before,
+            "KINDOF_PROJECTILE without PUI must take falling damage (before={health_before}, after={health_after})"
+        );
     }
 }

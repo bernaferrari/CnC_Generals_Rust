@@ -1408,7 +1408,9 @@ impl UnitAIUpdate {
                 loco.apply_physics_options(&mut *physics);
             }
         }
-        let delta = 1.0 / crate::common::LOGICFRAMES_PER_SECOND as Real;
+        // C++ locomotor speed, acceleration and turn rate are per logic frame
+        // (matching apply_native_position_on_path above and Locomotor.cpp:941).
+        let delta = 1.0;
 
         let airborne_height = loco.template.airborne_targeting_height;
         let mut object_write = object_arc.write().ok();

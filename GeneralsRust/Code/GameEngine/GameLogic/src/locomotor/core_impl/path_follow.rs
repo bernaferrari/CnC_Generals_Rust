@@ -194,58 +194,8 @@ impl Locomotor {
             let delta = desired_z - current.z;
             desired_z = current.z + delta * self.preferred_height_damping;
         }
-        if matches!(
-            self.template.appearance,
-            LocomotorAppearance::Wings | LocomotorAppearance::Thrust
-        ) && self.template.elevator_correction_degree > 0.0
-        {
-            let max_delta = self
-                .template
-                .elevator_correction_degree
-                .max(0.0)
-                .to_radians();
-            let z_delta = (desired_z - current.z).clamp(-max_delta, max_delta);
-            desired_z = current.z + z_delta;
-        }
 
         Some(desired_z)
-    }
-
-    fn apply_wings_circling(&self, current: Coord3D, target: Coord3D, desired_angle: Real) -> Real {
-        if self.template.appearance != LocomotorAppearance::Wings {
-            return desired_angle;
-        }
-        if self.template.circling_radius <= 0.0 {
-            return desired_angle;
-        }
-        let delta = target - current;
-        let dist = delta.length();
-        if dist <= self.template.circling_radius {
-            let base_angle = (delta.y).atan2(delta.x);
-            let dir = if self.template.turn_pivot_offset >= 0.0 {
-                1.0
-            } else {
-                -1.0
-            };
-            return Self::normalize_angle(base_angle + dir * (std::f32::consts::PI / 2.0));
-        }
-        desired_angle
-    }
-
-    fn apply_air_corrections(&self, current_angle: Real, desired_angle: Real) -> Real {
-        if !matches!(
-            self.template.appearance,
-            LocomotorAppearance::Wings | LocomotorAppearance::Thrust
-        ) {
-            return desired_angle;
-        }
-        let rel = Self::std_angle_diff(desired_angle, current_angle);
-        let max_deg = self.template.rudder_correction_degree.max(0.0).to_radians();
-        if max_deg <= 0.0 {
-            return desired_angle;
-        }
-        let clamped = rel.clamp(-max_deg, max_deg);
-        Self::normalize_angle(current_angle + clamped)
     }
 
     fn desired_angle_with_pivot(
@@ -305,19 +255,9 @@ impl Locomotor {
             return current_angle;
         }
 
-        let mut max_turn = self.get_max_turn_rate_with_penalty(condition, penalty)
+        let max_turn = self.get_max_turn_rate_with_penalty(condition, penalty)
             * delta_time.max(0.0)
             * self.wheeled_turn_factor.clamp(0.0, 1.0);
-        if matches!(
-            self.template.appearance,
-            LocomotorAppearance::Wings | LocomotorAppearance::Thrust
-        ) && self.template.rudder_correction_rate > 0.0
-        {
-            let rudder_limit = self.template.rudder_correction_rate * delta_time.max(0.0);
-            if rudder_limit > 0.0 {
-                max_turn = max_turn.min(rudder_limit);
-            }
-        }
         if max_turn <= 0.0 {
             return current_angle;
         }

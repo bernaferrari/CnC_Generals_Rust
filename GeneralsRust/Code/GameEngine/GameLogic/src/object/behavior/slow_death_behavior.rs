@@ -1246,7 +1246,7 @@ impl ModuleSlowDeathBehaviorInterface for SlowDeathBehavior {
                         physics.set_allow_bouncing(true);
 
                         let orientation = force.y.atan2(force.x);
-                        physics.set_angles(orientation, 0.0, 0.0);
+                        physics.set_angles_on_object(obj_write, orientation, 0.0, 0.0);
                         obj_write.set_model_condition_flags(MAKE_MODELCONDITION_MASK!(
                             MODELCONDITION_EXPLODED_FLAILING
                         ))?;

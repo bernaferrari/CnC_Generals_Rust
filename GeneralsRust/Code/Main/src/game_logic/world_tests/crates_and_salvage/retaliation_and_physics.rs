@@ -3743,3 +3743,145 @@ fn private_face_uses_cpp_is_mobile_gate_not_can_move() {
     assert!(!logic.private_face_object(imm, vid));
     assert!(!logic.private_face_position(imm, Vec3::ONE));
 }
+
+/// cnc-ig7n: Thrust velocity is stored in units/sec (30x per-frame), so the 30x
+/// lift scaling in apply_surface_relative_lift produces the exact same per-frame
+/// altitude delta as non-Thrust appearances.
+#[test]
+fn thrust_and_non_thrust_surface_relative_lift_produce_same_altitude_delta() {
+    use crate::game_logic::{
+        KindOf, LocomotorAppearance, LocomotorBehaviorZ, Object, ObjectId, Team, ThingTemplate,
+    };
+    use glam::Vec3;
+
+    let make = |id: u32, appearance: LocomotorAppearance| {
+        let mut t = ThingTemplate::new("LiftParity");
+        t.add_kind_of(KindOf::Vehicle);
+        let mut o = Object::new(t, ObjectId(id), Team::USA);
+        let mut binding = crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding(
+            "BasicHumanLocomotor",
+        )
+        .expect("fixture locomotor");
+        binding.max_lift = 3.0;
+        binding.max_lift_damaged = 3.0;
+        o.selected_locomotor_definition = Some(binding);
+        o.loco_appearance = appearance;
+        o.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+        o.loco_preferred_height = 50.0;
+        o.loco_preferred_height_damping = 1.0;
+        o.max_lift = 3.0;
+        o.speed_limit_z = 20.0;
+        o.physics_mass = 2.0;
+        o.set_position(Vec3::new(0.0, 10.0, 0.0));
+        o.movement.velocity = Vec3::ZERO;
+        o
+    };
+
+    let mut thrust = make(9901, LocomotorAppearance::Thrust);
+    let mut hover = make(9902, LocomotorAppearance::Hover);
+
+    assert!(thrust.handle_behavior_z(0.0, None, 0));
+    assert!(hover.handle_behavior_z(0.0, None, 0));
+
+    let mut events = crate::game_logic::HostHealthEvents::default();
+    let _ = thrust.tick_physics_motion_step(0, 0.0, &mut events);
+    let _ = hover.tick_physics_motion_step(0, 0.0, &mut events);
+
+    assert!(
+        thrust.get_position().y > 10.0 && hover.get_position().y > 10.0,
+        "both appearances must gain altitude when below preferred height (thrust={}, hover={})",
+        thrust.get_position().y,
+        hover.get_position().y
+    );
+    assert!(
+        (thrust.get_position().y - hover.get_position().y).abs() < 1e-4,
+        "thrust y={} must equal hover y={} after one lift+physics frame",
+        thrust.get_position().y,
+        hover.get_position().y
+    );
+}
+
+/// cnc-5id7: Ground appearances (Legs/Treads/Wheels/Other) must always scrub
+/// horizontal velocity on maintain even when BehaviorZ is non-default.
+#[test]
+fn maintain_scrubs_ground_appearance_even_with_non_default_behavior_z() {
+    use crate::game_logic::{
+        KindOf, LocomotorAppearance, LocomotorBehaviorZ, Object, ObjectId, Team, ThingTemplate,
+    };
+    use glam::Vec3;
+    let mut t = ThingTemplate::new("GroundSurfaceRel");
+    t.add_kind_of(KindOf::Vehicle);
+    let mut o = Object::new(t, ObjectId(9903), Team::USA);
+    o.loco_appearance = LocomotorAppearance::Treads;
+    o.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    o.movement.velocity = Vec3::new(8.0, 0.0, -4.0);
+    o.motive_force_expires = 10;
+    let _ = o.loco_maintain_current_position(0.0, 1.0 / 30.0, 0);
+    assert!(
+        o.movement.velocity.x.abs() < 1e-5 && o.movement.velocity.z.abs() < 1e-5,
+        "ground appearance with SurfaceRelativeHeight must still scrub 2D vel, got {:?}",
+        o.movement.velocity
+    );
+}
+
+/// cnc-s2dy: fixInvalidPosition uses C++ 3x3 vote, already-leaving veto (>0.25),
+/// extra sqrt(-dot)*mass push, does not skip Aircraft, and leaves force pending.
+#[test]
+fn fix_invalid_position_matches_cpp_3x3_veto_and_pending_accel() {
+    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
+    use glam::Vec3;
+
+    // Aircraft is not exempt in C++ (only Dozer is).
+    let mut t = ThingTemplate::new("AirUnstick");
+    t.add_kind_of(KindOf::Aircraft);
+    let mut o = Object::new(t, ObjectId(9904), Team::USA);
+    o.physics_mass = 5.0;
+    o.cell_is_cliff = true;
+    o.set_orientation(0.0); // facing +X, so forward half-plane (+X) is invalid.
+
+    // Already leaving (-X velocity => dot > 0.25) -> vetoed!
+    o.movement.velocity = Vec3::new(-2.0, 0.0, 0.0);
+    assert!(
+        !o.fix_invalid_position(0),
+        "already-leaving unit must be vetoed by dot > 0.25"
+    );
+    assert_eq!(o.physics_accel, Vec3::ZERO);
+
+    // Moving into invalid (+X velocity => dot < 0) -> applies extra sqrt(-dot)*mass + correction
+    // as pending acceleration (velocity unchanged until physics tick).
+    o.movement.velocity = Vec3::new(4.0, 0.0, 0.0);
+    assert!(o.fix_invalid_position(0));
+    assert_eq!(
+        o.movement.velocity,
+        Vec3::new(4.0, 0.0, 0.0),
+        "fixInvalidPosition must leave force pending on physics_accel, not integrate immediately"
+    );
+    // 3x3 vote on x>=0 invalid yields dx_acc = -3 => correction.x = -3*mass/5 = -3,
+    // plus extra push -sqrt(4)*mass = -10 => total force.x = -13, accel.x = -13/5 = -2.6.
+    assert!(
+        (o.physics_accel.x - (-2.6)).abs() < 1e-4,
+        "expected accel.x = -2.6, got {}",
+        o.physics_accel.x
+    );
+}
+
+/// cnc-eb6s & cnc-wvwp: Host add_velocity keeps cached vel_mag, and
+/// apply_physics_force rejects only NaN (admitting infinity).
+#[test]
+fn host_add_velocity_keeps_vel_mag_and_force_admits_infinity() {
+    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
+    use glam::Vec3;
+    let mut t = ThingTemplate::new("HostPhysParity");
+    t.add_kind_of(KindOf::Vehicle);
+    let mut o = Object::new(t, ObjectId(9905), Team::USA);
+    o.movement.velocity = Vec3::new(3.0, 0.0, 4.0);
+    assert!((o.velocity_magnitude() - 5.0).abs() < 1e-5);
+    o.add_velocity(Vec3::new(10.0, 0.0, 0.0));
+    assert!((o.velocity_magnitude() - 5.0).abs() < 1e-5);
+
+    o.physics_accel = Vec3::ZERO;
+    o.apply_physics_force(Vec3::new(f32::NAN, 0.0, 0.0), 0);
+    assert_eq!(o.physics_accel, Vec3::ZERO);
+    o.apply_physics_force(Vec3::new(f32::INFINITY, 0.0, 0.0), 0);
+    assert!(o.physics_accel.x.is_infinite());
+}

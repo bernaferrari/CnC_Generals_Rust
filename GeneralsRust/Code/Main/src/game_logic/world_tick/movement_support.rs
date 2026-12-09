@@ -3595,53 +3595,8 @@ fn try_fix_invalid_position_3x3(
     surfaces: u32,
     frame: u32,
 ) -> bool {
-    if obj.is_dozer || obj.is_kind_of(crate::game_logic::KindOf::Dozer) {
-        return false;
-    }
-    let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-    let pos = obj.get_position();
-    let mut dx_acc = 0.0f32;
-    let mut dz_acc = 0.0f32;
-    for j in -1i32..=1 {
-        for i in -1i32..=1 {
-            let check = Vec3::new(pos.x + (i as f32) * cell, pos.y, pos.z + (j as f32) * cell);
-            if !valid_movement_terrain_at(grid, surfaces, check, obj.pathfind_layer) {
-                if i < 0 {
-                    dx_acc += 1.0;
-                }
-                if i > 0 {
-                    dx_acc -= 1.0;
-                }
-                if j < 0 {
-                    dz_acc += 1.0;
-                }
-                if j > 0 {
-                    dz_acc -= 1.0;
-                }
-            }
-        }
-    }
-    if dx_acc == 0.0 && dz_acc == 0.0 {
-        return false;
-    }
-    let mass = obj.physics_get_mass();
-    let correction = glam::Vec3::new(dx_acc * mass / 5.0, 0.0, dz_acc * mass / 5.0);
-    let len = (correction.x * correction.x + correction.z * correction.z).sqrt();
-    let (nx, nz) = if len > 0.0001 {
-        (correction.x / len, correction.z / len)
-    } else {
-        (0.0, 0.0)
-    };
-    let v = obj.movement.velocity;
-    let dot = v.x * nx + v.z * nz;
-    if dot > 0.25 {
-        return false;
-    }
-    if dot < 0.0 {
-        let mag = (-dot).sqrt();
-        obj.apply_motive_force(glam::Vec3::new(nx * mag * mass, 0.0, nz * mag * mass), frame);
-    }
-    obj.apply_motive_force(correction, frame);
-
-    true
+    let layer = obj.pathfind_layer;
+    obj.fix_invalid_position_with(frame, |check| {
+        valid_movement_terrain_at(grid, surfaces, check, layer)
+    })
 }

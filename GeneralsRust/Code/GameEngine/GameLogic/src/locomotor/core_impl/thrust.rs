@@ -111,13 +111,43 @@ impl Locomotor {
         current_speed: Real,
         condition: BodyDamageType,
     ) -> (Coord3D, Real, Real) {
+        let forward = Coord3D::new(current_angle.cos(), current_angle.sin(), 0.0);
+        let cur_vel = forward * current_speed;
+        self.move_towards_position_thrust_physics_3d(
+            current_pos,
+            current_angle,
+            forward,
+            cur_vel,
+            goal_pos,
+            on_path_dist_to_goal,
+            desired_speed,
+            condition,
+        )
+    }
+
+    /// 3-D Thrust mover matching C++ Locomotor.cpp:1891-2004 using the real
+    /// transform X-vector (`forward`) and 3-D physics velocity (`cur_vel`).
+    pub(crate) fn move_towards_position_thrust_physics_3d(
+        &mut self,
+        current_pos: Coord3D,
+        current_angle: Real,
+        forward: Coord3D,
+        cur_vel: Coord3D,
+        goal_pos: Coord3D,
+        on_path_dist_to_goal: Real,
+        desired_speed: Real,
+        condition: BodyDamageType,
+    ) -> (Coord3D, Real, Real) {
         let max_speed = self.get_max_speed_for_condition(condition);
         let mut desired_speed = desired_speed.clamp(self.template.min_speed, max_speed);
+        let forward_dir = unit_or_x(forward);
+        // C++ Locomotor.cpp:1897: actualForwardSpeed = physics->getForwardSpeed3D().
+        let actual_forward_speed = cur_vel.dot(forward_dir);
         let braking = self.get_braking();
 
         if braking > 0.0 {
             let slow_down_dist =
-                Self::calc_slow_down_dist(current_speed, self.template.min_speed, braking);
+                Self::calc_slow_down_dist(actual_forward_speed, self.template.min_speed, braking);
             if on_path_dist_to_goal < slow_down_dist && !self.no_slow_down_approaching_dest() {
                 desired_speed = self.template.min_speed;
             }
@@ -131,14 +161,7 @@ impl Locomotor {
             local_goal_pos.z = current_pos.z + delta * self.preferred_height_damping;
         }
 
-        let forward = Coord3D::new(current_angle.cos(), current_angle.sin(), 0.0);
-        let heading_vel = Coord3D::new(
-            current_angle.cos() * current_speed,
-            current_angle.sin() * current_speed,
-            0.0,
-        );
-
-        let speed_delta = desired_speed - current_speed;
+        let speed_delta = desired_speed - actual_forward_speed;
         let max_accel = if speed_delta > 0.0 || braking == 0.0 {
             self.get_max_acceleration(condition)
         } else {
@@ -148,10 +171,10 @@ impl Locomotor {
 
         let desired_thrust_dir = self.calc_direction_to_apply_thrust(
             current_pos,
-            heading_vel,
+            cur_vel,
             local_goal_pos,
             max_accel,
-            forward,
+            forward_dir,
         );
         let max_thrust_angle = if max_turn_rate > 0.0 {
             self.template.max_thrust_angle
@@ -159,21 +182,20 @@ impl Locomotor {
             0.0
         };
         let (thrust_dir, thrust_angle) =
-            try_to_rotate_vector3d(max_thrust_angle, forward, desired_thrust_dir);
+            try_to_rotate_vector3d(max_thrust_angle, forward_dir, desired_thrust_dir);
 
         let mut desired_angle = current_angle;
-        if current_speed.abs() > 1.0e-4 || thrust_dir.length_squared() > 1.0e-8 {
+        if cur_vel.length_squared() > 1.0e-8 || thrust_dir.length_squared() > 1.0e-8 {
             let mut orient = if self.is_braking() {
                 max_turn_rate *= 3.0;
                 local_goal_pos - current_pos
             } else {
-                heading_vel
+                cur_vel
             };
             if orient.length_squared() < 1.0e-8 {
                 orient = thrust_dir;
             }
             desired_angle = orient.y.atan2(orient.x);
-
         }
 
         let mut max_forward_speed = max_speed;
@@ -181,12 +203,13 @@ impl Locomotor {
             max_forward_speed = 0.01;
         }
         let damping = (max_accel / max_forward_speed).clamp(0.0, 1.0);
-        let accel_vec = thrust_dir * max_accel - heading_vel * damping;
-        self.last_motive_accel = accel_vec;
-
         let acceleration = if speed_delta != 0.0 || thrust_angle != 0.0 {
-            accel_vec.x * current_angle.cos() + accel_vec.y * current_angle.sin()
+            // C++ Locomotor.cpp:1989-1999: 3-D accelVec feeds force.x/y/z.
+            let accel_vec = thrust_dir * max_accel - cur_vel * damping;
+            self.last_motive_accel = accel_vec;
+            accel_vec.dot(forward_dir)
         } else {
+            self.last_motive_accel = Coord3D::new(0.0, 0.0, 0.0);
             0.0
         };
 

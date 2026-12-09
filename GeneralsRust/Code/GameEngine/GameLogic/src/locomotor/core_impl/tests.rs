@@ -909,4 +909,143 @@ mod tests {
             "Wings must not raise desiredSpeed to min_turn_speed (Locomotor.cpp:2326-2404)"
         );
     }
+
+    /// cnc-bmzk: C++ moveTowardsPositionWings delegates to moveTowardsPositionOther
+    /// with no rudder/elevator clamp or circling heading rewrite.
+    #[test]
+    fn wings_move_towards_ignores_circling_radius_and_rudder_correction() {
+        let mut template = LocomotorTemplate::new_wings("ParityJet".to_string());
+        template.circling_radius = 100.0;
+        template.rudder_correction_degree = 5.0;
+        template.rudder_correction_rate = 0.01;
+        template.elevator_correction_degree = 1.0;
+        template.max_turn_rate = 1.0;
+        let mut loco = Locomotor::new(Arc::new(template));
+
+        // Goal is inside circling_radius (20 < 100) and 45 deg off heading.
+        let target = Coord3D::new(20.0, 20.0, 50.0);
+        let (_, desired_angle, _) = loco.move_towards_position_wings_physics(
+            Coord3D::ZERO,
+            0.0,
+            target,
+            20.0,
+            10.0,
+            5.0,
+            BodyDamageType::Pristine,
+        );
+        let expected = std::f32::consts::FRAC_PI_4;
+        assert!(
+            (desired_angle - expected).abs() < 1.0e-4,
+            "wings moveTowards must aim straight at target even inside circling_radius with rudder_correction_degree set, got {desired_angle}"
+        );
+        // step_angle must use max_turn_rate, not rudder_correction_rate.
+        let stepped = loco.step_angle(0.0, expected, BodyDamageType::Pristine, 1.0);
+        assert!(
+            (stepped - expected).abs() < 1.0e-4,
+            "rudder_correction_rate must not throttle locomotor turn rate, got {stepped}"
+        );
+    }
+
+    /// cnc-hs7h: C++ moveTowardsPositionThrust operates in 3-D (3-D forward,
+    /// 3-D velocity, and non-zero vertical acceleration).
+    #[test]
+    fn thrust_mover_uses_3d_forward_velocity_and_applies_vertical_accel() {
+        let mut template = LocomotorTemplate::new_thrust("ParityChopper".to_string());
+        template.max_speed = 10.0;
+        template.acceleration = 4.0;
+        template.braking = 4.0;
+        template.max_turn_rate = 1.0;
+        template.max_thrust_angle = std::f32::consts::FRAC_PI_2;
+        let mut loco = Locomotor::new(Arc::new(template));
+        loco.set_flag(FLAG_PRECISE_Z_POS, true);
+
+        // Climbing toward a goal straight above + forward.
+        let forward = Coord3D::new(0.6, 0.0, 0.8);
+        let cur_vel = Coord3D::new(1.0, 0.0, 2.0);
+        let goal = Coord3D::new(50.0, 0.0, 100.0);
+        let _ = loco.move_towards_position_thrust_physics_3d(
+            Coord3D::new(0.0, 0.0, 10.0),
+            0.0,
+            forward,
+            cur_vel,
+            goal,
+            100.0,
+            10.0,
+            BodyDamageType::Pristine,
+        );
+        assert!(
+            loco.last_motive_accel.z.abs() > 0.1,
+            "3-D thrust mover must produce non-zero vertical acceleration, got {:?}",
+            loco.last_motive_accel
+        );
+    }
+
+    /// cnc-pyiw & cnc-9g2q: Treads/Wheels/Climber apply motive force along the
+    /// post-turn facing; Hover/Wings/Other apply force along pre-rotation facing.
+    #[test]
+    fn appearance_force_direction_matches_cpp_pre_vs_post_turn() {
+        let goal = Coord3D::new(86.60254, 50.0, 0.0); // +30 deg (~0.5236 rad) from facing 0.
+
+        // Treads: rotates by max_turn_rate (0.2 rad), then applies force at 0.2 rad.
+        let mut treads_t = LocomotorTemplate::new_tracked("ParityTank".to_string());
+        treads_t.max_turn_rate = 0.2;
+        treads_t.acceleration = 5.0;
+        treads_t.max_speed = 10.0;
+        let mut treads = Locomotor::new(Arc::new(treads_t));
+        let _ = treads.dispatch_appearance_move(
+            Coord3D::ZERO,
+            0.0,
+            0.0,
+            goal,
+            100.0,
+            10.0,
+            BodyDamageType::Pristine,
+            1.0,
+            crate::common::PathfindLayerEnum::Ground,
+            0.0,
+            10.0,
+            None,
+            None,
+        );
+        assert!(
+            treads.last_motive_accel.length() > 0.0,
+            "treads should apply non-zero acceleration at 30 deg goal"
+        );
+        let treads_dir = treads.last_motive_accel.y.atan2(treads.last_motive_accel.x);
+        assert!(
+            (treads_dir - 0.2).abs() < 1.0e-4,
+            "treads must apply force along post-turn angle (0.2), got {treads_dir}"
+        );
+
+        // Hover: delegates to Other, capturing dirToApplyForce BEFORE turning (0.0 rad).
+        let mut hover_t = LocomotorTemplate::new_hover("ParityHover".to_string());
+        hover_t.max_turn_rate = 0.2;
+        hover_t.acceleration = 5.0;
+        hover_t.max_speed = 10.0;
+        let mut hover = Locomotor::new(Arc::new(hover_t));
+        let _ = hover.dispatch_appearance_move(
+            Coord3D::ZERO,
+            0.0,
+            0.0,
+            goal,
+            100.0,
+            10.0,
+            BodyDamageType::Pristine,
+            1.0,
+            crate::common::PathfindLayerEnum::Ground,
+            0.0,
+            10.0,
+            None,
+            None,
+        );
+        assert!(
+            hover.last_motive_accel.length() > 0.0,
+            "hover should apply non-zero acceleration at 30 deg goal"
+        );
+        let hover_dir = hover.last_motive_accel.y.atan2(hover.last_motive_accel.x);
+        assert!(
+            hover_dir.abs() < 1.0e-4,
+            "hover must apply force along pre-turn angle (0.0), got {hover_dir}"
+        );
+    }
 }

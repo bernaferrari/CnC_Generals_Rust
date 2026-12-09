@@ -678,7 +678,7 @@ impl LegacyGenericObjectCreation for GenericObjectCreationNugget {
         }
 
         // Re-acquire read lock for physics operations
-        let obj_read = if needs_relock {
+        let mut obj_read = if needs_relock {
             match obj.read() {
                 Ok(guard) => guard,
                 Err(_) => return,
@@ -719,6 +719,7 @@ impl LegacyGenericObjectCreation for GenericObjectCreationNugget {
                 | DebrisDisposition::RANDOM_FORCE,
         ) {
             if let Some(physics) = obj_read.get_physics() {
+                drop(obj_read);
                 if !self.name_are_objects {
                     physics.set_mass(self.mass);
                 }
@@ -743,6 +744,10 @@ impl LegacyGenericObjectCreation for GenericObjectCreationNugget {
                 physics.set_yaw_rate(yaw);
                 physics.set_roll_rate(roll);
                 physics.set_pitch_rate(pitch);
+                obj_read = match obj.read() {
+                    Ok(guard) => guard,
+                    Err(_) => return,
+                };
             }
         }
 

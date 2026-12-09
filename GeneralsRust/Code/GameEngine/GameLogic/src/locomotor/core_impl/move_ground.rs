@@ -594,28 +594,16 @@ impl Locomotor {
         // C++ Locomotor.cpp:2344-2366: ULTRA_ACCURATE slide-into-place logic
         // When close enough, don't turn -- just slide in the right direction.
         // C++ uses dirToApplyForce directly toward goal instead of unit direction vector.
+        // C++ moveTowardsPositionWings / moveTowardsPositionHover delegate directly
+        // to moveTowardsPositionOther with no rudder/elevator/circling heading bend.
         let mut goal_speed = desired_speed;
-        let mut desired_angle = if matches!(
-            self.template.appearance,
-            LocomotorAppearance::Wings | LocomotorAppearance::Thrust
-        ) {
-            self.apply_air_corrections(
-                current_angle,
-                self.apply_wings_circling(
-                    current_pos,
-                    goal_pos,
-                    (goal_pos.y - current_pos.y).atan2(goal_pos.x - current_pos.x),
-                ),
-            )
-        } else {
-            self.desired_angle_with_pivot(
-                current_pos,
-                current_angle,
-                goal_pos,
-                self.is_braking(),
-                pivot_radius,
-            )
-        };
+        let mut desired_angle = self.desired_angle_with_pivot(
+            current_pos,
+            current_angle,
+            goal_pos,
+            self.is_braking(),
+            pivot_radius,
+        );
 
         self.set_flag(FLAG_SLIDING_INTO_PLACE, false);
         if self.is_ultra_accurate() {

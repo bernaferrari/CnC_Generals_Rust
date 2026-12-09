@@ -440,7 +440,8 @@ impl Object {
     /// When motive, only lateral component (perp to unit facing) is accepted.
     /// Host XZ ground plane maps C++ XY; world Y is vertical.
     pub fn apply_physics_force(&mut self, force: glam::Vec3, frame: u32) {
-        if !force.x.is_finite() || !force.y.is_finite() || !force.z.is_finite() {
+        // C++ PhysicsUpdate.cpp:298-303: reject only NaN, not infinity.
+        if force.x.is_nan() || force.y.is_nan() || force.z.is_nan() {
             return;
         }
         let mut mod_force = force;
@@ -783,6 +784,13 @@ impl Object {
         let preferred = p.y + delta;
         let lift = self.calc_lift_to_use_at_pt(p.y, preferred);
         if lift != 0.0 {
+            // C++ Locomotor.cpp:2281/2314 applies `liftToUse * mass` in
+            // units/frame^2. In Main, LocomotorAppearance::Thrust stores
+            // `movement.velocity` in units/second (30x per-frame; see
+            // `calc_lift_to_use_at_pt` v.y/30, `integrate_physics_force_phase`
+            // gravity*30, `finish_thrust_force` accel*30, and `contact.rs`
+            // v/30), so scaling Thrust lift force by 30 yields the exact same
+            // per-frame altitude delta as every other appearance and C++.
             let force_y = lift
                 * self.physics_get_mass()
                 * if self.loco_appearance == LocomotorAppearance::Thrust {
@@ -861,22 +869,14 @@ impl Object {
             _ => {}
         }
 
-        // Ground-appearance residual: scrub horizontal velocity (legs/treads/wheels).
-        let airborne_loco = self.is_kind_of(crate::game_logic::KindOf::Aircraft)
-            || matches!(
-                self.loco_behavior_z,
-                LocomotorBehaviorZ::SurfaceRelativeHeight
-                    | LocomotorBehaviorZ::SmoothRelativeToHighestLayer
-                    | LocomotorBehaviorZ::AbsoluteHeight
-                    | LocomotorBehaviorZ::FixedSurfaceRelativeHeight
-                    | LocomotorBehaviorZ::FixedAbsoluteHeight
-                    | LocomotorBehaviorZ::RelativeToGroundAndBuildings
-            );
-        if !airborne_loco {
-            self.scrub_velocity_2d(0.0);
-        }
+        // C++ Locomotor.cpp:2440-2470 & 2579-2588:
+        // Legs/Climber/Wheels/Motorcycle/Treads/Other all forward to
+        // maintainCurrentPositionOther, which scrubs horizontal velocity
+        // regardless of BehaviorZ or Aircraft KindOf.
+        // handleBehaviorZ runs afterwards and handles Z requiresConstantCalling.
+        self.scrub_velocity_2d(0.0);
 
-        airborne_loco
+        matches!(self.loco_appearance, LocomotorAppearance::Other)
     }
 
     /// C++ Locomotor.cpp:2420-2474: appearance, then altitude at maintainPos.
@@ -1600,43 +1600,85 @@ impl Object {
         }
     }
 
-    /// C++ Locomotor::fixInvalidPosition residual.
-    ///
-    /// Fail-closed without full pathfinder neighbor scan: when
-    /// `on_invalid_movement_terrain` or cliff cell, push toward valid via motive force.
+    /// C++ `Locomotor::fixInvalidPosition` (Locomotor.cpp:1500-1562):
+    /// Dozer exempt only, 3×3 neighbor validity vote, `correction = (dx, dz) * mass / 5`,
+    /// skip when already leaving (`dot > 0.25`), extra `sqrt(-dot) * mass` push when
+    /// moving further into invalid terrain (`dot < 0`), and leave forces pending on
+    /// `physics_accel` via `apply_motive_force`.
+    pub fn fix_invalid_position_with(
+        &mut self,
+        frame: u32,
+        is_valid: impl Fn(glam::Vec3) -> bool,
+    ) -> bool {
+        if self.is_dozer || self.is_kind_of(crate::game_logic::KindOf::Dozer) {
+            return false;
+        }
+        let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
+        let pos = self.get_position();
+        let mut dx_acc = 0.0f32;
+        let mut dz_acc = 0.0f32;
+        for j in -1i32..=1 {
+            for i in -1i32..=1 {
+                let check =
+                    glam::Vec3::new(pos.x + (i as f32) * cell, pos.y, pos.z + (j as f32) * cell);
+                if !is_valid(check) {
+                    if i < 0 {
+                        dx_acc += 1.0;
+                    }
+                    if i > 0 {
+                        dx_acc -= 1.0;
+                    }
+                    if j < 0 {
+                        dz_acc += 1.0;
+                    }
+                    if j > 0 {
+                        dz_acc -= 1.0;
+                    }
+                }
+            }
+        }
+        if dx_acc == 0.0 && dz_acc == 0.0 {
+            return false;
+        }
+        let mass = self.physics_get_mass();
+        let correction = glam::Vec3::new(dx_acc * mass / 5.0, 0.0, dz_acc * mass / 5.0);
+        let len = (correction.x * correction.x + correction.z * correction.z).sqrt();
+        let (nx, nz) = if len > 0.0001 {
+            (correction.x / len, correction.z / len)
+        } else {
+            (0.0, 0.0)
+        };
+        let v = self.movement.velocity;
+        let dot = v.x * nx + v.z * nz;
+        if dot > 0.25 {
+            return false;
+        }
+        if dot < 0.0 {
+            let mag = (-dot).sqrt();
+            self.apply_motive_force(glam::Vec3::new(nx * mag * mass, 0.0, nz * mag * mass), frame);
+        }
+        self.apply_motive_force(correction, frame);
+        true
+    }
+
+    /// Grid-less fallback for `Object::update_movement` when only `cell_is_cliff`
+    /// or `on_invalid_movement_terrain` flags are populated. Delegates to the
+    /// exact C++ 3×3 kernel (`fix_invalid_position_with`) treating the forward
+    /// half-plane along facing as the invalid region.
     pub fn fix_invalid_position(&mut self, frame: u32) -> bool {
-        if self.is_dozer || self.is_kind_of(crate::game_logic::KindOf::Aircraft) {
+        if self.is_dozer || self.is_kind_of(crate::game_logic::KindOf::Dozer) {
             return false;
         }
         if !self.on_invalid_movement_terrain && !self.cell_is_cliff {
             return false;
         }
-        // Push opposite current lateral velocity if sinking into obstacle; else nudge
-        // along facing residual (C++ 3×3 neighbor vote simplified).
-        let mass = self.physics_get_mass();
-        let v = self.movement.velocity;
-        let speed2 = v.x * v.x + v.z * v.z;
-        if speed2 > 0.01 {
-            let inv = 1.0 / speed2.sqrt();
-            let nx = -v.x * inv;
-            let nz = -v.z * inv;
-            // If already leaving (dot with correction > 0.25), skip.
-            let leaving = v.x * nx + v.z * nz; // nx opposite vel so leaving is negative of progress
-            // correction direction is opposite into-invalid → along -velocity when moving in
-            if leaving > 0.25 {
-                return false;
-            }
-            let force = glam::Vec3::new(nx * mass / 5.0, 0.0, nz * mass / 5.0);
-            self.apply_motive_force(force, frame);
-            self.integrate_locomotor_horizontal_accel();
-            return true;
-        }
-        // Stationary on invalid: nudge along facing.
-        let d = self.unit_direction_vector_2d();
-        let force = glam::Vec3::new(d.x * mass / 5.0, 0.0, d.y * mass / 5.0);
-        self.apply_motive_force(force, frame);
-        self.integrate_locomotor_horizontal_accel();
-        true
+        let origin = self.get_position();
+        let dir = self.unit_direction_vector_2d();
+        self.fix_invalid_position_with(frame, |check| {
+            let rel_x = check.x - origin.x;
+            let rel_z = check.z - origin.z;
+            rel_x * dir.x + rel_z * dir.y < 0.0
+        })
     }
 
     pub(in crate::game_logic) fn prepare_wings_maintain(&mut self, frame: u32) -> Option<(glam::Vec3, f32)> {
@@ -2179,10 +2221,10 @@ impl Object {
         other.invalidate_velocity_magnitude();
     }
 
-    /// C++ PhysicsBehavior::addVelocityTo residual.
+    /// C++ PhysicsBehavior::addVelocityTo residual (PhysicsUpdate.cpp:1051-1055):
+    /// adds velocity without invalidating the cached velocity magnitude.
     pub fn add_velocity(&mut self, vel: glam::Vec3) {
         self.movement.velocity += vel;
-        self.invalidate_velocity_magnitude();
     }
 }
 
