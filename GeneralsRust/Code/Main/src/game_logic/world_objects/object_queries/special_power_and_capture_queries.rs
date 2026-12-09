@@ -604,14 +604,25 @@ impl GameLogic {
             }
         }
         for (player_id, template) in authored_ready {
-            let source = self.objects.registered_values().find(|obj|
-                self.player_owner_for_host_object(obj) == Some(player_id)
-                    && obj.thing().template.special_power_modules.iter().any(|module|
-                        module.shared_n_sync && module.public_timer
-                            && module.special_power_template.eq_ignore_ascii_case(&template)))
-                .map(|obj| obj.id);
-            if let Some(source) = source {
-                self.try_eva_superweapon_ready_for_source(source);
+            let source = self.objects.registered_values().find_map(|obj| {
+                if self.player_owner_for_host_object(obj) != Some(player_id) {
+                    return None;
+                }
+                obj.thing()
+                    .template
+                    .special_power_modules
+                    .iter()
+                    .find(|module| {
+                        module.shared_n_sync
+                            && module.public_timer
+                            && module
+                                .special_power_template
+                                .eq_ignore_ascii_case(&template)
+                    })
+                    .map(|module| (obj.id, module.source_index))
+            });
+            if let Some((source_id, module_index)) = source {
+                self.try_eva_superweapon_ready_for_source_module(source_id, module_index);
             }
         }
         for (player_id, name) in ready_events {

@@ -231,6 +231,9 @@ pub(crate) struct ClientVisualState {
     /// name the GameClient concrete type; installation and downcasting both
     /// happen in GameClient, scoped to this world rather than the process.
     pub(crate) legacy_tracer_ray_owner: Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
+    /// Type-erased per-world bridge FX pending queue (light pulses and particle
+    /// system spawns emitted through `FXListManagerInterface`).
+    pub(crate) bridge_fx_pending: Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
 }
 
 impl Default for ClientVisualState {
@@ -259,8 +262,36 @@ impl Default for ClientVisualState {
             preload_asset_hook: Mutex::new(None),
             receives_dynamic_lights_hook: Mutex::new(None),
             legacy_tracer_ray_owner: Mutex::new(None),
+            bridge_fx_pending: Mutex::new(None),
         }
     }
+}
+
+pub fn bridge_fx_pending_in(
+    world: &Arc<crate::system::engine_stores::WorldServices>,
+) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+    world
+        .client_visuals()
+        .bridge_fx_pending
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
+}
+
+pub fn get_or_init_bridge_fx_pending_in<T: Default + Send + Sync + 'static>(
+    world: &Arc<crate::system::engine_stores::WorldServices>,
+) -> Arc<T> {
+    let mut slot = world
+        .client_visuals()
+        .bridge_fx_pending
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if let Some(existing) = slot.as_ref().and_then(|v| v.clone().downcast::<T>().ok()) {
+        return existing;
+    }
+    let created = Arc::new(T::default());
+    *slot = Some(Arc::clone(&created) as Arc<dyn std::any::Any + Send + Sync>);
+    created
 }
 
 pub fn install_legacy_tracer_ray_owner_in(

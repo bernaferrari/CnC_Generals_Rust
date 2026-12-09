@@ -344,6 +344,23 @@ impl GameLogic {
         Some((obj.owner_player_id, obj.team, kind))
     }
 
+    fn parsed_superweapon_eva_source_module(
+        &self,
+        source_id: ObjectId,
+        module_index: u32,
+    ) -> Option<(Option<u32>, Team, &'static str)> {
+        let obj = self.objects.get(&source_id)?;
+        let kind = obj
+            .thing()
+            .template
+            .special_power_modules
+            .iter()
+            .find(|module| module.public_timer && module.source_index == module_index)
+            .and_then(|module| module.command_power.as_ref())
+            .and_then(Self::classify_superweapon_eva_power)?;
+        Some((obj.owner_player_id, obj.team, kind))
+    }
+
     /// C++ InGameUI SuperweaponReady EVA residual (own/ally/enemy × type).
 
     /// C++ Player::onStructureConstructionComplete SuperweaponDetected EVA residual.
@@ -646,6 +663,79 @@ impl GameLogic {
     #[cfg(test)]
     fn clear_eva_science_hidden_latch(&mut self, source_id: ObjectId) {
         self.eva_superweapon_science_hidden.remove(&source_id);
+        if let Some(obj) = self.objects.get_mut(&source_id) {
+            obj.authored_public_timer_registered.clear();
+            obj.authored_public_timer_hidden_by_science.clear();
+        }
+    }
+
+    fn eva_superweapon_ready_timer_hidden_for_module(
+        &mut self,
+        source_id: ObjectId,
+        module_index: u32,
+    ) -> bool {
+        if self.script_superweapon_hidden_objects.contains(&source_id) {
+            return true;
+        }
+        self.latch_eva_superweapon_science_hidden_for_module(source_id, module_index)
+    }
+
+    fn latch_eva_superweapon_science_hidden_for_module(
+        &mut self,
+        source_id: ObjectId,
+        module_index: u32,
+    ) -> bool {
+        let Some(obj) = self.objects.get(&source_id) else {
+            return false;
+        };
+        if obj.authored_public_timer_registered.contains(&module_index) {
+            return obj
+                .authored_public_timer_hidden_by_science
+                .contains(&module_index);
+        }
+        let hidden = self.compute_eva_hidden_by_science_for_module_now(source_id, module_index);
+        if let Some(obj) = self.objects.get_mut(&source_id) {
+            obj.authored_public_timer_registered.insert(module_index);
+            if hidden {
+                obj.authored_public_timer_hidden_by_science
+                    .insert(module_index);
+            }
+        }
+        hidden
+    }
+
+    fn compute_eva_hidden_by_science_for_module_now(
+        &self,
+        source_id: ObjectId,
+        module_index: u32,
+    ) -> bool {
+        let Some(obj) = self.objects.get(&source_id) else {
+            return false;
+        };
+        let required = obj
+            .thing()
+            .template
+            .special_power_modules
+            .iter()
+            .find(|module| module.public_timer && module.source_index == module_index)
+            .and_then(|module| {
+                module
+                    .required_science
+                    .as_deref()
+                    .filter(|science| !science.is_empty())
+                    .or_else(|| {
+                        module.command_power.as_ref().and_then(
+                            crate::game_logic::host_special_power_enum_residual::special_power_required_science,
+                        )
+                    })
+            });
+        let Some(req) = required else {
+            return false;
+        };
+        match obj.owner_player_id.and_then(|id| self.players.get(&id)) {
+            Some(player) => !player.has_unlocked_science(req),
+            None => true,
+        }
     }
 
     fn compute_eva_hidden_by_science_now(&self, source_id: ObjectId) -> bool {
@@ -686,22 +776,25 @@ impl GameLogic {
     }
 
     fn eva_player_superweapon_ready_hidden(&mut self, owner_player_id: u32, kind: &str) -> bool {
-        let matching: Vec<ObjectId> = self
+        let matching: Vec<(ObjectId, u32)> = self
             .objects
             .registered()
-            .filter_map(|(id, obj)| {
-                if obj.owner_player_id != Some(owner_player_id) {
-                    return None;
-                }
-                let obj_kind = obj
-                    .thing()
+            .flat_map(|(id, obj)| {
+                let is_owner = obj.owner_player_id == Some(owner_player_id);
+                obj.thing()
                     .template
                     .special_power_modules
                     .iter()
-                    .filter(|module| module.public_timer)
-                    .filter_map(|module| module.command_power.as_ref())
-                    .find_map(Self::classify_superweapon_eva_power);
-                (obj_kind == Some(kind)).then_some(*id)
+                    .filter(move |module| {
+                        is_owner
+                            && module.public_timer
+                            && module
+                                .command_power
+                                .as_ref()
+                                .and_then(Self::classify_superweapon_eva_power)
+                                == Some(kind)
+                    })
+                    .map(move |module| (*id, module.source_index))
             })
             .collect();
         if matching.is_empty() {
@@ -709,7 +802,7 @@ impl GameLogic {
         }
         matching
             .into_iter()
-            .all(|id| self.eva_superweapon_ready_timer_hidden(id))
+            .all(|(id, module_index)| self.eva_superweapon_ready_timer_hidden_for_module(id, module_index))
     }
 
     pub fn try_eva_superweapon_ready(
@@ -773,6 +866,33 @@ impl GameLogic {
             return;
         };
         if self.eva_superweapon_ready_timer_hidden(source_id) {
+            return;
+        }
+        self.try_eva_superweapon_ready_kind(owner_player_id, owner_team, kind);
+    }
+
+    /// Per-`SuperweaponInfo` ready EVA path (`InGameUI.cpp:3503-3617`):
+    /// resolves the exact `module_index` family and per-module science latch so
+    /// an object carrying multiple superweapon modules announces each family as
+    /// its own timer becomes ready.
+    pub fn try_eva_superweapon_ready_for_source_module(
+        &mut self,
+        source_id: ObjectId,
+        module_index: u32,
+    ) {
+        if self
+            .objects
+            .get(&source_id)
+            .is_some_and(|obj| obj.status.under_construction)
+        {
+            return;
+        }
+        let Some((owner_player_id, owner_team, kind)) =
+            self.parsed_superweapon_eva_source_module(source_id, module_index)
+        else {
+            return;
+        };
+        if self.eva_superweapon_ready_timer_hidden_for_module(source_id, module_index) {
             return;
         }
         self.try_eva_superweapon_ready_kind(owner_player_id, owner_team, kind);
@@ -878,6 +998,12 @@ impl GameLogic {
             .special_power_strikes
             .reset_timers_for_source_object(structure_id);
         let _ = self.latch_eva_superweapon_science_hidden(structure_id);
+        for module in modules.iter().filter(|m| m.public_timer) {
+            let _ = self.latch_eva_superweapon_science_hidden_for_module(
+                structure_id,
+                module.source_index,
+            );
+        }
     }
 
     /// C++ Object::updateUpgradeModules — walk the player's completed PLAYER
@@ -1847,6 +1973,70 @@ mod tests {
         // Subsequent ticks must not re-announce while still ready.
         logic.update_construction(&[id], 0.1).unwrap();
         assert_eq!(logic.eva_superweapon_ready, 1);
+    }
+
+    #[test]
+    fn multi_superweapon_object_announces_each_module_independently_on_its_own_timer() {
+        let mut logic = GameLogic::new();
+        let id = spawn_local_particle_cannon(&mut logic, None);
+        {
+            let obj = logic.host_object_mut(id).unwrap();
+            let mut nuke_module = particle_cannon_module(None);
+            nuke_module.source_index = 1;
+            nuke_module.special_power_template = "SuperweaponNeutronMissile".into();
+            nuke_module.command_power =
+                Some(crate::command_system::SpecialPowerType::NuclearMissile);
+            obj.template_mut().special_power_modules.push(nuke_module);
+            obj.authored_special_power_timers.clear();
+            // Module 0 (ParticleCannon) ready in 0.05s; Module 1 (NuclearMissile) ready in 0.25s.
+            obj.authored_special_power_timers.insert(0, (0.05, 0));
+            obj.authored_special_power_timers.insert(1, (0.25, 0));
+            obj.refresh_special_power_aggregate_cooldown();
+            assert!(!obj.special_power_ready);
+        }
+        let _ = logic.take_eva_requests();
+
+        // Tick 1 (0.10s): ParticleCannon becomes ready while NuclearMissile still has 0.15s left.
+        // C++ InGameUI.cpp:3503-3617 announces ParticleCannon immediately without waiting for module 1.
+        logic.update_construction(&[id], 0.1).unwrap();
+        assert!(
+            !logic.objects.get(&id).unwrap().special_power_ready,
+            "aggregate readiness is still false while module 1 is reloading"
+        );
+        assert_eq!(logic.eva_superweapon_ready, 1);
+        assert_eq!(
+            logic.take_eva_requests(),
+            vec![EvaEvent::SuperweaponReadyOwnParticleCannon]
+        );
+
+        // Tick 2 (0.10s): ParticleCannon stays latched, NuclearMissile still has 0.05s left.
+        logic.update_construction(&[id], 0.1).unwrap();
+        assert_eq!(logic.eva_superweapon_ready, 1);
+        assert!(logic.take_eva_requests().is_empty());
+
+        // Tick 3 (0.10s): NuclearMissile becomes ready and announces its own family!
+        logic.update_construction(&[id], 0.1).unwrap();
+        assert_eq!(logic.eva_superweapon_ready, 2);
+        assert_eq!(
+            logic.take_eva_requests(),
+            vec![EvaEvent::SuperweaponReadyOwnNuke]
+        );
+
+        // Re-arm only ParticleCannon: latch resets for module 0 only, then re-announces once ready.
+        logic
+            .objects
+            .get_mut(&id)
+            .unwrap()
+            .authored_special_power_timers
+            .insert(0, (0.05, 0));
+        logic.update_construction(&[id], 0.02).unwrap();
+        assert!(logic.take_eva_requests().is_empty());
+        logic.update_construction(&[id], 0.05).unwrap();
+        assert_eq!(logic.eva_superweapon_ready, 3);
+        assert_eq!(
+            logic.take_eva_requests(),
+            vec![EvaEvent::SuperweaponReadyOwnParticleCannon]
+        );
     }
 
     #[test]

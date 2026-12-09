@@ -1014,15 +1014,26 @@ impl Object {
         death_type: crate::game_logic::host_usa_pilot::HostDeathType,
         _audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> bool {
+        let status_bits = self.object_status_mask_for_queries();
+        let veterancy = self.experience.level;
         let ini = match &self.thing.template.authored_instant_death {
             Some(modules) => modules
                 .iter()
-                .find(|module| module.is_applicable(self.status.under_construction, death_type))
+                .find(|module| {
+                    module.is_applicable_with_mux(
+                        self.status.under_construction,
+                        death_type,
+                        veterancy,
+                        status_bits,
+                    )
+                })
                 .cloned(),
-            None => crate::game_logic::host_instant_death::first_applicable_instant_death(
+            None => crate::game_logic::host_instant_death::first_applicable_instant_death_with_mux(
                 &self.template_name,
                 self.status.under_construction,
                 death_type,
+                veterancy,
+                status_bits,
             ),
         };
         let Some(ini) = ini else { return false };

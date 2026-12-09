@@ -1250,6 +1250,10 @@ pub struct Object {
     /// Registration-time science visibility, latched until the row is removed.
     #[serde(default)]
     pub authored_public_timer_hidden_by_science: HashSet<u32>,
+    /// C++ `SuperweaponInfo::m_evaReadyPlayed` per authored special-power module
+    /// (`InGameUI.cpp:3554-3617`), keyed by `module.source_index`.
+    #[serde(default)]
+    pub authored_superweapon_eva_ready_played: HashSet<u32>,
     /// C++ SpecialPowerUpdateInterface overridable destination residual.
     #[serde(default)]
     pub special_power_override_destination: Option<Vec3>,

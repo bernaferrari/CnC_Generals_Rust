@@ -380,3 +380,77 @@ fn bridge_fx_view_services_advances_world_client_random_across_invocations() {
     assert_eq!(second, reference.next_u32());
     assert_eq!(third, reference.next_u32());
 }
+
+#[test]
+fn bridge_fx_light_pulse_and_particle_nuggets_queue_and_flush_into_world_client() {
+    use crate::effects::particle_manager::ParticleSystemTemplate;
+    use game_engine::common::ini::ini_fx_list::{FXNugget as IniNugget, FxRandomVariable};
+
+    let owner = gamelogic::system::engine_stores::new_world_services();
+    let position = Coord3D::new(50.0, 60.0, 2.0);
+    owner.players().write().unwrap().set_local_player_index(0);
+    let shroud = owner.shroud_control();
+    shroud.init_grid(500.0, 500.0).unwrap();
+    shroud.reveal(&position, 100.0, 0b1).unwrap();
+    let visibility = owner.shroud_visibility();
+
+    let mut definition =
+        game_engine::common::ini::ini_fx_list::FXList::new("FX_BridgeLightAndParticles".into());
+    definition.add_nugget(IniNugget::LightPulse {
+        color: (1.0, 0.5, 0.125),
+        radius: 40.0,
+        radius_as_percent_of_object_size: 0.0,
+        increase_frames: 10,
+        decrease_frames: 20,
+    });
+    definition.add_nugget(IniNugget::ParticleSystem {
+        name: "BridgeTestSpark".into(),
+        offset: (0.0, 0.0, 0.0),
+        orient_to_object: false,
+        attach_to_object: false,
+        create_at_ground_height: false,
+        use_callers_radius: false,
+        ricochet: false,
+        count: 1,
+        radius: FxRandomVariable::from(0.0),
+        height: FxRandomVariable::from(0.0),
+        initial_delay: FxRandomVariable::from(0.0),
+        rotate_x: 0.0,
+        rotate_y: 0.0,
+        rotate_z: 0.0,
+    });
+    let fx = FXList::from_definition(&definition);
+
+    // Emit through the bridge path (no thread-local particle manager installed).
+    fx.do_fx_pos_with_visibility_in_world(
+        Some(&position),
+        None,
+        0.0,
+        None,
+        0.0,
+        &visibility,
+        Some(&owner),
+    );
+
+    let mut fx_state = FxClientState::default();
+    let mut particles = crate::effects::particle_manager::ParticleSystemManager::new();
+    particles.register_template(Arc::new(ParticleSystemTemplate::new(
+        "BridgeTestSpark".into(),
+    )));
+
+    let (flushed_lights, flushed_particles) =
+        flush_bridge_fx_effects_for_world(&owner, &mut fx_state, Some(&mut particles));
+    assert_eq!(flushed_lights, 1, "bridge LightPulse must flush into FxClientState");
+    assert_eq!(
+        flushed_particles, 1,
+        "bridge ParticleSystem must flush into ParticleSystemManager"
+    );
+    assert!(
+        !fx_state.scene.lights().is_empty(),
+        "flushed LightPulse must live in FxClientState::scene"
+    );
+    assert!(
+        particles.active_system_count() >= 1,
+        "flushed ParticleSystem must spawn in ParticleSystemManager"
+    );
+}

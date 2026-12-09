@@ -22,8 +22,8 @@ pub use runtime::{FxObservation, FxSource, GameClientFxRuntime, execute_fx_with_
 
 #[path = "fx_view_services.rs"]
 mod view_services;
-pub use view_services::FxViewServices;
-use view_services::with_tactical_fx_view_services;
+pub use view_services::{FxViewServices, flush_bridge_fx_effects_for_world};
+use view_services::{BridgeFxParticleSpawn, enqueue_bridge_particle_spawn, with_tactical_fx_view_services};
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
@@ -236,6 +236,12 @@ fn with_legacy_fx_common<R>(world: Option<&Arc<WorldServices>>, run: impl FnOnce
         Some(world) => game_engine::common::common_services::with_common_services(world.common(), run),
         None => run(),
     }
+}
+
+#[cfg(not(test))]
+#[inline]
+fn with_legacy_fx_common<R>(_world: Option<&Arc<WorldServices>>, run: impl FnOnce() -> R) -> R {
+    run()
 }
 
 fn object_fx_port(
@@ -2031,8 +2037,73 @@ struct ParticleSystemWrapper {
     nugget: ParticleSystemFXNugget,
 }
 
-#[cfg(test)]
 impl ParticleSystemWrapper {
+    fn compute_obj_matrix(
+        &self,
+        position: Coord3D,
+        transform: &Matrix3D,
+        secondary_pos: Option<Coord3D>,
+    ) -> Option<Mat3> {
+        // C++ FXList.cpp:519-529 — ricochet uses attacker→victim only when
+        // secondary is present; otherwise keep the primary object transform.
+        if self.nugget.ricochet {
+            if let Some(secondary_pos) = secondary_pos {
+                let aiming_angle =
+                    (position.y - secondary_pos.y).atan2(position.x - secondary_pos.x);
+                let (s, c) = aiming_angle.sin_cos();
+                return Some(Mat3::from_cols(
+                    Vec3::new(c, s, 0.0),
+                    Vec3::new(-s, c, 0.0),
+                    Vec3::new(0.0, 0.0, 1.0),
+                ));
+            }
+        }
+        Some(particle_fx_basis(transform))
+    }
+
+    fn emit_particle_system(
+        &self,
+        primary_point: Vec3,
+        mtx: Option<Mat3>,
+        object_id: Option<u32>,
+        override_radius: f32,
+        client_random: Option<&mut game_engine::common::random_value::RandomState>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        #[cfg(test)]
+        if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
+            if let Some(manager) = manager_guard.as_mut() {
+                let mut fallback_rng = game_engine::common::random_value::RandomState::default();
+                let rng = client_random.unwrap_or(&mut fallback_rng);
+                let systems = if object_id.is_some() {
+                    self.nugget
+                        .do_fx_obj(primary_point, mtx.as_ref(), object_id, manager, rng)
+                } else {
+                    self.nugget.do_fx_pos(
+                        primary_point,
+                        mtx.as_ref(),
+                        override_radius,
+                        manager,
+                        rng,
+                    )
+                };
+                drop(systems);
+                return;
+            }
+        }
+        let _ = client_random;
+        let _ = enqueue_bridge_particle_spawn(
+            world,
+            BridgeFxParticleSpawn {
+                nugget: self.nugget.clone(),
+                primary: primary_point,
+                matrix: mtx,
+                object_id,
+                override_radius,
+            },
+        );
+    }
+
     fn run_fx_pos(
         &self,
         primary: Option<&Coord3D>,
@@ -2040,118 +2111,76 @@ impl ParticleSystemWrapper {
         _primary_speed: f32,
         _secondary: Option<&Coord3D>,
         override_radius: f32,
-        client_random: &mut game_engine::common::random_value::RandomState,
+        client_random: Option<&mut game_engine::common::random_value::RandomState>,
+        world: Option<&Arc<WorldServices>>,
     ) {
         let Some(primary) = primary else {
             return;
         };
-        let Ok(mut manager_guard) = get_particle_system_manager_mut() else {
-            return;
-        };
-        let Some(manager) = manager_guard.as_mut() else {
-            return;
-        };
         let primary_point = Vec3::new(primary.x, primary.y, primary.z);
-        let mtx = primary_mtx.map(|mtx| particle_fx_basis(&mtx));
-        let systems = self
-            .nugget
-            .do_fx_pos(primary_point, mtx.as_ref(), override_radius, manager, client_random);
-        drop(systems);
+        let mtx = primary_mtx.map(particle_fx_basis);
+        self.emit_particle_system(
+            primary_point,
+            mtx,
+            None,
+            override_radius,
+            client_random,
+            world,
+        );
     }
 
-    fn run_fx_obj(&self, primary: Option<&Object>, secondary: Option<&Object>, client_random: &mut game_engine::common::random_value::RandomState) {
+    fn run_fx_obj(
+        &self,
+        primary: Option<&Object>,
+        secondary: Option<&Object>,
+        client_random: Option<&mut game_engine::common::random_value::RandomState>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
         let Some(primary) = primary else {
             return;
         };
-        let Ok(mut manager_guard) = get_particle_system_manager_mut() else {
-            return;
-        };
-        let Some(manager) = manager_guard.as_mut() else {
-            return;
-        };
-        let position = primary.get_position();
+        let position = *primary.get_position();
         let primary_point = Vec3::new(position.x, position.y, position.z);
-
-        // C++ FXList.cpp:519-529 — ricochet uses attacker→victim only when
-        // secondary is present; otherwise keep the primary object transform.
-        let mtx = if self.nugget.ricochet {
-            if let Some(secondary) = secondary {
-                let secondary_pos = secondary.get_position();
-                let aiming_angle =
-                    (position.y - secondary_pos.y).atan2(position.x - secondary_pos.x);
-                let (s, c) = aiming_angle.sin_cos();
-                Some(Mat3::from_cols(
-                    Vec3::new(c, s, 0.0),
-                    Vec3::new(-s, c, 0.0),
-                    Vec3::new(0.0, 0.0, 1.0),
-                ))
-            } else {
-                Some(particle_fx_basis(&primary.get_transform_matrix()))
-            }
-        } else {
-            Some(particle_fx_basis(&primary.get_transform_matrix()))
-        };
-
-        let object_id = Some(primary.get_id());
-        let systems = self
-            .nugget
-            .do_fx_obj(primary_point, mtx.as_ref(), object_id, manager, client_random);
-        drop(systems);
+        let mtx = self.compute_obj_matrix(
+            position,
+            &primary.get_transform_matrix(),
+            secondary.map(|s| *s.get_position()),
+        );
+        self.emit_particle_system(
+            primary_point,
+            mtx,
+            Some(primary.get_id()),
+            0.0,
+            client_random,
+            world,
+        );
     }
 
     fn run_fx_obj_host(
         &self,
         primary: &generals_presentation::fx::HostFxObjectPose,
         secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
-        client_random: &mut game_engine::common::random_value::RandomState,
+        client_random: Option<&mut game_engine::common::random_value::RandomState>,
+        world: Option<&Arc<WorldServices>>,
     ) {
-        let Ok(mut manager_guard) = get_particle_system_manager_mut() else {
-            return;
-        };
-        let Some(manager) = manager_guard.as_mut() else {
-            return;
-        };
         let position = primary.position;
         let primary_point = Vec3::new(position.x, position.y, position.z);
-        let mtx = if self.nugget.ricochet {
-            if let Some(secondary) = secondary {
-                let secondary_pos = secondary.position;
-                let aiming_angle =
-                    (position.y - secondary_pos.y).atan2(position.x - secondary_pos.x);
-                let (s, c) = aiming_angle.sin_cos();
-                Some(Mat3::from_cols(
-                    Vec3::new(c, s, 0.0),
-                    Vec3::new(-s, c, 0.0),
-                    Vec3::new(0.0, 0.0, 1.0),
-                ))
-            } else {
-                Some(particle_fx_basis(&primary.transform))
-            }
-        } else {
-            Some(particle_fx_basis(&primary.transform))
-        };
-        let systems = self
-            .nugget
-            .do_fx_obj(primary_point, mtx.as_ref(), Some(primary.id), manager, client_random);
-        drop(systems);
+        let mtx = self.compute_obj_matrix(
+            position,
+            &primary.transform,
+            secondary.map(|s| s.position),
+        );
+        self.emit_particle_system(
+            primary_point,
+            mtx,
+            Some(primary.id),
+            0.0,
+            client_random,
+            world,
+        );
     }
 }
 
-#[cfg(not(test))]
-impl FXNugget for ParticleSystemWrapper {
-    // The receiving FX runtime dispatches this definition with its particle manager.
-    fn do_fx_pos(
-        &self,
-        _: Option<&Coord3D>,
-        _: Option<&Matrix3D>,
-        _: f32,
-        _: Option<&Coord3D>,
-        _: f32,
-    ) {
-    }
-}
-
-#[cfg(test)]
 impl FXNugget for ParticleSystemWrapper {
     fn do_fx_pos(
         &self,
@@ -2161,15 +2190,14 @@ impl FXNugget for ParticleSystemWrapper {
         secondary: Option<&Coord3D>,
         override_radius: f32,
     ) {
-        // Ownerless legacy route: no presentation stream is reachable, so the
-        // draws come from a private default stream, never a shared one.
         self.run_fx_pos(
             primary,
             primary_mtx,
             primary_speed,
             secondary,
             override_radius,
-            &mut game_engine::common::random_value::RandomState::default(),
+            None,
+            None,
         );
     }
 
@@ -2188,12 +2216,13 @@ impl FXNugget for ParticleSystemWrapper {
             primary_speed,
             secondary,
             override_radius,
-            &mut view.client_random.borrow_mut(),
+            Some(&mut view.client_random.borrow_mut()),
+            None,
         );
     }
 
     fn do_fx_obj(&self, primary: Option<&Object>, secondary: Option<&Object>) {
-        self.run_fx_obj(primary, secondary, &mut game_engine::common::random_value::RandomState::default());
+        self.run_fx_obj(primary, secondary, None, None);
     }
 
     fn do_fx_obj_with_view(
@@ -2202,7 +2231,12 @@ impl FXNugget for ParticleSystemWrapper {
         secondary: Option<&Object>,
         view: &mut FxViewServices<'_>,
     ) {
-        self.run_fx_obj(primary, secondary, &mut view.client_random.borrow_mut());
+        self.run_fx_obj(
+            primary,
+            secondary,
+            Some(&mut view.client_random.borrow_mut()),
+            None,
+        );
     }
 
     fn do_fx_obj_host(
@@ -2210,7 +2244,7 @@ impl FXNugget for ParticleSystemWrapper {
         primary: &generals_presentation::fx::HostFxObjectPose,
         secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
-        self.run_fx_obj_host(primary, secondary, &mut game_engine::common::random_value::RandomState::default());
+        self.run_fx_obj_host(primary, secondary, None, None);
     }
 
     fn do_fx_obj_host_with_view(
@@ -2219,7 +2253,12 @@ impl FXNugget for ParticleSystemWrapper {
         secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
         view: &mut FxViewServices<'_>,
     ) {
-        self.run_fx_obj_host(primary, secondary, &mut view.client_random.borrow_mut());
+        self.run_fx_obj_host(
+            primary,
+            secondary,
+            Some(&mut view.client_random.borrow_mut()),
+            None,
+        );
     }
 
     fn do_fx_pos_with_view_in_world(
@@ -2233,7 +2272,15 @@ impl FXNugget for ParticleSystemWrapper {
         world: Option<&Arc<WorldServices>>,
     ) {
         with_legacy_fx_common(world, || {
-            self.do_fx_pos_with_view(primary, matrix, speed, secondary, radius, view);
+            self.run_fx_pos(
+                primary,
+                matrix,
+                speed,
+                secondary,
+                radius,
+                Some(&mut view.client_random.borrow_mut()),
+                world,
+            );
         });
     }
 
@@ -2244,7 +2291,14 @@ impl FXNugget for ParticleSystemWrapper {
         view: &mut FxViewServices<'_>,
         world: Option<&Arc<WorldServices>>,
     ) {
-        with_legacy_fx_common(world, || self.do_fx_obj_with_view(primary, secondary, view));
+        with_legacy_fx_common(world, || {
+            self.run_fx_obj(
+                primary,
+                secondary,
+                Some(&mut view.client_random.borrow_mut()),
+                world,
+            );
+        });
     }
 
     fn do_fx_obj_host_with_view_in_world(
@@ -2254,7 +2308,14 @@ impl FXNugget for ParticleSystemWrapper {
         view: &mut FxViewServices<'_>,
         world: Option<&Arc<WorldServices>>,
     ) {
-        with_legacy_fx_common(world, || self.do_fx_obj_host_with_view(primary, secondary, view));
+        with_legacy_fx_common(world, || {
+            self.run_fx_obj_host(
+                primary,
+                secondary,
+                Some(&mut view.client_random.borrow_mut()),
+                world,
+            );
+        });
     }
 }
 
@@ -2327,12 +2388,13 @@ impl FXListAtBonePosFXNugget {
     }
 
     /// C++ `FXListAtBonePosFXNugget::doFxAtBones` (FXList.cpp:711-728).
-    fn do_fx_at_bones(
+    fn do_fx_at_bones_in_world(
         &self,
         primary: &Object,
         start: i32,
         fx: &FXList,
         view: &mut FxViewServices<'_>,
+        world_services: Option<&Arc<WorldServices>>,
     ) {
         if self.bone_name.is_empty() {
             return;
@@ -2353,16 +2415,31 @@ impl FXListAtBonePosFXNugget {
             let world = primary.convert_bone_pos_to_world_pos(None, Some(&transforms[i]));
             let (_, _, world_pos) = world.to_scale_rotation_translation();
             let _ = self.orient_to_bone;
-            fx.do_fx_pos_with_view(Some(&world_pos), Some(&world), 0.0, None, 0.0, view);
+            if let Some(world_services) = world_services {
+                if (view.position_visible)(Some(&world_pos)) {
+                    fx.do_fx_pos_visible_with_view_in_world(
+                        Some(&world_pos),
+                        Some(&world),
+                        0.0,
+                        None,
+                        0.0,
+                        view,
+                        Some(world_services),
+                    );
+                }
+            } else {
+                fx.do_fx_pos_with_view(Some(&world_pos), Some(&world), 0.0, None, 0.0, view);
+            }
         }
     }
 
-    fn do_fx_at_bones_host(
+    fn do_fx_at_bones_host_in_world(
         &self,
         primary: &generals_presentation::fx::HostFxObjectPose,
         start: i32,
         fx: &FXList,
         view: &mut FxViewServices<'_>,
+        world_services: Option<&Arc<WorldServices>>,
     ) {
         if self.bone_name.is_empty() {
             return;
@@ -2373,7 +2450,21 @@ impl FXListAtBonePosFXNugget {
             let world = primary.transform * bone_mtx;
             let (_, _, world_pos) = world.to_scale_rotation_translation();
             let _ = self.orient_to_bone;
-            fx.do_fx_pos_with_view(Some(&world_pos), Some(&world), 0.0, None, 0.0, view);
+            if let Some(world_services) = world_services {
+                if (view.position_visible)(Some(&world_pos)) {
+                    fx.do_fx_pos_visible_with_view_in_world(
+                        Some(&world_pos),
+                        Some(&world),
+                        0.0,
+                        None,
+                        0.0,
+                        view,
+                        Some(world_services),
+                    );
+                }
+            } else {
+                fx.do_fx_pos_with_view(Some(&world_pos), Some(&world), 0.0, None, 0.0, view);
+            }
         }
     }
 }
@@ -2407,8 +2498,25 @@ impl FXNugget for FXListAtBonePosFXNugget {
             return;
         };
         // C++ doFXObj: unadorned name, then 01,02,… (FXList.cpp:682-686).
-        self.do_fx_at_bones(primary, 0, &fx, view);
-        self.do_fx_at_bones(primary, 1, &fx, view);
+        self.do_fx_at_bones_in_world(primary, 0, &fx, view, None);
+        self.do_fx_at_bones_in_world(primary, 1, &fx, view, None);
+    }
+
+    fn do_fx_obj_with_view_in_world(
+        &self,
+        primary: Option<&Object>,
+        _secondary: Option<&Object>,
+        view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        let Some(primary) = primary else {
+            return;
+        };
+        let Some(fx) = (view.find_list)(&self.fx_name) else {
+            return;
+        };
+        self.do_fx_at_bones_in_world(primary, 0, &fx, view, world);
+        self.do_fx_at_bones_in_world(primary, 1, &fx, view, world);
     }
 
     fn do_fx_obj_host(
@@ -2430,8 +2538,22 @@ impl FXNugget for FXListAtBonePosFXNugget {
         let Some(fx) = (view.find_list)(&self.fx_name) else {
             return;
         };
-        self.do_fx_at_bones_host(primary, 0, &fx, view);
-        self.do_fx_at_bones_host(primary, 1, &fx, view);
+        self.do_fx_at_bones_host_in_world(primary, 0, &fx, view, None);
+        self.do_fx_at_bones_host_in_world(primary, 1, &fx, view, None);
+    }
+
+    fn do_fx_obj_host_with_view_in_world(
+        &self,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        _secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
+        view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        let Some(fx) = (view.find_list)(&self.fx_name) else {
+            return;
+        };
+        self.do_fx_at_bones_host_in_world(primary, 0, &fx, view, world);
+        self.do_fx_at_bones_host_in_world(primary, 1, &fx, view, world);
     }
 }
 

@@ -649,6 +649,7 @@ impl Default for FXListStore {
 
 /// FX nugget that spawns a particle system
 /// Matches C++ ParticleSystemFXNugget from FXList.cpp:481-658
+#[derive(Clone)]
 pub struct ParticleSystemFXNugget {
     /// Particle system template name
     pub template_name: String,

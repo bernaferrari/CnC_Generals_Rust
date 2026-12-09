@@ -37,13 +37,25 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let mut ready_superweapons: Vec<ObjectId> = Vec::new();
+        let mut ready_superweapon_modules: Vec<(ObjectId, u32)> = Vec::new();
         let mut radar_extend_done: Vec<ObjectId> = Vec::new();
         for &id in object_ids {
             if let Some(obj) = self.objects.get_mut(&id) {
-                if obj.tick_timers(
+                let has_authored_public_superweapons = obj
+                    .thing()
+                    .template
+                    .special_power_modules
+                    .iter()
+                    .any(|module| module.public_timer && !module.shared_n_sync);
+                let (legacy_ready, ready_modules) = obj.tick_timers_with_ready_modules(
                     dt,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                ) {
+                );
+                if has_authored_public_superweapons {
+                    for module_index in ready_modules {
+                        ready_superweapon_modules.push((id, module_index));
+                    }
+                } else if legacy_ready {
                     // Defer EVA until after borrow ends.
                     ready_superweapons.push(id);
                 }
@@ -72,6 +84,9 @@ impl GameLogic {
         // C++ Player sharedNSync timers advance with the logic frame.
         self.tick_shared_special_power_timers(dt);
 
+        for (id, module_index) in ready_superweapon_modules {
+            self.try_eva_superweapon_ready_for_source_module(id, module_index);
+        }
         for id in ready_superweapons {
             self.try_eva_superweapon_ready_for_source(id);
         }

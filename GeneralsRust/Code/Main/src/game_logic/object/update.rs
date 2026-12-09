@@ -135,6 +135,21 @@ impl Object {
     }
 
     pub fn tick_timers(&mut self, dt: f32, audio: &mut crate::game_logic::ObjectAudio<'_>) -> bool {
+        self.tick_timers_with_ready_modules(dt, audio).0
+    }
+
+    /// Tick object timers and return `(legacy_aggregate_became_ready, newly_ready_public_module_indices)`.
+    ///
+    /// C++ `InGameUI.cpp:3503-3617` tracks `m_evaReadyPlayed` independently per
+    /// `SuperweaponInfo` (object × special-power module), skipping while
+    /// `OBJECT_STATUS_UNDER_CONSTRUCTION`, firing once when `isReady && !m_evaReadyPlayed`,
+    /// and resetting the latch whenever `!isReady`.
+    pub fn tick_timers_with_ready_modules(
+        &mut self,
+        dt: f32,
+        audio: &mut crate::game_logic::ObjectAudio<'_>,
+    ) -> (bool, Vec<u32>) {
+        let _ = audio;
         if self.cheer_timer > 0.0 {
             self.cheer_timer -= dt;
             if self.cheer_timer <= 0.0 {
@@ -209,6 +224,31 @@ impl Object {
                 (self.special_power_cooldown_remaining - dt).max(0.0);
         }
         self.refresh_special_power_aggregate_cooldown();
+        let mut ready_modules = Vec::new();
+        if !self.status.under_construction {
+            for module in &self.thing.template.special_power_modules {
+                if !module.public_timer || module.shared_n_sync {
+                    continue;
+                }
+                let Some(&(remaining, paused)) =
+                    self.authored_special_power_timers.get(&module.source_index)
+                else {
+                    continue;
+                };
+                let is_ready = remaining <= 0.0 && paused == 0 && !countdown_frozen;
+                if is_ready {
+                    if self
+                        .authored_superweapon_eva_ready_played
+                        .insert(module.source_index)
+                    {
+                        ready_modules.push(module.source_index);
+                    }
+                } else {
+                    self.authored_superweapon_eva_ready_played
+                        .remove(&module.source_index);
+                }
+            }
+        }
         // C++ InGameUI.cpp:3531-3536, 3554-3617: skip ready EVA while
         // OBJECT_STATUS_UNDER_CONSTRUCTION; latch pending so the first tick
         // after construction completes announces once instead of losing the edge.
@@ -216,14 +256,14 @@ impl Object {
             if self.special_power_ready {
                 self.eva_superweapon_ready_pending = true;
             }
-            return false;
+            return (false, ready_modules);
         }
         let became_ready =
             self.special_power_ready && (!was_ready || self.eva_superweapon_ready_pending);
         if became_ready || !self.special_power_ready {
             self.eva_superweapon_ready_pending = false;
         }
-        became_ready
+        (became_ready, ready_modules)
     }
 
     /// C++ MissileLauncherBuildingUpdate::update — door bits keyed to ready-frame.

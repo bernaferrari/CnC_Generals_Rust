@@ -457,6 +457,9 @@ impl GameClient {
     ) -> GameClientResult<()> {
         // This is the existing native manager boundary, borrowed once. Installed
         // CU/bone callbacks receive the receiver and never relock this parent.
+        // Flush any bridge-dispatched FX particles/lights from the bound world
+        // before drawables and particle systems advance this frame.
+        let _ = self.flush_bridge_fx_effects();
         {
             let assets = self.render_bridge.asset_manager();
             self.drawables
@@ -2596,7 +2599,22 @@ impl GameClient {
         self.update_effect_decals(delta_time)
     }
 
+    /// Flush light pulses and particle systems queued through the per-world
+    /// `FXListManagerInterface` bridge into this client's live `FxClientState`
+    /// (`DisplayLightScene`) and `ParticleSystemManager`.
+    pub fn flush_bridge_fx_effects(&mut self) -> (usize, usize) {
+        let Some(visual_world) = self.visual_world.as_ref() else {
+            return (0, 0);
+        };
+        crate::fx_list::flush_bridge_fx_effects_for_world(
+            visual_world.world_services(),
+            &mut self.drawables.state.fx,
+            self.drawables.particles.as_mut(),
+        )
+    }
+
     fn update_scene_lights(&mut self, delta_time: f32) {
+        let _ = self.flush_bridge_fx_effects();
         if delta_time > 0.0 {
             self.drawables.fx.scene.update();
         }

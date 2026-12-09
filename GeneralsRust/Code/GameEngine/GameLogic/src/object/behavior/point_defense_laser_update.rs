@@ -329,27 +329,26 @@ impl PointDefenseLaserUpdate {
         let dy = target_pos.y - owner_pos.y;
         let dist = (dx * dx + dy * dy).sqrt();
 
+        let mut can_fire_at_target = true;
         if dist < fire_range {
             self.in_range = true;
         } else if self.in_range {
-            self.next_scan_frames = crate::GameLogicRandomValue!(0, 3) as i32;
-            self.best_target_id = crate::common::INVALID_ID;
-            if self.next_scan_frames == 0 {
-                if let Some(target_id) = self.scan_closest_target(owner_guard) {
-                    self.best_target_id = target_id;
-                }
-                self.next_scan_frames = self.module_data.read().scan_rate as i32;
-            }
-            self.tick_shot_delay();
-            return;
+            let scan_rate = self.module_data.read().scan_rate as i32;
+            can_fire_at_target = self.handle_out_of_range_while_in_range(
+                crate::GameLogicRandomValue!(0, 3) as i32,
+                scan_rate,
+                |this| this.scan_closest_target(owner_guard),
+            );
         } else {
             self.in_range = false;
-            self.tick_shot_delay();
-            return;
         }
 
         if self.next_shot_available_in_frames > 0 {
             self.next_shot_available_in_frames -= 1;
+            return;
+        }
+
+        if !can_fire_at_target || !self.in_range {
             return;
         }
 
@@ -381,6 +380,32 @@ impl PointDefenseLaserUpdate {
         if self.next_shot_available_in_frames > 0 {
             self.next_shot_available_in_frames -= 1;
         }
+    }
+
+    /// C++ PointDefenseLaserUpdate.cpp:154-166: when a previously in-range target
+    /// leaves `fire_range`, clear `m_bestTargetID` and roll a 0..=3 frame rescan
+    /// delay. Only when the roll is 0 does C++ immediately rescan and clear the
+    /// local `target` pointer (returning `false` here); when the roll is 1..=3,
+    /// `m_inRange` stays true and `fireWhenReady` continues firing this frame.
+    fn handle_out_of_range_while_in_range<F>(
+        &mut self,
+        rescan_roll: i32,
+        scan_rate: i32,
+        rescan: F,
+    ) -> bool
+    where
+        F: FnOnce(&mut Self) -> Option<ObjectID>,
+    {
+        self.next_scan_frames = rescan_roll;
+        self.best_target_id = crate::common::INVALID_ID;
+        if self.next_scan_frames == 0 {
+            if let Some(target_id) = rescan(self) {
+                self.best_target_id = target_id;
+            }
+            self.next_scan_frames = scan_rate;
+            return false;
+        }
+        true
     }
 }
 
@@ -636,5 +661,40 @@ mod tests {
 
         let err = parse_scan_range(&mut ini, &mut data, &["="]).expect_err("missing real");
         assert!(matches!(err, INIError::InvalidData));
+    }
+
+    #[test]
+    fn point_defense_laser_out_of_range_rescan_window_keeps_firing_like_cpp() {
+        let owner = Arc::new(RwLock::new(GameObject::new_test(1, 100.0)));
+        let module_data = game_engine::common::thing::module::ModuleDataHandle::new(
+            PointDefenseLaserUpdateModuleData::default(),
+        );
+        let mut update = PointDefenseLaserUpdate::new(owner, module_data).expect("pdl update");
+        update.best_target_id = 42;
+        update.in_range = true;
+
+        // Non-zero rescan roll (1..=3): clear best_target_id, keep in_range true,
+        // and allow this frame's shot to proceed (C++ PointDefenseLaserUpdate.cpp:154-198).
+        let mut rescan_called = false;
+        let can_fire = update.handle_out_of_range_while_in_range(2, 15, |_| {
+            rescan_called = true;
+            Some(99)
+        });
+        assert!(can_fire);
+        assert!(!rescan_called);
+        assert!(update.in_range);
+        assert_eq!(update.best_target_id, crate::common::INVALID_ID);
+        assert_eq!(update.next_scan_frames, 2);
+
+        // Zero rescan roll: rescan immediately, reset timer to scan_rate, and do not fire at old target.
+        update.best_target_id = 42;
+        let can_fire = update.handle_out_of_range_while_in_range(0, 15, |_| {
+            rescan_called = true;
+            Some(99)
+        });
+        assert!(!can_fire);
+        assert!(rescan_called);
+        assert_eq!(update.best_target_id, 99);
+        assert_eq!(update.next_scan_frames, 15);
     }
 }

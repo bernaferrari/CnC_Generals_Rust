@@ -1,7 +1,6 @@
 //! SpectreGunshipUpdate - Rust conversion of C++ SpectreGunshipUpdate
 //! Handles Spectre gunship orbit, targeting, and weapon firing for the special power.
 
-use crate::GameLogicRandomValueReal;
 use crate::ai::CommandSourceType;
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
@@ -582,6 +581,31 @@ impl SpectreGunshipUpdate {
         !inside
     }
 
+    fn is_fair_ground_distance_from_ship(
+        ship_pos: Coord3D,
+        target_pos: Coord3D,
+        orbit_radius: Real,
+    ) -> bool {
+        // C++ SpectreGunshipUpdate.cpp:726-731: ground-plane (XY) distance only.
+        let ship_to_target_delta =
+            Coord3D::new(ship_pos.x - target_pos.x, ship_pos.y - target_pos.y, 0.0);
+        ship_to_target_delta.length() > orbit_radius * 0.75
+    }
+
+    fn howitzer_attack_position_with_random_offset(
+        gattling_target: Coord3D,
+        random_offset: Real,
+    ) -> Coord3D {
+        // C++ SpectreGunshipUpdate.cpp:579-581: GameLogicRandomValue(-offs, offs)
+        // truncates Real offs to Int and draws integer offsets in [-offs, offs].
+        let offs = random_offset as i32;
+        Coord3D::new(
+            gattling_target.x + crate::GameLogicRandomValue!(-offs, offs) as f32,
+            gattling_target.y + crate::GameLogicRandomValue!(-offs, offs) as f32,
+            gattling_target.z,
+        )
+    }
+
     fn is_fair_distance_from_ship(&self, target_pos: Coord3D) -> bool {
         // Wave 325: empty dual-world → false.
         if dual_world_registry_unavailable() {
@@ -600,8 +624,11 @@ impl SpectreGunshipUpdate {
             return false;
         };
         let ship_pos = *gunship.get_position();
-        let delta = ship_pos - target_pos;
-        delta.length() > self.module_data.read().gunship_orbit_radius * 0.75
+        Self::is_fair_ground_distance_from_ship(
+            ship_pos,
+            target_pos,
+            self.module_data.read().gunship_orbit_radius,
+        )
     }
 
     fn is_disguised_as_enemy(&self, target: &GameObject, gunship: &GameObject) -> bool {
@@ -1003,12 +1030,9 @@ impl UpdateModuleInterface for SpectreGunshipUpdate {
                     let data = self.module_data.read();
                     if let Some(template) = data.howitzer_weapon_template.as_ref() {
                         let offs = data.random_offset_for_howitzer;
-                        let attack_pos = Coord3D::new(
-                            self.gattling_target_position.x
-                                + GameLogicRandomValueReal!(-offs, offs),
-                            self.gattling_target_position.y
-                                + GameLogicRandomValueReal!(-offs, offs),
-                            self.gattling_target_position.z,
+                        let attack_pos = Self::howitzer_attack_position_with_random_offset(
+                            self.gattling_target_position,
+                            offs,
                         );
                         let _ = crate::weapon::WeaponStore::create_and_fire_temp_weapon(
                             template,
@@ -1584,5 +1608,45 @@ mod tests {
         let mut data = SpectreGunshipUpdateModuleData::default();
         let err = parse_attack_area_radius(&mut ini, &mut data, &["="]).expect_err("missing real");
         assert!(matches!(err, INIError::InvalidData));
+    }
+
+    #[test]
+    fn spectre_fair_ground_distance_ignores_altitude_z() {
+        // C++ SpectreGunshipUpdate.cpp:726-731 zeros z before comparing length > orbit_radius * 0.75.
+        // With orbit_radius = 100.0, threshold is 75.0.
+        // Ship at (0, 0, 200), target at (30, 40, 0): 2D distance is 50.0 (<= 75.0 -> false),
+        // whereas 3D distance would be ~206.15 (> 75.0 -> wrong true).
+        let ship = Coord3D::new(0.0, 0.0, 200.0);
+        let close_on_ground = Coord3D::new(30.0, 40.0, 0.0);
+        assert!(!SpectreGunshipUpdate::is_fair_ground_distance_from_ship(
+            ship,
+            close_on_ground,
+            100.0
+        ));
+
+        let far_on_ground = Coord3D::new(60.0, 60.0, 0.0); // 2D distance = ~84.85 > 75.0
+        assert!(SpectreGunshipUpdate::is_fair_ground_distance_from_ship(
+            ship,
+            far_on_ground,
+            100.0
+        ));
+    }
+
+    #[test]
+    fn spectre_howitzer_random_offset_uses_integer_logic_random() {
+        // C++ SpectreGunshipUpdate.cpp:579-581: GameLogicRandomValue(-offs, offs)
+        // truncates Real to Int and produces integer offsets in [-offs, offs].
+        let base = Coord3D::new(100.0, 200.0, 12.5);
+        for _ in 0..32 {
+            let pos =
+                SpectreGunshipUpdate::howitzer_attack_position_with_random_offset(base, 7.9);
+            let dx = pos.x - base.x;
+            let dy = pos.y - base.y;
+            assert_eq!(dx.fract(), 0.0, "x offset must be an integer, got {dx}");
+            assert_eq!(dy.fract(), 0.0, "y offset must be an integer, got {dy}");
+            assert!((-7.0..=7.0).contains(&dx), "x offset out of [-7, 7]: {dx}");
+            assert!((-7.0..=7.0).contains(&dy), "y offset out of [-7, 7]: {dy}");
+            assert_eq!(pos.z, base.z);
+        }
     }
 }

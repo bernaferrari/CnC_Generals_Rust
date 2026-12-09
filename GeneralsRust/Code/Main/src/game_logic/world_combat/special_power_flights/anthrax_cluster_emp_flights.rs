@@ -737,6 +737,10 @@ impl GameLogic {
                 );
             offset.y = leftover_emp_spark_z(height, &self.logic_random);
             offset = leftover_emp_spark_dome_clamp(offset, height);
+            // C++ EMPUpdate.cpp:294-312: draw initial delay from the logic RNG
+            // unconditionally for every spark so headless/shrouded runs advance
+            // the logic seed identically to full client builds.
+            let initial_delay = leftover_emp_spark_initial_delay(&self.logic_random);
             let Some(pid) = self
                 .combat_particles
                 .attach_named_to_object_local_with_visibility(
@@ -762,12 +766,12 @@ impl GameLogic {
             {
                 if let Some(manager) = particle_owner.particle_systems_mut() {
                     if let Some(system) = manager.find_particle_system_mut(client_id) {
-                        system.set_initial_delay(leftover_emp_spark_initial_delay(
-                            &self.logic_random,
-                        ));
+                        system.set_initial_delay(initial_delay);
                     }
                 }
             }
+            #[cfg(not(feature = "game_client"))]
+            let _ = initial_delay;
             self.hero_abilities
                 .record_leftover_disable_fx_until(pid, frame.saturating_add(lifetime));
             self.supw_patriot_emp_sparks_spawned =
@@ -1183,5 +1187,58 @@ impl GameLogic {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod emp_spark_rng_tests {
+    use super::*;
+
+    #[test]
+    fn emp_sparks_consume_identical_logic_rng_with_and_without_client_particles() {
+        let make_world = || {
+            let mut logic = GameLogic::new();
+            logic.logic_random.seed_random(0x5EED_1234);
+            let mut template = ThingTemplate::new("EmpSparkVictim");
+            template.set_health(200.0);
+            logic.templates.insert("EmpSparkVictim".into(), template);
+            let id = logic
+                .create_object("EmpSparkVictim", Team::China, Vec3::new(10.0, 0.0, 10.0))
+                .expect("victim");
+            (logic, id)
+        };
+
+        let (mut headless_logic, headless_id) = make_world();
+        let mut headless_owner = ();
+        headless_logic.spawn_emp_sparks_on_victim(headless_id, 150, &mut headless_owner);
+
+        // Reference: manually run the exact same RNG draws expected per spark
+        // (footprint + z + initial_delay for 15 sparks on default geometry).
+        let (mut client_logic, client_id) = make_world();
+        #[cfg(feature = "game_client")]
+        {
+            let mut manager = game_client::effects::ParticleSystemManager::new();
+            manager.register_template(std::sync::Arc::new(
+                game_client::effects::ParticleSystemTemplate::new(
+                    crate::game_logic::host_emp_pulse::EMP_SPHEROID_DISABLE_FX.to_string(),
+                ),
+            ));
+            client_logic.spawn_emp_sparks_on_victim(client_id, 150, &mut manager);
+            assert!(
+                manager.active_system_count() >= 15,
+                "client particle manager should have spawned the EMP spark systems"
+            );
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            let mut fallback = ();
+            client_logic.spawn_emp_sparks_on_victim(client_id, 150, &mut fallback);
+        }
+
+        assert_eq!(
+            headless_logic.logic_random.seed_words(),
+            client_logic.logic_random.seed_words(),
+            "EMP spark initial-delay RNG draws must not diverge between headless and client particle runs"
+        );
     }
 }
