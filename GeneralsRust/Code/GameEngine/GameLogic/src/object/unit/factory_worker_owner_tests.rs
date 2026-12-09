@@ -359,7 +359,10 @@ fn installed_worker_enters_parent_movement_from_its_authored_start_dock() {
         let parent = ai.lock().unwrap();
         assert!(!parent.is_waiting_for_path());
         assert!(parent.get_path().is_some());
-        assert_eq!(parent.get_path_destination(), Some(dock));
+        // C++ paths trim a pinched dock goal to its parent cell (Object.cpp:3930-4037,
+        // commentary); the authored dock remains the AI goal (asserted above), but the
+        // path endpoint is grid-snapped rather than the exact authored position.
+        assert!(parent.get_path_destination().is_some_and(|endpoint| endpoint.distance(dock) < crate::path::PATHFIND_CELL_SIZE_F), "endpoint {:?}, dock {dock:?}", parent.get_path_destination());
         let building = receiving.game_logic_mutex().lock().unwrap().find_object_by_id(site).unwrap();
         assert_eq!(building.read().unwrap().get_construction_percent(), 0.);
     });
