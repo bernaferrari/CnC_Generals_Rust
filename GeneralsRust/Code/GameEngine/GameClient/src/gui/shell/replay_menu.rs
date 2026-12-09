@@ -1178,22 +1178,17 @@ pub(crate) fn parse_ascii_string_to_game_info_with_policy(
     let Some(metadata) = recorder::decode_replay_menu_metadata(options, policy.limits) else {
         return false;
     };
-    // Preserve the existing C++ menu map-name projection. The plain Recorder
-    // DTO deliberately retains its raw M suffix for the simulation owner.
-    let components: Vec<_> = metadata
-        .map
-        .split(['\\', '/'])
-        .filter(|component| !component.is_empty())
-        .collect();
-    let mut map = components.join("\\");
-    if let Some(last) = components.last() {
-        if !map.is_empty() {
-            map.push('\\');
-        }
-        map.push_str(last);
-        map.push('.');
-        map.push_str(policy.map_extension.trim_start_matches('.'));
-    }
+    // `decode_replay_menu_metadata` already reconstructs `dir\leaf\leaf.map`
+    // like C++ `ParseAsciiStringToGameInfo`; swap extension only if a custom
+    // policy requests one other than `.map`.
+    let ext = policy.map_extension.trim_start_matches('.');
+    let map = if ext.eq_ignore_ascii_case("map") || ext.is_empty() {
+        metadata.map
+    } else if let Some(stem) = metadata.map.strip_suffix(".map") {
+        format!("{stem}.{ext}")
+    } else {
+        metadata.map
+    };
     let mut candidate = ReplayGameInfo::new();
     candidate.set_map(map);
     for index in 0..MAX_SLOTS {

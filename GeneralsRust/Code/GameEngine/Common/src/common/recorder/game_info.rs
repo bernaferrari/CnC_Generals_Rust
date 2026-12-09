@@ -2,9 +2,42 @@
 //! Existing Reader admission stays permissive; metadata uses explicit loaded limits.
 use super::{PLAYERTEMPLATE_OBSERVER, ReplayGameInfo, ReplaySlot};
 
+/// Extract the map directory from a full map path, matching C++
+/// `GameInfoToAsciiString` (`GameInfo.cpp:880-902`) which strips the final
+/// filename token and joins directory components with `/`.
+fn extract_map_directory(map_name: &str) -> String {
+    let mut tokens: Vec<&str> = map_name
+        .split(['\\', '/'])
+        .filter(|token| !token.is_empty())
+        .collect();
+    if tokens.len() > 1 {
+        tokens.pop();
+        tokens.join("/")
+    } else {
+        String::new()
+    }
+}
+
+/// Rebuild `dir\leaf\leaf.map` from the directory stored after `M=XX`,
+/// matching C++ `ParseAsciiStringToGameInfo` (`GameInfo.cpp:1044-1059`).
+fn reconstruct_map_path(map_dir: &str) -> String {
+    let components: Vec<&str> = map_dir
+        .split(['\\', '/'])
+        .filter(|component| !component.is_empty())
+        .collect();
+    let Some(&leaf) = components.last() else {
+        return String::new();
+    };
+    let mut map = components.join("\\");
+    map.push('\\');
+    map.push_str(leaf);
+    map.push_str(".map");
+    map
+}
+
 /// Serialize lobby options like C++ `GameInfoToAsciiString` (GameInfo.cpp:875-972).
 pub(super) fn format_replay_game_info(info: &ReplayGameInfo) -> String {
-    let map = info.map.replace('\\', "/");
+    let map = extract_map_directory(&info.map);
     let mut options = format!(
         "US={};M={:02x}{};MC={:X};MS={};SD={};C={};SR={};SC={};O={};S=",
         info.use_stats,
@@ -103,36 +136,48 @@ fn parse_replay_game_info_with_limits(
     if options.is_empty() {
         return false;
     }
+    let mut saw_use_stats = false;
+    let mut saw_map = false;
+    let mut saw_map_crc = false;
+    let mut saw_map_size = false;
     let mut saw_seed = false;
+    let mut saw_crc = false;
+    let mut saw_superweapon_restriction = false;
+    let mut saw_starting_cash = false;
+    let mut saw_old_factions = false;
     let mut saw_slots = false;
     for pair in options.split(';') {
         if pair.is_empty() {
             continue;
         }
-        let (key, val) = match pair.split_once('=') {
-            Some(kv) => kv,
-            None => continue,
+        let Some((key, val)) = pair.split_once('=') else {
+            return false;
         };
+        // C++ GameInfo.cpp:1022-1027: empty value aborts parsing.
+        if val.is_empty() {
+            return false;
+        }
         match key {
             "US" => {
                 info.use_stats = val.parse().unwrap_or(0);
+                saw_use_stats = true;
             }
             "M" => {
-                if val.len() >= 2 {
-                    // Corrupt UTF-8 mask bytes have no valid Rust slicing
-                    // boundary. Reject instead of panicking during header IO.
-                    if !val.is_char_boundary(2) {
-                        return false;
-                    }
-                    info.map_contents_mask = u32::from_str_radix(&val[..2], 16).unwrap_or(0);
-                    info.map = val[2..].to_string();
+                // C++ GameInfo.cpp:1037-1059: M= requires 2 hex mask chars + map dir.
+                if val.len() < 3 || !val.is_char_boundary(2) {
+                    return false;
                 }
+                info.map_contents_mask = u32::from_str_radix(&val[..2], 16).unwrap_or(0);
+                info.map = reconstruct_map_path(&val[2..]);
+                saw_map = true;
             }
             "MC" => {
                 info.map_crc = u32::from_str_radix(val, 16).unwrap_or(0);
+                saw_map_crc = true;
             }
             "MS" => {
                 info.map_size = val.parse().unwrap_or(0);
+                saw_map_size = true;
             }
             "SD" => {
                 info.seed = val.parse().unwrap_or(0);
@@ -140,23 +185,41 @@ fn parse_replay_game_info_with_limits(
             }
             "C" => {
                 info.crc_interval = val.parse().unwrap_or(100);
+                saw_crc = true;
             }
             "SR" => {
                 info.superweapon_restriction = val.parse().unwrap_or(0);
+                saw_superweapon_restriction = true;
             }
             "SC" => {
                 info.starting_cash = val.parse().unwrap_or(0);
+                saw_starting_cash = true;
             }
             "O" => {
                 info.old_factions_only = val.eq_ignore_ascii_case("Y");
+                saw_old_factions = true;
             }
             "S" => {
-                saw_slots = parse_replay_slot_list(val, info, limits);
+                if !parse_replay_slot_list(val, info, limits) {
+                    return false;
+                }
+                saw_slots = true;
             }
-            _ => {}
+            // C++ GameInfo.cpp:1431-1435: unrecognized key fails option parsing.
+            _ => return false,
         }
     }
-    saw_seed && saw_slots
+    // C++ GameInfo.cpp:1441: every GameInfo field must be present.
+    saw_map
+        && saw_map_crc
+        && saw_map_size
+        && saw_seed
+        && saw_slots
+        && saw_crc
+        && saw_use_stats
+        && saw_superweapon_restriction
+        && saw_starting_cash
+        && saw_old_factions
 }
 
 fn decode_replay_field<T: std::str::FromStr>(text: &str, fallback: T, strict: bool) -> Option<T> {

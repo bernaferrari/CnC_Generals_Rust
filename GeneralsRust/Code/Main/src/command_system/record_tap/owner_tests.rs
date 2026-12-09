@@ -127,8 +127,8 @@ fn real_playback_seeds_receiving_streams_without_mutating_peer() {
 #[test]
 fn two_world_recorders_do_not_rebind_each_other_on_reset_or_failed_header() {
     let directory = tempfile::tempdir().unwrap();
-    let a_inputs = inputs(&directory.path().join("A"), "Maps/A.map", 37);
-    let b_inputs = inputs(&directory.path().join("B"), "Maps/B.map", 91);
+    let a_inputs = inputs(&directory.path().join("A"), "Maps\\A\\A.map", 37);
+    let b_inputs = inputs(&directory.path().join("B"), "Maps\\B\\B.map", 91);
     let mut a = ReplayPendingState::default();
     let mut b = ReplayPendingState::default();
     a.reset_recorder_owned(a_inputs.clone());
@@ -154,7 +154,7 @@ fn two_world_recorders_do_not_rebind_each_other_on_reset_or_failed_header() {
     drop(b);
     a.flush_owned(4, &mut VecDeque::new(), 0, 7, None);
     assert_eq!(a.take_camera(), Some(pose(7, 110.0)));
-    assert_eq!(a.recorder_owned().get_game_info().map, "Maps/A.map");
+    assert_eq!(a.recorder_owned().get_game_info().map, "Maps\\A\\A.map");
 }
 
 #[test]

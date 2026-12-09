@@ -52,16 +52,16 @@ fn camera_values(messages: Vec<GameMessage>) -> Vec<(i32, f32)> {
 #[test]
 fn two_owned_real_replay_readers_keep_independent_frames_headers_and_outputs() {
     let directory = tempfile::tempdir().unwrap();
-    let a_inputs = inputs(&directory.path().join("A"), "Maps/A.map", 7);
-    let b_inputs = inputs(&directory.path().join("B"), "Maps/B.map", 19);
+    let a_inputs = inputs(&directory.path().join("A"), "Maps\\A\\A.map", 7);
+    let b_inputs = inputs(&directory.path().join("B"), "Maps\\B\\B.map", 19);
     let a_file = write_replay(&a_inputs, 3, 100.0);
     let b_file = write_replay(&b_inputs, 5, 900.0);
     let mut a = Recorder::new_owned(a_inputs.clone());
     let mut b = Recorder::new_owned(b_inputs.clone());
     assert!(a.playback_file_owned(a_file, false).unwrap());
     assert!(b.playback_file_owned(b_file, false).unwrap());
-    assert_eq!(a.get_game_info().map, "Maps/A.map");
-    assert_eq!(b.get_game_info().map, "Maps/B.map");
+    assert_eq!(a.get_game_info().map, "Maps\\A\\A.map");
+    assert_eq!(b.get_game_info().map, "Maps\\B\\B.map");
     assert_eq!(a.take_owner_effects().admitted_seed, Some(7));
     assert_eq!(b.take_owner_effects().admitted_seed, Some(19));
     assert!(
@@ -217,7 +217,11 @@ fn owned_file_admission_defers_controls_until_explicit_game_start_phase() {
 #[test]
 fn controls_visibility_admission_preserves_unrelated_header_effects() {
     let directory = tempfile::tempdir().unwrap();
-    let policy = inputs(directory.path(), "Maps/ControlsOwner.map", 71);
+    let policy = inputs(
+        directory.path(),
+        "Maps\\ControlsOwner\\ControlsOwner.map",
+        71,
+    );
     let filename = write_replay(&policy, 2, 50.0);
     let mut reader = Recorder::new_owned(policy.clone());
     assert!(reader.playback_file_owned(filename, false).unwrap());
@@ -234,8 +238,8 @@ fn controls_visibility_admission_preserves_unrelated_header_effects() {
 #[test]
 fn explicit_header_inspection_uses_full_path_without_mutating_live_reader() {
     let directory = tempfile::tempdir().unwrap();
-    let a = inputs(&directory.path().join("A"), "Maps/Live.map", 7);
-    let b = inputs(&directory.path().join("B"), "Maps/Listed.map", 19);
+    let a = inputs(&directory.path().join("A"), "Maps\\Live\\Live.map", 7);
+    let b = inputs(&directory.path().join("B"), "Maps\\Listed\\Listed.map", 19);
     let a_file = write_replay(&a, 3, 100.0);
     let b_file = write_replay(&b, 5, 900.0);
     let mut live = Recorder::new_owned(a);
@@ -244,8 +248,8 @@ fn explicit_header_inspection_uses_full_path_without_mutating_live_reader() {
     live.drain_pending_commands();
     let listed = inspect_replay_header(&b.replay_directory.join(&b_file)).unwrap();
     assert!(!listed.for_playback);
-    assert!(listed.game_options.contains("Maps/Listed.map"));
-    assert_eq!(live.get_game_info().map, "Maps/Live.map");
+    assert!(listed.game_options.contains("M=00Maps/Listed;"));
+    assert_eq!(live.get_game_info().map, "Maps\\Live\\Live.map");
     assert!(live.take_owner_effects().admitted_seed.is_none());
     assert!(live.drain_pending_commands().is_empty());
     live.update_owned(2, &[]);
@@ -333,4 +337,123 @@ fn recorded_template_one_is_a_faction_and_minus_two_is_observer() {
     assert!(!slots[0].is_observer, "authored faction 1 is not Observer");
     assert_eq!(slots[1].player_template, -2);
     assert!(slots[1].is_observer, "C++ Observer sentinel is -2");
+}
+
+#[test]
+fn replay_header_writes_map_directory_and_reconstructs_full_cpp_map_path() {
+    // C++ GameInfo.cpp:880-902 strips the final filename token when serializing M=,
+    // and :1044-1059 rebuilds dir\leaf\leaf.map when parsing M=.
+    let directory = tempfile::tempdir().unwrap();
+    let policy = inputs(
+        directory.path(),
+        "Maps/Tournament Desert/Tournament Desert.map",
+        42,
+    );
+    let filename = write_replay(&policy, 0, 10.0);
+    let path = policy.replay_directory.join(&filename);
+    let listed = inspect_replay_header(&path).unwrap();
+    assert!(
+        listed
+            .game_options
+            .contains("M=00Maps/Tournament Desert;"),
+        "expected directory-only M= token, got: {}",
+        listed.game_options
+    );
+    assert!(!listed.game_options.contains(".map"));
+
+    let mut reader = Recorder::new_owned(policy);
+    assert!(reader.playback_file_owned(filename, false).unwrap());
+    assert_eq!(
+        reader.get_game_info().map,
+        "Maps\\Tournament Desert\\Tournament Desert.map"
+    );
+}
+
+#[test]
+fn replay_header_accepts_non_utf8_ansi_player_names_and_round_trips_cp1252() {
+    // C++ Recorder.cpp:1171-1194 copies raw bytes until NUL; GameInfo.cpp:931
+    // encodes names via Windows ANSI (CP1252), not UTF-8.
+    let directory = tempfile::tempdir().unwrap();
+    let policy = inputs(directory.path(), "Maps\\Alpine\\Alpine.map", 99);
+    let mut writer = Recorder::new_owned(policy.clone());
+    let mut info = ReplayGameInfo::new();
+    info.map = policy.map.clone();
+    info.slots[0].is_occupied = true;
+    info.slots[0].is_human = true;
+    info.slots[0].name = "Jos\u{00E9} \u{20AC} M\u{00FC}ller".into();
+    writer.set_recording_lobby(info, 0);
+    writer.start_recording(1, 1, 0, 30).unwrap();
+    let filename = writer.filename.clone();
+    let path = policy.replay_directory.join(&filename);
+    writer.stop_recording();
+
+    // Verify wire bytes use CP1252 (0xE9, 0x80, 0xFC) rather than UTF-8.
+    let raw = std::fs::read(&path).unwrap();
+    assert!(
+        raw.windows(4).any(|w| w == [b'J', b'o', b's', 0xE9]),
+        "expected CP1252 byte 0xE9 for é in replay header"
+    );
+    assert!(
+        raw.windows(3).any(|w| w == [b' ', 0x80, b' ']),
+        "expected CP1252 byte 0x80 for € in replay header"
+    );
+
+    // Must load cleanly without InvalidData and preserve the player name.
+    let mut reader = Recorder::new_owned(policy);
+    assert!(reader.playback_file_owned(filename, false).unwrap());
+    assert_eq!(
+        reader.get_game_info().slots[0].name,
+        "Jos\u{00E9} \u{20AC} M\u{00FC}ller"
+    );
+}
+
+#[test]
+fn replay_header_rejects_empty_and_partial_game_option_strings_like_cpp() {
+    // C++ Recorder.cpp:845-851 and GameInfo.cpp:1441-1469 require all 10 keys.
+    let mut info = ReplayGameInfo::new();
+    assert!(!parse_replay_game_info("", &mut info));
+    assert!(!parse_replay_game_info(
+        "SD=7;S=O:O:O:O:O:O:O:O:;",
+        &mut info
+    ));
+    // Missing SC= (starting cash) must fail.
+    assert!(!parse_replay_game_info(
+        "US=0;M=00Maps/Foo;MC=0;MS=0;SD=7;C=100;SR=0;O=N;S=O:O:O:O:O:O:O:O:;",
+        &mut info
+    ));
+    // Empty M= directory (only 2 hex chars, len < 3) must fail.
+    assert!(!parse_replay_game_info(
+        "US=0;M=00;MC=0;MS=0;SD=7;C=100;SR=0;SC=10000;O=N;S=O:O:O:O:O:O:O:O:;",
+        &mut info
+    ));
+    // Unknown key must fail.
+    assert!(!parse_replay_game_info(
+        "US=0;M=00Maps/Foo;MC=0;MS=0;SD=7;C=100;SR=0;SC=10000;O=N;BOGUS=1;S=O:O:O:O:O:O:O:O:;",
+        &mut info
+    ));
+    // Full valid string succeeds.
+    assert!(parse_replay_game_info(
+        "US=0;M=00Maps/Foo;MC=0;MS=0;SD=7;C=100;SR=0;SC=10000;O=N;S=O:O:O:O:O:O:O:O:;",
+        &mut info
+    ));
+    assert_eq!(info.map, "Maps\\Foo\\Foo.map");
+
+    // Empty game_options string inside a real GENREP file must be rejected.
+    let directory = tempfile::tempdir().unwrap();
+    let policy = inputs(directory.path(), "Maps\\EmptyCheck\\EmptyCheck.map", 7);
+    let filename = write_replay(&policy, 0, 10.0);
+    let path = policy.replay_directory.join(&filename);
+    let mut raw = std::fs::read(&path).unwrap();
+    let start = raw
+        .windows(3)
+        .position(|w| w == b"US=")
+        .expect("game_options start");
+    let end = start + raw[start..].iter().position(|&b| b == 0).unwrap();
+    raw.splice(start..end, std::iter::empty());
+    let bad_path = directory.path().join("empty-options.rep");
+    std::fs::write(&bad_path, raw).unwrap();
+    assert_eq!(
+        inspect_replay_header(&bad_path).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidData
+    );
 }

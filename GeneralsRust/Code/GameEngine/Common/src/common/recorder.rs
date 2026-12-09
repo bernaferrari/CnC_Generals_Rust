@@ -2386,7 +2386,15 @@ impl Recorder {
     }
 
     fn write_ascii_string<W: Write>(&self, writer: &mut W, s: &str) -> Result<(), std::io::Error> {
-        writer.write_all(s.as_bytes())?;
+        // C++ GameInfo.cpp:931 writes player names via WideCharStringToMultiByte
+        // (Windows ANSI / CP1252) so replays round-trip with the retail binary.
+        if s.is_ascii() {
+            writer.write_all(s.as_bytes())?;
+        } else if let Some(encoded) = encode_cp1252(s) {
+            writer.write_all(&encoded)?;
+        } else {
+            writer.write_all(s.as_bytes())?;
+        }
         writer.write_all(&[0])?; // null terminator
         Ok(())
     }
@@ -2397,10 +2405,10 @@ impl Recorder {
 
         loop {
             reader.read_exact(&mut buf)?;
-            let ch = u16::from_le_bytes(buf);
-            if ch == 0 {
+            if buf == [0, 0] {
                 break;
             }
+            let ch = u16::from_le_bytes(buf);
             chars.push(ch);
         }
 
@@ -2409,6 +2417,9 @@ impl Recorder {
     }
 
     fn read_ascii_string<R: Read>(reader: &mut R) -> Result<String, std::io::Error> {
+        // C++ Recorder.cpp:1171-1194: copies raw bytes until NUL with no UTF-8
+        // validation (Windows ANSI code page). Accept valid UTF-8 directly and
+        // decode non-UTF-8 legacy single-byte strings via Windows-1252.
         let mut bytes = Vec::new();
         let mut buf = [0u8; 1];
 
@@ -2420,9 +2431,46 @@ impl Recorder {
             bytes.push(buf[0]);
         }
 
-        String::from_utf8(bytes)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+        Ok(match String::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(err) => decode_cp1252(&err.into_bytes()),
+        })
     }
+}
+
+/// Windows-1252 mapping for bytes `0x80..=0x9F` (unmapped slots keep their byte value).
+const CP1252_HIGH_CONTROL: [char; 32] = [
+    '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
+    '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}', '\u{017D}', '\u{008F}',
+    '\u{0090}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
+    '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
+];
+
+fn decode_cp1252(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    for &b in bytes {
+        if (0x80..=0x9F).contains(&b) {
+            out.push(CP1252_HIGH_CONTROL[(b - 0x80) as usize]);
+        } else {
+            out.push(b as char);
+        }
+    }
+    out
+}
+
+fn encode_cp1252(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len());
+    for ch in text.chars() {
+        let code = ch as u32;
+        if code <= 0x7F || (0xA0..=0xFF).contains(&code) {
+            out.push(code as u8);
+        } else if let Some(offset) = CP1252_HIGH_CONTROL.iter().position(|&c| c == ch) {
+            out.push(0x80 + offset as u8);
+        } else {
+            return None;
+        }
+    }
+    Some(out)
 }
 
 fn arg_data_type_from_u8(value: u8) -> Result<GameMessageArgumentDataType, std::io::Error> {
@@ -2728,7 +2776,7 @@ mod tests {
             "test_replay_dir_and_playback_updates_pending_map_from_header",
             || {
                 let temp = tempfile::tempdir().unwrap();
-                let map_name = "Maps/TestPlayback.map".to_string();
+                let map_name = "Maps\\TestPlayback\\TestPlayback.map".to_string();
                 let expected_seed = 0x1357_9BDF;
                 let (sink_types, captured_types_rx) = std::sync::mpsc::channel::<GameMessageType>();
 

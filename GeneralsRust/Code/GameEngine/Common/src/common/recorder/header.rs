@@ -84,9 +84,8 @@ pub(super) fn decode_replay_header<R: Read>(
     game_info.reset();
     game_info.enter_game();
 
-    if header.game_options.is_empty() {
-        // Legacy rust files wrote an empty stub string; keep SP empty slots.
-    } else if !parse_replay_game_info(&header.game_options, game_info) {
+    // C++ Recorder.cpp:845-851: empty or partial GameInfo strings abort playback.
+    if !parse_replay_game_info(&header.game_options, game_info) {
         log::error!("Failed to parse replay game options");
         game_info.end_game();
         game_info.reset();
