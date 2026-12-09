@@ -365,6 +365,9 @@ pub struct MeshRenderManager {
     live_csm: crate::rendering::shadow_system::live_cascade_shadow::LiveCascadeShadowMap,
     /// Shared model bind groups keyed by pipeline + arena pages (R5).
     model_groups: crate::rendering::wgpu_renderer::wgpu_material_binds::ModelGroupCache,
+    /// Shared dynamic-offset Camera / rigid UV bind groups keyed by pipeline + slot + page (R5).
+    dynamic_uniform_groups:
+        crate::rendering::wgpu_renderer::wgpu_material_binds::SingleDynamicGroupCache,
     /// Stencil shadow volumes for SHADOW_VOLUME casters (created on first use).
     shadow_volumes: Option<super::shadow_volume::ShadowVolumeRenderer>,
     /// Silhouette quads drawn by the last shadow pass (frame stats).
@@ -448,6 +451,7 @@ impl MeshRenderManager {
             fvf_containers: Vec::new(),
             live_csm,
             model_groups: Default::default(),
+            dynamic_uniform_groups: Default::default(),
             shadow_volumes: None,
             last_shadow_volume_quads: 0,
 
@@ -641,6 +645,8 @@ impl MeshRenderManager {
         self.preparedmodels
             .retain(|_, (owner, _)| owner.strong_count() != 0);
         self.model_groups.retain(|_, group| group.pages_alive());
+        self.dynamic_uniform_groups
+            .retain(|_, group| group.page_alive());
         self.bind_cache.begin_frame();
         self.bind_cache.begin_pass();
         self.sorting.begin_frame();
@@ -942,22 +948,15 @@ impl MeshRenderManager {
             false,
         );
 
-        let pipeline_id = super::bind_cache::addr(&pipeline);
-        let camera_binds = {
-            let gpu = Arc::clone(&self.gpu_device);
-            let key = super::bind_cache::UniformGroupKey {
-                pipeline: pipeline_id,
-                group: 0,
-                contents: WgpuMaterialBinds::camera_contents_hash(render_info),
-            };
-            self.bind_cache.per_pass_group(key, || {
-                WgpuMaterialBinds::camera(gpu.as_ref(), pipeline.as_ref(), 0, arena, render_info)
-                    .map(|binds| super::bind_cache::CachedGroup {
-                        bind_group: binds.bind_group,
-                        buffers: vec![binds.buffer],
-                    })
-            })?
-        };
+        let camera_binds = WgpuMaterialBinds::camera_dynamic(
+            self.gpu_device.as_ref(),
+            pipeline.as_ref(),
+            0,
+            arena,
+            render_info,
+            &mut self.dynamic_uniform_groups,
+        )?;
+        self.bind_cache.record_lookup(camera_binds.created);
         let projection = projected.projection();
         let model_binds = WgpuMaterialBinds::model(
             self.gpu_device.as_ref(),
@@ -994,11 +993,13 @@ impl MeshRenderManager {
         )?;
 
         resources.set_pipeline(render_pass, Arc::clone(&pipeline));
-        camera_binds
-            .buffers
-            .iter()
-            .for_each(|buffer| resources.retain_buffer(Arc::clone(buffer)));
-        resources.set_bind_group(render_pass, 0, Arc::clone(&camera_binds.bind_group));
+        resources.retain_buffer(Arc::clone(&camera_binds.buffer));
+        resources.set_bind_group_with_offsets(
+            render_pass,
+            0,
+            Arc::clone(&camera_binds.bind_group),
+            &[camera_binds.offset],
+        );
         resources.retain_buffer(Arc::clone(&model_binds.model_buffer));
         resources.retain_buffer(Arc::clone(&model_binds.lighting_buffer));
         resources.set_bind_group_with_offsets(
@@ -1031,37 +1032,26 @@ impl MeshRenderManager {
             // World-space shroud projection has no authored UV transform.
             // Retain one neutral uniform for this rigid pipeline layout.
             const PROJECTED_UV_GROUP: u32 = 2;
-            let gpu = &self.gpu_device;
-            let key = super::bind_cache::UniformGroupKey {
-                pipeline: pipeline_id,
-                group: PROJECTED_UV_GROUP,
-                contents: 0,
-            };
-            let binds = self.bind_cache.per_pass_group(key, || {
-                WgpuMaterialBinds::uv_transform_in_arena(
-                    gpu.as_ref(),
-                    pipeline.as_ref(),
-                    PROJECTED_UV_GROUP,
-                    None,
-                    0.0,
-                    arena,
-                )
-                .map(|uv| {
-                    #[cfg(test)]
-                    {
-                        self.stats.projected_shroud_rigid_uv_binds_created += 1;
-                    }
-                    super::bind_cache::CachedGroup {
-                        bind_group: uv.bind_group,
-                        buffers: vec![uv.buffer],
-                    }
-                })
-            })?;
-            binds
-                .buffers
-                .into_iter()
-                .for_each(|buffer| resources.retain_buffer(buffer));
-            resources.set_bind_group(render_pass, PROJECTED_UV_GROUP, binds.bind_group);
+            let binds = WgpuMaterialBinds::uv_transform_dynamic(
+                self.gpu_device.as_ref(),
+                pipeline.as_ref(),
+                PROJECTED_UV_GROUP,
+                None,
+                0.0,
+                arena,
+                &mut self.dynamic_uniform_groups,
+            )?;
+            #[cfg(test)]
+            if binds.created {
+                self.stats.projected_shroud_rigid_uv_binds_created += 1;
+            }
+            resources.retain_buffer(binds.buffer);
+            resources.set_bind_group_with_offsets(
+                render_pass,
+                PROJECTED_UV_GROUP,
+                binds.bind_group,
+                &[binds.offset],
+            );
         }
 
         let projected_kind = usize::from(prepared.is_skinned);
@@ -1219,21 +1209,15 @@ impl MeshRenderManager {
             occlusion_mask,
         );
         let pipeline_id = super::bind_cache::addr(&pipeline);
-        let camera_binds = {
-            let gpu = Arc::clone(&self.gpu_device);
-            let key = super::bind_cache::UniformGroupKey {
-                pipeline: pipeline_id,
-                group: 0,
-                contents: WgpuMaterialBinds::camera_contents_hash(render_info),
-            };
-            self.bind_cache.per_pass_group(key, || {
-                WgpuMaterialBinds::camera(gpu.as_ref(), pipeline.as_ref(), 0, arena, render_info)
-                    .map(|binds| super::bind_cache::CachedGroup {
-                        bind_group: binds.bind_group,
-                        buffers: vec![binds.buffer],
-                    })
-            })?
-        };
+        let camera_binds = WgpuMaterialBinds::camera_dynamic(
+            self.gpu_device.as_ref(),
+            pipeline.as_ref(),
+            0,
+            arena,
+            render_info,
+            &mut self.dynamic_uniform_groups,
+        )?;
+        self.bind_cache.record_lookup(camera_binds.created);
 
         let vertex_material = pass.get_vertex_material();
         let (mut material_diffuse, material_specular, material_emissive) =
@@ -1283,14 +1267,11 @@ impl MeshRenderManager {
             &mut self.model_groups,
         )?;
 
-        camera_binds
-            .buffers
-            .iter()
-            .for_each(|buffer| resources.retain_buffer(Arc::clone(buffer)));
+        resources.retain_buffer(Arc::clone(&camera_binds.buffer));
         resources.retain_buffer(Arc::clone(&model_binds.model_buffer));
         resources.retain_buffer(Arc::clone(&model_binds.lighting_buffer));
 
-        let uv_group = if prepared.is_skinned {
+        let (uv_group, uv_offsets): (Arc<wgpu::BindGroup>, Vec<u32>) = if prepared.is_skinned {
             let identity_palette = [Mat4::IDENTITY];
             let palette = mesh
                 .bone_palette_view()
@@ -1309,33 +1290,20 @@ impl MeshRenderManager {
             )?;
             resources.retain_buffer(Arc::clone(&binds.bones_buffer));
             resources.retain_buffer(Arc::clone(&binds.uv_transform_buffer));
-            binds.bind_group
+            (binds.bind_group, Vec::new())
         } else {
-            let gpu = Arc::clone(&self.gpu_device);
-            let key = super::bind_cache::UniformGroupKey {
-                pipeline: pipeline_id,
-                group: MESH_UV_GROUP,
-                contents: WgpuMaterialBinds::uv_transform_contents_hash(Some(pass), render_info.time),
-            };
-            let uv_transform_binds = self.bind_cache.per_pass_group(key, || {
-                WgpuMaterialBinds::uv_transform_in_arena(
-                    gpu.as_ref(),
-                    pipeline.as_ref(),
-                    MESH_UV_GROUP,
-                    Some(pass),
-                    render_info.time,
-                    arena,
-                )
-                .map(|binds| super::bind_cache::CachedGroup {
-                    bind_group: binds.bind_group,
-                    buffers: vec![binds.buffer],
-                })
-            })?;
-            uv_transform_binds
-                .buffers
-                .iter()
-                .for_each(|buffer| resources.retain_buffer(Arc::clone(buffer)));
-            Arc::clone(&uv_transform_binds.bind_group)
+            let uv_transform_binds = WgpuMaterialBinds::uv_transform_dynamic(
+                self.gpu_device.as_ref(),
+                pipeline.as_ref(),
+                MESH_UV_GROUP,
+                Some(pass),
+                render_info.time,
+                arena,
+                &mut self.dynamic_uniform_groups,
+            )?;
+            self.bind_cache.record_lookup(uv_transform_binds.created);
+            resources.retain_buffer(uv_transform_binds.buffer);
+            (uv_transform_binds.bind_group, vec![uv_transform_binds.offset])
         };
 
         let vertex_colors = self.vertex_color_buffers(pass);
@@ -1370,8 +1338,12 @@ impl MeshRenderManager {
             let mut groups = Vec::with_capacity(MESH_MODEL_GROUP as usize + 1);
             groups.push(Arc::clone(&camera_binds.bind_group));
             groups.extend([material_group, uv_group, model_binds.bind_group]);
-            let mut offsets = vec![Vec::new(); MESH_MODEL_GROUP as usize];
-            offsets.push(model_binds.offsets.to_vec());
+            let offsets = vec![
+                vec![camera_binds.offset],
+                Vec::new(),
+                uv_offsets,
+                model_binds.offsets.to_vec(),
+            ];
             let posed_positions = if prepared.is_skinned {
                 let identity_palette = [Mat4::IDENTITY];
                 let palette = mesh.bone_palette_view()
@@ -1395,9 +1367,23 @@ impl MeshRenderManager {
             );
         } else {
             resources.set_pipeline(render_pass, pipeline);
-            resources.set_bind_group(render_pass, 0, Arc::clone(&camera_binds.bind_group));
+            resources.set_bind_group_with_offsets(
+                render_pass,
+                0,
+                Arc::clone(&camera_binds.bind_group),
+                &[camera_binds.offset],
+            );
             resources.set_bind_group(render_pass, MESH_TEXTURE_GROUP, material_group);
-            resources.set_bind_group(render_pass, MESH_UV_GROUP, uv_group);
+            if uv_offsets.is_empty() {
+                resources.set_bind_group(render_pass, MESH_UV_GROUP, uv_group);
+            } else {
+                resources.set_bind_group_with_offsets(
+                    render_pass,
+                    MESH_UV_GROUP,
+                    uv_group,
+                    &uv_offsets,
+                );
+            }
             resources.set_bind_group_with_offsets(
                 render_pass,
                 MESH_MODEL_GROUP,
@@ -3061,9 +3047,9 @@ mod bind_cache_reuse_tests {
         assert_eq!(first.hits + first.misses, 3 * lookups_per_draw);
         // Frame 1 creates each distinct group once; the 2nd and 3rd draws hit.
         assert_eq!(first.misses, lookups_per_draw);
-        // Frame 2 only rebuilds the arena-backed camera and UV groups.
-        assert_eq!(second.misses, 2, "{second:?}");
-        assert_eq!(second.hits, 3 * lookups_per_draw - 2);
+        // Frame 2 reuses every dynamic-offset camera/UV and texture bind group.
+        assert_eq!(second.misses, 0, "{second:?}");
+        assert_eq!(second.hits, 3 * lookups_per_draw);
     }
 }
 

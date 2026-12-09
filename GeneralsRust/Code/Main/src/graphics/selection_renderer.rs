@@ -299,6 +299,40 @@ fn fs_main(@location(0) vertex_color: vec4<f32>) -> @location(0) vec4<f32> {
 // SelectionRenderer
 // ---------------------------------------------------------------------------
 
+#[derive(Default)]
+struct SelectionDynamicBuffers {
+    world_vertices: Option<(wgpu::Buffer, u64)>,
+    world_indices: Option<(wgpu::Buffer, u64)>,
+    overlays: std::collections::HashMap<&'static str, (wgpu::Buffer, u64)>,
+}
+
+impl SelectionDynamicBuffers {
+    fn upload<'a>(
+        slot: &'a mut Option<(wgpu::Buffer, u64)>,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        usage: wgpu::BufferUsages,
+        label: &'static str,
+        bytes: &[u8],
+    ) -> &'a wgpu::Buffer {
+        let required = (bytes.len() as u64).max(4);
+        let needs_alloc = slot.as_ref().is_none_or(|(_, cap)| *cap < required);
+        if needs_alloc {
+            let cap = required.next_power_of_two().max(256);
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: cap,
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            *slot = Some((buffer, cap));
+        }
+        let (buffer, _) = slot.as_ref().expect("buffer allocated");
+        queue.write_buffer(buffer, 0, bytes);
+        buffer
+    }
+}
+
 pub struct SelectionRenderer {
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
@@ -306,6 +340,7 @@ pub struct SelectionRenderer {
     drag_rect_pipeline: wgpu::RenderPipeline,
     uniform_buffer: wgpu::Buffer,
     uniform_bind_group: wgpu::BindGroup,
+    buffers: std::sync::Mutex<SelectionDynamicBuffers>,
 }
 
 /// One GPU resource set per active render-pipeline device. The callbacks keep
@@ -519,6 +554,7 @@ impl SelectionRenderer {
             drag_rect_pipeline,
             uniform_buffer,
             uniform_bind_group,
+            buffers: std::sync::Mutex::new(SelectionDynamicBuffers::default()),
         }
     }
 
@@ -540,26 +576,40 @@ impl SelectionRenderer {
         if indices.is_empty() {
             return;
         }
-        let vertex_buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("selection_world_vertices"),
-            contents: bytemuck::cast_slice(&vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let index_buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("selection_world_indices"),
-            contents: bytemuck::cast_slice(&indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
+        let vertex_bytes: &[u8] = bytemuck::cast_slice(&vertices);
+        let index_bytes: &[u8] = bytemuck::cast_slice(&indices);
         self.queue.write_buffer(
             &self.uniform_buffer,
             0,
             bytemuck::cast_slice(view_proj.to_cols_array().as_ref()),
         );
 
+        let mut bufs = self.buffers.lock().unwrap_or_else(|e| e.into_inner());
+        let bufs = &mut *bufs;
+        let vertex_buffer = SelectionDynamicBuffers::upload(
+            &mut bufs.world_vertices,
+            &self.device,
+            &self.queue,
+            wgpu::BufferUsages::VERTEX,
+            "selection_world_vertices",
+            vertex_bytes,
+        );
+        let index_buffer = SelectionDynamicBuffers::upload(
+            &mut bufs.world_indices,
+            &self.device,
+            &self.queue,
+            wgpu::BufferUsages::INDEX,
+            "selection_world_indices",
+            index_bytes,
+        );
+
         render_pass.set_pipeline(&self.pipeline);
         render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
-        render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-        render_pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+        render_pass.set_vertex_buffer(0, vertex_buffer.slice(0..vertex_bytes.len() as u64));
+        render_pass.set_index_buffer(
+            index_buffer.slice(0..index_bytes.len() as u64),
+            wgpu::IndexFormat::Uint32,
+        );
         render_pass.draw_indexed(0..indices.len() as u32, 0, 0..1);
     }
 
@@ -577,16 +627,28 @@ impl SelectionRenderer {
             return;
         }
 
-        let vertex_buffer = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let bytes: &[u8] = bytemuck::cast_slice(vertices);
+        let required = (bytes.len() as u64).max(4);
+        let mut bufs = self.buffers.lock().unwrap_or_else(|e| e.into_inner());
+        let needs_alloc = bufs
+            .overlays
+            .get(label)
+            .is_none_or(|(_, cap)| *cap < required);
+        if needs_alloc {
+            let cap = required.next_power_of_two().max(256);
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
-                contents: bytemuck::cast_slice(vertices),
-                usage: wgpu::BufferUsages::VERTEX,
+                size: cap,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
             });
+            bufs.overlays.insert(label, (buffer, cap));
+        }
+        let (vertex_buffer, _) = bufs.overlays.get(label).expect("overlay buffer allocated");
+        self.queue.write_buffer(vertex_buffer, 0, bytes);
 
         render_pass.set_pipeline(&self.drag_rect_pipeline);
-        render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
+        render_pass.set_vertex_buffer(0, vertex_buffer.slice(0..bytes.len() as u64));
         render_pass.draw(0..(vertices.len() / 6) as u32, 0..1);
     }
 

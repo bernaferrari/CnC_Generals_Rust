@@ -45,6 +45,31 @@ impl CachedModelGroup {
     }
 }
 
+/// Single-buffer dynamic uniform bind groups shared across draws & frames (R5):
+/// one per `(pipeline, slot, arena_page)` for Camera (group 0) and rigid UV
+/// transform (group 2); each draw only updates the dynamic offset.
+pub type SingleDynamicGroupCache =
+    std::collections::HashMap<(usize, u32, usize), CachedSingleDynamicGroup>;
+
+pub struct CachedSingleDynamicGroup {
+    page: std::sync::Weak<wgpu::Buffer>,
+    bind_group: Arc<wgpu::BindGroup>,
+}
+
+impl CachedSingleDynamicGroup {
+    pub(crate) fn page_alive(&self) -> bool {
+        self.page.strong_count() != 0
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DynamicUniformBind {
+    pub buffer: Arc<wgpu::Buffer>,
+    pub bind_group: Arc<wgpu::BindGroup>,
+    pub offset: u32,
+    pub created: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct BonesBinds {
     pub buffer: Arc<wgpu::Buffer>,
@@ -187,6 +212,112 @@ impl WgpuMaterialBinds {
             material_pass,
             animation_time,
         )))
+    }
+
+    /// Persistent dynamic-offset UV transform bind group cached per `(pipeline, slot, arena_page)`.
+    pub fn uv_transform_dynamic(
+        gpu: &GpuDevice,
+        pipeline: &wgpu::RenderPipeline,
+        slot: u32,
+        material_pass: Option<&MaterialPassClass>,
+        animation_time: f32,
+        arena: &mut FrameUniformArena,
+        group_cache: &mut SingleDynamicGroupCache,
+    ) -> Result<DynamicUniformBind> {
+        let uniform = build_uv_transform_uniform(material_pass, animation_time);
+        let slice = arena.allocate(gpu, bytemuck::bytes_of(&uniform), 256)?;
+        let key = (
+            pipeline as *const wgpu::RenderPipeline as usize,
+            slot,
+            Arc::as_ptr(&slice.buffer) as usize,
+        );
+        let binding_size =
+            std::num::NonZeroU64::new(std::mem::size_of::<UVTransformUniform>() as u64);
+        let (bind_group, created) = match group_cache.get(&key) {
+            Some(group) => (Arc::clone(&group.bind_group), false),
+            None => {
+                let group = Arc::new(gpu.wgpu_device().create_bind_group(
+                    &wgpu::BindGroupDescriptor {
+                        label: Some("UV Transform Dynamic BG"),
+                        layout: &pipeline.get_bind_group_layout(slot),
+                        entries: &[wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: slice.buffer.as_ref(),
+                                offset: 0,
+                                size: binding_size,
+                            }),
+                        }],
+                    },
+                ));
+                group_cache.insert(
+                    key,
+                    CachedSingleDynamicGroup {
+                        page: Arc::downgrade(&slice.buffer),
+                        bind_group: Arc::clone(&group),
+                    },
+                );
+                (group, true)
+            }
+        };
+        Ok(DynamicUniformBind {
+            buffer: Arc::clone(&slice.buffer),
+            bind_group,
+            offset: slice.offset as u32,
+            created,
+        })
+    }
+
+    /// Persistent dynamic-offset Camera bind group cached per `(pipeline, slot, arena_page)`.
+    pub fn camera_dynamic(
+        gpu: &GpuDevice,
+        pipeline: &wgpu::RenderPipeline,
+        slot: u32,
+        arena: &mut FrameUniformArena,
+        render_info: &RenderInfoClass,
+        group_cache: &mut SingleDynamicGroupCache,
+    ) -> Result<DynamicUniformBind> {
+        let uniform = Self::camera_uniform(render_info);
+        let slice = arena.allocate(gpu, bytemuck::bytes_of(&uniform), 256)?;
+        let key = (
+            pipeline as *const wgpu::RenderPipeline as usize,
+            slot,
+            Arc::as_ptr(&slice.buffer) as usize,
+        );
+        let binding_size = std::num::NonZeroU64::new(std::mem::size_of::<CameraUniform>() as u64);
+        let (bind_group, created) = match group_cache.get(&key) {
+            Some(group) => (Arc::clone(&group.bind_group), false),
+            None => {
+                let group = Arc::new(gpu.wgpu_device().create_bind_group(
+                    &wgpu::BindGroupDescriptor {
+                        label: Some("Camera Dynamic BG"),
+                        layout: &pipeline.get_bind_group_layout(slot),
+                        entries: &[wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: slice.buffer.as_ref(),
+                                offset: 0,
+                                size: binding_size,
+                            }),
+                        }],
+                    },
+                ));
+                group_cache.insert(
+                    key,
+                    CachedSingleDynamicGroup {
+                        page: Arc::downgrade(&slice.buffer),
+                        bind_group: Arc::clone(&group),
+                    },
+                );
+                (group, true)
+            }
+        };
+        Ok(DynamicUniformBind {
+            buffer: Arc::clone(&slice.buffer),
+            bind_group,
+            offset: slice.offset as u32,
+            created,
+        })
     }
 
     /// UV-transform uniform in the frame arena (no per-draw buffer creation).

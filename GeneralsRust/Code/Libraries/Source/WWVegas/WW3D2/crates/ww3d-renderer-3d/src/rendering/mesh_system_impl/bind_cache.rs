@@ -141,6 +141,14 @@ impl MeshBindCache {
         self.per_pass.clear();
     }
 
+    pub(super) fn record_lookup(&mut self, created: bool) {
+        if created {
+            self.stats.misses += 1;
+        } else {
+            self.stats.hits += 1;
+        }
+    }
+
     pub(super) fn texture_group(
         &mut self,
         pipeline: &Arc<wgpu::RenderPipeline>,
