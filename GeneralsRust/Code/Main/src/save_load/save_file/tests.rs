@@ -400,15 +400,15 @@ fn mission_save_round_trip_does_not_restore_or_require_gameplay_cash() {
 #[test]
 fn carpet_bomb_archive_round_trip_uses_typed_cbpd_without_legacy_frame() {
     let mut source = GameLogic::new();
-    source.carpet_bomb_flight_reg.pending_drops.push(
-        crate::game_logic::host_carpet_bomb_flight::PendingCarpetBombDrop {
-            drop_frame: 80,
-            target: Vec3::new(120.0, 0.0, 40.0),
-            source_id: 7,
-            faction: Team::USA,
-            bomb_index: 4,
-            transport_id: 11,
-        },
+    source.carpet_bomb_flight_reg.deliveries.push(
+        crate::game_logic::host_carpet_bomb_flight::CarpetBombTransportDelivery::new(
+            11,
+            7,
+            Team::USA,
+            Vec3::new(120.0, 0.0, 40.0),
+            crate::game_logic::special_power_strikes::CarpetBombFactionTier::America,
+            vec![101],
+        ),
     );
     source.carpet_bomb_flight_reg.transports_spawned = 1;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -431,7 +431,7 @@ fn carpet_bomb_archive_round_trip_uses_typed_cbpd_without_legacy_frame() {
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
-    let drops = &receiving.carpet_bomb_flight_reg.pending_drops;
+    let drops = &receiving.carpet_bomb_flight_reg.deliveries;
     assert_eq!(drops.len(), 1);
     assert_eq!(drops[0].transport_id, 11);
     assert_eq!(drops[0].target, Vec3::new(120.0, 0.0, 40.0));

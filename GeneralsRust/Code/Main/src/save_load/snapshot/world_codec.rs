@@ -574,15 +574,15 @@ mod tests {
 
     fn carpet_bomb_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.carpet_bomb_flight_reg.pending_drops.push(
-            crate::game_logic::host_carpet_bomb_flight::PendingCarpetBombDrop {
-                drop_frame: 80,
-                target: glam::Vec3::new(120.0, 0.0, 40.0),
-                source_id: 7,
-                faction: crate::game_logic::Team::USA,
-                bomb_index: 4,
-                transport_id: 11,
-            },
+        source.carpet_bomb_flight_reg.deliveries.push(
+            crate::game_logic::host_carpet_bomb_flight::CarpetBombTransportDelivery::new(
+                11,
+                7,
+                crate::game_logic::Team::USA,
+                glam::Vec3::new(120.0, 0.0, 40.0),
+                crate::game_logic::special_power_strikes::CarpetBombFactionTier::America,
+                vec![101],
+            ),
         );
         crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)

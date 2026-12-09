@@ -560,6 +560,70 @@ impl GameLogic {
         Ok(())
     }
 
+    /// Retail DeliverPayload payload object per carpet-bomb faction OCL:
+    /// SUPERWEAPON_CarpetBomb / AirF use `CarpetBomb`, the China OCL uses
+    /// `ChinaCarpetBomb` (whose FireWeaponWhenDead DeathWeapon is the
+    /// radius-75 ChinaCarpetBombWeapon instead of the radius-50 USA warhead).
+    fn ensure_carpet_bomb_payload_template(
+        &mut self,
+        payload_object: &str,
+        tier: crate::game_logic::special_power_strikes::CarpetBombFactionTier,
+    ) {
+        use crate::game_logic::native_lifecycle_definition::{
+            HeightDieDefinition, NativeLifecycleDefinition, NativeLifecycleKind,
+        };
+        use crate::game_logic::{KindOf, ThingTemplate};
+
+        if self.templates.contains_key(payload_object) {
+            return;
+        }
+        let mut template = ThingTemplate::new(payload_object);
+        template.set_health(100.0).add_kind_of(KindOf::Projectile);
+        // Retail WeaponObjects.ini CarpetBomb / ChinaCarpetBomb residual
+        // modules: HeightDieUpdate TargetHeight 1 plus
+        // FireWeaponWhenDeadBehavior DeathWeapon. INI-loaded templates carry
+        // these from data; this fallback arms the same native lifecycle so
+        // the bomb dies through HeightDie and its own death weapon.
+        template.native_lifecycle_definitions = Some(
+            vec![NativeLifecycleDefinition {
+                module_tag: None,
+                kind: NativeLifecycleKind::HeightDie(HeightDieDefinition {
+                    target_height: 1.0,
+                    target_height_includes_structures: false,
+                    only_when_moving_down: false,
+                    destroy_attached_particles_at_height: -1.0,
+                    snap_to_ground_on_death: false,
+                    initial_delay: 0,
+                }),
+            }]
+            .into_boxed_slice(),
+        );
+        let weapon = match tier {
+            crate::game_logic::special_power_strikes::CarpetBombFactionTier::China => {
+                "ChinaCarpetBombWeapon"
+            }
+            _ => crate::game_logic::special_power_strikes::CARPET_BOMB_WEAPON_NAME,
+        };
+        let module = crate::assets::ini_parser::BehaviorModuleDefinition {
+            class_name: "FireWeaponWhenDeadBehavior".to_string(),
+            module_tag: None,
+            attributes: [
+                ("StartsActive".to_string(), "Yes".to_string()),
+                ("DeathWeapon".to_string(), weapon.to_string()),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        if let Some(metadata) =
+            crate::game_logic::host_temporary_weapon_behavior::parse_fire_weapon_when_dead_metadata(
+                &module, 0,
+            )
+        {
+            template.fire_weapon_when_dead_behaviors.push(metadata);
+        }
+        self.templates.insert(payload_object.to_string(), template);
+    }
+
     /// C++ SUPERWEAPON_CarpetBomb DeliverPayload residual.
     pub fn spawn_carpet_bomb_flight(
         &mut self,
@@ -639,14 +703,44 @@ impl GameLogic {
             o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
         }
         self.carpet_bomb_flight_reg.record_transport();
-        self.carpet_bomb_flight_reg.schedule_drops(
-            self.frame,
-            source_id.0,
-            team,
-            target,
-            edge,
-            tier,
-            tid.0,
+        // C++ ObjectCreationList.cpp:374-437: the DeliverPayload nugget
+        // pre-creates every payload object with the transport's owner, sets
+        // the transport as producer, and contains it on the transport.
+        // Ownership is fixed at launch; it is never re-read at drop time.
+        let transport_owner = self
+            .objects
+            .get(&tid)
+            .and_then(|transport| transport.owner_player_id)
+            .or(source_owner_player_id);
+        let payload_object = carpet_bomb_payload_object_for_tier(tier);
+        self.ensure_carpet_bomb_payload_template(payload_object, tier);
+        let mut payload_ids = Vec::new();
+        for _ in 0..tier.bomb_count() {
+            if let Some(bid) = self.create_object_for_owner_or_team_with_effects(
+                payload_object,
+                team,
+                transport_owner,
+                edge,
+                None,
+                presentation_effects,
+            ) {
+                if let Some(o) = self.objects.get_mut(&bid) {
+                    o.producer_id = Some(tid);
+                    o.contained_by = Some(tid);
+                    o.carpet_bomb_payload = true;
+                }
+                payload_ids.push(bid.0);
+            }
+        }
+        self.carpet_bomb_flight_reg.register_delivery(
+            crate::game_logic::host_carpet_bomb_flight::CarpetBombTransportDelivery::new(
+                tid.0,
+                source_id.0,
+                team,
+                target,
+                tier,
+                payload_ids,
+            ),
         );
         // C++ DeliverPayloadAIUpdate::deliverPayload createRadiusDecal (formation 0).
         let _ = self.create_delivery_radius_decal_with_effects(
@@ -668,11 +762,9 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::combat::DamageType;
         use crate::game_logic::special_power_strikes::{
-            CARPET_BOMB_DAMAGE, CARPET_BOMB_PAYLOAD_OBJECT, CARPET_BOMB_RADIUS,
+            CARPET_BOMB_DROP_OFFSET_Z, CARPET_BOMB_DROP_VARIANCE_X, CARPET_BOMB_DROP_VARIANCE_Y,
         };
-        use crate::game_logic::{KindOf, ThingTemplate};
 
         // Move transports. C++ HeadOffMapState + CleanUpState: fly off then destroy.
         let tids: Vec<ObjectId> = self
@@ -715,67 +807,84 @@ impl GameLogic {
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
 
-        // C++ payload is contained on the transport. Dead bomber cancels remaining drops.
-        let alive_transports: Vec<u32> = self
-            .objects
-            .registered()
-            .filter(|(_, object)| {
-                object.cargo_payload() == Some(CargoPayload::CarpetBombs) && object.is_alive()
-            })
-            .map(|(id, _)| id.0)
-            .collect();
-        let due = self
-            .carpet_bomb_flight_reg
-            .take_due_drops(self.frame, &alive_transports);
-        if !due.is_empty() {
-            if !self.templates.contains_key(CARPET_BOMB_PAYLOAD_OBJECT) {
-                let mut t = ThingTemplate::new(CARPET_BOMB_PAYLOAD_OBJECT);
-                t.set_health(100.0).add_kind_of(KindOf::Projectile);
-                self.templates
-                    .insert(CARPET_BOMB_PAYLOAD_OBJECT.to_string(), t);
+        // C++ DeliveringState: payload is pre-created and contained on the
+        // transport. A dead bomber destroys its still-contained payload with
+        // it; live transports release one item per DropDelay after DoorDelay.
+        let logic_random = self.logic_random.clone();
+        let mut release_plan: Vec<(u32, Vec3, Vec3)> = Vec::new();
+        let mut dead_transport_payloads: Vec<u32> = Vec::new();
+        let mut finished_transports: Vec<u32> = Vec::new();
+        for delivery in &mut self.carpet_bomb_flight_reg.deliveries {
+            if delivery.is_done() {
+                finished_transports.push(delivery.transport_id);
+                continue;
             }
-            for p in due {
-                // Preserve the launch faction, not the potentially changed
-                // transport faction.
-                let team = p.faction;
-                // C++ ObjectCreationList.cpp:437 creates the payload with the
-                // same owner as the transport. `take_due_drops` only releases
-                // drops whose transport is still alive (contained payload
-                // residual), so the transport's exact controller is readable
-                // here as that owner residual.
-                let owner_player_id = self
-                    .objects
-                    .get(&ObjectId(p.transport_id))
-                    .and_then(|transport| transport.owner_player_id);
-                let drop_pos = Vec3::new(p.target.x, 80.0, p.target.z);
-                // C++ ObjectCreationList.cpp:437: `newObject(payloadTmpl,
-                // owner)` — the bomb joins the controlling player's default
-                // Team, not a faction-label lookup.
-                if let Some(bid) = self.create_object_for_owner_or_team_with_effects(
-                    CARPET_BOMB_PAYLOAD_OBJECT,
-                    team,
-                    owner_player_id,
-                    drop_pos,
-                    None,
-                    presentation_effects,
-                ) {
-                    if let Some(o) = self.objects.get_mut(&bid) {
-                        o.producer_id = Some(ObjectId(p.transport_id));
-                        o.carpet_bomb_payload = true;
-                        o.movement.velocity = Vec3::new(0.0, -15.0, 0.0);
-                        let _ = o.set_smart_bomb_target(p.target);
-                    }
-                    self.carpet_bomb_flight_reg.record_drop();
+            let transport_id = ObjectId(delivery.transport_id);
+            let transport = self.objects.get(&transport_id);
+            let transport_alive = transport.is_some_and(|o| o.is_alive());
+            if !transport_alive {
+                // C++ contained items are destroyed with their transport.
+                for index in delivery.next_payload as usize..delivery.payload_ids.len() {
+                    dead_transport_payloads.push(delivery.payload_ids[index]);
                 }
+                delivery.phase =
+                    crate::game_logic::host_carpet_bomb_flight::CarpetBombDeliveryPhase::Done;
+                finished_transports.push(delivery.transport_id);
+                continue;
+            }
+            let transport_pos = transport
+                .map(|o| o.get_position())
+                .unwrap_or(delivery.target);
+            let in_band = delivery.in_delivery_band(transport_pos);
+            if let Some(payload_id) = delivery.advance(in_band) {
+                release_plan.push((payload_id, transport_pos, delivery.target));
+            }
+            if delivery.is_done() {
+                finished_transports.push(delivery.transport_id);
+            }
+        }
+        for payload in dead_transport_payloads {
+            self.mark_object_for_destruction_with_effects(
+                ObjectId(payload),
+                None,
+                presentation_effects,
+            );
+        }
+        for (payload_id, transport_pos, target) in release_plan {
+            let bid = ObjectId(payload_id);
+            // C++ DeliveringState::update (DeliverPayloadAIUpdate.cpp:721-731):
+            // release position is the item (transport) position plus one
+            // logic-RNG draw per nonzero DropVariance axis in x/y/z order.
+            // Retail Z variance is 0, so no vertical draw is consumed.
+            // C++ x/y are the horizontal plane (host x/z); DropOffset Z:-2 is
+            // vertical (host y).
+            let mut pos = transport_pos;
+            pos.x += logic_random.next_real(
+                -CARPET_BOMB_DROP_VARIANCE_X,
+                CARPET_BOMB_DROP_VARIANCE_X,
+            );
+            pos.z += logic_random.next_real(
+                -CARPET_BOMB_DROP_VARIANCE_Y,
+                CARPET_BOMB_DROP_VARIANCE_Y,
+            );
+            pos.y += CARPET_BOMB_DROP_OFFSET_Z;
+            if let Some(o) = self.objects.get_mut(&bid) {
+                o.contained_by = None;
+                o.carpet_bomb_payload = true;
+                o.movement.velocity = Vec3::new(0.0, -15.0, 0.0);
+                let _ = o.set_smart_bomb_target(target);
+            }
+            if self.set_owned_object_position_with_effects(
+                bid,
+                pos,
+                self.frame,
+                presentation_effects,
+            ) {
+                self.carpet_bomb_flight_reg.record_drop();
             }
         }
         // C++ DeliveringState success → HeadOffMapState (not while payload remains).
-        let pending_tids: std::collections::HashSet<u32> = self
-            .carpet_bomb_flight_reg
-            .pending_drops
-            .iter()
-            .map(|p| p.transport_id)
-            .collect();
+        let finished: std::collections::HashSet<u32> = finished_transports.into_iter().collect();
         let mark: Vec<ObjectId> = self
             .objects
             .registered()
@@ -787,87 +896,92 @@ impl GameLogic {
                 continue;
             };
             if let Some(delivery) = o.cargo_delivery.as_mut() {
-                if !pending_tids.contains(&id.0) {
+                if finished.contains(&id.0) {
                     delivery.flight.finish_delivery();
                 }
             }
         }
 
-        // Fall payloads and detonate near ground.
+        // C++: released payloads are real objects whose own modules finish
+        // the lifecycle. PhysicsBehavior residual falls; HeightDieUpdate
+        // (TargetHeight 1) kills the bomb at ground contact through the
+        // native lifecycle tick, and FireWeaponWhenDeadBehavior fires the
+        // authored DeathWeapon (CarpetBombWeapon / ChinaCarpetBombWeapon)
+        // from the dying payload itself. There is no manual radius damage.
         let bombs: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.carpet_bomb_payload && o.is_alive())
+            .filter(|(_, o)| {
+                o.carpet_bomb_payload && o.contained_by.is_none() && o.is_alive()
+            })
             .map(|(id, _)| *id)
             .collect();
-        let mut destroy = Vec::new();
         for id in bombs {
-            let pos = {
-                let Some(o) = self.objects.get_mut(&id) else {
-                    continue;
-                };
-                if !o.is_alive() || !o.carpet_bomb_payload {
-                    continue;
-                }
-                let mut p = o.get_position();
-                p.y += o.movement.velocity.y;
-                let _ = o;
-                if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
-                    continue;
-                }
-                p
+            let Some(o) = self.objects.get_mut(&id) else {
+                continue;
             };
-            if pos.y <= 5.0 {
-                if let Some(object) = self.objects.get_mut(&id) {
-                    object.carpet_bomb_payload = false;
+            if !o.is_alive() || !o.carpet_bomb_payload {
+                continue;
+            }
+            let mut p = o.get_position();
+            p.y += o.movement.velocity.y;
+            let _ = o;
+            let _ = self.set_owned_object_position_with_effects(
+                id,
+                p,
+                self.frame,
+                presentation_effects,
+            );
+        }
+        // Impact accounting residual: a released payload whose object died
+        // (native HeightDie kill) or left the world completed its warhead
+        // lifecycle exactly once.
+        let mut completed: Vec<u32> = Vec::new();
+        for delivery in &self.carpet_bomb_flight_reg.deliveries {
+            for index in 0..(delivery.next_payload as usize).min(delivery.payload_ids.len()) {
+                let payload = delivery.payload_ids[index];
+                if self.carpet_bomb_flight_reg.impact_counted.contains(&payload) {
+                    continue;
                 }
-                // FireWeaponWhenDeadBehavior fires the temporary weapon from
-                // the dying payload itself, not its transport or launcher.
-                let (dmg, hits, destroyed) = self.apply_radius_damage_from_source_with_effects(
-                    id,
-                    Some(id),
-                    Vec3::new(pos.x, 0.0, pos.z),
-                    CARPET_BOMB_DAMAGE,
-                    CARPET_BOMB_RADIUS,
-                    DamageType::Explosive,
-                    presentation_effects,
-                )?;
-                let _ = self.combat_particles.spawn(
-                    CombatParticleKind::DeathExplosion,
-                    pos,
-                    self.frame,
-                    Some(id),
-                    None,
-                );
-                // C++ CarpetBombWeapon HeightDie detonation audio.
-                self.queue_audio_event(
-                    crate::game_logic::AudioEventRequest::new(
-                        crate::game_logic::special_power_strikes::HostSuperweaponKind::CarpetBomb
-                            .impact_audio(),
-                    )
-                    .with_object(id)
-                    .with_position(pos)
-                    .with_priority(200),
-                );
-                self.carpet_bomb_flight_reg.record_impact();
-                let final_wave = self.carpet_bomb_flight_reg.impacts
-                    >= self.carpet_bomb_flight_reg.bombs_scheduled;
-                // Credit the live payload warhead onto the queued strike
-                // (C++ DeliverPayload payload fires its own CarpetBombWeapon).
-                self.special_power_strikes.credit_live_flight_impact(
-                    crate::game_logic::special_power_strikes::HostSuperweaponKind::CarpetBomb,
-                    dmg,
-                    hits,
-                    destroyed,
-                    1,
-                    final_wave,
-                    Vec3::new(pos.x, 0.0, pos.z),
-                );
-                destroy.push(id);
+                let done = self
+                    .objects
+                    .get(&ObjectId(payload))
+                    .is_none_or(|object| !object.is_alive());
+                if done {
+                    completed.push(payload);
+                }
             }
         }
-        for id in destroy {
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+        for payload in completed {
+            let epicenter = self
+                .objects
+                .get(&ObjectId(payload))
+                .map(|object| object.get_position())
+                .or_else(|| {
+                    self.carpet_bomb_flight_reg
+                        .deliveries
+                        .iter()
+                        .find(|delivery| delivery.payload_ids.contains(&payload))
+                        .map(|delivery| delivery.target)
+                })
+                .unwrap_or(Vec3::ZERO);
+            self.carpet_bomb_flight_reg.impact_counted.push(payload);
+            self.carpet_bomb_flight_reg.record_impact();
+            // Strike bookkeeping residual: the authored warhead applies its
+            // own damage through the weapon pipeline, so exact per-wave
+            // damage statistics are no longer invented here; wave counting
+            // still completes the queued strike.
+            let final_wave = self.carpet_bomb_flight_reg.impacts
+                >= self.carpet_bomb_flight_reg.bombs_scheduled;
+            self.special_power_strikes.credit_live_flight_impact(
+                crate::game_logic::special_power_strikes::HostSuperweaponKind::CarpetBomb,
+                0.0,
+                0,
+                0,
+                1,
+                final_wave,
+                epicenter,
+            );
         }
         Ok(())
     }
@@ -1115,5 +1229,17 @@ impl GameLogic {
         self.update_a10_strike_flights_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
+    }
+}
+
+
+/// Retail DeliverPayload Payload object for this carpet-bomb faction tier
+/// (`CarpetBomb` for the USA/AirF OCLs, `ChinaCarpetBomb` for the China OCL).
+pub(crate) fn carpet_bomb_payload_object_for_tier(
+    tier: crate::game_logic::special_power_strikes::CarpetBombFactionTier,
+) -> &'static str {
+    match tier {
+        crate::game_logic::special_power_strikes::CarpetBombFactionTier::China => "ChinaCarpetBomb",
+        _ => crate::game_logic::special_power_strikes::CARPET_BOMB_PAYLOAD_OBJECT,
     }
 }

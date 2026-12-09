@@ -197,7 +197,7 @@ impl GameLogic {
         Ok(hits)
     }
 
-    pub(in super::super) fn fire_temporary_weapons_for_pending_deaths(&mut self) -> generals_sim::GameLogicResult<()> {
+    pub(crate) fn fire_temporary_weapons_for_pending_deaths(&mut self) -> generals_sim::GameLogicResult<()> {
         self.fire_temporary_weapons_for_pending_deaths_with_effects(&mut Default::default())
     }
 

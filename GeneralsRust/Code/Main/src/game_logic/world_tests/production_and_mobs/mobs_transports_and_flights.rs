@@ -1707,6 +1707,23 @@ fn artillery_barrage_l3_spawns_formation_size_36() {
     assert_eq!(n, 36, "C++ SUPERWEAPON_ArtilleryBarrage3 FormationSize 36");
 }
 
+/// C++ object update residual for the falling payloads: the bomb dies
+/// through its own HeightDieUpdate native lifecycle module, then the
+/// FireWeaponWhenDead temporary weapon fires from the dying object.
+fn drive_carpet_payload_native_lifecycle(logic: &mut GameLogic) {
+    let ids: Vec<crate::game_logic::ObjectId> = logic
+        .host_objects()
+        .registered_values()
+        .filter(|object| object.carpet_bomb_payload && object.is_alive())
+        .map(|object| object.id)
+        .collect();
+    for id in ids {
+        logic.tick_native_lifecycle(id).unwrap();
+    }
+    logic.fire_temporary_weapons_for_pending_deaths().unwrap();
+    logic.process_destroy_list();
+}
+
 #[test]
 fn china_carpet_bomb_flight_uses_china_payload() {
     use crate::game_logic::KindOf;
@@ -1735,6 +1752,7 @@ fn china_carpet_bomb_flight_uses_china_payload() {
     for f in 0..400 {
         logic.frame = f;
         logic.update_carpet_bomb_flights();
+        drive_carpet_payload_native_lifecycle(&mut logic);
         if logic.carpet_bomb_flight_reg.impacts >= 1 {
             break;
         }
@@ -1805,6 +1823,7 @@ fn carpet_bomb_flight_drops_payload() {
     for f in 0..400 {
         logic.frame = f;
         logic.update_carpet_bomb_flights();
+        drive_carpet_payload_native_lifecycle(&mut logic);
         if logic.carpet_bomb_flight_reg.impacts >= 1 {
             break;
         }

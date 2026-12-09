@@ -14,8 +14,7 @@ fn carpet_payload_keeps_launch_faction_after_transport_changes_team_and_restore(
     source
         .queue_special_power_strike(&SpecialPowerType::CarpetBomb, caster, Vec3::new(40.0, 0.0, 0.0))
         .unwrap();
-    let drop_frame = source.carpet_bomb_flight_reg.pending_drops[0].drop_frame;
-    let transport = ObjectId(source.carpet_bomb_flight_reg.pending_drops[0].transport_id);
+    let transport = ObjectId(source.carpet_bomb_flight_reg.deliveries[0].transport_id);
     source.host_object_mut(transport).unwrap().team = Team::China;
     source.destroy_object(caster).unwrap();
     source.process_destroy_list();
@@ -28,13 +27,14 @@ fn carpet_payload_keeps_launch_faction_after_transport_changes_team_and_restore(
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
 
     for world in [&mut source, &mut restored] {
-        world.set_current_frame(u64::from(drop_frame));
+        // Pre-created payloads are contained on the transport with their
+        // launch ownership fixed at spawn, before any release frame.
         world.update_carpet_bomb_flights();
         let payloads: Vec<_> = world.host_objects().registered_values()
             .filter(|object| object.carpet_bomb_payload)
             .collect();
-        assert_eq!(payloads.len(), 1);
-        assert_eq!(payloads[0].team, Team::USA);
+        assert!(!payloads.is_empty());
+        assert!(payloads.iter().all(|payload| payload.team == Team::USA));
     }
 }
 
@@ -42,7 +42,46 @@ fn carpet_payload_keeps_launch_faction_after_transport_changes_team_and_restore(
 fn carpet_live_payloads_remain_the_damage_owner_after_restore() {
     use crate::command_system::SpecialPowerType;
 
+    const CARPET_WEAPON_INI: &str = "\
+Weapon CarpetBombWeapon
+  PrimaryDamage = 300.0
+  PrimaryDamageRadius = 50.0
+  DamageType = EXPLOSION
+  DeathType = EXPLODED
+  DamageDealtAtSelfPosition = Yes
+  RadiusDamageAffects = ALLIES ENEMIES NEUTRALS
+  ProjectileObject = NONE
+  WeaponSpeed = 999999
+End
+";
+    fn admit_carpet_weapon(world: &mut GameLogic) {
+        let catalog = generals_sim::weapon::WeaponCatalog::from_ini_sources([(
+            CARPET_WEAPON_INI,
+            generals_sim::weapon::WeaponDefinitionLoadType::Normal,
+        )])
+        .expect("CarpetBombWeapon catalog");
+        world.weapon_definition_base = Some(catalog.clone());
+        world.weapon_definitions = Some(catalog);
+    }
+    fn drive_carpet_frame(world: &mut GameLogic, frame: u64) {
+        world.set_current_frame(frame);
+        world.update_carpet_bomb_flights().unwrap();
+        let payloads: Vec<_> = world
+            .host_objects()
+            .registered_values()
+            .filter(|object| object.carpet_bomb_payload && object.is_alive())
+            .map(|object| object.id)
+            .collect();
+        for id in payloads {
+            world.tick_native_lifecycle(id).unwrap();
+        }
+        world.fire_temporary_weapons_for_pending_deaths().unwrap();
+        world.process_destroy_list();
+        world.update_special_power_strikes().unwrap();
+    }
+
     let mut source = GameLogic::new();
+    admit_carpet_weapon(&mut source);
     ensure_strike_test_tank(&mut source);
     let caster = source.create_object("StrikeTestTank", Team::USA, Vec3::new(-500.0, 0.0, 0.0)).unwrap();
     let target = Vec3::new(40.0, 0.0, 0.0);
@@ -53,20 +92,23 @@ fn carpet_live_payloads_remain_the_damage_owner_after_restore() {
     enemy.template_mut().armor = 0.0;
     let strike = source.queue_special_power_strike(&SpecialPowerType::CarpetBomb, caster, target).unwrap();
     assert!(source.special_power_strikes().get(strike).unwrap().live_carpet_delivery);
+    let payload_ids: Vec<_> = source.carpet_bomb_flight_reg.deliveries[0]
+        .payload_ids
+        .iter()
+        .copied()
+        .map(ObjectId)
+        .collect();
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let mut restored = GameLogic::new();
+    admit_carpet_weapon(&mut restored);
     restored.templates = source.templates.clone();
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
     assert!(restored.special_power_strikes().get(strike).unwrap().live_carpet_delivery);
     for frame in 1..350 {
-        source.set_current_frame(frame);
-        restored.set_current_frame(frame);
-        source.update_carpet_bomb_flights();
-        restored.update_carpet_bomb_flights();
-        source.update_special_power_strikes().unwrap();
-        restored.update_special_power_strikes().unwrap();
+        drive_carpet_frame(&mut source, frame);
+        drive_carpet_frame(&mut restored, frame);
         assert_eq!(
             source.host_object(victim).unwrap().health.current,
             restored.host_object(victim).unwrap().health.current,
@@ -74,6 +116,10 @@ fn carpet_live_payloads_remain_the_damage_owner_after_restore() {
         );
     }
     assert!(source.host_object(victim).unwrap().health.current < 5000.0);
+    assert!(
+        payload_ids.contains(&restored.host_object(victim).unwrap().last_damage_source.unwrap()),
+        "damage source must remain the released payload object after restore"
+    );
 }
 
 #[test]

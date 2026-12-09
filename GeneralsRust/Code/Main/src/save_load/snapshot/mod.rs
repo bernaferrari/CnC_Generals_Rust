@@ -165,7 +165,7 @@ pub use transport_movement_persist::TransportMovementSnapshot;
 pub use generals_sim::angry_mob::{AngryMobRecordSnapshot, AngryMobSnapshot};
 pub use firewall_persist::{FireWallRecordSnapshot, FireWallSegmentSnapshot, FireWallSnapshot};
 pub use helix_napalm_persist::{HelixFirestormSnapshot, HelixNapalmRecordSnapshot};
-pub use carpet_bomb_persist::{CarpetBombDropSnapshot, CarpetBombRecordSnapshot};
+pub use carpet_bomb_persist::{CarpetBombDeliverySnapshot, CarpetBombRecordSnapshot};
 pub use cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 pub use builder::*;
 pub use client_drawable::*;

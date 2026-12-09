@@ -2930,13 +2930,50 @@ fn a10_strike_host_path_queues_and_completes() {
 #[test]
 fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
+    use crate::game_logic::host_carpet_bomb_flight::CARPET_BOMB_DOOR_DELAY_FRAMES;
     use crate::game_logic::special_power_strikes::{
-        ArtilleryBarrageScienceTier, CARPET_BOMB_DAMAGE, CARPET_BOMB_DROP_DELAY_FRAMES,
-        CARPET_BOMB_IMPACT_DELAY_FRAMES, HostStrikePhase, HostSuperweaponKind, carpet_bomb_points,
-        multi_strike_last_impact_frame,
+        CARPET_BOMB_COUNT, CARPET_BOMB_DAMAGE, CARPET_BOMB_DROP_DELAY_FRAMES,
+        CARPET_BOMB_DROP_VARIANCE_X, CARPET_BOMB_DROP_VARIANCE_Y, HostStrikePhase,
+        HostSuperweaponKind,
     };
 
+    const CARPET_WEAPON_INI: &str = "\
+Weapon CarpetBombWeapon
+  PrimaryDamage = 300.0
+  PrimaryDamageRadius = 50.0
+  DamageType = EXPLOSION
+  DeathType = EXPLODED
+  DamageDealtAtSelfPosition = Yes
+  RadiusDamageAffects = ALLIES ENEMIES NEUTRALS
+  ProjectileObject = NONE
+  WeaponSpeed = 999999
+End
+";
+    fn drive_carpet_frame(world: &mut GameLogic, frame: u32) {
+        world.frame = frame;
+        world.update_carpet_bomb_flights().unwrap();
+        let payloads: Vec<_> = world
+            .host_objects()
+            .registered_values()
+            .filter(|object| object.carpet_bomb_payload && object.is_alive())
+            .map(|object| object.id)
+            .collect();
+        for id in payloads {
+            world.tick_native_lifecycle(id).unwrap();
+        }
+        world.fire_temporary_weapons_for_pending_deaths().unwrap();
+        world.process_destroy_list();
+        world.update_special_power_strikes().unwrap();
+    }
+
     let mut game_logic = GameLogic::new();
+    let catalog = generals_sim::weapon::WeaponCatalog::from_ini_sources([(
+        CARPET_WEAPON_INI,
+        generals_sim::weapon::WeaponDefinitionLoadType::Normal,
+    )])
+    .expect("CarpetBombWeapon catalog");
+    game_logic.weapon_definition_base = Some(catalog.clone());
+    game_logic.weapon_definitions = Some(catalog);
     ensure_test_tank_template(&mut game_logic);
     // C++ SpecialPower.cpp:299-308: authored module evidence required.
     if let Some(tpl) = game_logic.templates.get_mut("TestTank") {
@@ -2951,10 +2988,9 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
     ensure_test_player_for_team(&mut game_logic, Team::USA);
 
     let target = Vec3::new(100.0, 0.0, 0.0);
-    // Place enemies on DropVariance-adjusted residual epicenters.
-    let points = carpet_bomb_points(target);
-    let center = points[7];
-    let outer = points[14];
+    let center = target;
+    // Secondary target within CarpetBombWeapon radius (50) of the drop band.
+    let near_line = Vec3::new(115.0, 0.0, 0.0);
 
     // player_id 0 maps to Team::USA for ownership validation residual.
     let caster_id = game_logic
@@ -2964,8 +3000,8 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
         .create_object("TestTank", Team::GLA, center)
         .expect("enemy center");
     let enemy_outer_id = game_logic
-        .create_object("TestTank", Team::GLA, outer)
-        .expect("enemy outer bomb line");
+        .create_object("TestTank", Team::GLA, near_line)
+        .expect("enemy near bomb line");
     let far_enemy_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(100.0, 0.0, 500.0))
         .expect("far enemy");
@@ -3017,7 +3053,15 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
         "activation must queue SuperweaponCarpetBomb audio"
     );
 
-    // Before impact delay: no damage.
+    let expected_rng = game_engine::common::random_value::SessionRandom::from_state(
+        game_logic.logic_random.snapshot(),
+    );
+    for _ in 0..CARPET_BOMB_COUNT {
+        let _ = expected_rng.next_real(-CARPET_BOMB_DROP_VARIANCE_X, CARPET_BOMB_DROP_VARIANCE_X);
+        let _ = expected_rng.next_real(-CARPET_BOMB_DROP_VARIANCE_Y, CARPET_BOMB_DROP_VARIANCE_Y);
+    }
+
+    // Before DoorDelay completes: no bomb has dropped or damaged anything.
     let health_before_center = game_logic
         .host_object(enemy_center_id)
         .unwrap()
@@ -3028,14 +3072,13 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
         .unwrap()
         .health
         .current;
-    // C++ DeliverPayload: the B52 flies the bomb line and each bomb detonates
-    // on its own HeightDie. Drive the live flight tick chain (same order as
-    // world_tick/step.rs) — no damage before the first bomb's impact frame.
-    for f in 1..=(CARPET_BOMB_IMPACT_DELAY_FRAMES - 1) {
-        game_logic.frame = f;
-        game_logic.update_carpet_bomb_flights();
-        game_logic.update_special_power_strikes();
+    for f in 1..=CARPET_BOMB_DOOR_DELAY_FRAMES {
+        drive_carpet_frame(&mut game_logic, f);
     }
+    assert_eq!(
+        game_logic.carpet_bomb_flight_reg.bombs_dropped, 0,
+        "no bomb drops before DoorDelay expires"
+    );
     assert_eq!(
         game_logic
             .host_object(enemy_center_id)
@@ -3043,7 +3086,7 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
             .health
             .current,
         health_before_center,
-        "no damage before carpet bomb impact frame"
+        "no damage before first carpet bomb drops"
     );
     assert_eq!(
         game_logic
@@ -3052,19 +3095,8 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
             .health
             .current,
         health_before_outer,
-        "no outer-line damage before impact frame"
+        "no near-line damage before first carpet bomb drops"
     );
-    assert!(
-        game_logic
-            .special_power_strikes()
-            .completed_of_kind(HostSuperweaponKind::CarpetBomb)
-            .is_empty()
-    );
-
-    // First DropDelay bomb: not complete yet (center/outer later).
-    game_logic.frame = CARPET_BOMB_IMPACT_DELAY_FRAMES;
-    game_logic.update_carpet_bomb_flights();
-    game_logic.update_special_power_strikes();
     assert!(
         game_logic
             .special_power_strikes()
@@ -3076,33 +3108,10 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
         "retail DropDelay residual must be non-zero"
     );
 
-    // Jump to last DropDelay bomb: multi-point line damage + complete honesty.
-    let activate = game_logic
-        .special_power_strikes()
-        .pending_of_kind(HostSuperweaponKind::CarpetBomb)
-        .first()
-        .map(|s| s.activate_frame)
-        .or_else(|| {
-            game_logic
-                .special_power_strikes()
-                .completed_of_kind(HostSuperweaponKind::CarpetBomb)
-                .first()
-                .map(|s| s.activate_frame)
-        })
-        .unwrap_or(0);
-    let last = multi_strike_last_impact_frame(
-        HostSuperweaponKind::CarpetBomb,
-        activate,
-        ArtilleryBarrageScienceTier::Level1,
-    );
-    // Jump to last DropDelay bomb: bombs are all due; keep ticking the live
-    // flight chain until every bomb HeightDie detonation lands and the
-    // strike completes (C++ DeliveringState -> final bomb weapon fires).
-    game_logic.frame = last;
-    for f in last..=(last + 120) {
-        game_logic.frame = f;
-        game_logic.update_carpet_bomb_flights();
-        game_logic.update_special_power_strikes();
+    // Drive the live DeliverPayload + HeightDie + FireWeaponWhenDead lifecycle
+    // until every contained payload has dropped and detonated.
+    for f in (CARPET_BOMB_DOOR_DELAY_FRAMES + 1)..=300 {
+        drive_carpet_frame(&mut game_logic, f);
         if !game_logic
             .special_power_strikes()
             .completed_of_kind(HostSuperweaponKind::CarpetBomb)
@@ -3111,13 +3120,12 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
             break;
         }
     }
-    game_logic.update_special_power_strikes();
     assert!(
         !game_logic
             .special_power_strikes()
             .completed_of_kind(HostSuperweaponKind::CarpetBomb)
             .is_empty(),
-        "CarpetBomb must complete on last DropDelay bomb frame"
+        "CarpetBomb must complete once all 15 payloads detonate via HeightDie"
     );
 
     let center_hp = game_logic
@@ -3126,7 +3134,6 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
     let outer_hp = game_logic
         .host_object(enemy_outer_id)
         .map(|o| o.health.current);
-    // Epicenter residual damage = CARPET_BOMB_DAMAGE (300) per bomb hit.
     let center_dealt = test_observed_damage_to(
         &game_logic.health_events,
         enemy_center_id,
@@ -3148,7 +3155,7 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
                 .host_object(enemy_center_id)
                 .map(|o| o.status.destroyed)
                 .unwrap_or(true),
-        "enemy at center bomb line must take carpet bomb residual damage, got {center_hp:?} dealt={center_dealt}"
+        "enemy at center bomb line must take CarpetBombWeapon damage, got {center_hp:?} dealt={center_dealt}"
     );
     assert!(
         outer_dealt + 0.1 >= CARPET_BOMB_DAMAGE
@@ -3159,7 +3166,7 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
                 .host_object(enemy_outer_id)
                 .map(|o| o.status.destroyed)
                 .unwrap_or(true),
-        "enemy on outer bomb epicenter must take multi-strike residual damage, got {outer_hp:?} dealt={outer_dealt}"
+        "enemy near bomb line must take CarpetBombWeapon damage, got {outer_hp:?} dealt={outer_dealt}"
     );
     let friend_dealt = test_observed_damage_to(
         &game_logic.health_events,
@@ -3176,7 +3183,7 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
                 .host_object(friend_id)
                 .map(|o| o.health.current < 500.0 || o.status.destroyed)
                 .unwrap_or(true),
-        "friendly units take CarpetBomb residual damage (RadiusDamageAffects ALLIES) dealt={friend_dealt}"
+        "friendly units take CarpetBombWeapon damage (RadiusDamageAffects ALLIES) dealt={friend_dealt}"
     );
     assert!(
         game_logic
@@ -3185,19 +3192,10 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
             .unwrap_or(false),
         "enemies off the bomb line must be untouched"
     );
-    assert!(
-        game_logic
-            .queued_audio_events
-            .iter()
-            .any(|e| e.event_type == "ExplosionCarpetBomb"),
-        "impact must queue ExplosionCarpetBomb audio"
-    );
-    assert!(
-        !game_logic
-            .combat_particles()
-            .systems_of_kind(CombatParticleKind::DeathExplosion)
-            .is_empty(),
-        "impact must register DeathExplosion particle residual"
+    assert_eq!(
+        game_logic.logic_random.seed_words(),
+        expected_rng.seed_words(),
+        "releasing all 15 bombs must consume 2 logic-RNG draws per bomb (X and Y DropVariance)"
     );
 
     let completed = game_logic
@@ -3205,16 +3203,7 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
         .completed_of_kind(HostSuperweaponKind::CarpetBomb);
     assert_eq!(completed.len(), 1);
     assert_eq!(completed[0].phase, HostStrikePhase::Completed);
-    assert!(
-        completed[0].objects_hit >= 2,
-        "multi-strike must hit both line enemies, hit={}",
-        completed[0].objects_hit
-    );
-    assert!(completed[0].total_damage_applied > 0.0);
-    assert_eq!(
-        completed[0].multi_strike_applied,
-        crate::game_logic::special_power_strikes::CARPET_BOMB_COUNT
-    );
+    assert_eq!(completed[0].multi_strike_applied, CARPET_BOMB_COUNT);
 
     game_logic.process_destroy_list();
 }
