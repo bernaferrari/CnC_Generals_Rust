@@ -1879,27 +1879,50 @@ impl GameLogic {
             count,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
+        .unwrap_or(0)
     }
 
+    /// Returns `Some(spawned)` when the unit template exists (matching C++
+    /// `UnitCrateCollide::executeCrateBehavior` returning `TRUE`, even for
+    /// `count == 0`), or `None` when the picker is invalid or `unit_type` is
+    /// missing (matching C++ returning `FALSE` so the crate is not consumed).
     pub(crate) fn execute_unit_crate_behavior_with_effects(
         &mut self,
         picker_id: ObjectId,
         unit_type: &str,
         count: u32,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> usize {
+    ) -> Option<usize> {
         let (team, origin, ori) = match self.objects.get(&picker_id) {
             Some(p) if p.is_alive() => (p.team, p.get_position(), p.get_orientation()),
-            _ => return 0,
+            _ => return None,
         };
-        if unit_type.is_empty() || count == 0 {
-            return 0;
-        }
         // C++ UnitCrateCollide: TheThingFactory->findTemplate NULL → FALSE.
-        // The host spawn-template catalog (templates + asset definitions) is
-        // the documented ThingFactory equivalent.
-        if !self.ensure_host_spawn_template(unit_type) {
-            return 0;
+        // Check admitted receiving templates, registered host templates, or real
+        // asset object definitions — never synthesize a visual fallback template.
+        if unit_type.is_empty() {
+            return None;
+        }
+        let template_exists = if self.receiving_module_content.is_some() {
+            self.ensure_host_spawn_template(unit_type)
+        } else if self.templates.contains_key(unit_type)
+            || self
+                .templates
+                .keys()
+                .any(|name| name.eq_ignore_ascii_case(unit_type))
+        {
+            self.ensure_host_spawn_template(unit_type)
+        } else if let Some(assets) = self.application_assets() {
+            Self::build_template_from_asset_definition_with_assets(&assets, unit_type).is_some()
+                && self.ensure_host_spawn_template(unit_type)
+        } else {
+            false
+        };
+        if !template_exists {
+            return None;
+        }
+        if count == 0 {
+            return Some(0);
         }
         let occupied: Vec<(glam::Vec3, f32)> = self
             .objects
@@ -1928,7 +1951,7 @@ impl GameLogic {
                 spawned += 1;
             }
         }
-        spawned
+        Some(spawned)
     }
 
     /// C++ `VeterancyCrateCollide::executeCrateBehavior`: crate AIUpdate

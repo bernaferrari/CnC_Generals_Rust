@@ -409,6 +409,145 @@ impl GameLogic {
             .map(|rule| rule.duration_frames)
             .chain(legacy_duration)
     }
+
+    /// Authored `SabotageSupplyCenterCrateCollide::m_stealCashAmount` or retail
+    /// fallback for legacy unauthored saboteur templates.
+    pub(crate) fn sabotage_supply_center_steal_cash_amount(&self, source: &Object) -> Option<u32> {
+        use gamelogic::object::collide::crate_collide::sabotage_supply_center_crate_collide::SabotageSupplyCenterCrateCollideModuleData;
+        use generals_sim::crate_pickup::CrateCollideDataAdapter;
+
+        let template = source.get_template();
+        if template.receiving_client_template.is_some() {
+            return template
+                .authored_module_data::<CrateCollideDataAdapter<SabotageSupplyCenterCrateCollideModuleData>>(
+                    "SabotageSupplyCenterCrateCollide",
+                )
+                .map(|adapter| adapter.data.steal_cash_amount);
+        }
+        is_saboteur_template(&source.template_name).then_some(SABOTEUR_STEAL_CASH_AMOUNT)
+    }
+
+    /// Authored `SabotageSupplyDropzoneCrateCollide::m_stealCashAmount` or retail
+    /// fallback for legacy unauthored saboteur templates.
+    pub(crate) fn sabotage_supply_dropzone_steal_cash_amount(
+        &self,
+        source: &Object,
+    ) -> Option<u32> {
+        use gamelogic::object::collide::crate_collide::sabotage_supply_dropzone_crate_collide::SabotageSupplyDropzoneCrateCollideModuleData;
+        use generals_sim::crate_pickup::CrateCollideDataAdapter;
+
+        let template = source.get_template();
+        if template.receiving_client_template.is_some() {
+            return template
+                .authored_module_data::<CrateCollideDataAdapter<SabotageSupplyDropzoneCrateCollideModuleData>>(
+                    "SabotageSupplyDropzoneCrateCollide",
+                )
+                .map(|adapter| adapter.data.steal_cash_amount);
+        }
+        is_saboteur_template(&source.template_name).then_some(SABOTEUR_STEAL_CASH_AMOUNT)
+    }
+
+    /// Authored `SabotageMilitaryFactoryCrateCollide::m_sabotageFrames` or retail
+    /// fallback for legacy unauthored saboteur templates.
+    pub(crate) fn sabotage_military_factory_duration_frames(&self, source: &Object) -> Option<u32> {
+        use gamelogic::object::collide::crate_collide::sabotage_military_factory_crate_collide::SabotageMilitaryFactoryCrateCollideModuleData;
+        use generals_sim::crate_pickup::CrateCollideDataAdapter;
+
+        let template = source.get_template();
+        if template.receiving_client_template.is_some() {
+            return template
+                .authored_module_data::<CrateCollideDataAdapter<SabotageMilitaryFactoryCrateCollideModuleData>>(
+                    "SabotageMilitaryFactoryCrateCollide",
+                )
+                .map(|adapter| adapter.data.sabotage_frames);
+        }
+        is_saboteur_template(&source.template_name).then_some(SABOTEUR_MILITARY_DURATION_FRAMES)
+    }
+
+    /// Authored `SabotageInternetCenterCrateCollide::m_sabotageFrames` or retail
+    /// fallback for legacy unauthored saboteur templates.
+    pub(crate) fn sabotage_internet_center_duration_frames(&self, source: &Object) -> Option<u32> {
+        use gamelogic::object::collide::crate_collide::sabotage_internet_center_crate_collide::SabotageInternetCenterCrateCollideModuleData;
+        use generals_sim::crate_pickup::CrateCollideDataAdapter;
+
+        let template = source.get_template();
+        if template.receiving_client_template.is_some() {
+            return template
+                .authored_module_data::<CrateCollideDataAdapter<SabotageInternetCenterCrateCollideModuleData>>(
+                    "SabotageInternetCenterCrateCollide",
+                )
+                .map(|adapter| adapter.data.sabotage_frames);
+        }
+        is_saboteur_template(&source.template_name).then_some(SABOTEUR_INTERNET_DURATION_FRAMES)
+    }
+
+    /// True when `source` authors the sabotage collide module matching `effect`
+    /// (or is a legacy unauthored saboteur template).
+    pub(crate) fn saboteur_supports_effect(&self, source: &Object, effect: SaboteurEffectKind) -> bool {
+        let template = source.get_template();
+        if template.receiving_client_template.is_some() {
+            return match effect {
+                SaboteurEffectKind::PowerPlant => !template.power_plant_sabotage_rules.is_empty(),
+                SaboteurEffectKind::SupplyCenter => {
+                    self.sabotage_supply_center_steal_cash_amount(source).is_some()
+                }
+                SaboteurEffectKind::SupplyDropzone => {
+                    self.sabotage_supply_dropzone_steal_cash_amount(source).is_some()
+                }
+                SaboteurEffectKind::MilitaryFactory => {
+                    self.sabotage_military_factory_duration_frames(source).is_some()
+                }
+                SaboteurEffectKind::InternetCenter => {
+                    self.sabotage_internet_center_duration_frames(source).is_some()
+                }
+                SaboteurEffectKind::SuperweaponOrCommand => {
+                    template.authors_behavior_module("SabotageSuperweaponCrateCollide")
+                        || template.authors_behavior_module("SabotageCommandCenterCrateCollide")
+                }
+                SaboteurEffectKind::FakeBuilding => {
+                    template.authors_behavior_module("SabotageFakeBuildingCrateCollide")
+                }
+            };
+        }
+        is_saboteur_template(&source.template_name)
+    }
+
+    /// True when `source` can issue a sabotage command against `target`.
+    pub(crate) fn saboteur_can_issue_against(&self, source: &Object, target: &Object) -> bool {
+        if self.sabotage_actor_target_relationship(source, target)
+            != game_engine::common::game_common::Relationship::Enemies
+        {
+            return false;
+        }
+        if target.is_kind_of(KindOf::FSPower)
+            && source.get_template().receiving_client_template.is_some()
+        {
+            return self.power_plant_sabotage_durations(source, target).next().is_some();
+        }
+        if source.get_template().receiving_client_template.is_some() {
+            if let Some(effect) = classify_sabotage_target(
+                &target.template_name,
+                target.is_kind_of(KindOf::FSPower),
+                target.is_kind_of(KindOf::PowerPlant),
+                target.is_kind_of(KindOf::FSSupplyCenter),
+                target.is_kind_of(KindOf::SupplyCenter),
+                target.is_kind_of(KindOf::FSBarracks),
+                target.is_kind_of(KindOf::FSWarFactory),
+                target.is_kind_of(KindOf::FSAirfield),
+                target.is_kind_of(KindOf::FSSuperweapon),
+                target.is_kind_of(KindOf::FSStrategyCenter),
+                target.is_kind_of(KindOf::CommandCenter),
+                target.is_kind_of(KindOf::FSInternetCenter),
+                target.is_kind_of(KindOf::FSFake),
+                target.is_kind_of(KindOf::FSSupplyDropzone),
+                is_aircraft_carrier_template(&target.template_name),
+            ) {
+                return self.saboteur_supports_effect(source, effect);
+            }
+            return false;
+        }
+        is_saboteur_template(&source.template_name)
+    }
 }
 
 /// Classify residual sabotage effect from structure KindOf / template name.

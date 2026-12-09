@@ -245,9 +245,20 @@ impl GameLogic {
             return Ok(());
         }
 
-        if matches!(ability, PendingSpecialAbility::Sabotage { .. }) && !target_is_structure {
-            self.release_rejected_special(object_id, effects)?;
-            return Ok(());
+        if matches!(ability, PendingSpecialAbility::Sabotage { .. }) {
+            let reject = !target_is_structure
+                || !self
+                    .objects
+                    .get(&object_id)
+                    .zip(self.objects.get(&special_target_id))
+                    .is_some_and(|(caster, target)| {
+                        self.sabotage_actor_target_relationship(caster, target)
+                            == game_engine::common::game_common::Relationship::Enemies
+                    });
+            if reject {
+                self.release_rejected_special(object_id, effects)?;
+                return Ok(());
+            }
         }
 
         // Burton timed/remote/Helix: leftover can_place_special_object_charge
@@ -546,10 +557,10 @@ impl GameLogic {
                         .collect(),
                     _ => Vec::new(),
                 };
-                let saboteur_ok = if effect == Some(SaboteurEffectKind::PowerPlant) {
-                    !power_durations.is_empty()
-                } else {
-                    source.is_some_and(|object| is_saboteur_template(&object.template_name))
+                let saboteur_ok = match effect {
+                    Some(SaboteurEffectKind::PowerPlant) => !power_durations.is_empty(),
+                    Some(kind) => source.is_some_and(|object| self.saboteur_supports_effect(object, kind)),
+                    None => source.is_some_and(|object| is_saboteur_template(&object.template_name)),
                 };
                 if saboteur_ok {
                     if let Some(kind) = effect {
@@ -574,6 +585,16 @@ impl GameLogic {
                             }
                             SaboteurEffectKind::SupplyCenter
                             | SaboteurEffectKind::SupplyDropzone => {
+                                let steal_amount = self
+                                    .objects
+                                    .get(&object_id)
+                                    .and_then(|caster| match kind {
+                                        SaboteurEffectKind::SupplyDropzone => {
+                                            self.sabotage_supply_dropzone_steal_cash_amount(caster)
+                                        }
+                                        _ => self.sabotage_supply_center_steal_cash_amount(caster),
+                                    })
+                                    .unwrap_or(SABOTEUR_STEAL_CASH_AMOUNT);
                                 if matches!(kind, SaboteurEffectKind::SupplyDropzone) {
                                     // C++ OCLUpdate::resetTimer
                                     // (SabotageSupplyDropzoneCrateCollide.cpp:112-117).
@@ -594,28 +615,39 @@ impl GameLogic {
                                     (Some(from), Some(to)) => self.steal_cash_between_players(
                                         from,
                                         to,
-                                        SABOTEUR_STEAL_CASH_AMOUNT,
+                                        steal_amount,
                                     ),
                                     _ => 0,
                                 };
                             }
                             SaboteurEffectKind::MilitaryFactory => {
-                                if let Some(until) = kind.disabled_hacked_until(self.frame) {
-                                    self.apply_owned_hacked_disabled(special_target_id, until);
-                                }
+                                let duration = self
+                                    .objects
+                                    .get(&object_id)
+                                    .and_then(|caster| {
+                                        self.sabotage_military_factory_duration_frames(caster)
+                                    })
+                                    .unwrap_or(
+                                        crate::game_logic::host_saboteur::SABOTEUR_MILITARY_DURATION_FRAMES,
+                                    );
+                                let until = self.frame.saturating_add(duration);
+                                self.apply_owned_hacked_disabled(special_target_id, until);
                             }
                             SaboteurEffectKind::InternetCenter => {
                                 // C++ SabotageInternetCenterCrateCollide residual:
                                 // 1) disable SpyVisionUpdate on ALL team internet centers
                                 // 2) DISABLED_HACKED on the sabotaged center
                                 // 3) DISABLED_HACKED on contained hackers
-                                let until = kind
-                                                .disabled_hacked_until(self.frame)
-                                                .unwrap_or_else(|| {
-                                                    self.frame.saturating_add(
-                                                        crate::game_logic::host_saboteur::SABOTEUR_INTERNET_DURATION_FRAMES,
-                                                    )
-                                                });
+                                let duration = self
+                                    .objects
+                                    .get(&object_id)
+                                    .and_then(|caster| {
+                                        self.sabotage_internet_center_duration_frames(caster)
+                                    })
+                                    .unwrap_or(
+                                        crate::game_logic::host_saboteur::SABOTEUR_INTERNET_DURATION_FRAMES,
+                                    );
+                                let until = self.frame.saturating_add(duration);
                                 let (centers, hackers) = self
                                     .apply_internet_center_sabotage_residual(
                                         special_target_id,

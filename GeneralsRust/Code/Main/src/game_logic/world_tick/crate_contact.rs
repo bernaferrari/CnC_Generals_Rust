@@ -143,12 +143,15 @@ impl GameLogic {
         building_pickup: bool,
     ) {
         let completed = &self.players[&player_id].completed_upgrades;
-        // Apply the first completed, receiving-authored upgrade. The original
-        // function-static lookup reused the first entry for every subsequent row.
+        // C++ MoneyCrateCollide.cpp:60-63 declares `static const UpgradeTemplate
+        // *upgradeTemplate = TheUpgradeCenter->findUpgrade(info.type.c_str())`
+        // inside the loop, so every iteration re-tests the first UpgradeBoost
+        // row's upgrade template; if the player does not own the first row's
+        // upgrade, subsequent rows never match.
         let (boost, supply_lines_boost) = data
             .upgrade_boosts
-            .iter()
-            .find_map(|row| {
+            .first()
+            .and_then(|row| {
                 let upgrade = self.upgrade_template(&row.upgrade_type)?;
                 let name = upgrade.get_name().as_str();
                 completed.contains(name).then(|| {

@@ -131,17 +131,7 @@ impl<'a> CommandExecutor<'a> {
                     if !unit.is_alive() || !unit.can_move() {
                         return false;
                     }
-                    if target.is_kind_of(KindOf::FSPower)
-                        && unit.get_template().receiving_client_template.is_some()
-                    {
-                        return self
-                            .game_logic
-                            .power_plant_sabotage_durations(unit, target)
-                            .next()
-                            .is_some();
-                    }
-                    unit.team != target_team
-                        && crate::game_logic::host_saboteur::is_saboteur_template(&unit.template_name)
+                    self.game_logic.saboteur_can_issue_against(unit, target)
                 });
             if !can_issue {
                 continue;

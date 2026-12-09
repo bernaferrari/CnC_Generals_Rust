@@ -2260,6 +2260,8 @@ fn sabotage_command_applies_only_after_unit_reaches_target() {
     ensure_test_power_plant_template(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::GLA);
     ensure_test_player_for_team(&mut game_logic, Team::USA);
+    game_logic.get_player_mut(0).unwrap().alliance_team = 0;
+    game_logic.get_player_mut(2).unwrap().alliance_team = 1;
     game_logic.get_player_mut(0).unwrap().add_radar(false);
 
     let saboteur_id = game_logic

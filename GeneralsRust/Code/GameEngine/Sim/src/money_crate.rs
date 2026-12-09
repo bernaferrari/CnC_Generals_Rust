@@ -184,6 +184,9 @@ pub struct HostMoneyCrateEntry {
     pub required_kind_of: u128,
     /// C++ `m_kindofnot` — picker must have none of these bits.
     pub forbidden_kind_of: u128,
+    /// C++ `m_pickupScience` — controlling player must have this science to collect.
+    #[serde(default)]
+    pub pickup_science: Option<String>,
 }
 
 fn default_forbidden_kind_of() -> u128 {
@@ -231,12 +234,13 @@ pub struct HostMoneyFloatingText {
 }
 
 /// Authored restrictions admitted from the crate's collide module.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct CrateCollisionGates {
     pub human_only: bool,
     pub forbid_owner_player: bool,
     pub required_kind_of: Option<u128>,
     pub forbidden_kind_of: Option<u128>,
+    pub pickup_science: Option<String>,
 }
 
 /// Host registry of residual money crates + honesty counters.
@@ -321,6 +325,7 @@ impl HostMoneyCrateRegistry {
                 forbid_owner_player: false,
                 required_kind_of: 0,
                 forbidden_kind_of: default_forbidden_kind_of(),
+                pickup_science: None,
             },
         );
     }
@@ -339,13 +344,14 @@ impl HostMoneyCrateRegistry {
                 veterancy_levels: 1,
                 is_unit_crate: true,
                 unit_crate_type: unit_type.to_string(),
-                unit_crate_count: unit_count.max(1),
+                unit_crate_count: unit_count,
                 is_heal_crate: false,
                 is_shroud_crate: false,
                 human_only: false,
                 forbid_owner_player: false,
                 required_kind_of: 0,
                 forbidden_kind_of: default_forbidden_kind_of(),
+                pickup_science: None,
             },
         );
     }
@@ -372,6 +378,7 @@ impl HostMoneyCrateRegistry {
                 forbid_owner_player: false,
                 required_kind_of: 0,
                 forbidden_kind_of: default_forbidden_kind_of(),
+                pickup_science: None,
             },
         );
     }
@@ -399,6 +406,7 @@ impl HostMoneyCrateRegistry {
                 forbid_owner_player: false,
                 required_kind_of: 0,
                 forbidden_kind_of: default_forbidden_kind_of(),
+                pickup_science: None,
             },
         );
     }
@@ -425,6 +433,7 @@ impl HostMoneyCrateRegistry {
                 forbid_owner_player: false,
                 required_kind_of: 0,
                 forbidden_kind_of: default_forbidden_kind_of(),
+                pickup_science: Some("SCIENCE_GLA".to_string()),
             },
         );
     }
@@ -456,11 +465,12 @@ impl HostMoneyCrateRegistry {
                 forbid_owner_player: false,
                 required_kind_of: 0,
                 forbidden_kind_of: default_forbidden_kind_of(),
+                pickup_science: None,
             },
         );
     }
 
-    /// Stamp CrateCollide HumanOnly / ForbidOwnerPlayer / KindOf from INI.
+    /// Stamp CrateCollide HumanOnly / ForbidOwnerPlayer / KindOf / PickupScience from INI.
     pub fn apply_crate_collide_gates(&mut self, object_id: ObjectId, gates: CrateCollisionGates) {
         if let Some(entry) = self.crates.get_mut(&object_id) {
             entry.human_only |= gates.human_only;
@@ -471,6 +481,16 @@ impl HostMoneyCrateRegistry {
             if let Some(forbidden) = gates.forbidden_kind_of {
                 entry.forbidden_kind_of = forbidden;
             }
+            if let Some(science) = gates.pickup_science {
+                entry.pickup_science = Some(science);
+            }
+        }
+    }
+
+    /// Stamp PickupScience on a registered crate (tests + INI override).
+    pub fn set_pickup_science(&mut self, object_id: ObjectId, science: Option<String>) {
+        if let Some(entry) = self.crates.get_mut(&object_id) {
+            entry.pickup_science = science;
         }
     }
 

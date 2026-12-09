@@ -142,9 +142,13 @@ impl MoneyCrateCollide {
         &self,
         player_id: PlayerId,
     ) -> Result<(i32, Vec<String>), CollisionError> {
-        for upgrade_pair in &self.module_data.read().upgrade_boosts {
-            if self.player_has_upgrade(player_id, &upgrade_pair.upgrade_type)? {
-                return Ok((upgrade_pair.amount, vec![upgrade_pair.upgrade_type.clone()]));
+        // C++ MoneyCrateCollide.cpp:60-63 declares a function-static
+        // `UpgradeTemplate *upgradeTemplate` initialized from the first
+        // UpgradeBoost entry, so subsequent iterations re-test the first
+        // entry's upgrade and never match a different upgrade.
+        if let Some(first_pair) = self.module_data.read().upgrade_boosts.first() {
+            if self.player_has_upgrade(player_id, &first_pair.upgrade_type)? {
+                return Ok((first_pair.amount, vec![first_pair.upgrade_type.clone()]));
             }
         }
 
@@ -461,7 +465,8 @@ mod tests {
             crate_module
                 .calculate_total_money_for_player(PlayerId(0))
                 .expect("money calculates"),
-            250
+            200,
+            "C++ MoneyCrateCollide.cpp:60-63 static UpgradeTemplate lookup only tests the first UpgradeBoost row"
         );
     }
 

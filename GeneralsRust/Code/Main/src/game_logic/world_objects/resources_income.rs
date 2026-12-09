@@ -1418,6 +1418,14 @@ impl GameLogic {
             .add_kind_of(KindOf::Selectable)
             .set_health(1.0)
             .set_cost(0, 0);
+        t.geometry_info = HostGeometryInfo {
+            geom_type: HostGeometryType::Cylinder,
+            is_small: true,
+            height: crate::game_logic::host_money_crate::MONEY_CRATE_GEOMETRY_HEIGHT,
+            major_radius: crate::game_logic::host_money_crate::MONEY_CRATE_GEOMETRY_MAJOR_RADIUS,
+            minor_radius: crate::game_logic::host_money_crate::MONEY_CRATE_GEOMETRY_MINOR_RADIUS,
+            authored: true,
+        };
         self.templates
             .insert(SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE.to_string(), t);
     }

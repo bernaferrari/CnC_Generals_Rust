@@ -207,8 +207,9 @@ fn authored_money_crate_uses_first_completed_row_from_the_receiving_world() {
 
     pickup(&mut world, picker, "NoBoostCrate", 5);
     world.restore_completed_player_upgrade(1, UPGRADE_AMERICA_SUPPLY_LINES);
-    // The second row wins while the first upgrade is incomplete.
-    pickup(&mut world, picker, "AlternateBoostCrate", 159);
+    // C++ MoneyCrateCollide.cpp:60-63 re-tests the first UpgradeBoost row via a
+    // function-static UpgradeTemplate; owning only the second row pays base + 0.
+    pickup(&mut world, picker, "AlternateBoostCrate", 60);
     peer.restore_completed_player_upgrade(1, ALTERNATE);
     pickup(&mut peer, peer_picker, "StockRowsCrate", 100);
     pickup(&mut peer, peer_picker, "AlternateBoostCrate", 102);
@@ -217,10 +218,11 @@ fn authored_money_crate_uses_first_completed_row_from_the_receiving_world() {
     let mut receiving = fixture();
     restore(&world, &mut receiving);
     // With both completed the first authored row takes precedence. An
-    // unknown name never counts as an admitted completed upgrade.
+    // unknown first row leaves the static UpgradeTemplate NULL so later rows
+    // never match either.
     pickup(&mut receiving, picker, "AlternateBoostCrate", 102);
     receiving.restore_completed_player_upgrade(1, "Upgrade_MissingCrate");
-    pickup(&mut receiving, picker, "MissingBoostCrate", 13);
+    pickup(&mut receiving, picker, "MissingBoostCrate", 10);
     pickup(&mut receiving, picker, "StockRowsCrate", 125);
     pickup(&mut peer, peer_picker, "StockRowsCrate", 100);
 }

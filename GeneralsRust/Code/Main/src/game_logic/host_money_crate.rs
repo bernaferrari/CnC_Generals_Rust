@@ -8,6 +8,21 @@ pub(crate) fn crate_collision_gates(template_name: &str) -> CrateCollisionGates 
         forbid_owner_player: crate_object_forbid_owner(template_name),
         required_kind_of: crate_object_required_kindof(template_name),
         forbidden_kind_of: crate_object_forbidden_kindof(template_name),
+        pickup_science: crate_object_pickup_science(template_name),
+    }
+}
+
+/// C++ CrateCollide `PickupScience` on the crate object's collide module.
+pub fn crate_object_pickup_science(template_name: &str) -> Option<String> {
+    let raw = crate_collide_module_attr(template_name, "PickupScience")?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("NONE")
+        || trimmed.eq_ignore_ascii_case("SCIENCE_INVALID")
+    {
+        None
+    } else {
+        Some(trimmed.to_string())
     }
 }
 

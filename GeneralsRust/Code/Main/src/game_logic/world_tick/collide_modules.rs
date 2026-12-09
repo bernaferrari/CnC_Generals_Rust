@@ -61,6 +61,11 @@ impl super::super::GameLogic {
         {
             return Ok(());
         }
+        if self.host_money_crates.contains(self_id)
+            && self.try_residual_crate_contact_with_effects(self_id, other_id, effects)
+        {
+            return Ok(());
+        }
         if pilot_targets_other && self.complete_pilot_promotion(self_id, other_id, effects)? {
             return Ok(());
         }
@@ -324,8 +329,8 @@ impl super::super::GameLogic {
                 }
             }
         }
-        if crate_other {
-            self.update_money_crate_collides_with_effects(effects);
+        if crate_other && self.host_money_crates.contains(other_id) {
+            let _ = self.try_residual_crate_contact_with_effects(other_id, self_id, effects);
         }
         if let Some(point) = contact_point {
             self.dispatch_railroad_contact(self_id, other_id, point, effects)?;

@@ -926,6 +926,19 @@ impl GameLogic {
         self.is_object_shrouded_for_action(source, target)
     }
 
+    /// Relationship used by sabotage command admission and contact execution.
+    /// Live owned objects use the full Player/Team relationship chain via
+    /// `object_relationship` (C++ `Sabotage*CrateCollide::isValidToExecute`
+    /// requires `ENEMIES`); ownerless synthetic fixtures fall back to team
+    /// inequality.
+    pub(crate) fn sabotage_actor_target_relationship(
+        &self,
+        saboteur: &Object,
+        target: &Object,
+    ) -> game_engine::common::game_common::Relationship {
+        self.hijack_actor_target_relationship(saboteur, target)
+    }
+
     /// Relationship used by the legacy hunt residual for ownerless fixtures.
     /// Live owned objects use the full Player/Team override chain through
     /// `object_relationship`; ownerless synthetic objects retain the historical

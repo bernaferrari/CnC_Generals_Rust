@@ -2077,6 +2077,14 @@ fn shroud_crate_collide_path() {
     });
     let cid = ObjectId(5211);
     let mut ct = ThingTemplate::new("ShroudCrate");
+    ct.geometry_info = crate::game_logic::thing::HostGeometryInfo {
+        geom_type: crate::game_logic::thing::HostGeometryType::Cylinder,
+        is_small: true,
+        height: 6.0,
+        major_radius: 6.0,
+        minor_radius: 6.0,
+        authored: true,
+    };
     logic.templates.insert("ShroudCrate".into(), ct.clone());
     logic.objects.insert(cid, {
         let mut o = Object::new(ct, cid, Team::Neutral);
@@ -2194,6 +2202,14 @@ fn heal_crate_collide_path() {
     });
     let cid = ObjectId(5121);
     let mut ct = ThingTemplate::new("HealCrate");
+    ct.geometry_info = crate::game_logic::thing::HostGeometryInfo {
+        geom_type: crate::game_logic::thing::HostGeometryType::Cylinder,
+        is_small: true,
+        height: 6.0,
+        major_radius: 6.0,
+        minor_radius: 6.0,
+        authored: true,
+    };
     logic.templates.insert("HealCrate".into(), ct.clone());
     logic.objects.insert(cid, {
         let mut o = Object::new(ct, cid, Team::Neutral);
@@ -2371,7 +2387,15 @@ fn level_up_crate_collide_path() {
         o
     });
     let cid = ObjectId(5011);
-    let ct = ThingTemplate::new("SmallLevelUpCrate");
+    let mut ct = ThingTemplate::new("SmallLevelUpCrate");
+    ct.geometry_info = crate::game_logic::thing::HostGeometryInfo {
+        geom_type: crate::game_logic::thing::HostGeometryType::Cylinder,
+        is_small: true,
+        height: 6.0,
+        major_radius: 6.0,
+        minor_radius: 6.0,
+        authored: true,
+    };
     logic
         .templates
         .insert("SmallLevelUpCrate".into(), ct.clone());
@@ -2404,7 +2428,15 @@ fn veterancy_crate_ai_goal_grants_and_consumes() {
         o
     });
     let cid = ObjectId(5013);
-    let ct = ThingTemplate::new("SmallLevelUpCrate");
+    let mut ct = ThingTemplate::new("SmallLevelUpCrate");
+    ct.geometry_info = crate::game_logic::thing::HostGeometryInfo {
+        geom_type: crate::game_logic::thing::HostGeometryType::Cylinder,
+        is_small: true,
+        height: 6.0,
+        major_radius: 6.0,
+        minor_radius: 6.0,
+        authored: true,
+    };
     logic
         .templates
         .insert("SmallLevelUpCrate".into(), ct.clone());
@@ -2470,7 +2502,15 @@ fn heroic_unit_does_not_consume_promotion_crate() {
         o
     });
     let cid = ObjectId(5021);
-    let ct = ThingTemplate::new("SmallLevelUpCrate");
+    let mut ct = ThingTemplate::new("SmallLevelUpCrate");
+    ct.geometry_info = crate::game_logic::thing::HostGeometryInfo {
+        geom_type: crate::game_logic::thing::HostGeometryType::Cylinder,
+        is_small: true,
+        height: 6.0,
+        major_radius: 6.0,
+        minor_radius: 6.0,
+        authored: true,
+    };
     logic
         .templates
         .insert("SmallLevelUpCrate".into(), ct.clone());
@@ -2506,7 +2546,15 @@ fn flying_unit_does_not_consume_promotion_crate() {
         o
     });
     let cid = ObjectId(5023);
-    let ct = ThingTemplate::new("SmallLevelUpCrate");
+    let mut ct = ThingTemplate::new("SmallLevelUpCrate");
+    ct.geometry_info = crate::game_logic::thing::HostGeometryInfo {
+        geom_type: crate::game_logic::thing::HostGeometryType::Cylinder,
+        is_small: true,
+        height: 6.0,
+        major_radius: 6.0,
+        minor_radius: 6.0,
+        authored: true,
+    };
     logic
         .templates
         .insert("SmallLevelUpCrate".into(), ct.clone());
@@ -3296,5 +3344,475 @@ fn death_start_idle_worker_removal_updates_presentation_membership() {
             .alive_selectable_friendly_idle_worker_ids(Team::USA)
             .contains(&id),
         "Object::onDie removeIdleWorker receipt must subtract this birth before physical retirement"
+    );
+}
+
+#[test]
+fn crate_pickup_uses_geometry_overlap_not_fixed_radius() {
+    use crate::game_logic::thing::{HostGeometryInfo, HostGeometryType};
+    use crate::game_logic::{KindOf, ObjectId, Player, Team, ThingTemplate};
+
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+
+    let mut bldg_tmpl = ThingTemplate::new("AmericaSmallBldg");
+    bldg_tmpl.add_kind_of(KindOf::Structure);
+    bldg_tmpl.geometry_info = HostGeometryInfo {
+        geom_type: HostGeometryType::Cylinder,
+        is_small: false,
+        height: 20.0,
+        major_radius: 10.0,
+        minor_radius: 10.0,
+        authored: true,
+    };
+    logic
+        .templates
+        .insert("AmericaSmallBldg".into(), bldg_tmpl);
+
+    let mut crate_tmpl = ThingTemplate::new("SupplyCrateGeomTest");
+    crate_tmpl.geometry_info = HostGeometryInfo {
+        geom_type: HostGeometryType::Cylinder,
+        is_small: true,
+        height: 6.0,
+        major_radius: 6.0,
+        minor_radius: 6.0,
+        authored: true,
+    };
+    logic
+        .templates
+        .insert("SupplyCrateGeomTest".into(), crate_tmpl);
+
+    // Building at (50, 0, 0) with radius 10 and crate at (0, 0, 0) with radius 6:
+    // previously collected under the old fixed 80.0 building radius, but does NOT overlap.
+    let _bldg = logic
+        .create_object_for_player(
+            "AmericaSmallBldg",
+            0,
+            glam::Vec3::new(50.0, 0.0, 0.0),
+        )
+        .expect("bldg");
+    let cid = logic
+        .create_object("SupplyCrateGeomTest", Team::Neutral, glam::Vec3::ZERO)
+        .expect("crate");
+    logic.host_money_crates.register(cid, 500, true, 0);
+
+    let supplies_before = logic.players[&0].resources.supplies;
+    logic.update_money_crate_collides();
+    assert!(
+        logic.host_money_crates.contains(cid),
+        "building 50 units away with radius 10 must not collect a radius-6 crate without overlap"
+    );
+    assert_eq!(logic.players[&0].resources.supplies, supplies_before);
+
+    // Moving an overlapping building within radius sum (10 + 6 = 16) collects it.
+    let bldg2 = logic
+        .create_object_for_player(
+            "AmericaSmallBldg",
+            0,
+            glam::Vec3::new(14.0, 0.0, 0.0),
+        )
+        .expect("bldg2");
+    assert_ne!(bldg2, ObjectId(0));
+    logic.update_money_crate_collides();
+    assert!(
+        !logic.host_money_crates.contains(cid),
+        "overlapping building must collect the crate"
+    );
+    assert_eq!(logic.players[&0].resources.supplies, supplies_before + 500);
+}
+
+#[test]
+fn unit_crate_missing_template_does_not_consume_and_zero_count_consumes() {
+    use crate::game_logic::thing::{HostGeometryInfo, HostGeometryType};
+    use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
+
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+
+    let mut unit_tmpl = ThingTemplate::new("AmericaTestRanger");
+    unit_tmpl.add_kind_of(KindOf::Infantry);
+    unit_tmpl.geometry_info = HostGeometryInfo {
+        geom_type: HostGeometryType::Cylinder,
+        is_small: true,
+        height: 10.0,
+        major_radius: 6.0,
+        minor_radius: 6.0,
+        authored: true,
+    };
+    logic
+        .templates
+        .insert("AmericaTestRanger".into(), unit_tmpl);
+
+    let mut crate_tmpl = ThingTemplate::new("UnitCrateTest");
+    crate_tmpl.geometry_info = HostGeometryInfo {
+        geom_type: HostGeometryType::Cylinder,
+        is_small: true,
+        height: 6.0,
+        major_radius: 6.0,
+        minor_radius: 6.0,
+        authored: true,
+    };
+    logic.templates.insert("UnitCrateTest".into(), crate_tmpl);
+
+    let _picker = logic
+        .create_object_for_player("AmericaTestRanger", 0, glam::Vec3::ZERO)
+        .expect("picker");
+
+    // 1) Missing unit template: C++ UnitCrateCollide::executeCrateBehavior returns FALSE
+    //    and CrateCollide leaves the crate alive and unconsumed.
+    let missing_cid = logic
+        .create_object("UnitCrateTest", Team::Neutral, glam::Vec3::new(2.0, 0.0, 0.0))
+        .expect("missing crate");
+    logic
+        .host_money_crates
+        .register_unit_crate(missing_cid, "NonExistentUnitTemplate", 2);
+    logic.update_money_crate_collides();
+    assert!(
+        logic.host_money_crates.contains(missing_cid),
+        "unit crate with missing template must not be consumed"
+    );
+    assert!(logic.objects.contains_key(&missing_cid));
+
+    // 2) Valid template with count == 0: C++ returns TRUE after spawning 0 units and consumes crate.
+    let zero_cid = logic
+        .create_object("UnitCrateTest", Team::Neutral, glam::Vec3::new(2.0, 0.0, 0.0))
+        .expect("zero crate");
+    logic
+        .host_money_crates
+        .register_unit_crate(zero_cid, "AmericaTestRanger", 0);
+    let before_count = logic.objects.registered_values().count();
+    logic.update_money_crate_collides();
+    assert!(
+        !logic.host_money_crates.contains(zero_cid),
+        "unit crate with valid template and count == 0 must still be consumed"
+    );
+    assert!(
+        logic.objects.registered_values().count() <= before_count,
+        "count == 0 must not spawn any units"
+    );
+}
+
+#[test]
+fn non_salvage_residual_crate_enforces_pickup_science() {
+    use crate::game_logic::thing::{HostGeometryInfo, HostGeometryType};
+    use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
+
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+
+    let mut unit_tmpl = ThingTemplate::new("AmericaSciPicker");
+    unit_tmpl.add_kind_of(KindOf::Infantry);
+    unit_tmpl.geometry_info = HostGeometryInfo {
+        geom_type: HostGeometryType::Cylinder,
+        is_small: true,
+        height: 10.0,
+        major_radius: 6.0,
+        minor_radius: 6.0,
+        authored: true,
+    };
+    logic
+        .templates
+        .insert("AmericaSciPicker".into(), unit_tmpl);
+
+    let mut crate_tmpl = ThingTemplate::new("ScienceGatedHealCrate");
+    crate_tmpl.geometry_info = HostGeometryInfo {
+        geom_type: HostGeometryType::Cylinder,
+        is_small: true,
+        height: 6.0,
+        major_radius: 6.0,
+        minor_radius: 6.0,
+        authored: true,
+    };
+    logic
+        .templates
+        .insert("ScienceGatedHealCrate".into(), crate_tmpl);
+
+    let uid = logic
+        .create_object_for_player("AmericaSciPicker", 0, glam::Vec3::ZERO)
+        .expect("picker");
+    if let Some(obj) = logic.objects.get_mut(&uid) {
+        obj.health.current = 10.0;
+        obj.health.maximum = 100.0;
+    }
+
+    let cid = logic
+        .create_object(
+            "ScienceGatedHealCrate",
+            Team::Neutral,
+            glam::Vec3::new(2.0, 0.0, 0.0),
+        )
+        .expect("crate");
+    logic.host_money_crates.register_heal_crate(cid);
+    logic
+        .host_money_crates
+        .set_pickup_science(cid, Some("SCIENCE_RequiredForHeal".into()));
+
+    // Without the science, pickup must be rejected.
+    logic.update_money_crate_collides();
+    assert!(
+        logic.host_money_crates.contains(cid),
+        "non-salvage crate must enforce pickup_science"
+    );
+    assert_eq!(logic.objects[&uid].health.current, 10.0);
+
+    // Once the picker's player unlocks the science, pickup succeeds.
+    logic
+        .players
+        .get_mut(&0)
+        .expect("player 0")
+        .unlocked_sciences
+        .insert("SCIENCE_RequiredForHeal".into());
+    logic.update_money_crate_collides();
+    assert!(!logic.host_money_crates.contains(cid));
+    assert_eq!(logic.objects[&uid].health.current, 100.0);
+}
+
+#[test]
+fn sabotage_relationship_allows_same_faction_ffa_and_rejects_different_faction_allies() {
+    use crate::game_logic::{KindOf, PendingSpecialAbility, Player, Team, ThingTemplate};
+
+    let mut logic = GameLogic::new();
+    let mut gla0 = Player::new(0, Team::GLA, "GLA0", true);
+    gla0.alliance_team = 0;
+    let mut gla1 = Player::new(1, Team::GLA, "GLA1", true);
+    gla1.alliance_team = 1; // Same faction (GLA) but enemy in FFA
+    let mut usa2 = Player::new(2, Team::USA, "USA2", true);
+    usa2.alliance_team = 0; // Different faction (USA) but allied with GLA0
+    logic.add_player(gla0);
+    logic.add_player(gla1);
+    logic.add_player(usa2);
+
+    let mut sab = ThingTemplate::new("GLAInfantrySaboteur");
+    sab.add_kind_of(KindOf::Infantry);
+    logic.templates.insert("GLAInfantrySaboteur".into(), sab);
+
+    let mut sc = ThingTemplate::new("GLASupplyStash");
+    sc.add_kind_of(KindOf::Structure);
+    sc.add_kind_of(KindOf::FSSupplyCenter);
+    sc.add_kind_of(KindOf::SupplyCenter);
+    logic.templates.insert("GLASupplyStash".into(), sc);
+
+    let mut usa_sc = ThingTemplate::new("AmericaSupplyCenter");
+    usa_sc.add_kind_of(KindOf::Structure);
+    usa_sc.add_kind_of(KindOf::FSSupplyCenter);
+    usa_sc.add_kind_of(KindOf::SupplyCenter);
+    logic
+        .templates
+        .insert("AmericaSupplyCenter".into(), usa_sc);
+
+    let sab_id = logic
+        .create_object_for_player("GLAInfantrySaboteur", 0, glam::Vec3::ZERO)
+        .unwrap();
+    let enemy_gla_sc = logic
+        .create_object_for_player("GLASupplyStash", 1, glam::Vec3::new(2.0, 0.0, 0.0))
+        .unwrap();
+    let allied_usa_sc = logic
+        .create_object_for_player("AmericaSupplyCenter", 2, glam::Vec3::new(2.0, 0.0, 0.0))
+        .unwrap();
+
+    assert!(
+        logic.saboteur_can_issue_against(
+            logic.host_object(sab_id).unwrap(),
+            logic.host_object(enemy_gla_sc).unwrap(),
+        ),
+        "same-faction GLA enemy in FFA must be sabotageable"
+    );
+    assert!(
+        !logic.saboteur_can_issue_against(
+            logic.host_object(sab_id).unwrap(),
+            logic.host_object(allied_usa_sc).unwrap(),
+        ),
+        "allied different-faction building must be rejected"
+    );
+
+    // Execution recheck must also reject an allied target if queued.
+    logic.players.get_mut(&0).unwrap().resources.supplies = 0;
+    logic.players.get_mut(&2).unwrap().resources.supplies = 2000;
+    logic.pending_special_abilities.insert(
+        sab_id,
+        PendingSpecialAbility::Sabotage {
+            target_id: allied_usa_sc,
+        },
+    );
+    if let Some(sab_obj) = logic.objects.get_mut(&sab_id) {
+        sab_obj.set_ai_state(
+            crate::game_logic::AIState::SpecialAbility,
+            0,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        sab_obj.target = Some(allied_usa_sc);
+    }
+    logic
+        .update_ai(&[sab_id, allied_usa_sc], 1.0 / 30.0)
+        .unwrap();
+    assert_eq!(logic.players[&2].resources.supplies, 2000);
+    assert!(logic.objects[&sab_id].is_alive());
+
+    // Execution against enemy same-faction GLA supply stash succeeds.
+    logic.players.get_mut(&1).unwrap().resources.supplies = 2000;
+    logic.pending_special_abilities.insert(
+        sab_id,
+        PendingSpecialAbility::Sabotage {
+            target_id: enemy_gla_sc,
+        },
+    );
+    if let Some(sab_obj) = logic.objects.get_mut(&sab_id) {
+        sab_obj.set_ai_state(
+            crate::game_logic::AIState::SpecialAbility,
+            0,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        sab_obj.target = Some(enemy_gla_sc);
+    }
+    logic
+        .update_ai(&[sab_id, enemy_gla_sc], 1.0 / 30.0)
+        .unwrap();
+    assert_eq!(logic.players[&1].resources.supplies, 1000);
+    assert_eq!(logic.players[&0].resources.supplies, 1000);
+}
+
+#[test]
+fn sabotage_effects_read_authored_module_data_instead_of_retail_constants() {
+    use crate::game_logic::{PendingSpecialAbility, Player, Team};
+    use game_engine::common::rts::science::{ScienceNameFacts, ScienceStore};
+    use std::sync::Arc;
+
+    let ini = "
+Object CustomSaboteur
+  KindOf = INFANTRY
+  Body = ActiveBody SabBody
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Behavior = SabotageSupplyCenterCrateCollide SupplyTag
+    BuildingPickup = Yes
+    StealCashAmount = 375
+  End
+  Behavior = SabotageMilitaryFactoryCrateCollide FactoryTag
+    BuildingPickup = Yes
+    SabotageDuration = 4000
+  End
+  Behavior = SabotageInternetCenterCrateCollide InternetTag
+    BuildingPickup = Yes
+    SabotageDuration = 2000
+  End
+End
+Object TargetSupply
+  KindOf = STRUCTURE FS_SUPPLY_CENTER
+  Body = ActiveBody SBody
+    MaxHealth = 500
+    InitialHealth = 500
+  End
+End
+Object TargetFactory
+  KindOf = STRUCTURE FS_WARFACTORY
+  Body = ActiveBody FBody
+    MaxHealth = 500
+    InitialHealth = 500
+  End
+End
+Object TargetInternet
+  KindOf = STRUCTURE FS_INTERNET_CENTER
+  Body = ActiveBody IBody
+    MaxHealth = 500
+    InitialHealth = 500
+  End
+End";
+    let store = ScienceStore::new();
+    let content = crate::assets::ReceivingObjectContent::from_sources_with_sciences(
+        [("custom_sab.ini".into(), ini.into())],
+        Arc::new(ScienceNameFacts::from_store(&store)),
+    )
+    .unwrap();
+    let mut world = GameLogic::new();
+    world.admit_receiving_module_content(content).unwrap();
+
+    let mut attacker = Player::new(0, Team::GLA, "Attacker", true);
+    attacker.alliance_team = 0;
+    attacker.resources.supplies = 0;
+    world.add_player(attacker);
+    let mut victim = Player::new(1, Team::USA, "Victim", true);
+    victim.alliance_team = 1;
+    victim.resources.supplies = 2000;
+    world.add_player(victim);
+
+    let arm_sabotage = |world: &mut GameLogic, sab: ObjectId, target: ObjectId| {
+        world
+            .pending_special_abilities
+            .insert(sab, PendingSpecialAbility::Sabotage { target_id: target });
+        if let Some(sab_obj) = world.objects.get_mut(&sab) {
+            sab_obj.set_ai_state(
+                crate::game_logic::AIState::SpecialAbility,
+                world.frame,
+                &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+            );
+            sab_obj.target = Some(target);
+        }
+    };
+
+    // 1) Supply center steals authored 375 instead of retail 1000.
+    let sab1 = world
+        .create_object_for_player("CustomSaboteur", 0, glam::Vec3::ZERO)
+        .unwrap();
+    let supply = world
+        .create_object_for_player("TargetSupply", 1, glam::Vec3::new(1.0, 0.0, 0.0))
+        .unwrap();
+    assert_eq!(
+        world.sabotage_supply_center_steal_cash_amount(world.host_object(sab1).unwrap()),
+        Some(375)
+    );
+    arm_sabotage(&mut world, sab1, supply);
+    world.update_ai(&[sab1, supply], 1.0 / 30.0).unwrap();
+    assert_eq!(world.players[&0].resources.supplies, 375);
+    assert_eq!(world.players[&1].resources.supplies, 1625);
+
+    // 2) Military factory disables for authored 4000ms (120 frames) instead of 900.
+    let sab2 = world
+        .create_object_for_player("CustomSaboteur", 0, glam::Vec3::ZERO)
+        .unwrap();
+    let factory = world
+        .create_object_for_player("TargetFactory", 1, glam::Vec3::new(1.0, 0.0, 0.0))
+        .unwrap();
+    assert_eq!(
+        world.sabotage_military_factory_duration_frames(world.host_object(sab2).unwrap()),
+        Some(120)
+    );
+    world.frame = 50;
+    arm_sabotage(&mut world, sab2, factory);
+    world.update_ai(&[sab2, factory], 1.0 / 30.0).unwrap();
+    let factory_until = world
+        .host_object(factory)
+        .unwrap()
+        .status
+        .disabled_hacked_until_frame;
+    assert_eq!(
+        factory_until,
+        50 + 120,
+        "military factory must use authored 120-frame sabotage duration"
+    );
+
+    // 3) Internet center disables for authored 2000ms (60 frames) instead of 450.
+    let sab3 = world
+        .create_object_for_player("CustomSaboteur", 0, glam::Vec3::ZERO)
+        .unwrap();
+    let internet = world
+        .create_object_for_player("TargetInternet", 1, glam::Vec3::new(1.0, 0.0, 0.0))
+        .unwrap();
+    assert_eq!(
+        world.sabotage_internet_center_duration_frames(world.host_object(sab3).unwrap()),
+        Some(60)
+    );
+    world.frame = 70;
+    arm_sabotage(&mut world, sab3, internet);
+    world.update_ai(&[sab3, internet], 1.0 / 30.0).unwrap();
+    let internet_until = world
+        .host_object(internet)
+        .unwrap()
+        .status
+        .disabled_hacked_until_frame;
+    assert_eq!(
+        internet_until,
+        70 + 60,
+        "internet center must use authored 60-frame sabotage duration"
     );
 }
