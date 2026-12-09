@@ -1139,11 +1139,15 @@ fn move_to_and_evacuate_unloads_when_path_completes() {
     use glam::Vec3;
 
     let mut logic = GameLogic::new();
+    logic.admit_default_locomotors_if_unadmitted();
     for (name, kind) in [("EV2_T", KindOf::Vehicle), ("EV2_P", KindOf::Infantry)] {
         let mut tpl = ThingTemplate::new(name);
         tpl.add_kind_of(kind);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(400.0);
+        if kind == KindOf::Infantry {
+            tpl.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
+        }
         logic.templates.insert(name.to_string(), tpl);
     }
     let transport = logic.create_object("EV2_T", Team::USA, Vec3::ZERO).unwrap();
@@ -1190,6 +1194,8 @@ fn move_to_and_evacuate_unloads_when_path_completes() {
     }
     // Direct evacuate_now residual (arrival hook)
     assert!(logic.evacuate_container_now(transport, false).unwrap());
+    assert_eq!(logic.host_object(pax).unwrap().ai_state(), crate::game_logic::AIState::Exiting);
+    logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     assert!(
         logic
             .host_object(transport)

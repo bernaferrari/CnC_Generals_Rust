@@ -62,6 +62,7 @@ fn execute_exit_unloads_only_the_selected_occupant() {
     // C++ GameLogicDispatch.cpp:978-1004 MSG_EXIT exits argument 0 occupant,
     // not every rider on the selected container (that is MSG_EVACUATE).
     let mut logic = GameLogic::new();
+    logic.admit_default_locomotors_if_unadmitted();
     for (name, kind, transport) in [
         ("EXIT_T", KindOf::Vehicle, true),
         ("EXIT_A", KindOf::Infantry, false),
@@ -71,6 +72,9 @@ fn execute_exit_unloads_only_the_selected_occupant() {
         tpl.add_kind_of(kind);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(200.0);
+        if !transport {
+            tpl.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
+        }
         if transport {
             tpl.contain_module = ContainModuleMetadata {
                 kind: ContainModuleKind::Transport,
@@ -96,6 +100,9 @@ fn execute_exit_unloads_only_the_selected_occupant() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[a]).unwrap() == CommandResult::Success);
     }
+    assert_eq!(logic.host_object(a).unwrap().contained_by, Some(transport));
+    assert_eq!(logic.host_object(a).unwrap().ai_state(), AIState::Exiting);
+    logic.update_ai(&[a], 1.0 / 30.0).unwrap();
     let remaining = logic.host_object(transport).unwrap().contained_units();
     assert_eq!(remaining, vec![b], "EXIT must leave the unclicked occupant");
     assert!(logic.host_object(a).unwrap().contained_by.is_none());
@@ -566,11 +573,13 @@ fn execute_exit_staggers_humvee_occupants_and_goes_aggressive() {
         ..Default::default()
     };
     logic.templates.insert("EXIT_HV".to_string(), t);
+    logic.admit_default_locomotors_if_unadmitted();
     for name in ["EXIT_HA", "EXIT_HB"] {
         let mut p = ThingTemplate::new(name);
         p.add_kind_of(KindOf::Infantry);
         p.add_kind_of(KindOf::Selectable);
         p.set_health(100.0);
+        p.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
         logic.templates.insert(name.to_string(), p);
     }
     let transport = logic
@@ -592,14 +601,10 @@ fn execute_exit_staggers_humvee_occupants_and_goes_aggressive() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[transport]).unwrap() == CommandResult::Success);
     }
+    assert_eq!(logic.host_object(transport).unwrap().contained_units().len(), 2);
+    logic.update_ai(&[a, b], 1.0 / 30.0).unwrap();
     let remaining = logic.host_object(transport).unwrap().contained_units();
-    assert_eq!(remaining.len(), 1, "ExitDelay must dump one occupant");
-    assert!(
-        logic
-            .host_object(transport)
-            .unwrap()
-            .transport_movement().pending_evacuate
-    );
+    assert_eq!(remaining.len(), 1, "AI_EXIT door delay must release one occupant per update");
     assert!(logic.host_object(transport).unwrap().frame_exit_not_busy > 0);
     let out = if remaining[0] == a { b } else { a };
     assert!(logic.host_object(out).unwrap().contained_by.is_none());
@@ -645,11 +650,12 @@ fn execute_exit_holds_battle_bus_in_air() {
         Some(transport),
         "DelayExitInAir must hold the door until the bus lands"
     );
-    assert!(
-        logic
-            .host_object(transport)
-            .unwrap()
-            .transport_movement().pending_evacuate
+    assert_eq!(logic.host_object(pax).unwrap().ai_state(), AIState::Exiting);
+    logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
+    assert_eq!(
+        logic.host_object(pax).unwrap().contained_by,
+        Some(transport),
+        "DelayExitInAir isExitBusy must continue to hold the rider"
     );
 }
 
@@ -667,11 +673,13 @@ fn execute_exit_keeps_dumping_while_humvee_moves() {
         ..Default::default()
     };
     logic.templates.insert("EXIT_HV_MOVE".to_string(), t);
+    logic.admit_default_locomotors_if_unadmitted();
     for name in ["EXIT_HMA", "EXIT_HMB"] {
         let mut p = ThingTemplate::new(name);
         p.add_kind_of(KindOf::Infantry);
         p.add_kind_of(KindOf::Selectable);
         p.set_health(100.0);
+        p.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
         logic.templates.insert(name.to_string(), p);
     }
     let transport = logic
@@ -693,18 +701,14 @@ fn execute_exit_keeps_dumping_while_humvee_moves() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[transport]).unwrap() == CommandResult::Success);
     }
-    assert_eq!(logic
-            .host_object(transport)
-            .unwrap()
-            .contained_units()
-            .len(),
+    logic.update_ai(&[a, b], 1.0 / 30.0).unwrap();
+    let remaining = logic.host_object(transport).unwrap().contained_units();
+    assert_eq!(
+        remaining.len(),
         1,
-        "ExitDelay dumps one occupant immediately"
+        "AI_EXIT door delay must release one occupant per update"
     );
-    assert!(
-        logic.host_object(transport).unwrap().transport_movement().pending_stream,
-        "remaining riders must be marked to stream without a hull stop"
-    );
+    let remaining_rider = remaining[0];
 
     {
         let t = logic.host_object_mut(transport).unwrap();
@@ -716,6 +720,7 @@ fn execute_exit_keeps_dumping_while_humvee_moves() {
     let delay = crate::game_logic::host_humvee::HUMVEE_EXIT_DELAY_FRAMES;
     logic.set_current_frame(u64::from(logic.frame.saturating_add(delay)));
     logic.update_movement_for_test(&[transport], 1.0 / 30.0);
+    logic.update_ai(&[remaining_rider], 1.0 / 30.0).unwrap();
     let hull = logic.host_object(transport).unwrap();
     assert!(
         hull.contained_units().is_empty(),
@@ -909,6 +914,7 @@ fn execute_exit_airborne_allows_fall_without_hull_velocity_kick() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[transport]).unwrap() == CommandResult::Success);
     }
+    logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     let rider = logic.host_object(pax).unwrap();
     assert!(rider.contained_by.is_none());
     assert_eq!(rider.ai_state(), AIState::Moving);
@@ -1012,6 +1018,7 @@ fn execute_exit_tunnel_walks_exit_start_not_idle_drop() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[pax]).unwrap() == CommandResult::Success);
     }
+    logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     let hull = logic.host_object(tunnel).unwrap().get_position();
     let rider = logic.host_object(pax).unwrap();
     assert!(rider.contained_by.is_none());
@@ -1274,6 +1281,7 @@ fn execute_exit_garrison_walks_burst_not_six_unit_ring() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[bunker]).unwrap() == CommandResult::Success);
     }
+    logic.update_ai(&[ranger], 1.0 / 30.0).unwrap();
     let r = logic.host_object(ranger).unwrap();
     assert!(r.contained_by.is_none());
     assert!(
@@ -1303,6 +1311,7 @@ fn execute_evacuate_garrison_walks_burst_not_six_unit_ring() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_evacuate(&[bunker]).expect("evacuate command") == CommandResult::Success);
     }
+    logic.update_ai(&[ranger], 1.0 / 30.0).unwrap();
     let r = logic.host_object(ranger).unwrap();
     assert!(r.contained_by.is_none());
     assert_eq!(r.ai_state(), AIState::Moving);
@@ -1375,6 +1384,7 @@ fn execute_evacuate_marks_stealth_garrison_detected() {
         assert!(
             exec.execute_evacuate(&[bunker]).expect("evacuate command") == CommandResult::Success);
     }
+    logic.update_ai(&[ninja], 1.0 / 30.0).unwrap();
     assert_eq!(logic.host_object(ninja).unwrap().stealth_update.detection_expires_frame, 30);
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
@@ -1396,6 +1406,7 @@ fn execute_exit_garrison_occupant_inventory_walks_burst() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[ranger]).unwrap() == CommandResult::Success);
     }
+    logic.update_ai(&[ranger], 1.0 / 30.0).unwrap();
     let r = logic.host_object(ranger).unwrap();
     assert!(r.contained_by.is_none());
     assert_eq!(r.ai_state(), AIState::Moving);
@@ -1414,6 +1425,7 @@ fn execute_exit_garrison_respects_evac_left() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[bunker]).unwrap() == CommandResult::Success);
     }
+    logic.update_ai(&[ranger], 1.0 / 30.0).unwrap();
     let r = logic.host_object(ranger).unwrap();
     assert!(matches!(r.ai_state(), AIState::Moving));
     let dest = r.movement.target_position.expect("left dest");
@@ -1436,6 +1448,7 @@ fn execute_exit_garrison_respects_evac_right() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[bunker]).unwrap() == CommandResult::Success);
     }
+    logic.update_ai(&[ranger], 1.0 / 30.0).unwrap();
     let r = logic.host_object(ranger).unwrap();
     assert!(matches!(r.ai_state(), AIState::Moving));
     let dest = r.movement.target_position.expect("right dest");
@@ -1465,6 +1478,7 @@ fn execute_exit_garrison_walks_without_garrisoned_ai_state() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[bunker]).unwrap() == CommandResult::Success);
     }
+    logic.update_ai(&[ranger], 1.0 / 30.0).unwrap();
     let r = logic.host_object(ranger).unwrap();
     assert_eq!(r.ai_state(), AIState::Moving);
     let dest = r.movement.target_position.expect("idle-ai dest");
