@@ -34,7 +34,9 @@ mod browser;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
 pub use browser::{BrowserAudioContent, BrowserAudioOutput};
 #[cfg(not(target_arch = "wasm32"))]
-pub use rodio_hook::register_rodio_playback_hook;
+pub use rodio_hook::{
+    install_prewarmed_rodio_sink, register_rodio_playback_hook, spawn_rodio_default_sink_prewarm,
+};
 pub use animation_bridge::{
     get_audio_manager_in, get_global_audio_manager, initialize_global_audio_manager, load_audio_event_inis,
     register_animation_sound_library,

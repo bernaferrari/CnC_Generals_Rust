@@ -152,8 +152,10 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
     created.init();
     #[cfg(not(target_arch = "wasm32"))]
     {
-        created.movie_pcm_output =
-            get_rodio_stream_handle().map(movie_pcm::MoviePcmOutput::from_device);
+        if crate::common::global_data::read().writable.audio_on {
+            created.movie_pcm_output =
+                get_rodio_stream_handle().map(movie_pcm::MoviePcmOutput::from_device);
+        }
     }
     let manager = Arc::new(Mutex::new(created));
     {

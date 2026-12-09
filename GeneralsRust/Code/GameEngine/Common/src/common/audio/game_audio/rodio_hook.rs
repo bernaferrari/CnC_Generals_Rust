@@ -9,6 +9,42 @@ use std::sync::atomic::{AtomicI32, Ordering};
 mod rodio_voice_owner_tests;
 
 #[cfg(not(target_arch = "wasm32"))]
+pub fn spawn_rodio_default_sink_prewarm(
+) -> std::thread::JoinHandle<Option<Arc<MixerDeviceSink>>> {
+    std::thread::spawn(|| {
+        let mut device = DeviceSinkBuilder::open_default_sink().ok()?;
+        device.log_on_drop(false);
+        Some(Arc::new(device))
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn install_prewarmed_rodio_sink(sink: Option<Arc<MixerDeviceSink>>) {
+    let Some(sink) = sink else {
+        return;
+    };
+    type Payload = Option<Arc<MixerDeviceSink>>;
+    let services = crate::common::common_services::common_services();
+    let mut slot = services
+        .system
+        .rodio_stream_slot
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if slot.is_none() {
+        *slot = Some(Box::new(Some(sink) as Payload));
+        return;
+    }
+    let payload = slot
+        .as_mut()
+        .unwrap()
+        .downcast_mut::<Payload>()
+        .expect("rodio_stream_slot type");
+    if payload.is_none() {
+        *payload = Some(sink);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn get_rodio_stream_handle() -> Option<Arc<MixerDeviceSink>> {
     type Payload = Option<Arc<MixerDeviceSink>>;
     let services = crate::common::common_services::common_services();

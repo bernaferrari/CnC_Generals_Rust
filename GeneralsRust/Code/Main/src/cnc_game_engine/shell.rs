@@ -292,7 +292,14 @@ impl CnCGameEngine {
                     self.select_cpp_load_screen(self.presentation_or_live_game_mode(), false)
                 })
                 .unwrap_or(game_client::gui::load_screen::LoadScreenKind::ShellGame);
-            let context = self.load_screen_init_context();
+            let mut context = self.load_screen_init_context();
+            if self.runtime_host_headless
+                && kind == game_client::gui::load_screen::LoadScreenKind::ShellGame
+            {
+                // Headless hosts have no visible window; never sleep 3s on an
+                // invisible legal splash screen.
+                context.shell_game_did_mem_pass = false;
+            }
             self.initialize_shell_loading_overlay(kind, &context)?;
         }
 

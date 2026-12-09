@@ -59,6 +59,17 @@ pub(super) struct StartupHeadlessWw3dWorker {
 pub(super) struct StartupHeadlessWw3dWorker;
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(super) struct StartupPrewarmWorkers {
+    pub(super) headless_ww3d: Option<StartupHeadlessWw3dWorker>,
+    pub(super) audio_sink: Option<
+        std::thread::JoinHandle<Option<std::sync::Arc<rodio::MixerDeviceSink>>>,
+    >,
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) struct StartupPrewarmWorkers;
+
+#[cfg(not(target_arch = "wasm32"))]
 fn spawn_startup_headless_ww3d_worker(
     engine_config: EngineConfig,
 ) -> StartupHeadlessWw3dWorker {
@@ -371,8 +382,8 @@ impl CnCGameEngine {
         command_line: Arc<CommandLineArgs>,
         application_services: &mut crate::subsystem_manager::ApplicationServices,
     ) -> Result<Self> {
-        let prewarmed_headless_ww3d_worker =
-            Self::start_prewarmed_startup_headless_ww3d_worker(&window, command_line.as_ref());
+        let prewarmed =
+            Self::start_prewarmed_startup_workers(&window, command_line.as_ref());
         let startup_sources = Self::load_startup_game_data_texts(None)
             .map_err(anyhow::Error::msg)?;
         let application_paths = crate::config::startup_paths::StartupUserData::admit(
@@ -390,7 +401,7 @@ impl CnCGameEngine {
             application_services,
             &[],
             None,
-            prewarmed_headless_ww3d_worker,
+            Some(prewarmed),
         )
         .await
     }
@@ -425,7 +436,7 @@ impl CnCGameEngine {
         application_paths: crate::config::startup_paths::StartupUserData,
         application_services: &mut crate::subsystem_manager::ApplicationServices,
         archive_images: &[crate::assets::archive::ArchiveImage],
-        prewarmed_headless_ww3d_worker: Option<StartupHeadlessWw3dWorker>,
+        prewarmed_workers: Option<StartupPrewarmWorkers>,
     ) -> Result<Self> {
         Self::new_with_startup(
             window,
@@ -435,36 +446,47 @@ impl CnCGameEngine {
             application_services,
             archive_images,
             None,
-            prewarmed_headless_ww3d_worker,
+            prewarmed_workers,
         )
         .await
     }
 
-    /// Start headless GPU discovery before the serial startup GameData scan.
-    /// The worker is joined only at the original WW3D construction point, so
-    /// observable initialization order inside the engine is unchanged.
+    /// Start headless GPU discovery and audio output device opening before the
+    /// serial startup GameData scan. Each worker is joined at its original
+    /// construction point so observable initialization order is unchanged.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn start_prewarmed_startup_headless_ww3d_worker(
+    pub(super) fn start_prewarmed_startup_workers(
         window: &Arc<Window>,
         command_line: &CommandLineArgs,
-    ) -> Option<StartupHeadlessWw3dWorker> {
-        if !RuntimeHostBridge::is_headless_mode(command_line) {
-            return None;
+    ) -> StartupPrewarmWorkers {
+        let headless_ww3d = if RuntimeHostBridge::is_headless_mode(command_line) {
+            let (logical_w, logical_h) = super::types::logical_window_extent(window);
+            let target = winit::dpi::PhysicalSize::new(logical_w, logical_h);
+            let mut engine_config = EngineConfig::default();
+            engine_config.width = target.width.max(1);
+            engine_config.height = target.height.max(1);
+            Some(spawn_startup_headless_ww3d_worker(engine_config))
+        } else {
+            None
+        };
+        let no_audio = command_line.no_audio && Self::allow_debug_startup_flags();
+        let audio_sink = if !no_audio {
+            Some(game_engine::common::audio::game_audio::spawn_rodio_default_sink_prewarm())
+        } else {
+            None
+        };
+        StartupPrewarmWorkers {
+            headless_ww3d,
+            audio_sink,
         }
-        let (logical_w, logical_h) = super::types::logical_window_extent(window);
-        let target = winit::dpi::PhysicalSize::new(logical_w, logical_h);
-        let mut engine_config = EngineConfig::default();
-        engine_config.width = target.width.max(1);
-        engine_config.height = target.height.max(1);
-        Some(spawn_startup_headless_ww3d_worker(engine_config))
     }
 
     #[cfg(target_arch = "wasm32")]
-    pub(super) fn start_prewarmed_startup_headless_ww3d_worker(
+    pub(super) fn start_prewarmed_startup_workers(
         _window: &Arc<Window>,
         _command_line: &CommandLineArgs,
-    ) -> Option<StartupHeadlessWw3dWorker> {
-        None
+    ) -> StartupPrewarmWorkers {
+        StartupPrewarmWorkers
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -498,7 +520,7 @@ impl CnCGameEngine {
         application_services: &mut crate::subsystem_manager::ApplicationServices,
         archive_images: &[crate::assets::archive::ArchiveImage],
         host_gpu: Option<ww3d_engine::HostGpu>,
-        prewarmed_startup_headless_ww3d_worker: Option<StartupHeadlessWw3dWorker>,
+        prewarmed_workers: Option<StartupPrewarmWorkers>,
     ) -> Result<Self> {
         let total_timer = InitTimer::new("🎮 Engine initialization");
         info!("🎮 Initializing Command & Conquer Generals Zero Hour Game Engine");
@@ -535,12 +557,23 @@ impl CnCGameEngine {
         // deliberately skipped when a HostGpu is supplied (multi-instance boot)
         // or when windowed rendering needs the real surface.
         #[cfg(not(target_arch = "wasm32"))]
+        let (prewarmed_headless_ww3d, mut prewarmed_audio_sink) = match prewarmed_workers {
+            Some(workers) => (workers.headless_ww3d, workers.audio_sink),
+            None => (None, None),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         let startup_headless_ww3d_worker = if runtime_host_headless && host_gpu.is_none() {
-            prewarmed_startup_headless_ww3d_worker
+            prewarmed_headless_ww3d
                 .or_else(|| Some(spawn_startup_headless_ww3d_worker(engine_config.clone())))
         } else {
             None
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        if prewarmed_audio_sink.is_none() && !no_audio_command_line {
+            prewarmed_audio_sink = Some(
+                game_engine::common::audio::game_audio::spawn_rodio_default_sink_prewarm(),
+            );
+        }
         #[cfg(target_arch = "wasm32")]
         let startup_headless_ww3d_worker: Option<StartupHeadlessWw3dWorker> = None;
 
@@ -613,6 +646,12 @@ impl CnCGameEngine {
         // rodio device/output setup, and the ordered AudioSettings/Music/
         // SoundEffects/Speech/Voice/MiscAudio INI chain all occur inside.
         let native_audio_timer = BootStageTimer::start("boot.native_audio_initialize");
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(worker) = prewarmed_audio_sink.take() {
+            if let Ok(sink) = worker.join() {
+                game_engine::common::audio::game_audio::install_prewarmed_rodio_sink(sink);
+            }
+        }
         let native_audio_device =
             game_engine::common::audio::game_audio::initialize_global_audio_manager();
         native_audio_timer.finish();

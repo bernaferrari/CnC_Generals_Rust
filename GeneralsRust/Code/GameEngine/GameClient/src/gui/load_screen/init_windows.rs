@@ -139,6 +139,10 @@ fn reset_single_player_load_screen_audio_state(runtime: &mut LoadScreenOperation
 
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 fn shell_game_legal_hold_duration() -> Duration {
+    let global = game_engine::common::global_data::read();
+    if !global.writable.play_intro || !global.writable.play_sizzle {
+        return Duration::ZERO;
+    }
     Duration::from_millis(u64::from(SHELL_GAME_LEGAL_HOLD_MILLIS))
 }
 

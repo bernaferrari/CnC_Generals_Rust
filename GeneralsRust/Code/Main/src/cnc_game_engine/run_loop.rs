@@ -526,8 +526,8 @@ pub async fn run_cnc_game_with_archive_images(
                             let startup_window = created_window.clone();
                             let startup_args = cmd_args.clone();
                             let archive_images = std::mem::take(&mut startup_archive_images);
-                            let prewarmed_headless_ww3d_worker =
-                                CnCGameEngine::start_prewarmed_startup_headless_ww3d_worker(
+                            let prewarmed_startup_workers =
+                                CnCGameEngine::start_prewarmed_startup_workers(
                                     &startup_window,
                                     startup_args.as_ref(),
                                 );
@@ -562,7 +562,7 @@ pub async fn run_cnc_game_with_archive_images(
                                     paths,
                                     &mut services,
                                     &archive_images,
-                                    prewarmed_headless_ww3d_worker,
+                                    Some(prewarmed_startup_workers),
                                 ).await?;
                                 constructor_timer.finish();
                                 startup_total_timer.finish();

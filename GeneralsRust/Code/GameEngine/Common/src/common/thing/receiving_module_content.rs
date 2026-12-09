@@ -448,13 +448,76 @@ impl ReceivingModuleContent {
         sources: impl IntoIterator<Item = (&'a str, &'a str)>,
         load_type: INILoadType,
     ) -> Result<usize, ReceivingModuleError> {
-        let mut sources = sources.into_iter().peekable();
-        if sources.peek().is_none() {
+        let sources: Vec<(&'a str, &'a str)> = sources.into_iter().collect();
+        if sources.is_empty() {
             return Ok(0);
         }
 
         let (mut candidate, data_remap, templates, admissions) = self.clone_for_transaction();
         let mut loaded = 0;
+
+        #[cfg(not(target_arch = "wasm32"))]
+        if sources.len() > 1 {
+            let worker_count = std::thread::available_parallelism()
+                .map(|count| count.get())
+                .unwrap_or(4)
+                .min(sources.len());
+            let chunk_size = sources.len().div_ceil(worker_count);
+            let parsed_sources: Vec<ParsedIniSource<'a>> = std::thread::scope(|scope| {
+                let handles = sources
+                    .chunks(chunk_size)
+                    .map(|chunk| {
+                        scope.spawn(move || {
+                            chunk
+                                .iter()
+                                .map(|&(path, content)| scan_and_parse_ini_source(path, content))
+                                .collect::<Vec<_>>()
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let mut out = Vec::with_capacity(sources.len());
+                for handle in handles {
+                    out.extend(
+                        handle
+                            .join()
+                            .unwrap_or_else(|payload| std::panic::resume_unwind(payload)),
+                    );
+                }
+                out
+            });
+            for parsed in parsed_sources {
+                let path = parsed.path;
+                for item in parsed.items {
+                    match item {
+                        ParsedIniItem::Declaration(decl) => {
+                            let declaration = || {
+                                format!("{} {} at line {}", decl.header, decl.name, decl.line_no)
+                            };
+                            candidate
+                                .admit_source_in_place(
+                                    decl.name,
+                                    decl.parent,
+                                    decl.kind,
+                                    &decl.properties,
+                                    load_type,
+                                )
+                                .map_err(|error| {
+                                    error
+                                        .context(declaration())
+                                        .context(format!("Receiving Object source '{path}'"))
+                                })?;
+                            loaded += 1;
+                        }
+                        ParsedIniItem::Error(error) => {
+                            return Err(error.context(format!("Receiving Object source '{path}'")));
+                        }
+                    }
+                }
+            }
+            self.commit_transaction(candidate, data_remap, templates, admissions);
+            return Ok(loaded);
+        }
+
         for (path, content) in sources {
             loaded += candidate
                 .load_ini_text_in_place(content, load_type)
@@ -581,42 +644,24 @@ impl ReceivingModuleContent {
         content: &str,
         load_type: INILoadType,
     ) -> Result<usize, ReceivingModuleError> {
-        let lines = content.lines().collect::<Vec<_>>();
-        let mut index = 0;
+        let parsed = scan_and_parse_ini_source("", content);
         let mut loaded = 0;
-        while index < lines.len() {
-            let line = strip_ini_comment(lines[index]).trim();
-            let tokens = line.split_whitespace().collect::<Vec<_>>();
-            let Some(header) = tokens.first() else {
-                index += 1;
-                continue;
-            };
-            // An Object = field in another block is not an Object declaration.
-            if tokens.get(1) == Some(&"=") {
-                index += 1;
-                continue;
+        for item in parsed.items {
+            match item {
+                ParsedIniItem::Declaration(decl) => {
+                    let declaration = || format!("{} {} at line {}", decl.header, decl.name, decl.line_no);
+                    self.admit_source_in_place(
+                        decl.name,
+                        decl.parent,
+                        decl.kind,
+                        &decl.properties,
+                        load_type,
+                    )
+                    .map_err(|error| error.context(declaration()))?;
+                    loaded += 1;
+                }
+                ParsedIniItem::Error(error) => return Err(error),
             }
-            let kind = if header.eq_ignore_ascii_case("Object") {
-                ReceivingDefinitionKind::Object
-            } else if header.eq_ignore_ascii_case("ObjectReskin") {
-                ReceivingDefinitionKind::ObjectReskin
-            } else if header.eq_ignore_ascii_case("ChildObject") {
-                ReceivingDefinitionKind::ChildObject
-            } else {
-                index += 1;
-                continue;
-            };
-            let name = *tokens
-                .get(1)
-                .ok_or_else(|| format!("Missing receiving Object name at line {}", index + 1))?;
-            let parent = tokens.get(2).copied();
-            let declaration = || format!("{header} {name} at line {}", index + 1);
-            let (properties, next) = try_parse_object_block_properties(&lines, index + 1)
-                .map_err(|error| ReceivingModuleError::from(error).context(declaration()))?;
-            self.admit_source_in_place(name, parent, kind, &properties, load_type)
-                .map_err(|error| error.context(declaration()))?;
-            loaded += 1;
-            index = next;
         }
         Ok(loaded)
     }
@@ -763,6 +808,86 @@ impl ReceivingModuleContent {
         self.declaration_order
             .retain(|name| self.templates.contains_key(name));
     }
+}
+
+struct ParsedIniDeclaration<'a> {
+    header: &'a str,
+    name: &'a str,
+    parent: Option<&'a str>,
+    kind: ReceivingDefinitionKind,
+    line_no: usize,
+    properties: HashMap<String, String>,
+}
+
+enum ParsedIniItem<'a> {
+    Declaration(ParsedIniDeclaration<'a>),
+    Error(ReceivingModuleError),
+}
+
+struct ParsedIniSource<'a> {
+    path: &'a str,
+    items: Vec<ParsedIniItem<'a>>,
+}
+
+/// Pure, side-effect-free scan and block-property capture for one Object INI
+/// source. Safe to run in parallel across files before ordered serial admission.
+fn scan_and_parse_ini_source<'a>(path: &'a str, content: &'a str) -> ParsedIniSource<'a> {
+    let lines = content.lines().collect::<Vec<_>>();
+    let mut index = 0;
+    let mut items = Vec::new();
+    while index < lines.len() {
+        let line = strip_ini_comment(lines[index]).trim();
+        let tokens = line.split_whitespace().collect::<Vec<_>>();
+        let Some(&header) = tokens.first() else {
+            index += 1;
+            continue;
+        };
+        // An Object = field in another block is not an Object declaration.
+        if tokens.get(1) == Some(&"=") {
+            index += 1;
+            continue;
+        }
+        let kind = if header.eq_ignore_ascii_case("Object") {
+            ReceivingDefinitionKind::Object
+        } else if header.eq_ignore_ascii_case("ObjectReskin") {
+            ReceivingDefinitionKind::ObjectReskin
+        } else if header.eq_ignore_ascii_case("ChildObject") {
+            ReceivingDefinitionKind::ChildObject
+        } else {
+            index += 1;
+            continue;
+        };
+        let Some(&name) = tokens.get(1) else {
+            items.push(ParsedIniItem::Error(ReceivingModuleError::from(format!(
+                "Missing receiving Object name at line {}",
+                index + 1
+            ))));
+            break;
+        };
+        let parent = tokens.get(2).copied();
+        let line_no = index + 1;
+        match try_parse_object_block_properties(&lines, index + 1) {
+            Ok((properties, next)) => {
+                items.push(ParsedIniItem::Declaration(ParsedIniDeclaration {
+                    header,
+                    name,
+                    parent,
+                    kind,
+                    line_no,
+                    properties,
+                }));
+                index = next;
+            }
+            Err(error) => {
+                items.push(ParsedIniItem::Error(
+                    ReceivingModuleError::from(error)
+                        .context(format!("{header} {name} at line {line_no}")),
+                ));
+                break;
+            }
+        }
+    }
+    ParsedIniSource { path, items }
 }
 
 #[cfg(test)]
