@@ -131,29 +131,29 @@ impl Default for InGameUISettings {
             military_caption_randomize_typing: false,
             military_caption_speed: 1,
 
-            // Superweapon countdown defaults
-            superweapon_position: Coord2D::default(),
-            superweapon_flash_duration: 0.0,
-            superweapon_flash_color: 0,
-            superweapon_normal_font: String::new(),
-            superweapon_normal_point_size: 0,
+            // Superweapon countdown defaults (C++ constructor: InGameUI.cpp:980-990)
+            superweapon_position: Coord2D { x: 0.7, y: 0.7 },
+            superweapon_flash_duration: 1.0,
+            superweapon_flash_color: make_color(255, 255, 255, 255),
+            superweapon_normal_font: "Arial".to_string(),
+            superweapon_normal_point_size: 10,
             superweapon_normal_bold: false,
-            superweapon_ready_font: String::new(),
-            superweapon_ready_point_size: 0,
+            superweapon_ready_font: "Arial".to_string(),
+            superweapon_ready_point_size: 10,
             superweapon_ready_bold: false,
 
-            // Named timer defaults
-            named_timer_position: Coord2D::default(),
-            named_timer_flash_duration: 0.0,
-            named_timer_flash_color: 0,
-            named_timer_normal_font: String::new(),
-            named_timer_normal_point_size: 0,
+            // Named timer defaults (C++ constructor: InGameUI.cpp:995-1008)
+            named_timer_position: Coord2D { x: 0.05, y: 0.7 },
+            named_timer_flash_duration: 1.0,
+            named_timer_flash_color: make_color(0, 255, 255, 255),
+            named_timer_normal_font: "Arial".to_string(),
+            named_timer_normal_point_size: 10,
             named_timer_normal_bold: false,
-            named_timer_normal_color: 0,
-            named_timer_ready_font: String::new(),
-            named_timer_ready_point_size: 0,
+            named_timer_normal_color: make_color(255, 255, 0, 255),
+            named_timer_ready_font: "Arial".to_string(),
+            named_timer_ready_point_size: 10,
             named_timer_ready_bold: false,
-            named_timer_ready_color: 0,
+            named_timer_ready_color: make_color(255, 0, 255, 255),
 
             // Floating text defaults (C++ constructor: InGameUI.cpp:1013-1015)
             floating_text_timeout: 10,

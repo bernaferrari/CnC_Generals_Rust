@@ -26,10 +26,49 @@ const DEFAULT_NAMED_TIMER_READY: u32 = 0xFFFF_00FF; // magenta
 const DEFAULT_NAMED_TIMER_FLASH: u32 = 0xFF00_FFFF; // cyan
 /// C++ drawName/drawTime color 0 → default white.
 const DEFAULT_SUPERWEAPON_NORMAL: u32 = 0xFFFF_FFFF;
-/// Live READY flash stand-in when INI flash color is also white (retail yellow strip).
-const DEFAULT_SUPERWEAPON_FLASH: u32 = 0xFFFF_FF33;
-/// C++ `parseDurationReal` 0.5s at 30fps — visible READY blink.
-const DEFAULT_SUPERWEAPON_FLASH_FRAMES: u32 = 15;
+/// C++ `InGameUI.cpp:990`: `m_superweaponFlashColor = GameMakeColor(255, 255, 255, 255)`.
+const DEFAULT_SUPERWEAPON_FLASH: u32 = 0xFFFF_FFFF;
+/// C++ `InGameUI.cpp:982`: `m_superweaponFlashDuration = 1.0f`.
+const DEFAULT_SUPERWEAPON_FLASH_FRAMES: u32 = 1;
+const DEFAULT_SUPERWEAPON_POSITION: (f32, f32) = (0.7, 0.7);
+const DEFAULT_NAMED_TIMER_POSITION: (f32, f32) = (0.05, 0.7);
+
+/// Authored countdown layout and flash settings admitted from `InGameUI.ini`
+/// and `Language.ini` (`InGameUI.cpp:780-805`, `:980-1008`, `:1108-1130`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LiveCountdownStyle {
+    pub superweapon_position: (f32, f32),
+    pub superweapon_flash_duration: u32,
+    pub superweapon_flash_color: u32,
+    pub superweapon_normal_point_size: f32,
+    pub superweapon_ready_point_size: f32,
+    pub named_timer_position: (f32, f32),
+    pub named_timer_flash_duration: i32,
+    pub named_timer_normal_color: u32,
+    pub named_timer_ready_color: u32,
+    pub named_timer_flash_color: u32,
+    pub named_timer_normal_point_size: f32,
+    pub named_timer_ready_point_size: f32,
+}
+
+impl Default for LiveCountdownStyle {
+    fn default() -> Self {
+        Self {
+            superweapon_position: DEFAULT_SUPERWEAPON_POSITION,
+            superweapon_flash_duration: DEFAULT_SUPERWEAPON_FLASH_FRAMES,
+            superweapon_flash_color: DEFAULT_SUPERWEAPON_FLASH,
+            superweapon_normal_point_size: super::SUPERWEAPON_NORMAL_POINT_SIZE,
+            superweapon_ready_point_size: super::SUPERWEAPON_READY_POINT_SIZE,
+            named_timer_position: DEFAULT_NAMED_TIMER_POSITION,
+            named_timer_flash_duration: 1,
+            named_timer_normal_color: DEFAULT_NAMED_TIMER_NORMAL,
+            named_timer_ready_color: DEFAULT_NAMED_TIMER_READY,
+            named_timer_flash_color: DEFAULT_NAMED_TIMER_FLASH,
+            named_timer_normal_point_size: 10.0,
+            named_timer_ready_point_size: 10.0,
+        }
+    }
+}
 
 struct LiveMilitarySubtitle {
     text: String,
@@ -57,13 +96,9 @@ pub struct LiveHud {
     named_timers: Vec<NamedTimerData>,
     show_named_timers: bool,
     pub(crate) named_timer_flash: NamedTimerFlashState,
-    named_timer_flash_duration: i32,
-    named_timer_normal_color: u32,
-    named_timer_flash_color: u32,
+    countdown_style: LiveCountdownStyle,
     superweapon_used_flash_color: bool,
     superweapon_last_flash_frame: u32,
-    superweapon_flash_duration: u32,
-    superweapon_flash_color: u32,
     last_step_frame: u32,
 }
 
@@ -83,13 +118,9 @@ impl LiveHud {
             named_timers: Vec::new(),
             show_named_timers: true,
             named_timer_flash: NamedTimerFlashState::default(),
-            named_timer_flash_duration: 1,
-            named_timer_normal_color: DEFAULT_NAMED_TIMER_NORMAL,
-            named_timer_flash_color: DEFAULT_NAMED_TIMER_FLASH,
+            countdown_style: LiveCountdownStyle::default(),
             superweapon_used_flash_color: true,
             superweapon_last_flash_frame: 0,
-            superweapon_flash_duration: DEFAULT_SUPERWEAPON_FLASH_FRAMES,
-            superweapon_flash_color: DEFAULT_SUPERWEAPON_FLASH,
             last_step_frame: 0,
             pending_typing_sounds: 0,
         }
@@ -175,11 +206,28 @@ pub fn apply_military_caption_style(
     hud.caption_resolution_adjustment = resolution_adjustment;
 }
 
+/// Admit `MilitaryCaptionSpeed` from `GlobalLanguage` / `InGameUI.ini`
+/// (`InGameUI.cpp:1745-1748`). Speed `0` is legal and types every frame.
+pub fn apply_military_caption_speed(hud: &mut LiveHud, speed: i32) {
+    hud.caption_speed = speed;
+}
+
+/// Admit superweapon and named-timer countdown style from `InGameUI.ini`
+/// and `Language.ini` (`InGameUI.cpp:780-805`, `:980-1008`, `:1108-1130`).
+pub fn apply_countdown_style(hud: &mut LiveHud, style: LiveCountdownStyle) {
+    hud.countdown_style = style;
+}
+
+/// Read the admitted countdown layout and font sizes for live HUD rendering.
+pub fn live_hud_countdown_style(hud: &LiveHud) -> LiveCountdownStyle {
+    hud.countdown_style
+}
+
 pub fn add_named_timer(hud: &mut LiveHud, name: &str, text: &str, is_countdown: bool) {
     (|hud: &mut LiveHud| {
         hud.named_timers.retain(|t| t.name != name);
         let remaining = script_counter_value(hud, name).unwrap_or(0);
-        let color = hud.named_timer_normal_color;
+        let color = hud.countdown_style.named_timer_normal_color;
         hud.named_timers.push(NamedTimerData {
             name: name.to_string(),
             text: text.to_string(),
@@ -246,7 +294,8 @@ fn step_subtitle(hud: &mut LiveHud, frame: u32) {
         }
     } else {
         subtitle.display_lines.last_mut().unwrap().append_char(ch);
-        subtitle.increment_on_frame = frame + hud.caption_speed.max(1) as u32;
+        // C++ InGameUI.cpp:1745-1748: incrementOnFrame = currLogicFrame + speed (0 is legal).
+        subtitle.increment_on_frame = frame + hud.caption_speed.max(0) as u32;
         hud.pending_typing_sounds += 1;
     }
     if subtitle.next_byte == subtitle.text.len() {
@@ -260,7 +309,9 @@ fn step_named_timers(hud: &mut LiveHud, frame: u32) {
     }
     let mut used_flash = hud.named_timer_flash.used_flash_color;
     let mut last_flash = hud.named_timer_flash.last_flash_frame;
-    let flash_duration = hud.named_timer_flash_duration;
+    let flash_duration = hud.countdown_style.named_timer_flash_duration;
+    let flash_color = hud.countdown_style.named_timer_flash_color;
+    let ready_color = hud.countdown_style.named_timer_ready_color;
     for timer in &mut hud.named_timers {
         let script_frames = hud.counter_values.get(&timer.name).copied();
         let frames_left = if let Some(frames) = script_frames {
@@ -301,11 +352,11 @@ fn step_named_timers(hud: &mut LiveHud, frame: u32) {
             timer.draw_color = if used_flash {
                 timer.color
             } else {
-                hud.named_timer_flash_color
+                flash_color
             };
         } else {
             timer.draw_color = if timer.use_ready_font {
-                DEFAULT_NAMED_TIMER_READY
+                ready_color
             } else {
                 timer.color
             };
@@ -426,11 +477,13 @@ pub fn live_superweapon_draw_style(hud: &mut LiveHud, frame: u32, ready: bool) -
             used_flash_color: hud.superweapon_used_flash_color,
             last_flash_frame: hud.superweapon_last_flash_frame,
         };
-        let style = super::superweapon_ready_draw_style(
+        let style = super::superweapon_ready_draw_style_with_sizes(
             frame,
             ready,
-            hud.superweapon_flash_duration,
-            argb_to_rgba(hud.superweapon_flash_color),
+            hud.countdown_style.superweapon_flash_duration,
+            argb_to_rgba(hud.countdown_style.superweapon_flash_color),
+            hud.countdown_style.superweapon_normal_point_size,
+            hud.countdown_style.superweapon_ready_point_size,
             &mut state,
         );
         hud.superweapon_used_flash_color = state.used_flash_color;
@@ -445,13 +498,94 @@ pub fn step_live_hud(hud: &mut LiveHud, frame: u32) {
 
 
 #[cfg(test)]
-#[test]
-fn archived_named_timer_flash_deadline_can_exceed_signed_frame_range() {
-    let mut hud = LiveHud::new();
-    add_named_timer(&mut hud, "Ready", "Ready", true);
-    hud.named_timer_flash.last_flash_frame = i32::MAX;
-    let saved = hud.named_timer_flash;
+mod live_hud_tests {
+    use super::*;
 
-    assert_eq!(live_named_timer_draw(&mut hud, 1).len(), 1);
-    assert_eq!(hud.named_timer_flash, saved);
+    #[test]
+    fn archived_named_timer_flash_deadline_can_exceed_signed_frame_range() {
+        let mut hud = LiveHud::new();
+        add_named_timer(&mut hud, "Ready", "Ready", true);
+        hud.named_timer_flash.last_flash_frame = i32::MAX;
+        let saved = hud.named_timer_flash;
+
+        assert_eq!(live_named_timer_draw(&mut hud, 1).len(), 1);
+        assert_eq!(hud.named_timer_flash, saved);
+    }
+
+    #[test]
+    fn military_caption_speed_zero_types_every_frame_and_authored_speed_is_honored() {
+        crate::test_support::ensure_ambient_host();
+        game_engine::common::ini::ini_language::init_global_language();
+        game_engine::common::language::Language::clear_localized_strings();
+        game_engine::common::language::Language::register_localized_string(
+            "SCRIPT:SpeedTest",
+            "ABC",
+        );
+        let mut wm = crate::gui::window_manager::WindowManager::new();
+
+        // Speed 0 (C++ GlobalLanguage default): types 1 char every frame after delay.
+        let mut fast = LiveHud::new();
+        apply_military_caption_speed(&mut fast, 0);
+        start_military_subtitle(&mut fast, "SCRIPT:SpeedTest", 5000, 1, &mut wm);
+        let delay = super::super::InGameUI::military_caption_delay_frames();
+        // First char types on frame 1 + delay + 1; with speed 0, next char types on the very next frame.
+        let f1 = 1 + delay + 1;
+        assert_eq!(live_military_subtitle_draw(&mut fast, f1).unwrap().0, "A");
+        assert_eq!(live_military_subtitle_draw(&mut fast, f1 + 1).unwrap().0, "AB");
+        assert_eq!(live_military_subtitle_draw(&mut fast, f1 + 2).unwrap().0, "ABC");
+
+        // Authored speed 3: waits 3 frames between characters (incrementOnFrame = frame + 3).
+        let mut slow = LiveHud::new();
+        apply_military_caption_speed(&mut slow, 3);
+        start_military_subtitle(&mut slow, "SCRIPT:SpeedTest", 5000, 1, &mut wm);
+        assert_eq!(live_military_subtitle_draw(&mut slow, f1).unwrap().0, "A");
+        assert_eq!(live_military_subtitle_draw(&mut slow, f1 + 3).unwrap().0, "A");
+        assert_eq!(live_military_subtitle_draw(&mut slow, f1 + 4).unwrap().0, "AB");
+    }
+
+    #[test]
+    fn live_hud_countdown_style_matches_cpp_defaults_and_admits_authored_values() {
+        let mut hud = LiveHud::new();
+        // C++ InGameUI.cpp:982-990 constructor defaults: 1 frame, white flash, 10pt ready font.
+        let (c0, s0) = live_superweapon_draw_style(&mut hud, 0, true);
+        assert_eq!(s0, 10.0);
+        assert_eq!(c0, [1.0, 1.0, 1.0, 1.0]);
+        let (c1, s1) = live_superweapon_draw_style(&mut hud, 1, true);
+        assert_eq!(s1, 10.0);
+        assert_eq!(c1, [1.0, 1.0, 1.0, 1.0]);
+
+        // Authored InGameUI.ini / Language.ini values take effect immediately.
+        let authored = LiveCountdownStyle {
+            superweapon_position: (0.65, 0.72),
+            superweapon_flash_duration: 10,
+            superweapon_flash_color: 0xFFFF_0000,
+            superweapon_normal_point_size: 11.0,
+            superweapon_ready_point_size: 14.0,
+            named_timer_position: (0.08, 0.68),
+            named_timer_flash_duration: 0,
+            named_timer_normal_color: 0xFF00_FF00,
+            named_timer_ready_color: 0xFF11_2233,
+            named_timer_flash_color: 0xFF44_5566,
+            named_timer_normal_point_size: 9.0,
+            named_timer_ready_point_size: 13.0,
+        };
+        apply_countdown_style(&mut hud, authored);
+        reset_live_hud(&mut hud);
+        assert_eq!(live_hud_countdown_style(&hud), authored);
+
+        let (_, idle_size) = live_superweapon_draw_style(&mut hud, 1, false);
+        assert_eq!(idle_size, 11.0);
+        let (ready_c0, ready_size) = live_superweapon_draw_style(&mut hud, 1, true);
+        assert_eq!(ready_size, 14.0);
+        assert_eq!(ready_c0, [1.0, 1.0, 1.0, 1.0]);
+        let (ready_c1, _) = live_superweapon_draw_style(&mut hud, 11, true);
+        assert_eq!(ready_c1, [1.0, 0.0, 0.0, 1.0]);
+
+        // Named timer with flash_duration == 0 uses authored ready color.
+        add_named_timer(&mut hud, "Objective", "Objective:", true);
+        let drawn = live_named_timer_draw(&mut hud, 1);
+        assert_eq!(drawn.len(), 1);
+        assert_eq!(drawn[0].1, 0xFF11_2233);
+        assert!(drawn[0].2);
+    }
 }

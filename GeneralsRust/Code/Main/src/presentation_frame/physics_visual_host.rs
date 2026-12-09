@@ -18,9 +18,6 @@ use game_client::physics_visual::{
 use glam::Mat4;
 use std::collections::HashMap;
 
-/// C++ `isSignificantlyAboveTerrain` with default gravity -1 → threshold 9.
-const SIGNIFICANTLY_ABOVE: f32 = 9.0;
-
 /// Frozen per-object facts for one presentation frame (C++ Z-up inside calc).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HostPhysicsVisualFacts {
@@ -419,7 +416,6 @@ pub(super) fn body_for_object(
     let self_ini = definition(obj);
     let (major_radius, minor_radius, bounding_circle_radius, _) =
         host_geometry_radii(obj, &self_ini);
-    let height = pos.y - obj.ground_height;
     let (terrain_normal_x, terrain_normal_y, terrain_normal_z) =
         terrain_normal_zup_from_height_samples(sample_height, pos);
     let overlap = obj
@@ -469,11 +465,65 @@ pub(super) fn body_for_object(
         terrain_normal_x,
         terrain_normal_y,
         terrain_normal_z,
-        significantly_above_terrain: height > SIGNIFICANTLY_ABOVE,
+        significantly_above_terrain: obj.is_significantly_above_terrain(),
         major_radius,
         minor_radius,
         bounding_circle_radius,
         current_overlap: overlap,
         previous_overlap_valid: obj.collision_interaction.previous_overlap.is_some(),
+    }
+}
+
+#[cfg(test)]
+mod significantly_above_terrain_tests {
+    use super::*;
+    use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
+
+    #[test]
+    fn body_for_object_uses_worlds_parsed_gravity_for_significantly_above_terrain() {
+        let mut logic = GameLogic::new();
+        let mut tpl = ThingTemplate::new("PhysicsVisualTank");
+        tpl.add_kind_of(KindOf::Vehicle);
+        logic.templates.insert("PhysicsVisualTank".into(), tpl);
+        let low_id = logic
+            .create_object("PhysicsVisualTank", Team::USA, glam::Vec3::new(10.0, 2.0, 10.0))
+            .unwrap();
+        let high_id = logic
+            .create_object("PhysicsVisualTank", Team::USA, glam::Vec3::new(10.0, 12.0, 10.0))
+            .unwrap();
+        let make_body = |logic: &GameLogic, id| {
+            let obj = logic.host_object(id).unwrap();
+            body_for_object(
+                obj,
+                logic.host_objects(),
+                1,
+                |_| Some(0.0),
+                |_| ObjectVisualIni::default(),
+            )
+        };
+
+        // Retail parsed gravity (-64/900): threshold is -(3*3)*(-64/900) = 0.64.
+        // Height 2.0 is significantly above terrain (whereas old hardcoded 9.0 returned false).
+        {
+            let obj = logic.host_object_mut(low_id).unwrap();
+            obj.ground_height = 0.0;
+            obj.physics_rules.gravity = -64.0 / 900.0;
+        }
+        assert!(
+            make_body(&logic, low_id).significantly_above_terrain,
+            "retail gravity -64/900 gives threshold 0.64, so height 2.0 must be airborne"
+        );
+
+        // Stronger authored gravity (-2.0): threshold is -(3*3)*(-2.0) = 18.0.
+        // Height 12.0 is NOT significantly above terrain (whereas old hardcoded 9.0 returned true).
+        {
+            let obj = logic.host_object_mut(high_id).unwrap();
+            obj.ground_height = 0.0;
+            obj.physics_rules.gravity = -2.0;
+        }
+        assert!(
+            !make_body(&logic, high_id).significantly_above_terrain,
+            "gravity -2.0 gives threshold 18.0, so height 12.0 must remain grounded"
+        );
     }
 }

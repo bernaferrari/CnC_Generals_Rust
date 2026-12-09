@@ -248,7 +248,14 @@ pub fn w3d_gadget_horizontal_slider_image_draw(
     }
 }
 
-pub(super) const HORIZONTAL_SLIDER_THUMB_WIDTH: i32 = 8;
+/// C++ `Include/GameClient/Gadget.h:33`: `HORIZONTAL_SLIDER_THUMB_WIDTH = 13`.
+pub(super) const HORIZONTAL_SLIDER_THUMB_WIDTH: i32 = 13;
+
+/// C++ `W3DHorizontalSlider.cpp:314`:
+/// `Int transPos = (s->numTicks * (s->position - s->minVal)) + HORIZONTAL_SLIDER_THUMB_WIDTH/2;`
+pub(super) fn horizontal_slider_split_pos(num_ticks: f32, position: i32, min_val: i32) -> i32 {
+    ((num_ticks * (position - min_val) as f32) + (HORIZONTAL_SLIDER_THUMB_WIDTH / 2) as f32) as i32
+}
 
 pub fn w3d_gadget_horizontal_slider_image_draw_a(
     window: &GameWindow,
@@ -296,7 +303,7 @@ pub fn w3d_gadget_horizontal_slider_image_draw_a(
     } else {
         (10.0, 0, 0)
     };
-    let trans_pos = (num_ticks as i32 * (position - min_val)) + HORIZONTAL_SLIDER_THUMB_WIDTH / 2;
+    let trans_pos = horizontal_slider_split_pos(num_ticks, position, min_val);
 
     let x_offset = inst_data.image_offset.x;
     let y_offset = inst_data.image_offset.y;

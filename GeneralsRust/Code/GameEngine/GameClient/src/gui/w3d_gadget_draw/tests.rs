@@ -13,8 +13,9 @@ use super::{
 };
 use super::{
     check_box_image_source, combo_box_title_adjustment, compute_tab_layout,
-    horizontal_slider_box_counts, horizontal_slider_box_image_sources,
-    horizontal_slider_image_draw_a_sources, horizontal_slider_image_draw_b_sources,
+    HORIZONTAL_SLIDER_THUMB_WIDTH, horizontal_slider_box_counts,
+    horizontal_slider_box_image_sources, horizontal_slider_image_draw_a_sources,
+    horizontal_slider_image_draw_b_sources, horizontal_slider_split_pos,
     progress_bar_image_draw_a_bank, progress_bar_image_draw_a_sources, progress_bar_image_sources,
     progress_bar_image_width, progress_bar_solid_sources, progress_bar_solid_width,
     progress_percent, push_button_three_piece_tail_clip, radio_button_image_set_complete,
@@ -523,6 +524,20 @@ fn horizontal_slider_image_draw_a_sources_share_disabled_images() {
             (PushButtonDrawBank::Disabled, 3),
         ]
     );
+}
+
+#[test]
+fn horizontal_slider_track_split_uses_cpp_thumb_width_13() {
+    // C++ Gadget.h:33 / W3DHorizontalSlider.cpp:314: thumb width is 13 (half = 6).
+    assert_eq!(HORIZONTAL_SLIDER_THUMB_WIDTH, 13);
+    assert_eq!(
+        HORIZONTAL_SLIDER_THUMB_WIDTH,
+        crate::gui_callbacks::game_window::HORIZONTAL_SLIDER_THUMB_WIDTH
+    );
+    // At minVal, split is HORIZONTAL_SLIDER_THUMB_WIDTH / 2 = 6 (not 4 from width 8).
+    assert_eq!(horizontal_slider_split_pos(2.5, 10, 10), 6);
+    // Fractional numTicks multiplies in float before truncation, matching C++.
+    assert_eq!(horizontal_slider_split_pos(2.5, 13, 10), 13);
 }
 
 #[test]
