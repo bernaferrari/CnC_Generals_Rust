@@ -17,7 +17,7 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct PendingPathPersist {
     start: [f32; 3],
     destination: [f32; 3],
@@ -27,7 +27,7 @@ struct PendingPathPersist {
     is_crusher: bool,
     ignore_obstacle: u32,
 }
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ObjectAiOrderPersist {
     pub object_id: u32,
     path: Vec<[f32; 3]>,
@@ -82,33 +82,33 @@ pub struct ObjectAiOrderPersist {
     move_away_frames: u32,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct WaypointIdentityPersist {
     receiver: u32,
     pending: Option<u32>,
     completed: Option<u32>,
     linked: Option<u32>,
 }
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct PendingFollowPathAppends {
     receiver: u32,
     goals: Vec<[f32; 3]>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct PathGoalCellPersist {
     receiver: u32,
     cell: (i32, i32),
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PathGoalLayerPersist {
     pub receiver: u32,
     pub layer: u8,
     pub on_ground: bool,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MovementRuntimePersist {
     pub receiver: u32,
     pub goal_object: Option<u32>,
@@ -119,7 +119,7 @@ pub struct MovementRuntimePersist {
 }
 
 /// World-owned AI orders and pending path requests. Team targets live in TeamFactory.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AiTeamRecordSnapshot {
     pub orders: Vec<ObjectAiOrderPersist>,
     pub movement_runtime: Vec<MovementRuntimePersist>,
@@ -132,17 +132,6 @@ pub struct AiTeamRecordSnapshot {
     pub goal_layers: Vec<PathGoalLayerPersist>,
     position_cells: Vec<PathGoalCellPersist>,
 }
-
-// Compare the exact serialized values, including negative zero and subnormals.
-impl PartialEq for AiTeamRecordSnapshot {
-    fn eq(&self, other: &Self) -> bool {
-        match (generals_save::codec::encode(self), generals_save::codec::encode(other)) {
-            (Ok(left), Ok(right)) => left == right,
-            _ => false,
-        }
-    }
-}
-impl Eq for AiTeamRecordSnapshot {}
 
 fn finite_arr(value: [f32; 3]) -> bool {
     value.iter().all(|value| value.is_finite())

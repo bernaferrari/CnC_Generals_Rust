@@ -25,12 +25,12 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AiPlayerQueueSnapshot {
     owners: Vec<AiPlayerQueueOwnerSnapshot>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct AiPlayerQueueOwnerSnapshot {
     queue: AIPlayerQueuePersist,
     buildings: Vec<AIBuildingInfo>,
@@ -39,22 +39,13 @@ struct AiPlayerQueueOwnerSnapshot {
     initialized_on_map: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct OrdinaryAiContinuation {
     timing: OrdinaryAiTiming,
     // AIBuildingInfo does not serialize runtime ordinary fields. Their
     // positions here match the ordered BuildList, including missing objects.
     rows: Vec<Option<Box<OrdinaryBuildListFields>>>,
 }
-
-impl PartialEq for AiPlayerQueueSnapshot {
-    fn eq(&self, other: &Self) -> bool {
-        // Save equality distinguishes negative zero from positive zero.
-        generals_save::codec::encode(self).ok() == generals_save::codec::encode(other).ok()
-    }
-}
-
-impl Eq for AiPlayerQueueSnapshot {}
 
 fn finite_player_row(row: &AIPlayerQueuePersist) -> bool {
     [
@@ -122,7 +113,7 @@ impl AiPlayerQueueSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AIPlayerQueuePersist {
     pub player_id: u32,
     pub team_queue: Vec<AITeamQueuePersist>,
@@ -160,7 +151,7 @@ pub struct AIPlayerQueuePersist {
     pub building_is_priority: Vec<bool>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AITeamQueuePersist {
     pub name: String,
     pub team_id: Option<u32>,
@@ -175,7 +166,7 @@ pub struct AITeamQueuePersist {
     pub reinforcement_id: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AIWorkOrderPersist {
     pub template_name: String,
     pub factory_id: Option<u32>,

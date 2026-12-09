@@ -11,11 +11,10 @@
 //! JTAI v4 carries the engine ambient latch. World snapshot version 52
 //! requires this layout for serialized JetAI state.
 
-use crate::game_logic::object::{HostJetAi, HostJetPendingResume};
+use crate::game_logic::object::HostJetAi;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
@@ -50,55 +49,15 @@ pub(super) fn apply(
     Ok(())
 }
 
-/// Schema-95 typed JetAI continuation. Positional bincode framing and f32
-/// representation are not wire state; finite floats retain exact IEEE bits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct JetAiRecordSnapshot {
     pub objects: Vec<JetAiObjectSnapshot>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JetAiObjectSnapshot {
     pub object_id: u32,
-    pub jet_ai: JetAiStateSnapshot,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct JetAiStateSnapshot {
-    pub return_to_base_frame: u32,
-    pub attackers_miss_expire_frame: u32,
-    pub attack_loco_expire_frame: u32,
-    pub cur_locomotor_set: Option<String>,
-    pub allow_air_loco: bool,
-    pub untargetable_expire_frame: u32,
-    pub targeted_by: Vec<ObjectId>,
-    pub allow_interrupt_for_reload: bool,
-    pub has_pending_command: bool,
-    pub pending_resume: HostJetPendingResume,
-    #[serde(default)]
-    pub pending_enter_airfield: Option<ObjectId>,
-    pub takeoff_in_progress: bool,
-    pub landing_in_progress: bool,
-    pub afterburners_on: bool,
-    pub takeoff_pause_until: u32,
-    pub takeoff_pause_transfer: u32,
-    pub takeoff_pause_armed: bool,
-    pub takeoff_max_lift_bits: u32,
-    pub takeoff_runway_end_bits: Option<[u32; 3]>,
-    pub takeoff_runway_dist_bits: u32,
-    pub taxi_to_takeoff: bool,
-    pub takeoff_runway_start_bits: Option<[u32; 3]>,
-    pub takeoff_waited_for_taxi: bool,
-    pub rtb_landing_phase: u8,
-    pub afterburner_sound_playing: bool,
-    pub lockon_pos_bits: Option<[u32; 3]>,
-    pub lockon_hidden: bool,
-    pub lockon_tick_pending: bool,
-    pub lockon_drawable_template: Option<String>,
-    pub landing_sound_played: bool,
-    pub engines_stopped: bool,
-    pub airfield_rearm: Option<generals_sim::airfield_rearm::AirfieldRearm>,
-    pub producer_location_bits: Option<[u32; 3]>,
+    pub jet_ai: HostJetAi,
 }
 
 pub(crate) fn validate_typed_payload(row: &JetAiRecordSnapshot) -> SaveLoadResult<()> {
@@ -117,115 +76,21 @@ pub(crate) fn validate_typed_payload(row: &JetAiRecordSnapshot) -> SaveLoadResul
         if jet.rtb_landing_phase > 3 {
             return Err(corrupted("invalid RTB landing phase"));
         }
-        let finite_scalar = [jet.takeoff_max_lift_bits, jet.takeoff_runway_dist_bits]
-            .iter()
-            .all(|bits| f32::from_bits(*bits).is_finite());
+        let finite_scalar =
+            jet.takeoff_max_lift.is_finite() && jet.takeoff_runway_dist.is_finite();
         let finite_options = [
-            jet.takeoff_runway_end_bits,
-            jet.takeoff_runway_start_bits,
-            jet.lockon_pos_bits,
-            jet.producer_location_bits,
+            jet.takeoff_runway_end,
+            jet.takeoff_runway_start,
+            jet.lockon_pos,
+            jet.producer_location.position(),
         ]
         .iter()
-        .all(|row| {
-            row.is_none_or(|bits| bits.iter().all(|bits| f32::from_bits(*bits).is_finite()))
-        });
+        .all(|row| row.is_none_or(|coords| coords.iter().all(|v| v.is_finite())));
         if !finite_scalar || !finite_options {
             return Err(corrupted("non-finite JetAI floating-point state"));
         }
     }
     Ok(())
-}
-
-fn jet_to_snapshot(jet: &HostJetAi) -> JetAiStateSnapshot {
-    JetAiStateSnapshot {
-        return_to_base_frame: jet.return_to_base_frame,
-        attackers_miss_expire_frame: jet.attackers_miss_expire_frame,
-        attack_loco_expire_frame: jet.attack_loco_expire_frame,
-        cur_locomotor_set: jet.cur_locomotor_set.clone(),
-        allow_air_loco: jet.allow_air_loco,
-        untargetable_expire_frame: jet.untargetable_expire_frame,
-        targeted_by: jet.targeted_by.clone(),
-        allow_interrupt_for_reload: jet.allow_interrupt_for_reload,
-        has_pending_command: jet.has_pending_command,
-        pending_resume: jet.pending_resume,
-        pending_enter_airfield: jet.pending_enter_airfield,
-        takeoff_in_progress: jet.takeoff_in_progress,
-        landing_in_progress: jet.landing_in_progress,
-        afterburners_on: jet.afterburners_on,
-        takeoff_pause_until: jet.takeoff_pause_until,
-        takeoff_pause_transfer: jet.takeoff_pause_transfer,
-        takeoff_pause_armed: jet.takeoff_pause_armed,
-        takeoff_max_lift_bits: jet.takeoff_max_lift.to_bits(),
-        takeoff_runway_end_bits: jet.takeoff_runway_end.map(bits3),
-        takeoff_runway_dist_bits: jet.takeoff_runway_dist.to_bits(),
-        taxi_to_takeoff: jet.taxi_to_takeoff,
-        takeoff_runway_start_bits: jet.takeoff_runway_start.map(bits3),
-        takeoff_waited_for_taxi: jet.takeoff_waited_for_taxi,
-        rtb_landing_phase: jet.rtb_landing_phase,
-        afterburner_sound_playing: jet.afterburner_sound_playing,
-        lockon_pos_bits: jet.lockon_pos.map(bits3),
-        lockon_hidden: jet.lockon_hidden,
-        lockon_tick_pending: jet.lockon_tick_pending,
-        lockon_drawable_template: jet.lockon_drawable_template.clone(),
-        landing_sound_played: jet.landing_sound_played,
-        engines_stopped: jet.engines_stopped,
-        airfield_rearm: jet.airfield_rearm,
-        producer_location_bits: jet.producer_location.position().map(bits3),
-    }
-}
-
-fn jet_from_snapshot(jet: &JetAiStateSnapshot) -> HostJetAi {
-    HostJetAi {
-        return_to_base_frame: jet.return_to_base_frame,
-        attackers_miss_expire_frame: jet.attackers_miss_expire_frame,
-        attack_loco_expire_frame: jet.attack_loco_expire_frame,
-        cur_locomotor_set: jet.cur_locomotor_set.clone(),
-        allow_air_loco: jet.allow_air_loco,
-        untargetable_expire_frame: jet.untargetable_expire_frame,
-        targeted_by: jet.targeted_by.clone(),
-        allow_interrupt_for_reload: jet.allow_interrupt_for_reload,
-        has_pending_command: jet.has_pending_command,
-        pending_resume: jet.pending_resume,
-        pending_enter_airfield: jet.pending_enter_airfield,
-        takeoff_in_progress: jet.takeoff_in_progress,
-        landing_in_progress: jet.landing_in_progress,
-        afterburners_on: jet.afterburners_on,
-        takeoff_pause_until: jet.takeoff_pause_until,
-        takeoff_pause_transfer: jet.takeoff_pause_transfer,
-        takeoff_pause_armed: jet.takeoff_pause_armed,
-        takeoff_max_lift: f32::from_bits(jet.takeoff_max_lift_bits),
-        takeoff_runway_end: jet.takeoff_runway_end_bits.map(floats3),
-        takeoff_runway_dist: f32::from_bits(jet.takeoff_runway_dist_bits),
-        taxi_to_takeoff: jet.taxi_to_takeoff,
-        takeoff_runway_start: jet.takeoff_runway_start_bits.map(floats3),
-        takeoff_waited_for_taxi: jet.takeoff_waited_for_taxi,
-        rtb_landing_phase: jet.rtb_landing_phase,
-        afterburner_sound_playing: jet.afterburner_sound_playing,
-        lockon_pos: jet.lockon_pos_bits.map(floats3),
-        lockon_hidden: jet.lockon_hidden,
-        lockon_tick_pending: jet.lockon_tick_pending,
-        lockon_drawable_template: jet.lockon_drawable_template.clone(),
-        landing_sound_played: jet.landing_sound_played,
-        #[cfg(feature = "game_client")]
-        lockon_runtime: None,
-        engines_stopped: jet.engines_stopped,
-        airfield_rearm: jet.airfield_rearm,
-        circling_airfield_search: Default::default(),
-        producer_location: jet.producer_location_bits.map(floats3).into(),
-    }
-}
-
-fn bits3(value: [f32; 3]) -> [u32; 3] {
-    [value[0].to_bits(), value[1].to_bits(), value[2].to_bits()]
-}
-
-fn floats3(bits: [u32; 3]) -> [f32; 3] {
-    [
-        f32::from_bits(bits[0]),
-        f32::from_bits(bits[1]),
-        f32::from_bits(bits[2]),
-    ]
 }
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
@@ -244,16 +109,19 @@ fn capture(game_logic: &GameLogic) -> JetAiRecordSnapshot {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        if object.jet_ai == HostJetAi::default() {
+        let mut jet_ai = object.jet_ai.clone();
+        #[cfg(feature = "game_client")]
+        {
+            jet_ai.lockon_runtime = None;
+        }
+        jet_ai.circling_airfield_search = Default::default();
+        if jet_ai == HostJetAi::default() {
             continue;
         }
-        let jet_ai = jet_to_snapshot(&object.jet_ai);
-        if jet_ai != JetAiStateSnapshot::default() {
-            objects.push(JetAiObjectSnapshot {
-                object_id: id.0,
-                jet_ai,
-            });
-        }
+        objects.push(JetAiObjectSnapshot {
+            object_id: id.0,
+            jet_ai,
+        });
     }
     JetAiRecordSnapshot { objects }
 }
@@ -263,7 +131,13 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &JetAiRecordSnapshot) {
         let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) else {
             continue;
         };
-        object.jet_ai = jet_from_snapshot(&entry.jet_ai);
+        let mut jet_ai = entry.jet_ai.clone();
+        #[cfg(feature = "game_client")]
+        {
+            jet_ai.lockon_runtime = None;
+        }
+        jet_ai.circling_airfield_search = Default::default();
+        object.jet_ai = jet_ai;
     }
 }
 
@@ -469,17 +343,13 @@ mod typed_wire_tests {
         JetAiRecordSnapshot {
             objects: vec![JetAiObjectSnapshot {
                 object_id: 7,
-                jet_ai: JetAiStateSnapshot {
+                jet_ai: HostJetAi {
                     return_to_base_frame: 77,
-                    producer_location_bits: Some([(-0.0f32).to_bits(), 0, 0]),
+                    producer_location: Some([-0.0, 0.0, 0.0]).into(),
                     targeted_by: vec![ObjectId(7)],
-                    takeoff_max_lift_bits: (-0.0f32).to_bits(),
-                    takeoff_runway_end_bits: Some([
-                        f32::MIN_POSITIVE.to_bits(),
-                        1.5f32.to_bits(),
-                        (-2.25f32).to_bits(),
-                    ]),
-                    lockon_pos_bits: Some([0.0f32.to_bits(), 3.0f32.to_bits(), 4.0f32.to_bits()]),
+                    takeoff_max_lift: -0.0,
+                    takeoff_runway_end: Some([f32::MIN_POSITIVE, 1.5, -2.25]),
+                    lockon_pos: Some([0.0, 3.0, 4.0]),
                     engines_stopped: true,
                     ..Default::default()
                 },
@@ -490,9 +360,13 @@ mod typed_wire_tests {
     #[test]
     fn typed_state_restoration_preserves_exact_float_bits() {
         let typed = sample();
-        let state = &typed.objects[0].jet_ai;
-        let runtime = jet_from_snapshot(state);
-        assert_eq!(jet_to_snapshot(&runtime), *state);
+        let bytes = generals_save::codec::encode(&typed).unwrap();
+        let decoded: JetAiRecordSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
+        assert_eq!(decoded, typed);
+        assert_eq!(
+            decoded.objects[0].jet_ai.takeoff_max_lift.to_bits(),
+            (-0.0f32).to_bits()
+        );
     }
 
     #[test]
@@ -504,11 +378,11 @@ mod typed_wire_tests {
         zero.objects[0].object_id = 0;
         assert!(validate_typed_payload(&zero).is_err());
         let mut nonfinite = sample();
-        nonfinite.objects[0].jet_ai.takeoff_max_lift_bits = f32::NAN.to_bits();
+        nonfinite.objects[0].jet_ai.takeoff_max_lift = f32::NAN;
         assert!(validate_typed_payload(&nonfinite).is_err());
         let mut nonfinite_producer = sample();
-        nonfinite_producer.objects[0].jet_ai.producer_location_bits =
-            Some([0, f32::INFINITY.to_bits(), 0]);
+        nonfinite_producer.objects[0].jet_ai.producer_location =
+            Some([0.0, f32::INFINITY, 0.0]).into();
         assert!(validate_typed_payload(&nonfinite_producer).is_err());
         let mut phase = sample();
         phase.objects[0].jet_ai.rtb_landing_phase = 4;

@@ -94,7 +94,7 @@ pub enum RelationType {
 }
 
 /// Parameter class matching C++ Parameter
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Parameter {
     pub param_type: ParameterType,
     pub initialized: bool,
@@ -230,7 +230,7 @@ impl Parameter {
 }
 
 /// Condition class matching C++ Condition
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Condition {
     pub condition_type: ConditionType,
     pub num_parms: usize,
@@ -326,7 +326,7 @@ impl Condition {
 }
 
 /// OR Condition class matching C++ OrCondition
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OrCondition {
     pub next_or: Option<Box<OrCondition>>,
     pub first_and: Option<Box<Condition>>,
@@ -391,7 +391,7 @@ impl OrCondition {
 }
 
 /// Script Action class matching C++ ScriptAction
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScriptAction {
     pub action_type: ScriptActionType,
     pub num_parms: usize,
@@ -519,7 +519,7 @@ impl Script {
 }
 
 /// Script class matching C++ Script
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Script {
     pub script_name: String,
     pub comment: String,

@@ -13,78 +13,29 @@
 use crate::game_logic::host_neutron_missile_slow_death::HostNeutronMissileSlowDeathData;
 use crate::game_logic::special_power_strikes::HostNeutronSlowDeathMeta;
 use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
-use crate::game_logic::{GameLogic, ObjectId, Team};
+use crate::game_logic::GameLogic;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-
-/// Schema-82 typed NeutronMissileSlowDeath continuation. Positional bincode
-/// framing is not typed state; positions, scorch size, and damage totals retain
-/// exact IEEE bits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NeutronSlowDeathRecordSnapshot {
     pub next_id: u32,
     pub spawned_total: u32,
-    pub fields: Vec<NeutronSlowDeathFieldSnapshot>,
-    pub metas: Vec<NeutronSlowDeathMetaSnapshot>,
-}
-
-/// One typed blast/scorch progression row. `total_damage_applied_bits` is the
-/// exact IEEE bit pattern of the owner's f32 honesty counter.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NeutronSlowDeathFieldSnapshot {
-    pub activation_frame: u32,
-    pub activated: bool,
-    pub completed_blasts: [bool; 9],
-    pub completed_scorch: [bool; 9],
-    pub scorch_placed: bool,
-    pub fx_played: bool,
-    pub radiation_ocl_spawned: bool,
-    pub done: bool,
-    pub total_damage_applied_bits: u32,
-    pub damage_hits: u32,
-    pub scorch_waves: u32,
-    pub topple_requests: u32,
-}
-
-/// Epicenter metadata parallel to one progression row.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NeutronSlowDeathMetaSnapshot {
-    pub id: u32,
-    pub source_object: ObjectId,
-    pub source_team: Team,
-    pub position_bits: [u32; 3],
-    pub parent_strike_id: u32,
-    pub scorch_size_bits: u32,
-    pub fx_list: String,
-}
-
-impl NeutronSlowDeathFieldSnapshot {
-    fn total_damage_applied(&self) -> f32 {
-        f32::from_bits(self.total_damage_applied_bits)
-    }
-}
-
-impl NeutronSlowDeathMetaSnapshot {
-    fn position(&self) -> Vec3 {
-        Vec3::new(
-            f32::from_bits(self.position_bits[0]),
-            f32::from_bits(self.position_bits[1]),
-            f32::from_bits(self.position_bits[2]),
-        )
-    }
-
-    fn scorch_size(&self) -> f32 {
-        f32::from_bits(self.scorch_size_bits)
-    }
+    pub fields: Vec<HostNeutronMissileSlowDeathData>,
+    pub metas: Vec<HostNeutronSlowDeathMeta>,
 }
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<NeutronSlowDeathRecordSnapshot>> {
-    let payload = capture(game_logic);
+    let reg = game_logic.special_power_strikes();
+    let payload = NeutronSlowDeathRecordSnapshot {
+        next_id: reg.neutron_slow_death_next_id(),
+        spawned_total: reg.neutron_slow_death_spawned_total(),
+        fields: reg.neutron_slow_death_fields().to_vec(),
+        metas: reg.neutron_slow_death_meta().to_vec(),
+    };
     if payload.fields.is_empty() && payload.spawned_total == 0 {
         return Ok(None);
     }
@@ -108,90 +59,10 @@ pub(super) fn apply(
         .restore_neutron_slow_death_persist(
             typed.next_id,
             typed.spawned_total,
-            typed.fields.iter().cloned().map(field_from_snapshot).collect(),
-            typed.metas.iter().cloned().map(meta_from_snapshot).collect(),
+            typed.fields.clone(),
+            typed.metas.clone(),
         );
     Ok(())
-}
-
-fn capture(game_logic: &GameLogic) -> NeutronSlowDeathRecordSnapshot {
-    let reg = game_logic.special_power_strikes();
-    NeutronSlowDeathRecordSnapshot {
-        next_id: reg.neutron_slow_death_next_id(),
-        spawned_total: reg.neutron_slow_death_spawned_total(),
-        fields: reg
-            .neutron_slow_death_fields()
-            .iter()
-            .map(field_to_snapshot)
-            .collect(),
-        metas: reg
-            .neutron_slow_death_meta()
-            .iter()
-            .map(meta_to_snapshot)
-            .collect(),
-    }
-}
-
-fn field_to_snapshot(field: &HostNeutronMissileSlowDeathData) -> NeutronSlowDeathFieldSnapshot {
-    NeutronSlowDeathFieldSnapshot {
-        activation_frame: field.activation_frame,
-        activated: field.activated,
-        completed_blasts: field.completed_blasts,
-        completed_scorch: field.completed_scorch,
-        scorch_placed: field.scorch_placed,
-        fx_played: field.fx_played,
-        radiation_ocl_spawned: field.radiation_ocl_spawned,
-        done: field.done,
-        total_damage_applied_bits: field.total_damage_applied.to_bits(),
-        damage_hits: field.damage_hits,
-        scorch_waves: field.scorch_waves,
-        topple_requests: field.topple_requests,
-    }
-}
-
-fn field_from_snapshot(field: NeutronSlowDeathFieldSnapshot) -> HostNeutronMissileSlowDeathData {
-    HostNeutronMissileSlowDeathData {
-        activation_frame: field.activation_frame,
-        activated: field.activated,
-        completed_blasts: field.completed_blasts,
-        completed_scorch: field.completed_scorch,
-        scorch_placed: field.scorch_placed,
-        fx_played: field.fx_played,
-        radiation_ocl_spawned: field.radiation_ocl_spawned,
-        done: field.done,
-        total_damage_applied: field.total_damage_applied(),
-        damage_hits: field.damage_hits,
-        scorch_waves: field.scorch_waves,
-        topple_requests: field.topple_requests,
-    }
-}
-
-fn meta_to_snapshot(meta: &HostNeutronSlowDeathMeta) -> NeutronSlowDeathMetaSnapshot {
-    NeutronSlowDeathMetaSnapshot {
-        id: meta.id,
-        source_object: meta.source_object,
-        source_team: meta.source_team,
-        position_bits: [
-            meta.position.x.to_bits(),
-            meta.position.y.to_bits(),
-            meta.position.z.to_bits(),
-        ],
-        parent_strike_id: meta.parent_strike_id,
-        scorch_size_bits: meta.scorch_size.to_bits(),
-        fx_list: meta.fx_list.clone(),
-    }
-}
-
-fn meta_from_snapshot(meta: NeutronSlowDeathMetaSnapshot) -> HostNeutronSlowDeathMeta {
-    HostNeutronSlowDeathMeta {
-        id: meta.id,
-        source_object: meta.source_object,
-        source_team: meta.source_team,
-        position: meta.position(),
-        parent_strike_id: meta.parent_strike_id,
-        scorch_size: meta.scorch_size(),
-        fx_list: meta.fx_list,
-    }
 }
 
 pub(super) fn validate_typed_payload(
@@ -205,12 +76,12 @@ pub(super) fn validate_typed_payload(
         if !seen.insert(meta.id) {
             return Err(corrupted("duplicate neutron-slow-death row"));
         }
-        if !meta.position().is_finite() || !meta.scorch_size().is_finite() {
+        if !meta.position.is_finite() || !meta.scorch_size.is_finite() {
             return Err(corrupted("invalid neutron-slow-death epicenter"));
         }
     }
     for field in &payload.fields {
-        if !field.total_damage_applied().is_finite() {
+        if !field.total_damage_applied.is_finite() {
             return Err(corrupted("invalid neutron-slow-death damage total"));
         }
     }
@@ -227,8 +98,8 @@ mod tests {
     use crate::game_logic::{ObjectId, Team};
     use glam::Vec3;
 
-    fn sample_field() -> NeutronSlowDeathFieldSnapshot {
-        NeutronSlowDeathFieldSnapshot {
+    fn sample_field() -> HostNeutronMissileSlowDeathData {
+        HostNeutronMissileSlowDeathData {
             activation_frame: 20,
             activated: true,
             completed_blasts: [true, false, true, false, false, false, false, false, false],
@@ -237,21 +108,21 @@ mod tests {
             fx_played: true,
             radiation_ocl_spawned: true,
             done: false,
-            total_damage_applied_bits: 125.5f32.to_bits(),
+            total_damage_applied: 125.5,
             damage_hits: 7,
             scorch_waves: 2,
             topple_requests: 3,
         }
     }
 
-    fn sample_meta(id: u32) -> NeutronSlowDeathMetaSnapshot {
-        NeutronSlowDeathMetaSnapshot {
+    fn sample_meta(id: u32) -> HostNeutronSlowDeathMeta {
+        HostNeutronSlowDeathMeta {
             id,
             source_object: ObjectId(4),
             source_team: Team::USA,
-            position_bits: [10.0f32.to_bits(), 0.0f32.to_bits(), 8.0f32.to_bits()],
+            position: Vec3::new(10.0, 0.0, 8.0),
             parent_strike_id: 1,
-            scorch_size_bits: 12.5f32.to_bits(),
+            scorch_size: 12.5,
             fx_list: "FX_Nuke".into(),
         }
     }
@@ -354,7 +225,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
         let payload = snapshot.lifecycle_records.neutron_slow_death.as_mut().unwrap();
-        payload.metas[0].position_bits[0] = f32::NAN.to_bits();
+        payload.metas[0].position.x = f32::NAN;
 
         let mut receiving = GameLogic::new();
         receiving

@@ -13,18 +13,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 
-/// Schema-91 typed garrison firepoint rows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GarrisonFirepointRecordSnapshot {
     pub object_id: ObjectId,
     pub garrison_points_initialized: bool,
     pub garrison_points_condition: u8,
     pub occupants: Vec<Option<ObjectId>>,
-    /// Exact IEEE-754 bits for cached FIREPOINT bone positions.
-    pub fire_points_bits: Vec<[u32; 3]>,
-    pub fire_points_damaged_bits: Vec<[u32; 3]>,
-    pub fire_points_really_damaged_bits: Vec<[u32; 3]>,
-    pub station_points_bits: Vec<[u32; 3]>,
+    pub fire_points: Vec<Vec3>,
+    pub fire_points_damaged: Vec<Vec3>,
+    pub fire_points_really_damaged: Vec<Vec3>,
+    pub station_points: Vec<Vec3>,
     pub gun_last_effect_frames: Vec<u32>,
 }
 
@@ -58,15 +56,13 @@ pub fn validate_typed_payload(rows: &[GarrisonFirepointRecordSnapshot]) -> SaveL
             }
         }
         for points in [
-            &row.fire_points_bits,
-            &row.fire_points_damaged_bits,
-            &row.fire_points_really_damaged_bits,
-            &row.station_points_bits,
+            &row.fire_points,
+            &row.fire_points_damaged,
+            &row.fire_points_really_damaged,
+            &row.station_points,
         ] {
-            for point in points {
-                if point.iter().any(|bits| !f32::from_bits(*bits).is_finite()) {
-                    return Err(corrupted("non-finite cached point"));
-                }
+            if points.iter().any(|point| !point.is_finite()) {
+                return Err(corrupted("non-finite cached point"));
             }
         }
     }
@@ -110,10 +106,10 @@ fn capture(game_logic: &GameLogic) -> Vec<GarrisonFirepointRecordSnapshot> {
             garrison_points_initialized: bd.garrison_points_initialized,
             garrison_points_condition: bd.garrison_points_condition,
             occupants: bd.garrison_point_occupant.clone(),
-            fire_points_bits: vec3s_to_bits(&bd.garrison_fire_points),
-            fire_points_damaged_bits: vec3s_to_bits(&bd.garrison_fire_points_damaged),
-            fire_points_really_damaged_bits: vec3s_to_bits(&bd.garrison_fire_points_really_damaged),
-            station_points_bits: vec3s_to_bits(&bd.garrison_station_points),
+            fire_points: bd.garrison_fire_points.clone(),
+            fire_points_damaged: bd.garrison_fire_points_damaged.clone(),
+            fire_points_really_damaged: bd.garrison_fire_points_really_damaged.clone(),
+            station_points: bd.garrison_station_points.clone(),
             gun_last_effect_frames: bd
                 .garrison_guns
                 .iter()
@@ -156,11 +152,10 @@ fn apply_payload(game_logic: &mut GameLogic, rows: &[GarrisonFirepointRecordSnap
         bd.garrison_points_initialized = entry.garrison_points_initialized;
         bd.garrison_points_condition = entry.garrison_points_condition;
         bd.garrison_point_occupant = entry.occupants.clone();
-        bd.garrison_fire_points = bits_to_vec3s(&entry.fire_points_bits);
-        bd.garrison_fire_points_damaged = bits_to_vec3s(&entry.fire_points_damaged_bits);
-        bd.garrison_fire_points_really_damaged =
-            bits_to_vec3s(&entry.fire_points_really_damaged_bits);
-        bd.garrison_station_points = bits_to_vec3s(&entry.station_points_bits);
+        bd.garrison_fire_points = entry.fire_points.clone();
+        bd.garrison_fire_points_damaged = entry.fire_points_damaged.clone();
+        bd.garrison_fire_points_really_damaged = entry.fire_points_really_damaged.clone();
+        bd.garrison_station_points = entry.station_points.clone();
         if bd.garrison_guns.len() < entry.gun_last_effect_frames.len() {
             bd.garrison_guns
                 .resize(entry.gun_last_effect_frames.len(), Default::default());
@@ -186,20 +181,6 @@ fn has_firepoint_state(bd: &BuildingData) -> bool {
             .garrison_guns
             .iter()
             .any(|gun| gun.last_effect_frame != 0)
-}
-
-fn vec3s_to_bits(points: &[Vec3]) -> Vec<[u32; 3]> {
-    points
-        .iter()
-        .map(|p| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()])
-        .collect()
-}
-
-fn bits_to_vec3s(points: &[[u32; 3]]) -> Vec<Vec3> {
-    points
-        .iter()
-        .map(|point| Vec3::from_array(point.map(f32::from_bits)))
-        .collect()
 }
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
@@ -323,14 +304,10 @@ mod tests {
             garrison_points_initialized: true,
             garrison_points_condition: 2,
             occupants: vec![None, Some(ObjectId(7))],
-            fire_points_bits: vec![[1.5f32.to_bits(), (-2.25f32).to_bits(), 4.0f32.to_bits()]],
-            fire_points_damaged_bits: vec![[5.5f32.to_bits(), 6.0f32.to_bits(), 7.0f32.to_bits()]],
-            fire_points_really_damaged_bits: vec![[
-                8.0f32.to_bits(),
-                9.0f32.to_bits(),
-                10.0f32.to_bits(),
-            ]],
-            station_points_bits: vec![[11.0f32.to_bits(), 12.0f32.to_bits(), 13.0f32.to_bits()]],
+            fire_points: vec![Vec3::new(1.5, -2.25, 4.0)],
+            fire_points_damaged: vec![Vec3::new(5.5, 6.0, 7.0)],
+            fire_points_really_damaged: vec![Vec3::new(8.0, 9.0, 10.0)],
+            station_points: vec![Vec3::new(11.0, 12.0, 13.0)],
             gun_last_effect_frames: vec![0, 77],
         }]
     }
@@ -344,7 +321,7 @@ mod tests {
         rows[0].object_id = ObjectId(0);
         assert!(validate_typed_payload(&rows).is_err());
         let mut rows = sample_rows();
-        rows[0].fire_points_bits[0][0] = f32::NAN.to_bits();
+        rows[0].fire_points[0].x = f32::NAN;
         assert!(validate_typed_payload(&rows).is_err());
     }
 

@@ -267,7 +267,7 @@ pub(crate) struct OrdinaryBuildListFields {
 }
 
 /// AI building info for base construction
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AIBuildingInfo {
     /// Synchronous row identity only; no continuation survives a frame/save.
     #[serde(skip)]
@@ -369,7 +369,7 @@ struct ReinforceCandidate {
 
 /// Base AI Player implementation
 /// CPP TeamPrototype's mutable production condition belongs to this session.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct OwnedProductionConditionState {
     pub(crate) condition_name: String,
     pub(crate) always_false: bool,

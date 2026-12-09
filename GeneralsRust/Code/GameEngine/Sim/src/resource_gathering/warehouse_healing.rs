@@ -1,10 +1,11 @@
 //! SupplyWarehouseCripplingBehavior healing deadlines and per-world roster.
 
 use generals_game_domain::ObjectId;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The two C++ SupplyWarehouseCripplingBehavior frame counters.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WarehouseHealingDeadlines {
     pub healing_suppressed_until_frame: u32,
     pub next_healing_frame: u32,
@@ -21,7 +22,7 @@ impl WarehouseHealingDeadlines {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WarehouseCripplingState {
     /// Last body observation used to distinguish a new hit from saved damage.
     pub last_health: f32,

@@ -13,20 +13,18 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 
-/// Schema-90 typed dock queue and active-docker state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct DockQueueRecordSnapshot {
     pub queues: Vec<DockQueueSnapshot>,
     pub active: Vec<DockActiveSnapshot>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DockQueueSnapshot {
     pub dock_id: ObjectId,
     pub number_approach_positions: i32,
     pub number_approach_position_bones: i32,
-    /// Exact IEEE-754 bits for each waiting bone position.
-    pub waiting_bones_bits: Vec<[u32; 3]>,
+    pub waiting_bones: Vec<Vec3>,
     pub owners: Vec<Option<ObjectId>>,
     pub reached: Vec<bool>,
     pub wait_started: Vec<(ObjectId, u32)>,
@@ -76,10 +74,8 @@ pub fn validate_typed_payload(snapshot: &DockQueueRecordSnapshot) -> SaveLoadRes
         {
             return Err(corrupted("zero docker id"));
         }
-        for bone in &queue.waiting_bones_bits {
-            if bone.iter().any(|bits| !f32::from_bits(*bits).is_finite()) {
-                return Err(corrupted("non-finite waiting bone"));
-            }
+        if queue.waiting_bones.iter().any(|bone| !bone.is_finite()) {
+            return Err(corrupted("non-finite waiting bone"));
         }
         let mut waits = HashSet::new();
         for (docker, _) in &queue.wait_started {
@@ -122,11 +118,7 @@ fn capture(game_logic: &GameLogic) -> DockQueueRecordSnapshot {
             dock_id,
             number_approach_positions: queue.number_approach_positions,
             number_approach_position_bones: queue.number_approach_position_bones,
-            waiting_bones_bits: queue
-                .waiting_bones
-                .iter()
-                .map(|bone| [bone.x.to_bits(), bone.y.to_bits(), bone.z.to_bits()])
-                .collect(),
+            waiting_bones: queue.waiting_bones.clone(),
             owners: queue.owners.clone(),
             reached: queue.reached.clone(),
             wait_started: {
@@ -166,11 +158,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &DockQueueRecordSnapshot) 
         let mut queue = DockApproachQueue::new(entry.number_approach_positions);
         queue.number_approach_positions = entry.number_approach_positions;
         queue.number_approach_position_bones = entry.number_approach_position_bones;
-        queue.waiting_bones = entry
-            .waiting_bones_bits
-            .iter()
-            .map(|bits| Vec3::from_array(bits.map(f32::from_bits)))
-            .collect();
+        queue.waiting_bones.clone_from(&entry.waiting_bones);
         queue.owners.clone_from(&entry.owners);
         queue.reached.clone_from(&entry.reached);
         queue.wait_started = entry.wait_started.iter().copied().collect();
@@ -486,11 +474,7 @@ mod tests {
                 dock_id: ObjectId(9),
                 number_approach_positions: 3,
                 number_approach_position_bones: 1,
-                waiting_bones_bits: vec![[
-                    1.5f32.to_bits(),
-                    (-2.25f32).to_bits(),
-                    4.0f32.to_bits(),
-                ]],
+                waiting_bones: vec![Vec3::new(1.5, -2.25, 4.0)],
                 owners: vec![Some(ObjectId(7)), None, Some(ObjectId(8))],
                 reached: vec![true, false, true],
                 wait_started: vec![(ObjectId(7), 44)],
@@ -508,7 +492,7 @@ mod tests {
         payload.queues.push(payload.queues[0].clone());
         assert!(validate_typed_payload(&payload).is_err());
         let mut payload = sample_payload();
-        payload.queues[0].waiting_bones_bits[0][1] = f32::NAN.to_bits();
+        payload.queues[0].waiting_bones[0].y = f32::NAN;
         assert!(validate_typed_payload(&payload).is_err());
         let mut payload = sample_payload();
         payload.queues[0].owners[0] = Some(ObjectId(0));

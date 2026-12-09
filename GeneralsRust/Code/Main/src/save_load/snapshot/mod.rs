@@ -99,7 +99,6 @@ pub(crate) mod ai_player_queue_persist;
 mod ai_team_persist;
 mod angry_mob_persist;
 mod auto_deposit_persist;
-pub(crate) use auto_deposit_persist::{BlackMarketRegistrySnapshot, OilDerrickRegistrySnapshot};
 mod bridge_behavior_persist;
 #[cfg(test)]
 pub(crate) use bridge_behavior_persist::mutate_saved_bridge_bindings_for_test;
@@ -114,7 +113,6 @@ mod firewall_persist;
 mod garrison_firepoint_persist;
 mod gps_scrambler_persist;
 mod hacker_income_persist;
-pub(crate) use hacker_income_persist::{HackerIncomeRegistrySnapshot};
 mod helix_napalm_persist;
 mod inferno_fire_persist;
 mod jet_ai_persist;
@@ -160,7 +158,7 @@ pub use transport_movement_persist::TransportMovementSnapshot;
 pub use generals_sim::angry_mob::{AngryMobRecordSnapshot, AngryMobSnapshot};
 pub use firewall_persist::{FireWallRecordSnapshot, FireWallSegmentSnapshot, FireWallSnapshot};
 pub use helix_napalm_persist::{HelixFirestormSnapshot, HelixNapalmRecordSnapshot};
-pub use carpet_bomb_persist::{CarpetBombDeliverySnapshot, CarpetBombRecordSnapshot};
+pub use carpet_bomb_persist::CarpetBombRecordSnapshot;
 pub use cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 pub use builder::*;
 pub use client_drawable::*;
@@ -180,9 +178,7 @@ pub use inferno_fire_persist::{InfernoFireRecordSnapshot, InfernoFireZoneSnapsho
 pub use hotkey_squad_persist::{
     ClientSaveState, ControlGroupSave, read_typed_control_groups, typed_control_groups_record,
 };
-pub use neutron_slow_death_persist::{
-    NeutronSlowDeathFieldSnapshot, NeutronSlowDeathMetaSnapshot, NeutronSlowDeathRecordSnapshot,
-};
+pub use neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
 pub use supply_drop_persist::{
     SupplyDropZoneNextDropSnapshot, SupplyDropZoneRegistrySnapshot,
 };
@@ -235,7 +231,7 @@ mod object_order_persist;
 mod object_disabled_status_tests;
 mod partition_continuation_persist;
 pub(crate) use partition_continuation_persist::{
-    PartitionAffectStampSnapshot, PartitionContinuationRecordSnapshot, PartitionScalarGridSnapshot,
+    PartitionContinuationRecordSnapshot, PartitionScalarGridSnapshot,
 };
 
 #[cfg(test)]

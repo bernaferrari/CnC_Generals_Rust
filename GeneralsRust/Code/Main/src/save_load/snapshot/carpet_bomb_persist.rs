@@ -8,78 +8,21 @@
 //! cursor, contained payload object ids in release order).
 
 use crate::game_logic::host_carpet_bomb_flight::{
-    CarpetBombDeliveryPhase, CarpetBombTransportDelivery, HostCarpetBombFlightRegistry,
+    CarpetBombTransportDelivery, HostCarpetBombFlightRegistry,
 };
-use crate::game_logic::special_power_strikes::CarpetBombFactionTier;
-use crate::game_logic::{GameLogic, Team};
+use crate::game_logic::GameLogic;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-/// Typed CarpetBomb continuation. Positional bincode framing is not typed
-/// state; target positions retain exact IEEE bits.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CarpetBombRecordSnapshot {
     pub transports_spawned: u32,
     pub bombs_scheduled: u32,
     pub bombs_dropped: u32,
     pub impacts: u32,
-    #[serde(default)]
     pub impact_counted: Vec<u32>,
-    pub deliveries: Vec<CarpetBombDeliverySnapshot>,
-}
-
-/// One typed per-transport delivery row. Object ids remain the owner's raw
-/// ObjectId words because the legacy rows use u32.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CarpetBombDeliverySnapshot {
-    pub transport_id: u32,
-    pub source_id: u32,
-    pub faction: Team,
-    pub target_bits: [u32; 3],
-    pub tier: CarpetBombFactionTier,
-    pub payload_ids: Vec<u32>,
-    pub next_payload: u32,
-    pub phase: CarpetBombDeliveryPhaseSnapshot,
-}
-
-/// Typed mirror of the delivery state machine phase.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CarpetBombDeliveryPhaseSnapshot {
-    Approach,
-    Delivering { frames_left: u32 },
-    Done,
-}
-
-impl CarpetBombDeliverySnapshot {
-    fn target(&self) -> Vec3 {
-        Vec3::new(
-            f32::from_bits(self.target_bits[0]),
-            f32::from_bits(self.target_bits[1]),
-            f32::from_bits(self.target_bits[2]),
-        )
-    }
-}
-
-fn phase_to_snapshot(phase: CarpetBombDeliveryPhase) -> CarpetBombDeliveryPhaseSnapshot {
-    match phase {
-        CarpetBombDeliveryPhase::Approach => CarpetBombDeliveryPhaseSnapshot::Approach,
-        CarpetBombDeliveryPhase::Delivering { frames_left } => {
-            CarpetBombDeliveryPhaseSnapshot::Delivering { frames_left }
-        }
-        CarpetBombDeliveryPhase::Done => CarpetBombDeliveryPhaseSnapshot::Done,
-    }
-}
-
-fn phase_from_snapshot(phase: CarpetBombDeliveryPhaseSnapshot) -> CarpetBombDeliveryPhase {
-    match phase {
-        CarpetBombDeliveryPhaseSnapshot::Approach => CarpetBombDeliveryPhase::Approach,
-        CarpetBombDeliveryPhaseSnapshot::Delivering { frames_left } => {
-            CarpetBombDeliveryPhase::Delivering { frames_left }
-        }
-        CarpetBombDeliveryPhaseSnapshot::Done => CarpetBombDeliveryPhase::Done,
-    }
+    pub deliveries: Vec<CarpetBombTransportDelivery>,
 }
 
 pub(super) fn capture_record(
@@ -100,20 +43,7 @@ pub(super) fn capture_record(
         bombs_dropped: registry.bombs_dropped,
         impacts: registry.impacts,
         impact_counted: registry.impact_counted.clone(),
-        deliveries: registry
-            .deliveries
-            .iter()
-            .map(|delivery| CarpetBombDeliverySnapshot {
-                transport_id: delivery.transport_id,
-                source_id: delivery.source_id,
-                faction: delivery.faction,
-                target_bits: delivery.target.to_array().map(f32::to_bits),
-                tier: delivery.tier,
-                payload_ids: delivery.payload_ids.clone(),
-                next_payload: delivery.next_payload,
-                phase: phase_to_snapshot(delivery.phase),
-            })
-            .collect(),
+        deliveries: registry.deliveries.clone(),
     };
     validate_typed_payload(&payload)?;
     Ok(Some(payload))
@@ -153,20 +83,7 @@ pub(super) fn apply(
         bombs_dropped: payload.bombs_dropped,
         impacts: payload.impacts,
         impact_counted: payload.impact_counted,
-        deliveries: payload
-            .deliveries
-            .into_iter()
-            .map(|delivery| CarpetBombTransportDelivery {
-                transport_id: delivery.transport_id,
-                source_id: delivery.source_id,
-                faction: delivery.faction,
-                target: delivery.target(),
-                tier: delivery.tier,
-                payload_ids: delivery.payload_ids,
-                next_payload: delivery.next_payload,
-                phase: phase_from_snapshot(delivery.phase),
-            })
-            .collect(),
+        deliveries: payload.deliveries,
     };
     Ok(())
 }
@@ -182,7 +99,7 @@ pub(super) fn validate_typed_payload(payload: &CarpetBombRecordSnapshot) -> Save
                 "carpet delivery has an unbound transport; ownership cannot be restored",
             ));
         }
-        if !delivery.target().is_finite() {
+        if !delivery.target.is_finite() {
             return Err(corrupted("invalid carpet-bomb target"));
         }
         if !seen.insert(delivery.transport_id) {
@@ -209,18 +126,21 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_logic::host_carpet_bomb_flight::CarpetBombDeliveryPhase;
+    use crate::game_logic::special_power_strikes::CarpetBombFactionTier;
+    use crate::game_logic::Team;
     use glam::Vec3;
 
-    fn sample_delivery() -> CarpetBombDeliverySnapshot {
-        CarpetBombDeliverySnapshot {
+    fn sample_delivery() -> CarpetBombTransportDelivery {
+        CarpetBombTransportDelivery {
             transport_id: 11,
             source_id: 7,
             faction: Team::USA,
-            target_bits: [120.0f32.to_bits(), 0.0f32.to_bits(), 40.0f32.to_bits()],
+            target: Vec3::new(120.0, 0.0, 40.0),
             tier: CarpetBombFactionTier::America,
             payload_ids: vec![101, 102, 103],
             next_payload: 1,
-            phase: CarpetBombDeliveryPhaseSnapshot::Delivering { frames_left: 4 },
+            phase: CarpetBombDeliveryPhase::Delivering { frames_left: 4 },
         }
     }
 
@@ -329,17 +249,18 @@ mod tests {
     #[test]
     fn typed_carpet_bomb_payload_preserves_target_bits() {
         let mut payload = sample_typed_payload();
-        payload.deliveries[0].target_bits[0] = (-0.0_f32).to_bits();
+        payload.deliveries[0].target.x = -0.0;
         let mut world = GameLogic::new();
         apply(Some(payload.clone()), &mut world).unwrap();
         let record = capture_record(&world).unwrap().unwrap();
         assert_eq!(record, payload);
+        assert_eq!(record.deliveries[0].target.x.to_bits(), (-0.0_f32).to_bits());
     }
 
     #[test]
     fn malformed_typed_carpet_bomb_rejects_before_receiver_mutation() {
         let mut payload = sample_typed_payload();
-        payload.deliveries[0].target_bits[0] = f32::NAN.to_bits();
+        payload.deliveries[0].target.x = f32::NAN;
         let mut receiving = GameLogic::new();
         let error = apply(Some(payload), &mut receiving).unwrap_err();
         assert!(

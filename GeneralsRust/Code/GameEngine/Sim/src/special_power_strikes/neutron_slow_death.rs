@@ -199,7 +199,7 @@ pub fn blast_damage_at_distance(info: &NeutronBlastInfo, dist: f32) -> f32 {
     amount.max(info.min_damage)
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostNeutronMissileSlowDeathData {
     pub activation_frame: u32,
     /// False until `begin` is called (allows activation_frame == 0).

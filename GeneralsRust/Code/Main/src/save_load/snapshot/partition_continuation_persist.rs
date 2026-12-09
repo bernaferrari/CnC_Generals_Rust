@@ -1,30 +1,20 @@
 //! Exact native partition history. PCOI is a native extension, not original wire parity.
 use super::ObjectSnapshot;
-use crate::game_logic::partition_manager::PartitionContinuation;
+use crate::game_logic::partition_manager::{HostPartitionAffectStamp, PartitionContinuation};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 /// Partition registrations, dirty work, and scalar grid data for one world.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PartitionContinuationRecordSnapshot {
     pub modules: Vec<(u32, Vec<(i32, i32)>)>,
     pub cells: Vec<((i32, i32), Vec<u32>)>,
     pub dirty: Vec<(u32, bool, bool)>,
     pub observations: Vec<(u32, Option<(i32, i32)>)>,
-    pub scalar_stamps: Vec<(u32, PartitionAffectStampSnapshot, bool)>,
+    pub scalar_stamps: Vec<(u32, HostPartitionAffectStamp, bool)>,
     pub scalar_cells: Option<PartitionScalarGridSnapshot>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct PartitionAffectStampSnapshot {
-    pub x_bits: u32,
-    pub z_bits: u32,
-    pub range_bits: u32,
-    pub value: u32,
-    pub threat: u32,
-    pub mask: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,9 +50,7 @@ pub(crate) fn validate_typed_payload(
     {
         let mut seen = HashSet::new();
         for (id, stamp, _) in &row.scalar_stamps {
-            let finite = [stamp.x_bits, stamp.z_bits, stamp.range_bits]
-                .iter()
-                .all(|bits| f32::from_bits(*bits).is_finite());
+            let finite = stamp.x.is_finite() && stamp.z.is_finite() && stamp.range.is_finite();
             if *id == 0 || !seen.insert(*id) || !finite {
                 return Err(corrupted("invalid or duplicate partition scalar stamp"));
             }
@@ -101,11 +89,6 @@ pub(super) fn decode(
     row: &PartitionContinuationRecordSnapshot,
 ) -> SaveLoadResult<PartitionContinuation> {
     validate_typed_payload(row)?;
-    let scalar_stamps = row
-        .scalar_stamps
-        .iter()
-        .map(|(id, stamp, applied)| (*id, stamp_to_native(*stamp), *applied))
-        .collect();
     let scalar_cells = row.scalar_cells.as_ref().map(|grid| {
         generals_sim::shroud::HostScalarGridSnapshot::from_parts(
             [grid.width, grid.height],
@@ -118,22 +101,9 @@ pub(super) fn decode(
         row.cells.clone(),
         row.dirty.clone(),
         row.observations.clone(),
-        scalar_stamps,
+        row.scalar_stamps.clone(),
         scalar_cells,
     ))
-}
-
-fn stamp_to_native(
-    stamp: PartitionAffectStampSnapshot,
-) -> crate::game_logic::partition_manager::HostPartitionAffectStamp {
-    crate::game_logic::partition_manager::HostPartitionAffectStamp {
-        x: f32::from_bits(stamp.x_bits),
-        z: f32::from_bits(stamp.z_bits),
-        range: f32::from_bits(stamp.range_bits),
-        value: stamp.value,
-        threat: stamp.threat,
-        mask: stamp.mask,
-    }
 }
 
 pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<PartitionContinuationRecordSnapshot> {
@@ -283,10 +253,10 @@ mod typed_wire_tests {
             observations: vec![(7, Some((1, 2)))],
             scalar_stamps: vec![(
                 7,
-                PartitionAffectStampSnapshot {
-                    x_bits: (-0.0f32).to_bits(),
-                    z_bits: f32::MIN_POSITIVE.to_bits(),
-                    range_bits: 12.5f32.to_bits(),
+                HostPartitionAffectStamp {
+                    x: -0.0,
+                    z: f32::MIN_POSITIVE,
+                    range: 12.5,
                     value: 3,
                     threat: 4,
                     mask: 5,
@@ -321,7 +291,7 @@ mod typed_wire_tests {
         duplicate.modules.push((7, Vec::new()));
         assert!(validate_typed_payload(&duplicate).is_err());
         let mut nonfinite = sample();
-        nonfinite.scalar_stamps[0].1.range_bits = f32::INFINITY.to_bits();
+        nonfinite.scalar_stamps[0].1.range = f32::INFINITY;
         assert!(validate_typed_payload(&nonfinite).is_err());
     }
 }

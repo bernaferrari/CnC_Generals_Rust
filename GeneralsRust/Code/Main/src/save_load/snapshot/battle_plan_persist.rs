@@ -14,8 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 
-/// Schema-89 typed BattlePlanUpdate registry and object bonus state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct BattlePlanRecordSnapshot {
     pub registry: BattlePlanRegistrySnapshot,
     pub object_bonuses: Vec<BattlePlanObjectBonusSnapshot>,
@@ -74,14 +73,13 @@ pub struct BattlePlanDoorStateSnapshot {
     pub centering_turret: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BattlePlanObjectBonusSnapshot {
     pub object_id: ObjectId,
     pub bombardment: bool,
     pub hold_the_line: bool,
     pub search_and_destroy: bool,
-    /// Exact IEEE-754 bits of the applied sight scalar.
-    pub sight_scalar_applied_bits: u32,
+    pub sight_scalar_applied: f32,
 }
 
 pub(super) fn capture_record(
@@ -133,7 +131,7 @@ pub fn validate_typed_payload(snapshot: &BattlePlanRecordSnapshot) -> SaveLoadRe
         if !objects.insert(bonus.object_id) {
             return Err(corrupted("duplicate object bonus"));
         }
-        if !f32::from_bits(bonus.sight_scalar_applied_bits).is_finite() {
+        if !bonus.sight_scalar_applied.is_finite() {
             return Err(corrupted("non-finite sight scalar"));
         }
     }
@@ -175,7 +173,7 @@ fn capture(game_logic: &GameLogic) -> BattlePlanRecordSnapshot {
             bombardment: object.weapon_bonus_battle_plan_bombardment,
             hold_the_line: object.weapon_bonus_battle_plan_hold_the_line,
             search_and_destroy: object.weapon_bonus_battle_plan_search_and_destroy,
-            sight_scalar_applied_bits: sight.to_bits(),
+            sight_scalar_applied: sight,
         });
     }
     BattlePlanRecordSnapshot {
@@ -204,7 +202,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &BattlePlanRecordSnapshot)
         object.weapon_bonus_battle_plan_bombardment = bonus.bombardment;
         object.weapon_bonus_battle_plan_hold_the_line = bonus.hold_the_line;
         object.weapon_bonus_battle_plan_search_and_destroy = bonus.search_and_destroy;
-        object.battle_plan_sight_scalar_applied = f32::from_bits(bonus.sight_scalar_applied_bits);
+        object.battle_plan_sight_scalar_applied = bonus.sight_scalar_applied;
         // HoldTheLine is the only battle-plan armor-scalar source in retail,
         // so the legacy object-bonus row losslessly reconstructs the persistent
         // BodyModule scalar without changing the wire format.
@@ -314,7 +312,7 @@ mod tests {
                 bombardment: true,
                 hold_the_line: false,
                 search_and_destroy: false,
-                sight_scalar_applied_bits: 1.25f32.to_bits(),
+                sight_scalar_applied: 1.25,
             }],
         }
     }
@@ -337,7 +335,7 @@ mod tests {
         payload.object_bonuses[0].object_id = ObjectId(0);
         assert!(validate_typed_payload(&payload).is_err());
         let mut payload = sample_payload();
-        payload.object_bonuses[0].sight_scalar_applied_bits = f32::NAN.to_bits();
+        payload.object_bonuses[0].sight_scalar_applied = f32::NAN;
         assert!(validate_typed_payload(&payload).is_err());
     }
 

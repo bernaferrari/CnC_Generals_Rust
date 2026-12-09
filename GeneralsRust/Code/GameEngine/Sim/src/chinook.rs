@@ -133,7 +133,7 @@ pub enum ChinookFreeToExit {
 }
 
 /// Flight state for one Chinook. The world supplies poses and performs the returned entry actions.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChinookAi {
     pub flight_status: ChinookFlightStatus,
     pub state: ChinookAiState,
@@ -160,23 +160,18 @@ pub struct ChinookAi {
     pub map_lo: [f32; 2],
     pub map_hi: [f32; 2],
     /// Next permitted rappel release (logic frames).
-    #[serde(default)]
     pub combat_drop_next_release_frame: u32,
     /// Rappellers released this drop (rope stagger).
-    #[serde(default)]
     pub combat_drop_releases: u32,
     /// C++ `privateCombatDrop` goal object (garrison / structure).
-    #[serde(default)]
     pub combat_drop_target: Option<u32>,
-    #[serde(default)]
     pub pending_command: Option<ChinookPendingCommand>,
     /// In-flight `aiRappelInto` jobs (rappeller, building, dest Y).
-    #[serde(default)]
     pub rappel_into_jobs: Vec<RappelJob>,
 }
 
 /// Pending roof approach and garrison target for one rappeller.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct RappelJob {
     pub rappeller: u32,
     pub building: Option<u32>,

@@ -36,48 +36,6 @@ pub(crate) struct HostSideIdentityPersist {
     pub start_position: i32,
 }
 
-/// C++ `BattlePlanBonuses` block of `Player::xfer` (Player.cpp:4497-4503),
-/// fields in xfer order: armorScalar, sightRangeScalar, bombardment,
-/// holdTheLine, searchAndDestroy, validKindOf, invalidKindOf.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct BattlePlanBonusesPersist {
-    pub armor_scalar: f32,
-    pub sight_range_scalar: f32,
-    pub bombardment: i32,
-    pub hold_the_line: i32,
-    pub search_and_destroy: i32,
-    pub valid_kind_of: u128,
-    pub invalid_kind_of: u128,
-}
-
-impl From<generals_sim::battle_plan::BattlePlanBonuses> for BattlePlanBonusesPersist {
-    fn from(bonus: generals_sim::battle_plan::BattlePlanBonuses) -> Self {
-        Self {
-            armor_scalar: bonus.armor_scalar,
-            sight_range_scalar: bonus.sight_range_scalar,
-            bombardment: bonus.bombardment,
-            hold_the_line: bonus.hold_the_line,
-            search_and_destroy: bonus.search_and_destroy,
-            valid_kind_of: bonus.valid_kind_of,
-            invalid_kind_of: bonus.invalid_kind_of,
-        }
-    }
-}
-
-impl From<BattlePlanBonusesPersist> for generals_sim::battle_plan::BattlePlanBonuses {
-    fn from(persist: BattlePlanBonusesPersist) -> Self {
-        Self {
-            armor_scalar: persist.armor_scalar,
-            sight_range_scalar: persist.sight_range_scalar,
-            bombardment: persist.bombardment,
-            hold_the_line: persist.hold_the_line,
-            search_and_destroy: persist.search_and_destroy,
-            valid_kind_of: persist.valid_kind_of,
-            invalid_kind_of: persist.invalid_kind_of,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerRuntimePersist {
     pub player_id: u32,
@@ -100,7 +58,7 @@ pub struct PlayerRuntimePersist {
     pub kind_of_changes: Vec<KindOfChangePersist>,
     /// C++ Player::xfer battlePlanBonus presence bool + m_battlePlanBonuses
     /// block; None encodes the absent bool (Player.cpp:4481-4503).
-    pub battle_plan_bonuses: Option<BattlePlanBonusesPersist>,
+    pub battle_plan_bonuses: Option<generals_sim::battle_plan::BattlePlanBonuses>,
     /// C++ m_bombardBattlePlans / m_holdTheLineBattlePlans /
     /// m_searchAndDestroyBattlePlans, xfer'd in this order right after the
     /// bonus block and before m_unitsShouldHunt (Player.cpp:4505-4507).
@@ -382,7 +340,7 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
                 slot.bombard_battle_plans = bombard;
                 slot.hold_the_line_battle_plans = hold_the_line;
                 slot.search_and_destroy_battle_plans = search_and_destroy;
-                slot.battle_plan_bonuses = bonuses.map(BattlePlanBonusesPersist::from);
+                slot.battle_plan_bonuses = bonuses;
             }
         }
         persist.players.push(slot);
@@ -587,7 +545,7 @@ pub(super) fn apply_player_to_live(game_logic: &mut GameLogic, persist: &PlayerR
                     persist.bombard_battle_plans,
                     persist.hold_the_line_battle_plans,
                     persist.search_and_destroy_battle_plans,
-                    persist.battle_plan_bonuses.map(generals_sim::battle_plan::BattlePlanBonuses::from),
+                    persist.battle_plan_bonuses,
                 );
             }
         }
@@ -1253,7 +1211,7 @@ mod tests {
         assert_eq!(parsed.players[0].search_and_destroy_battle_plans, 3);
         assert_eq!(
             parsed.players[0].battle_plan_bonuses,
-            Some(BattlePlanBonusesPersist::from(bonuses))
+            Some(bonuses)
         );
 
         let mut loaded = GameLogic::new();

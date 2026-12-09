@@ -23,8 +23,7 @@ pub(crate) struct PartitionContinuation {
 impl PartitionContinuation {
     pub(crate) fn into_save_record(self) -> crate::save_load::snapshot::PartitionContinuationRecordSnapshot {
         use crate::save_load::snapshot::{
-            PartitionAffectStampSnapshot, PartitionContinuationRecordSnapshot,
-            PartitionScalarGridSnapshot,
+            PartitionContinuationRecordSnapshot, PartitionScalarGridSnapshot,
         };
 
         PartitionContinuationRecordSnapshot {
@@ -32,16 +31,7 @@ impl PartitionContinuation {
             cells: self.cells,
             dirty: self.dirty,
             observations: self.observations,
-            scalar_stamps: self.scalar_stamps.into_iter().map(|(id, stamp, applied)| {
-                (id, PartitionAffectStampSnapshot {
-                    x_bits: stamp.x.to_bits(),
-                    z_bits: stamp.z.to_bits(),
-                    range_bits: stamp.range.to_bits(),
-                    value: stamp.value,
-                    threat: stamp.threat,
-                    mask: stamp.mask,
-                }, applied)
-            }).collect(),
+            scalar_stamps: self.scalar_stamps,
             scalar_cells: self.scalar_cells.map(|grid| {
                 let ([width, height], cells) = grid.into_parts();
                 PartitionScalarGridSnapshot { width, height, cells }

@@ -39,7 +39,7 @@
 use super::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Logic frames per second (host fixed step).
 pub const OIL_DERRICK_LOGIC_FPS: f32 = 30.0;
@@ -334,74 +334,51 @@ impl HostAutoDepositFloatingText {
 }
 
 /// Host residual honesty + per-derrick deposit schedule + capture bonus tracking.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HostOilDerrickRegistry {
     /// Number of successful residual periodic deposits.
     pub deposits: u32,
     /// Total cash from periodic AutoDeposit residual (includes SupplyLines boost).
     pub cash_total: u32,
     /// SupplyLines UpgradedBoost cash portion observed.
-    #[serde(default)]
     pub supply_lines_boost_cash_total: u32,
     /// Number of residual capture bonuses awarded.
     pub capture_bonuses: u32,
     /// Total cash from InitialCaptureBonus residual.
     pub capture_bonus_cash_total: u32,
     /// Floating cash text residual descriptors spawned this session.
-    #[serde(default)]
     pub floating_texts: Vec<HostAutoDepositFloatingText>,
     /// Floating cash text residual spawn count (honesty).
-    #[serde(default)]
     pub floating_texts_total: u32,
     /// Floating cash text suppressed by STEALTHED local display gate residual.
-    #[serde(default)]
     pub floating_texts_suppressed: u32,
     /// Structure geometry scatter residual applications (honesty).
-    #[serde(default)]
     pub geometry_scatter_applications: u32,
     /// Next absolute logic frame each derrick may deposit.
-    next_deposit_frame: HashMap<ObjectId, u32>,
+    next_deposit_frame: BTreeMap<ObjectId, u32>,
     /// Derricks that have already received InitialCaptureBonus this instance life.
-    capture_bonus_awarded: HashSet<ObjectId>,
+    capture_bonus_awarded: BTreeSet<ObjectId>,
     /// Last non-neutral owner player id. C++ becomingTeamMember / awardInitialCaptureBonus
     /// always re-arms depositOnFrame on recapture even when the $1000 bonus is spent.
-    #[serde(default)]
-    last_non_neutral_owner: HashMap<ObjectId, u32>,
+    last_non_neutral_owner: BTreeMap<ObjectId, u32>,
 }
 
 impl HostOilDerrickRegistry {
-    pub(crate) fn from_save_record(record: &crate::save_load::snapshot::OilDerrickRegistrySnapshot) -> Self {
-        Self {
-            deposits: record.deposits,
-            cash_total: record.cash_total,
-            supply_lines_boost_cash_total: record.supply_lines_boost_cash_total,
-            capture_bonuses: record.capture_bonuses,
-            capture_bonus_cash_total: record.capture_bonus_cash_total,
-            floating_texts: record.floating_texts.iter().map(Into::into).collect(),
-            floating_texts_total: record.floating_texts_total,
-            floating_texts_suppressed: record.floating_texts_suppressed,
-            geometry_scatter_applications: record.geometry_scatter_applications,
-            next_deposit_frame: record.next_deposit_frame.iter().copied().collect(),
-            capture_bonus_awarded: record.capture_bonus_awarded.iter().copied().collect(),
-            last_non_neutral_owner: record.last_non_neutral_owner.iter().copied().collect(),
+    pub(crate) fn validate_save_state(&self) -> Result<(), &'static str> {
+        if self
+            .floating_texts
+            .iter()
+            .any(|text| text.source_id.0 == 0 || !text.position.is_finite())
+        {
+            return Err("invalid floating-text row");
         }
-    }
-
-    pub(crate) fn into_save_record(self) -> crate::save_load::snapshot::OilDerrickRegistrySnapshot {
-        crate::save_load::snapshot::OilDerrickRegistrySnapshot {
-            deposits: self.deposits,
-            cash_total: self.cash_total,
-            supply_lines_boost_cash_total: self.supply_lines_boost_cash_total,
-            capture_bonuses: self.capture_bonuses,
-            capture_bonus_cash_total: self.capture_bonus_cash_total,
-            floating_texts: self.floating_texts.into_iter().map(Into::into).collect(),
-            floating_texts_total: self.floating_texts_total,
-            floating_texts_suppressed: self.floating_texts_suppressed,
-            geometry_scatter_applications: self.geometry_scatter_applications,
-            next_deposit_frame: self.next_deposit_frame.into_iter().collect::<std::collections::BTreeMap<_, _>>().into_iter().collect(),
-            capture_bonus_awarded: self.capture_bonus_awarded.into_iter().collect::<std::collections::BTreeSet<_>>().into_iter().collect(),
-            last_non_neutral_owner: self.last_non_neutral_owner.into_iter().collect::<std::collections::BTreeMap<_, _>>().into_iter().collect(),
+        if self.next_deposit_frame.contains_key(&ObjectId(0))
+            || self.last_non_neutral_owner.contains_key(&ObjectId(0))
+            || self.capture_bonus_awarded.contains(&ObjectId(0))
+        {
+            return Err("invalid oil-derrick object id");
         }
+        Ok(())
     }
 
     pub fn new() -> Self {

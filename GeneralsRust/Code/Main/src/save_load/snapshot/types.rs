@@ -245,7 +245,7 @@ pub struct FlightDeckPersistSnapshot {
     pub next_cleanup_frame: u32,
     pub started_production_frame: u32,
     pub next_allowed_production_frame: u32,
-    pub designated_position_bits: [u32; 3],
+    pub designated_position: Vec3,
     pub next_launch_wave_frame: [u32; 2],
     pub ramp_up_frame: [u32; 2],
     pub catapult_system_frame: [u32; 2],

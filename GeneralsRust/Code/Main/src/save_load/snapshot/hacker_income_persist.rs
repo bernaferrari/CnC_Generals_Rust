@@ -9,19 +9,18 @@
 //! and snapshot never rebound, so a field-hacking Hacker stopped (or
 //! restarted unpack) and the cash interval reset (field 60f / IC 54f).
 
-use crate::game_logic::host_hacker_income::{
-    HackerInternetPhase, HostHackerFloatingText, HostHackerIncomeRegistry, PendingHackerCommand,
-};
-use crate::game_logic::{GameLogic, ObjectId};
+use crate::game_logic::host_hacker_income::HostHackerIncomeRegistry;
+use crate::game_logic::GameLogic;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct HackerIncomePersistPayload {
-    registry: HostHackerIncomeRegistry,
+/// Typed hacker-income timers, pending commands, and floating text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct HackerIncomeRecordSnapshot {
+    pub registry: HostHackerIncomeRegistry,
 }
 
-impl HackerIncomePersistPayload {
+impl HackerIncomeRecordSnapshot {
     fn is_empty(&self) -> bool {
         self.registry.deposits() == 0
             && self.registry.cash_total() == 0
@@ -35,13 +34,12 @@ impl HackerIncomePersistPayload {
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<HackerIncomeRecordSnapshot>> {
-    let payload = capture(game_logic);
-    if payload.is_empty() {
+    let typed = HackerIncomeRecordSnapshot {
+        registry: game_logic.hacker_income.clone(),
+    };
+    if typed.is_empty() {
         return Ok(None);
     }
-    let typed = HackerIncomeRecordSnapshot {
-        registry: payload.registry.into_save_record(),
-    };
     validate_typed_payload(&typed)?;
     Ok(Some(typed))
 }
@@ -56,196 +54,16 @@ pub(super) fn apply(
         return Ok(());
     };
     validate_typed_payload(row)?;
-    game_logic.hacker_income = HostHackerIncomeRegistry::from_save_record(&row.registry);
+    game_logic.hacker_income = row.registry.clone();
     Ok(())
-}
-
-/// Typed hacker-income timers, pending commands, and floating text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct HackerIncomeRecordSnapshot {
-    pub registry: HackerIncomeRegistrySnapshot,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct HackerIncomeRegistrySnapshot {
-    pub deposits: u32,
-    pub cash_total: u32,
-    pub internet_center_deposits: u32,
-    pub field_starts: u32,
-    pub internet_center_auto_starts: u32,
-    pub floating_texts: Vec<HackerFloatingTextSnapshot>,
-    pub floating_texts_total: u32,
-    pub floating_texts_suppressed: u32,
-    pub ic_scatter_applications: u32,
-    pub active_hackers: Vec<ObjectId>,
-    pub next_deposit_frame: Vec<(ObjectId, u32)>,
-    pub pack_phase: Vec<(ObjectId, HackerInternetPhase)>,
-    pub pack_until_frame: Vec<(ObjectId, u32)>,
-    pub pending_command: Vec<(ObjectId, PendingHackerCommandSnapshot, u32)>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HackerFloatingTextSnapshot {
-    pub text: String,
-    pub text_key: String,
-    pub position_bits: [u32; 3],
-    pub color_rgba: (u8, u8, u8, u8),
-    pub amount: u32,
-    pub spawn_frame: u32,
-    pub hacker_id: ObjectId,
-    pub in_internet_center: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PendingHackerCommandSnapshot {
-    MoveTo([u32; 3]),
-    Attack(ObjectId),
-    Stop,
-    AiIdle,
 }
 
 pub(crate) fn validate_typed_payload(row: &HackerIncomeRecordSnapshot) -> SaveLoadResult<()> {
-    let registry = &row.registry;
-    for text in &registry.floating_texts {
-        if text.hacker_id.0 == 0
-            || text
-                .position_bits
-                .iter()
-                .any(|bits| !f32::from_bits(*bits).is_finite())
-        {
-            return Err(corrupted("invalid hacker floating-text row"));
-        }
-    }
-    validate_unique_ids("active hacker", registry.active_hackers.iter().copied())?;
-    validate_unique_keys(
-        "next-deposit",
-        registry.next_deposit_frame.iter().map(|(id, _)| *id),
-    )?;
-    validate_unique_keys("pack-phase", registry.pack_phase.iter().map(|(id, _)| *id))?;
-    validate_unique_keys(
-        "pack-until",
-        registry.pack_until_frame.iter().map(|(id, _)| *id),
-    )?;
-    validate_unique_keys(
-        "pending-command",
-        registry.pending_command.iter().map(|(id, _, _)| *id),
-    )?;
-    for (_, command, _) in &registry.pending_command {
-        match command {
-            PendingHackerCommandSnapshot::MoveTo(bits) => {
-                if bits.iter().any(|bits| !f32::from_bits(*bits).is_finite()) {
-                    return Err(corrupted("non-finite pending hacker move"));
-                }
-            }
-            PendingHackerCommandSnapshot::Attack(id) if id.0 == 0 => {
-                return Err(corrupted("invalid pending hacker attack target"));
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-fn validate_unique_ids(label: &str, ids: impl Iterator<Item = ObjectId>) -> SaveLoadResult<()> {
-    validate_unique_keys(label, ids)
-}
-
-fn validate_unique_keys(label: &str, ids: impl Iterator<Item = ObjectId>) -> SaveLoadResult<()> {
-    let mut seen = std::collections::HashSet::new();
-    for id in ids {
-        if id.0 == 0 || !seen.insert(id) {
-            return Err(corrupted(format!("invalid or duplicate {label} row")));
-        }
-    }
-    Ok(())
-}
-
-impl From<HostHackerFloatingText> for HackerFloatingTextSnapshot {
-    fn from(row: HostHackerFloatingText) -> Self {
-        text_to_typed(row)
-    }
-}
-
-fn text_to_typed(row: HostHackerFloatingText) -> HackerFloatingTextSnapshot {
-    HackerFloatingTextSnapshot {
-        text: row.text,
-        text_key: row.text_key,
-        position_bits: [
-            row.position.x.to_bits(),
-            row.position.y.to_bits(),
-            row.position.z.to_bits(),
-        ],
-        color_rgba: row.color_rgba,
-        amount: row.amount,
-        spawn_frame: row.spawn_frame,
-        hacker_id: row.hacker_id,
-        in_internet_center: row.in_internet_center,
-    }
-}
-
-impl From<&HackerFloatingTextSnapshot> for HostHackerFloatingText {
-    fn from(row: &HackerFloatingTextSnapshot) -> Self {
-        Self {
-            text: row.text.clone(),
-            text_key: row.text_key.clone(),
-            position: glam::Vec3::new(
-                f32::from_bits(row.position_bits[0]),
-                f32::from_bits(row.position_bits[1]),
-                f32::from_bits(row.position_bits[2]),
-            ),
-            color_rgba: row.color_rgba,
-            amount: row.amount,
-            spawn_frame: row.spawn_frame,
-            hacker_id: row.hacker_id,
-            in_internet_center: row.in_internet_center,
-        }
-    }
-}
-
-impl From<PendingHackerCommand> for PendingHackerCommandSnapshot {
-    fn from(command: PendingHackerCommand) -> Self {
-        command_to_typed(command)
-    }
-}
-
-fn command_to_typed(command: PendingHackerCommand) -> PendingHackerCommandSnapshot {
-    match command {
-        PendingHackerCommand::MoveTo(position) => PendingHackerCommandSnapshot::MoveTo([
-            position.x.to_bits(),
-            position.y.to_bits(),
-            position.z.to_bits(),
-        ]),
-        PendingHackerCommand::Attack(id) => PendingHackerCommandSnapshot::Attack(id),
-        PendingHackerCommand::Stop => PendingHackerCommandSnapshot::Stop,
-        PendingHackerCommand::AiIdle => PendingHackerCommandSnapshot::AiIdle,
-    }
-}
-
-impl From<PendingHackerCommandSnapshot> for PendingHackerCommand {
-    fn from(command: PendingHackerCommandSnapshot) -> Self {
-        match command {
-            PendingHackerCommandSnapshot::MoveTo(bits) => {
-                PendingHackerCommand::MoveTo(glam::Vec3::new(
-                    f32::from_bits(bits[0]),
-                    f32::from_bits(bits[1]),
-                    f32::from_bits(bits[2]),
-                ))
-            }
-            PendingHackerCommandSnapshot::Attack(id) => PendingHackerCommand::Attack(id),
-            PendingHackerCommandSnapshot::Stop => PendingHackerCommand::Stop,
-            PendingHackerCommandSnapshot::AiIdle => PendingHackerCommand::AiIdle,
-        }
-    }
+    row.registry.validate_save_state().map_err(corrupted)
 }
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("hacker-income lifecycle record: {error}"))
-}
-
-fn capture(game_logic: &GameLogic) -> HackerIncomePersistPayload {
-    HackerIncomePersistPayload {
-        registry: game_logic.hacker_income.clone(),
-    }
 }
 
 #[cfg(test)]
@@ -379,69 +197,67 @@ mod derived_ai_idle_native_tests {
 #[cfg(test)]
 mod typed_wire_tests {
     use super::*;
+    use crate::game_logic::host_hacker_income::{HostHackerFloatingText, PendingHackerCommand};
+    use crate::game_logic::ObjectId;
+    use glam::Vec3;
 
     fn sample() -> HackerIncomeRecordSnapshot {
-        HackerIncomeRecordSnapshot {
-            registry: HackerIncomeRegistrySnapshot {
-                deposits: 2,
-                cash_total: 10,
-                field_starts: 1,
-                floating_texts: vec![HackerFloatingTextSnapshot {
-                    text: "+$5".into(),
-                    text_key: "GUI:AddCash".into(),
-                    position_bits: [
-                        (-0.0f32).to_bits(),
-                        20.0f32.to_bits(),
-                        f32::MIN_POSITIVE.to_bits(),
-                    ],
-                    color_rgba: (0, 255, 0, 255),
-                    amount: 5,
-                    spawn_frame: 30,
-                    hacker_id: ObjectId(7),
-                    in_internet_center: false,
-                }],
-                floating_texts_total: 1,
-                active_hackers: vec![ObjectId(7)],
-                next_deposit_frame: vec![(ObjectId(7), 90)],
-                pack_phase: vec![(ObjectId(7), HackerInternetPhase::Hacking)],
-                pack_until_frame: vec![(ObjectId(7), 33)],
-                pending_command: vec![(
-                    ObjectId(7),
-                    PendingHackerCommandSnapshot::MoveTo([
-                        1.0f32.to_bits(),
-                        2.0f32.to_bits(),
-                        3.0f32.to_bits(),
-                    ]),
-                    crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
-                )],
-                ..Default::default()
-            },
-        }
+        let mut registry = HostHackerIncomeRegistry::new();
+        registry.deposits = 2;
+        registry.cash_total = 10;
+        registry.start_hacking(ObjectId(7), 0, 0, 90);
+        assert!(registry.finish_unpack_if_due(ObjectId(7), 0));
+        assert!(registry.request_pack(
+            ObjectId(7),
+            3,
+            30,
+            PendingHackerCommand::MoveTo(Vec3::new(1.0, 2.0, 3.0)),
+            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
+        ));
+        registry.floating_texts.push(HostHackerFloatingText {
+            text: "+$5".into(),
+            text_key: "GUI:AddCash".into(),
+            position: Vec3::new(-0.0, 20.0, f32::MIN_POSITIVE),
+            color_rgba: (0, 255, 0, 255),
+            amount: 5,
+            spawn_frame: 30,
+            hacker_id: ObjectId(7),
+            in_internet_center: false,
+        });
+        registry.floating_texts_total = 1;
+        HackerIncomeRecordSnapshot { registry }
     }
 
     #[test]
     fn typed_registry_preserves_timers_commands_and_float_bits() {
         let typed = sample();
+        let bytes = generals_save::codec::encode(&typed).unwrap();
+        let decoded: HackerIncomeRecordSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
+        assert_eq!(decoded, typed);
         assert_eq!(
-            HostHackerIncomeRegistry::from_save_record(&typed.registry).into_save_record(),
-            typed.registry
+            decoded.registry.floating_texts[0].position.x.to_bits(),
+            (-0.0f32).to_bits()
         );
     }
 
     #[test]
-    fn malformed_rows_reject_duplicate_keys_zero_ids_and_nonfinite_floats() {
-        let mut duplicate = sample();
-        duplicate.registry.active_hackers.push(ObjectId(7));
-        assert!(validate_typed_payload(&duplicate).is_err());
+    fn malformed_rows_reject_zero_ids_and_nonfinite_floats() {
         let mut zero = sample();
-        zero.registry.next_deposit_frame[0].0 = ObjectId(0);
+        zero.registry.start_hacking(ObjectId(0), 0, 0, 90);
         assert!(validate_typed_payload(&zero).is_err());
         let mut nonfinite = sample();
-        nonfinite.registry.floating_texts[0].position_bits[0] = f32::NAN.to_bits();
+        nonfinite.registry.floating_texts[0].position.x = f32::NAN;
         assert!(validate_typed_payload(&nonfinite).is_err());
         let mut command = sample();
-        command.registry.pending_command[0].1 =
-            PendingHackerCommandSnapshot::MoveTo([f32::INFINITY.to_bits(), 0, 0]);
+        command.registry.start_hacking(ObjectId(8), 0, 0, 90);
+        assert!(command.registry.finish_unpack_if_due(ObjectId(8), 0));
+        assert!(command.registry.request_pack(
+            ObjectId(8),
+            3,
+            30,
+            PendingHackerCommand::MoveTo(Vec3::new(f32::INFINITY, 0.0, 0.0)),
+            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
+        ));
         assert!(validate_typed_payload(&command).is_err());
     }
 }

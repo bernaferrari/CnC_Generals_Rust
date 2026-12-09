@@ -23,7 +23,7 @@ impl HostViewObjectReveal {
 /// Residual radiation field spawned by NuclearMissile impact
 /// (`OCL_NukeRadiationField` / `NukeRadiationFieldWeapon` residual).
 /// Epicenter metadata for a NeutronMissileSlowDeath residual field.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostNeutronSlowDeathMeta {
     pub id: u32,
     pub source_object: ObjectId,

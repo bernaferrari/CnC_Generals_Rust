@@ -15,26 +15,13 @@
 use generals_sim::resource_gathering::WarehouseCripplingState;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use serde::{Deserialize, Serialize};
 
-/// Schema-72 typed warehouse-crippling heal-clock row. `last_health` retains
-/// exact IEEE bits; positional bincode framing is not typed state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WarehouseCripplingRecordSnapshot {
-    pub object_id: ObjectId,
-    pub last_health_bits: u32,
-    pub healing_suppressed_until_frame: u32,
-    pub next_healing_frame: u32,
-}
+pub type WarehouseCripplingRecordSnapshot = (ObjectId, WarehouseCripplingState);
 
-impl WarehouseCripplingRecordSnapshot {
-    fn last_health(self) -> f32 {
-        f32::from_bits(self.last_health_bits)
-    }
-}
-
-pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<Vec<WarehouseCripplingRecordSnapshot>>> {
-    let states = capture(game_logic);
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<Vec<WarehouseCripplingRecordSnapshot>>> {
+    let states = game_logic.snapshot_warehouse_crippling_states();
     if states.is_empty() {
         return Ok(None);
     }
@@ -43,20 +30,7 @@ pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<Ve
 }
 
 pub(super) fn apply(rows: Option<&[WarehouseCripplingRecordSnapshot]>, game_logic: &mut GameLogic) {
-    apply_payload(game_logic, rows.unwrap_or_default());
-}
-
-fn capture(game_logic: &GameLogic) -> Vec<WarehouseCripplingRecordSnapshot> {
-    game_logic
-        .snapshot_warehouse_crippling_states()
-        .into_iter()
-        .map(|(id, state)| WarehouseCripplingRecordSnapshot {
-            object_id: id,
-            last_health_bits: state.last_health.to_bits(),
-            healing_suppressed_until_frame: state.deadlines.healing_suppressed_until_frame,
-            next_healing_frame: state.deadlines.next_healing_frame,
-        })
-        .collect()
+    game_logic.restore_warehouse_crippling_states(rows.unwrap_or_default().to_vec());
 }
 
 /// Validate object-independent typed shape before any receiving world is
@@ -65,32 +39,15 @@ pub(super) fn validate_typed_payload(
     states: &[WarehouseCripplingRecordSnapshot],
 ) -> SaveLoadResult<()> {
     let mut seen = std::collections::HashSet::with_capacity(states.len());
-    for state in states {
-        if state.object_id.0 == 0 || !seen.insert(state.object_id) {
+    for (object_id, state) in states {
+        if object_id.0 == 0 || !seen.insert(*object_id) {
             return Err(corrupted("invalid or duplicate Object"));
         }
-        if !state.last_health().is_finite() {
+        if !state.last_health.is_finite() {
             return Err(corrupted("nonfinite last health"));
         }
     }
     Ok(())
-}
-
-fn apply_payload(game_logic: &mut GameLogic, states: &[WarehouseCripplingRecordSnapshot]) {
-    let restored = states
-        .iter()
-        .map(|entry| {
-            (
-                entry.object_id,
-                WarehouseCripplingState::new(
-                    entry.last_health(),
-                    entry.healing_suppressed_until_frame,
-                    entry.next_healing_frame,
-                ),
-            )
-        })
-        .collect();
-    game_logic.restore_warehouse_crippling_states(restored);
 }
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
@@ -172,22 +129,20 @@ mod tests {
     #[test]
     fn typed_warehouse_crippling_payload_round_trips_exactly() {
         let rows = vec![
-            WarehouseCripplingRecordSnapshot {
-                object_id: ObjectId(0x1020_3040),
-                last_health_bits: 0x4348_0000, // 200.0
-                healing_suppressed_until_frame: 100,
-                next_healing_frame: 130,
-            },
-            WarehouseCripplingRecordSnapshot {
-                object_id: ObjectId(7),
-                last_health_bits: 0x8000_0000, // -0.0 survives exactly
-                healing_suppressed_until_frame: 0,
-                next_healing_frame: 44,
-            },
+            (
+                ObjectId(0x1020_3040),
+                WarehouseCripplingState::new(200.0, 100, 130),
+            ),
+            (
+                ObjectId(7),
+                WarehouseCripplingState::new(-0.0, 0, 44),
+            ),
         ];
         let encoded = generals_save::codec::encode(&rows).unwrap();
-        let restored: Vec<WarehouseCripplingRecordSnapshot> = generals_save::codec::decode_exact(&encoded).unwrap();
+        let restored: Vec<WarehouseCripplingRecordSnapshot> =
+            generals_save::codec::decode_exact(&encoded).unwrap();
         assert_eq!(restored, rows);
+        assert_eq!(restored[1].1.last_health.to_bits(), (-0.0f32).to_bits());
     }
 
     #[test]

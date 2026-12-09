@@ -118,8 +118,8 @@ fn versioned_archive_roundtrip_preserves_typed_warehouse_crippling_record() {
         .warehouse_crippling
         .clone()
         .expect("typed WHCR continuation must be captured");
-    assert_eq!(typed[0].object_id, warehouse);
-    assert_eq!(typed[0].last_health_bits, 200.0f32.to_bits());
+    assert_eq!(typed[0].0, warehouse);
+    assert_eq!(typed[0].1.last_health.to_bits(), 200.0f32.to_bits());
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);

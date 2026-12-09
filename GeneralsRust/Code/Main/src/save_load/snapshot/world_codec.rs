@@ -726,7 +726,7 @@ mod tests {
                     bombardment: true,
                     hold_the_line: false,
                     search_and_destroy: true,
-                    sight_scalar_applied_bits: 1.25f32.to_bits(),
+                    sight_scalar_applied: 1.25,
                 },
             ],
         }
@@ -749,11 +749,7 @@ mod tests {
                     dock_id: crate::game_logic::ObjectId(9),
                     number_approach_positions: 2,
                     number_approach_position_bones: 1,
-                    waiting_bones_bits: vec![[
-                        1.0f32.to_bits(),
-                        2.0f32.to_bits(),
-                        3.0f32.to_bits(),
-                    ]],
+                    waiting_bones: vec![glam::Vec3::new(1.0, 2.0, 3.0)],
                     owners: vec![Some(crate::game_logic::ObjectId(7)), None],
                     reached: vec![true, false],
                     wait_started: vec![(crate::game_logic::ObjectId(7), 44)],
@@ -785,10 +781,10 @@ mod tests {
             garrison_points_initialized: true,
             garrison_points_condition: 1,
             occupants: vec![Some(crate::game_logic::ObjectId(7))],
-            fire_points_bits: vec![[1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()]],
-            fire_points_damaged_bits: Vec::new(),
-            fire_points_really_damaged_bits: Vec::new(),
-            station_points_bits: vec![[4.0f32.to_bits(), 5.0f32.to_bits(), 6.0f32.to_bits()]],
+            fire_points: vec![glam::Vec3::new(1.0, 2.0, 3.0)],
+            fire_points_damaged: Vec::new(),
+            fire_points_really_damaged: Vec::new(),
+            station_points: vec![glam::Vec3::new(4.0, 5.0, 6.0)],
             gun_last_effect_frames: vec![77],
         }]
     }
@@ -807,9 +803,9 @@ mod tests {
             objects: vec![
                 crate::save_load::snapshot::jet_ai_persist::JetAiObjectSnapshot {
                     object_id: 7,
-                    jet_ai: crate::save_load::snapshot::jet_ai_persist::JetAiStateSnapshot {
+                    jet_ai: crate::game_logic::HostJetAi {
                         return_to_base_frame: 77,
-                        takeoff_max_lift_bits: (-0.0f32).to_bits(),
+                        takeoff_max_lift: -0.0,
                         engines_stopped: true,
                         ..Default::default()
                     },
@@ -829,16 +825,15 @@ mod tests {
 
     fn schema96_chnk_sample()
     -> crate::save_load::snapshot::chinook_ai_persist::ChinookAiRecordSnapshot {
+        let mut ai = generals_sim::chinook::ChinookAi::new_combat([0.0; 3]);
+        ai.preferred_height = -0.0;
+        ai.combat_drop_target = Some(12);
         crate::save_load::snapshot::chinook_ai_persist::ChinookAiRecordSnapshot {
             objects: vec![
                 crate::save_load::snapshot::chinook_ai_persist::ChinookAiObjectSnapshot {
                     object_id: 9,
                     combat: true,
-                    ai: crate::save_load::snapshot::chinook_ai_persist::ChinookAiStateSnapshot {
-                        preferred_height_bits: (-0.0f32).to_bits(),
-                        combat_drop_target: Some(12),
-                        ..Default::default()
-                    },
+                    ai,
                 },
             ],
         }
@@ -855,18 +850,11 @@ mod tests {
 
     fn schema97_hkin_sample()
     -> crate::save_load::snapshot::hacker_income_persist::HackerIncomeRecordSnapshot {
+        let mut registry = crate::game_logic::host_hacker_income::HostHackerIncomeRegistry::new();
+        registry.deposits = 2;
+        registry.start_hacking(crate::game_logic::ObjectId(7), 0, 10, 80);
         crate::save_load::snapshot::hacker_income_persist::HackerIncomeRecordSnapshot {
-            registry:
-                crate::save_load::snapshot::hacker_income_persist::HackerIncomeRegistrySnapshot {
-                    deposits: 2,
-                    active_hackers: vec![crate::game_logic::ObjectId(7)],
-                    next_deposit_frame: vec![(crate::game_logic::ObjectId(7), 90)],
-                    pack_phase: vec![(
-                        crate::game_logic::ObjectId(7),
-                        crate::game_logic::host_hacker_income::HackerInternetPhase::Hacking,
-                    )],
-                    ..Default::default()
-                },
+            registry,
         }
     }
 

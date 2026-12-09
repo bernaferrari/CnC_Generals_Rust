@@ -13,23 +13,15 @@ pub struct AIPlayerSnapshot {
     pub current_strategy: String,
     /// Host AI registration is separate from a player's team slot.  Preserve
     /// it so a manually-paused skirmish AI stays paused after a load.
-    #[serde(default = "default_ai_player_active")]
     pub is_active: bool,
     /// The host AI rebuild and defense anchor.
-    #[serde(default)]
     pub base_center: Option<glam::Vec3>,
     pub base_center_set: bool,
-    #[serde(default)]
     pub base_radius: f32,
-    #[serde(default)]
     pub activity_count: u64,
     pub strategic_state: AIStrategicStateSnapshot,
     pub tactical_state: AITacticalStateSnapshot,
     pub economic_state: AIEconomicStateSnapshot,
-}
-
-fn default_ai_player_active() -> bool {
-    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

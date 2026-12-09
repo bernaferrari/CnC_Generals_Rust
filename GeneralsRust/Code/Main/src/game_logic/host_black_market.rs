@@ -35,7 +35,7 @@ use super::ObjectId;
 use crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Logic frames per second (host fixed step).
 pub const BLACK_MARKET_LOGIC_FPS: f32 = 30.0;
@@ -181,51 +181,37 @@ pub fn is_legal_black_market_income_source(
 }
 
 /// Host residual honesty + per-market deposit schedule.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HostBlackMarketRegistry {
     /// Number of successful residual deposits.
     pub deposits: u32,
     /// Total cash deposited via residual black market path.
     pub cash_total: u32,
     /// Floating cash text residual descriptors spawned this session.
-    #[serde(default)]
     pub floating_texts: Vec<HostAutoDepositFloatingText>,
     /// Floating cash text residual spawn count (honesty).
-    #[serde(default)]
     pub floating_texts_total: u32,
     /// Floating cash text suppressed by STEALTHED local display gate residual.
-    #[serde(default)]
     pub floating_texts_suppressed: u32,
     /// Structure geometry scatter residual applications (honesty).
-    #[serde(default)]
     pub geometry_scatter_applications: u32,
     /// Next absolute logic frame each market may deposit.
-    next_deposit_frame: HashMap<ObjectId, u32>,
+    next_deposit_frame: BTreeMap<ObjectId, u32>,
 }
 
 impl HostBlackMarketRegistry {
-    pub(crate) fn from_save_record(record: &crate::save_load::snapshot::BlackMarketRegistrySnapshot) -> Self {
-        Self {
-            deposits: record.deposits,
-            cash_total: record.cash_total,
-            floating_texts: record.floating_texts.iter().map(Into::into).collect(),
-            floating_texts_total: record.floating_texts_total,
-            floating_texts_suppressed: record.floating_texts_suppressed,
-            geometry_scatter_applications: record.geometry_scatter_applications,
-            next_deposit_frame: record.next_deposit_frame.iter().copied().collect(),
+    pub(crate) fn validate_save_state(&self) -> Result<(), &'static str> {
+        if self
+            .floating_texts
+            .iter()
+            .any(|text| text.source_id.0 == 0 || !text.position.is_finite())
+        {
+            return Err("invalid floating-text row");
         }
-    }
-
-    pub(crate) fn into_save_record(self) -> crate::save_load::snapshot::BlackMarketRegistrySnapshot {
-        crate::save_load::snapshot::BlackMarketRegistrySnapshot {
-            deposits: self.deposits,
-            cash_total: self.cash_total,
-            floating_texts: self.floating_texts.into_iter().map(Into::into).collect(),
-            floating_texts_total: self.floating_texts_total,
-            floating_texts_suppressed: self.floating_texts_suppressed,
-            geometry_scatter_applications: self.geometry_scatter_applications,
-            next_deposit_frame: self.next_deposit_frame.into_iter().collect::<std::collections::BTreeMap<_, _>>().into_iter().collect(),
+        if self.next_deposit_frame.contains_key(&ObjectId(0)) {
+            return Err("invalid black-market object id");
         }
+        Ok(())
     }
 
     pub fn new() -> Self {

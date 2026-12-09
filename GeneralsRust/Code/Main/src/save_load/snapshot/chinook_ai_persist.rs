@@ -12,9 +12,8 @@
 
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use generals_sim::chinook::{ChinookAi, ChinookAiState, ChinookFlightStatus, ChinookPendingCommand, RappelJob};
+use generals_sim::chinook::{ChinookAi, ChinookPendingCommand};
 use serde::{Deserialize, Serialize};
-
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
@@ -50,65 +49,16 @@ pub(super) fn apply(
     Ok(())
 }
 
-/// Schema-96 typed ChinookAI continuation. Positional bincode framing and
-/// f32 representation are not wire state; finite floats retain exact IEEE bits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ChinookAiRecordSnapshot {
     pub objects: Vec<ChinookAiObjectSnapshot>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChinookAiObjectSnapshot {
     pub object_id: u32,
     pub combat: bool,
-    pub ai: ChinookAiStateSnapshot,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct ChinookAiStateSnapshot {
-    pub flight_status: ChinookFlightStatus,
-    pub state: ChinookAiState,
-    pub pos_bits: [u32; 3],
-    pub dest_bits: [u32; 3],
-    pub original_pos_bits: [u32; 3],
-    pub preferred_height_bits: u32,
-    pub min_drop_height_bits: u32,
-    pub rappel_speed_bits: u32,
-    pub layer_is_ground: bool,
-    pub pad_search_applied: bool,
-    pub rider8: bool,
-    pub destroyed: bool,
-    pub healee: bool,
-    pub airfield_id: Option<u32>,
-    pub parent_idle: bool,
-    pub wanting_enter_or_exit: bool,
-    pub kind_of_can_attack: bool,
-    pub passengers_allowed_to_fire: bool,
-    pub combat_drop_dest_z_bits: u32,
-    pub move_to_bldg_old_preferred_bits: u32,
-    pub contained_count: u32,
-    pub map_lo_bits: [u32; 2],
-    pub map_hi_bits: [u32; 2],
-    pub combat_drop_next_release_frame: u32,
-    pub combat_drop_releases: u32,
-    pub combat_drop_target: Option<u32>,
-    pub pending_command: Option<ChinookPendingCommandSnapshot>,
-    pub rappel_into_jobs: Vec<ChinookRappelJobSnapshot>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ChinookPendingCommandSnapshot {
-    Idle,
-    Evacuate,
-    MoveTo([u32; 3]),
-    MoveAndEvacuate { dest_bits: [u32; 3], and_exit: bool },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChinookRappelJobSnapshot {
-    pub rappeller: u32,
-    pub building: Option<u32>,
-    pub dest_y_bits: u32,
+    pub ai: ChinookAi,
 }
 
 pub(crate) fn validate_typed_payload(row: &ChinookAiRecordSnapshot) -> SaveLoadResult<()> {
@@ -118,29 +68,27 @@ pub(crate) fn validate_typed_payload(row: &ChinookAiRecordSnapshot) -> SaveLoadR
             return Err(corrupted("invalid or duplicate ChinookAI object row"));
         }
         let ai = &object.ai;
-        let mut scalar_bits = vec![
-            ai.preferred_height_bits,
-            ai.min_drop_height_bits,
-            ai.rappel_speed_bits,
-            ai.combat_drop_dest_z_bits,
-            ai.move_to_bldg_old_preferred_bits,
-        ];
-        scalar_bits.extend(ai.pos_bits);
-        scalar_bits.extend(ai.dest_bits);
-        scalar_bits.extend(ai.original_pos_bits);
-        scalar_bits.extend(ai.map_lo_bits);
-        scalar_bits.extend(ai.map_hi_bits);
-        if let Some(
-            ChinookPendingCommandSnapshot::MoveTo(dest)
-            | ChinookPendingCommandSnapshot::MoveAndEvacuate { dest_bits: dest, .. },
-        ) = ai.pending_command
-        {
-            scalar_bits.extend(dest);
-        }
-        if scalar_bits
-            .iter()
-            .any(|bits| !f32::from_bits(*bits).is_finite())
-        {
+        let finite_scalars = [
+            ai.preferred_height,
+            ai.min_drop_height,
+            ai.rappel_speed,
+            ai.combat_drop_dest_z,
+            ai.move_to_bldg_old_preferred,
+        ]
+        .into_iter()
+        .chain(ai.pos)
+        .chain(ai.dest)
+        .chain(ai.original_pos)
+        .chain(ai.map_lo)
+        .chain(ai.map_hi)
+        .all(f32::is_finite);
+        let finite_pending = match ai.pending_command {
+            Some(ChinookPendingCommand::MoveTo(dest) | ChinookPendingCommand::MoveAndEvacuate { dest, .. }) => {
+                dest.into_iter().all(f32::is_finite)
+            }
+            _ => true,
+        };
+        if !finite_scalars || !finite_pending {
             return Err(corrupted("non-finite ChinookAI floating-point state"));
         }
         if ai.airfield_id == Some(0) || ai.combat_drop_target == Some(0) {
@@ -151,125 +99,12 @@ pub(crate) fn validate_typed_payload(row: &ChinookAiRecordSnapshot) -> SaveLoadR
             if job.rappeller == 0 || job.building == Some(0) || !rappellers.insert(job.rappeller) {
                 return Err(corrupted("invalid or duplicate rappel job"));
             }
-            if !f32::from_bits(job.dest_y_bits).is_finite() {
+            if !job.dest_y.is_finite() {
                 return Err(corrupted("non-finite rappel destination"));
             }
         }
     }
     Ok(())
-}
-
-fn ai_to_snapshot(ai: &ChinookAi) -> ChinookAiStateSnapshot {
-    ChinookAiStateSnapshot {
-        flight_status: ai.flight_status,
-        state: ai.state,
-        pos_bits: bits3(ai.pos),
-        dest_bits: bits3(ai.dest),
-        original_pos_bits: bits3(ai.original_pos),
-        preferred_height_bits: ai.preferred_height.to_bits(),
-        min_drop_height_bits: ai.min_drop_height.to_bits(),
-        rappel_speed_bits: ai.rappel_speed.to_bits(),
-        layer_is_ground: ai.layer_is_ground,
-        pad_search_applied: ai.pad_search_applied,
-        rider8: ai.rider8,
-        destroyed: ai.destroyed,
-        healee: ai.healee,
-        airfield_id: ai.airfield_id,
-        parent_idle: ai.parent_idle,
-        wanting_enter_or_exit: ai.wanting_enter_or_exit,
-        kind_of_can_attack: ai.kind_of_can_attack,
-        passengers_allowed_to_fire: ai.passengers_allowed_to_fire,
-        combat_drop_dest_z_bits: ai.combat_drop_dest_z.to_bits(),
-        move_to_bldg_old_preferred_bits: ai.move_to_bldg_old_preferred.to_bits(),
-        contained_count: ai.contained_count,
-        map_lo_bits: bits2(ai.map_lo),
-        map_hi_bits: bits2(ai.map_hi),
-        combat_drop_next_release_frame: ai.combat_drop_next_release_frame,
-        combat_drop_releases: ai.combat_drop_releases,
-        combat_drop_target: ai.combat_drop_target,
-        pending_command: ai.pending_command.map(|command| match command {
-            ChinookPendingCommand::Idle => ChinookPendingCommandSnapshot::Idle,
-            ChinookPendingCommand::Evacuate => ChinookPendingCommandSnapshot::Evacuate,
-            ChinookPendingCommand::MoveTo(dest) => ChinookPendingCommandSnapshot::MoveTo(bits3(dest)),
-            ChinookPendingCommand::MoveAndEvacuate { dest, and_exit } => {
-                ChinookPendingCommandSnapshot::MoveAndEvacuate { dest_bits: bits3(dest), and_exit }
-            }
-        }),
-        rappel_into_jobs: ai
-            .rappel_into_jobs
-            .iter()
-            .map(|job| ChinookRappelJobSnapshot {
-                rappeller: job.rappeller,
-                building: job.building,
-                dest_y_bits: job.dest_y.to_bits(),
-            })
-            .collect(),
-    }
-}
-
-fn ai_from_snapshot(ai: &ChinookAiStateSnapshot) -> ChinookAi {
-    ChinookAi {
-        flight_status: ai.flight_status,
-        state: ai.state,
-        pos: floats3(ai.pos_bits),
-        dest: floats3(ai.dest_bits),
-        original_pos: floats3(ai.original_pos_bits),
-        preferred_height: f32::from_bits(ai.preferred_height_bits),
-        min_drop_height: f32::from_bits(ai.min_drop_height_bits),
-        rappel_speed: f32::from_bits(ai.rappel_speed_bits),
-        layer_is_ground: ai.layer_is_ground,
-        pad_search_applied: ai.pad_search_applied,
-        rider8: ai.rider8,
-        destroyed: ai.destroyed,
-        healee: ai.healee,
-        airfield_id: ai.airfield_id,
-        parent_idle: ai.parent_idle,
-        wanting_enter_or_exit: ai.wanting_enter_or_exit,
-        kind_of_can_attack: ai.kind_of_can_attack,
-        passengers_allowed_to_fire: ai.passengers_allowed_to_fire,
-        combat_drop_dest_z: f32::from_bits(ai.combat_drop_dest_z_bits),
-        move_to_bldg_old_preferred: f32::from_bits(ai.move_to_bldg_old_preferred_bits),
-        contained_count: ai.contained_count,
-        map_lo: floats2(ai.map_lo_bits),
-        map_hi: floats2(ai.map_hi_bits),
-        combat_drop_next_release_frame: ai.combat_drop_next_release_frame,
-        combat_drop_releases: ai.combat_drop_releases,
-        combat_drop_target: ai.combat_drop_target,
-        pending_command: ai.pending_command.map(|command| match command {
-            ChinookPendingCommandSnapshot::Idle => ChinookPendingCommand::Idle,
-            ChinookPendingCommandSnapshot::Evacuate => ChinookPendingCommand::Evacuate,
-            ChinookPendingCommandSnapshot::MoveTo(dest) => ChinookPendingCommand::MoveTo(floats3(dest)),
-            ChinookPendingCommandSnapshot::MoveAndEvacuate { dest_bits, and_exit } => {
-                ChinookPendingCommand::MoveAndEvacuate { dest: floats3(dest_bits), and_exit }
-            }
-        }),
-        rappel_into_jobs: ai
-            .rappel_into_jobs
-            .iter()
-            .map(|job| RappelJob {
-                rappeller: job.rappeller,
-                building: job.building,
-                dest_y: f32::from_bits(job.dest_y_bits),
-            })
-            .collect(),
-    }
-}
-
-fn bits2(value: [f32; 2]) -> [u32; 2] {
-    [value[0].to_bits(), value[1].to_bits()]
-}
-fn bits3(value: [f32; 3]) -> [u32; 3] {
-    [value[0].to_bits(), value[1].to_bits(), value[2].to_bits()]
-}
-fn floats2(bits: [u32; 2]) -> [f32; 2] {
-    [f32::from_bits(bits[0]), f32::from_bits(bits[1])]
-}
-fn floats3(bits: [u32; 3]) -> [f32; 3] {
-    [
-        f32::from_bits(bits[0]),
-        f32::from_bits(bits[1]),
-        f32::from_bits(bits[2]),
-    ]
 }
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
@@ -294,7 +129,7 @@ fn capture(game_logic: &GameLogic) -> ChinookAiRecordSnapshot {
         objects.push(ChinookAiObjectSnapshot {
             object_id: id.0,
             combat: object.is_combat_chinook_style_container(),
-            ai: ai_to_snapshot(ai),
+            ai: ai.clone(),
         });
     }
     ChinookAiRecordSnapshot { objects }
@@ -313,7 +148,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &ChinookAiRecordSnapshot) 
                 object.install_chinook_transport();
             }
         }
-        object.chinook_ai = Some(ai_from_snapshot(&entry.ai));
+        object.chinook_ai = Some(entry.ai.clone());
         if entry.combat {
             object.is_combat_chinook_transport = true;
         }
@@ -457,25 +292,24 @@ mod derived_ai_idle_native_tests {
 #[cfg(test)]
 mod typed_wire_tests {
     use super::*;
+    use generals_sim::chinook::{ChinookAiState, ChinookFlightStatus, RappelJob};
 
     fn sample() -> ChinookAiRecordSnapshot {
+        let mut ai = ChinookAi::new_combat([-0.0, 2.0, 30.0]);
+        ai.flight_status = ChinookFlightStatus::DoingCombatDrop;
+        ai.state = ChinookAiState::DoCombatDrop;
+        ai.preferred_height = f32::MIN_POSITIVE;
+        ai.combat_drop_target = Some(12);
+        ai.rappel_into_jobs = vec![RappelJob {
+            rappeller: 13,
+            building: Some(12),
+            dest_y: 4.5,
+        }];
         ChinookAiRecordSnapshot {
             objects: vec![ChinookAiObjectSnapshot {
                 object_id: 9,
                 combat: true,
-                ai: ChinookAiStateSnapshot {
-                    flight_status: ChinookFlightStatus::DoingCombatDrop,
-                    state: ChinookAiState::DoCombatDrop,
-                    pos_bits: [(-0.0f32).to_bits(), 2.0f32.to_bits(), 30.0f32.to_bits()],
-                    preferred_height_bits: f32::MIN_POSITIVE.to_bits(),
-                    combat_drop_target: Some(12),
-                    rappel_into_jobs: vec![ChinookRappelJobSnapshot {
-                        rappeller: 13,
-                        building: Some(12),
-                        dest_y_bits: 4.5f32.to_bits(),
-                    }],
-                    ..Default::default()
-                },
+                ai,
             }],
         }
     }
@@ -483,9 +317,10 @@ mod typed_wire_tests {
     #[test]
     fn typed_state_restoration_preserves_exact_float_bits() {
         let typed = sample();
-        let state = &typed.objects[0].ai;
-        let runtime = ai_from_snapshot(state);
-        assert_eq!(ai_to_snapshot(&runtime), *state);
+        let bytes = generals_save::codec::encode(&typed).unwrap();
+        let decoded: ChinookAiRecordSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
+        assert_eq!(decoded, typed);
+        assert_eq!(decoded.objects[0].ai.pos[0].to_bits(), (-0.0f32).to_bits());
     }
 
     #[test]
@@ -494,14 +329,11 @@ mod typed_wire_tests {
         duplicate.objects.push(duplicate.objects[0].clone());
         assert!(validate_typed_payload(&duplicate).is_err());
         let mut nonfinite = sample();
-        nonfinite.objects[0].ai.pos_bits[1] = f32::INFINITY.to_bits();
+        nonfinite.objects[0].ai.pos[1] = f32::INFINITY;
         assert!(validate_typed_payload(&nonfinite).is_err());
         let mut bad_command = sample();
-        bad_command.objects[0].ai.pending_command = Some(ChinookPendingCommandSnapshot::MoveTo([
-            f32::NAN.to_bits(),
-            0,
-            0,
-        ]));
+        bad_command.objects[0].ai.pending_command =
+            Some(ChinookPendingCommand::MoveTo([f32::NAN, 0.0, 0.0]));
         assert!(validate_typed_payload(&bad_command).is_err());
         let mut duplicate_rappel = sample();
         let job = duplicate_rappel.objects[0].ai.rappel_into_jobs[0];

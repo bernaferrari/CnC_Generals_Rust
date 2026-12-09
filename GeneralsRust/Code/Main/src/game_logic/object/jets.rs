@@ -11,13 +11,10 @@ pub struct HostJetAi {
     /// C++ `m_attackersMissExpireFrame`.
     pub attackers_miss_expire_frame: u32,
     /// C++ `m_attackLocoExpireFrame`.
-    #[serde(default)]
     pub attack_loco_expire_frame: u32,
     /// C++ `AIUpdateInterface::getCurLocomotorSetType` residual for jets.
-    #[serde(default)]
     pub cur_locomotor_set: Option<String>,
     /// C++ `ALLOW_AIR_LOCO`. Ground taxi / hangar creation keeps this false.
-    #[serde(default)]
     pub allow_air_loco: bool,
 
     /// C++ `m_untargetableExpireFrame`.
@@ -32,7 +29,6 @@ pub struct HostJetAi {
     pub pending_resume: HostJetPendingResume,
     /// C++ `m_mostRecentCommand` object operand for a pending
     /// AICMD_ENTER/AICMD_GET_REPAIRED: the airfield the jet was ordered into.
-    #[serde(default)]
     pub pending_enter_airfield: Option<crate::game_logic::ObjectId>,
     /// C++ `TAKEOFF_IN_PROGRESS`.
     pub takeoff_in_progress: bool,
@@ -50,42 +46,33 @@ pub struct HostJetAi {
     pub takeoff_runway_end: Option<[f32; 3]>,
     pub takeoff_runway_dist: f32,
     /// C++ `JetOrHeliTaxiState` TAXI_FROM_HANGAR / TAXI_TO_TAKEOFF.
-    #[serde(default)]
     pub taxi_to_takeoff: bool,
     /// Runway-head waypoint used to start PauseBeforeTakeoff.
-    #[serde(default)]
     pub takeoff_runway_start: Option<[f32; 3]>,
     /// C++ `m_waitedForTaxiID` was-in-line latch captured at taxi start.
-    #[serde(default)]
     pub takeoff_waited_for_taxi: bool,
     /// C++ RETURNING_FOR_LANDING / LANDING / TAXI_FROM_LANDING.
     /// 0 none, 1 fly to approach, 2 land runway, 3 taxi to parking.
-    #[serde(default)]
     pub rtb_landing_phase: u8,
     /// C++ `m_afterburnerSound.isCurrentlyPlaying`.
-    #[serde(default)]
     pub afterburner_sound_playing: bool,
     /// C++ lock-on drawable world position.
     pub lockon_pos: Option<[f32; 3]>,
     pub lockon_hidden: bool,
     pub lockon_tick_pending: bool,
     /// C++ Xfer stores the authored template name and recreates the Drawable.
-    #[serde(default)]
     pub lockon_drawable_template: Option<String>,
     #[cfg(feature = "game_client")]
     #[serde(skip)]
     pub(crate) lockon_runtime: Option<NativeJetLockon>,
     /// C++ `JetTakeoffOrLandingState::m_landingSoundPlayed`.
-    #[serde(default)]
     pub landing_sound_played: bool,
     /// The inverse of C++ `m_enginesOn`. The constructor starts with engines on.
     pub(crate) engines_stopped: bool,
     /// Active C++ `JetOrHeliReloadAmmoState` duration and deadline.
-    #[serde(default)]
     pub(crate) airfield_rearm: Option<generals_sim::airfield_rearm::AirfieldRearm>,
     #[serde(skip)]
     pub(crate) circling_airfield_search: AirfieldSearchCadence,
-    #[serde(default)]
     pub(crate) producer_location: AircraftProducerLocation,
 }
 

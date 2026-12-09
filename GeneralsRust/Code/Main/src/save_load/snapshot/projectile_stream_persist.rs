@@ -13,13 +13,13 @@
 //! Restore replaces the live registry and never calls `add_projectile`, so
 //! a load cannot insert a retarget hole or re-create the trail.
 
-use crate::game_logic::{GameLogic, ObjectId};
+use crate::game_logic::GameLogic;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::combat::projectile_stream::{
     ProjectileStreamKey, ProjectileStreamRegistry, ProjectileStreamState,
 };
-use serde::{Deserialize, Serialize};
 
+pub type ProjectileStreamRecordSnapshot = (ProjectileStreamKey, ProjectileStreamState);
 
 pub(crate) fn capture_record(
     game_logic: &GameLogic,
@@ -47,51 +47,17 @@ pub(super) fn apply(
     Ok(())
 }
 
-/// Schema-92 typed projectile-stream row. Positional HashMap/bincode framing
-/// is not wire state; every point and target position keeps exact IEEE bits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectileStreamRecordSnapshot {
-    pub shooter: ObjectId,
-    pub slot: u8,
-    pub stream_name: String,
-    pub points_bits: Vec<[u32; 3]>,
-    pub target_id: Option<ObjectId>,
-    pub target_pos_bits: Option<[u32; 3]>,
-    pub last_frame: u32,
-}
-
 fn rows_to_streams(
     rows: &[ProjectileStreamRecordSnapshot],
 ) -> std::collections::HashMap<ProjectileStreamKey, ProjectileStreamState> {
-    rows.iter()
-        .map(|row| {
-            (
-                ProjectileStreamKey::new(row.shooter, row.slot),
-                ProjectileStreamState {
-                    stream_name: row.stream_name.clone(),
-                    points: row.points_bits.iter().map(|p| bits_to_vec3(*p)).collect(),
-                    target_id: row.target_id,
-                    target_pos: row.target_pos_bits.map(bits_to_vec3),
-                    last_frame: row.last_frame,
-                },
-            )
-        })
-        .collect()
+    rows.iter().cloned().collect()
 }
 
 fn registry_to_rows(registry: &ProjectileStreamRegistry) -> Vec<ProjectileStreamRecordSnapshot> {
     registry
         .snapshot()
         .into_iter()
-        .map(|(key, state)| ProjectileStreamRecordSnapshot {
-            shooter: key.shooter,
-            slot: key.slot,
-            stream_name: state.stream_name.clone(),
-            points_bits: state.points.iter().map(|p| vec3_to_bits(*p)).collect(),
-            target_id: state.target_id,
-            target_pos_bits: state.target_pos.map(vec3_to_bits),
-            last_frame: state.last_frame,
-        })
+        .map(|(key, state)| (key, state.clone()))
         .collect()
 }
 
@@ -99,41 +65,24 @@ pub(crate) fn validate_typed_payload(
     rows: &[ProjectileStreamRecordSnapshot],
 ) -> SaveLoadResult<()> {
     let mut keys = std::collections::HashSet::new();
-    for row in rows {
-        if row.shooter.0 == 0
-            || row.stream_name.is_empty()
-            || row.points_bits.len()
+    for (key, state) in rows {
+        if key.shooter.0 == 0
+            || state.stream_name.is_empty()
+            || state.points.len()
                 > generals_sim::combat::projectile_stream::MAX_PROJECTILE_STREAM
-            || row.target_id.is_some_and(|id| id.0 == 0)
-            || !keys.insert((row.shooter, row.slot))
+            || state.target_id.is_some_and(|id| id.0 == 0)
+            || !keys.insert(*key)
         {
             return Err(corrupted("invalid or duplicate projectile-stream row"));
         }
-        for point in &row.points_bits {
-            if point.iter().any(|bits| !f32::from_bits(*bits).is_finite()) {
-                return Err(corrupted("non-finite projectile-stream point"));
-            }
+        if state.points.iter().any(|point| !point.is_finite()) {
+            return Err(corrupted("non-finite projectile-stream point"));
         }
-        if row
-            .target_pos_bits
-            .is_some_and(|point| point.iter().any(|bits| !f32::from_bits(*bits).is_finite()))
-        {
+        if state.target_pos.is_some_and(|point| !point.is_finite()) {
             return Err(corrupted("non-finite projectile-stream target"));
         }
     }
     Ok(())
-}
-
-fn vec3_to_bits(point: glam::Vec3) -> [u32; 3] {
-    [point.x.to_bits(), point.y.to_bits(), point.z.to_bits()]
-}
-
-fn bits_to_vec3(bits: [u32; 3]) -> glam::Vec3 {
-    glam::Vec3::new(
-        f32::from_bits(bits[0]),
-        f32::from_bits(bits[1]),
-        f32::from_bits(bits[2]),
-    )
 }
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
@@ -236,20 +185,20 @@ mod tests {
 #[cfg(test)]
 mod typed_record_tests {
     use super::*;
+    use crate::game_logic::ObjectId;
+    use glam::Vec3;
 
     fn rows() -> Vec<ProjectileStreamRecordSnapshot> {
-        vec![ProjectileStreamRecordSnapshot {
-            shooter: ObjectId(7),
-            slot: 2,
-            stream_name: "DragonTankFlameStream".into(),
-            points_bits: vec![
-                [1.5f32.to_bits(), (-2.25f32).to_bits(), 4.0f32.to_bits()],
-                [0.0f32.to_bits(), (-0.0f32).to_bits(), 8.5f32.to_bits()],
-            ],
-            target_id: Some(ObjectId(9)),
-            target_pos_bits: None,
-            last_frame: 77,
-        }]
+        vec![(
+            ProjectileStreamKey::new(ObjectId(7), 2),
+            ProjectileStreamState {
+                stream_name: "DragonTankFlameStream".into(),
+                points: vec![Vec3::new(1.5, -2.25, 4.0), Vec3::new(0.0, -0.0, 8.5)],
+                target_id: Some(ObjectId(9)),
+                target_pos: None,
+                last_frame: 77,
+            },
+        )]
     }
 
     #[test]
@@ -257,7 +206,12 @@ mod typed_record_tests {
         let rows = rows();
         let mut registry = ProjectileStreamRegistry::new();
         registry.restore(rows_to_streams(&rows));
-        assert_eq!(registry_to_rows(&registry), rows);
+        let round_tripped = registry_to_rows(&registry);
+        assert_eq!(round_tripped, rows);
+        assert_eq!(
+            round_tripped[0].1.points[1].y.to_bits(),
+            (-0.0f32).to_bits()
+        );
     }
 
     #[test]
@@ -267,7 +221,7 @@ mod typed_record_tests {
         duplicate.push(rows[0].clone());
         assert!(validate_typed_payload(&duplicate).is_err());
         let mut malformed = rows;
-        malformed[0].points_bits[0][1] = f32::NAN.to_bits();
+        malformed[0].1.points[0].y = f32::NAN;
         assert!(validate_typed_payload(&malformed).is_err());
     }
 }

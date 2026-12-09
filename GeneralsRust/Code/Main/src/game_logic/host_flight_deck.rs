@@ -1230,7 +1230,7 @@ impl GameLogic {
             next_cleanup_frame: state.next_cleanup_frame,
             started_production_frame: state.started_production_frame,
             next_allowed_production_frame: state.next_allowed_production_frame,
-            designated_position_bits: state.designated_position.to_array().map(f32::to_bits),
+            designated_position: state.designated_position,
             next_launch_wave_frame: state.next_launch_wave_frame,
             ramp_up_frame: state.ramp_up_frame,
             catapult_system_frame: state.catapult_system_frame,
@@ -1272,7 +1272,7 @@ impl GameLogic {
             state.next_cleanup_frame = row.next_cleanup_frame;
             state.started_production_frame = row.started_production_frame;
             state.next_allowed_production_frame = row.next_allowed_production_frame;
-            state.designated_position = Vec3::from_array(row.designated_position_bits.map(f32::from_bits));
+            state.designated_position = row.designated_position;
             state.next_launch_wave_frame = row.next_launch_wave_frame;
             state.ramp_up_frame = row.ramp_up_frame;
             state.catapult_system_frame = row.catapult_system_frame;

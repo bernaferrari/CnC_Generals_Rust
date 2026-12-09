@@ -1,9 +1,10 @@
 //! Player-owned Strategy Center plan bonuses and the retail x86 CRC payload.
 
 use game_engine::common::system::xfer::{Xfer, XferVersion};
+use serde::{Deserialize, Serialize};
 
 /// The C++ BattlePlanBonuses row used by Player and BattlePlanUpdate.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct BattlePlanBonuses {
     pub armor_scalar: f32,
     pub sight_range_scalar: f32,

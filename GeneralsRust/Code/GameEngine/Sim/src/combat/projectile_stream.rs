@@ -15,7 +15,7 @@ pub const MAX_PROJECTILE_STREAM: usize = 20;
 /// C++ `INVALID_ID` hole written by `getAllPoints` as (0,0,0).
 pub const STREAM_HOLE: Vec3 = Vec3::ZERO;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectileStreamState {
     pub stream_name: String,
     pub points: Vec<Vec3>,

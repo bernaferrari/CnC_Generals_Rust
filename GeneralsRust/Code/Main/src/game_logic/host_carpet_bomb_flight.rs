@@ -46,7 +46,7 @@ pub enum CarpetBombDeliveryPhase {
 ///
 /// The payload objects are pre-created at launch and contained on the
 /// transport (`contained_by`); `payload_ids` retains them in release order.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CarpetBombTransportDelivery {
     pub transport_id: u32,
     pub source_id: u32,

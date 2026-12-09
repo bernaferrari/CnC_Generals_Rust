@@ -7,40 +7,15 @@
 //! Schema 72 records these orders as typed rows.
 
 use crate::game_logic::host_cleanup_area::HostCleanupAreaOrder;
-use crate::game_logic::{GameLogic, ObjectId};
+use crate::game_logic::GameLogic;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use glam::Vec3;
-use serde::{Deserialize, Serialize};
 
-/// Schema-72 typed CleanupHazard order. Vec3/move-range values retain exact
-/// IEEE bits; positional bincode framing is not typed state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CleanupHazardRecordSnapshot {
-    pub caster_id: ObjectId,
-    pub player_id: u32,
-    pub location_bits: [u32; 3],
-    pub move_range_bits: u32,
-    pub next_shot_frame: u32,
-}
-
-impl CleanupHazardRecordSnapshot {
-    fn location(self) -> Vec3 {
-        Vec3::new(
-            f32::from_bits(self.location_bits[0]),
-            f32::from_bits(self.location_bits[1]),
-            f32::from_bits(self.location_bits[2]),
-        )
-    }
-
-    fn move_range(self) -> f32 {
-        f32::from_bits(self.move_range_bits)
-    }
-}
+pub type CleanupHazardRecordSnapshot = HostCleanupAreaOrder;
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<Vec<CleanupHazardRecordSnapshot>>> {
-    let orders = capture(game_logic);
+    let orders = game_logic.cleanup_areas.orders().to_vec();
     if orders.is_empty() {
         return Ok(None);
     }
@@ -49,37 +24,9 @@ pub(super) fn capture_record(
 }
 
 pub(super) fn apply(rows: Option<&[CleanupHazardRecordSnapshot]>, game_logic: &mut GameLogic) {
-    game_logic.cleanup_areas.restore_orders(
-        rows.unwrap_or_default()
-            .iter()
-            .map(|order| HostCleanupAreaOrder {
-                caster_id: order.caster_id,
-                player_id: order.player_id,
-                location: order.location(),
-                move_range: order.move_range(),
-                next_shot_frame: order.next_shot_frame,
-            })
-            .collect(),
-    );
-}
-
-fn capture(game_logic: &GameLogic) -> Vec<CleanupHazardRecordSnapshot> {
     game_logic
         .cleanup_areas
-        .orders()
-        .iter()
-        .map(|order| CleanupHazardRecordSnapshot {
-            caster_id: order.caster_id,
-            player_id: order.player_id,
-            location_bits: [
-                order.location.x.to_bits(),
-                order.location.y.to_bits(),
-                order.location.z.to_bits(),
-            ],
-            move_range_bits: order.move_range.to_bits(),
-            next_shot_frame: order.next_shot_frame,
-        })
-        .collect()
+        .restore_orders(rows.unwrap_or_default().to_vec());
 }
 
 pub(super) fn validate_typed_payload(orders: &[CleanupHazardRecordSnapshot]) -> SaveLoadResult<()> {
@@ -88,11 +35,10 @@ pub(super) fn validate_typed_payload(orders: &[CleanupHazardRecordSnapshot]) -> 
         if order.caster_id.0 == 0 || !seen.insert(order.caster_id) {
             return Err(corrupted("invalid or duplicate caster Object"));
         }
-        if order.location().is_nan() || !order.location().is_finite() {
+        if !order.location.is_finite() {
             return Err(corrupted("nonfinite cleanup location"));
         }
-        let range = order.move_range();
-        if !range.is_finite() || range < 0.0 {
+        if !order.move_range.is_finite() || order.move_range < 0.0 {
             return Err(corrupted("invalid cleanup move range"));
         }
     }
@@ -106,6 +52,8 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_logic::ObjectId;
+    use glam::Vec3;
 
     fn order() -> HostCleanupAreaOrder {
         HostCleanupAreaOrder {
@@ -165,20 +113,18 @@ mod tests {
 
     #[test]
     fn typed_cleanup_hazard_payload_round_trips_exactly() {
-        let rows = vec![CleanupHazardRecordSnapshot {
+        let rows = vec![HostCleanupAreaOrder {
             caster_id: ObjectId(7),
             player_id: 1,
-            location_bits: [
-                120.0f32.to_bits(),
-                0x8000_0000, // -0.0 survives exactly
-                40.0f32.to_bits(),
-            ],
-            move_range_bits: 300.0f32.to_bits(),
+            location: Vec3::new(120.0, -0.0, 40.0),
+            move_range: 300.0,
             next_shot_frame: 88,
         }];
         let encoded = generals_save::codec::encode(&rows).unwrap();
-        let restored: Vec<CleanupHazardRecordSnapshot> = generals_save::codec::decode_exact(&encoded).unwrap();
+        let restored: Vec<CleanupHazardRecordSnapshot> =
+            generals_save::codec::decode_exact(&encoded).unwrap();
         assert_eq!(restored, rows);
+        assert_eq!(restored[0].location.y.to_bits(), (-0.0f32).to_bits());
     }
 
     #[test]
@@ -188,7 +134,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
         let rows = snapshot.lifecycle_records.cleanup_hazard.as_mut().unwrap();
-        rows.push(rows[0]);
+        rows.push(rows[0].clone());
         let mut receiving = GameLogic::new();
         receiving.frame = 913;
         let error = builder

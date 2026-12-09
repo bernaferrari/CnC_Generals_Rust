@@ -18,7 +18,7 @@ use partition_dirty::{PartitionObject, PartitionWork};
 pub const PARTITION_CELL_SIZE_RESIDUAL: f32 = 40.0;
 
 /// Last value/threat stamp for a live host object (C++ SightingInfo residual).
-#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HostPartitionAffectStamp {
     pub x: f32,
     pub z: f32,

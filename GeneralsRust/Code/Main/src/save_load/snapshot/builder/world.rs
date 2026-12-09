@@ -21,10 +21,7 @@ fn validate_flight_decks(snapshot: &WorldSnapshot, world: &GameLogic) -> SaveLoa
     for deck in &snapshot.airfield_parking.flight_decks {
         if !carriers.insert(deck.carrier_id)
             || deck.designated_command > 6
-            || deck
-                .designated_position_bits
-                .iter()
-                .any(|v| !f32::from_bits(*v).is_finite())
+            || !deck.designated_position.is_finite()
         {
             return Err(invalid());
         }

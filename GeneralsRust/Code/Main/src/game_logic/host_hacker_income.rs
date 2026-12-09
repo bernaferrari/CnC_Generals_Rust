@@ -26,7 +26,7 @@ use super::ObjectId;
 use super::VeterancyLevel;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Logic frames per second (host fixed step).
 pub const HACKER_LOGIC_FPS: f32 = 30.0;
@@ -260,7 +260,7 @@ pub const HACKER_UNIT_PACK_AUDIO: &str = "UnitPack";
 pub const HACKER_UNIT_CASH_PING_AUDIO: &str = "UnitCashPing";
 
 /// Host residual honesty + active hacking schedule.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HostHackerIncomeRegistry {
     /// Number of successful residual cash pings.
     pub deposits: u32,
@@ -273,75 +273,56 @@ pub struct HostHackerIncomeRegistry {
     /// Auto-starts when entering / contained in Internet Center.
     pub internet_center_auto_starts: u32,
     /// Floating cash text residual descriptors spawned this session.
-    #[serde(default)]
     pub floating_texts: Vec<HostHackerFloatingText>,
     /// Floating cash text residual spawn count (honesty).
-    #[serde(default)]
     pub floating_texts_total: u32,
     /// Floating cash text suppressed by STEALTHED local display gate residual.
-    #[serde(default)]
     pub floating_texts_suppressed: u32,
     /// Internet Center geometry scatter residual applications.
-    #[serde(default)]
     pub ic_scatter_applications: u32,
     /// Hackers currently residual-hacking (field command or IC).
-    active_hackers: HashSet<ObjectId>,
+    active_hackers: BTreeSet<ObjectId>,
     /// Next absolute logic frame each hacker may deposit.
-    next_deposit_frame: HashMap<ObjectId, u32>,
+    next_deposit_frame: BTreeMap<ObjectId, u32>,
     /// C++ UNPACKING / HACK_INTERNET / PACKING pose.
-    #[serde(default)]
-    pack_phase: HashMap<ObjectId, HackerInternetPhase>,
+    pack_phase: BTreeMap<ObjectId, HackerInternetPhase>,
     /// Frame when the current unpack/pack pose completes.
-    #[serde(default)]
-    pack_until_frame: HashMap<ObjectId, u32>,
+    pack_until_frame: BTreeMap<ObjectId, u32>,
     /// Command stored while PACKING (C++ `m_hasPendingCommand`). The `u32` is
     /// the original `AICommandParms` command source (C++ `m_pendingCommand`
     /// stores the full parms, so the replayed command keeps its source).
-    #[serde(default)]
-    pending_command: HashMap<ObjectId, (PendingHackerCommand, u32)>,
+    pending_command: BTreeMap<ObjectId, (PendingHackerCommand, u32)>,
 }
 
 impl HostHackerIncomeRegistry {
-    pub(crate) fn from_save_record(record: &crate::save_load::snapshot::HackerIncomeRegistrySnapshot) -> Self {
-        Self {
-            deposits: record.deposits,
-            cash_total: record.cash_total,
-            internet_center_deposits: record.internet_center_deposits,
-            field_starts: record.field_starts,
-            internet_center_auto_starts: record.internet_center_auto_starts,
-            floating_texts: record.floating_texts.iter().map(Into::into).collect(),
-            floating_texts_total: record.floating_texts_total,
-            floating_texts_suppressed: record.floating_texts_suppressed,
-            ic_scatter_applications: record.ic_scatter_applications,
-            active_hackers: record.active_hackers.iter().copied().collect(),
-            next_deposit_frame: record.next_deposit_frame.iter().copied().collect(),
-            pack_phase: record.pack_phase.iter().copied().collect(),
-            pack_until_frame: record.pack_until_frame.iter().copied().collect(),
-            pending_command: record
-                .pending_command
-                .iter()
-                .map(|(id, command, source)| (*id, ((*command).into(), *source)))
-                .collect(),
+    pub(crate) fn validate_save_state(&self) -> Result<(), &'static str> {
+        if self
+            .floating_texts
+            .iter()
+            .any(|text| text.hacker_id.0 == 0 || !text.position.is_finite())
+        {
+            return Err("invalid hacker floating-text row");
         }
-    }
-
-    pub(crate) fn into_save_record(self) -> crate::save_load::snapshot::HackerIncomeRegistrySnapshot {
-        crate::save_load::snapshot::HackerIncomeRegistrySnapshot {
-            deposits: self.deposits,
-            cash_total: self.cash_total,
-            internet_center_deposits: self.internet_center_deposits,
-            field_starts: self.field_starts,
-            internet_center_auto_starts: self.internet_center_auto_starts,
-            floating_texts: self.floating_texts.into_iter().map(Into::into).collect(),
-            floating_texts_total: self.floating_texts_total,
-            floating_texts_suppressed: self.floating_texts_suppressed,
-            ic_scatter_applications: self.ic_scatter_applications,
-            active_hackers: self.active_hackers.into_iter().collect(),
-            next_deposit_frame: self.next_deposit_frame.into_iter().collect(),
-            pack_phase: self.pack_phase.into_iter().collect(),
-            pack_until_frame: self.pack_until_frame.into_iter().collect(),
-            pending_command: self.pending_command.into_iter().map(|(id, (command, source))| (id, command.into(), source)).collect(),
+        if self.active_hackers.contains(&ObjectId(0))
+            || self.next_deposit_frame.contains_key(&ObjectId(0))
+            || self.pack_phase.contains_key(&ObjectId(0))
+            || self.pack_until_frame.contains_key(&ObjectId(0))
+            || self.pending_command.contains_key(&ObjectId(0))
+        {
+            return Err("invalid hacker object id");
         }
+        for (command, _) in self.pending_command.values() {
+            match command {
+                PendingHackerCommand::MoveTo(pos) if !pos.is_finite() => {
+                    return Err("non-finite pending hacker move");
+                }
+                PendingHackerCommand::Attack(id) if id.0 == 0 => {
+                    return Err("invalid pending hacker attack target");
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// C++ `HackInternetState` decrements its timer while it is positive and
@@ -617,7 +598,7 @@ impl HostHackerIncomeRegistry {
             .iter()
             .chain(self.next_deposit_frame.keys())
             .copied()
-            .collect::<HashSet<_>>()
+            .collect::<BTreeSet<_>>()
             .into_iter()
             .collect()
     }

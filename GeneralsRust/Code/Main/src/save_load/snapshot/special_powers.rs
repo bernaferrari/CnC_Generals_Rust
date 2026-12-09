@@ -11,73 +11,49 @@ pub struct SpecialPowerStrikeRegistrySnapshot {
     /// All strike records (queued / completed / cancelled), sorted by id on capture.
     pub strikes: Vec<HostSpecialPowerStrike>,
     /// Next residual radiation field id (NuclearMissile).
-    #[serde(default = "default_next_radiation_id")]
     pub next_radiation_id: u32,
     /// Active residual radiation fields (NuclearMissile impact residual).
-    #[serde(default)]
     pub radiation_fields: Vec<crate::game_logic::special_power_strikes::HostRadiationField>,
     /// Lifetime radiation fields spawned (honesty after prune).
-    #[serde(default)]
     pub radiation_fields_spawned_total: u32,
-    #[serde(default)]
     pub radiation_objects_spawned: u32,
     /// Lifetime radiation damage applications (honesty after prune).
-    #[serde(default)]
     pub radiation_damage_applications_total: u32,
     /// Next residual toxin field id (AnthraxBomb).
-    #[serde(default = "default_next_toxin_id")]
     pub next_toxin_id: u32,
     /// Active residual toxin fields (AnthraxBomb impact residual).
-    #[serde(default)]
     pub toxin_fields: Vec<crate::game_logic::special_power_strikes::HostToxinField>,
     /// Lifetime toxin fields spawned (honesty after prune).
-    #[serde(default)]
     pub toxin_fields_spawned_total: u32,
-    #[serde(default)]
     pub toxin_objects_spawned: u32,
     /// Lifetime toxin damage applications (honesty after prune).
-    #[serde(default)]
     pub toxin_damage_applications_total: u32,
     /// Next residual Spectre orbit field id (SpectreGunship).
-    #[serde(default = "default_next_orbit_id")]
     pub next_orbit_id: u32,
     /// Active residual Spectre orbit fields (SpectreGunship residual).
-    #[serde(default)]
     pub orbit_fields: Vec<crate::game_logic::special_power_strikes::HostSpectreOrbitField>,
     /// Lifetime orbit fields spawned (honesty after prune).
-    #[serde(default)]
     pub orbit_fields_spawned_total: u32,
     /// Lifetime orbit damage applications (honesty after prune).
-    #[serde(default)]
     pub orbit_damage_applications_total: u32,
     /// Next residual Particle Uplink beam field id (ParticleCannon).
-    #[serde(default = "default_next_beam_id")]
     pub next_beam_id: u32,
     /// Active residual Particle Uplink continuous beam fields.
-    #[serde(default)]
     pub beam_fields: Vec<crate::game_logic::special_power_strikes::HostParticleBeamField>,
     /// Lifetime beam fields spawned (honesty after prune).
-    #[serde(default)]
     pub beam_fields_spawned_total: u32,
-    #[serde(default)]
     pub beam_objects_spawned: u32,
     /// Lifetime beam damage applications (honesty after prune).
-    #[serde(default)]
     pub beam_damage_applications_total: u32,
     /// Next residual Particle Uplink remnant field id (DamagePulseRemnant).
-    #[serde(default = "default_next_remnant_id")]
     pub next_remnant_id: u32,
     /// Active residual Particle Uplink DamagePulseRemnant trail fields.
-    #[serde(default)]
     pub remnant_fields: Vec<crate::game_logic::special_power_strikes::HostParticleRemnantField>,
     /// Lifetime remnant fields spawned (honesty after prune).
-    #[serde(default)]
     pub remnant_fields_spawned_total: u32,
     /// Honesty: ParticleUplinkCannonTrailRemnant objects spawned.
-    #[serde(default)]
     pub remnant_objects_spawned: u32,
     /// Lifetime remnant damage applications (honesty after prune).
-    #[serde(default)]
     pub remnant_damage_applications_total: u32,
 }
 
@@ -117,26 +93,6 @@ impl SpecialPowerStrikeRegistrySnapshot {
         }
         Ok(())
     }
-}
-
-fn default_next_radiation_id() -> u32 {
-    1
-}
-
-fn default_next_toxin_id() -> u32 {
-    1
-}
-
-fn default_next_orbit_id() -> u32 {
-    1
-}
-
-fn default_next_beam_id() -> u32 {
-    1
-}
-
-fn default_next_remnant_id() -> u32 {
-    1
 }
 
 impl Default for SpecialPowerStrikeRegistrySnapshot {

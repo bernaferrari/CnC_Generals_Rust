@@ -128,7 +128,6 @@ pub struct ObjectRuntimeSnapshot {
     cur_locomotor_set: Option<String>,
     /// C++ Drawable::xfer `m_conditionState` MODELCONDITION_PANICKING
     /// (Drawable.cpp:4927), set by AIPanicState/chooseLocomotorSet(PANIC).
-    #[serde(default)]
     is_panicking: bool,
     /// Main's effective braking in host sec²; preserve explicit saved values.
     braking: f32,
