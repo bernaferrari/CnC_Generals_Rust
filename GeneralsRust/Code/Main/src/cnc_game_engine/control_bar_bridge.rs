@@ -185,7 +185,7 @@ impl CnCGameEngine {
                 command_type,
                 options,
                 weapon_slot,
-                max_shots_to_fire: _,
+                max_shots_to_fire,
                 object_name,
                 upgrade_name: _,
                 selected_object_ids,
@@ -200,6 +200,7 @@ impl CnCGameEngine {
                 command_type,
                 options,
                 weapon_slot,
+                max_shots_to_fire,
                 object_name.as_deref(),
                 &selected_object_ids,
                 player_id,
@@ -351,6 +352,7 @@ impl CnCGameEngine {
         command_type: LegacyCommandType,
         options: u32,
         weapon_slot: Option<u32>,
+        max_shots_to_fire: Option<i32>,
         object_name: Option<&str>,
         selected_object_ids: &[u32],
         player_id: u32,
@@ -537,9 +539,14 @@ impl CnCGameEngine {
             return;
         }
 
-        // GameClient represents FIRE_WEAPON as DoAttackObject.  A targetless
-        // button is only meaningful for the exact retail Demo tertiary suicide
-        // action; do not fire an arbitrary default weapon at a made-up target.
+        // C++ ControlBarCommandProcessing.cpp:799-808: targetless FIRE_WEAPON
+        // emits MSG_DO_WEAPON(weaponSlot, maxShotsToFire), which locks the slot
+        // temporarily and invokes groupAttackPosition(NULL, maxShotsToFire).
+        // Keep the Demo_Command_TertiarySuicide command variant for existing
+        // Demo suicide dispatch, and route all other targetless FIRE_WEAPON
+        // buttons (Command_BombTruckDetonateNow, Command_DetonateFakeBuilding,
+        // Command_DetonateConvoyTruckNuke, Slth_Command_BattleBusBuildSlthTrap,
+        // etc.) through CommandType::DoWeapon with WeaponTarget::None.
         if command_type == LegacyCommandType::DoAttackObject {
             if host_control_bar_is_exact_retail_button(command_name, "Demo_Command_TertiarySuicide")
             {
@@ -549,10 +556,10 @@ impl CnCGameEngine {
                     crate::command_system::CommandType::DemoTertiarySuicide,
                 );
             } else {
-                let _ = weapon_slot;
-                self.host_reject_control_bar_request(
-                    "targetless FIRE_WEAPON is not a legal host command",
-                );
+                match host_control_bar_targetless_weapon_command(weapon_slot, max_shots_to_fire) {
+                    Ok(command) => self.host_control_bar_queue_command(player_id, selected, command),
+                    Err(reason) => self.host_reject_control_bar_request(reason),
+                }
             }
             return;
         }
@@ -708,6 +715,22 @@ impl CnCGameEngine {
                     );
                     return;
                 }
+                // C++ ControlBarCommandProcessing.cpp:222-247: gate placement
+                // entry on TheBuildAssistant->canMakeUnit(obj, whatToBuild)
+                // and abort with the exact message / EVA on NO_MONEY,
+                // QUEUE_FULL, PARKING_PLACES_FULL, or MAXED_OUT_FOR_PLAYER.
+                if let Some(dozer_id) = selected
+                    .iter()
+                    .copied()
+                    .find(|id| self.ui_object_is_dozer(*id))
+                {
+                    let cmt = self
+                        .game_logic
+                        .can_make_unit_for_place(dozer_id, &template_name);
+                    if self.report_placement_can_make_failure(cmt) {
+                        return;
+                    }
+                }
                 self.begin_structure_placement_from_ui(&template_name);
                 self.interactive_playability.note_control_bar_construct_arm(
                     self.host_control_bar_evidence_eligible(physical_os_input),
@@ -834,8 +857,7 @@ impl CnCGameEngine {
                     self.arm_pending_unit_ability(ability);
                 }
                 Some(HostControlBarGenericTargetAction::AttackMove) => {
-                    self.pending_map_command = Some(PendingMapCommand::AttackMove);
-                    self.arm_radius_cursor_for_pending("ATTACK_CONTINUE_AREA");
+                    self.toggle_attack_move_from_ui();
                 }
                 Some(HostControlBarGenericTargetAction::Guard(mode)) => {
                     self.pending_map_command = Some(PendingMapCommand::Guard(mode));
@@ -1073,6 +1095,23 @@ enum HostControlBarGenericTargetAction {
 /// type is the authority for immediate behavior.  Unknown or incomplete
 /// legacy payloads reject at the bridge rather than being guessed into a
 /// different host action.
+fn host_control_bar_targetless_weapon_command(
+    weapon_slot: Option<u32>,
+    max_shots_to_fire: Option<i32>,
+) -> Result<crate::command_system::CommandType, &'static str> {
+    let Some(slot) = host_control_bar_weapon_slot(weapon_slot) else {
+        return Err("targetless FIRE_WEAPON button has no valid explicit slot");
+    };
+    let Some(max_shots_to_fire) = max_shots_to_fire else {
+        return Err("targetless FIRE_WEAPON button has no parsed MaxShotsToFire value");
+    };
+    Ok(crate::command_system::CommandType::DoWeapon {
+        weapon_slot: slot,
+        max_shots_to_fire,
+        target: crate::command_system::WeaponTarget::None,
+    })
+}
+
 fn host_control_bar_direct_action(
     command_type: LegacyCommandType,
     command_name: &str,
@@ -1763,6 +1802,32 @@ mod tests {
             ),
             Ok(HostControlBarGenericTargetAction::PlaceBeacon)
         ));
+    }
+
+    #[test]
+    fn targetless_fire_weapon_translates_to_do_weapon_none() {
+        // C++ ControlBarCommandProcessing.cpp:799-808: targetless FIRE_WEAPON
+        // (e.g. Command_BombTruckDetonateNow, Command_DetonateFakeBuilding,
+        // Command_DetonateConvoyTruckNuke, Slth_Command_BattleBusBuildSlthTrap)
+        // emits MSG_DO_WEAPON(slot, maxShotsToFire).
+        assert_eq!(
+            host_control_bar_targetless_weapon_command(Some(0), Some(1)),
+            Ok(crate::command_system::CommandType::DoWeapon {
+                weapon_slot: crate::command_system::WeaponSlot::Primary,
+                max_shots_to_fire: 1,
+                target: crate::command_system::WeaponTarget::None,
+            })
+        );
+        assert_eq!(
+            host_control_bar_targetless_weapon_command(Some(1), Some(-1)),
+            Ok(crate::command_system::CommandType::DoWeapon {
+                weapon_slot: crate::command_system::WeaponSlot::Secondary,
+                max_shots_to_fire: -1,
+                target: crate::command_system::WeaponTarget::None,
+            })
+        );
+        assert!(host_control_bar_targetless_weapon_command(None, Some(1)).is_err());
+        assert!(host_control_bar_targetless_weapon_command(Some(0), None).is_err());
     }
 
     #[test]

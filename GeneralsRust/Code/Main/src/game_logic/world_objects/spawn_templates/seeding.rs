@@ -760,6 +760,7 @@ impl GameLogic {
             ("fsblackmarket", KindOf::FSBlackMarket),
             ("fsadvancedtech", KindOf::FSAdvancedTech),
             ("techbasedefense", KindOf::TechBaseDefense),
+            ("canrappel", KindOf::CanRappel),
         ];
 
         for (token, kind) in mappings {

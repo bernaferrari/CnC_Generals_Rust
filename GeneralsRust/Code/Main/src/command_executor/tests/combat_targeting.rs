@@ -2443,3 +2443,46 @@ fn attack_team_persist_never_bleeds_into_same_faction_team() {
         Some("AIGroup.AttackTeam.GLA_TargetSquad")
     );
 }
+
+#[test]
+fn targetless_do_weapon_locks_slot_and_attacks_own_position() {
+    use super::CommandExecutor;
+    use crate::command_system::{CommandResult, WeaponSlot, WeaponTarget};
+    use crate::game_logic::{AIState, GameLogic, KindOf, Team, ThingTemplate, Weapon};
+    use glam::Vec3;
+
+    let mut logic = GameLogic::new();
+    let mut t = ThingTemplate::new("BombTruckDetonateTest");
+    t.add_kind_of(KindOf::Vehicle)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(200.0);
+    logic.templates.insert("BombTruckDetonateTest".into(), t);
+
+    let pos = Vec3::new(42.0, 0.0, 17.0);
+    let unit_id = logic
+        .create_object("BombTruckDetonateTest", Team::GLA, pos)
+        .unwrap();
+    {
+        let unit = logic.host_object_mut(unit_id).unwrap();
+        crate::fixture_content::arm_slot_with_stats(
+            unit,
+            0,
+            Weapon {
+                damage: 500.0,
+                range: 100.0,
+                ..Weapon::default()
+            },
+        );
+    }
+
+    let mut exec = CommandExecutor::new(&mut logic, 0);
+    let result = exec
+        .execute_weapon(&[unit_id], &WeaponSlot::Primary, 1, &WeaponTarget::None)
+        .expect("execute_weapon succeeds");
+    assert_eq!(result, CommandResult::Success);
+
+    let unit = logic.host_object(unit_id).unwrap();
+    assert_eq!(unit.ai_state(), AIState::AttackingGround);
+    assert_eq!(unit.target_location, Some(pos));
+    assert_eq!(unit.max_shots_to_fire, 1);
+}

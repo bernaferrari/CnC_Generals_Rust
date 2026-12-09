@@ -1183,6 +1183,7 @@ impl PresentationFrame {
             residual.moving = ro.moving;
             residual.has_production = !ro.production_queue.is_empty();
             residual.occupant_count = ro.occupant_count as usize;
+            residual.rappeller_count = self.host_rappeller_count(ro);
             residual.hacking_packing_or_unpacking = ro.hacking_packing_or_unpacking;
             residual.overcharge_active = ro.overcharge_enabled;
             residual.special_power_in_use = ro.using_ability;
@@ -1600,14 +1601,15 @@ impl PresentationFrame {
     }
 
     fn host_rappeller_count(&self, ro: &RenderableObject) -> usize {
+        if ro.rappeller_count > 0 {
+            return ro.rappeller_count as usize;
+        }
         ro.garrisoned_units
             .iter()
-            .filter(|id| match self.objects.iter().find(|o| o.id == **id) {
-                Some(o) => {
-                    !o.destroyed
-                        && (o.kind_of.contains(&crate::game_logic::KindOf::Infantry) || o.is_unit)
-                }
-                None => true,
+            .filter(|id| {
+                self.objects.iter().find(|o| o.id == **id).is_some_and(|o| {
+                    !o.destroyed && o.kind_of.contains(&crate::game_logic::KindOf::CanRappel)
+                })
             })
             .count()
     }

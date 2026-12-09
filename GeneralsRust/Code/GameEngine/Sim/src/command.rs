@@ -501,6 +501,10 @@ impl PowerTarget {
 pub enum WeaponTarget {
     Location(Vec3),
     Object(ObjectId),
+    /// C++ `MSG_DO_WEAPON` (GameLogicDispatch.cpp:494-506): targetless
+    /// `FIRE_WEAPON` button (e.g. Bomb Truck detonate, Fake Building detonate,
+    /// Battle Bus trap, Convoy Truck nuke) attacks each member's own location.
+    None,
 }
 
 /// Target types for combat drops

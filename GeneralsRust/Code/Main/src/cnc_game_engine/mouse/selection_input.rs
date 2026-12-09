@@ -1168,6 +1168,10 @@ impl CnCGameEngine {
         if self.pending_map_command.take().is_some() {
             // C++ SelectionXlat.cpp:1007-1013 — RMB cancel is silent.
             self.clear_radius_cursor_overlays();
+            #[cfg(feature = "game_client")]
+            if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+                ui.clear_attack_move_to_mode();
+            }
             return true;
         }
         if self.pending_structure_placement.is_some() {

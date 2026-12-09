@@ -762,6 +762,19 @@ impl PresentationFrame {
                 } else {
                     auth_occupants.unwrap_or(obj.occupants.len().min(u16::MAX as usize) as u16)
                 },
+                rappeller_count: if garrison_hide_from_local {
+                    0
+                } else {
+                    obj.contained_unit_ids()
+                        .iter()
+                        .filter(|id| {
+                            logic.host_object(**id).is_some_and(|occupant| {
+                                occupant.is_alive() && occupant.is_kind_of(KindOf::CanRappel)
+                            })
+                        })
+                        .count()
+                        .min(u16::MAX as usize) as u16
+                },
                 production_queue: obj
                     .building_data
                     .as_ref()

@@ -398,6 +398,9 @@ impl CnCGameEngine {
             return;
         }
         let _ = self.pending_map_command.take();
+        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+            ui.clear_attack_move_to_mode();
+        }
         // C++ GUICommandTranslator.cpp:471-473: keep selection for one
         // alternate-mouse blank LMB after a completed non-context GUI command.
         self.host_set_prevent_left_click_deselection(true);
@@ -778,6 +781,30 @@ impl CnCGameEngine {
             .clear_radius_overlay();
     }
 
+    /// C++ `MSG_META_TOGGLE_ATTACKMOVE` (`ControlBarCommandProcessing.cpp:608`,
+    /// `CommandXlat.cpp:3178`): toggle attack-move mode on/off and mirror it on
+    /// `InGameUISubsystem`. The mode clears once a map command executes
+    /// (`CommandXlat.cpp:3690,3762`, `ControlBarCallback.cpp:309`).
+    pub(super) fn toggle_attack_move_from_ui(&mut self) {
+        if matches!(
+            self.pending_map_command,
+            Some(PendingMapCommand::AttackMove)
+        ) {
+            self.pending_map_command = None;
+            self.clear_radius_cursor_overlays();
+            if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+                ui.clear_attack_move_to_mode();
+            }
+        } else {
+            self.cancel_structure_placement_from_ui();
+            self.pending_map_command = Some(PendingMapCommand::AttackMove);
+            self.arm_radius_cursor_for_pending("ATTACK_CONTINUE_AREA");
+            if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+                ui.set_attack_move_to_mode(true);
+            }
+        }
+    }
+
     pub(super) fn sync_pending_map_command_radius_cursor(&mut self) {
         let Some(kind) = self.pending_map_command.clone() else {
             // Keep structure placement path separate; clear only if no pending map cmd.
@@ -867,6 +894,10 @@ impl CnCGameEngine {
         self.cancel_structure_placement_from_ui();
         self.pending_map_command = None;
         self.clear_radius_cursor_overlays();
+        #[cfg(feature = "game_client")]
+        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+            ui.clear_attack_move_to_mode();
+        }
         let (facing, footprint) = self.game_logic.placement_preview_facts(template_name);
         self.game_hud_mut()
             .construction_panel
@@ -1116,14 +1147,13 @@ impl CnCGameEngine {
         }
         #[cfg(feature = "game_client")]
         {
-            self.game_client
+            let ui = self
+                .game_client
                 .in_game_ui_subsystem_mut()
-                .expect("receiving InGameUI initialized")
-                .clear_pending_command();
-            self.game_client
-                .in_game_ui_subsystem_mut()
-                .expect("receiving InGameUI initialized")
-                .clear_pending_special_power();
+                .expect("receiving InGameUI initialized");
+            ui.clear_attack_move_to_mode();
+            ui.clear_pending_command();
+            ui.clear_pending_special_power();
         }
     }
 
@@ -2849,11 +2879,12 @@ impl CnCGameEngine {
         // activation plays UnitSpecificSound with the local player index.
         play_named_command_button_unit_specific_sound(self, command_name);
 
-        // C++ ControlBar: AttackMove/Guard/SetRally wait for map click residual.
+        // C++ ControlBar: AttackMove toggles InGameUI::m_attackMoveToMode
+        // (ControlBarCommandProcessing.cpp:608 -> CommandXlat.cpp:3178), and
+        // clears after the map click (CommandXlat.cpp:3690, 3762).
         match command_type {
             crate::command_system::CommandType::AttackMoveTo { .. } => {
-                self.pending_map_command = Some(PendingMapCommand::AttackMove);
-                self.arm_radius_cursor_for_pending("ATTACK_CONTINUE_AREA");
+                self.toggle_attack_move_from_ui();
                 return;
             }
             crate::command_system::CommandType::Guard { mode, .. } => {

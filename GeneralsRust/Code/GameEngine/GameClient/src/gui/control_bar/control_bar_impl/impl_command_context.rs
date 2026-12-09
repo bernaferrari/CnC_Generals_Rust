@@ -1944,8 +1944,8 @@ fn leftover_presentation_queue_or_drop_restricted(
         command.command_type,
         CommandType::CombatDropAtLocation | CommandType::CombatDropAtObject
     ) && entry
-        .map(|e| e.occupant_count as usize)
-        .unwrap_or(bar.presentation_availability.occupant_count)
+        .map(|e| e.rappeller_count as usize)
+        .unwrap_or(bar.presentation_availability.rappeller_count)
         == 0
     {
         return true;

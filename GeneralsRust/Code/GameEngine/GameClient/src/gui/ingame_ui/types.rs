@@ -960,6 +960,8 @@ pub struct PresentationUnitCatalogEntry {
     pub max_garrison: u16,
     /// Wave 1030: occupant count residual for dual-world structure inventory.
     pub occupant_count: u16,
+    /// C++ `getRappellerCount`: contained occupants with `KINDOF_CAN_RAPPEL`.
+    pub rappeller_count: u16,
     /// Wave 1031: OCL timer residual seconds for dual-world ControlBar OclTimer context.
     pub ocl_timer_seconds: u32,
     /// Wave 1033: sold residual for dual-world ControlBar clear (C++ OBJECT_STATUS_SOLD).

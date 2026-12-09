@@ -693,6 +693,7 @@ impl CnCGameEngine {
                             // Wave 1030: garrison residual for dual-world structure inventory.
                             max_garrison: (o.max_garrison as u32).min(u16::MAX as u32) as u16,
                             occupant_count: (o.occupant_count as u32).min(u16::MAX as u32) as u16,
+                            rappeller_count: o.rappeller_count,
                             // Wave 1031: OCL timer residual for dual-world ControlBar OclTimer.
                             ocl_timer_seconds: o.ocl_timer_seconds,
                             // Wave 1033: sold residual for dual-world ControlBar clear.

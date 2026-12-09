@@ -1138,6 +1138,7 @@ impl<'a> CommandExecutor<'a> {
         let (target_id, at_location) = match target {
             WeaponTarget::Object(id) => (Some(*id), false),
             WeaponTarget::Location(_) => (None, true),
+            WeaponTarget::None => (None, false),
         };
         let voice =
             self.game_logic
@@ -1164,6 +1165,9 @@ impl<'a> CommandExecutor<'a> {
             }
             WeaponTarget::Location(pos) => {
                 self.order_group_attack_position(units, Some(*pos), max_shots_to_fire, true)?
+            }
+            WeaponTarget::None => {
+                self.order_group_attack_position(units, None, max_shots_to_fire, true)?
             }
         };
         if ordered {

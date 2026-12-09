@@ -13,6 +13,9 @@ pub struct PresentationAvailabilityResidual {
     pub completed_upgrades: Vec<String>,
     pub has_production: bool,
     pub occupant_count: usize,
+    /// C++ `getRappellerCount` (`ControlBarCommand.cpp:972-987`): contained
+    /// occupants carrying `KINDOF_CAN_RAPPEL`.
+    pub rappeller_count: usize,
     pub hacking_packing_or_unpacking: bool,
     pub dock_open: bool,
     /// C++ Strategy Center BattlePlanUpdate present.
@@ -313,6 +316,7 @@ mod presentation_availability_tests {
             construction_percent: 1.0,
             max_garrison: 0,
             occupant_count: 0,
+            rappeller_count: 0,
             ocl_timer_seconds: 0,
             sold: false,
             script_unsellable: false,
@@ -459,6 +463,27 @@ mod presentation_availability_tests {
         assert!(leftover_presentation_common_restricted(&bar, &evac, None));
         bar.presentation_availability.occupant_count = 2;
         assert!(!leftover_presentation_common_restricted(&bar, &evac, None));
+
+        // C++ ControlBarCommand.cpp:972-987,1337-1342: COMBATDROP checks
+        // KINDOF_CAN_RAPPEL count, not total occupant_count.
+        let drop = button(CommandType::CombatDropAtLocation);
+        bar.presentation_availability.rappeller_count = 0;
+        assert!(
+            leftover_presentation_queue_or_drop_restricted(&bar, &drop, None),
+            "transport with non-rappelling occupants only must restrict COMBATDROP"
+        );
+        let mut entry = catalog_entry(Vec::new());
+        entry.occupant_count = 2;
+        entry.rappeller_count = 0;
+        assert!(
+            leftover_presentation_queue_or_drop_restricted(&bar, &drop, Some(&entry)),
+            "catalog entry with occupants but 0 rappellers must restrict COMBATDROP"
+        );
+        entry.rappeller_count = 1;
+        assert!(
+            !leftover_presentation_queue_or_drop_restricted(&bar, &drop, Some(&entry)),
+            "catalog entry with >=1 rappeller must allow COMBATDROP"
+        );
 
         let hack = button(CommandType::InternetHack);
         bar.presentation_availability.hacking_packing_or_unpacking = true;

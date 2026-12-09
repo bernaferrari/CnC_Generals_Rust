@@ -252,6 +252,9 @@ pub enum KindOf {
     /// valuation penalizes these exactly like FS_BASE_DEFENSE
     /// (AIPlayer.cpp:1297). Append-only host KindOf save ordinal.
     TechBaseDefense,
+    /// C++ `KINDOF_CAN_RAPPEL` (bit 39). Rappelling infantry counted by
+    /// `ControlBarCommand.cpp:972-987` for `COMBATDROP` availability.
+    CanRappel,
 }
 
 impl KindOf {
@@ -353,6 +356,7 @@ impl KindOf {
         KindOf::RevealsEnemyPaths,
         KindOf::IgnoreDockingBones,
         KindOf::TechBaseDefense,
+        KindOf::CanRappel,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -453,6 +457,7 @@ impl KindOf {
             Self::RevealsEnemyPaths => "RevealsEnemyPaths",
             Self::IgnoreDockingBones => "IgnoreDockingBones",
             Self::TechBaseDefense => "TechBaseDefense",
+            Self::CanRappel => "CanRappel",
         }
     }
 
@@ -500,6 +505,7 @@ impl KindOf {
             "REVEALS_ENEMY_PATHS" | "REVEALSENEMYPATHS" => Some(Self::RevealsEnemyPaths),
             "IGNORE_DOCKING_BONES" | "IGNOREDOCKINGBONES" => Some(Self::IgnoreDockingBones),
             "TECH_BASE_DEFENSE" | "TECHBASEDEFENSE" => Some(Self::TechBaseDefense),
+            "CAN_RAPPEL" | "CANRAPPEL" => Some(Self::CanRappel),
 
             "DRONE" => Some(Self::Drone),
             _ => None,

@@ -353,6 +353,10 @@ pub struct RenderableObject {
     pub path_index: u16,
     /// Host occupant_count residual (transport/contain).
     pub occupant_count: u16,
+    /// C++ `getRappellerCount` (`ControlBarCommand.cpp:972-987`): contained
+    /// live occupants carrying `KINDOF_CAN_RAPPEL`.
+    #[serde(default)]
+    pub rappeller_count: u16,
     /// Structure production queue residual (empty for non-buildings).
     pub production_queue: Vec<PresentationProductionItem>,
     /// Wave 986: host BuildingData production pause residual.

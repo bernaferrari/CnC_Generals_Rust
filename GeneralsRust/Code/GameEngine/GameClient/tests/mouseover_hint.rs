@@ -30,6 +30,7 @@ fn catalog_unit(id: u32, template: &str) -> PresentationUnitCatalogEntry {
         construction_percent: 0.0,
         max_garrison: 0,
         occupant_count: 0,
+        rappeller_count: 0,
         ocl_timer_seconds: 0,
         sold: false,
         script_unsellable: false,

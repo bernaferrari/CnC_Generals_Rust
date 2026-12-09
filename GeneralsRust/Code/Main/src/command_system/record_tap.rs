@@ -558,6 +558,7 @@ fn game_command_to_message(command: &GameCommand) -> Option<GameMessage> {
                 WeaponTarget::Object(id) => {
                     GameMessageType::DoWeaponAtObject(slot, object_id_to_message(*id))
                 }
+                WeaponTarget::None => GameMessageType::DoWeapon(slot),
             }
         }
         Evacuate => GameMessageType::Evacuate,
@@ -745,6 +746,11 @@ fn game_message_to_host_command(message: &GameMessage) -> Option<GameCommand> {
                 target: PowerTarget::Object(object_id_from_message(*target)),
             }
         }
+        DoWeapon(slot) => CommandType::DoWeapon {
+            weapon_slot: weapon_slot_from_id(*slot),
+            max_shots_to_fire: -1,
+            target: WeaponTarget::None,
+        },
         DoWeaponAtLocation(slot, coord) => CommandType::DoWeapon {
             weapon_slot: weapon_slot_from_id(*slot),
             max_shots_to_fire: -1,

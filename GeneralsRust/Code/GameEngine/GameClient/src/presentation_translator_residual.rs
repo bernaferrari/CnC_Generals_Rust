@@ -32,6 +32,8 @@ pub struct TranslatorCatalogEntry {
     pub max_garrison: u16,
     /// Wave 1030: occupant count residual.
     pub occupant_count: u16,
+    /// C++ `getRappellerCount`: contained occupants with `KINDOF_CAN_RAPPEL`.
+    pub rappeller_count: u16,
     /// Wave 1031: OCL timer residual seconds.
     pub ocl_timer_seconds: u32,
     /// Wave 1033: sold residual.

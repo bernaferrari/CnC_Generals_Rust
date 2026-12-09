@@ -415,13 +415,9 @@ impl CnCGameEngine {
                 if matches!(
                     self.pending_map_command,
                     Some(PendingMapCommand::AttackMove)
-                ) {
-                    self.pending_map_command = None;
-                    self.clear_radius_cursor_overlays();
-                } else if !self.ui_selected_ids(self.current_player_id).is_empty() {
-                    self.cancel_structure_placement_from_ui();
-                    self.pending_map_command = Some(PendingMapCommand::AttackMove);
-                    self.arm_radius_cursor_for_pending("ATTACK_CONTINUE_AREA");
+                ) || !self.ui_selected_ids(self.current_player_id).is_empty()
+                {
+                    self.toggle_attack_move_from_ui();
                 }
             }
             Key::Character(c)
