@@ -309,12 +309,18 @@ impl AnimatedModel {
         match mode {
             AnimationMode::Manual => frame, // Don't auto-advance
             AnimationMode::Loop => {
-                let new_frame = frame + delta_frames;
-                if new_frame >= num_frames {
-                    new_frame % num_frames
-                } else {
-                    new_frame
+                // C++ animobj.cpp ANIM_MODE_LOOP wraps by subtracting N-1,
+                // so the final frame is transient and the period is N-1.
+                let last = num_frames - 1.0;
+                let mut new_frame = frame + delta_frames;
+                if new_frame >= last {
+                    new_frame -= last;
+                    // If it is still too far out, reset
+                    if new_frame >= last {
+                        new_frame = 0.0;
+                    }
                 }
+                new_frame
             }
             AnimationMode::Once => {
                 let new_frame = frame + delta_frames;
@@ -347,12 +353,18 @@ impl AnimatedModel {
                 }
             }
             AnimationMode::LoopBackwards => {
-                let new_frame = frame - delta_frames;
+                // C++ animobj.cpp ANIM_MODE_LOOP_BACKWARDS wraps by adding
+                // N-1: crossing below zero lands on N-2, not N-1.
+                let last = num_frames - 1.0;
+                let mut new_frame = frame - delta_frames;
                 if new_frame < 0.0 {
-                    num_frames + (new_frame % num_frames)
-                } else {
-                    new_frame
+                    new_frame += last;
+                    // If it is still too far out, reset
+                    if new_frame < 0.0 {
+                        new_frame = last;
+                    }
                 }
+                new_frame
             }
             AnimationMode::OnceBackwards => {
                 let new_frame = frame - delta_frames;

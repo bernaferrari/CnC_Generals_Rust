@@ -1168,7 +1168,7 @@ impl GameClient {
         if let Some(asset_manager) = self.subsystem_manager.asset_manager.as_ref() {
             let resolver = Arc::new(AnimationDurationResolver::new(Arc::clone(asset_manager)));
             let _ = register_animation_metadata_hook(Arc::new(move |animation_name| {
-                resolver.get_duration_ms(animation_name)
+                resolver.get_metadata(animation_name)
             }));
         }
 

@@ -10,6 +10,10 @@ pub struct W3DAnimationInfo {
     /// Natural duration in milliseconds
     pub natural_duration_ms: Real,
 
+    /// Real clip length in frames (C++ HAnimClass::Get_Num_Frames).
+    /// Zero means unresolved; populated from the W3D chunk header.
+    pub num_frames: i32,
+
     /// Whether this is an idle animation (picks random anim when complete)
     pub is_idle_anim: bool,
 }
@@ -20,6 +24,7 @@ impl W3DAnimationInfo {
             name,
             distance_covered,
             natural_duration_ms: 0.0, // Calculated from animation data
+            num_frames: 0,            // Calculated from animation data
             is_idle_anim: is_idle,
         }
     }

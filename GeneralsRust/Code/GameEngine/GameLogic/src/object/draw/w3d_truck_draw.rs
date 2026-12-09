@@ -1136,11 +1136,15 @@ mod tests {
         for truck in [&mut first, &mut peer] {
             truck.base.update_model_condition_state(condition);
             assert!(truck.base.has_bound_animation());
-            let last = truck.base.anim_frame_count() - 1;
-            truck.base.set_animation_frame(last);
+            // C++ setAnimationFrame switches the HLOD to ANIM_MODE_MANUAL, so
+            // a scrubbed clip can never tick to completion; this test drives
+            // the three-frame ONCE clip (100ms) to completion naturally.
             assert!(!truck.base.current_animation_complete());
         }
-        first.do_draw_module(&Matrix3D::IDENTITY, &frozen);
+        // Three frames at speed 1.0: frame 0 -> 1 -> 2 (last) -> complete.
+        for _ in 0..3 {
+            first.do_draw_module(&Matrix3D::IDENTITY, &frozen);
+        }
         assert!(
             first.base.current_animation_complete(),
             "CPP base Draw executes before camera freeze"
@@ -1149,7 +1153,9 @@ mod tests {
             !peer.base.current_animation_complete(),
             "peer state is not advanced"
         );
-        peer.do_draw_module(&Matrix3D::IDENTITY, &hidden_physics);
+        for _ in 0..3 {
+            peer.do_draw_module(&Matrix3D::IDENTITY, &hidden_physics);
+        }
         assert!(
             peer.base.current_animation_complete(),
             "CPP base Draw also precedes ShowClientPhysics=false"

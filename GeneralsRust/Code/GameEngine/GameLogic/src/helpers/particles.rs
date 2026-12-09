@@ -301,7 +301,16 @@ pub struct TerrainUnitMovedInfo {
 
 pub type TerrainUnitMovedHook = Arc<dyn Fn(TerrainUnitMovedInfo) + Send + Sync>;
 pub type TerrainTreeHook = Arc<dyn Fn(TerrainTreeEvent) + Send + Sync>;
-pub type AnimationMetadataHook = Arc<dyn Fn(&str) -> Option<Real> + Send + Sync>;
+/// W3D clip metadata mirrored from the client asset layer. `num_frames` is
+/// the real HAnimClass::Get_Num_Frames() of the clip; `duration_ms` is the
+/// natural playback duration. Both come from the same chunk header.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AnimationMetadata {
+    pub duration_ms: Real,
+    pub num_frames: i32,
+}
+
+pub type AnimationMetadataHook = Arc<dyn Fn(&str) -> Option<AnimationMetadata> + Send + Sync>;
 
 pub fn register_scorch_hook(hook: ScorchHook) -> bool {
     let Some(services) = crate::system::engine_stores::try_active_services() else {

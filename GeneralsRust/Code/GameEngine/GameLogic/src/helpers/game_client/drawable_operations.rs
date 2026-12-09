@@ -1159,7 +1159,7 @@ impl TheGameClient {
         }
     }
 
-    pub fn get_animation_duration_ms(&self, animation_name: &str) -> Option<Real> {
+    pub fn get_animation_metadata(&self, animation_name: &str) -> Option<crate::helpers::AnimationMetadata> {
         let hook = get_animation_metadata_hook()?;
         if animation_name.trim().is_empty() {
             return None;

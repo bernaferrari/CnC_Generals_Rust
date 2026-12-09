@@ -103,8 +103,13 @@ pub struct W3DModelDraw {
     /// Whether animation is paused
     pause_animation: bool,
 
-    /// Current animation mode
-    animation_mode: i32,
+    /// HLOD-mirror animation mode saved before a pause (C++ m_animationMode).
+    animation_mode: AnimMode,
+
+    /// HLOD-mirror animation mode currently in force. Scrubbing
+    /// (setAnimationFrame) and pausing switch this to MANUAL, exactly like
+    /// C++ Set_Animation on the render object.
+    current_anim_mode: AnimMode,
 
     /// Current animation frame index tracked by the logic-side draw runtime.
     current_anim_frame: i32,
@@ -187,7 +192,8 @@ impl W3DModelDraw {
             shadow_enabled: true,
             hide_headlights: false,
             pause_animation: false,
-            animation_mode: 0,
+            animation_mode: AnimMode::Loop,
+            current_anim_mode: AnimMode::Manual,
             current_anim_frame: 0,
             current_anim_num_frames: DEFAULT_ANIMATION_FRAMES,
             current_anim_complete: true,
@@ -397,8 +403,18 @@ impl W3DModelDraw {
     }
 
     /// C++ `isAnimationComplete` / `W3DModelDraw` cur-anim finished.
+    /// animobj.cpp Is_Animation_Complete reports completion only for
+    /// ONCE / ONCE_BACKWARDS; MANUAL (paused or scrubbed) and the looping
+    /// modes never complete, so no next-state or idle restart runs.
     pub fn current_animation_complete(&self) -> bool {
-        self.current_anim_complete
+        if self.which_anim_in_cur_state < 0 {
+            // No live clip: matches C++ isAnimationComplete(NULL) == true.
+            return self.current_anim_complete;
+        }
+        match self.current_anim_mode {
+            AnimMode::Once | AnimMode::OnceBackwards => self.current_anim_complete,
+            _ => false,
+        }
     }
 
     /// Visual hooks for this module's owning Drawable world. Only legacy
@@ -546,13 +562,17 @@ impl W3DModelDraw {
     }
 
     fn animation_total_frames(&self, state: &ModelConditionInfo) -> i32 {
-        // Native clip length only. Duration overrides become a playback
-        // multiplier (C++ Set_Animation_Frame_Rate_Multiplier), not a
-        // rewritten frame count.
+        // Native clip length only: the real HAnimClass::Get_Num_Frames()
+        // (C++ W3DModelDraw.cpp:2163,2176,2186). Duration overrides become a
+        // playback multiplier (C++ Set_Animation_Frame_Rate_Multiplier), not
+        // a rewritten frame count.
         if self.which_anim_in_cur_state >= 0
             && (self.which_anim_in_cur_state as usize) < state.animations.len()
         {
             let anim = &state.animations[self.which_anim_in_cur_state as usize];
+            if anim.num_frames > 0 {
+                return anim.num_frames;
+            }
             if anim.natural_duration_ms > 0.0 {
                 let frames = (anim.natural_duration_ms / MSEC_PER_LOGICFRAME_REAL).round() as i32;
                 return frames.max(1);
@@ -568,17 +588,17 @@ impl W3DModelDraw {
         let Some(anim) = state.animations.get(anim_index) else {
             return;
         };
-        if anim.natural_duration_ms > 0.0 || anim.name.is_empty() {
+        if (anim.natural_duration_ms > 0.0 && anim.num_frames > 0) || anim.name.is_empty() {
             return;
         }
 
         let Some(client) = TheGameClient::get() else {
             return;
         };
-        let Some(duration_ms) = client.get_animation_duration_ms(anim.name.as_str()) else {
+        let Some(metadata) = client.get_animation_metadata(anim.name.as_str()) else {
             return;
         };
-        if duration_ms <= 0.0 {
+        if metadata.duration_ms <= 0.0 {
             return;
         }
         drop(state);
@@ -586,7 +606,10 @@ impl W3DModelDraw {
         if let Some(mut state) = self.resolve_state_mut(state_ref) {
             if let Some(anim) = state.animations.get_mut(anim_index) {
                 if anim.natural_duration_ms <= 0.0 {
-                    anim.natural_duration_ms = duration_ms;
+                    anim.natural_duration_ms = metadata.duration_ms;
+                }
+                if anim.num_frames <= 0 {
+                    anim.num_frames = metadata.num_frames;
                 }
             }
         }
@@ -969,6 +992,18 @@ impl W3DModelDraw {
             return;
         }
         self.pause_animation = pause;
+        // C++ setPauseAnimation switches the HLOD to ANIM_MODE_MANUAL while
+        // paused and restores the saved mode on resume, but only when a clip
+        // is actually playing (Peek_Animation_And_Info non-null).
+        if self.which_anim_in_cur_state < 0 {
+            return;
+        }
+        if pause {
+            self.animation_mode = self.current_anim_mode;
+            self.current_anim_mode = AnimMode::Manual;
+        } else {
+            self.current_anim_mode = self.animation_mode;
+        }
     }
 
     fn hide_all_headlights(&mut self) {

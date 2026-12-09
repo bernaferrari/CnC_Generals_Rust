@@ -27,7 +27,15 @@ fn advance_anim_mode(
     for _ in 0..steps {
         match mode {
             AnimMode::Loop => {
-                current = (current + 1).rem_euclid(num_frames);
+                // C++ animobj.cpp ANIM_MODE_LOOP wraps by subtracting N-1,
+                // so the last frame is transient and the period is N-1.
+                current += 1;
+                if current >= last {
+                    current -= last;
+                }
+                if current >= last {
+                    current = 0;
+                }
                 complete = false;
             }
             AnimMode::LoopPingPong => {
@@ -55,7 +63,12 @@ fn advance_anim_mode(
                 complete = false;
             }
             AnimMode::LoopBackwards => {
+                // C++ animobj.cpp ANIM_MODE_LOOP_BACKWARDS wraps by adding
+                // N-1: from frame 0 the clip jumps to N-2, not N-1.
                 current -= 1;
+                if current < 0 {
+                    current += last;
+                }
                 if current < 0 {
                     current = last;
                 }
@@ -112,6 +125,11 @@ impl W3DModelDraw {
         if self.which_anim_in_cur_state < 0 {
             return;
         }
+        // C++ W3DModelDraw.cpp:3797-3806 calls Set_Animation(animHandle, frame)
+        // with no mode, and rendobj.h defaults anim_mode to ANIM_MODE_MANUAL:
+        // scrubbing pins the clip at that frame until the next state-driven
+        // Set_Animation, and MANUAL never reports complete.
+        self.current_anim_mode = AnimMode::Manual;
         // One-shot Set_Animation(handle, frame). Do not latch manual_frame.
         self.animation_override.manual_frame = None;
         if self.current_anim_num_frames > 0 {
@@ -133,14 +151,17 @@ impl W3DModelDraw {
     }
 
     fn tick_animation_with_speed(&mut self) {
-        if self.pause_animation {
+        // Pause and scrubbing both surface as ANIM_MODE_MANUAL on the HLOD
+        // (C++ setPauseAnimation / setAnimationFrame); MANUAL never advances
+        // and accumulates nothing, so resuming picks up where the clip froze.
+        if self.current_anim_mode == AnimMode::Manual {
             return;
         }
         let animation = self.current_state().and_then(|state| {
             if self.which_anim_in_cur_state < 0 || state.animations.is_empty() {
                 None
             } else {
-                Some((self.animation_total_frames(&state).max(1), state.anim_mode))
+                Some((self.animation_total_frames(&state).max(1), self.current_anim_mode))
             }
         });
         let Some((num_frames, anim_mode)) = animation else {

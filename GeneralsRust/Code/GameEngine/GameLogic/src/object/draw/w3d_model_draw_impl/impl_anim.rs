@@ -390,6 +390,10 @@ impl W3DModelDraw {
         }
         self.anim_frame_accumulator = 0.0;
         self.anim_direction = 1;
+        // C++ Set_Animation(animHandle, startFrame, m_curState->m_mode):
+        // starting a state animation re-arms the HLOD mode, clearing any
+        // MANUAL freeze left by scrubbing or pausing.
+        self.current_anim_mode = anim_mode;
         self.current_anim_complete = false;
     }
 
@@ -686,23 +690,10 @@ impl W3DModelDraw {
             }
         });
 
-        let mut anim_mode = self
-            .current_state()
-            .map(|s| match s.anim_mode {
-                AnimMode::Manual => 0,
-                AnimMode::Loop => 1,
-                AnimMode::Once => 2,
-                AnimMode::LoopPingPong => 3,
-                AnimMode::LoopBackwards => 4,
-                AnimMode::OnceBackwards => 5,
-            })
-            .unwrap_or(0);
-        // C++ `setPauseAnimation` switches the HLod to `ANIM_MODE_MANUAL`
-        // and restores the previous mode on resume.
-        if self.pause_animation {
-            self.animation_mode = anim_mode;
-            anim_mode = 0;
-        }
+        // The mirror mode already tracks every HLOD Set_Animation transition:
+        // state-start modes, ANIM_MODE_MANUAL while paused, and the MANUAL
+        // freeze after a setAnimationFrame scrub.
+        let anim_mode = anim_mode_to_i32(self.current_anim_mode);
 
         let frames = self.current_anim_num_frames.max(1);
         let anim_time = if frames <= 1 {

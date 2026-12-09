@@ -711,7 +711,9 @@ mod tests {
             advance_anim_mode(AnimMode::LoopPingPong, frame, 5, 1, direction);
         assert_eq!(frame, last - 1);
         assert_eq!(direction, -1);
-        let (wrapped, _, _) = advance_anim_mode(AnimMode::Loop, last, 5, 1, 1);
+        // C++ ANIM_MODE_LOOP wraps with period N-1: stepping onto the final
+        // frame (index N-1) subtracts N-1, landing back on frame 0.
+        let (wrapped, _, _) = advance_anim_mode(AnimMode::Loop, last - 1, 5, 1, 1);
         assert_eq!(wrapped, 0);
     }
 
