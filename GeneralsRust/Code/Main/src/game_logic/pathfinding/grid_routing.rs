@@ -221,7 +221,7 @@ impl PathfindingGrid {
 
     pub fn occupancy_extra_cost(&self, pos: GridPos, seeker_is_infantry: bool) -> u32 {
         match self.occupancy_cost(pos, seeker_is_infantry, None) {
-            None => u32::MAX / 8,
+            None => OCCUPANCY_REJECT_COST,
             Some(c) => (c * 10.0) as u32, // crate A* uses integer COST_DIAGONAL=14
         }
     }
@@ -1926,7 +1926,6 @@ impl PathfindingGrid {
                         g_score.insert(key, g);
                         let f = g + heuristic(link);
                         open.push(std::cmp::Reverse((f, g, link.x, link.y, in_dir)));
-                        cell_count += 1;
                     }
                 }
             }
@@ -1935,7 +1934,7 @@ impl PathfindingGrid {
                 let nx = cx + dx;
                 let ny = cy + dy;
                 let nc = GridPos::new(nx, ny);
-                if !self.is_valid_pos(nc) || closed.contains(&(nx, ny, i as i32)) {
+                if !self.is_valid_pos(nc) {
                     continue;
                 }
                 if Self::skip_diagonal_if_squeezed(i, &neighbor_flags) {
@@ -1947,6 +1946,12 @@ impl PathfindingGrid {
                     continue;
                 }
                 neighbor_flags[i] = true;
+                // C++ allocateInfo returns true for an already-allocated cell,
+                // and checkPathCost increments cellCount before the open/closed
+                // cost comparison. Every valid neighbor therefore consumes the
+                // 500-cell budget, including already-visited and non-improving
+                // states (AIPathfind.cpp:8573-8589, 1261-1268).
+                cell_count += 1;
                 // C++ costSoFar: diagonal moves cost more; pinched cells add
                 // 1*COST_DIAGONAL; direction changes add 4/8/16 by turn angle.
                 let mut step = if i >= 4 { COST_DIAG } else { COST_ORTHO };
@@ -1968,13 +1973,12 @@ impl PathfindingGrid {
                 }
                 let ng = g + step;
                 let key = (nx, ny, i as i32);
-                if g_score.get(&key).is_some_and(|&og| ng >= og) {
+                if closed.contains(&key) || g_score.get(&key).is_some_and(|&og| ng >= og) {
                     continue;
                 }
                 g_score.insert(key, ng);
                 let f = ng + heuristic(nc);
                 open.push(std::cmp::Reverse((f, ng, nx, ny, i as i32)));
-                cell_count += 1;
             }
         }
         MAX_COST

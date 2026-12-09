@@ -14,30 +14,38 @@ pub(super) struct MovementFootprint {
 struct MovementCheck {
     ally_fixed: bool,
     ally_moving: bool,
+    /// C++ `!checkForMovement(...) || info.enemyFixed` at the caller. Enemy-fixed
+    /// cells still carry any ally costs accumulated during the scan; tunneling
+    /// may expand them even though they do not clear the tunneling state.
+    movement_invalid: bool,
 }
 
 impl MovementFootprint {
-    /// C++ `checkForMovement`: `None` when off the map or `enemyFixed`.
+    /// C++ `checkForMovement` plus its caller's `enemyFixed` test. The scan
+    /// always returns the occupancy facts gathered before the rejection so a
+    /// tunneling search can preserve C++'s ally surcharges.
     fn check(
         &self,
         grid: &PathfindingGrid,
         position: GridPos,
         layer: PathfindLayerEnum,
-    ) -> Option<MovementCheck> {
+    ) -> MovementCheck {
         let mut check = MovementCheck {
             ally_fixed: false,
             ally_moving: false,
+            movement_invalid: false,
         };
         let above = self.radius + i32::from(self.center_in_cell);
         let xs = position.x - self.radius..position.x + above;
         let ys = position.y - self.radius..position.y + above;
         if xs.is_empty() || ys.is_empty() {
-            return Some(check);
+            return check;
         }
         if !grid.is_valid_pos(GridPos::new(xs.start, ys.start))
             || !grid.is_valid_pos(GridPos::new(xs.end - 1, ys.end - 1))
         {
-            return None;
+            check.movement_invalid = true;
+            return check;
         }
         if layer.is_elevated() {
             for x in xs {
@@ -45,7 +53,9 @@ impl MovementFootprint {
                     if let Some((position, goal)) =
                         grid.occupancy_unit_ids(GridPos::new(x, y), layer)
                     {
-                        self.check_occupant(grid, position, goal, &mut check)?;
+                        if self.check_occupant(grid, position, goal, &mut check) {
+                            return check;
+                        }
                     }
                 }
             }
@@ -58,46 +68,55 @@ impl MovementFootprint {
                 let start = row + xs.start as usize;
                 let end = row + xs.end as usize;
                 for (offset, &position) in grid.occ_pos_unit[start..end].iter().enumerate() {
-                    if position != 0 {
-                        self.check_occupant(
+                    if position != 0
+                        && self.check_occupant(
                             grid,
                             position,
                             grid.occ_goal_unit[start + offset],
                             &mut check,
-                        )?;
+                        )
+                    {
+                        return check;
                     }
                 }
             }
         }
-        Some(check)
+        check
     }
 
+    /// Returns true when C++ `checkForMovement` returns false immediately
+    /// (a fixed ally without an AI update). Enemy-fixed cells only mark the
+    /// footprint invalid and the scan continues, as in C++.
     fn check_occupant(
         &self,
         grid: &PathfindingGrid,
         position: u32,
         goal: u32,
         check: &mut MovementCheck,
-    ) -> Option<()> {
+    ) -> bool {
         let Some(occupant) = grid.position_occupant_facts(position, self.mover.0) else {
-            return Some(());
+            return false;
         };
         if position != goal {
             check.ally_moving |= occupant.allied;
         } else if !(self.is_infantry && occupant.infantry) {
             if occupant.allied {
+                if !occupant.has_ai {
+                    check.movement_invalid = true;
+                    return true;
+                }
                 check.ally_fixed = true;
             } else if !occupant.can_crush {
-                return None;
+                check.movement_invalid = true;
             }
         }
-        Some(())
+        false
     }
 
     /// `examineNeighboringCells` occupancy cost in C++ cost units
     /// (AIPathfind.cpp:6241-6291): `allyMoving` within 10 cells of the start
-    /// and any `allyFixedCount` each add `3*COST_DIAGONAL`; `enemyFixed`
-    /// skips the cell.
+    /// and any `allyFixedCount` each add `3*COST_DIAGONAL`; invalid footprints
+    /// are rejected unless the caller is tunneling.
     pub(super) fn cost(
         &self,
         grid: &PathfindingGrid,
@@ -114,7 +133,21 @@ impl MovementFootprint {
         position: GridPos,
         layer: PathfindLayerEnum,
     ) -> Option<(i32, bool)> {
-        let check = self.check(grid, position, layer)?;
+        let (cost, ally_fixed, movement_invalid) =
+            self.cost_ally_block_and_invalid(grid, position, layer);
+        (!movement_invalid).then_some((cost, ally_fixed))
+    }
+
+    /// Occupancy cost and validity separated. C++ tunneling still expands a
+    /// cell when the footprint is invalid, but the invalid footprint must not
+    /// clear `m_isTunneling` (AIPathfind.cpp:6241-6249).
+    pub(super) fn cost_ally_block_and_invalid(
+        &self,
+        grid: &PathfindingGrid,
+        position: GridPos,
+        layer: PathfindLayerEnum,
+    ) -> (i32, bool, bool) {
+        let check = self.check(grid, position, layer);
         let near = (position.x - self.start.x).abs() < 10 && (position.y - self.start.y).abs() < 10;
         let mut cost = 0;
         if check.ally_moving && near {
@@ -123,7 +156,7 @@ impl MovementFootprint {
         if check.ally_fixed {
             cost += 3 * COST_DIAGONAL as i32;
         }
-        Some((cost, check.ally_fixed))
+        (cost, check.ally_fixed, check.movement_invalid)
     }
 
     pub(super) fn blocked_by_ally(
@@ -132,18 +165,18 @@ impl MovementFootprint {
         position: GridPos,
         layer: PathfindLayerEnum,
     ) -> bool {
-        self.check(grid, position, layer).is_some_and(|check| check.ally_fixed)
+        self.check(grid, position, layer).ally_fixed
     }
 
-    /// The line-seed callback aborts on `enemyFixed` or any `allyFixedCount`
-    /// (AIPathfind.cpp:6034-6050).
+    /// The line-seed callback aborts when the movement check is invalid or any
+    /// `allyFixedCount` is present (AIPathfind.cpp:6034-6050).
     pub(super) fn line_seed_clear(
         &self,
         grid: &PathfindingGrid,
         position: GridPos,
         layer: PathfindLayerEnum,
     ) -> bool {
-        self.check(grid, position, layer)
-            .is_some_and(|check| !check.ally_fixed)
+        let check = self.check(grid, position, layer);
+        !check.movement_invalid && !check.ally_fixed
     }
 }

@@ -752,6 +752,48 @@ fn tunnel_route(
 }
 
 #[test]
+fn tunneling_expands_through_consecutive_occupancy_rejections() {
+    // AIPathfind.cpp:6241-6249: enemyFixed/invalid footprints do not clear
+    // m_isTunneling, but tunneling still expands through them. If the first
+    // rejected footprint wrongly cleared tunneling, the second one is dropped.
+    let mut pf = AStarPathfinder::new(10, 8);
+    let start = GridCoord::new(3, 3);
+    let occupied1 = GridCoord::new(4, 3);
+    let occupied2 = GridCoord::new(5, 3);
+    let exit = GridCoord::new(6, 3);
+    pf.set_cell_type(start, PathfindCellType::Obstacle);
+    let extra = |cell: GridCoord, _layer: PathfindLayerEnum| {
+        if cell == occupied1 || cell == occupied2 {
+            OCCUPANCY_REJECT_COST
+        } else {
+            0
+        }
+    };
+    let allowed = |cell| [start, occupied1, occupied2, exit].contains(&cell);
+
+    let (path, _) = pf
+        .find_path_ex5(
+            start,
+            exit,
+            SURFACE_GROUND,
+            false,
+            100,
+            false,
+            None,
+            Some(&extra as &dyn Fn(GridCoord, PathfindLayerEnum) -> u32),
+            false,
+            None,
+            None,
+            None,
+            false,
+            true,
+            Some(&allowed as &dyn Fn(GridCoord) -> bool),
+        )
+        .expect("tunneling must cross consecutive invalid footprints");
+    assert_eq!(path, [start, occupied1, occupied2, exit]);
+}
+
+#[test]
 fn tunnel_surcharge_keeps_the_invalid_branch_behind_the_exit() {
     // AIPathfind.cpp:6259 charges an invalid tunnel step 10 extra orthogonal steps.
     let mut pf = AStarPathfinder::new(12, 12);

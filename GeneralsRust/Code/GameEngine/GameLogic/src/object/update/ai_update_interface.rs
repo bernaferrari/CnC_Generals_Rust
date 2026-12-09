@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
+use crate::ai::states::AIStateType;
 use crate::ai::turret::TurretAI;
 use crate::common::{
     AsciiString, Bool, Coord3D, FormationID, ICoord2D, INVALID_ID, Int, KindOf,
@@ -1366,7 +1367,10 @@ impl AIUpdateInterface {
             return false;
         }
 
-        if !self.is_doing_ground_movement() {
+        let Some(other_snapshot) = Self::other_collision_snapshot(other_id) else {
+            return false;
+        };
+        if !self.is_doing_ground_movement() || !other_snapshot.ground {
             return false;
         }
 
@@ -1374,6 +1378,10 @@ impl AIUpdateInterface {
         if self_moving {
             let blocked = self.blocked_by(other_id);
             if blocked {
+                // AIUpdate.cpp:1436-1442 — panic bounces before blocked state.
+                if self.owner_is_panicking_infantry() {
+                    return true;
+                }
                 self.is_blocked = true;
                 let max_speed = self.calculate_max_blocked_speed(other_id);
                 if max_speed < self.cur_max_blocked_speed {
@@ -1386,9 +1394,59 @@ impl AIUpdateInterface {
                     self.is_blocked_and_stuck = true;
                 }
             }
+        } else if self.is_ai_dead
+            && self.owner_is_infantry()
+            && self.other_can_squish_owner(other_id)
+        {
+            // AIUpdate.cpp:1528-1534 — dead infantry get pushed by crushers.
+            return true;
         }
 
         false
+    }
+
+    fn owner_is_infantry(&self) -> bool {
+        if dual_world_registry_unavailable() {
+            return false;
+        }
+        OBJECT_REGISTRY
+            .with_object(self.owner_object_id, |obj| obj.is_kind_of(KindOf::Infantry))
+            .unwrap_or(false)
+    }
+
+    fn owner_is_panicking_infantry(&self) -> bool {
+        if dual_world_registry_unavailable() {
+            return false;
+        }
+        OBJECT_REGISTRY
+            .with_object(self.owner_object_id, |obj| {
+                if !obj.is_kind_of(KindOf::Infantry) {
+                    return false;
+                }
+                obj.get_ai()
+                    .and_then(|ai| {
+                        ai.try_lock()
+                            .ok()
+                            .and_then(|guard| guard.get_current_state_id())
+                    })
+                    == Some(AIStateType::Panic as u32)
+            })
+            .unwrap_or(false)
+    }
+
+    fn other_can_squish_owner(&self, other_id: ObjectID) -> bool {
+        if dual_world_registry_unavailable() {
+            return false;
+        }
+        OBJECT_REGISTRY
+            .with_object(self.owner_object_id, |owner| {
+                OBJECT_REGISTRY
+                    .with_object(other_id, |other| {
+                        other.can_crush_or_squish(owner, CrushSquishTestType::TestSquishOnly)
+                    })
+                    .unwrap_or(false)
+            })
+            .unwrap_or(false)
     }
 
     fn normalize_relative_angle(mut angle: Real) -> Real {
@@ -2423,6 +2481,7 @@ mod tests {
         dead: bool,
         path_destination: Option<Coord3D>,
         frames_blocked: u32,
+        state: Option<u32>,
     }
 
     impl crate::modules::AIUpdateInterface for CollisionAi {
@@ -2456,6 +2515,10 @@ mod tests {
 
         fn get_num_frames_blocked(&self) -> u32 {
             self.frames_blocked
+        }
+
+        fn get_current_state_id(&self) -> Option<u32> {
+            self.state
         }
     }
 
@@ -2933,6 +2996,60 @@ mod tests {
         assert_eq!(ai.get_blocked_frames(), 1);
         assert_eq!(ai.cur_max_blocked_speed, 0.0);
         assert!(ai.is_blocked_and_stuck());
+    }
+
+    #[test]
+    fn process_collision_panicking_infantry_applies_force_before_blocked_latch() {
+        let owner_id = 7_420;
+        let other_id = 7_421;
+        let (owner, _owner_cleanup) = register_collision_object(
+            owner_id,
+            Coord3D::ZERO,
+            0.0,
+            Some(CollisionAi {
+                ground: true,
+                state: Some(AIStateType::Panic as u32),
+                ..CollisionAi::default()
+            }),
+        );
+        let mut owner_template =
+            crate::common::DefaultThingTemplate::new("PanickingInfantry".to_string());
+        owner_template.add_kind_of(KindOf::Infantry);
+        owner
+            .write()
+            .unwrap()
+            .set_template_for_test(Arc::new(owner_template));
+
+        let (other, _other_cleanup) = register_collision_object(
+            other_id,
+            Coord3D::new(20.0, 0.0, 0.0),
+            std::f32::consts::PI,
+            Some(CollisionAi {
+                ground: true,
+                ..CollisionAi::default()
+            }),
+        );
+        let mut other_template =
+            crate::common::DefaultThingTemplate::new("BlockingVehicle".to_string());
+        other_template.add_kind_of(KindOf::Vehicle);
+        other
+            .write()
+            .unwrap()
+            .set_template_for_test(Arc::new(other_template));
+
+        let mut ai = AIUpdateInterface::new_for_object(
+            ModuleDataHandle::new(AIUpdateModuleData::default()),
+            owner_id,
+        );
+        ai.cur_locomotor_tag = 1;
+        ai.cur_locomotor_surfaces = SURFACE_GROUND;
+        ai.cur_max_blocked_speed = AI_FAST_AS_POSSIBLE;
+        ai.is_moving = true;
+        ai.path = Some(vec![Coord3D::new(100.0, 0.0, 0.0)]);
+
+        assert!(ai.process_collision(other_id));
+        assert!(!ai.is_blocked());
+        assert_eq!(ai.get_blocked_frames(), 0);
     }
 
     #[test]

@@ -7,8 +7,8 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use generals_sim::pathfinding::{
     AStarPathfinder, COST_DIAGONAL, GridCoord, LAYER_Z_CLOSE_ENOUGH_F, MAX_PATH_ITERATIONS,
-    PathfindCellType, PathfindLayerEnum, SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE,
-    SURFACE_WATER,
+    OCCUPANCY_REJECT_COST, PathfindCellType, PathfindLayerEnum, SURFACE_AIR, SURFACE_CLIFF,
+    SURFACE_GROUND, SURFACE_RUBBLE, SURFACE_WATER,
 };
 
 pub(crate) use generals_sim::pathfinding::MAX_PENDING_PATH_REQUESTS;
@@ -243,6 +243,9 @@ pub(crate) struct RestoredGroundGoal {
 #[derive(Clone, Copy, Debug, Default)]
 struct OccupantFacts {
     allied: bool,
+    /// Live `Object::getAI() != NULL` (checked for fixed allies by
+    /// `checkForMovement`, AIPathfind.cpp:5038-5042).
+    has_ai: bool,
     infantry: bool,
     can_crush: bool,
     /// Live `Object::getCrushableLevel` (read by `clearCellForDiameter`).

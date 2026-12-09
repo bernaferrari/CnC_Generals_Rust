@@ -1802,8 +1802,13 @@ fn process_collision_impl<A: AIUpdateInterface + ?Sized>(
             let us = collision_object_state(object, ai);
             let them = collision_object_state(other, &*other_ai);
             if collision_blocked_by(&us, &them, can_crush) {
-                // C++ panicking infantry bounce off other humans; the Rust
-                // port has no AI_PANIC state, so that branch cannot occur.
+                // AIUpdate.cpp:1436-1442 — panicking infantry bounce before the
+                // blocked latch.
+                if object.is_kind_of(KindOf::Infantry)
+                    && ai.get_current_state_id() == Some(crate::ai::states::AIStateType::Panic as u32)
+                {
+                    return true;
+                }
                 ai.set_is_blocked(true); // we are blocked.
                 if other_moving && other_ai.is_waiting_for_path() {
                     return false; // let them get their path;

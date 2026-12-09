@@ -719,18 +719,23 @@ impl PathfindingSystem {
                 }
                 // C++ examineNeighboringCells runs checkForMovement over the
                 // mover's full footprint (AIPathfind.cpp:4990-5075, 6238-6248):
-                // enemyFixed rejects, allyMoving within 10 cells of the start
-                // and any allyFixedCount each add 3*COST_DIAGONAL, fixed
-                // infantry admits infantry, and crushable enemies are free.
+                // enemyFixed rejects outside tunneling, allyMoving within 10
+                // cells of the start and any allyFixedCount each add
+                // 3*COST_DIAGONAL, fixed infantry admits infantry, and crushable
+                // enemies are free. Rejections carry the already-accumulated
+                // ally cost above the sentinel so tunneling can expand them.
                 if let Some(fp) = footprint {
-                    return match fp.cost(grid, pos, layer) {
-                        None => u32::MAX / 8,
-                        Some(cost) => cost as u32,
+                    let (cost, _, invalid) = fp.cost_ally_block_and_invalid(grid, pos, layer);
+                    let cost = cost as u32;
+                    return if invalid {
+                        OCCUPANCY_REJECT_COST.saturating_add(cost)
+                    } else {
+                        cost
                     };
                 }
                 // The seeker object is gone: fall back to the one-cell scan.
                 match grid.occupancy_cost_on_layer(pos, seeker_inf, Some(start), layer) {
-                    None => u32::MAX / 8,
+                    None => OCCUPANCY_REJECT_COST,
                     Some(cost) => (cost * 10.0).round() as u32,
                 }
             };

@@ -49,7 +49,7 @@ mod route;
 mod schedule;
 mod zones;
 
-pub use astar::{AStarPathfinder, SearchPathNode};
+pub use astar::{AStarPathfinder, OCCUPANCY_REJECT_COST, SearchPathNode};
 pub use cell::{
     COST_DIAGONAL, COST_ORTHOGONAL, CellFlags, GridCoord, LAYER_LAST, LAYER_WALL,
     LAYER_Z_CLOSE_ENOUGH_F, LocomotorSurfaceTypeMask, MAX_FRAMES_AHEAD, MAX_PATH_ITERATIONS,

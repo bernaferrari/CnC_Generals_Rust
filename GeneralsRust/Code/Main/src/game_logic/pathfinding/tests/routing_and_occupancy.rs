@@ -115,6 +115,60 @@ fn ground_route_rechecks_live_occupant_relationship_in_the_same_frame() {
     assert!(!reaches_goal(query(&mut finder, &world)));
 }
 
+/// cnc-372h / AIPathfind.cpp:5038-5042: a fixed ally with no AI update is a
+/// hard footprint rejection, not the ordinary fixed-ally surcharge.
+#[test]
+fn fixed_ally_without_ai_update_rejects_the_footprint() {
+    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
+
+    let start = Vec3::new(15.0, 0.0, 55.0);
+    let goal = Vec3::new(105.0, 0.0, 55.0);
+    let occupied = Vec3::new(55.0, 0.0, 55.0);
+    let ground = PathfindingGround::Flat(0.0);
+    let route = |blocker_has_ai: bool| {
+        let mut mover_template = ThingTemplate::new("NoAiCorridorMover");
+        mover_template.add_kind_of(KindOf::Vehicle).set_health(100.0);
+        sphere(&mut mover_template, 2.0);
+        let mut mover = Object::new(mover_template, ObjectId(1), Team::USA);
+        mover.set_position(start);
+
+        let mut blocker_template = ThingTemplate::new("NoAiCorridorBlocker");
+        blocker_template.add_kind_of(KindOf::Vehicle).set_health(100.0);
+        blocker_template.set_authored_ai_update_interface(Some(blocker_has_ai));
+        sphere(&mut blocker_template, 2.0);
+        let mut blocker = Object::new(blocker_template, ObjectId(2), Team::USA);
+        blocker.set_position(occupied);
+
+        let mut finder = PathfindingSystem::new(120.0, 110.0);
+        for y in (0..11).filter(|y| *y != 5) {
+            for x in 0..12 {
+                finder.grid.set_cell_type(GridPos::new(x, y), PathfindCellType::Impassable);
+            }
+        }
+        finder.grid.rebuild_path_zones();
+        stamp_position(&mut finder.grid, &blocker);
+        finder.set_adjust_goal(false);
+        let objects = registered_path_fixture([(mover.id, mover), (blocker.id, blocker)]);
+        finder.find_path_ex_surfaces(
+            start,
+            goal,
+            objects.read(),
+            false,
+            SURFACE_GROUND,
+            false,
+            Some(ObjectId(1)),
+            &ground,
+        )
+    };
+
+    assert!(
+        route(false).is_none(),
+        "a fixed allied vehicle without an AI update must reject the only corridor"
+    );
+    let with_ai = route(true).expect("a fixed allied AI vehicle is cost-only");
+    assert!(with_ai.blocked_by_ally);
+}
+
 #[test]
 fn optimizer_line_stops_successfully_at_map_edge_but_checks_intermediate_cells() {
     let mut grid = open_grid(2, 2);
@@ -1888,6 +1942,31 @@ fn check_path_cost_straight_line_passes_group_gate() {
     );
     let bad = g.check_path_cost(SURFACE_GROUND, false, Vec3::new(-100.0, 0.0, -100.0), to);
     assert!(bad >= 0x7fff_0000u32 as f32 * 0.5);
+}
+
+/// cnc-hr4z / AIPathfind.cpp:8573-8589: every valid neighbor burns the
+/// checkPathCost cell budget, even the already-visited cell behind the head.
+#[test]
+fn check_path_cost_budget_counts_reexamined_neighbors() {
+    let mut g = open_grid(300, 3);
+    for x in 0..300 {
+        g.set_cell_type(GridPos::new(x, 0), PathfindCellType::Impassable);
+        g.set_cell_type(GridPos::new(x, 2), PathfindCellType::Impassable);
+    }
+    let ground = PathfindingGround::Flat(0.0);
+    let from = g.grid_to_world(GridPos::new(1, 1), &ground);
+    let near = g.grid_to_world(GridPos::new(200, 1), &ground);
+    let far = g.grid_to_world(GridPos::new(280, 1), &ground);
+
+    assert!(
+        g.check_path_cost(SURFACE_GROUND, false, from, near) < 0x7fff_0000u32 as f32,
+        "the nearer corridor goal is inside the 500-neighbor budget"
+    );
+    assert_eq!(
+        g.check_path_cost(SURFACE_GROUND, false, from, far),
+        0x7fff_0000u32 as f32,
+        "two valid neighbors per corridor cell exhaust the budget before x=280"
+    );
 }
 
 /// hq-2ugs5: groupDest cost gate rejects a long detour around a wall.

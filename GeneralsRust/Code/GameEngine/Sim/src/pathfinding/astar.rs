@@ -14,6 +14,11 @@ use super::cell::{
 };
 use super::open_set::{AStarNode, OpenSet, SearchKey, SearchVisit, SearchVisits};
 use super::passability::ObstacleIgnore;
+/// Callback value marking a footprint rejection (enemy-fixed or otherwise not
+/// movable). Hosts may add the small ally surcharge to this base value; the
+/// search subtracts the sentinel when tunneling admits the cell.
+pub const OCCUPANCY_REJECT_COST: u32 = u32::MAX / 8;
+
 
 /// A cell on the accepted A* parent chain, before Path node construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -308,7 +313,7 @@ impl AStarPathfinder {
         };
         let line_ok = |cell: GridCoord, layer: PathfindLayerEnum| -> bool {
             extra_cost
-                .map(|f| f(cell, layer) < u32::MAX / 8)
+                .map(|f| f(cell, layer) < OCCUPANCY_REJECT_COST)
                 .unwrap_or(true)
         };
         self.find_path_ex6(
@@ -1045,12 +1050,21 @@ impl AStarPathfinder {
                     movement_cost = movement_cost.saturating_add(ZONE_IMPASSABLE_COST);
                 }
                 // C++ allyFixedCount > 0 → +3*COST_DIAGONAL (and setBlockedByAlly).
+                // A reject sentinel means checkForMovement failed or enemyFixed.
+                // C++ admits that state only while tunneling; the footprint's
+                // ally surcharge is encoded above the sentinel and still paid.
+                let mut occupancy_invalid = false;
                 if let Some(extra) = extra_cost {
                     let e = extra(neighbor_coord, expansion_layer);
-                    if e >= u32::MAX / 8 {
-                        continue; // C++ enemyFixed / clearCellForDiameter miss
+                    if e >= OCCUPANCY_REJECT_COST {
+                        if !is_tunneling {
+                            continue;
+                        }
+                        occupancy_invalid = true;
+                        movement_cost = movement_cost.saturating_add(e - OCCUPANCY_REJECT_COST);
+                    } else {
+                        movement_cost = movement_cost.saturating_add(e);
                     }
-                    movement_cost = movement_cost.saturating_add(e);
                 }
                 // C++ cliff: if !pinched && |dz| < PATHFIND_CELL_SIZE_F → already has
                 // base cliff cost in movement_cost; when |dz| >= cell size, remove the
@@ -1067,9 +1081,11 @@ impl AStarPathfinder {
                     }
                 }
 
-                // C++: if (movementValid && !pinched) m_isTunneling = false;
+                // C++: if (movementValid && !pinched) m_isTunneling = false.
+                // An invalid occupancy footprint is part of movementValid even
+                // though tunneling may expand through it.
                 let neighbor_pinched = neighbor_cell.map(|c| c.is_pinched()).unwrap_or(false);
-                if (naturally_passable || dozer_hack) && !neighbor_pinched {
+                if (naturally_passable || dozer_hack) && !occupancy_invalid && !neighbor_pinched {
                     is_tunneling = false;
                 }
 
