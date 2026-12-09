@@ -594,6 +594,7 @@ impl CnCGameEngine {
         self.physical_gather_carrier_ids.clear();
         self.pending_physical_gather_attempts.clear();
         self.popup_host_pause_owned = false;
+        self.popup_host_pause_music = false;
         self.host_match_map_name = None;
         self.host_match_local_player_id = None;
         self.host_match_ai_difficulty = None;

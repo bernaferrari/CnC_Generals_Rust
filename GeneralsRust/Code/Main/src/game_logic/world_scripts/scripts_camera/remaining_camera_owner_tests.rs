@@ -473,13 +473,13 @@ fn actual_main_all_remaining_camera_view_callbacks_ignore_foreign_retained_handl
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn actual_main_nested_tether_then_home_is_flushed_before_parent_continues() {
+fn actual_main_nested_tether_then_home_noop_is_flushed_before_parent_continues() {
     super::sequential_actor_tests::isolated(
         module_path!(),
-        "actual_main_nested_tether_then_home_is_flushed_before_parent_continues",
+        "actual_main_nested_tether_then_home_noop_is_flushed_before_parent_continues",
         || {
-            let (mut first, id, home) = world(110.0);
-            let (mut second, second_id, second_home) = world(210.0);
+            let (mut first, id, _) = world(110.0);
+            let (mut second, second_id, _) = world(210.0);
             assert_eq!(id, second_id);
             first.override_world_size(1024., 1024.);
             second.override_world_size(1024., 1024.);
@@ -522,9 +522,9 @@ fn actual_main_nested_tether_then_home_is_flushed_before_parent_continues() {
             run(&mut second, engine(second_foreign.clone(), list));
 
             assert_eq!(first.camera_follow_object_id(), None);
-            assert_eq!(first.take_camera_focus_request(), Some(home));
+            assert_eq!(first.take_camera_focus_request(), None);
             assert_eq!(second.camera_follow_object_id(), None);
-            assert_eq!(second.take_camera_focus_request(), Some(second_home));
+            assert_eq!(second.take_camera_focus_request(), None);
             assert!(first_foreign.drain_camera_tethers().is_empty());
             assert!(first_foreign.drain_camera_move_home_requests().is_empty());
             assert!(second_foreign.drain_camera_tethers().is_empty());
@@ -613,7 +613,7 @@ fn actual_main_camera_movement_finished_queries_the_driving_world() {
             let _ = run(&mut first, first_engine);
             assert_eq!(
                 first.new_script_messages,
-                vec!["Transmission: finished".to_string()]
+                vec!["finished".to_string()]
             );
             assert!(second.new_script_messages.is_empty());
         },

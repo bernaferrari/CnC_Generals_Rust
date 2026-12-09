@@ -1179,6 +1179,9 @@ pub struct CnCGameEngine {
     /// separate from `game_paused`: a popup acknowledgement must never resume
     /// a PauseMenu, QuitMenu, load, or result pause it did not create.
     pub(crate) popup_host_pause_owned: bool,
+    /// pauseMusic value captured when that popup-owned pause began.  C++
+    /// clearPopupMessageData reuses the stored flag when unpausing.
+    pub(crate) popup_host_pause_music: bool,
 
     // UI state
     pub(crate) show_debug_info: bool,

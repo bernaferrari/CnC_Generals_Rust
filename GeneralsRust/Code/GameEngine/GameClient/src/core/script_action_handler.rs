@@ -898,10 +898,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
     }
 
     fn camera_move_home(&self) -> GameLogicResult<()> {
-        with_tactical_view(|view| {
-            view.set_angle_and_pitch_to_default();
-            view.set_zoom_to_default();
-        });
+        // ScriptActions.cpp:2274-2280 leaves doCameraMoveHome empty.
         Ok(())
     }
 

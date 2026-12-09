@@ -10,6 +10,7 @@ license.workspace = true
 workspace = true
 
 [features]
+internal = []
 script_profiling = []
 test-object-roster = []
 test-projectile-arena = []

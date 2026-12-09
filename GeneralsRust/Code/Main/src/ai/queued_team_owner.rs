@@ -1257,7 +1257,7 @@ mod tests {
         assert_eq!(world.ai_manager.ai_players[&2].next_team_queue_time, 0.0);
         assert_eq!(
             world.peek_new_script_messages(),
-            vec!["Transmission: nested:current-and-peer"; 4]
+            vec!["nested:current-and-peer"; 4]
         );
         assert!(world.script_interpreter().is_some());
         assert_eq!(world.ai_manager.ai_players.len(), 2);
@@ -1412,7 +1412,7 @@ mod tests {
         );
         assert_eq!(
             world.peek_new_script_messages(),
-            vec!["Transmission: nested:current-and-peer"; 4]
+            vec!["nested:current-and-peer"; 4]
         );
         assert!(world.ai_manager.ai_players[&1].next_team_time > 0.0);
         assert!(
@@ -1948,7 +1948,7 @@ mod tests {
         // passes the admitted Leaf. Neither callback can stop the caller Parent.
         assert_eq!(
             world.peek_new_script_messages(),
-            vec!["Transmission: leaf:phase"; 2]
+            vec!["leaf:phase"; 2]
         );
         assert_eq!(world.host_object(unit).unwrap().ai_state(), AIState::Moving);
         let leaf = world.ai_manager.ai_players[&1]
@@ -1974,7 +1974,7 @@ mod tests {
         world.check_owned_ai_queued_teams(1, 0.0);
         assert_eq!(
             world.peek_new_script_messages(),
-            vec!["Transmission: nested:current-and-peer"; 8]
+            vec!["nested:current-and-peer"; 8]
         );
         assert_eq!(world.ai_manager.ai_players[&2].team_queue.len(), 4);
         assert!(
@@ -2055,7 +2055,7 @@ mod tests {
         world.check_owned_ai_queued_teams(1, 0.0);
         assert_eq!(
             world.peek_new_script_messages(),
-            ["Transmission: roster:idle"]
+            ["roster:idle"]
         );
         assert_eq!(
             world.host_object(unit).unwrap().ai_state(),

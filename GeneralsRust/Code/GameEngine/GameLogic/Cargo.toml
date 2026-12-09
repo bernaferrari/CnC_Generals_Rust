@@ -60,7 +60,7 @@ env_logger = {workspace = true}
 test-ambient-services = ["game_engine/test-ambient-services"]
 default = ["ai", "scripting", "legacy_port", "allow_surrender"]
 # Compatibility flags mirroring legacy build defines for conditional code paths.
-internal = []
+internal = ["generals-sim/internal"]
 legacy_perf_tests = []
 count_script_usage = ["game_engine/count_script_usage"]
 script_profiling = ["generals-sim/script_profiling"]

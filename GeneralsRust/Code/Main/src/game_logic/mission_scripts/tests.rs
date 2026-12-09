@@ -439,8 +439,8 @@ mod tests {
         let move_to_selection = hooks.drain_camera_move_to_selection_requests();
         assert_eq!(move_to_selection.len(), 1);
 
-        let move_home = hooks.drain_camera_move_home_requests();
-        assert_eq!(move_home.len(), 1);
+        // ScriptActions.cpp leaves doCameraMoveHome empty.
+        assert!(hooks.drain_camera_move_home_requests().is_empty());
 
         let set_default = hooks.drain_camera_set_default_requests();
         assert_eq!(set_default.len(), 1);

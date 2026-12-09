@@ -71,7 +71,7 @@ fn enable() -> Box<ScriptAction> {
     )
 }
 #[test]
-fn authored_enable_slave_then_home_samples_current_receiving_owner_before_walk_returns() {
+fn authored_enable_slave_then_home_noop_samples_current_receiving_owner_once() {
     let (mut owner, _, _) = world(120.);
     let (mut peer, _, _) = world(320.);
     install_subject(&mut owner, true);
@@ -119,8 +119,8 @@ fn authored_enable_slave_then_home_samples_current_receiving_owner_before_walk_r
         )
         .unwrap();
     assert_eq!(backend.calls.len(),
-        2,
-        "invalid cache performs both original build queries in this action"
+        1,
+        "CAMERA_MOVE_HOME is a C++ no-op and performs no second slave query"
     );
     assert!(
         backend

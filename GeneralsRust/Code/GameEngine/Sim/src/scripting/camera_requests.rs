@@ -45,7 +45,6 @@ impl ScriptCameraRequest<'_> {
                 ease_out_seconds,
             } => handler.rotate_camera(rotations, seconds, ease_in_seconds, ease_out_seconds),
             Self::MoveToSelection => handler.move_camera_to_selection(),
-            Self::MoveHome => handler.camera_move_home(),
             Self::Zoom {
                 zoom,
                 seconds,

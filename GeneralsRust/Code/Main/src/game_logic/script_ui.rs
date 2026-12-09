@@ -7,7 +7,7 @@ pub(crate) trait ScriptUiEffects {
     /// Resolve text at the synchronous action boundary on the receiving client.
     fn game_text(&mut self, _key: &str) -> generals_sim::GameLogicResult<String> {
         Err(generals_sim::GameLogicError::Configuration(
-            "script rank reset requires receiving GameText".into(),
+            "script text requires receiving GameText".into(),
         ))
     }
     fn rank_science_event(

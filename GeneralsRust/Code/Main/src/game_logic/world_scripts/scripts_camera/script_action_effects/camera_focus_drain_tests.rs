@@ -124,12 +124,12 @@ fn install(world: &mut GameLogic, mut actions: Vec<Box<ScriptAction>>, nested: b
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn camera_focus_authored_nested_public_update_keeps_tether_then_home_order() {
+fn camera_focus_authored_nested_home_noop_preserves_move_path() {
     super::super::sequential_actor_tests::isolated(
         module_path!(),
-        "camera_focus_authored_nested_public_update_keeps_tether_then_home_order",
+        "camera_focus_authored_nested_home_noop_preserves_move_path",
         || {
-            let (mut world, _, home) = world(110.0);
+            let (mut world, id, _) = world(110.0);
             install(
                 &mut world,
                 vec![
@@ -142,15 +142,12 @@ fn camera_focus_authored_nested_public_update_keeps_tether_then_home_order() {
             );
             world.update();
             assert_eq!(world.mission_script_counter, 1);
+            assert_eq!(world.camera_follow_object_id(), None);
+            assert_eq!(world.take_camera_focus_request(), None);
             assert_eq!(
-                world.camera_follow_object_id(),
-                None,
-                "home sees the previous nested tether"
-            );
-            assert_eq!(world.take_camera_focus_request(), Some(home));
-            assert!(
-                world.script_camera_move_to_target().is_none(),
-                "later home LookAt clears earlier path"
+                world.script_camera_move_to_target(),
+                Some(world.host_object(id).unwrap().get_position()),
+                "CAMERA_MOVE_HOME is a C++ no-op and must not clear the active path"
             );
             // The prior walk was consumed; an empty actual final flush does not replay it.
             install(&mut world, vec![], false);
@@ -244,7 +241,7 @@ fn camera_focus_external_public_handler_flush_keeps_family_last_and_presence_sem
         module_path!(),
         "camera_focus_external_public_handler_flush_keeps_family_last_and_presence_semantics",
         || {
-            let (mut world, id, home) = world(110.0);
+            let (mut world, id, _) = world(110.0);
             install(&mut world, vec![], false);
             let handler = MissionScriptActionHandler::new(world.mission_scripts.clone());
             handler.move_camera(220.0, 240.0, 3.0).unwrap();
@@ -258,7 +255,10 @@ fn camera_focus_external_public_handler_flush_keeps_family_last_and_presence_sem
             world.update();
             assert_eq!(world.camera_follow_object_id(), Some(id));
             assert_eq!(world.peek_camera_tether_play(), Some(9.0));
-            assert_eq!(world.take_camera_focus_request(), Some(home));
+            assert_eq!(
+                world.take_camera_focus_request(),
+                Some(Vec3::new(260.0, 0.0, 280.0))
+            );
             assert!(world.mission_scripts.drain_camera_moves().is_empty());
             assert!(
                 world
@@ -274,11 +274,12 @@ fn camera_focus_external_public_handler_flush_keeps_family_last_and_presence_sem
             );
             assert!(world.mission_scripts.drain_camera_follows().is_empty());
             assert!(world.mission_scripts.drain_camera_tethers().is_empty());
-            // New requests enter a fresh actual flush, once; no private queue insertion.
+            // CAMERA_MOVE_HOME enters no queue and clears nothing: C++ leaves
+            // doCameraMoveHome empty.
             handler.camera_move_home().unwrap();
             world.update();
-            assert_eq!(world.camera_follow_object_id(), None);
-            assert_eq!(world.take_camera_focus_request(), Some(home));
+            assert_eq!(world.camera_follow_object_id(), Some(id));
+            assert_eq!(world.take_camera_focus_request(), None);
             world.update();
             assert!(world.take_camera_focus_request().is_none());
             handler.move_camera(220.0, 240.0, 3.0).unwrap();

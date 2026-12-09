@@ -528,6 +528,14 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
     #[derive(Default)]
     struct Ui(Vec<String>);
     impl ScriptUiEffects for Ui {
+        fn game_text(&mut self, key: &str) -> GameLogicResult<String> {
+            Ok(match key {
+                "GUI:Rescued" => "Rescued soldiers".into(),
+                "SCRIPT:Text" => "Localized text".into(),
+                "SCRIPT:Cinematic" => "Localized cinematic".into(),
+                _ => key.into(),
+            })
+        }
         fn weather_visible(&mut self, _: bool) {}
         fn letterbox(
             &mut self,
@@ -593,6 +601,8 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
         peer.mission_scripts.clone(),
     ))));
     use ScriptActionType::*;
+    let mut text = action(DisplayText, "SCRIPT:Text");
+    let mut cinematic = action(DisplayCinematicText, "SCRIPT:Cinematic");
     let mut display = action(DisplayCounter, "Rescued");
     display
         .add_parameter(Parameter::with_string(
@@ -605,6 +615,8 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
     hide.next_action = Some(Box::new(ScriptAction::new(Victory)));
     popup.next_action = Some(Box::new(hide));
     display.next_action = Some(Box::new(popup));
+    cinematic.next_action = Some(Box::new(display));
+    text.next_action = Some(Box::new(cinematic));
     let mut ui = Ui::default();
     let effects = ScriptPresentationEffects {
         ui: Some(&mut ui),
@@ -612,7 +624,7 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
     };
     interpreter
         .friend_execute_action_with_driver_checked(
-            &display,
+            &text,
             None,
             ScriptContext::at_frame(0),
             &mut HostScriptExecutionDriver::with_test_effects(&mut owner, &interpreter, effects),
@@ -621,7 +633,7 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
     assert_eq!(
         ui.0,
         [
-            "Rescued GUI:Rescued false",
+            "Rescued Rescued soldiers false",
             "Briefing",
             "remove Rescued",
             "destroy",
@@ -630,6 +642,11 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
             "Menus/Victorious.wnd",
             "victorious",
         ]
+    );
+    assert_eq!(owner.new_script_messages, ["Localized text"]);
+    assert_eq!(
+        owner.cinematic_text.as_ref().map(|(text, _)| text.as_str()),
+        Some("Localized cinematic")
     );
     assert_eq!(
         interpreter.current_win_lose_window().as_deref(),

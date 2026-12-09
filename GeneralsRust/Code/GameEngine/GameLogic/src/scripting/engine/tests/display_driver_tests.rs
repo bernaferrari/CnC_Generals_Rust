@@ -74,6 +74,7 @@ fn engine(world: &Arc<WorldServices>) -> (ScriptEngine, Arc<AtomicUsize>) {
 struct DisplayDriver {
     requests: Vec<RecordedDisplay>,
     flushed: Vec<usize>,
+    audio_requests: usize,
     reject: bool,
 }
 
@@ -104,6 +105,13 @@ impl ScriptExecutionDriver for DisplayDriver {
         } else {
             Ok(())
         })
+    }
+    fn audio(
+        &mut self,
+        _request: generals_sim::scripting::world::ScriptAudioRequest<'_>,
+    ) -> Option<GameLogicResult<()>> {
+        self.audio_requests += 1;
+        Some(Ok(()))
     }
 
     fn after_action(&mut self) -> GameLogicResult<()> {
@@ -229,12 +237,17 @@ fn display_parameters_preserve_explicit_cinematic_values_and_caption_policy() {
             ScriptActionResult::Success
         );
     }
+    let disabled_duration = if cfg!(any(debug_assertions, feature = "internal")) {
+        1
+    } else {
+        -4000
+    };
     assert_eq!(
         driver.requests,
         [
             RecordedDisplay::Cinematic("explicit".into(), "Font - Size: 18 [Bold]".into(), -3),
             RecordedDisplay::Caption("caption".into(), -4000),
-            RecordedDisplay::Caption("caption".into(), 1),
+            RecordedDisplay::Caption("caption".into(), disabled_duration),
         ]
     );
 }
@@ -338,4 +351,26 @@ fn standalone_media_uses_receiving_waypoint_and_caption_policy_inside_peer_scope
             Effect::Caption("caption".into(), -4000)
         ],
     );
+}
+
+#[test]
+fn ambient_sound_pause_and_resume_are_cpp_noops() {
+    let dispatch_engine = crate::scripting::engine::ScriptEngine::new_in_published_world().expect("script engine");
+
+    let _guard = crate::test_sync::lock();
+    let dispatcher_state = std::cell::RefCell::new(ScriptContext::at_frame(0));
+    let mut dispatcher = ScriptActionDispatcher::new(&dispatch_engine, &dispatcher_state);
+    let mut driver = DisplayDriver::default();
+    for kind in [
+        ScriptActionType::SoundAmbientPause,
+        ScriptActionType::SoundAmbientResume,
+    ] {
+        assert_eq!(
+            dispatcher
+                .execute_action_with_driver(&ScriptAction::new(kind), &mut driver)
+                .unwrap(),
+            ScriptActionResult::Success
+        );
+    }
+    assert_eq!(driver.audio_requests, 0);
 }

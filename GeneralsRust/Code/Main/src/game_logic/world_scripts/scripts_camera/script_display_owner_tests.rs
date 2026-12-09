@@ -82,7 +82,7 @@ fn actual_main_display_actions_ignore_another_world_retained_handler() {
             assert!(second.new_script_messages.is_empty());
 
             let first_engine = walk(&mut first, first_engine);
-            assert_eq!(first.new_script_messages, ["Transmission: first"]);
+            assert_eq!(first.new_script_messages, ["first"]);
             assert_eq!(first.cinematic_text, Some(("first".into(), 10.0)));
             assert_eq!(first.cinematic_font.as_deref(), Some("Default"));
             assert_eq!(first.military_caption, Some(("first".into(), 14.0)));
@@ -94,7 +94,7 @@ fn actual_main_display_actions_ignore_another_world_retained_handler() {
             assert!(second.mission_scripts.drain_military_captions().is_empty());
 
             let second_engine = walk(&mut second, second_engine);
-            assert_eq!(second.new_script_messages, ["Transmission: second"]);
+            assert_eq!(second.new_script_messages, ["second"]);
             assert_eq!(second.cinematic_text, Some(("second".into(), 20.0)));
             assert_eq!(second.military_caption, Some(("second".into(), 24.0)));
             assert!(first.mission_scripts.drain_messages().is_empty());
@@ -105,11 +105,11 @@ fn actual_main_display_actions_ignore_another_world_retained_handler() {
             let _second_engine = walk(&mut second, second_engine);
             assert_eq!(
                 first.new_script_messages,
-                ["Transmission: first", "Transmission: first"]
+                ["first", "first"]
             );
             assert_eq!(
                 second.new_script_messages,
-                ["Transmission: second", "Transmission: second"]
+                ["second", "second"]
             );
             assert_eq!(first.mission_script_counter, 2);
             assert_eq!(second.mission_script_counter, 2);
@@ -189,23 +189,23 @@ fn actual_main_nested_display_flushes_before_the_next_instruction_without_a_hand
             assert_eq!(
                 driver.flushed,
                 [
-                    vec!["Transmission: before"],
-                    vec!["Transmission: before", "Transmission: inner-a"],
+                    vec!["before"],
+                    vec!["before", "inner-a"],
                     vec![
-                        "Transmission: before",
-                        "Transmission: inner-a",
-                        "Transmission: inner-b"
+                        "before",
+                        "inner-a",
+                        "inner-b"
                     ],
                     vec![
-                        "Transmission: before",
-                        "Transmission: inner-a",
-                        "Transmission: inner-b"
+                        "before",
+                        "inner-a",
+                        "inner-b"
                     ],
                     vec![
-                        "Transmission: before",
-                        "Transmission: inner-a",
-                        "Transmission: inner-b",
-                        "Transmission: after"
+                        "before",
+                        "inner-a",
+                        "inner-b",
+                        "after"
                     ],
                 ]
             );

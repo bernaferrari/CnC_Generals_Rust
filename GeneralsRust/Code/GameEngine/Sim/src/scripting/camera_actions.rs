@@ -79,7 +79,10 @@ pub fn try_execute_camera_action(
             ease_out_seconds: optional_real(3),
         },
         MoveCameraToSelection => Request::MoveToSelection,
-        CameraMoveHome => Request::MoveHome,
+        CameraMoveHome => {
+            // ScriptActions.cpp:2274-2280 leaves doCameraMoveHome empty.
+            return Ok(Some(ScriptActionResult::Success));
+        }
         ZoomCamera => Request::Zoom {
             zoom: real(0)?,
             seconds: optional_real(1),

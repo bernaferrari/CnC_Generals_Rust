@@ -457,7 +457,7 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
     fn game_text(&mut self, key: &str) -> generals_sim::GameLogicResult<String> {
         let text = self.game_text.ok_or_else(|| {
             generals_sim::GameLogicError::Configuration(
-                "script rank reset requires receiving client text".into(),
+                "script text requires receiving client text".into(),
             )
         })?;
         Ok(text.write().unwrap_or_else(|error| error.into_inner()).fetch_owned(key))

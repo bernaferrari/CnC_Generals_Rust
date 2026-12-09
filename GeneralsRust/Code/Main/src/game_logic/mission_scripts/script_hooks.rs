@@ -223,12 +223,9 @@ impl MissionScriptHooks {
             .notifications
             .lock()
             .unwrap_or_else(|e| self.recover_notifications(e));
-        let localized = localization::localize_with_args(
-            "hud.script.broadcast",
-            "Transmission: {message}",
-            &[("message", text.as_str())],
-        );
-        queue.messages.push(localized);
+        // C++ InGameUI::message treats this string as a GameText label. Keep it
+        // unwrapped here; the receiving client fetches it before display.
+        queue.messages.push(text);
     }
 
     /// Queue an immediate scripted window action for the receiving native UI

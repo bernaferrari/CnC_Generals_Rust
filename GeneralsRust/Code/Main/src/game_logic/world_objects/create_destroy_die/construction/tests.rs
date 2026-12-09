@@ -525,7 +525,7 @@ fn authored_ai_completion_applies_metadata_and_nested_script_to_its_owner() {
     assert_eq!(object.health.current, 225.0);
     assert!(object.is_script_unsellable());
     assert!(!object.status.under_construction);
-    assert_eq!(first.new_script_messages, ["Transmission: attached:done"]);
+    assert_eq!(first.new_script_messages, ["attached:done"]);
     assert!(
         first.session_scripts.is_some(),
         "interpreter remains callback visible"
@@ -649,7 +649,7 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
     world
         .notify_structure_construction_complete_with_interpreter(id, ScriptExecution::Receiving(&runtime))
         .unwrap();
-    assert_eq!(world.new_script_messages, ["Transmission: attached:done"]);
+    assert_eq!(world.new_script_messages, ["attached:done"]);
     assert_eq!(world.host_object(id).unwrap().health.current, 675.0);
     assert_eq!(runtime.object_count_changed_frame(), world.frame);
     assert_eq!(detached.interpreter().object_count_changed_frame(), detached_frame);

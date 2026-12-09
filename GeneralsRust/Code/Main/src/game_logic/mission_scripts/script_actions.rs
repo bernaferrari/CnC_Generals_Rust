@@ -216,8 +216,8 @@ impl ScriptActionHandler for MissionScriptActionHandler {
     }
 
     fn camera_move_home(&self) -> GameLogicResult<()> {
-        self.hooks
-            .apply_camera_request(ScriptCameraRequest::MoveHome)
+        // ScriptActions.cpp:2274-2280 leaves doCameraMoveHome empty.
+        Ok(())
     }
 
     fn is_camera_movement_finished(&self) -> bool {

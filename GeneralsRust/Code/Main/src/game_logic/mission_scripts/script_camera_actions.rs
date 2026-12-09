@@ -60,7 +60,6 @@ impl MissionScriptHooks {
                 });
             }
             ScriptCameraRequest::MoveToSelection => self.push_camera_move_to_selection(),
-            ScriptCameraRequest::MoveHome => self.push_camera_move_home(),
             ScriptCameraRequest::Zoom {
                 zoom,
                 seconds,

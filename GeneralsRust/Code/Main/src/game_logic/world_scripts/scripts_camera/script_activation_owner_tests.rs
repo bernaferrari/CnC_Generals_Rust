@@ -62,7 +62,7 @@ fn messages(world: &GameLogic) -> Vec<&str> {
     world
         .new_script_messages
         .iter()
-        .map(|text| text.strip_prefix("Transmission: ").unwrap_or(text))
+        .map(String::as_str)
         .collect()
 }
 

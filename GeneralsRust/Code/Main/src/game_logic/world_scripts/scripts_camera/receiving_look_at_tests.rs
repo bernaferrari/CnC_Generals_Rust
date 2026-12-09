@@ -169,16 +169,17 @@ fn receiving_airborne_look_at_uses_receiving_flat_terrain() {
 }
 
 #[test]
-fn authored_home_updates_actual_receiving_target_before_transport() {
+fn authored_home_is_a_cpp_noop_before_transport() {
     super::super::sequential_actor_tests::isolated(
         module_path!(),
-        "authored_home_updates_actual_receiving_target_before_transport",
+        "authored_home_is_a_cpp_noop_before_transport",
         || {
-            let (mut owner, _, home) = world(110.);
+            let (mut owner, _, _) = world(110.);
             let (peer, _, _) = world(210.);
             *owner.world_services.terrain().write().unwrap() = camera_terrain();
             owner.session_view.camera.view_matrix = glam::Mat4::IDENTITY;
             owner.session_view.camera.projection_matrix = glam::Mat4::IDENTITY;
+            let owner_target = owner.session_view.target;
             let peer_target = peer.session_view.target;
             let mut list = ScriptList::new();
             list.append_script(script(
@@ -190,9 +191,9 @@ fn authored_home_updates_actual_receiving_target_before_transport() {
             ));
             let retained = engine(peer.mission_scripts.clone(), list);
             let _ = run(&mut owner, retained);
-            assert_eq!(owner.session_view.target, home);
+            assert_eq!(owner.session_view.target, owner_target);
             assert_eq!(peer.session_view.target, peer_target);
-            assert_eq!(owner.pending_camera_focus, Some(home));
+            assert_eq!(owner.pending_camera_focus, None);
             assert_camera_queues_empty(&peer.mission_scripts);
         },
     );

@@ -183,21 +183,21 @@ fn first_completion_query_measures_the_receiving_worlds_audio() {
             let stereo_engine = walk(&mut stereo, stereo_engine);
             assert_eq!(
                 &first.new_script_messages[2..],
-                ["Transmission: speech:done", "Transmission: audio:done"]
+                ["speech:done", "audio:done"]
             );
             assert_eq!(stereo.new_script_messages, first.new_script_messages);
             assert_eq!(
                 &second.new_script_messages[2..],
                 [
-                    "Transmission: speech:waiting",
-                    "Transmission: audio:waiting"
+                    "speech:waiting",
+                    "audio:waiting"
                 ]
             );
             second.frame = 16;
             let second_engine = walk(&mut second, second_engine);
             assert_eq!(
                 &second.new_script_messages[4..],
-                ["Transmission: speech:done", "Transmission: audio:done"]
+                ["speech:done", "audio:done"]
             );
             for speech in [true, false] {
                 assert_eq!(completion_frame(&first_engine, speech, NAME), None);
@@ -232,8 +232,8 @@ fn completion_queries_use_authored_names_including_empty_strings() {
                 assert_eq!(
                     &world.new_script_messages[..],
                     [
-                        "Transmission: speech:waiting",
-                        "Transmission: audio:waiting"
+                        "speech:waiting",
+                        "audio:waiting"
                     ],
                     "{name:?}"
                 );
@@ -241,7 +241,7 @@ fn completion_queries_use_authored_names_including_empty_strings() {
                 let engine = walk(&mut world, engine);
                 assert_eq!(
                     &world.new_script_messages[2..],
-                    ["Transmission: speech:done", "Transmission: audio:done"],
+                    ["speech:done", "audio:done"],
                     "{name:?}"
                 );
                 for speech in [true, false] {
@@ -268,7 +268,7 @@ fn actual_main_timed_audio_queries_ignore_foreign_retained_owners_and_flush_only
             let first_engine = walk(&mut first, first_engine);
             assert_eq!(
                 first.new_script_messages,
-                ["Transmission: speech:done", "Transmission: audio:done"]
+                ["speech:done", "audio:done"]
             );
             assert!(second.new_script_messages.is_empty());
             for speech in [true, false] {
@@ -279,8 +279,8 @@ fn actual_main_timed_audio_queries_ignore_foreign_retained_owners_and_flush_only
             assert_eq!(
                 second.new_script_messages,
                 [
-                    "Transmission: speech:waiting",
-                    "Transmission: audio:waiting"
+                    "speech:waiting",
+                    "audio:waiting"
                 ]
             );
             for speech in [true, false] {
@@ -291,10 +291,10 @@ fn actual_main_timed_audio_queries_ignore_foreign_retained_owners_and_flush_only
             assert_eq!(
                 second.new_script_messages,
                 [
-                    "Transmission: speech:waiting",
-                    "Transmission: audio:waiting",
-                    "Transmission: speech:done",
-                    "Transmission: audio:done"
+                    "speech:waiting",
+                    "audio:waiting",
+                    "speech:done",
+                    "audio:done"
                 ]
             );
             for speech in [true, false] {
@@ -306,10 +306,10 @@ fn actual_main_timed_audio_queries_ignore_foreign_retained_owners_and_flush_only
             assert_eq!(
                 first.new_script_messages,
                 [
-                    "Transmission: speech:done",
-                    "Transmission: audio:done",
-                    "Transmission: speech:done",
-                    "Transmission: audio:done"
+                    "speech:done",
+                    "audio:done",
+                    "speech:done",
+                    "audio:done"
                 ]
             );
         },
@@ -330,7 +330,7 @@ fn actual_main_timed_audio_queries_use_the_driver_without_a_retained_handler() {
             let engine = walk(&mut world, engine);
             assert_eq!(
                 world.new_script_messages,
-                ["Transmission: speech:done", "Transmission: audio:waiting"]
+                ["speech:done", "audio:waiting"]
             );
             assert_eq!(completion_frame(&engine, true, NAME), None);
             assert_eq!(completion_frame(&engine, false, NAME), Some(20));
@@ -364,7 +364,7 @@ fn actual_main_completion_queries_use_canonical_saved_timers() {
             let first_engine = walk(&mut first, first_engine);
             assert_eq!(
                 first.new_script_messages,
-                ["Transmission: speech:done", "Transmission: audio:waiting"]
+                ["speech:done", "audio:waiting"]
             );
             assert!(first_engine.snapshot_xfer_tail().testing_speech.is_empty());
             assert_eq!(
@@ -379,8 +379,8 @@ fn actual_main_completion_queries_use_canonical_saved_timers() {
             assert_eq!(
                 second.new_script_messages,
                 [
-                    "Transmission: speech:waiting",
-                    "Transmission: audio:waiting"
+                    "speech:waiting",
+                    "audio:waiting"
                 ]
             );
             assert_eq!(
@@ -400,13 +400,13 @@ fn actual_main_completion_queries_use_canonical_saved_timers() {
             );
             assert_eq!(
                 &second.new_script_messages[2..],
-                ["Transmission: speech:done", "Transmission: audio:waiting"]
+                ["speech:done", "audio:waiting"]
             );
             // Interleaving a newer second-world frame does not finish first's audio.
             let first_engine = walk(&mut first, first_engine);
             assert_eq!(
                 &first.new_script_messages[2..],
-                ["Transmission: speech:done", "Transmission: audio:waiting"]
+                ["speech:done", "audio:waiting"]
             );
             assert_eq!(
                 first_engine.snapshot_xfer_tail().testing_audio,
@@ -432,8 +432,8 @@ fn actual_main_completion_continues_through_typed_script_restore() {
             assert_eq!(
                 source.new_script_messages,
                 [
-                    "Transmission: speech:waiting",
-                    "Transmission: audio:waiting"
+                    "speech:waiting",
+                    "audio:waiting"
                 ]
             );
             let foreign = authored(None);
@@ -456,15 +456,15 @@ fn actual_main_completion_continues_through_typed_script_restore() {
             assert_eq!(
                 restored.new_script_messages,
                 [
-                    "Transmission: speech:waiting",
-                    "Transmission: audio:waiting"
+                    "speech:waiting",
+                    "audio:waiting"
                 ]
             );
             restored.frame = 20;
             let engine = walk(&mut restored, engine);
             assert_eq!(
                 &restored.new_script_messages[2..],
-                ["Transmission: speech:done", "Transmission: audio:waiting"]
+                ["speech:done", "audio:waiting"]
             );
             assert!(engine.snapshot_xfer_tail().testing_speech.is_empty());
             assert_eq!(
@@ -475,7 +475,7 @@ fn actual_main_completion_continues_through_typed_script_restore() {
             let engine = walk(&mut restored, engine);
             assert_eq!(
                 &restored.new_script_messages[4..],
-                ["Transmission: speech:done", "Transmission: audio:done"]
+                ["speech:done", "audio:done"]
             );
             assert!(engine.snapshot_xfer_tail().testing_audio.is_empty());
             assert_eq!(

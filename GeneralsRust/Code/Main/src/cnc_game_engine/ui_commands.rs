@@ -2053,6 +2053,10 @@ impl CnCGameEngine {
 
 
     pub(super) fn host_set_paused(&mut self, paused: bool) {
+        self.host_set_paused_with_music(paused, true);
+    }
+
+    pub(super) fn host_set_paused_with_music(&mut self, paused: bool, pause_music: bool) {
         // Wave 575/601/867/892/913/933: pause residual via session-control authority.
         // Engine.game_paused and GameLogic.is_paused must stay one flag like C++
         // GameEngine.cpp:749. The residual skip only avoids rewriting the host
@@ -2063,7 +2067,10 @@ impl CnCGameEngine {
             self.game_paused = paused;
         }
         self.host_game_logic_mut()
-            .apply_session_control_op(crate::game_logic::SessionControlOp::SetPaused { paused })
+            .apply_session_control_op(crate::game_logic::SessionControlOp::SetPaused {
+                paused,
+                pause_music,
+            })
             .expect("pause session operation cannot fail");
         if pause_edge {
             self.host_apply_pause_input_transition(paused);

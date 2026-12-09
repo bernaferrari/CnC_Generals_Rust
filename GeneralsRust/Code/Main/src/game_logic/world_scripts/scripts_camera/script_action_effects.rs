@@ -90,7 +90,13 @@ impl GameLogic {
 
         self.drain_warehouse_script_set_values_with_effects(&mut ui);
 
-        for msg in self.mission_scripts.drain_messages() {
+        for label in self.mission_scripts.drain_messages() {
+            // C++ InGameUI::message(label) fetches the label from the receiving
+            // GameText before displaying it.
+            let msg = match ui.ui.as_deref_mut() {
+                Some(native_ui) => native_ui.game_text(&label)?,
+                None => label,
+            };
             self.script_broadcasts.push(ScriptBroadcast {
                 text: msg.clone(),
                 expires_at: self.get_total_play_time() + SCRIPT_BROADCAST_DURATION,
@@ -429,12 +435,18 @@ impl GameLogic {
             // no peer tree may authorize a synchronous camera-height mutation.
         }
 
-        if let Some((text, font, duration_seconds)) = self
+        if let Some((label, font, duration_seconds)) = self
             .mission_scripts
             .drain_cinematic_text()
             .into_iter()
             .last()
         {
+            // C++ doDisplayCinematicText resolves the label through GameText
+            // before handing text to the display.
+            let text = match ui.ui.as_deref_mut() {
+                Some(native_ui) => native_ui.game_text(&label)?,
+                None => label,
+            };
             let duration = (duration_seconds as f32).max(0.0);
             self.cinematic_text = Some((text, self.get_total_play_time() + duration));
             self.cinematic_font = if font.is_empty() { None } else { Some(font) };
@@ -619,9 +631,15 @@ impl GameLogic {
             match mutation {
                 NamedTimerMutation::Add {
                     name,
-                    text,
+                    text: label,
                     countdown,
                 } => {
+                    // C++ doDisplayCounter/doDisplayCountdownTimer fetches the
+                    // label before installing the named timer.
+                    let text = match ui.ui.as_deref_mut() {
+                        Some(native_ui) => native_ui.game_text(&label)?,
+                        None => label,
+                    };
                     if let Some(native_ui) = ui.ui.as_deref_mut() {
                         let counters = self
                             .script_named_timers

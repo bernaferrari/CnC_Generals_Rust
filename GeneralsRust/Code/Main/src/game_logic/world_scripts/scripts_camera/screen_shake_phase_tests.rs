@@ -248,7 +248,7 @@ fn fallback_hooks_and_direct_driver_share_logic_frame_seed_without_double_admiss
 }
 
 #[test]
-fn authored_shake_then_home_observes_active_impulse_and_rule_changes_only_next_admission() {
+fn authored_shake_then_move_observes_active_impulse_and_rule_changes_only_next_admission() {
     let (mut owner, _) = world();
     let (peer, _) = world();
     let peer_before = peer.capture_camera_continuation().unwrap();
@@ -263,8 +263,8 @@ fn authored_shake_then_home_observes_active_impulse_and_rule_changes_only_next_a
         .write()
         .unwrap()
         .load_map_data(map);
-    // The receiving catalog authors COMMANDCENTER, so Home remains
-    // unambiguous among this owner's other immobile zero-cost objects.
+    // The receiving catalog authors COMMANDCENTER as a deterministic camera
+    // target among this owner's other immobile zero-cost objects.
     owner
         .create_object_for_player("AmericaCommandCenter", 1, Vec3::new(310., 0., 330.))
         .unwrap();
@@ -302,8 +302,15 @@ fn authored_shake_then_home_observes_active_impulse_and_rule_changes_only_next_a
     // perform the later view-update impulse step. Existing offset is retained.
     let active = owner.session_view.capture();
     let before_view = owner.session_view.camera.view_matrix;
+    let mut move_camera = ScriptAction::new(ScriptActionType::MoveCameraTo);
+    move_camera
+        .add_parameter(Parameter::with_coord(
+            ParameterType::Coord3D,
+            Vec3::new(310., 330., 0.),
+        ))
+        .unwrap();
     engine.friend_execute_action_with_driver(
-        &ScriptAction::new(ScriptActionType::CameraMoveHome),
+        &move_camera,
         None,
         context(),
         &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),

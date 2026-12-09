@@ -29,7 +29,11 @@ debug-physics = ["dev-tools"]
 profiling = []
 
 # Internal development flags
-internal = ["game_engine/internal", "game_client?/internal"]
+internal = [
+    "game_engine/internal",
+    "game_client?/internal",
+    "generals-sim/internal",
+]
 allow_anim_inquiries = []
 load_test_assets = []
 allow_surrender = []

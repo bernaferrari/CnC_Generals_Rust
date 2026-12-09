@@ -93,9 +93,7 @@ impl ScriptActionHandler for RetainedCameraHandler {
     fn move_camera_to_selection(&self) -> GameLogicResult<()> {
         self.called(ScriptCameraRequest::MoveToSelection)
     }
-    fn camera_move_home(&self) -> GameLogicResult<()> {
-        self.called(ScriptCameraRequest::MoveHome)
-    }
+
     fn zoom_camera(
         &self,
         zoom: f32,
@@ -278,10 +276,7 @@ fn cases(explicit: bool) -> Vec<(ScriptAction, ScriptCameraRequest<'static>)> {
         let mut action = ScriptAction::new(ScriptActionType::MoveCameraToSelection);
         cases.push((action, ScriptCameraRequest::MoveToSelection));
     }
-    {
-        let mut action = ScriptAction::new(ScriptActionType::CameraMoveHome);
-        cases.push((action, ScriptCameraRequest::MoveHome));
-    }
+
     {
         let mut action = ScriptAction::new(ScriptActionType::ZoomCamera);
         action
@@ -461,7 +456,7 @@ fn borrowed_camera_driver_preserves_parameters_and_error_continuation() {
                 .update_with_driver(ScriptContext::at_frame(0), &mut driver)
                 .unwrap();
             assert_eq!(driver.requests, expected);
-            assert_eq!(driver.flushed, (1..=13).collect::<Vec<_>>());
+            assert_eq!(driver.flushed, (1..=12).collect::<Vec<_>>());
             assert!(
                 retained.load(Ordering::Relaxed) == 0,
                 "authoritative error must not retry the retained owner"
@@ -477,7 +472,7 @@ fn standalone_camera_adapter_preserves_defaults_errors_and_reentry() {
         let (engine, retained, expected) = camera_engine(explicit);
         engine.update().unwrap();
         assert_eq!(retained.load(Ordering::Relaxed), expected.len());
-        assert_eq!(engine.get_counter("camera_reentry").unwrap().value, 13);
+        assert_eq!(engine.get_counter("camera_reentry").unwrap().value, 12);
     }
 }
 
@@ -591,5 +586,25 @@ fn invalid_camera_parameters_do_not_reach_the_owner() {
                 .is_err()
         );
     }
+    assert!(driver.requests.is_empty());
+}
+
+#[test]
+fn camera_move_home_is_a_cpp_noop() {
+    let dispatch_engine = crate::scripting::engine::ScriptEngine::new_in_published_world().expect("script engine");
+
+    let _guard = crate::test_sync::lock();
+    let dispatcher_state = std::cell::RefCell::new(ScriptContext::at_frame(0));
+    let mut dispatcher = ScriptActionDispatcher::new(&dispatch_engine, &dispatcher_state);
+    let mut driver = CameraDriver::default();
+    assert_eq!(
+        dispatcher
+            .execute_action_with_driver(
+                &ScriptAction::new(ScriptActionType::CameraMoveHome),
+                &mut driver,
+            )
+            .unwrap(),
+        ScriptActionResult::Success
+    );
     assert!(driver.requests.is_empty());
 }

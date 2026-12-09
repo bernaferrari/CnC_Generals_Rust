@@ -63,16 +63,24 @@ pub(super) fn resolve_popup_pause_transition(
 impl CnCGameEngine {
     /// Keep one active presentation popup's pause separate from Main's other
     /// pause owners.  `None` means the active popup was dismissed.
-    pub(crate) fn host_reconcile_active_popup_pause(&mut self, active_popup_pauses: Option<bool>) {
+    pub(crate) fn host_reconcile_active_popup_pause(
+        &mut self,
+        active_popup: Option<(bool, bool)>,
+    ) {
         let transition = resolve_popup_pause_transition(
             self.popup_host_pause_owned,
             self.game_paused,
-            active_popup_pauses.unwrap_or(false),
+            active_popup.is_some_and(|(pause, _)| pause),
             self.host_popup_has_independent_pause_owner(),
         );
         self.popup_host_pause_owned = transition.popup_pause_owned;
+        if transition.set_paused == Some(true)
+            && let Some((_, pause_music)) = active_popup
+        {
+            self.popup_host_pause_music = pause_music;
+        }
         if let Some(paused) = transition.set_paused {
-            self.host_set_paused(paused);
+            self.host_set_paused_with_music(paused, self.popup_host_pause_music);
         }
     }
 

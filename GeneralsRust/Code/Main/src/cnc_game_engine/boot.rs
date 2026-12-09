@@ -1468,6 +1468,7 @@ impl CnCGameEngine {
             pause_mouse_visible_memory: true,
             quit_menu_host_active: false,
             popup_host_pause_owned: false,
+            popup_host_pause_music: false,
             show_debug_info: debug_overlay,
             show_health_bars: true,
             show_fps: false,

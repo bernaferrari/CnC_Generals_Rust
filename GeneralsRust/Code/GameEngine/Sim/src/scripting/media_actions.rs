@@ -63,7 +63,9 @@ pub fn try_execute_media_action(
                     let duration_ms = parameter(1)?.get_int();
                     ScriptDisplayRequest::MilitaryCaption {
                         text,
-                        duration_ms: if world.military_caption_disabled() {
+                        duration_ms: if cfg!(any(debug_assertions, feature = "internal"))
+                            && world.military_caption_disabled()
+                        {
                             1
                         } else {
                             duration_ms
@@ -133,8 +135,10 @@ pub fn try_execute_media_action(
         }
         SuspendBackgroundSounds => ScriptAudioRequest::Pause(AudioAffect::Sound),
         ResumeBackgroundSounds => ScriptAudioRequest::Resume(AudioAffect::Sound),
-        SoundAmbientPause => ScriptAudioRequest::Pause(AudioAffect::Sound3D),
-        SoundAmbientResume => ScriptAudioRequest::Resume(AudioAffect::Sound3D),
+        SoundAmbientPause | SoundAmbientResume => {
+            // MilesAudioManager.cpp:631-633 implements pauseAmbient as a no-op.
+            return Ok(Some(ScriptActionResult::Success));
+        }
         MusicSetVolume | SoundSetVolume | SpeechSetVolume => ScriptAudioRequest::SetVolume {
             volume: (real(0)? / 100.0).clamp(0.0, 1.0),
             affect: match kind {

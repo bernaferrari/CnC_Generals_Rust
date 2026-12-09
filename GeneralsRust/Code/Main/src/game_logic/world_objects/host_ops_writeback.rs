@@ -390,8 +390,11 @@ impl GameLogic {
             SessionControlOp::SelectObjects { player_id, ids } => {
                 self.select_objects(player_id, ids);
             }
-            SessionControlOp::SetPaused { paused } => {
-                self.set_paused(paused);
+            SessionControlOp::SetPaused {
+                paused,
+                pause_music,
+            } => {
+                self.set_paused_with_music(paused, pause_music);
             }
             SessionControlOp::SetCameraFollow { id } => {
                 self.set_camera_follow_object(id);

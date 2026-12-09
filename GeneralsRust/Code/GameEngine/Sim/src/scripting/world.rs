@@ -510,7 +510,6 @@ pub enum ScriptCameraRequest<'a> {
         ease_out_seconds: f32,
     },
     MoveToSelection,
-    MoveHome,
     Zoom {
         zoom: f32,
         seconds: f32,

@@ -123,7 +123,7 @@ impl CnCGameEngine {
         // record may own Main's pause; older historical requests must not
         // repeatedly re-pause an acknowledged dialog.
         if let Some(popup) = pres.pending_popup_messages.last() {
-            self.host_reconcile_active_popup_pause(Some(popup.pause));
+            self.host_reconcile_active_popup_pause(Some((popup.pause, popup.pause_music)));
             if popup.pause_music {
                 if let Some(sink) = self.background_music.take() {
                     sink.stop();

@@ -52,7 +52,7 @@ fn observer(world: &mut GameLogic, foreign: &Arc<MissionScriptHooks>) -> bool {
     world.install_owned_script_engine(receiving_engine);
     world.new_script_messages[before..]
         .iter()
-        .any(|message| message == "Transmission: owned axes finished")
+        .any(|message| message == "owned axes finished")
 }
 
 fn offer_frames(world: &mut GameLogic, frames: u32) {

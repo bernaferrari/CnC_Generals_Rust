@@ -363,6 +363,7 @@ pub enum SessionControlOp {
     },
     SetPaused {
         paused: bool,
+        pause_music: bool,
     },
     SetCameraFollow {
         id: Option<ObjectId>,
