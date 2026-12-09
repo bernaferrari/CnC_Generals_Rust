@@ -1890,13 +1890,18 @@ fn bored_dozer_arms_mine_clearing_weaponset() {
 #[test]
 fn cluster_mines_drop_variance_offsets_field() {
     let mut logic = GameLogic::new();
+    ensure_test_infantry_template(&mut logic);
+    ensure_test_player_for_team(&mut logic, Team::China);
+    let producer = logic
+        .create_object("TestInfantry", Team::China, Vec3::new(-100.0, 0.0, -100.0))
+        .expect("minefield producer");
     // C++ DeliverPayloadAIUpdate.cpp:721-726 consumes the shared logic stream
     // X then Y. Script the first draw high and the second low; C++ horizontal
     // Y is host horizontal Z.
     logic.logic_random.script_unit_real(1.0);
     logic.logic_random.script_unit_real(0.0);
     let click = Vec3::new(100.0, 0.0, 200.0);
-    let ids = logic.place_cluster_mines(Team::China, click, Some(ObjectId(7)));
+    let ids = logic.place_cluster_mines(Team::China, click, Some(producer));
     assert!(!ids.is_empty());
     assert_eq!(logic.logic_random.script_remaining(), 0);
     for id in ids {
