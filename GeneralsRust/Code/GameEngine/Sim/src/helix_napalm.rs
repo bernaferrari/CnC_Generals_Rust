@@ -412,11 +412,12 @@ impl HostHelixNapalmRegistry {
 
     /// Plan Firestorm damage for zones due this frame.
     ///
-    /// Retail Firestorm damages ALLIES ENEMIES NEUTRALS; residual skips source Helix.
+    /// Retail Firestorm damages ALLIES ENEMIES NEUTRALS, including the
+    /// source Helix when it remains inside the scan radius.
     /// C++ `doDamageScan` (`FirestormDynamicGeometryInfoUpdate.cpp:221-244`)
-    /// uses the **current** bounding-circle radius and skips objects whose
-    /// height is above `z + MaxHeightForDamage`. Reverse-at-transition scorch
-    /// is armed the first frame `m_switchedDirections` is true (`:181-187`).
+    /// uses the **current** bounding-circle radius and skips objects only when
+    /// their height is above `z + MaxHeightForDamage`. Reverse-at-transition
+    /// scorch is armed the first frame `m_switchedDirections` is true (`:181-187`).
     pub fn plan_due_ticks(
         &self,
         current_frame: u32,
@@ -433,7 +434,7 @@ impl HostHelixNapalmRegistry {
             let r2 = radius * radius;
             let height_cap = zone.position.y + HELIX_FIRESTORM_MAX_HEIGHT_FOR_DAMAGE;
             for &(id, pos, _team, alive) in object_positions {
-                if !alive || id == zone.source_object {
+                if !alive {
                     continue;
                 }
                 // C++ other->getPosition()->z > firestorm.z + m_maxHeightForDamage

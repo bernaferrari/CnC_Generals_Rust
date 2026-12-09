@@ -480,7 +480,7 @@ impl GameLogic {
         };
         let mut destroy = Vec::new();
         for id in bombs {
-            let (pos, producer, team) = {
+            let (pos, team) = {
                 let Some(o) = self.objects.get_mut(&id) else {
                     continue;
                 };
@@ -491,15 +491,19 @@ impl GameLogic {
                     continue;
                 }
                 let Some(o) = self.objects.get(&id) else { continue };
-                (p, o.producer_id, o.team)
+                (p, o.team)
             };
             if pos.y <= 5.0 {
                 let impact = Vec3::new(pos.x, 0.0, pos.z);
-                // Bomb already carries DropVariance; SmartBorder around impact only.
+                // C++ GenerateMinefieldBehavior::placeMines uses the behavior's
+                // own object (the bomb) both as producer and as the owner source:
+                // `obj->getControllingPlayer()->getDefaultTeam()`.  Keeping the
+                // bomb here preserves the launch player even when its transport
+                // is already gone; never substitute the transport/invoker link.
                 let mines = self.place_cluster_mines_unvaried_with_effects(
                     team,
                     impact,
-                    producer,
+                    Some(id),
                     Some(id),
                     presentation_effects,
                 );
