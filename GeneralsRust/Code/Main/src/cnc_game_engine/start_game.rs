@@ -319,6 +319,24 @@ fn host_synthesized_player_template(
     }
 }
 
+/// C++ GameLogic.cpp:1482-1497 — count occupied non-observer teams from a
+/// network lobby's GameInfo to gate `MultiplayerScripts.scb` installation.
+#[cfg(feature = "game_client")]
+fn replay_info_num_teams(info: &game_engine::common::recorder::ReplayGameInfo) -> i32 {
+    let mut num_teams = 0;
+    let mut last_team = -1;
+    for slot in &info.slots {
+        if !slot.is_occupied || slot.is_observer || slot.player_template == -2 {
+            continue;
+        }
+        if slot.team == -1 || slot.team != last_team {
+            num_teams += 1;
+            last_team = slot.team;
+        }
+    }
+    num_teams
+}
+
 /// Return the resolved human start from this world's initial GameInfo, not
 /// the synthetic ReplayObserver installed as the current local player.
 fn admitted_human_camera_start(world: &GameLogic) -> Option<i32> {
@@ -1061,6 +1079,29 @@ impl CnCGameEngine {
                         false
                     }
                 }
+            } else if matches!(mode, GameMode::Lan | GameMode::Multiplayer | GameMode::Internet) {
+                // C++ Recorder.cpp:583-605 records the real LAN / GameSpy lobby
+                // (including H...,-2,... observer slots, colors, teams, start
+                // positions, and local slot index), and GameLogic.cpp:1479-1500
+                // installs MultiplayerScripts.scb when numTeams > 1.
+                #[cfg(feature = "game_client")]
+                if let Some((mut info, local)) = self
+                    .game_client
+                    .network_recording_lobby(mode == GameMode::Internet)
+                {
+                    if info.map.trim().is_empty() || info.map == "NOMAP" {
+                        info.map = map_name.clone();
+                    }
+                    if info.seed == 0 {
+                        info.seed = seed;
+                    }
+                    self.game_logic
+                        .set_install_multiplayer_scripts(replay_info_num_teams(&info) > 1);
+                    self.game_logic
+                        .replay_pending
+                        .recording_lobby_owned(info, local);
+                }
+                true
             } else {
                 true
             };

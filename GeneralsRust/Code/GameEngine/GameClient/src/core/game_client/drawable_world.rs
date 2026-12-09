@@ -510,6 +510,95 @@ impl GameClient {
         self.window_manager_owner.lan_setup()
     }
 
+    /// Snapshot the active LAN or GameSpy lobby for GENREP header recording,
+    /// matching C++ `Recorder.cpp:583-605` (`TheLAN->GetMyGame()` / `TheGameSpyGame`).
+    pub fn network_recording_lobby(
+        &self,
+        is_internet: bool,
+    ) -> Option<(game_engine::common::recorder::ReplayGameInfo, i32)> {
+        if !is_internet {
+            let setup_handle = self.lan_setup();
+            let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+            let lobby = setup.game_info();
+            if lobby.get_num_players() == 0 {
+                return None;
+            }
+            return Some(lobby.to_replay_game_info());
+        }
+
+        #[cfg(feature = "online_ui")]
+        {
+            use game_engine::common::recorder::{ReplayGameInfo, ReplaySlot};
+
+            crate::gamespy_game::with_gamespy_game_info(
+                |game| {
+                    if game.get_num_players() == 0 {
+                        return None;
+                    }
+                    let mut info = ReplayGameInfo::new();
+                    info.map = game.get_map().to_string();
+                    info.seed = game.get_seed() as u32;
+                    let crc_interval = game.get_crc_interval();
+                    info.crc_interval = if crc_interval > 0 {
+                        crc_interval as u32
+                    } else {
+                        100
+                    };
+                    info.local_ip = game.get_local_ip();
+                    info.in_game = game.is_in_game();
+                    info.in_progress = game.is_game_in_progress();
+                    info.use_stats = game.get_use_stats();
+                    info.map_crc = game.get_map_crc();
+                    info.map_size = game.get_map_size();
+                    info.map_contents_mask = game.get_map_contents_mask() as u32;
+                    info.superweapon_restriction = u32::from(game.get_superweapon_restriction());
+                    info.starting_cash = game.get_starting_cash().count_money();
+                    info.old_factions_only = game.old_factions_only();
+
+                    for index in 0..info.slots.len() {
+                        let Some(slot) = game.get_slot(index) else {
+                            continue;
+                        };
+                        let state = slot.get_state();
+                        let occupied = slot.is_occupied();
+                        let human = slot.is_human();
+                        let template = slot.get_player_template();
+                        info.slots[index] = ReplaySlot {
+                            name: slot.get_name().to_string(),
+                            ip: slot.get_ip(),
+                            is_human: human,
+                            is_observer: occupied
+                                && template == crate::gui::skirmish_setup::PLAYERTEMPLATE_OBSERVER,
+                            is_occupied: occupied,
+                            color: slot.get_color(),
+                            player_template: template,
+                            start_pos: slot.get_start_pos(),
+                            team: slot.get_team_number(),
+                            nat: slot.get_nat_behavior() as i32,
+                            port: u32::from(slot.get_port()),
+                            accepted: slot.is_accepted(),
+                            has_map: slot.has_map(),
+                            ai_difficulty: match state {
+                                crate::SlotState::EasyAI => 1,
+                                crate::SlotState::MedAI => 2,
+                                crate::SlotState::BrutalAI => 3,
+                                _ => 0,
+                            },
+                            is_open: slot.is_open(),
+                        };
+                    }
+                    // C++ Recorder.cpp:603: localIndex = TheGameSpyGame->getLocalSlotNum().
+                    Some((info, game.get_local_slot_num()))
+                },
+                Some(&self.window_manager_owner),
+            )
+        }
+        #[cfg(not(feature = "online_ui"))]
+        {
+            None
+        }
+    }
+
     /// This client's `TheSkirmishGameInfo` lobby (owned by its UI tree).
     pub fn skirmish_setup(
         &self,

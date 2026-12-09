@@ -236,11 +236,7 @@ fn recorded_missing_map_cannot_admit_a_different_match() {
         "recorded_missing_map_cannot_admit_a_different_match",
         || {
             let directory = tempfile::tempdir().unwrap();
-            let missing = directory
-                .path()
-                .join("MissingRecordedMission.map")
-                .to_string_lossy()
-                .into_owned();
+            let missing = "Maps\\MissingRecordedMission\\MissingRecordedMission.map".to_string();
             let policy = inputs(directory.path(), &missing, 37);
             let mut writer = ReplayPendingState::default();
             writer.reset_recorder_owned(policy.clone());

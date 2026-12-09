@@ -1376,8 +1376,16 @@ impl GameLogic {
         // C++ GameLogic.cpp:1714-1729 occupied observer-template slots get a
         // permanent reveal; other slot players reveal when shroud is off in MP.
         self.reveal_lobby_slot_players_after_map_load();
-        if matches!(self.game_mode, GameMode::Skirmish | GameMode::Replay) {
-            // C++ startNewGame installs MultiplayerScripts.scb (numTeams>1).
+        if matches!(
+            self.game_mode,
+            GameMode::Skirmish
+                | GameMode::Multiplayer
+                | GameMode::Lan
+                | GameMode::Internet
+                | GameMode::Replay
+        ) {
+            // C++ GameLogic.cpp:1479-1532 startNewGame installs MultiplayerScripts.scb
+            // for multiplayer sessions, skirmish, and skirmish/multiplayer replays (numTeams > 1).
             self.install_multiplayer_scripts_if_needed();
         }
         if matches!(self.game_mode, GameMode::Replay) {

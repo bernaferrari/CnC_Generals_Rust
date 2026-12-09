@@ -37,7 +37,7 @@ End
             menu.slots[1].faction = Faction::GLA;
             menu.slots[0].start_position = 0;
             menu.slots[1].start_position = 1;
-            menu.set_map_name("Lone Eagle");
+            menu.set_map_name("Maps\\Lone Eagle\\Lone Eagle.map");
             menu.set_random_seed(713);
             // Actual fallback slot color region is wired to the receiving palette selector.
             for (slot, selected) in [(0, first + 1), (1, first)] {
@@ -218,7 +218,7 @@ fn default_random_and_duplicate_indices_resolve_once_on_receiving_admission() {
             menu.slots[1].faction = Faction::GLA;
             menu.slots[0].start_position = 0;
             menu.slots[1].start_position = 1;
-            menu.set_map_name("Lone Eagle");
+            menu.set_map_name("Maps\\Lone Eagle\\Lone Eagle.map");
             menu.set_random_seed(901);
             assert_eq!(menu.slots[0].color.authored_index(), Some(-1));
             assert_eq!(menu.slots[1].color.authored_index(), Some(-1));
@@ -259,8 +259,6 @@ fn default_random_and_duplicate_indices_resolve_once_on_receiving_admission() {
                 Some(accepted.as_ref()),
                 "restore must not reroll current/original selection"
             );
-            menu.cycle_slot_player_type(1);
-            menu.cycle_slot_player_type(1);
             menu.cycle_slot_player_type(1);
             assert_eq!(menu.slots[1].player_type, PlayerType::HardAI);
             assert!(menu.select_slot_color(0, 0));

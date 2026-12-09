@@ -41,7 +41,7 @@ fn original_observer() -> SkirmishGameInfo {
     }
     source.in_game = true;
     source.in_progress = true;
-    source.map_name = "OwnedObserverAdmission.map".into();
+    source.map_name = "Maps\\OwnedObserverAdmission\\OwnedObserverAdmission.map".into();
     source.seed = 47;
     source.starting_cash = 19000;
     source.slots[3].state = 5;
@@ -75,9 +75,9 @@ fn appended_observer_variant_preserves_historical_selection_discriminants() {
     );
 }
 #[test]
-fn occupied_observer_precedes_synthetic_replay_observer_and_never_takes_a_start() {
+fn occupied_observer_precedes_synthetic_replay_observer_and_takes_taken_player_start() {
     isolated(
-        "occupied_observer_precedes_synthetic_replay_observer_and_never_takes_a_start",
+        "occupied_observer_precedes_synthetic_replay_observer_and_takes_taken_player_start",
         || {
             let mut config = golden_skirmish_config("OwnedObserverAdmission.map");
             config.slots.truncate(1);
@@ -95,7 +95,9 @@ fn occupied_observer_precedes_synthetic_replay_observer_and_never_takes_a_start(
             assert_eq!(observer.name, "Recorded spectator");
             assert!(observer.is_observer);
             assert_eq!(observer.team, Team::Neutral);
-            assert_eq!(observer.start_position, -1);
+            // C++ GameLogic.cpp:1017-1047 assigns occupied observers a random taken
+            // non-observer start position (here slot 0's start position 0).
+            assert_eq!(observer.start_position, 0);
             assert!(!observer.is_alive);
             assert!(!observer.is_replay_observer());
             let identity = world.player_template_identity(3).unwrap();
@@ -131,8 +133,122 @@ fn occupied_observer_precedes_synthetic_replay_observer_and_never_takes_a_start(
             let mut receiving = crate::skirmish_config::lobby_definition_tests::slot_world();
             admission.admit(&mut receiving).unwrap();
             assert!(receiving.get_player(3).unwrap().is_observer);
-            assert_eq!(receiving.get_player(3).unwrap().start_position, -1);
+            assert_eq!(receiving.get_player(3).unwrap().start_position, 0);
             assert_ne!(receiving.replay_observer_player_id(), Some(3));
+        },
+    );
+}
+
+#[test]
+fn observer_start_position_draws_logic_rng_and_picks_taken_player_spot() {
+    use game_engine::common::random_value::SessionRandom;
+
+    // Case 1: two players pinned at spots 2 and 5 + one observer at -1.
+    // C++ GameLogic.cpp:1039-1045 draws GameLogicRandomValue(0, numPlayers - 1)
+    // until hitting a taken spot (2 or 5).
+    let mut slots = vec![
+        SkirmishSlotConfig {
+            slot_index: 0,
+            is_human: true,
+            is_active: true,
+            player_template: SkirmishPlayerTemplateSelection::Exact {
+                template_name: "FactionAmerica".into(),
+                template_index: 0,
+            },
+            faction: "USA".into(),
+            color_rgb: (0, 0, 255),
+            team: 0,
+            start_position: 2,
+            player_name: "P0".into(),
+            ai_difficulty: None,
+        },
+        SkirmishSlotConfig {
+            slot_index: 1,
+            is_human: true,
+            is_active: true,
+            player_template: SkirmishPlayerTemplateSelection::Exact {
+                template_name: "FactionChina".into(),
+                template_index: 1,
+            },
+            faction: "China".into(),
+            color_rgb: (255, 0, 0),
+            team: 1,
+            start_position: 5,
+            player_name: "P1".into(),
+            ai_difficulty: None,
+        },
+        observer_slot(3),
+    ];
+
+    let rng = SessionRandom::default();
+    rng.seed_random(12345);
+    let mirror = SessionRandom::default();
+    mirror.seed_random(12345);
+
+    // Non-existent map falls back to num_players = MAX_SLOTS (8).
+    populate_random_start_position(&mut slots, "NonExistentObserverTest.map", &rng);
+
+    let mut expected_pos = -1;
+    while expected_pos == -1 {
+        let candidate = mirror.next_int(0, MAX_SLOTS as i32 - 1);
+        if candidate == 2 || candidate == 5 {
+            expected_pos = candidate;
+        }
+    }
+    assert_eq!(slots[2].start_position, expected_pos);
+    assert_eq!(
+        rng.seed_words(),
+        mirror.seed_words(),
+        "observer start-position selection must consume the exact C++ GameLogicRandomValue stream"
+    );
+
+    // Case 2: zero non-observer players -> observer gets spot 0 with 0 RNG draws.
+    let mut solo_observer = vec![observer_slot(2)];
+    let rng_zero = SessionRandom::default();
+    rng_zero.seed_random(999);
+    let before = rng_zero.seed_words();
+    populate_random_start_position(&mut solo_observer, "NonExistentObserverTest.map", &rng_zero);
+    assert_eq!(solo_observer[0].start_position, 0);
+    assert_eq!(rng_zero.seed_words(), before);
+}
+
+#[test]
+fn multiplayer_modes_and_multiplayer_replays_flag_multiplayer_scripts() {
+    isolated(
+        "multiplayer_modes_and_multiplayer_replays_flag_multiplayer_scripts",
+        || {
+            for mode in [GameMode::Lan, GameMode::Internet, GameMode::Multiplayer] {
+                let mut world = crate::skirmish_config::lobby_definition_tests::slot_world();
+                world.start_new_game(mode).unwrap();
+                assert!(
+                    world.will_install_multiplayer_scripts(),
+                    "Bootstrap {:?} must enable MultiplayerScripts.scb installation",
+                    mode
+                );
+            }
+
+            let mut sp_world = crate::skirmish_config::lobby_definition_tests::slot_world();
+            sp_world.start_new_game(GameMode::SinglePlayer).unwrap();
+            assert!(!sp_world.will_install_multiplayer_scripts());
+
+            // Multiplayer replay with 2 opposing human slots + 1 observer enables MultiplayerScripts.scb.
+            let mut config = golden_skirmish_config("MultiplayerReplayScripts.map");
+            config.slots[0].is_human = true;
+            config.slots[0].team = 0;
+            config.slots[1].is_human = true;
+            config.slots[1].ai_difficulty = None;
+            config.slots[1].team = 1;
+            config.slots.push(observer_slot(3));
+            let mut replay_world = crate::skirmish_config::lobby_definition_tests::slot_world();
+            let config = crate::skirmish_config::lobby_definition_tests::slot_config(
+                &replay_world,
+                &config,
+            );
+            apply_skirmish_config_for_mode(&mut replay_world, &config, GameMode::Replay).unwrap();
+            assert!(
+                replay_world.will_install_multiplayer_scripts(),
+                "multiplayer replay with 2+ non-observer teams must install MultiplayerScripts.scb"
+            );
         },
     );
 }

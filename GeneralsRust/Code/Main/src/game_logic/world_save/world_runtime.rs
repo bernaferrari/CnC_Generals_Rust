@@ -429,7 +429,10 @@ impl GameLogic {
             // regardless of mode (the GAME_REPLAY exclusion is commented out).
             let _ = self.ensure_replay_observer_player();
             self.install_replay_observer_side();
-            if matches!(mode, GameMode::Skirmish) {
+            if matches!(
+                mode,
+                GameMode::Skirmish | GameMode::Multiplayer | GameMode::Lan | GameMode::Internet
+            ) {
                 self.set_install_multiplayer_scripts(true);
             }
         }

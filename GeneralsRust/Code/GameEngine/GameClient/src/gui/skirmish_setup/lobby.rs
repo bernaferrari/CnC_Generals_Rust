@@ -106,6 +106,10 @@ impl LobbySlot {
         self.is_human() && self.ip == ip
     }
 
+    pub fn get_ip(&self) -> u32 {
+        self.ip
+    }
+
     pub fn get_name(&self) -> &str {
         &self.fields.name
     }
@@ -474,5 +478,154 @@ impl SkirmishLobby {
             superweapon_restriction: self.superweapon_restriction,
             starting_cash: self.starting_cash,
         }
+    }
+
+    /// Convert this lobby into a GENREP `ReplayGameInfo` + local slot index,
+    /// matching C++ `Recorder.cpp:586-599` (`GameInfoToAsciiString(TheLAN->GetMyGame())`
+    /// and local IP slot match).
+    pub fn to_replay_game_info(&self) -> (game_engine::common::recorder::ReplayGameInfo, i32) {
+        use game_engine::common::recorder::{ReplayGameInfo, ReplaySlot};
+
+        let mut info = ReplayGameInfo::new();
+        info.map = self.map_name.clone();
+        info.seed = self.seed as u32;
+        info.crc_interval = if self.crc_interval > 0 {
+            self.crc_interval as u32
+        } else {
+            100
+        };
+        info.local_ip = self.local_ip;
+        info.in_game = self.in_game;
+        info.in_progress = self.in_progress;
+        info.map_crc = self.map_crc;
+        info.map_size = self.map_size;
+        info.map_contents_mask = self.map_mask as u32;
+        info.superweapon_restriction = u32::from(self.superweapon_restriction);
+        info.starting_cash = self.starting_cash;
+        info.old_factions_only = self.old_factions_only;
+
+        for (index, slot) in self.slots.iter().enumerate() {
+            let Some(dest) = info.slots.get_mut(index) else {
+                break;
+            };
+            let state = slot.get_state();
+            let occupied = slot.is_occupied();
+            let human = slot.is_human();
+            let template = slot.get_player_template();
+            *dest = ReplaySlot {
+                name: slot.get_name().to_string(),
+                ip: slot.get_ip(),
+                is_human: human,
+                is_observer: occupied && template == PLAYERTEMPLATE_OBSERVER,
+                is_occupied: occupied,
+                color: slot.get_color(),
+                player_template: template,
+                start_pos: slot.get_start_pos(),
+                team: slot.get_team_number(),
+                nat: 0,
+                port: 0,
+                accepted: slot.is_accepted(),
+                has_map: slot.has_map(),
+                ai_difficulty: match state {
+                    SlotState::EasyAI => 1,
+                    SlotState::MedAI => 2,
+                    SlotState::BrutalAI => 3,
+                    _ => 0,
+                },
+                is_open: state == SlotState::Open,
+            };
+        }
+
+        // C++ Recorder.cpp:591-598: match slot IP against game->getLocalIP().
+        let mut local_index = -1;
+        if self.local_ip != 0 {
+            for (index, slot) in self.slots.iter().enumerate() {
+                if slot.is_occupied() && slot.get_ip() == self.local_ip {
+                    local_index = index as i32;
+                    break;
+                }
+            }
+        }
+        if local_index < 0 {
+            let fallback = self.get_local_slot_num();
+            if fallback >= 0 {
+                local_index = fallback;
+            }
+        }
+
+        (info, local_index)
+    }
+}
+
+#[cfg(test)]
+mod replay_game_info_tests {
+    use super::*;
+
+    #[test]
+    fn lan_lobby_to_replay_game_info_preserves_slots_observer_and_local_index() {
+        let mut lobby = SkirmishLobby::default();
+        lobby.enter_game();
+        lobby.set_map("Maps\\TournamentDesert\\TournamentDesert.map".into());
+        lobby.set_seed(7777);
+        lobby.set_starting_cash(15000);
+        lobby.set_superweapon_restriction(1);
+        lobby.set_local_ip(0x0A00_0002);
+
+        let host = lobby.get_slot_mut(0).unwrap();
+        host.set_state(SlotState::Player, "Host".into(), 0x0A00_0001);
+        host.set_color(2);
+        host.set_player_template(3);
+        host.set_start_pos(1);
+        host.set_team_number(0);
+
+        let guest = lobby.get_slot_mut(1).unwrap();
+        guest.set_state(SlotState::Player, "Guest".into(), 0x0A00_0002);
+        guest.set_color(4);
+        guest.set_player_template(5);
+        guest.set_start_pos(2);
+        guest.set_team_number(1);
+
+        let obs = lobby.get_slot_mut(2).unwrap();
+        obs.set_state(SlotState::Player, "Spec".into(), 0x0A00_0003);
+        obs.set_color(1);
+        obs.set_player_template(PLAYERTEMPLATE_OBSERVER);
+        obs.set_team_number(-1);
+
+        lobby
+            .get_slot_mut(3)
+            .unwrap()
+            .set_state(SlotState::Open, String::new(), 0);
+
+        let (info, local_index) = lobby.to_replay_game_info();
+        assert_eq!(local_index, 1, "local_index must match local_ip slot");
+        assert_eq!(info.map, "Maps\\TournamentDesert\\TournamentDesert.map");
+        assert_eq!(info.seed, 7777);
+        assert_eq!(info.starting_cash, 15000);
+        assert_eq!(info.superweapon_restriction, 1);
+
+        assert!(info.slots[0].is_occupied && info.slots[0].is_human);
+        assert_eq!(info.slots[0].name, "Host");
+        assert_eq!(info.slots[0].ip, 0x0A00_0001);
+        assert_eq!(info.slots[0].color, 2);
+        assert_eq!(info.slots[0].player_template, 3);
+        assert_eq!(info.slots[0].start_pos, 1);
+        assert_eq!(info.slots[0].team, 0);
+
+        assert!(info.slots[1].is_occupied && info.slots[1].is_human);
+        assert_eq!(info.slots[1].name, "Guest");
+        assert_eq!(info.slots[1].ip, 0x0A00_0002);
+        assert_eq!(info.slots[1].color, 4);
+        assert_eq!(info.slots[1].player_template, 5);
+        assert_eq!(info.slots[1].start_pos, 2);
+        assert_eq!(info.slots[1].team, 1);
+
+        assert!(info.slots[2].is_occupied && info.slots[2].is_human && info.slots[2].is_observer);
+        assert_eq!(info.slots[2].name, "Spec");
+        assert_eq!(info.slots[2].player_template, PLAYERTEMPLATE_OBSERVER);
+        assert_eq!(info.slots[2].color, 1);
+        assert_eq!(info.slots[2].team, -1);
+
+        assert!(!info.slots[3].is_occupied && info.slots[3].is_open);
+        assert!(!info.slots[4].is_occupied && !info.slots[4].is_open);
     }
 }

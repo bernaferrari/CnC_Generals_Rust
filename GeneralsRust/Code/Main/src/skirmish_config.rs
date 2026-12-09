@@ -649,6 +649,41 @@ pub fn populate_random_start_position(
         }
         slots[i].start_position = assigned;
     }
+
+    // C++ GameLogic.cpp:1017-1047 — assign each occupied observer a random
+    // taken start position (or 0 when no non-observer players are in the game),
+    // drawing GameLogicRandomValue(0, num_players - 1) in slot_index order.
+    let num_players_in_game = slots
+        .iter()
+        .filter(|s| {
+            s.is_active
+                && !matches!(s.player_template, SkirmishPlayerTemplateSelection::Observer)
+        })
+        .count();
+    let has_any_taken = (0..num_players).any(|idx| is_taken(idx, &taken, slots));
+    let mut observer_indices: Vec<usize> = slots
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| {
+            s.is_active && matches!(s.player_template, SkirmishPlayerTemplateSelection::Observer)
+        })
+        .map(|(i, _)| i)
+        .collect();
+    observer_indices.sort_by_key(|&i| slots[i].slot_index);
+    for i in observer_indices {
+        let mut pos_idx = if num_players_in_game == 0 || !has_any_taken {
+            0
+        } else {
+            -1
+        };
+        while pos_idx == -1 {
+            let candidate = random.next_int(0, num_players - 1);
+            if is_taken(candidate, &taken, slots) {
+                pos_idx = candidate;
+            }
+        }
+        slots[i].start_position = pos_idx;
+    }
 }
 
 fn skirmish_num_teams(slots: &[SkirmishSlotConfig]) -> i32 {
