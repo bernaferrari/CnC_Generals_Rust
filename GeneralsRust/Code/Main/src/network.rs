@@ -696,6 +696,21 @@ impl NetworkInterface {
         clear_active_network_interface();
     }
 
+    /// Flush disconnected player receipts into the replay header
+    /// (C++ DisconnectManager.cpp:521-545 -> `Recorder::logPlayerDisconnect`).
+    pub async fn flush_disconnects_to_recorder(
+        &self,
+        recorder: &mut game_engine::common::recorder::Recorder,
+    ) {
+        let dropped = {
+            let guard = self.inner.read().await;
+            guard.take_disconnected_players().await
+        };
+        for (slot, name) in dropped {
+            recorder.log_player_disconnect(&name, i32::from(slot));
+        }
+    }
+
     async fn port(&self) -> u16 {
         let cfg = self.config.read().await;
         cfg.port

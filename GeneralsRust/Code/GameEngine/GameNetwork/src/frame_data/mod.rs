@@ -131,11 +131,11 @@ impl FrameData {
             .unwrap_or_default()
     }
 
-    /// Get all commands in deterministic order
+    /// Get all commands in C++ canonical NetCommandList order:
+    /// `(command_type, player_id, command_id, sequence)` (`NetCommandList.cpp:104-311`).
     pub fn get_all_commands_ordered(&self) -> Vec<NetCommand> {
         let mut all_commands = Vec::new();
 
-        // Process players in order (0, 1, 2, ...)
         for player_id in 0..crate::config::MAX_PLAYERS {
             if let Some(commands) = self.player_commands.get(&player_id) {
                 for command in commands {
@@ -143,6 +143,15 @@ impl FrameData {
                 }
             }
         }
+
+        all_commands.sort_by_key(|cmd| {
+            (
+                cmd.command_type as u8,
+                cmd.player_id,
+                cmd.id.as_u128(),
+                cmd.sequence,
+            )
+        });
 
         all_commands
     }
@@ -265,6 +274,11 @@ struct FrameManagerState {
 
     /// Expected players for frame synchronization
     expected_players: Vec<u8>,
+
+    /// C++ ConnectionManager.cpp:906-940: synchronized quit frame per leaving
+    /// player (`current_frame + frames_to_keep + 1`); in-flight commands before
+    /// `quit_frame` continue to be accepted and awaited.
+    player_quit_frames: HashMap<u8, u32>,
 
     /// Frame execution queue
     execution_queue: VecDeque<u32>,
@@ -438,9 +452,63 @@ impl FrameDataManager {
         let mut state = self.lock_state();
         state.expected_players = players;
         info!("Set expected players: {:?}", state.expected_players);
+        if player_count > 0 {
+            let current = state.current_frame;
+            let expected = Self::expected_players_for_frame(&state, current);
+            if let Some(frame_data) = state.frames.get_mut(&current) {
+                if !frame_data.is_complete && frame_data.is_ready_for_execution(&expected) {
+                    frame_data.mark_complete();
+                }
+            }
+            Self::enqueue_ready_current_frame(&mut state);
+        }
+        drop(state);
         if let Some(telemetry) = telemetry() {
             telemetry.set_active_players(player_count);
         }
+    }
+
+    /// Schedule a player's synchronized quit frame (`current_frame + frames_to_keep + 1`,
+    /// matching C++ ConnectionManager.cpp:906-940). Commands from this player for
+    /// frames `< quit_frame` remain expected and accepted; frames `>= quit_frame`
+    /// no longer wait on them.
+    pub async fn schedule_player_quit(&self, player_id: u8, frames_to_keep: u32) -> u32 {
+        let mut state = self.lock_state();
+        let quit_frame = state
+            .current_frame
+            .saturating_add(frames_to_keep)
+            .saturating_add(1);
+        state.player_quit_frames.insert(player_id, quit_frame);
+        let frame_numbers: Vec<u32> = state
+            .frames
+            .keys()
+            .copied()
+            .filter(|&f| f >= quit_frame)
+            .collect();
+        for frame_num in frame_numbers {
+            let expected = Self::expected_players_for_frame(&state, frame_num);
+            if let Some(frame_data) = state.frames.get_mut(&frame_num) {
+                if !frame_data.is_complete && frame_data.is_ready_for_execution(&expected) {
+                    frame_data.mark_complete();
+                }
+            }
+        }
+        Self::enqueue_ready_current_frame(&mut state);
+        quit_frame
+    }
+
+    fn expected_players_for_frame(state: &FrameManagerState, frame_number: u32) -> Vec<u8> {
+        state
+            .expected_players
+            .iter()
+            .copied()
+            .filter(|pid| {
+                state
+                    .player_quit_frames
+                    .get(pid)
+                    .map_or(true, |&quit_frame| frame_number < quit_frame)
+            })
+            .collect()
     }
 
     /// Add command to appropriate frame
@@ -473,7 +541,7 @@ impl FrameDataManager {
             .or_insert_with(|| FrameData::new(frame_number));
 
         {
-            let expected_players = state.expected_players.clone();
+            let expected_players = Self::expected_players_for_frame(&state, frame_number);
             let frame_data = state
                 .frames
                 .get_mut(&frame_number)

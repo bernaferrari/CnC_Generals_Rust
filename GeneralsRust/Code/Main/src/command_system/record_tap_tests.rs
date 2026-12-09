@@ -479,7 +479,7 @@ fn live_host_posts_logic_crc_every_replay_interval() {
     let directory = tempfile::tempdir().unwrap();
     let (mut state, inputs) = recording(directory.path(), "Maps/CrcInterval.map");
     let mut queue = VecDeque::new();
-    assert!(!state.logic_crc_due_owned(0));
+    assert!(state.logic_crc_due_owned(0));
     assert!(!state.logic_crc_due_owned(99));
     assert!(!state.logic_crc_due_owned(101));
     for (frame, crc) in [(99, 1), (100, 0xABCD_0001), (101, 2)] {

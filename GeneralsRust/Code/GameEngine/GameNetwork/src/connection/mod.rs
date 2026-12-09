@@ -34,6 +34,8 @@ use tracing::{debug, error, info, trace, warn};
 use uuid::Uuid;
 const MAX_QUIT_FLUSH_TIME_MS: u64 = 30_000;
 const CONNECTION_LATENCY_HISTORY_LENGTH: usize = 200;
+/// C++ FileTransfer.cpp:26-28, 89-97: 120-second file transfer stall timeout.
+pub const FILE_TRANSFER_TIMEOUT: Duration = Duration::from_secs(120);
 
 fn pack_net_command(command: &NetCommand) -> NetworkResult<Vec<u8>> {
     let cmd_ref =
@@ -69,6 +71,9 @@ pub struct CommandProcessorState {
     pub file_announcements: HashMap<u16, FileAnnouncementState>,
     pub file_transfer_map: HashMap<u16, Vec<(u8, Uuid)>>,
     pub file_progress: HashMap<u16, FileProgressState>,
+    /// Disconnected `(player_id, player_name)` receipts for replay header logging
+    /// (`DisconnectManager.cpp:521-545` -> `Recorder::logPlayerDisconnect`).
+    pub disconnected_players: Vec<(u8, String)>,
 }
 
 #[derive(Clone)]
@@ -178,6 +183,7 @@ impl CommandProcessorContext {
                         FileAnnouncementState {
                             metadata: data.metadata.clone(),
                             player_mask: data.player_mask,
+                            last_activity: NetworkInstant::now(),
                         },
                     );
                     state.file_transfer_map.remove(&data.command_id);
@@ -258,6 +264,7 @@ impl CommandProcessorContext {
                     state
                         .file_announcements
                         .entry(command_id)
+                        .and_modify(|ann| ann.last_activity = NetworkInstant::now())
                         .or_insert(FileAnnouncementState {
                             metadata: FileMetadata {
                                 filename: portable_path.clone(),
@@ -266,6 +273,7 @@ impl CommandProcessorContext {
                                 transfer_type: crate::file_transfer::TransferType::Generic,
                             },
                             player_mask: 1u8 << self.local_player_id,
+                            last_activity: NetworkInstant::now(),
                         });
                 }
 
@@ -395,8 +403,32 @@ impl CommandProcessorContext {
         }
 
         match command.command_type {
-            NetCommandType::PlayerLeave | NetCommandType::DisconnectPlayer => {
-                self.remove_player(player_id).await;
+            NetCommandType::PlayerLeave => {
+                // C++ ConnectionManager.cpp:906-940: keep receiving in-flight
+                // commands until `current_frame + FRAMES_TO_KEEP + 1` instead
+                // of immediately stripping the player on packet receipt.
+                let leaving_id = match &command.payload {
+                    CommandPayload::PlayerLeave(data) => data.leaving_player_id,
+                    _ => player_id,
+                };
+                if let Some(frame_mgr) = &self.frame_manager {
+                    let mgr = frame_mgr.read().await;
+                    let frames_to_keep = crate::frame_data::MAX_FRAMES_AHEAD as u32;
+                    let quit_frame = mgr.schedule_player_quit(leaving_id, frames_to_keep).await;
+                    debug!(
+                        "Scheduled synchronized quit frame {} for leaving player {}",
+                        quit_frame, leaving_id
+                    );
+                } else {
+                    self.remove_player(leaving_id).await;
+                }
+            }
+            NetCommandType::DisconnectPlayer => {
+                let target_id = match &command.payload {
+                    CommandPayload::DisconnectPlayer(data) => data.disconnect_slot,
+                    _ => player_id,
+                };
+                self.remove_player(target_id).await;
             }
             NetCommandType::DestroyPlayer => {
                 // C++ Network.cpp:635-655: DestroyPlayer targets the player index
@@ -432,7 +464,11 @@ impl CommandProcessorContext {
     async fn remove_player(&self, player_id: u8) {
         let load_snapshot = {
             let mut state = self.state.lock().await;
-            state.player_names.remove(&player_id);
+            let removed_name = state
+                .player_names
+                .remove(&player_id)
+                .unwrap_or_else(|| format!("Player{}", player_id));
+            state.disconnected_players.push((player_id, removed_name));
             let existed = state.player_load_progress.remove(&player_id).is_some();
             if existed {
                 Some(state.player_load_progress.clone())
@@ -625,6 +661,7 @@ pub struct FileAnnouncementEvent {
 pub struct FileAnnouncementState {
     pub metadata: FileMetadata,
     pub player_mask: u8,
+    pub last_activity: NetworkInstant,
 }
 
 /// Aggregated progress/failure tracking per transfer command.
@@ -1154,9 +1191,17 @@ impl Connection {
                     }
 
                     if command.needs_acknowledgment() {
+                        let local_bit = 1u8
+                            .checked_shl(u32::from(self.config.local_player_id))
+                            .unwrap_or(0);
+                        let ack_type = if (command.relay & !local_bit) != 0 {
+                            NetCommandType::AckStage1
+                        } else {
+                            NetCommandType::AckBoth
+                        };
                         let ack = NetCommand::ack(
                             self.config.local_player_id,
-                            NetCommandType::AckBoth,
+                            ack_type,
                             command.id,
                             command.player_id,
                         );

@@ -536,6 +536,8 @@ impl NetworkBridge {
             player_id: cmd.player_id,
             frame: cmd.execution_frame,
             data,
+            command_type: cmd.command_type as u8,
+            sort_number: (cmd.id.as_u128() & 0xFFFF) as u16,
         })
     }
 
@@ -629,11 +631,7 @@ mod tests {
 
     #[test]
     fn test_sync_cmd_to_game_cmd() {
-        let sync_cmd = SyncNetCommand {
-            player_id: 2,
-            frame: 50,
-            data: vec![1, 2, 3],
-        };
+        let sync_cmd = SyncNetCommand::new(2, 50, vec![1, 2, 3]);
         let game_cmd = NetworkBridge::sync_cmd_to_game_cmd(&sync_cmd, NetCommandType::GameCommand);
         assert_eq!(game_cmd.player_id, 2);
         assert_eq!(game_cmd.execution_frame, 50);

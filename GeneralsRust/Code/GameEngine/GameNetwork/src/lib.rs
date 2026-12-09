@@ -513,14 +513,36 @@ impl FrameSyncState {
         self.run_ahead = self.run_ahead.clamp(min, max);
     }
 
+    /// C++ Network.cpp:620-633, 736-778: lengthen the frame delay (self-slug)
+    /// when the minimum packet-arrival cushion falls below the run-ahead slack
+    /// threshold so peers can catch up smoothly.
+    fn effective_frame_duration(&self) -> Duration {
+        let slack = (self.run_ahead as f32 * 0.25).max(0.5);
+        let Some(cushion) = self.min_cushion_since_last else {
+            return self.target_frame_duration;
+        };
+        if !cushion.is_nan() && cushion < slack {
+            let deficit = ((slack - cushion) / slack).clamp(0.0, 1.0);
+            let scale = 1.0 + f64::from(deficit);
+            Duration::from_secs_f64(self.target_frame_duration.as_secs_f64() * scale)
+        } else {
+            self.target_frame_duration
+        }
+    }
+
+    fn time_for_new_frame(&self, now: NetworkInstant) -> bool {
+        self.enabled && now.duration_since(self.last_tick) >= self.effective_frame_duration()
+    }
+
     fn advance_frames(&mut self, now: NetworkInstant) -> Vec<u32> {
         if !self.enabled {
             return Vec::new();
         }
 
+        let step = self.effective_frame_duration();
         let mut advanced = Vec::new();
-        while now.duration_since(self.last_tick) >= self.target_frame_duration {
-            self.last_tick += self.target_frame_duration;
+        while now.duration_since(self.last_tick) >= step {
+            self.last_tick += step;
             self.game_frame = self.game_frame.wrapping_add(1);
             advanced.push(self.game_frame);
         }
@@ -1474,6 +1496,7 @@ impl NetworkInterface {
                 FileAnnouncementState {
                     metadata: file_metadata.clone(),
                     player_mask,
+                    last_activity: NetworkInstant::now(),
                 },
             );
         }
@@ -1679,12 +1702,16 @@ impl NetworkInterface {
         let mismatch = {
             let cache = self.cached_frame_crcs.lock();
             let frame_crcs = cache.get(&frame);
-            connected.iter().any(|pid| {
+            let any_recorded_differs = frame_crcs
+                .map(|map| map.values().any(|&peer_crc| peer_crc != crc))
+                .unwrap_or(false);
+            let any_connected_missing_or_differs = connected.iter().any(|pid| {
                 match frame_crcs.and_then(|map| map.get(pid)) {
                     Some(&peer_crc) => peer_crc != crc,
                     None => true, // C++ treats missing connected peer CRC as mismatch
                 }
-            })
+            });
+            any_recorded_differs || any_connected_missing_or_differs
         };
 
         if mismatch {
@@ -1703,6 +1730,73 @@ impl NetworkInterface {
     /// Highest frame that has been executed locally.
     pub fn execution_frame(&self) -> u32 {
         self.frame_sync.lock().execution_frame
+    }
+
+    /// C++ Network.cpp:736-778: whether enough wall time (including cushion-based
+    /// self-slug scaling) has elapsed to advance to a new logic frame.
+    pub fn time_for_new_frame(&self) -> bool {
+        self.frame_sync
+            .lock()
+            .time_for_new_frame(NetworkInstant::now())
+    }
+
+    /// Drain disconnected `(player_id, player_name)` receipts for replay header
+    /// disconnect flags (`DisconnectManager.cpp:521-545` -> `Recorder::logPlayerDisconnect`).
+    pub async fn take_disconnected_players(&self) -> Vec<(u8, String)> {
+        let mut state = self.command_state.lock().await;
+        std::mem::take(&mut state.disconnected_players)
+    }
+
+    /// Expire any live file transfer that has been stalled for >= 120s
+    /// (C++ FileTransfer.cpp:26-28, 89-97) and emit failure progress events.
+    pub async fn expire_stalled_file_transfers(&self) -> Vec<(u16, String)> {
+        self.expire_stalled_file_transfers_at(NetworkInstant::now())
+            .await
+    }
+
+    pub async fn expire_stalled_file_transfers_at(
+        &self,
+        now: NetworkInstant,
+    ) -> Vec<(u16, String)> {
+        let mut expired = Vec::new();
+        {
+            let mut state = self.command_state.lock().await;
+            let stalled_ids: Vec<u16> = state
+                .file_announcements
+                .iter()
+                .filter(|(cmd_id, ann)| {
+                    let completed = state
+                        .file_progress
+                        .get(cmd_id)
+                        .is_some_and(|p| p.progress.values().all(|&pct| pct >= 100));
+                    !completed && now.duration_since(ann.last_activity) >= connection::FILE_TRANSFER_TIMEOUT
+                })
+                .map(|(&id, _)| id)
+                .collect();
+            for cmd_id in stalled_ids {
+                if let Some(ann) = state.file_announcements.remove(&cmd_id) {
+                    state.file_transfer_map.remove(&cmd_id);
+                    let reason = format!(
+                        "file transfer '{}' timed out after {}s",
+                        ann.metadata.filename,
+                        connection::FILE_TRANSFER_TIMEOUT.as_secs()
+                    );
+                    state
+                        .file_progress
+                        .entry(cmd_id)
+                        .or_default()
+                        .failures
+                        .insert(self.local_player_id, reason.clone());
+                    let _ = self.file_progress_tx.send(connection::FileProgressEvent {
+                        command_id: cmd_id,
+                        player_id: self.local_player_id,
+                        status: connection::FileProgressStatus::Failed { reason },
+                    });
+                    expired.push((cmd_id, ann.metadata.filename));
+                }
+            }
+        }
+        expired
     }
 
     /// Current network frame used for ping accountability.
@@ -2020,6 +2114,7 @@ impl NetworkInterface {
             }
         }
 
+        let _ = self.expire_stalled_file_transfers().await;
         self.advance_game_clock().await
     }
 
@@ -2326,5 +2421,104 @@ mod tests {
         assert!(interface.nat_monitor.lock().is_some());
 
         interface.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_two_peer_lockstep_crc_validation_and_self_slug() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+
+        // 1. Cushion-based self-slug pacing (C++ Network.cpp:620-633, 736-778)
+        let mut sync = FrameSyncState::new(30, 4, 10);
+        let nominal = sync.effective_frame_duration();
+        // Low cushion (< 25% of run_ahead = 1.0) extends frame delay up to 2x.
+        sync.record_cushion(0.0);
+        let slugged = sync.effective_frame_duration();
+        assert!(
+            slugged > nominal,
+            "low cushion must lengthen effective frame duration (nominal={nominal:?}, slugged={slugged:?})"
+        );
+
+        // 2. Local player connectivity + CRC validation (match, mismatch, missing peer)
+        let mut cfg = NetworkConfig::default();
+        cfg.player_id = 0;
+        let peer0 = NetworkInterface::new(cfg).await.unwrap();
+        assert!(peer0.is_player_connected(0).await);
+
+        // Matching CRCs for local player on frame 0 -> ok
+        assert!(peer0.record_and_validate_logic_crc(0, 0, 0xDEAD_BEEF).await);
+        assert!(!peer0.saw_crc_mismatch());
+
+        // Add peer 1 as connected endpoint and test mismatch vs match
+        let peer1_addr: SocketAddr = "127.0.0.1:19881".parse().unwrap();
+        peer0.connect_player(1, peer1_addr).await.unwrap();
+
+        // Both peers report identical CRC on frame 10 -> consistent
+        assert!(peer0.record_and_validate_logic_crc(10, 1, 0xCAFE_1234).await);
+        assert!(peer0.record_and_validate_logic_crc(10, 0, 0xCAFE_1234).await);
+        assert!(!peer0.saw_crc_mismatch());
+
+        // Peer 1 diverges on frame 20 -> immediate desync on first mismatch!
+        assert!(peer0.record_and_validate_logic_crc(20, 1, 0xBAD0_0001).await);
+        assert!(!peer0.record_and_validate_logic_crc(20, 0, 0xC00D_0001).await);
+        assert!(peer0.saw_crc_mismatch());
+
+        // 3. Synchronized PlayerLeave quit-frame grace period
+        {
+            let fm = peer0.frame_manager.read().await;
+            fm.set_expected_players(vec![0, 1]).await;
+            let quit_frame = fm.schedule_player_quit(1, 2).await;
+            assert!(quit_frame >= 3);
+            // Frame 0 (< quit_frame) still expects player 1; player 0 alone is NOT ready
+            fm.add_command(NetCommand::new(
+                NetCommandType::KeepAlive,
+                0,
+                0,
+                CommandPayload::KeepAlive,
+            ))
+            .await
+            .unwrap();
+            assert!(!fm.has_ready_frame().await);
+            // Frame `quit_frame` (>= quit_frame) completes with player 0 alone
+            fm.add_command(NetCommand::new(
+                NetCommandType::KeepAlive,
+                0,
+                quit_frame,
+                CommandPayload::KeepAlive,
+            ))
+            .await
+            .unwrap();
+            let qf = fm.get_frame(quit_frame).await.unwrap();
+            assert!(qf.is_complete);
+        }
+
+        // 4. Live file transfer 120s stall timeout
+        let started_at = NetworkInstant::now();
+        {
+            let mut state = peer0.command_state.lock().await;
+            state.file_announcements.insert(
+                42,
+                connection::FileAnnouncementState {
+                    metadata: file_transfer::FileMetadata {
+                        filename: "Maps/Test/Test.map".into(),
+                        file_size: 1024,
+                        checksum: [0u8; 32],
+                        transfer_type: file_transfer::TransferType::Map,
+                    },
+                    player_mask: 0b11,
+                    last_activity: started_at,
+                },
+            );
+        }
+        assert!(peer0.expire_stalled_file_transfers_at(started_at).await.is_empty());
+        let expired = peer0
+            .expire_stalled_file_transfers_at(
+                started_at + connection::FILE_TRANSFER_TIMEOUT + Duration::from_secs(1),
+            )
+            .await;
+        assert_eq!(expired.len(), 1);
+        assert_eq!(expired[0].0, 42);
+
+        peer0.shutdown().await.unwrap();
+        assert!(!peer0.is_player_connected(0).await);
     }
 }

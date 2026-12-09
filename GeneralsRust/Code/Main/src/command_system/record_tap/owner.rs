@@ -177,7 +177,9 @@ impl ReplayPendingState {
 
     pub(crate) fn logic_crc_due_owned(&self, frame: u32) -> bool {
         let interval = self.recorder.get_game_info().get_crc_interval();
-        interval > 0 && frame > 0 && frame % interval == 0
+        // C++ GameLogic.cpp:3629: `(m_frame % TheGameInfo->getCRCInterval()) == 0`
+        // (includes frame 0 so initial-state desyncs are caught immediately).
+        interval > 0 && frame % interval == 0
     }
 
     /// Complete the current compatibility command phase through the same

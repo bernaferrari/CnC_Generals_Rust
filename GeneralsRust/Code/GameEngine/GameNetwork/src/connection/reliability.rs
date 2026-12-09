@@ -496,10 +496,20 @@ impl ReliabilityLayer {
         }
 
         // Send acknowledgment if required
+        // C++ ConnectionManager.cpp:1025-1045: send AckStage1 when downstream
+        // relay bits remain after clearing our own slot, AckBoth otherwise.
         if command.needs_acknowledgment() && self.config.enable_acks {
+            let local_id = self.local_player_id.load(Ordering::Relaxed);
+            let local_bit = 1u8.checked_shl(u32::from(local_id)).unwrap_or(0);
+            let remaining_relay = command.relay & !local_bit;
+            let ack_type = if remaining_relay != 0 {
+                NetCommandType::AckStage1
+            } else {
+                NetCommandType::AckBoth
+            };
             let ack = NetCommand::ack(
-                self.local_player_id.load(Ordering::Relaxed),
-                NetCommandType::AckBoth,
+                local_id,
+                ack_type,
                 command.id,
                 command.player_id,
             );

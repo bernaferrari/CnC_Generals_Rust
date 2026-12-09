@@ -78,6 +78,12 @@ pub struct NetCommand {
     pub frame: u32,
     /// Opaque command payload bytes (interpreted by GameLogic).
     pub data: Vec<u8>,
+    /// C++ NetCommandType ordinal for canonical NetCommandList sorting.
+    #[serde(default)]
+    pub command_type: u8,
+    /// C++ command sort number (`getSortNumber()`, typically the wire command ID).
+    #[serde(default)]
+    pub sort_number: u16,
 }
 
 impl NetCommand {
@@ -87,6 +93,25 @@ impl NetCommand {
             player_id,
             frame,
             data,
+            command_type: 0,
+            sort_number: 0,
+        }
+    }
+
+    /// Create a network command with explicit C++ canonical sort metadata.
+    pub fn with_order(
+        player_id: u8,
+        frame: u32,
+        command_type: u8,
+        sort_number: u16,
+        data: Vec<u8>,
+    ) -> Self {
+        Self {
+            player_id,
+            frame,
+            data,
+            command_type,
+            sort_number,
         }
     }
 }
@@ -727,10 +752,14 @@ impl GameSynchronizer {
 /// C++ the tie cannot meaningfully occur either: same type + player + id is
 /// a duplicate filtered by `isEqualCommandMsg`, and where it slips through
 /// the insert scan places the newcomer *before* the existing equal entry.)
+/// C++ NetCommandList::addMessage canonical order:
+/// `(command_type, player_id, sort_number)` with payload tie-breaker.
 pub fn canonical_command_sort(commands: &mut [NetCommand]) {
     commands.sort_by(|a, b| {
-        a.player_id
-            .cmp(&b.player_id)
+        a.command_type
+            .cmp(&b.command_type)
+            .then_with(|| a.player_id.cmp(&b.player_id))
+            .then_with(|| a.sort_number.cmp(&b.sort_number))
             .then_with(|| a.data.cmp(&b.data))
     });
 }

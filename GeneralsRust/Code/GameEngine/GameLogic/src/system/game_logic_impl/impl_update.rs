@@ -357,7 +357,6 @@ impl GameLogic {
         let mut posted_logic_crc = None;
         if !external_crc_post
             && current_crc_interval > 0
-            && self.frame > 0
             && self.frame % current_crc_interval == 0
         {
             self.crc_cache = self.compute_crc();
