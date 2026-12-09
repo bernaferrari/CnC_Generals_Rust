@@ -6,14 +6,13 @@ impl DrawConditionFacts {
         // that bank rather than reconstructing exclusive tiers or veterancy.
         {
             use crate::game_logic::host_enum_table_residual::{
-                armed_model_bit, armorset_crateupgrade_one_model_bit,
-                armorset_crateupgrade_two_model_bit, enemynear_model_bit,
+                armorset_crateupgrade_one_model_bit, armorset_crateupgrade_two_model_bit,
+                enemynear_model_bit,
             };
             let ac1 = armorset_crateupgrade_one_model_bit();
             let ac2 = armorset_crateupgrade_two_model_bit();
             let en_b = enemynear_model_bit();
-            let arm_b = armed_model_bit();
-            for b in [ac1, ac2, en_b, arm_b] {
+            for b in [ac1, ac2, en_b] {
                 bits &= !(1u128 << b);
             }
             match self.armor_crate_upgrade {
@@ -24,9 +23,10 @@ impl DrawConditionFacts {
             if self.enemy_near {
                 bits |= 1u128 << en_b;
             }
-            if self.armed {
-                bits |= 1u128 << arm_b;
-            }
+            // C++ MODELCONDITION_ARMED (ModelState.h:163) has no automatic
+            // producer anywhere in GeneralsMD/Code; do not synthesize it from
+            // armed-rider transports.
+            let _ = self.armed;
         }
         {
             use crate::game_logic::host_enum_table_residual::{
@@ -113,14 +113,15 @@ impl DrawConditionFacts {
             }
             let stun_b = stunned_model_bit();
             use crate::game_logic::host_enum_table_residual::{
-                post_collapse_model_bit, second_life_model_bit, special_damaged_model_bit,
-                stunned_flailing_model_bit,
+                post_collapse_model_bit, second_life_model_bit, stunned_flailing_model_bit,
             };
             let flail_b = stunned_flailing_model_bit();
             let life_b = second_life_model_bit();
             let post_b = post_collapse_model_bit();
-            let spec_b = special_damaged_model_bit();
-            for b in [stun_b, flail_b, life_b, post_b, spec_b] {
+            // C++ HelicopterSlowDeathUpdate.cpp:444 is the sole producer of
+            // SPECIAL_DAMAGED; preserve it from model_condition_bits and never
+            // fabricate it for really-damaged structures.
+            for b in [stun_b, flail_b, life_b, post_b] {
                 bits &= !(1u128 << b);
             }
             // C++ shockwave stun model conditions (Object.cpp:1834,
@@ -151,10 +152,6 @@ impl DrawConditionFacts {
                 && self.body_damage_state >= BodyDamageType::Rubble.ordinal()
             {
                 bits |= 1u128 << post_b;
-            }
-            // Special damaged: really-damaged structures still standing.
-            if self.is_structure && body == BodyDamageType::ReallyDamaged && !self.destroyed {
-                bits |= 1u128 << spec_b;
             }
         }
         bits

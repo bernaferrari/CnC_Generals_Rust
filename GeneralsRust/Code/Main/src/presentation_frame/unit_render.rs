@@ -172,6 +172,7 @@ pub struct UnitRenderInput {
     pub moving: bool,
     pub attacking: bool,
     pub is_firing_weapon: bool,
+    pub is_aiming_weapon: bool,
     /// Wave 517: active weapon slot residual (0=A,1=B,2=C).
     pub active_weapon_slot: u8,
     /// Wave 517: WeaponFireStatus ordinal residual.
@@ -275,6 +276,8 @@ pub struct UnitRenderInput {
     pub world_is_snow: bool,
     /// C++ `TheKey_objectWeather`: 0 follow `world_is_snow`, 1 force clear, 2 force set.
     pub object_weather: i32,
+    /// C++ `TheKey_objectTime`: 0 follow `world_is_night`, 1 force clear, 2 force set.
+    pub object_time: i32,
 
     /// Wave 509: world night residual stamped into mesh model-condition.
     pub world_is_night: bool,
@@ -451,6 +454,7 @@ impl UnitRenderInput {
             moving: ro.moving,
             attacking: ro.attacking,
             is_firing_weapon: ro.is_firing_weapon,
+            is_aiming_weapon: ro.is_aiming_weapon,
             active_weapon_slot: ro.active_weapon_slot,
             weapon_fire_status: ro.weapon_fire_status,
             is_panicking: ro.is_panicking,
@@ -503,6 +507,7 @@ impl UnitRenderInput {
             parachute_open: ro.parachute_open,
             world_is_snow: false,
             object_weather: ro.object_weather,
+            object_time: ro.object_time,
             world_is_night: false,
 
             captured: ro.captured,
@@ -864,6 +869,7 @@ impl UnitRenderInput {
             front_crushed: self.front_crushed,
             is_deployed: self.is_deployed,
             is_firing_weapon: self.is_firing_weapon,
+            is_aiming_weapon: self.is_aiming_weapon,
             is_panicking: self.is_panicking,
             is_structure: self.is_structure,
             is_surrendered: self.is_surrendered,
@@ -876,6 +882,7 @@ impl UnitRenderInput {
             moving_backwards: self.moving_backwards,
             object_type: self.object_type,
             object_weather: self.object_weather,
+            object_time: self.object_time,
             occupant_count: self.occupant_count,
             over_water: self.over_water,
             parachute_open: self.parachute_open,

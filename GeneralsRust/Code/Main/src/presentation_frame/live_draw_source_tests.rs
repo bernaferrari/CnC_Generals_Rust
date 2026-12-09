@@ -197,3 +197,159 @@ fn live_camera_conditions_use_explicit_receiving_viewer_for_hidden_garrison() {
         );
     }
 }
+
+#[test]
+fn draw_conditions_preserve_host_bits_and_match_cpp_model_condition_parity() {
+    use crate::game_logic::AIState;
+    use crate::game_logic::host_enum_table_residual::{
+        armed_model_bit, climbing_model_bit, docking_active_model_bit,
+        docking_beginning_model_bit, docking_ending_model_bit, docking_model_bit,
+        flooded_model_bit, night_model_bit, raising_flag_model_bit, rappelling_model_bit,
+        special_damaged_model_bit, using_weapon_a_model_bit,
+    };
+    use crate::game_logic::object::WeaponFireStatus;
+    use generals_sim::object::BodyDamageType;
+
+    // 1. cnc-9leo: RAISING_FLAG preserved when not surrendered; surrendered alone does not stamp it.
+    {
+        let mut world = receiving_world(0);
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.is_surrendered = false;
+        obj.model_condition_bits |= 1u128 << raising_flag_model_bit();
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_ne!(live.condition_bits & (1u128 << raising_flag_model_bit()), 0);
+
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.model_condition_bits &= !(1u128 << raising_flag_model_bit());
+        obj.is_surrendered = true;
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_eq!(live.condition_bits & (1u128 << raising_flag_model_bit()), 0);
+    }
+
+    // 2. cnc-mijr: FLOODED is not derived from cell_is_underwater; WaveGuide FLOODED persists and disables shadows.
+    {
+        let mut world = receiving_world(0);
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.cell_is_underwater = true;
+        obj.model_condition_bits &= !(1u128 << flooded_model_bit());
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_eq!(live.condition_bits & (1u128 << flooded_model_bit()), 0);
+
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.cell_is_underwater = false;
+        obj.model_condition_bits |= 1u128 << flooded_model_bit();
+        assert!(!obj.presentation_shadows_enabled_for(1));
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_ne!(live.condition_bits & (1u128 << flooded_model_bit()), 0);
+    }
+
+    // 3. cnc-2t32: DOCKING_* bits pass through from DockUpdate rather than AIState.
+    {
+        let mut world = receiving_world(0);
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.model_condition_bits |= 1u128 << docking_ending_model_bit();
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_ne!(live.condition_bits & (1u128 << docking_ending_model_bit()), 0);
+        assert_eq!(live.condition_bits & (1u128 << docking_beginning_model_bit()), 0);
+        assert_eq!(live.condition_bits & (1u128 << docking_active_model_bit()), 0);
+        assert_eq!(live.condition_bits & (1u128 << docking_model_bit()), 0);
+    }
+
+    // 4. cnc-emwq: USING_WEAPON_A is NOT set during pursuit (attacking + ReadyToFire + !aiming/!firing),
+    //    and IS set when aiming or firing or BetweenFiringShots/ReloadingClip/PreAttack.
+    {
+        let mut world = receiving_world(0);
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.status.attacking = true;
+        obj.status.is_firing_weapon = false;
+        obj.status.is_aiming_weapon = false;
+        obj.weapon_fire_status = WeaponFireStatus::ReadyToFire;
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_eq!(
+            live.condition_bits & (1u128 << using_weapon_a_model_bit()),
+            0,
+            "pursuit at ReadyToFire must not set USING_WEAPON_A"
+        );
+
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.status.is_aiming_weapon = true;
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_ne!(
+            live.condition_bits & (1u128 << using_weapon_a_model_bit()),
+            0,
+            "aiming at ReadyToFire must set USING_WEAPON_A"
+        );
+    }
+
+    // 5. cnc-jkal: SPECIAL_DAMAGED is not invented for really-damaged structures and is preserved on non-structures.
+    {
+        let mut world = receiving_world(0);
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.body_damage_state = BodyDamageType::ReallyDamaged;
+        obj.model_condition_bits &= !(1u128 << special_damaged_model_bit());
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_eq!(
+            live.condition_bits & (1u128 << special_damaged_model_bit()),
+            0,
+            "really-damaged structure must not invent SPECIAL_DAMAGED"
+        );
+
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.body_damage_state = BodyDamageType::Pristine;
+        obj.model_condition_bits |= 1u128 << special_damaged_model_bit();
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_ne!(
+            live.condition_bits & (1u128 << special_damaged_model_bit()),
+            0,
+            "host-stamped SPECIAL_DAMAGED (e.g. helicopter crash) must be preserved"
+        );
+    }
+
+    // 6. cnc-fn37: CLIMBING/RAPPELLING are not derived from standing/parachuting on a cliff cell.
+    {
+        let mut world = receiving_world(0);
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.cell_is_cliff = true;
+        obj.status.airborne_target = true;
+        obj.model_condition_bits &=
+            !((1u128 << climbing_model_bit()) | (1u128 << rappelling_model_bit()));
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_eq!(live.condition_bits & (1u128 << climbing_model_bit()), 0);
+        assert_eq!(live.condition_bits & (1u128 << rappelling_model_bit()), 0);
+    }
+
+    // 7. cnc-o9fq: ARMED is never automatically set for armed-rider transports.
+    {
+        let mut world = receiving_world(0);
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.armed_riders_upgrade_weapon_set = true;
+        obj.model_condition_bits &= !(1u128 << armed_model_bit());
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_eq!(live.condition_bits & (1u128 << armed_model_bit()), 0);
+    }
+
+    // 8. cnc-undw: per-object object_time overrides world_is_night (1=day, 2=night, 0=follow).
+    {
+        let mut world = receiving_world(0);
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.object_time = 2; // force NIGHT even on daytime map
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        let input = frame
+            .native_resident_drawable_inputs()
+            .into_iter()
+            .find(|i| i.id == ObjectId(42))
+            .unwrap();
+        assert_ne!(live.condition_bits & (1u128 << night_model_bit()), 0);
+        assert_ne!(
+            input.model_condition_bits_with_combat_flags() & (1u128 << night_model_bit()),
+            0
+        );
+
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.object_time = 1; // force DAY
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_eq!(live.condition_bits & (1u128 << night_model_bit()), 0);
+        let _ = AIState::Idle;
+    }
+}

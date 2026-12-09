@@ -1581,6 +1581,11 @@ impl GameLogic {
                             destroy_ids.push((vid, team));
                         }
                     }
+                    // C++ WaveGuideUpdate.cpp:639-649: apply FLOODED after damage
+                    // so the post-damage model state retains FLOODED (and shadows off).
+                    if let Some(obj) = self.objects.get_mut(&vid) {
+                        obj.model_condition_bits |= 1u128 << MC_BIT_FLOODED;
+                    }
                     if is_bridge {
                         self.ensure_named_bridge_template("WaterWaveBridge", 1.0);
                         let _ = self.create_object_with_script_effects(

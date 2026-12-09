@@ -324,6 +324,16 @@ pub fn resolve_object_weather_snow(object_weather: i32, world_is_snow: bool) -> 
     }
 }
 
+/// C++ `TheKey_objectTime` (`Object.cpp:3583-3592`): 0 follow map,
+/// 1 force day (clear `MODELCONDITION_NIGHT`), 2 force night (set `MODELCONDITION_NIGHT`).
+pub fn resolve_object_time_night(object_time: i32, world_is_night: bool) -> bool {
+    match object_time {
+        1 => false,
+        2 => true,
+        _ => world_is_night,
+    }
+}
+
 fn parse_runtime_world_info_dict(
     chunky: &ChunkyMap,
 ) -> LoaderResult<Option<HashMap<String, String>>> {

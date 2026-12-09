@@ -1241,6 +1241,13 @@ impl Object {
         if !topple {
             return false;
         }
+        // C++ WaveGuideUpdate.cpp:647-648: flooded objects disable shadows alongside MODELCONDITION_FLOODED.
+        if (self.model_condition_bits
+            & (1u128 << crate::game_logic::host_enum_table_residual::flooded_model_bit()))
+            != 0
+        {
+            return false;
+        }
         // C++ Drawable::draw: setShadowsEnabled(look != STEALTHLOOK_VISIBLE_DETECTED)
         // only while the bound object is not effectively dead.
         if self.is_alive()

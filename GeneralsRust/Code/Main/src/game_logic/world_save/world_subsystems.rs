@@ -263,6 +263,7 @@ impl GameLogic {
         if let Some(time_val) = get_int(well_known_keys::key_object_time()) {
             let night_b = crate::game_logic::host_enum_table_residual::night_model_bit();
             if let Some(created) = self.objects.get_mut(&id) {
+                created.object_time = time_val;
                 match time_val {
                     1 => created.model_condition_bits &= !(1u128 << night_b),
                     2 => created.model_condition_bits |= 1u128 << night_b,

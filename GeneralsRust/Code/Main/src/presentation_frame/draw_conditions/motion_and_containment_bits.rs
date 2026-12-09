@@ -112,12 +112,11 @@ impl DrawConditionFacts {
         // DozerAIUpdate and BuildAssistant own the construction phase bits.
         // They can change before the percent moves, and also during selling.
         // Wave 504/507: garrisoned residual for structures.
-        // DOCKING_* from ai_state_ordinal.
+        // C++ DockUpdate.cpp:306-337 owns DOCKING / DOCKING_BEGINNING /
+        // DOCKING_ACTIVE / DOCKING_ENDING on the host model_condition_bits;
+        // do not overwrite them from coarse AIState.
         {
-            use crate::game_logic::host_enum_table_residual::{
-                docking_active_model_bit, docking_beginning_model_bit, docking_ending_model_bit,
-                docking_model_bit, garrisoned_model_bit,
-            };
+            use crate::game_logic::host_enum_table_residual::garrisoned_model_bit;
             let g_b = garrisoned_model_bit();
             if self.is_structure && self.occupant_count > 0 {
                 bits |= 1u128 << g_b;
@@ -135,60 +134,23 @@ impl DrawConditionFacts {
             // (slots 1+3 → RIDER1+RIDER3) in Object::model_condition_bits —
             // never RIDER1..n contiguously from occupant count, and ordinary
             // transports never raise RIDER bits at all.
-            let _ = self.combat_cycle_rider;
-            let d_b = docking_model_bit();
-            let d_beg = docking_beginning_model_bit();
-            let d_act = docking_active_model_bit();
-            let d_end = docking_ending_model_bit();
-            for b in [d_b, d_beg, d_act, d_end] {
-                bits &= !(1u128 << b);
-            }
-            use crate::game_logic::AIState;
-
-            match self.ai_state {
-                AIState::Docked => {
-                    bits |= 1u128 << d_act;
-                    bits |= 1u128 << d_b;
-                }
-                AIState::Docking => {
-                    bits |= 1u128 << d_beg;
-                    bits |= 1u128 << d_b;
-                }
-                AIState::Entering => {
-                    bits |= 1u128 << d_end;
-                    bits |= 1u128 << d_b;
-                }
-                _ => {}
-            }
+            let _ = (self.combat_cycle_rider, &self.ai_state);
         }
-        // Wave 522: CLIMBING / RAPPELLING / FLOODED from terrain cell residuals.
-        {
-            use crate::game_logic::host_enum_table_residual::{
-                climbing_model_bit, flooded_model_bit, rappelling_model_bit,
-            };
-            let climb_b = climbing_model_bit();
-            let rap_b = rappelling_model_bit();
-            let flood_b = flooded_model_bit();
-            for b in [climb_b, rap_b, flood_b] {
-                bits &= !(1u128 << b);
-            }
-            if self.cell_is_underwater {
-                bits |= 1u128 << flood_b;
-            }
-            // Cliff locomotion: climbing when moving on cliff; rappelling when airborne over cliff.
-            if self.cell_is_cliff {
-                if self.airborne_target || self.parachuting {
-                    bits |= 1u128 << rap_b;
-                } else if self.moving || self.is_unit {
-                    bits |= 1u128 << climb_b;
-                }
-            }
-        }
+        // C++ WaveGuideUpdate.cpp:647 owns MODELCONDITION_FLOODED, and C++
+        // AIStates.cpp:1626,1817-1834 + Chinook rappel own CLIMBING / RAPPELLING
+        // on the host model_condition_bits; pass them through untouched rather
+        // than re-deriving them from cell_is_underwater / cell_is_cliff.
+        let _ = (
+            self.cell_is_underwater,
+            self.cell_is_cliff,
+            self.airborne_target,
+            self.is_unit,
+        );
 
         // Wave 505: parachuting / jet exhaust / using-weapon pose residual bits.
         {
             use crate::game_logic::host_enum_table_residual::{
-                jetexhaust_model_bit, parachuting_model_bit, using_weapon_a_model_bit,
+                jetexhaust_model_bit, parachuting_model_bit,
             };
             let para_b = parachuting_model_bit();
             if self.parachuting && self.parachute_open {
@@ -202,7 +164,10 @@ impl DrawConditionFacts {
             if !matches!(self.object_type, PresentationObjectType::Aircraft) {
                 bits &= !(1u128 << jet_b);
             }
-            // Wave 517: slot-aware USING_WEAPON_A/B/C (preserve B/C when active).
+            // C++ Object.cpp:4697-4750 & WeaponSet.cpp:339-342:
+            // USING_WEAPON_{A,B,C} is set iff conditionToSet != WSF_NONE.
+            // READY_TO_FIRE while attacking without aiming/firing (e.g. pursuit)
+            // maps to WSF_NONE so pursuing units do not hold the weapon pose.
             {
                 use crate::game_logic::host_enum_table_residual::{
                     using_weapon_a_model_bit, using_weapon_b_model_bit, using_weapon_c_model_bit,
@@ -218,25 +183,23 @@ impl DrawConditionFacts {
                     WeaponSlotType::Secondary => b,
                     WeaponSlotType::Tertiary => c,
                 };
-                if self.is_firing_weapon
-                    || self.using_ability
-                    || self.weapon_fire_status != Some(WeaponFireStatus::OutOfAmmo)
-                {
-                    // Keep using-weapon pose while not out-of-ammo residual.
-                    if self.is_firing_weapon
-                        || self.using_ability
-                        || self.attacking
-                        || matches!(
-                            self.weapon_fire_status,
-                            Some(
-                                WeaponFireStatus::BetweenFiringShots
-                                    | WeaponFireStatus::ReloadingClip
-                                    | WeaponFireStatus::PreAttack
-                            )
-                        )
-                    {
-                        bits |= 1u128 << use_b;
+                let using_weapon = if self.is_firing_weapon {
+                    true
+                } else if !self.attacking {
+                    false
+                } else {
+                    match self.weapon_fire_status {
+                        Some(
+                            WeaponFireStatus::BetweenFiringShots
+                            | WeaponFireStatus::ReloadingClip
+                            | WeaponFireStatus::PreAttack,
+                        ) => true,
+                        Some(WeaponFireStatus::ReadyToFire) | None => self.is_aiming_weapon,
+                        Some(WeaponFireStatus::OutOfAmmo) => false,
                     }
+                };
+                if using_weapon {
+                    bits |= 1u128 << use_b;
                 }
             }
         }

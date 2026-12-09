@@ -317,6 +317,10 @@ pub struct Object {
     /// 1 force clear `MODELCONDITION_SNOW`, 2 force set.
     #[serde(default)]
     pub object_weather: i32,
+    /// C++ `TheKey_objectTime` (`Object.cpp:3583-3592`): 0 follow map,
+    /// 1 force clear `MODELCONDITION_NIGHT`, 2 force set.
+    #[serde(default)]
+    pub object_time: i32,
     /// C++ `Object::m_safeOcclusionFrame`. RTS3DScene only adds a score-unit
     /// to potential occludees when this frame is in the past (`W3DScene.cpp:474`).
     #[serde(default)]

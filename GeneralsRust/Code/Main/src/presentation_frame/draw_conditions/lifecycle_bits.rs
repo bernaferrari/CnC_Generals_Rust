@@ -19,7 +19,11 @@ impl DrawConditionFacts {
                 bits &= !(1u128 << free_b);
             }
             let night_b = night_model_bit();
-            if self.world_is_night {
+            let night = crate::game_logic::script_loader::resolve_object_time_night(
+                self.object_time,
+                self.world_is_night,
+            );
+            if night {
                 bits |= 1u128 << night_b;
             } else {
                 bits &= !(1u128 << night_b);
@@ -236,16 +240,10 @@ impl DrawConditionFacts {
                 }
             }
         }
-        // Wave 515: surrendered residual stamps RAISING_FLAG model-condition bit.
-        {
-            use crate::game_logic::host_enum_table_residual::raising_flag_model_bit;
-            let flag_b = raising_flag_model_bit();
-            if self.is_surrendered {
-                bits |= 1u128 << flag_b;
-            } else {
-                bits &= !(1u128 << flag_b);
-            }
-        }
+        // C++ SpecialAbilityUpdate.cpp:1010 owns MODELCONDITION_RAISING_FLAG
+        // during infantry building capture; retail compiles out ALLOW_SURRENDER,
+        // so pass RAISING_FLAG through untouched from model_condition_bits.
+        let _ = self.is_surrendered;
         bits
     }
 }

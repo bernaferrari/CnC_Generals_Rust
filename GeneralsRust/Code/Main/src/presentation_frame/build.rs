@@ -738,6 +738,7 @@ impl PresentationFrame {
                 parachuting: obj.is_parachuting(),
                 parachute_open: obj.is_parachute_open(),
                 object_weather: obj.object_weather,
+                object_time: obj.object_time,
 
                 captured: obj.has_captured_model_condition() || obj.is_private_captured(),
                 prone: obj.prone_timer > 0.0,

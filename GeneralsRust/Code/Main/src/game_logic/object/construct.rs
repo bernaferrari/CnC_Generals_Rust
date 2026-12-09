@@ -365,6 +365,7 @@ impl Object {
             eject_pilot_die_applied: false,
             model_condition_bits: 0,
             object_weather: 0,
+            object_time: 0,
 
             radar_extension: Default::default(),
             production_doors: Default::default(),
@@ -1059,6 +1060,7 @@ impl Object {
             eject_pilot_die_applied: false,
             model_condition_bits: 0,
             object_weather: 0,
+            object_time: 0,
 
             radar_extension: Default::default(),
             production_doors: Default::default(),

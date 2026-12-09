@@ -312,6 +312,9 @@ pub struct RenderableObject {
     /// C++ `TheKey_objectWeather` (0 follow map, 1 force normal, 2 force snow).
     #[serde(default)]
     pub object_weather: i32,
+    /// C++ `TheKey_objectTime` (0 follow map, 1 force day, 2 force night).
+    #[serde(default)]
+    pub object_time: i32,
 
     /// Wave 510: C++ CAPTURED model-condition residual.
     pub captured: bool,
