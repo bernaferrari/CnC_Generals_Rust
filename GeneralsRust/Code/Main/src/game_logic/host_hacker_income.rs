@@ -16,7 +16,7 @@
 //! - Internet Center geometry scatter residual (±0.3 major/minor radius).
 //!
 //! Fail-closed honesty:
-//! - Pack/unpack uses authored frame times (variation factor stays 1.0, no anim matrix)
+//! - Pack/unpack applies authored `PackUnpackVariationFactor` via logic RNG (no anim loop-duration GPU matrix)
 //! - Not full InGameUI GPU draw / Unicode GameText localization
 //! - Not full DISABLED_HACKED microwave interrupt resume matrix beyond skip-while-disabled
 //! - `XpPerCashUpdate` is applied from parsed module metadata
@@ -211,6 +211,29 @@ pub fn is_legal_hacker_income_source(
     is_disabled_hacked: bool,
 ) -> bool {
     is_alive && !is_neutral && !is_disabled_hacked
+}
+
+/// C++ `UnpackingState::onEnter` / `PackingState::onEnter`
+/// (`HackInternetAIUpdate.cpp:278-280, 366-368`):
+/// `variation = GameLogicRandomValueReal(1.0f - factor, 1.0f + factor);`
+/// `m_framesRemaining = time * variation;`
+///
+/// Matches `RandomValue.cpp:266`: when `factor <= 0.0` (`delta <= 0.0`),
+/// `next_real` returns `hi` without consuming a logic-RNG draw. When
+/// `factor > 0.0`, exactly one logic-RNG draw is consumed even when
+/// `base_frames == 0`.
+pub(crate) fn vary_hacker_pack_unpack_frames(
+    base_frames: u32,
+    variation_factor: f32,
+    random: &game_engine::common::random_value::SessionRandom,
+) -> u32 {
+    let factor = if variation_factor.is_finite() {
+        variation_factor.max(0.0)
+    } else {
+        0.0
+    };
+    let variation = random.next_real(1.0 - factor, 1.0 + factor);
+    ((base_frames as f32) * variation).max(0.0) as u32
 }
 
 /// C++ HackInternetAIUpdate state-machine pose.
@@ -977,12 +1000,15 @@ mod tests {
 
         assert!(
             logic.evacuate_container_now(ic, false).unwrap(),
-            "evacuate must dump the hacker"
+            "evacuate must order the hacker to exit"
         );
         assert!(
             !logic.hacker_income().is_hacking(hacker),
             "C++ PACKING: evacuate must stop hacking"
         );
+        logic
+            .update_ai(&[hacker, ic], 1.0 / 30.0)
+            .expect("receiving AI operation succeeds");
         let rider = logic.host_object(hacker).expect("rider");
         assert!(rider.contained_by.is_none());
         assert_ne!(rider.ai_state(), crate::game_logic::AIState::Docked);

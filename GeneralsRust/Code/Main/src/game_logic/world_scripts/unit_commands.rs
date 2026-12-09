@@ -173,34 +173,60 @@ impl GameLogic {
         id: ObjectId,
         pending: crate::game_logic::host_hacker_income::PendingHackerCommand,
     ) -> bool {
-        let (pack_frames, source) = self
+        use crate::game_logic::host_hacker_income::{
+            HackerInternetPhase, vary_hacker_pack_unpack_frames,
+        };
+        let (base_pack_frames, variation_factor, source) = self
             .objects
             .get(&id)
             .map(|obj| {
-                (
-                    obj.thing()
-                        .template
-                        .hack_internet_ai_update
-                        .map(|meta| meta.pack_time_frames)
-                        .unwrap_or(0),
-                    obj.last_command_source,
-                )
+                let meta = obj.thing().template.hack_internet_ai_update;
+                // C++ HackInternetAIUpdate::getPackTime (HackInternetAIUpdate.cpp:159):
+                // contained hackers return 0 so they do not need to pack when exiting.
+                let pack_frames = if obj.contained_by.is_some() {
+                    0
+                } else {
+                    meta.map(|meta| meta.pack_time_frames).unwrap_or(0)
+                };
+                let factor = meta.map(|meta| meta.pack_unpack_variation_factor).unwrap_or(0.0);
+                (pack_frames, factor, obj.last_command_source)
             })
-            .unwrap_or((0, crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER));
-        if self
-            .hacker_income
-            .request_pack(id, self.frame, pack_frames, pending, source)
-        {
-            self.leftover_sa_set_pack_model(id, false, true, false);
-            self.queue_resolved_per_unit_sound(
-                id,
-                crate::game_logic::host_hacker_income::HACKER_UNIT_PACK_AUDIO,
-                true,
-                false,
-                None,
-                150,
-            );
-            return true;
+            .unwrap_or((
+                0,
+                0.0,
+                crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
+            ));
+        match self.hacker_income.pack_phase(id) {
+            // C++ HackInternetAIUpdate::aiDoCommand (HackInternetAIUpdate.cpp:113-125):
+            // while already PACKING, replace m_pendingCommand without re-entering
+            // PackingState (no timer reset, no RNG draw, no duplicate UnitPack audio).
+            Some(HackerInternetPhase::Packing) => {
+                self.hacker_income.replace_packing_command(id, pending, source);
+                return true;
+            }
+            Some(HackerInternetPhase::Hacking) => {
+                let pack_frames = vary_hacker_pack_unpack_frames(
+                    base_pack_frames,
+                    variation_factor,
+                    &self.logic_random,
+                );
+                if self
+                    .hacker_income
+                    .request_pack(id, self.frame, pack_frames, pending, source)
+                {
+                    self.leftover_sa_set_pack_model(id, false, true, false);
+                    self.queue_resolved_per_unit_sound(
+                        id,
+                        crate::game_logic::host_hacker_income::HACKER_UNIT_PACK_AUDIO,
+                        true,
+                        false,
+                        None,
+                        150,
+                    );
+                    return true;
+                }
+            }
+            Some(HackerInternetPhase::Unpacking) | None => {}
         }
         self.stop_hacker_internet_hack(id);
         false

@@ -3311,6 +3311,11 @@ fn hacker_internet_center_residual_deposits_cash() {
         .map(|p| p.resources.supplies)
         .unwrap_or(0);
 
+    let expected_rng = game_engine::common::random_value::SessionRandom::from_state(
+        game_logic.logic_random.snapshot(),
+    );
+    let expected_unpack_frames = (219.0 * expected_rng.next_real(0.5, 1.5)) as u32;
+
     game_logic.frame = 0;
     game_logic
         .update_hacker_income()
@@ -3319,12 +3324,22 @@ fn hacker_internet_center_residual_deposits_cash() {
         game_logic.hacker_income().is_hacking(hacker_id),
         "hacker in IC must auto-start residual hacking"
     );
+    assert_eq!(
+        game_logic.logic_random.seed_words(),
+        expected_rng.seed_words(),
+        "IC auto-unpack with PackUnpackVariationFactor=0.5 must consume one logic-RNG draw"
+    );
+    assert_eq!(
+        game_logic.hacker_income().peek_pack_until(hacker_id),
+        Some(expected_unpack_frames),
+        "IC unpack duration must match C++ UnpackTime * GameLogicRandomValueReal(0.5, 1.5)"
+    );
     let mid = game_logic
         .get_player_mut_by_team(Team::China)
         .map(|p| p.resources.supplies)
         .unwrap_or(0);
     assert_eq!(mid, cash_before, "no deposit before fast interval");
-    let first = 219 + HACKER_CASH_INTERVAL_FAST_FRAMES + 1;
+    let first = expected_unpack_frames + HACKER_CASH_INTERVAL_FAST_FRAMES + 1;
     game_logic.frame = first - 1;
     game_logic
         .update_hacker_income()

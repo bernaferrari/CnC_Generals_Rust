@@ -815,12 +815,20 @@ impl GameLogic {
                 if !is_legal_hacker_income_source(alive, neutral, disabled_hacked) {
                     continue;
                 }
-                self.hacker_income.ensure_internet_center_hacking(
-                    occ_id,
-                    frame,
-                    metadata.unpack_time_frames,
-                    metadata.cash_update_delay_frames(true),
-                );
+                if !self.hacker_income.is_hacking(occ_id) {
+                    let unpack_frames =
+                        crate::game_logic::host_hacker_income::vary_hacker_pack_unpack_frames(
+                            metadata.unpack_time_frames,
+                            metadata.pack_unpack_variation_factor,
+                            &self.logic_random,
+                        );
+                    self.hacker_income.ensure_internet_center_hacking(
+                        occ_id,
+                        frame,
+                        unpack_frames,
+                        metadata.cash_update_delay_frames(true),
+                    );
+                }
             }
         }
         Ok(())
@@ -948,14 +956,23 @@ impl GameLogic {
             if h.in_ic && h.container_subdued {
                 self.hacker_income.stop_hacking(h.id);
             } else if h.in_ic
+                && h.ai_state != AIState::Exiting
                 && is_legal_hacker_income_source(h.alive, h.neutral, h.disabled_hacked)
             {
-                self.hacker_income.ensure_internet_center_hacking(
-                    h.id,
-                    frame,
-                    h.metadata.unpack_time_frames,
-                    h.metadata.cash_update_delay_frames(true),
-                );
+                if !self.hacker_income.is_hacking(h.id) {
+                    let unpack_frames =
+                        crate::game_logic::host_hacker_income::vary_hacker_pack_unpack_frames(
+                            h.metadata.unpack_time_frames,
+                            h.metadata.pack_unpack_variation_factor,
+                            &self.logic_random,
+                        );
+                    self.hacker_income.ensure_internet_center_hacking(
+                        h.id,
+                        frame,
+                        unpack_frames,
+                        h.metadata.cash_update_delay_frames(true),
+                    );
+                }
             }
             // C++ aiDoCommand PACKING: any new move/attack command leaves HACK_INTERNET.
             if !h.in_ic
@@ -1171,10 +1188,16 @@ impl GameLogic {
         ) {
             return Ok(false);
         }
+        let unpack_frames =
+            crate::game_logic::host_hacker_income::vary_hacker_pack_unpack_frames(
+                metadata.unpack_time_frames,
+                metadata.pack_unpack_variation_factor,
+                &self.logic_random,
+            );
         self.hacker_income.start_hacking(
             hacker_id,
             frame,
-            metadata.unpack_time_frames,
+            unpack_frames,
             metadata.cash_update_delay_frames(false),
         );
         let should_idle = if let Some(obj) = self.objects.get_mut(&hacker_id) {

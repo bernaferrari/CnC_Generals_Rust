@@ -504,6 +504,7 @@ impl GameLogic {
         }
         self.drop_jet_targeters_on_attack_exit(passenger);
         self.clear_unit_movement_path(passenger);
+        self.stop_hacker_internet_hack(passenger);
         let operation_frame = self.frame;
         let (object, attack_events, audio_events, partition) = self
             .host_object_attack_audio_partition_mut(passenger)

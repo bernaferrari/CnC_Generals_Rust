@@ -191,11 +191,27 @@ fn hacker_field_residual_deposits_cash_on_interval() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
 
+    let rng_before = game_logic.logic_random.seed_words();
+    let expected_rng = game_engine::common::random_value::SessionRandom::from_state(
+        game_logic.logic_random.snapshot(),
+    );
+    let expected_unpack_frames = (219.0 * expected_rng.next_real(0.5, 1.5)) as u32;
+
     assert!(
         game_logic
             .start_hacker_internet_hack(hacker_id)
             .expect("checked hacker Idle entry"),
         "field start_hacking must succeed for living hacker"
+    );
+    assert_ne!(
+        game_logic.logic_random.seed_words(),
+        rng_before,
+        "unpacking with PackUnpackVariationFactor=0.5 must consume logic RNG"
+    );
+    assert_eq!(
+        game_logic.hacker_income().peek_pack_until(hacker_id),
+        Some(expected_unpack_frames),
+        "unpack duration must match C++ UnpackTime * GameLogicRandomValueReal(0.5, 1.5)"
     );
     let started = game_logic.host_object(hacker_id).unwrap();
     assert_eq!(started.ai_state(), crate::game_logic::AIState::Idle);
@@ -209,7 +225,7 @@ fn hacker_field_residual_deposits_cash_on_interval() {
         .unwrap_or(0);
     assert_eq!(mid, cash_before, "no deposit before field interval");
 
-    let first = 219 + HACKER_CASH_INTERVAL_FRAMES + 1;
+    let first = expected_unpack_frames + HACKER_CASH_INTERVAL_FRAMES + 1;
     game_logic.frame = first - 1;
     game_logic
         .update_hacker_income()
@@ -3256,5 +3272,134 @@ fn emp_mines_upgrade_destroys_old_mines_via_destroy_object_mid_update() {
             .registered_values()
             .any(|o| o.template_name == "ChinaEMPMine" && !o.status.destroyed),
         "replacement EMP mines placed"
+    );
+}
+
+#[test]
+fn hacker_pack_unpack_variation_factor_varies_durations_and_consumes_logic_rng() {
+    use crate::game_logic::host_hacker_income::{HackerInternetPhase, PendingHackerCommand};
+    use crate::game_logic::thing::HackInternetAIUpdateMetadata;
+
+    let mut logic = GameLogic::new();
+    ensure_test_player_for_team(&mut logic, Team::China);
+    let mut tpl = ThingTemplate::new("VariedHacker");
+    tpl.add_kind_of(KindOf::Infantry).set_health(100.0);
+    tpl.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+        unpack_time_frames: 219,
+        pack_time_frames: 154,
+        cash_update_delay_frames: 60,
+        cash_update_delay_fast_frames: 54,
+        regular_cash_amount: 5,
+        veteran_cash_amount: 6,
+        elite_cash_amount: 8,
+        heroic_cash_amount: 10,
+        xp_per_cash_update: 1.0,
+        pack_unpack_variation_factor: 0.5,
+    });
+    logic.templates.insert("VariedHacker".to_string(), tpl);
+
+    let mut zero_tpl = ThingTemplate::new("DeterministicHacker");
+    zero_tpl.add_kind_of(KindOf::Infantry).set_health(100.0);
+    zero_tpl.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+        unpack_time_frames: 219,
+        pack_time_frames: 154,
+        cash_update_delay_frames: 60,
+        cash_update_delay_fast_frames: 54,
+        regular_cash_amount: 5,
+        veteran_cash_amount: 6,
+        elite_cash_amount: 8,
+        heroic_cash_amount: 10,
+        xp_per_cash_update: 1.0,
+        pack_unpack_variation_factor: 0.0,
+    });
+    logic
+        .templates
+        .insert("DeterministicHacker".to_string(), zero_tpl);
+
+    let hacker = logic
+        .create_object("VariedHacker", Team::China, Vec3::ZERO)
+        .unwrap();
+    let deterministic = logic
+        .create_object("DeterministicHacker", Team::China, Vec3::new(10.0, 0.0, 0.0))
+        .unwrap();
+
+    logic.logic_random.seed_random(0x1357_2468);
+    let expected = game_engine::common::random_value::SessionRandom::from_state(
+        logic.logic_random.snapshot(),
+    );
+    let expected_unpack = (219.0 * expected.next_real(0.5, 1.5)) as u32;
+
+    logic.frame = 10;
+    assert!(logic.start_hacker_internet_hack(hacker).unwrap());
+    assert_eq!(logic.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(
+        logic.hacker_income().peek_pack_until(hacker),
+        Some(10 + expected_unpack)
+    );
+    assert_eq!(
+        logic.hacker_income().pack_phase(hacker),
+        Some(HackerInternetPhase::Unpacking)
+    );
+
+    // Finish unpacking into HACK_INTERNET.
+    logic.frame = 10 + expected_unpack;
+    logic.update_hacker_income().unwrap();
+    assert_eq!(
+        logic.hacker_income().pack_phase(hacker),
+        Some(HackerInternetPhase::Hacking)
+    );
+
+    // Issuing a move while HACK_INTERNET enters PACKING with 1 RNG draw.
+    let expected_pack = (154.0 * expected.next_real(0.5, 1.5)) as u32;
+    let pack_start_frame = 20 + expected_unpack;
+    logic.frame = pack_start_frame;
+    let first_goal = Vec3::new(40.0, 0.0, 0.0);
+    let _ = logic.unit_command_move_to(hacker, first_goal);
+    assert_eq!(logic.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(
+        logic.hacker_income().pack_phase(hacker),
+        Some(HackerInternetPhase::Packing)
+    );
+    assert_eq!(
+        logic.hacker_income().peek_pack_until(hacker),
+        Some(pack_start_frame + expected_pack)
+    );
+    assert_eq!(
+        logic.hacker_income().peek_pending_command(hacker),
+        Some(PendingHackerCommand::MoveTo(first_goal))
+    );
+
+    // Issuing another move while already PACKING replaces the pending command
+    // without restarting the timer or consuming another RNG draw (C++
+    // HackInternetAIUpdate.cpp:113-125).
+    logic.frame = pack_start_frame + 5;
+    let second_goal = Vec3::new(80.0, 0.0, 0.0);
+    let _ = logic.unit_command_move_to(hacker, second_goal);
+    assert_eq!(logic.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(
+        logic.hacker_income().peek_pack_until(hacker),
+        Some(pack_start_frame + expected_pack)
+    );
+    assert_eq!(
+        logic.hacker_income().peek_pending_command(hacker),
+        Some(PendingHackerCommand::MoveTo(second_goal))
+    );
+
+    // PackUnpackVariationFactor = 0.0 consumes zero RNG draws for both unpack and pack.
+    let rng_before_zero = logic.logic_random.seed_words();
+    logic.frame = 500;
+    assert!(logic.start_hacker_internet_hack(deterministic).unwrap());
+    assert_eq!(logic.logic_random.seed_words(), rng_before_zero);
+    assert_eq!(
+        logic.hacker_income().peek_pack_until(deterministic),
+        Some(500 + 219)
+    );
+    logic.frame = 500 + 219;
+    logic.update_hacker_income().unwrap();
+    let _ = logic.unit_command_move_to(deterministic, Vec3::new(30.0, 0.0, 0.0));
+    assert_eq!(logic.logic_random.seed_words(), rng_before_zero);
+    assert_eq!(
+        logic.hacker_income().peek_pack_until(deterministic),
+        Some(500 + 219 + 154)
     );
 }
