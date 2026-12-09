@@ -43,8 +43,8 @@ pub(super) fn decode_replay_header<R: Read>(
     let mut buf4 = [0u8; 4];
     let mut buf1 = [0u8; 1];
 
-    header.start_time = read_fixed_width_time_t(&mut file)? as u64;
-    header.end_time = read_fixed_width_time_t(&mut file)? as u64;
+    header.start_time = read_fixed_width_time_t(&mut file)?;
+    header.end_time = read_fixed_width_time_t(&mut file)?;
 
     file.read_exact(&mut buf4)?;
     header.frame_duration = u32::from_le_bytes(buf4);

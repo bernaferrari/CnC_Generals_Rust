@@ -769,15 +769,13 @@ impl CaveContain {
 
     /// Get apparent controlling player.
     ///
-    /// CaveContain does not hide garrison ownership from observers, so this matches
-    /// the default C++ apparent-controller behavior by returning the cave owner's
-    /// current controlling player.
+    /// CaveContain does not override OpenContain's apparent-controller query;
+    /// the inherited C++ default is null for every observer.
     pub fn get_apparent_controlling_player(
         &self,
         _observing_player: Option<&Player>,
     ) -> Option<Arc<RwLock<Player>>> {
-        self.with_owner_object(|owner| owner.get_controlling_player())
-            .flatten()
+        None
     }
 
     /// Recalculate apparent controlling player.
@@ -1727,7 +1725,7 @@ mod tests {
     }
 
     #[test]
-    fn recalc_updates_cave_indicator_color_like_cpp() {
+    fn recalc_leaves_cave_indicator_color_like_cpp() {
         let _lock = crate::test_sync::lock();
         with_test_world(|| {
             reset_players();
@@ -1758,6 +1756,11 @@ mod tests {
                 list.set_local_player_index(0);
             }
 
+            let initial_color = owner_drawable
+                .read()
+                .expect("drawable read")
+                .get_indicator_color();
+
             cave.recalc_apparent_controlling_player()
                 .expect("recalc apparent controller");
 
@@ -1766,8 +1769,8 @@ mod tests {
                     .read()
                     .expect("drawable read")
                     .get_indicator_color(),
-                player_color,
-                "C++ CaveContain applies the apparent controller color to the cave drawable"
+                initial_color,
+                "C++ CaveContain inherits OpenContain's null apparent controller and leaves the indicator color untouched"
             );
 
             reset_players();

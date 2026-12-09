@@ -881,8 +881,6 @@ impl Locomotor {
         condition: BodyDamageType,
         delta_time: Real,
     ) -> (Coord3D, Real, Real) {
-        // C++ only clamps desiredSpeed to maxSpeed and applies downhillOnly from the template.
-        let desired_speed = self.apply_downhill_only(desired_speed, current, target);
         let on_path = (target - current).length();
         self.loco_update_move_towards_position(
             current,

@@ -201,11 +201,7 @@ impl ScriptActionDispatcher<'_> {
                 return Ok(ScriptActionResult::Success);
             };
 
-            let team = if let Some(existing) = factory.find_team(&team_name) {
-                existing
-            } else if let Some(created) = factory.create_inactive_team(&team_name) {
-                created
-            } else {
+            let Some(team) = factory.create_inactive_team(&team_name) else {
                 log::warn!(
                     "CREATE_REINFORCEMENT_TEAM: failed to create inactive team '{}'",
                     team_name

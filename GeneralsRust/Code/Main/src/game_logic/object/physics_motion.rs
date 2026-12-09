@@ -860,7 +860,7 @@ impl Object {
         self.shock.stun_frames > 0
     }
 
-    /// C++ `getIsDownhillOnly` legs/other refuse (Locomotor.cpp:1596-1598).
+    /// C++ `getIsDownhillOnly` legs-only refusal (Locomotor.cpp:1596-1598).
     /// Host Y is C++ Z.
     pub fn downhill_only_blocks_goal(&self, current_y: f32, goal_y: f32) -> bool {
         generals_sim::object::locomotor_motion::evaluate_downhill_only_blocks(

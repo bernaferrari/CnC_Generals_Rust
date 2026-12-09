@@ -706,7 +706,9 @@ impl GameLogic {
             return false;
         };
         player.science_purchase_points = player.science_purchase_points.wrapping_sub(cost);
-        player.unlock_science(&canonical)
+        let learned = player.unlock_science(&canonical);
+        player.academy_stats.record_generals_points_spent(cost);
+        learned
     }
 
     /// C++ Player::grantScience / attemptToPurchaseScience and addScience.

@@ -337,7 +337,18 @@ pub fn on_body_damage_state_change_for_damage(
     let play_fx = leftover_should_play_for_damage_type(data.damage_fx_types, last_damage);
     let play_ocl = leftover_should_play_for_damage_type(data.damage_ocl_types, last_damage);
     let play_psys = leftover_should_play_for_damage_type(data.damage_particle_types, last_damage);
-    let (mut fx_lists, fx_locs, audio, ocl_names, ocl_locs, particles) =
+    // ActiveBody plays SoundOnDamaged/SoundOnReallyDamaged on every entry into
+    // those bands, whether health worsened or repair improved the state.
+    let audio = if matches!(
+        new_state,
+        BodyDamageType::Damaged | BodyDamageType::ReallyDamaged
+    ) && idx < TRANSITION_DAMAGE_FX_SLOTS
+    {
+        data.audio_for_state[idx].clone()
+    } else {
+        None
+    };
+    let (mut fx_lists, fx_locs, ocl_names, ocl_locs, particles) =
         if worse && idx < TRANSITION_DAMAGE_FX_SLOTS {
             let (names, locs) = if play_fx {
                 authored_fx_slots_for_state(data, idx)
@@ -355,7 +366,6 @@ pub fn on_body_damage_state_change_for_damage(
             (
                 names,
                 locs,
-                data.audio_for_state[idx].clone(),
                 ocl_names,
                 ocl_locs,
                 if play_psys {
@@ -368,7 +378,6 @@ pub fn on_body_damage_state_change_for_damage(
             (
                 Vec::new(),
                 Vec::new(),
-                None,
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
@@ -1051,8 +1060,10 @@ mod tests {
     }
 
     #[test]
-    fn heal_clears_old_state_particles() {
-        let d = HostTransitionDamageFxData::generic_structure_residual();
+    fn heal_clears_old_state_particles_and_plays_entry_audio() {
+        let mut d = HostTransitionDamageFxData::generic_structure_residual();
+        d.audio_for_state[BodyDamageType::Damaged.ordinal() as usize] =
+            Some("RepairCrossedDamaged".into());
         let e = on_body_damage_state_change(
             &d,
             BodyDamageType::ReallyDamaged,
@@ -1060,6 +1071,7 @@ mod tests {
         )
         .expect("heal still destroys old PSys");
         assert!(e.particles.is_empty());
+        assert_eq!(e.audio_name.as_deref(), Some("RepairCrossedDamaged"));
         assert_eq!(
             e.clear_old_state,
             Some(BodyDamageType::ReallyDamaged.ordinal())

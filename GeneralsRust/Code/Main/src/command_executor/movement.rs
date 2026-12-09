@@ -513,6 +513,14 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         destination: Vec3,
     ) -> CommandResult {
+        // C++ GameLogicDispatch releases temporary weapon locks for the whole
+        // selected group before groupMoveToPosition can route into tighten.
+        for &unit_id in units {
+            self.game_logic.unit_command_release_weapon_lock(
+                unit_id,
+                crate::game_logic::WeaponLockType::LockedTemporarily,
+            );
+        }
         if !destination.x.is_finite() || !destination.z.is_finite() {
             return CommandResult::InvalidLocation;
         }

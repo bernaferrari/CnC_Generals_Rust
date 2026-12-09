@@ -13,8 +13,7 @@ impl Locomotor {
         pivot_radius: Real,
     ) -> (Coord3D, Real, Real) {
         let max_speed = self.get_max_speed_for_condition(condition);
-        let mut desired_speed = desired_speed.min(max_speed);
-        desired_speed = self.apply_downhill_only(desired_speed, current_pos, goal_pos);
+        let desired_speed = desired_speed.min(max_speed);
         let max_acceleration = self.get_max_acceleration(condition);
 
         // Calculate relative angle to goal (with turn pivot offset)
@@ -140,7 +139,6 @@ impl Locomotor {
         let max_speed = self.get_max_speed_for_condition(condition);
         let max_acceleration = self.get_max_acceleration(condition);
         let mut desired_speed = desired_speed.min(max_speed);
-        desired_speed = self.apply_downhill_only(desired_speed, current_pos, goal_pos);
 
         let mut turn_speed = self.template.min_turn_speed;
         // C++ Locomotor.cpp:1277 center atan2. Pivot aim is applied at the

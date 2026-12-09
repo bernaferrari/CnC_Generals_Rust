@@ -211,14 +211,6 @@ impl Locomotor {
         Some(desired_z)
     }
 
-    fn apply_downhill_only(&self, desired_speed: Real, current: Coord3D, target: Coord3D) -> Real {
-        if self.template.downhill_only && target.z > current.z + 0.01 {
-            0.0
-        } else {
-            desired_speed
-        }
-    }
-
     fn apply_wings_circling(&self, current: Coord3D, target: Coord3D, desired_angle: Real) -> Real {
         if self.template.appearance != LocomotorAppearance::Wings {
             return desired_angle;

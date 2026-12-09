@@ -82,6 +82,7 @@ impl GameLogic {
         };
         player.science_purchase_points -= cost;
         let learned = player.unlock_science(name);
+        player.academy_stats.record_generals_points_spent(cost);
         let points = player.science_purchase_points;
         if learned {
             self.project_fallback_purchase_to_control_bar(id, name, science, points);

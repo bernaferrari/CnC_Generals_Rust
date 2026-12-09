@@ -120,7 +120,7 @@ pub struct Recorder {
 const GAME_SINGLE_PLAYER: i32 = 0;
 const GAME_SHELL: i32 = 4;
 const GAME_NONE: i32 = 6;
-const REPLAY_TIME_T_BYTES: u64 = 4;
+const REPLAY_TIME_T_BYTES: u64 = std::mem::size_of::<libc::time_t>() as u64;
 const REPLAY_SYSTEM_TIME_BYTES: usize = 16;
 const REPLAY_STATS_OFFSET: u64 = 6;
 const REPLAY_END_TIME_OFFSET: u64 = REPLAY_STATS_OFFSET + REPLAY_TIME_T_BYTES;
@@ -765,14 +765,15 @@ impl Default for ReplayHeader {
     }
 }
 
-fn write_fixed_width_time_t(file: &mut File, value: u32) -> Result<(), std::io::Error> {
-    file.write_all(&value.to_le_bytes())
+fn write_fixed_width_time_t(file: &mut File, value: u64) -> Result<(), std::io::Error> {
+    let native = value as libc::time_t;
+    file.write_all(&native.to_ne_bytes())
 }
 
-fn read_fixed_width_time_t<R: Read>(file: &mut R) -> Result<u32, std::io::Error> {
-    let mut buf = [0u8; REPLAY_TIME_T_BYTES as usize];
-    file.read_exact(&mut buf)?;
-    Ok(u32::from_le_bytes(buf))
+fn read_fixed_width_time_t<R: Read>(file: &mut R) -> Result<u64, std::io::Error> {
+    let mut raw = [0u8; std::mem::size_of::<libc::time_t>()];
+    file.read_exact(&mut raw)?;
+    Ok(libc::time_t::from_ne_bytes(raw) as u64)
 }
 
 fn encode_system_time_from_local(now: chrono::DateTime<Local>) -> [u8; REPLAY_SYSTEM_TIME_BYTES] {
@@ -2015,8 +2016,7 @@ impl Recorder {
         let start_time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
-            .as_secs()
-            .min(u32::MAX as u64) as u32;
+            .as_secs();
 
         // Seek to start time offset (Recorder.cpp:49-55)
         // const startTimeOffset = 6
@@ -2041,17 +2041,16 @@ impl Recorder {
         let end_time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
-            .as_secs()
-            .min(u32::MAX as u64) as u32;
+            .as_secs();
 
         let duration: u32 = self.get_current_frame();
 
-        // Seek and write end time (offset 6 + 4 = 10)
+        // Seek and write end time at the build-native sizeof(time_t) offset.
         if let Some(ref mut file) = self.file {
             let _ = file.seek(SeekFrom::Start(REPLAY_END_TIME_OFFSET));
             let _ = write_fixed_width_time_t(file, end_time);
 
-            // Write frame duration (offset 10 + 4 = 14)
+            // Write frame duration after both build-native time fields.
             let _ = file.seek(SeekFrom::Start(REPLAY_FRAME_DURATION_OFFSET));
             let _ = file.write_all(&duration.to_le_bytes());
 
@@ -2977,18 +2976,17 @@ mod tests {
 
                 assert_eq!(&bytes[..6], b"GENREP");
 
-                let start_time = u32::from_le_bytes(
-                    bytes[6..10]
-                        .try_into()
-                        .expect("start time should be 4 bytes"),
-                );
-                let end_time = u32::from_le_bytes(
-                    bytes[10..14]
-                        .try_into()
-                        .expect("end time should be 4 bytes"),
-                );
+                let time_width = REPLAY_TIME_T_BYTES as usize;
+                let read_time = |offset: usize| {
+                    let mut raw = [0u8; std::mem::size_of::<libc::time_t>()];
+                    raw.copy_from_slice(&bytes[offset..offset + time_width]);
+                    libc::time_t::from_ne_bytes(raw) as u64
+                };
+                let start_time = read_time(REPLAY_STATS_OFFSET as usize);
+                let end_time = read_time(REPLAY_END_TIME_OFFSET as usize);
+                let frame_offset = REPLAY_FRAME_DURATION_OFFSET as usize;
                 let frame_duration = u32::from_le_bytes(
-                    bytes[14..18]
+                    bytes[frame_offset..frame_offset + 4]
                         .try_into()
                         .expect("frame duration should be 4 bytes"),
                 );
@@ -3023,8 +3021,8 @@ mod tests {
                     .expect("header should parse");
                 let version = get_version();
                 assert_eq!(header.replay_name, "LastReplay");
-                assert_eq!(header.start_time, start_time as u64);
-                assert_eq!(header.end_time, end_time as u64);
+                assert_eq!(header.start_time, start_time);
+                assert_eq!(header.end_time, end_time);
                 assert_eq!(header.version_string, version.get_unicode_version());
                 assert_eq!(header.version_time_string, version.get_unicode_build_time());
                 assert!(header.time_val > UNIX_EPOCH);
