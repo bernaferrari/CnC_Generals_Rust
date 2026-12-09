@@ -803,3 +803,119 @@ fn receiving_catalog_versions_are_frozen_while_detached_views_keep_real_override
     ));
     // Detached-view reskin parent rebinding remains the separate hq-uwrah contract.
 }
+
+#[test]
+fn map_overrides_dispatch_science_action_and_object_blocks_in_strict_file_order() {
+    // C++ GameLogic.cpp:2404-2416 + INI.cpp:342-375:
+    // map.ini and solo.ini dispatch each top-level block in file order, so an
+    // Object override only sees Science / Action blocks declared before it.
+    let mut owner = content();
+    owner
+        .load_ini_text("Object UnitA\nBuildCost = 100\nEnd\n", INILoadType::Overwrite)
+        .unwrap();
+
+    // 1. Object referencing a Science declared LATER in the same map.ini must fail
+    //    (previously passed because Rust ran all Science overrides before all Objects).
+    let object_before_science = vec![
+        "Object UnitA\n\
+           Prerequisites\n\
+             Science = SCIENCE_LateMapScience\n\
+           End\n\
+         End\n\
+         Science SCIENCE_LateMapScience\n\
+           SciencePurchasePointCost = 1\n\
+           IsGrantable = Yes\n\
+         End\n"
+            .to_string(),
+    ];
+    assert!(
+        owner
+            .apply_map_overrides(&object_before_science, |_| Ok(()))
+            .is_err(),
+        "Object override must not see Science declared later in the same map.ini"
+    );
+
+    // 2. Object in map.ini referencing a Science declared in solo.ini (second source)
+    //    must also fail.
+    let object_in_map_science_in_solo = vec![
+        "Object UnitA\n\
+           Prerequisites\n\
+             Science = SCIENCE_SoloOnlyScience\n\
+           End\n\
+         End\n"
+            .to_string(),
+        "Science SCIENCE_SoloOnlyScience\n\
+           SciencePurchasePointCost = 1\n\
+           IsGrantable = Yes\n\
+         End\n"
+            .to_string(),
+    ];
+    assert!(
+        owner
+            .apply_map_overrides(&object_in_map_science_in_solo, |_| Ok(()))
+            .is_err(),
+        "map.ini Object override must not see Science declared later in solo.ini"
+    );
+
+    // 3. Science declared BEFORE Object (even after an unrelated nested FXList block)
+    //    is immediately visible to both CommandButton and Object overrides, and a
+    //    solo.ini Object can reference a map.ini Science.
+    let ordered_sources = vec![
+        "FXList MapFX\n\
+           Sound\n\
+             Name = SomeSound\n\
+           End\n\
+         End\n\
+         Science SCIENCE_MapFirst\n\
+           SciencePurchasePointCost = 1\n\
+           IsGrantable = Yes\n\
+         End\n\
+         CommandButton CmdMapBtn\n\
+           Command = SPECIAL_POWER\n\
+           Science = SCIENCE_MapFirst\n\
+         End\n\
+         CommandSet CmdMapSet\n\
+           1 = CmdMapBtn\n\
+         End\n\
+         Object UnitA\n\
+           BuildCost = 250\n\
+           Prerequisites\n\
+             Science = SCIENCE_MapFirst\n\
+           End\n\
+         End\n"
+            .to_string(),
+        "Object UnitA\n\
+           BuildCost = 300\n\
+           Prerequisites\n\
+             Science = SCIENCE_MapFirst\n\
+           End\n\
+         End\n"
+            .to_string(),
+    ];
+    owner
+        .apply_map_overrides(&ordered_sources, |draft| {
+            let science = draft
+                .science_type("SCIENCE_MapFirst")
+                .expect("map.ini Science must be admitted");
+            let effective = draft.admitted_template("UnitA").unwrap();
+            assert_eq!(effective.template().get_build_cost(), 300);
+            assert!(
+                effective
+                    .production_prerequisites()
+                    .iter()
+                    .any(|p| p.requires_science(science)),
+                "Object override must resolve Science declared earlier in file order"
+            );
+            assert!(
+                draft
+                    .action_definitions()
+                    .sets
+                    .find_command_set("CmdMapSet")
+                    .is_some(),
+                "CommandSet declared after CommandButton must resolve"
+            );
+            Ok(())
+        })
+        .unwrap();
+}
+

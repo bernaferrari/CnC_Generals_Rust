@@ -467,6 +467,11 @@ impl ReceivingModuleContent {
     /// Apply the original ThingFactory reset and Map/Solo override sequence
     /// within one draft. Validate dependent host definitions before restoring
     /// the live template and ModuleData identities in the accepted draft.
+    ///
+    /// C++ `GameLogic.cpp:2404-2416` + `INI.cpp:342-375`: each source (`map.ini`
+    /// then `solo.ini`) dispatches top-level blocks in strict file order so an
+    /// `Object` override only observes `Science` and action definitions that
+    /// appeared earlier in the file sequence.
     pub fn apply_map_overrides<R>(
         &mut self,
         sources: &[String],
@@ -474,14 +479,101 @@ impl ReceivingModuleContent {
     ) -> Result<R, ReceivingModuleError> {
         let (mut candidate, data_remap, templates, admissions) = self.clone_for_transaction();
         candidate.reset_map_overrides();
-        candidate.admit_science_overrides(sources)?;
-        candidate.admit_action_overrides(sources)?;
+        let mut science_definitions = candidate
+            .modules
+            .receiving_science_names()
+            .definitions()
+            .clone();
+        let mut action_definitions = (*candidate.action_base).clone();
         for source in sources {
-            candidate.load_ini_text_in_place(source, INILoadType::CreateOverrides)?;
+            candidate.apply_map_override_source_in_place(
+                source,
+                &mut science_definitions,
+                &mut action_definitions,
+            )?;
         }
+        candidate.action_current = Arc::new(action_definitions);
         let validated = validate(&candidate)?;
         self.commit_transaction(candidate, data_remap, templates, admissions);
         Ok(validated)
+    }
+
+    fn apply_map_override_source_in_place(
+        &mut self,
+        content: &str,
+        science_definitions: &mut crate::common::rts::science::ScienceStore,
+        action_definitions: &mut ReceivingActionDefinitions,
+    ) -> Result<(), ReceivingModuleError> {
+        use crate::common::thing::thing_template::ObjectIniFields;
+        let lines = content.lines().collect::<Vec<_>>();
+        let mut index = 0;
+        while index < lines.len() {
+            let line = strip_ini_comment(lines[index]).trim();
+            let tokens = line.split_whitespace().collect::<Vec<_>>();
+            let Some(header) = tokens.first() else {
+                index += 1;
+                continue;
+            };
+            // An `Object = ...` / `Science = ...` assignment inside another block
+            // is never a top-level declaration.
+            if tokens.get(1) == Some(&"=") {
+                index += 1;
+                continue;
+            }
+            if header.eq_ignore_ascii_case("Science") {
+                let (_, next) = ObjectIniFields::capture_body(&lines, index + 1);
+                let text = lines[index..next.min(lines.len())].join("\n");
+                science_definitions
+                    .apply_override_text(&text)
+                    .map_err(|error| ReceivingModuleError::from(error.to_string()))?;
+                self.modules.replace_receiving_science_facts(Arc::new(
+                    crate::common::rts::science::ScienceNameFacts::from_store(science_definitions),
+                ));
+                index = next;
+                continue;
+            }
+            if ["CommandButton", "CommandSet", "SpecialPower"]
+                .iter()
+                .any(|kind| header.eq_ignore_ascii_case(kind))
+            {
+                let (_, next) = ObjectIniFields::capture_body(&lines, index + 1);
+                let text = lines[index..next.min(lines.len())].join("\n");
+                action_definitions.apply_source_with_load_type(
+                    &text,
+                    self.modules.receiving_science_names(),
+                    INILoadType::CreateOverrides,
+                )?;
+                if header.eq_ignore_ascii_case("SpecialPower") {
+                    self.modules
+                        .replace_receiving_special_power_definitions(Arc::new(
+                            action_definitions.powers.clone(),
+                        ));
+                }
+                index = next;
+                continue;
+            }
+            let kind = if header.eq_ignore_ascii_case("Object") {
+                ReceivingDefinitionKind::Object
+            } else if header.eq_ignore_ascii_case("ObjectReskin") {
+                ReceivingDefinitionKind::ObjectReskin
+            } else if header.eq_ignore_ascii_case("ChildObject") {
+                ReceivingDefinitionKind::ChildObject
+            } else {
+                index += 1;
+                continue;
+            };
+            let name = *tokens
+                .get(1)
+                .ok_or_else(|| format!("Missing receiving Object name at line {}", index + 1))?;
+            let parent = tokens.get(2).copied();
+            let declaration = || format!("{header} {name} at line {}", index + 1);
+            let (properties, next) = try_parse_object_block_properties(&lines, index + 1)
+                .map_err(|error| ReceivingModuleError::from(error).context(declaration()))?;
+            self.admit_source_in_place(name, parent, kind, &properties, INILoadType::CreateOverrides)
+                .map_err(|error| error.context(declaration()))?;
+            index = next;
+        }
+        Ok(())
     }
 
     fn load_ini_text_in_place(
