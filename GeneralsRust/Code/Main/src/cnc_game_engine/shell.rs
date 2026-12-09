@@ -314,13 +314,10 @@ impl CnCGameEngine {
     ) -> Result<(), String> {
         self.active_load_screen = Some(kind);
         // GameWindowManagerScript scales against the live logical display size.
-        let scale = self.window.scale_factor().max(0.0001);
-        let size = self.window.inner_size();
+        let (logical_w, logical_h) =
+            logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
         self.game_client.window_manager_owner().with_manager(|manager| {
-            manager.set_screen_size(
-                ((size.width as f64) / scale).round().max(1.0) as i32,
-                ((size.height as f64) / scale).round().max(1.0) as i32,
-            );
+            manager.set_screen_size(logical_w as i32, logical_h as i32);
         });
         let result = self.with_native_load_screen_presentation(|load, pump| {
             if load.init(kind, context, pump)? {
@@ -377,12 +374,8 @@ impl CnCGameEngine {
             locality,
             view,
         );
-        let scale = self.window.scale_factor().max(0.0001);
-        let size = self.window.inner_size();
-        let logical_size = (
-            ((size.width as f64) / scale).round().max(1.0) as u32,
-            ((size.height as f64) / scale).round().max(1.0) as u32,
-        );
+        let logical_size =
+            logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
         let (mut load, _default_pump) = self.game_client.split_load_screen_services(&mut audio);
         if !load.has_renderer() {
             return Err("native load screen has no receiving UI renderer".into());
@@ -505,13 +498,11 @@ impl CnCGameEngine {
     pub(super) fn show_shell_menu(&mut self) -> Result<(), String> {
         #[cfg(feature = "game_client")]
         {
-            let scale = self.window.scale_factor().max(0.0001);
-            let size = self.window.inner_size();
-            let logical_w = ((size.width as f64) / scale).round().max(1.0) as i32;
-            let logical_h = ((size.height as f64) / scale).round().max(1.0) as i32;
+            let (logical_w, logical_h) =
+                logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
             self.game_client
                 .window_manager_owner()
-                .with_manager(|manager| manager.set_screen_size(logical_w, logical_h));
+                .with_manager(|manager| manager.set_screen_size(logical_w as i32, logical_h as i32));
 
             let screens = self
                 .with_receiving_menu_shell(|shell, effects| -> Result<usize, String> {

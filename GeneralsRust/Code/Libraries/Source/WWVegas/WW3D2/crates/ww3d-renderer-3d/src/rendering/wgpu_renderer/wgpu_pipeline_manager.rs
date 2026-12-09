@@ -373,7 +373,7 @@ impl WgpuPipelineManager {
                             visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                             ty: wgpu::BindingType::Buffer {
                                 ty: wgpu::BufferBindingType::Uniform,
-                                has_dynamic_offset: false,
+                                has_dynamic_offset: true,
                                 min_binding_size: None,
                             },
                             count: None,
@@ -1170,11 +1170,7 @@ mod tests {
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &camera_group, &[0]);
             pass.set_bind_group(1, &model_group, &[0, 0]);
-            if skinned {
-                pass.set_bind_group(2, &uv_group, &[]);
-            } else {
-                pass.set_bind_group(2, &uv_group, &[0]);
-            }
+            pass.set_bind_group(2, &uv_group, &[0]);
             pass.set_bind_group(3, &texture_group, &[]);
             pass.set_vertex_buffer(0, vertex_buffer.slice(..));
             pass.draw(0..3, 0..1);

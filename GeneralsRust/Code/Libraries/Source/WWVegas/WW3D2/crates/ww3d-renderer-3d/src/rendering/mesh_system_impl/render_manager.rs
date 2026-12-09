@@ -365,6 +365,8 @@ pub struct MeshRenderManager {
     live_csm: crate::rendering::shadow_system::live_cascade_shadow::LiveCascadeShadowMap,
     /// Shared model bind groups keyed by pipeline + arena pages (R5).
     model_groups: crate::rendering::wgpu_renderer::wgpu_material_binds::ModelGroupCache,
+    /// Shared skinned group-2 (whole-page bones storage + dynamic UV uniform) bind groups (R5).
+    skinned_groups: crate::rendering::wgpu_renderer::wgpu_material_binds::ModelGroupCache,
     /// Shared dynamic-offset Camera / rigid UV bind groups keyed by pipeline + slot + page (R5).
     dynamic_uniform_groups:
         crate::rendering::wgpu_renderer::wgpu_material_binds::SingleDynamicGroupCache,
@@ -451,6 +453,7 @@ impl MeshRenderManager {
             fvf_containers: Vec::new(),
             live_csm,
             model_groups: Default::default(),
+            skinned_groups: Default::default(),
             dynamic_uniform_groups: Default::default(),
             shadow_volumes: None,
             last_shadow_volume_quads: 0,
@@ -645,6 +648,7 @@ impl MeshRenderManager {
         self.preparedmodels
             .retain(|_, (owner, _)| owner.strong_count() != 0);
         self.model_groups.retain(|_, group| group.pages_alive());
+        self.skinned_groups.retain(|_, group| group.pages_alive());
         self.dynamic_uniform_groups
             .retain(|_, group| group.page_alive());
         self.bind_cache.begin_frame();
@@ -1024,10 +1028,16 @@ impl MeshRenderManager {
                 None,
                 render_info.time,
                 arena,
+                &mut self.skinned_groups,
             )?;
             resources.retain_buffer(Arc::clone(&binds.bones_buffer));
             resources.retain_buffer(Arc::clone(&binds.uv_transform_buffer));
-            resources.set_bind_group(render_pass, 2, Arc::clone(&binds.bind_group));
+            resources.set_bind_group_with_offsets(
+                render_pass,
+                2,
+                Arc::clone(&binds.bind_group),
+                &[binds.offset],
+            );
         } else {
             // World-space shroud projection has no authored UV transform.
             // Retain one neutral uniform for this rigid pipeline layout.
@@ -1287,10 +1297,12 @@ impl MeshRenderManager {
                 Some(pass),
                 render_info.time,
                 arena,
+                &mut self.skinned_groups,
             )?;
+            self.bind_cache.record_lookup(binds.created);
             resources.retain_buffer(Arc::clone(&binds.bones_buffer));
             resources.retain_buffer(Arc::clone(&binds.uv_transform_buffer));
-            (binds.bind_group, Vec::new())
+            (binds.bind_group, vec![binds.offset])
         } else {
             let uv_transform_binds = WgpuMaterialBinds::uv_transform_dynamic(
                 self.gpu_device.as_ref(),
@@ -3048,6 +3060,126 @@ mod bind_cache_reuse_tests {
         // Frame 1 creates each distinct group once; the 2nd and 3rd draws hit.
         assert_eq!(first.misses, lookups_per_draw);
         // Frame 2 reuses every dynamic-offset camera/UV and texture bind group.
+        assert_eq!(second.misses, 0, "{second:?}");
+        assert_eq!(second.hits, 3 * lookups_per_draw);
+    }
+
+    /// R5: skinned meshes reuse their group-2 whole-page bone storage +
+    /// dynamic-offset UV bind group on frame 2+ with zero misses.
+    #[test]
+    fn second_frame_reuses_skinned_bind_groups() {
+        let Some(gpu) = super::sorting_queue_isolation_tests::test_gpu() else {
+            return;
+        };
+        let mut manager = MeshRenderManager::new(gpu.clone());
+        manager.set_render_formats(
+            wgpu::TextureFormat::Rgba8Unorm,
+            Some(wgpu::TextureFormat::Depth32Float),
+        );
+        let mut model = MeshModelClass::new("bind_cache_skinned_triangle");
+        model.vertices = vec![
+            W3dVectorStruct { x: -1.0, y: -1.0, z: 0.0 },
+            W3dVectorStruct { x: 1.0, y: -1.0, z: 0.0 },
+            W3dVectorStruct { x: 0.0, y: 1.0, z: 0.0 },
+        ];
+        model.triangles = vec![W3dTriangleStruct {
+            vindex: [0, 1, 2],
+            attributes: 0,
+            normal: W3dVectorStruct { x: 0.0, y: 0.0, z: 1.0 },
+            distance: 0.0,
+        }];
+        model.vertex_influences = vec![
+            crate::rendering::mesh_system::W3dVertInfStruct {
+                bone_idx: 1,
+                pad: [0; 6],
+            };
+            3
+        ];
+        model.vertex_count = 3;
+        model.index_count = 3;
+        let model = Arc::new(model);
+        let meshes: Vec<Arc<MeshClass>> = (0..3)
+            .map(|i| {
+                let mut mesh = MeshClass::new();
+                mesh.model = Some(Arc::clone(&model));
+                mesh.transform = Mat4::from_translation(Vec3::new(i as f32, 0.0, 0.0));
+                mesh.set_bone_palette(vec![
+                    Mat4::IDENTITY,
+                    Mat4::from_translation(Vec3::new(0.0, i as f32 * 0.25, 0.0)),
+                ]);
+                Arc::new(mesh)
+            })
+            .collect();
+        let mut camera = CameraClass::new();
+        camera.set_view_matrix(Mat4::look_at_rh(Vec3::new(0.0, 0.0, 5.0), Vec3::ZERO, Vec3::Y));
+        camera.set_projection_matrix(Mat4::perspective_rh(1.0, 1.0, 0.1, 100.0));
+        let info = RenderInfoClass::new(Arc::new(camera));
+        let mut arena = crate::rendering::frame_uniform_arena::FrameUniformArena::new(&gpu, 1 << 20);
+        let target = gpu.wgpu_device().create_texture(&wgpu::TextureDescriptor {
+            label: Some("bind-cache-skinned-target"),
+            size: wgpu::Extent3d { width: 8, height: 8, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth = gpu.wgpu_device().create_texture(&wgpu::TextureDescriptor {
+            label: Some("bind-cache-skinned-depth"),
+            size: wgpu::Extent3d { width: 8, height: 8, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut frame_stats = Vec::new();
+        for _ in 0..2 {
+            arena.reset();
+            manager.begin_frame_caches();
+            let mut encoder = gpu
+                .wgpu_device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("bind-cache-skinned-pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    occlusion_query_set: None,
+                    timestamp_writes: None,
+                    multiview_mask: None,
+                });
+                manager
+                    .render_pass(&mut pass, &meshes, &[], &info, &mut arena)
+                    .expect("skinned mesh draw");
+            }
+            arena.flush(&gpu);
+            gpu.queue().submit([encoder.finish()]);
+            frame_stats.push(manager.bind_cache_stats());
+        }
+        let (first, second) = (frame_stats[0], frame_stats[1]);
+        let lookups_per_draw = 3;
+        assert_eq!(first.hits + first.misses, 3 * lookups_per_draw);
+        assert_eq!(first.misses, lookups_per_draw);
         assert_eq!(second.misses, 0, "{second:?}");
         assert_eq!(second.hits, 3 * lookups_per_draw);
     }

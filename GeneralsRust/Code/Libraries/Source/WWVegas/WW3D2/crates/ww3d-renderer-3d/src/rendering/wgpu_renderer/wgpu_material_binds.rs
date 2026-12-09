@@ -97,6 +97,8 @@ pub struct SkinnedGroup2Binds {
     pub bones_buffer: Arc<wgpu::Buffer>,
     pub uv_transform_buffer: Arc<wgpu::Buffer>,
     pub bind_group: Arc<wgpu::BindGroup>,
+    pub offset: u32,
+    pub created: bool,
 }
 
 pub struct WgpuMaterialBinds;
@@ -532,33 +534,66 @@ impl WgpuMaterialBinds {
         material_pass: Option<&MaterialPassClass>,
         animation_time: f32,
         arena: &mut FrameUniformArena,
+        group_cache: &mut ModelGroupCache,
     ) -> Result<SkinnedGroup2Binds> {
         let packed = crate::rendering::wgpu_renderer::bone_palette::bone_palette_bytes(bones);
-        let bones_slice = arena.allocate(gpu, &packed, 256)?;
-        let uv_uniform = build_uv_transform_uniform(material_pass, animation_time);
+        // Align to sizeof(mat4x4<f32>) = 64 bytes so `bone_base = offset / 64`
+        // addresses the exact palette start inside the whole-page storage view.
+        let bones_slice = arena.allocate(gpu, &packed, 64)?;
+        let bone_count = (packed.len() / std::mem::size_of::<Mat4>()).max(1) as u32;
+        let bone_base = (bones_slice.offset / std::mem::size_of::<Mat4>() as u64) as u32;
+        let mut uv_uniform = build_uv_transform_uniform(material_pass, animation_time);
+        uv_uniform.mapper_meta[1] = bone_count;
+        uv_uniform.mapper_meta[2] = bone_base;
         let uv_slice = arena.allocate(gpu, bytemuck::bytes_of(&uv_uniform), 256)?;
 
-        let bind_group = gpu
-            .wgpu_device()
-            .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("Skinned Group2 BG"),
-                layout: &pipeline.get_bind_group_layout(slot),
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::Buffer(bones_slice.as_binding()),
+        let key = (
+            pipeline as *const wgpu::RenderPipeline as usize,
+            Arc::as_ptr(&bones_slice.buffer) as usize,
+            Arc::as_ptr(&uv_slice.buffer) as usize,
+        );
+        let uv_size = std::num::NonZeroU64::new(std::mem::size_of::<UVTransformUniform>() as u64);
+        let (bind_group, created) = match group_cache.get(&key) {
+            Some(group) => (Arc::clone(&group.bind_group), false),
+            None => {
+                let group = Arc::new(gpu.wgpu_device().create_bind_group(
+                    &wgpu::BindGroupDescriptor {
+                        label: Some("Skinned Group2 BG"),
+                        layout: &pipeline.get_bind_group_layout(slot),
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: bones_slice.buffer.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: uv_slice.buffer.as_ref(),
+                                    offset: 0,
+                                    size: uv_size,
+                                }),
+                            },
+                        ],
                     },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Buffer(uv_slice.as_binding()),
+                ));
+                group_cache.insert(
+                    key,
+                    CachedModelGroup {
+                        model_page: Arc::downgrade(&bones_slice.buffer),
+                        lighting_page: Arc::downgrade(&uv_slice.buffer),
+                        bind_group: Arc::clone(&group),
                     },
-                ],
-            });
+                );
+                (group, true)
+            }
+        };
 
         Ok(SkinnedGroup2Binds {
             bones_buffer: Arc::clone(&bones_slice.buffer),
             uv_transform_buffer: Arc::clone(&uv_slice.buffer),
-            bind_group: Arc::new(bind_group),
+            bind_group,
+            offset: uv_slice.offset as u32,
+            created,
         })
     }
 

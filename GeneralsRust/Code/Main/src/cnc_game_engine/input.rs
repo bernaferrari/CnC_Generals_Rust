@@ -192,8 +192,11 @@ impl CnCGameEngine {
 
     pub fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
         if new_size.width > 0 && new_size.height > 0 {
-            let (logical_w, logical_h) =
-                super::types::logical_surface_extent(new_size, self.window.scale_factor());
+            let (logical_w, logical_h) = super::types::logical_surface_extent_for_mode(
+                new_size,
+                self.window.scale_factor(),
+                self.runtime_host_headless,
+            );
             {
                 let mut renderer = self.ww3d.lock();
                 if self.runtime_host_headless {
@@ -1159,7 +1162,7 @@ impl CnCGameEngine {
         // often reports Used + live hit at center; probe several view points and
         // pick the first without a live under-cursor gadget so RMB reaches
         // handle_right_click + note_gameplay_order (fifth claim flag).
-        let (display_w, display_h) = super::types::logical_window_extent(&self.window);
+        let (display_w, display_h) = super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
         let w = display_w.max(2) as f32;
         let h = display_h.max(2) as f32;
         // Prefer mid-world / lower thirds (away from top menu chrome and bottom HUD).
@@ -2151,9 +2154,8 @@ impl CnCGameEngine {
         {
             let size = self.window.inner_size();
             if size.width > 0 && size.height > 0 {
-                let scale = self.window.scale_factor().max(0.0001);
-                let logical_w = ((size.width as f64) / scale).round().max(1.0) as u32;
-                let logical_h = ((size.height as f64) / scale).round().max(1.0) as u32;
+                let (logical_w, logical_h) =
+                    logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
                 if let Some(renderer) = self.game_client.ui_renderer_mut() {
                     renderer.set_screen_size(logical_w, logical_h);
                 }
@@ -2436,7 +2438,7 @@ impl CnCGameEngine {
         // Screen-space health bars and drag marquee use the frozen presentation.
         if !skip_world_scene && matches!(self.current_state, GameState::InGame | GameState::Paused)
         {
-            let (display_w, display_h) = super::types::logical_window_extent(&self.window);
+            let (display_w, display_h) = super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
             let drag_rect = if self.host_is_selecting() {
                 self.selection_start_screen.map(|start| {
                     crate::graphics::selection_renderer::DragSelectRect {
@@ -2809,8 +2811,8 @@ impl CnCGameEngine {
         // so the UI renderer and window manager track the new mode this frame.
         let size = self.window.inner_size();
         if size.width > 0 && size.height > 0 {
-            let logical_w = ((size.width as f64) / scale).round().max(1.0) as u32;
-            let logical_h = ((size.height as f64) / scale).round().max(1.0) as u32;
+            let (logical_w, logical_h) =
+                logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
             if let Some(renderer) = self.game_client.ui_renderer_mut() {
                 renderer.set_screen_size(logical_w, logical_h);
             }

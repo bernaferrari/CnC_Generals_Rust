@@ -63,10 +63,17 @@ struct VertexOutput {
 fn vs_main(vertex: VertexInput) -> VertexOutput {
     var out: VertexOutput;
     var skinned = vec4<f32>(0.0);
+    let storage_len = arrayLength(&bones);
+    let palette_len = select(
+        storage_len,
+        uv_transform.mapper_meta.y,
+        uv_transform.mapper_meta.y > 0u,
+    );
+    let bone_base = uv_transform.mapper_meta.z;
     for (var i = 0u; i < 4u; i = i + 1u) {
         if vertex.bone_weights[i] > 0.0 {
-            let bone_count = arrayLength(&bones);
-            let bone_index = min(vertex.bone_indices[i], bone_count - 1u);
+            let local_index = min(vertex.bone_indices[i], palette_len - 1u);
+            let bone_index = min(bone_base + local_index, storage_len - 1u);
             skinned += bones[bone_index]
                 * vec4<f32>(vertex.position, 1.0)
                 * vertex.bone_weights[i];

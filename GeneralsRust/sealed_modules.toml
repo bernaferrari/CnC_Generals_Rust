@@ -652,3 +652,15 @@ path = "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/renderin
 cpp = "GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/dx8renderer.cpp"
 evidence = "GeneralsRust/docs/RENDERER_PLAN.md"
 note = "Per-renderer MeshBindCache (R5) with zero globals or TLS; verified by second_frame_reuses_static_bind_groups (0 misses on frame 2+) and golden_capture."
+
+[[module]]
+path = "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/frame_uniform_arena.rs"
+cpp = "GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/dx8wrapper.cpp"
+evidence = "GeneralsRust/docs/RENDERER_PLAN.md"
+note = "Per-frame staged uniform/storage arena (R5/R6) with one queue.write_buffer per touched page; zero globals, zero unsafe, verified by render_manager bind-reuse tests and golden_capture."
+
+[[module]]
+path = "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/wgpu_renderer/bone_palette.rs"
+cpp = "GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/meshgeometry.cpp"
+evidence = "GeneralsRust/docs/RENDERER_PLAN.md"
+note = "Uncapped dynamic HTree bone-palette packer for whole-page storage buffer skinning; zero globals, zero unsafe, verified by second_frame_reuses_skinned_bind_groups."

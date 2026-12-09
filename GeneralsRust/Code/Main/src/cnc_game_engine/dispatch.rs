@@ -1155,7 +1155,7 @@ impl CnCGameEngine {
         if terrain.len() < SIDE * SIDE * 4 || grid.len() < SIDE * SIDE {
             return "radar_layers_unavailable".into();
         }
-        let logical = super::types::logical_window_extent(&self.window);
+        let logical = super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
         let capture = if self.runtime_host_headless {
             logical
         } else {

@@ -222,7 +222,8 @@ impl DisplayFxState {
         let mut pixels = rgba.to_vec();
         self.apply_gamma_to_rgba_in_place(&mut pixels);
         {
-            let view = renderer.create_texture_from_rgba(width, height, &pixels);
+            let view =
+                renderer.update_or_create_video_texture(u64::MAX, width, height, &pixels);
             renderer.draw_textured_rect(
                 UIRect::new(0.0, 0.0, screen_w as f32, screen_h as f32),
                 view,

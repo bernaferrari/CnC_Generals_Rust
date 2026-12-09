@@ -204,11 +204,12 @@ fn draw_radar_in_hud_with_context(
                 || terrain_cache.map_extent_signature != Some(map_extent_signature)
                 || terrain_cache.layer_revision != terrain_generation
             {
-                terrain_cache.texture = Some(upload.create_rgba(
+                let _ = upload.update_or_create_rgba(
+                    &mut terrain_cache.texture,
                     game_engine::common::system::radar::RADAR_CELL_WIDTH,
                     game_engine::common::system::radar::RADAR_CELL_HEIGHT,
                     terrain_texture,
-                ));
+                );
                 terrain_cache.owner_identity = Some(radar.identity().clone());
                 terrain_cache.map_extent_signature = Some(map_extent_signature);
                 terrain_cache.layer_revision = terrain_generation;
@@ -321,11 +322,12 @@ fn draw_radar_in_hud_with_context(
                     || should_refresh_w3d_object_overlay(current_frame)
                 {
                     let object_overlay = radar.build_object_overlay_texture_rgba();
-                    overlay_cache.texture = Some(upload.create_rgba(
+                    let _ = upload.update_or_create_rgba(
+                        &mut overlay_cache.texture,
                         game_engine::common::system::radar::RADAR_CELL_WIDTH,
                         game_engine::common::system::radar::RADAR_CELL_HEIGHT,
                         &object_overlay,
-                    ));
+                    );
                     overlay_cache.hero_object_ids = radar.build_hero_reticle_object_ids();
                     overlay_cache.owner_identity = Some(radar.identity().clone());
                     overlay_cache.map_extent_signature = Some(map_extent_signature);
@@ -358,11 +360,12 @@ fn draw_radar_in_hud_with_context(
                 || shroud_cache.layer_revision != shroud_revision
             {
                 let shroud_rgba = radar.build_shroud_texture_rgba();
-                shroud_cache.texture = Some(upload.create_rgba(
+                let _ = upload.update_or_create_rgba(
+                    &mut shroud_cache.texture,
                     game_engine::common::system::radar::RADAR_CELL_WIDTH,
                     game_engine::common::system::radar::RADAR_CELL_HEIGHT,
                     &shroud_rgba,
-                ));
+                );
                 shroud_cache.owner_identity = Some(radar.identity().clone());
                 shroud_cache.map_extent_signature = Some(map_extent_signature);
                 shroud_cache.layer_revision = shroud_revision;

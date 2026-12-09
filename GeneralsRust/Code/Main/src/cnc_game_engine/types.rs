@@ -35,6 +35,25 @@ pub(super) fn logical_window_extent(window: &Window) -> (u32, u32) {
     logical_surface_extent(window.inner_size(), window.scale_factor())
 }
 
+/// Logical extent honoring headless offscreen targets created at exact
+/// `PhysicalSize(width, height)` (`win_main.rs:167`), which are independent of
+/// desktop DPI scaling.
+pub(super) fn logical_window_extent_for_mode(window: &Window, headless: bool) -> (u32, u32) {
+    logical_surface_extent_for_mode(window.inner_size(), window.scale_factor(), headless)
+}
+
+pub(super) fn logical_surface_extent_for_mode(
+    size: winit::dpi::PhysicalSize<u32>,
+    scale: f64,
+    headless: bool,
+) -> (u32, u32) {
+    if headless {
+        (size.width.max(1), size.height.max(1))
+    } else {
+        logical_surface_extent(size, scale)
+    }
+}
+
 /// Convert winit's physical client extent to the display coordinates shared
 /// by mouse input, WND hit tests, selection overlays, and the tactical camera.
 pub(super) fn logical_surface_extent(
@@ -97,6 +116,14 @@ mod cursor_extent_tests {
         assert_eq!(
             logical_surface_extent(PhysicalSize::new(1280, 960), 2.0),
             (640, 480)
+        );
+        assert_eq!(
+            super::logical_surface_extent_for_mode(PhysicalSize::new(800, 600), 2.0, true),
+            (800, 600)
+        );
+        assert_eq!(
+            super::logical_surface_extent_for_mode(PhysicalSize::new(800, 600), 2.0, false),
+            (400, 300)
         );
     }
 }

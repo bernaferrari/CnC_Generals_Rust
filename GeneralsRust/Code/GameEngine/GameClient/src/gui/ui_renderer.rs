@@ -346,11 +346,13 @@ pub enum VerticalAlignment {
     Bottom,
 }
 
-/// Upper bound on cached texture bind groups. Video/radar uploads create a
-/// fresh view per frame; bind groups are cheap to rebuild, so drop the whole
-/// cache past the cap instead of tracking LRU. Normal UIs use a few dozen
-/// textures and never reach it.
+/// Upper bound on cached texture bind groups. Bind groups are cheap to
+/// rebuild, so drop the whole cache past the cap instead of tracking LRU.
+/// Normal UIs use a few dozen textures and never reach it.
 const TEXTURE_BIND_GROUP_CACHE_CAP: usize = 128;
+
+/// Upper bound on reusable per-slot video textures kept resident on `UIRenderer`.
+const VIDEO_TEXTURE_CACHE_CAP: usize = 32;
 
 /// UI Renderer - main rendering system
 pub struct UIRenderer {
@@ -400,6 +402,10 @@ pub struct UIRenderer {
     // Textures and samplers
     default_texture: Arc<TextureView>,
     default_texture_bind_group: BindGroup,
+    /// Resident video/dynamic RGBA textures keyed by caller slot ID so
+    /// streaming frames upload via `queue.write_texture` without reallocating
+    /// textures, views, or bind groups every frame.
+    video_textures: HashMap<u64, Arc<TextureView>>,
     linear_sampler: Sampler,
     nearest_sampler: Sampler,
 
@@ -1120,6 +1126,7 @@ impl UIRenderer {
             uniform_bind_group,
             default_texture: default_texture_view,
             default_texture_bind_group,
+            video_textures: HashMap::new(),
             linear_sampler,
             nearest_sampler,
             screen_size: (800, 600),
@@ -1415,7 +1422,7 @@ impl UIRenderer {
         });
     }
 
-    /// Create a transient RGBA texture for immediate use (e.g., video buffers).
+    /// Create a transient RGBA texture for immediate use.
     pub fn create_texture_from_rgba(
         &self,
         width: u32,
@@ -1428,6 +1435,33 @@ impl UIRenderer {
             default_texture: &self.default_texture,
         }
         .create_rgba(width, height, data)
+    }
+
+    /// Update a resident RGBA texture for `slot_key` in place when dimensions
+    /// match, allocating a new GPU texture only on first use or size change.
+    pub fn update_or_create_video_texture(
+        &mut self,
+        slot_key: u64,
+        width: u32,
+        height: u32,
+        data: &[u8],
+    ) -> Arc<TextureView> {
+        if !self.video_textures.contains_key(&slot_key)
+            && self.video_textures.len() >= VIDEO_TEXTURE_CACHE_CAP
+        {
+            self.video_textures.clear();
+        }
+        let upload = UiTextureUpload {
+            device: &self.device,
+            queue: &self.queue,
+            default_texture: &self.default_texture,
+        };
+        let mut slot = self.video_textures.remove(&slot_key);
+        let view = upload.update_or_create_rgba(&mut slot, width, height, data);
+        if let Some(cached) = slot {
+            self.video_textures.insert(slot_key, cached);
+        }
+        view
     }
 
     /// Draw a rectangle outline
@@ -2471,38 +2505,16 @@ pub(crate) struct UiTextureUpload<'a> {
     default_texture: &'a Arc<TextureView>,
 }
 impl UiTextureUpload<'_> {
-    pub(crate) fn create_rgba(&self, width: u32, height: u32, data: &[u8]) -> Arc<TextureView> {
-        if width == 0 || height == 0 {
-            return self.default_texture.clone();
-        }
+    fn write_rgba(&self, texture: &wgpu::Texture, width: u32, height: u32, data: &[u8]) {
         let expected_len = (width as usize)
             .saturating_mul(height as usize)
             .saturating_mul(4);
-        if data.len() < expected_len {
-            return self.default_texture.clone();
-        }
-
-        let texture = self.device.create_texture(&TextureDescriptor {
-            label: Some("UI Video Texture"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: TextureDimension::D2,
-            format: TextureFormat::Rgba8Unorm,
-            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-
         let bytes_per_row = width.saturating_mul(4);
         let aligned_bytes_per_row = (bytes_per_row + 255) & !255;
         if aligned_bytes_per_row == bytes_per_row {
             self.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
+                    texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
@@ -2531,7 +2543,7 @@ impl UiTextureUpload<'_> {
             }
             self.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
+                    texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
@@ -2549,6 +2561,72 @@ impl UiTextureUpload<'_> {
                 },
             );
         }
+    }
+
+    pub(crate) fn update_or_create_rgba(
+        &self,
+        slot: &mut Option<Arc<TextureView>>,
+        width: u32,
+        height: u32,
+        data: &[u8],
+    ) -> Arc<TextureView> {
+        if width == 0 || height == 0 {
+            return self.default_texture.clone();
+        }
+        let expected_len = (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4);
+        if data.len() < expected_len {
+            return self.default_texture.clone();
+        }
+        let target_extent = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        if let Some(existing) = slot.as_ref() {
+            let tex = existing.texture();
+            if !Arc::ptr_eq(existing, self.default_texture)
+                && tex.size() == target_extent
+                && tex.format() == TextureFormat::Rgba8Unorm
+                && tex.usage().contains(TextureUsages::COPY_DST)
+            {
+                self.write_rgba(tex, width, height, data);
+                return existing.clone();
+            }
+        }
+        let view = self.create_rgba(width, height, data);
+        *slot = Some(view.clone());
+        view
+    }
+
+    pub(crate) fn create_rgba(&self, width: u32, height: u32, data: &[u8]) -> Arc<TextureView> {
+        if width == 0 || height == 0 {
+            return self.default_texture.clone();
+        }
+        let expected_len = (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4);
+        if data.len() < expected_len {
+            return self.default_texture.clone();
+        }
+
+        let texture = self.device.create_texture(&TextureDescriptor {
+            label: Some("UI Video Texture"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+
+        self.write_rgba(&texture, width, height, data);
 
         Arc::new(texture.create_view(&TextureViewDescriptor::default()))
     }
@@ -2568,5 +2646,79 @@ impl UIRenderer {
                 default_texture: &self.default_texture,
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod video_texture_reuse_tests {
+    use super::*;
+
+    fn test_device_and_queue() -> Option<(Arc<Device>, Arc<Queue>)> {
+        let instance = wgpu::Instance::default();
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+        }))
+        .ok()?;
+        let (device, queue) = pollster::block_on(adapter.request_device(
+            &wgpu::DeviceDescriptor {
+                label: Some("ui-video-texture-reuse-test"),
+                required_features: wgpu::Features::empty(),
+                required_limits: wgpu::Limits::downlevel_defaults(),
+                memory_hints: wgpu::MemoryHints::default(),
+                trace: wgpu::Trace::Off,
+                experimental_features: wgpu::ExperimentalFeatures::disabled(),
+            },
+        ))
+        .ok()?;
+        Some((Arc::new(device), Arc::new(queue)))
+    }
+
+    #[test]
+    fn update_or_create_rgba_reuses_matching_texture_and_reallocates_on_resize() {
+        let Some((device, queue)) = test_device_and_queue() else {
+            return;
+        };
+        let default_tex = device.create_texture(&TextureDescriptor {
+            label: Some("default"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let default_view = Arc::new(default_tex.create_view(&TextureViewDescriptor::default()));
+        let upload = UiTextureUpload {
+            device: &device,
+            queue: &queue,
+            default_texture: &default_view,
+        };
+
+        let mut slot: Option<Arc<TextureView>> = None;
+        let frame_a = vec![0x22u8; 4 * 4 * 4];
+        let frame_b = vec![0x88u8; 4 * 4 * 4];
+        let frame_big = vec![0xEEu8; 8 * 4 * 4];
+
+        let first = upload.update_or_create_rgba(&mut slot, 4, 4, &frame_a);
+        let second = upload.update_or_create_rgba(&mut slot, 4, 4, &frame_b);
+        assert!(
+            Arc::ptr_eq(&first, &second),
+            "same-size refresh must update the resident GPU texture in place"
+        );
+
+        let resized = upload.update_or_create_rgba(&mut slot, 8, 4, &frame_big);
+        assert!(
+            !Arc::ptr_eq(&second, &resized),
+            "size change must allocate a fresh GPU texture with the new extent"
+        );
+        assert_eq!(resized.texture().size().width, 8);
+        assert_eq!(resized.texture().size().height, 4);
     }
 }

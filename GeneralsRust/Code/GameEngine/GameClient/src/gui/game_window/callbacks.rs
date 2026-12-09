@@ -158,7 +158,12 @@ pub fn default_draw_callback(
 
         if let Some(frame) = video_frame.as_ref() {
             let video_rect = UIRect::new(x as f32, y as f32, width as f32, height as f32);
-            let texture = renderer.create_texture_from_rgba(frame.width, frame.height, &frame.data);
+            let texture = renderer.update_or_create_video_texture(
+                _window.get_id() as u64,
+                frame.width,
+                frame.height,
+                &frame.data,
+            );
             renderer.draw_textured_rect(video_rect, texture, [1.0, 1.0, 1.0, 1.0], None, 0.0);
         }
         // C++ parity: W3DGameWinDefaultDraw does NOT draw text here.

@@ -460,7 +460,7 @@ impl CnCGameEngine {
         command_line: &CommandLineArgs,
     ) -> StartupPrewarmWorkers {
         let headless_ww3d = if RuntimeHostBridge::is_headless_mode(command_line) {
-            let (logical_w, logical_h) = super::types::logical_window_extent(window);
+            let (logical_w, logical_h) = super::types::logical_window_extent_for_mode(window, true);
             let target = winit::dpi::PhysicalSize::new(logical_w, logical_h);
             let mut engine_config = EngineConfig::default();
             engine_config.width = target.width.max(1);
@@ -539,7 +539,8 @@ impl CnCGameEngine {
             || RuntimeHostBridge::is_headless_mode(command_line.as_ref());
         let runtime_host_active =
             RuntimeHostBridge::is_runtime_host_requested(command_line.as_ref());
-        let (logical_w, logical_h) = super::types::logical_window_extent(&window);
+        let (logical_w, logical_h) =
+            super::types::logical_window_extent_for_mode(&window, runtime_host_headless);
         let size = winit::dpi::LogicalSize::new(logical_w, logical_h);
         let mut engine_config = EngineConfig::default();
         let target = if runtime_host_headless {

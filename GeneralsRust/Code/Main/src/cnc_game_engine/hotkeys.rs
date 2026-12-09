@@ -1778,7 +1778,7 @@ impl CnCGameEngine {
         }
         self.diplomacy_panel.set_players(rows);
         // Keep panel layout in sync with window.
-        let (w, h) = super::types::logical_window_extent(&self.window);
+        let (w, h) = super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
         self.diplomacy_panel.resize(w, h);
     }
 

@@ -18,7 +18,12 @@ pub(super) fn draw_video_buffer(
         rect.height,
     );
     let _ = draw_context.with_renderer(|renderer, display_facts| {
-        let texture = renderer.create_texture_from_rgba(frame.width, frame.height, &frame.data);
+        let texture = renderer.update_or_create_video_texture(
+            window.get_id() as u64,
+            frame.width,
+            frame.height,
+            &frame.data,
+        );
         renderer.draw_textured_rect(rect, texture, [1.0, 1.0, 1.0, 1.0], None, 0.0);
     });
 }

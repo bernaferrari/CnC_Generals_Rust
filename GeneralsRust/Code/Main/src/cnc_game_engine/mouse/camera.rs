@@ -152,7 +152,7 @@ impl CnCGameEngine {
             // C++ LookAtXlat.cpp:267-291 / 427-447 uses TheDisplay getWidth/Height,
             // not the 80% tactical view. Treating tac_h as the bottom edge starts
             // downward pan across the whole command bar.
-            let (win_w, win_h) = super::super::types::logical_window_extent(&self.window);
+            let (win_w, win_h) = super::super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
             let win_w = win_w as f32;
             let win_h = win_h as f32;
             if mx < EDGE_SCROLL_SIZE {
@@ -219,7 +219,7 @@ impl CnCGameEngine {
                     if let Some(mut anchor) = self.rmb_scroll_anchor {
                         if self.move_rmb_scroll_anchor {
                             let (display_w, display_h) =
-                                super::super::types::logical_window_extent(&self.window);
+                                super::super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
                             crate::cnc_game_engine::options_bridge::clamp_move_rmb_scroll_anchor(
                                 &mut anchor,
                                 self.mouse_position,
@@ -905,7 +905,7 @@ impl CnCGameEngine {
             }
             let fade = self.game_client.letterbox_overlay_fade();
             let enabled = self.game_client.letterbox_overlay_enabled();
-            let (width, height) = super::super::types::logical_window_extent(&self.window);
+            let (width, height) = super::super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
             let width = width as f32;
             let height = height as f32;
             let plan =
