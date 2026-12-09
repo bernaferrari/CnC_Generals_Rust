@@ -2230,7 +2230,8 @@ fn cash_bounty_science_unlock_requires_palace_module() {
             scripted_special_power_only: false,
             // Authored Bounty, deliberately not a retail tier percent.
             cash_bounty: Some(0.07),
-        });
+            reference_object: None,
+});
     game_logic.templates.insert("GLAPalace".into(), palace);
     let _ = game_logic
         .create_object_for_player("GLAPalace", 2, Vec3::new(0.0, 0.0, 0.0))
@@ -2265,7 +2266,8 @@ fn cash_bounty_add_science_applies_only_matching_required_science_module() {
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: Some(bounty),
-    };
+        reference_object: None,
+};
     let mut palace = ThingTemplate::new("ArbitraryBountyHall");
     palace
         .add_kind_of(crate::game_logic::KindOf::Structure)

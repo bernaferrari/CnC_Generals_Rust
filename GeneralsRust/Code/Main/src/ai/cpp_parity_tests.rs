@@ -2991,7 +2991,8 @@ fn live_ai_fires_ready_superweapon_at_enemy_cluster() {
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
-    });
+        reference_object: None,
+});
     logic.templates.insert("AiSwPuc".into(), puc);
 
     let mut barracks = ThingTemplate::new("AiSwBarracks");
@@ -3112,7 +3113,8 @@ fn update_does_not_auto_fire_first_ready_special() {
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
-    });
+        reference_object: None,
+});
     logic.templates.insert("AiSwA10".into(), a10);
     let _ = logic.create_object("AiSwA10", Team::USA, glam::Vec3::new(-40.0, 0.0, 0.0));
 
@@ -3991,5 +3993,165 @@ fn stock_laser_skirmish_new_map_uses_bound_general_build_list() {
                     && row.template_name != "AmericaPowerPlant"
             }));
         },
+    );
+}
+
+#[test]
+fn sneak_attack_valuation_penalizes_tech_base_defense() {
+    // C++ AIPlayer.cpp:1297: with includeMilitaryUnits=false both
+    // KINDOF_FS_BASE_DEFENSE and KINDOF_TECH_BASE_DEFENSE count hostile and go
+    // negative. The Main port checked only FSBaseDefense, so a tech defense
+    // battery looked like a positive sneak-attack drop zone.
+    use crate::game_logic::{GameLogic, KindOf, Player, ThingTemplate};
+
+    let mut world = GameLogic::new();
+    world.add_player(Player::new(1, Team::USA, "AI", false));
+    world.add_player(Player::new(2, Team::GLA, "Enemy", true));
+    let mut tech = ThingTemplate::new("TechDefenseGun");
+    tech.set_health(1000.0);
+    tech.set_cost(1000, 0);
+    tech.add_kind_of(KindOf::Structure);
+    tech.add_kind_of(KindOf::TechBaseDefense);
+    world.templates.insert("TechDefenseGun".into(), tech);
+    world
+        .create_object_for_player("TechDefenseGun", 2, glam::Vec3::new(10.0, 0.0, 10.0))
+        .unwrap();
+
+    let ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+    let center = glam::Vec3::new(10.0, 0.0, 10.0);
+    let sneak_value = ai.player_superweapon_value(&world, 2, center, 50.0, false);
+    assert!(
+        sneak_value < 0,
+        "tech base defense must repel sneak-attack targeting, got {sneak_value}"
+    );
+    let military_value = ai.player_superweapon_value(&world, 2, center, 50.0, true);
+    assert!(
+        military_value > 0,
+        "with military units included the defense stays a positive target, got {military_value}"
+    );
+}
+
+#[test]
+fn sneak_attack_legalizes_against_module_reference_template() {
+    // C++ ScriptActions.cpp:4194-4198: calcClosestConstructionZoneLocation
+    // runs against the fired module's `getReferenceThingTemplate()`
+    // (`ReferenceObject`), not a hardcoded GLASneakAttackTunnelNetwork.
+    use crate::command_system::{CommandType, PowerTarget, SpecialPowerType};
+    use crate::game_logic::{
+        GameLogic, KindOf, Player, SpecialPowerModuleKind, SpecialPowerModuleMetadata, Team,
+        ThingTemplate,
+    };
+
+    fn template_with_geometry(name: &str, radius: f32) -> ThingTemplate {
+        let mut t = ThingTemplate::new(name);
+        t.add_kind_of(KindOf::Structure).set_health(1000.0);
+        t.geometry_info.authored = true;
+        t.geometry_info.major_radius = radius;
+        t.geometry_info.minor_radius = radius;
+        t
+    }
+
+    // reference_template: footprint the legalization must use.
+    // Returns the world plus caster id once fired.
+    fn build_world(reference_template: Option<&str>, reference_radius: f32) -> (GameLogic, crate::game_logic::ObjectId) {
+        let mut logic = GameLogic::new();
+        logic.add_player(Player::new(1, Team::GLA, "GLA AI", false));
+        logic.add_player(Player::new(2, Team::USA, "USA", true));
+
+        let reference_name = reference_template.unwrap_or("SneakRefUnused");
+        let mut cc = ThingTemplate::new("AiSneakSpawner");
+        cc.set_health(4000.0);
+        cc.add_kind_of(KindOf::Structure);
+        cc.special_power_modules.push(SpecialPowerModuleMetadata {
+            source_index: 0,
+            module_tag: Some("ModuleTag_Sneak".into()),
+            module_kind: SpecialPowerModuleKind::OclSpecialPower,
+            special_power_template: "SuperweaponSneakAttack".into(),
+            special_power_template_id: 1,
+            command_power: Some(SpecialPowerType::SneakAttack),
+            reload_time_frames: 0,
+            required_science: None,
+            public_timer: true,
+            shared_n_sync: false,
+            shortcut_power: false,
+            update_module_starts_attack: false,
+            starts_paused: false,
+            scripted_special_power_only: false,
+            cash_bounty: None,
+            reference_object: reference_template.map(str::to_string),
+        });
+        logic.templates.insert("AiSneakSpawner".into(), cc);
+
+        // The reference object the module names.
+        logic
+            .templates
+            .insert(reference_name.into(), template_with_geometry(reference_name, reference_radius));
+        // The hardcoded GLA tunnel the buggy port legalized against: give it a
+        // footprint so large that no location on the map can ever be legal for
+        // it (every position collides with an existing object).
+        logic.templates.insert(
+            "GLASneakAttackTunnelNetwork".into(),
+            template_with_geometry("GLASneakAttackTunnelNetwork", 100_000.0),
+        );
+
+        // Enemy cluster driving computeSuperweaponTarget.
+        let mut target = ThingTemplate::new("SneakEnemyBarracks");
+        target.set_health(1000.0);
+        target.set_cost(800, 0);
+        target.add_kind_of(KindOf::Structure);
+        logic.templates.insert("SneakEnemyBarracks".into(), target);
+        let mut bounds = ThingTemplate::new("SneakEnemyBounds");
+        bounds.set_health(1000.0);
+        bounds.set_cost(0, 0);
+        bounds.add_kind_of(KindOf::Structure);
+        logic.templates.insert("SneakEnemyBounds".into(), bounds);
+        for x in [0.0, 150.0] {
+            logic
+                .create_object_for_player("SneakEnemyBounds", 2, glam::Vec3::new(x, 0.0, 20.0))
+                .unwrap();
+        }
+        logic
+            .create_object_for_player("SneakEnemyBarracks", 2, glam::Vec3::new(80.0, 0.0, 20.0))
+            .unwrap();
+
+        let caster = logic
+            .create_object("AiSneakSpawner", Team::GLA, glam::Vec3::new(-500.0, 0.0, -500.0))
+            .expect("sneak caster");
+        (logic, caster)
+    }
+
+    fn fired_sneak_at(logic: &GameLogic) -> Option<glam::Vec3> {
+        logic.command_queue.iter().find_map(|command| match &command.command_type {
+            CommandType::DoSpecialPower {
+                power_type: SpecialPowerType::SneakAttack,
+                target: PowerTarget::Location(location),
+            } => Some(*location),
+            _ => None,
+        })
+    }
+
+    // Tiny reference footprint: the legalization succeeds despite the huge
+    // hardcoded GLA tunnel footprint — proof the reference template is used.
+    let (mut logic, _caster) = build_world(Some("SneakRefTiny"), 1.0);
+    let mut ai = AIPlayer::new(1, Team::GLA, AIDifficulty::Medium);
+    ai.enemy_player_id = Some(2);
+    ai.is_active = true;
+    ai.fire_named_special_power(&mut logic, "SuperweaponSneakAttack");
+    assert!(
+        fired_sneak_at(&logic).is_some(),
+        "sneak must fire when the module's tiny reference template fits"
+    );
+
+    // Huge reference footprint: legalization must fail even though the
+    // (now irrelevant) GLA tunnel would fit nowhere anyway — the command is
+    // dropped exactly like C++ when the reference object cannot be placed.
+    let (mut logic2, _caster2) = build_world(Some("SneakRefHuge"), 100_000.0);
+    let mut ai2 = AIPlayer::new(1, Team::GLA, AIDifficulty::Medium);
+    ai2.enemy_player_id = Some(2);
+    ai2.is_active = true;
+    ai2.fire_named_special_power(&mut logic2, "SuperweaponSneakAttack");
+    assert!(
+        fired_sneak_at(&logic2).is_none(),
+        "sneak must not fire when the module's own reference template fits nowhere"
     );
 }

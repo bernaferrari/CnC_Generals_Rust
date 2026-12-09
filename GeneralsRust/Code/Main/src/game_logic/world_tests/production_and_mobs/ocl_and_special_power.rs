@@ -1328,7 +1328,8 @@ fn special_power_create_expresses_shared_n_sync_ready_now() {
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
-    });
+        reference_object: None,
+});
     tpl.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 1,
         module_tag: Some("ModuleTag_Scripted".into()),
@@ -1345,7 +1346,8 @@ fn special_power_create_expresses_shared_n_sync_ready_now() {
         starts_paused: false,
         scripted_special_power_only: true,
         cash_bounty: None,
-    });
+        reference_object: None,
+});
     logic.templates.insert("AmericaCommandCenter".into(), tpl);
 
     let id = logic

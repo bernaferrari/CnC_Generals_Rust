@@ -2146,6 +2146,16 @@ impl GameLogic {
                         }
                         _ => None,
                     },
+                    // OCLSpecialPower.cpp:80 `ReferenceObject` parse, only on
+                    // the OCL subclass in C++.
+                    reference_object: if module_kind == SpecialPowerModuleKind::OclSpecialPower {
+                        module
+                            .attribute("ReferenceObject")
+                            .map(|value| stripped_value(value).to_string())
+                            .filter(|value| !value.is_empty())
+                    } else {
+                        None
+                    },
                 })
             })();
             if let Some(parsed) = parsed {

@@ -374,6 +374,7 @@ impl AIPlayer {
             crate::command_system::SpecialPowerType,
             String,
             bool,
+            Option<String>,
         )> = Vec::new();
         for (id, object) in game_logic.host_objects().registered() {
             if !game_logic.object_owned_by_player(object, self.player_id) || !object.is_alive() {
@@ -393,14 +394,20 @@ impl AIPlayer {
                     continue;
                 }
                 let sneak = matches!(power, crate::command_system::SpecialPowerType::SneakAttack);
-                ready.push((*id, power, module.special_power_template.clone(), sneak));
+                ready.push((
+                    *id,
+                    power,
+                    module.special_power_template.clone(),
+                    sneak,
+                    module.reference_object.clone(),
+                ));
             }
         }
         if ready.is_empty() {
             return;
         }
 
-        for (caster, power, template_name, sneak) in ready {
+        for (caster, power, template_name, sneak, reference_object) in ready {
             let cluster = matches!(
                 power,
                 crate::command_system::SpecialPowerType::ClusterMines
@@ -418,15 +425,21 @@ impl AIPlayer {
             }) else {
                 continue;
             };
+            // C++ ScriptActions.cpp:4194-4198 legalizes against the fired
+            // module's own `getReferenceThingTemplate()` (`ReferenceObject`),
+            // never a fixed GLA tunnel. A null reference template (non-OCL or
+            // omitted field) skips legalization entirely.
             if sneak {
-                if let Some(legal) = self.calc_closest_construction_zone_location(
-                    game_logic,
-                    crate::game_logic::GLA_SNEAK_TUNNEL_TEMPLATE,
-                    location,
-                ) {
-                    location = legal;
-                } else {
-                    continue;
+                if let Some(reference) = reference_object.as_deref() {
+                    if let Some(legal) = self.calc_closest_construction_zone_location(
+                        game_logic,
+                        reference,
+                        location,
+                    ) {
+                        location = legal;
+                    } else {
+                        continue;
+                    }
                 }
             }
             if location.length_squared() <= 0.0 {
@@ -964,7 +977,9 @@ impl AIPlayer {
             }
             let mut apply_neg = false;
             if !include_military_units {
-                if object.is_kind_of(KindOf::FSBaseDefense) {
+                if object.is_kind_of(KindOf::FSBaseDefense)
+                    || object.is_kind_of(KindOf::TechBaseDefense)
+                {
                     apply_neg = true;
                 } else if (object.is_kind_of(KindOf::Vehicle)
                     || object.is_kind_of(KindOf::Infantry))

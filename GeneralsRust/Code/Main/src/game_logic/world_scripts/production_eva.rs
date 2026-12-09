@@ -1658,8 +1658,9 @@ mod tests {
             starts_paused: false,
             scripted_special_power_only: false,
             cash_bounty: None,
+            reference_object: None,
         }
-    }
+}
 
     fn spawn_local_particle_cannon(
         logic: &mut GameLogic,

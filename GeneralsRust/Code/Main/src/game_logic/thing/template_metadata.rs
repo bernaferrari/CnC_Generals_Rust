@@ -1399,6 +1399,15 @@ pub struct SpecialPowerModuleMetadata {
     /// fraction). `None` for other subclasses or an omitted field (C++ 0.0).
     #[serde(default)]
     pub cash_bounty: Option<f32>,
+    /// `OCLSpecialPowerModuleData::m_referenceThingName` (`ReferenceObject`).
+    ///
+    /// C++ `OCLSpecialPower::getReferenceThingTemplate` resolves this template;
+    /// `ScriptActions::doSkirmishFireSpecialPowerAtMostCost` legalizes sneak
+    /// attacks against *this* object's footprint, not a fixed GLA tunnel.
+    /// `None` for non-OCL subclasses or an omitted field (C++ null template —
+    /// the sneak-attack legalization is then skipped entirely).
+    #[serde(default)]
+    pub reference_object: Option<String>,
 }
 
 /// Exact capture special carried by an Object INI `SpecialAbility` module.

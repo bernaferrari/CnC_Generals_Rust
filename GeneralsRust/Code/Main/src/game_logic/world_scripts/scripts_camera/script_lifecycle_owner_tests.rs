@@ -165,7 +165,8 @@ fn named_special_power_uses_receiving_targets_and_stored_waypoint_height() {
                 starts_paused: false,
                 scripted_special_power_only: false,
                 cash_bounty: None,
-            });
+                reference_object: None,
+});
         world.templates.insert(cannon.name.clone(), cannon);
         let source = world
             .create_object_for_player("NamedPowerCannon", 1, Vec3::new(20.0, 6.25, 30.0))

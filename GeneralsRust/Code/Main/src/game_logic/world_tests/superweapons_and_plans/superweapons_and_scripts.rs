@@ -3771,7 +3771,8 @@ fn script_team_nearest_and_partial_command_button_live() {
             starts_paused: false,
             scripted_special_power_only: false,
             cash_bounty: None,
-        });
+            reference_object: None,
+});
     // CPP AIGroup::getSpecialPowerSourceObject selects the first authored
     // object-target module for the button before its nearest-target query.
     let mut nearest_module = hijacker.special_power_modules[0].clone();
@@ -3977,3 +3978,67 @@ fn script_skirmish_command_button_most_valuable_does_button_not_force_attack() {
 }
 
 include!("authored_anthrax_flight.rs");
+
+#[test]
+fn sneak_shockwave_damages_under_construction_structures() {
+    // C++ Object::attemptDamage (Object.cpp:1794-1798) has no under-
+    // construction gate — radius damage hits structures still being built
+    // (only kill XP is skipped for them). The Rust shockwave filter wrongly
+    // exempted them, so a half-built structure survived the ambush shockwave.
+    use crate::command_system::SpecialPowerType;
+    use crate::game_logic::KindOf;
+
+    let mut logic = GameLogic::new();
+    ensure_test_player_for_team(&mut logic, Team::GLA);
+    logic.get_player_mut(2).unwrap().unlock_science("SCIENCE_SneakAttack");
+    let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
+    cc.add_kind_of(KindOf::Structure).set_health(5000.0);
+    logic.templates.insert("GLACommandCenter".into(), cc);
+    let cc_id = logic
+        .create_object("GLACommandCenter", Team::GLA, Vec3::new(-300.0, 0.0, -300.0))
+        .unwrap();
+
+    let mut victim_tpl = crate::game_logic::ThingTemplate::new("SneakVictimStructure");
+    victim_tpl.add_kind_of(KindOf::Structure).set_health(500.0);
+    logic
+        .templates
+        .insert("SneakVictimStructure".into(), victim_tpl);
+
+    let target = Vec3::new(100.0, 0.0, 0.0);
+    let building = logic
+        .create_object("SneakVictimStructure", Team::GLA, Vec3::new(105.0, 0.0, 0.0))
+        .unwrap();
+    let finished = logic
+        .create_object("SneakVictimStructure", Team::GLA, Vec3::new(95.0, 0.0, 0.0))
+        .unwrap();
+    {
+        let obj = logic.objects.get_mut(&building).unwrap();
+        obj.construction_percent = 0.5;
+        obj.status.under_construction = true;
+    }
+    let hp_building0 = logic.host_object(building).unwrap().health.current;
+    let hp_finished0 = logic.host_object(finished).unwrap().health.current;
+
+    logic
+        .queue_sneak_attack(&SpecialPowerType::SneakAttack, cc_id, target)
+        .expect("sneak");
+    for f in 0..=160 {
+        logic.frame = f;
+        logic.update_sneak_attacks();
+    }
+
+    let hp_building = logic.host_object(building).map(|o| o.health.current);
+    let hp_finished = logic.host_object(finished).map(|o| o.health.current);
+    assert!(
+        hp_finished.is_some_and(|hp| hp < hp_finished0),
+        "completed structure in radius must take shockwave damage: {hp_finished:?} vs {hp_finished0}"
+    );
+    assert!(
+        hp_building.is_none() || hp_building.is_some_and(|hp| hp < hp_building0),
+        "under-construction structure must take shockwave damage like C++: {hp_building:?} vs {hp_building0}"
+    );
+    assert_eq!(
+        hp_building, hp_finished,
+        "construction state must not change shockwave damage (C++ attemptDamage has no gate)"
+    );
+}

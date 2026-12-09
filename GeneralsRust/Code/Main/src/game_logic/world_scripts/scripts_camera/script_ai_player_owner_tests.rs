@@ -397,7 +397,8 @@ fn authored_superweapon_action_targets_and_consumes_only_receiving_world() {
             starts_paused: false,
             scripted_special_power_only: false,
             cash_bounty: None,
-        });
+            reference_object: None,
+});
         world.templates.insert("ScriptCannon".into(), cannon);
         let mut target = ThingTemplate::new("ScriptTarget");
         target.set_health(1000.0);

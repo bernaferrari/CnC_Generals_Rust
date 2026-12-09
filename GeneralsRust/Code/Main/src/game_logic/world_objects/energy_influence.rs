@@ -712,7 +712,8 @@ mod tests {
                 starts_paused: false,
                 scripted_special_power_only: false,
                 cash_bounty: None,
-            });
+                reference_object: None,
+});
             world.templates.insert(template.name.clone(), template);
             let id = world
                 .create_object_for_player("DisableCooldownProbe", 1, Vec3::ZERO)

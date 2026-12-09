@@ -45,7 +45,8 @@ fn location_world(water: bool, extent: i32) -> (GameLogic, ObjectId, ObjectId) {
                 starts_paused: false,
                 scripted_special_power_only: false,
                 cash_bounty: None,
-            });
+                reference_object: None,
+});
     }
     world
         .templates

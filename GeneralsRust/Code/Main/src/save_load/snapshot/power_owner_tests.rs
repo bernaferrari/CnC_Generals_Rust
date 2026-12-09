@@ -37,7 +37,8 @@ fn same_id_worlds_keep_live_timers_and_public_rows_across_restore_and_rebuild() 
                     starts_paused: false,
                     scripted_special_power_only: false,
                     cash_bounty: None,
-                });
+                    reference_object: None,
+});
         }
         world.templates.insert(template.name.clone(), template);
         let id = world

@@ -997,7 +997,8 @@ fn partial_button_filters_actual_valid_members_before_percentage_without_readine
                 starts_paused: false,
                 scripted_special_power_only: false,
                 cash_bounty: None,
-            });
+                reference_object: None,
+});
         owner
             .host_object_mut(id)
             .unwrap()
@@ -1071,7 +1072,8 @@ fn partial_authored_button_executes_actual_power_for_first_valid_owned_team_memb
                 starts_paused: false,
                 scripted_special_power_only: false,
                 cash_bounty: None,
-            });
+                reference_object: None,
+});
         owner
             .host_object_mut(id)
             .unwrap()

@@ -1525,7 +1525,8 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
             starts_paused: false,
             scripted_special_power_only: false,
             cash_bounty: None,
-        });
+            reference_object: None,
+});
     source
         .templates
         .insert("ArchivePower".to_string(), power_template);

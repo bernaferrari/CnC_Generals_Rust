@@ -1051,7 +1051,8 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
             starts_paused: false,
             scripted_special_power_only: false,
             cash_bounty: None,
-        });
+            reference_object: None,
+});
         logic.templates.insert("VR_SAT".into(), sat);
 
         let dozer = logic

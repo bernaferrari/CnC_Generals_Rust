@@ -2531,8 +2531,9 @@ mod sw_hud_tests {
             starts_paused: false,
             scripted_special_power_only: false,
             cash_bounty: None,
+            reference_object: None,
         }
-    }
+}
 
     #[test]
     fn science_grant_registers_paused_shared_timer_only_once() {

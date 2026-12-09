@@ -2994,7 +2994,8 @@ fn named_special_power_countdown_reaches_host_pause_and_set_ready() {
             starts_paused: false,
             scripted_special_power_only: false,
             cash_bounty: None,
-        });
+            reference_object: None,
+});
     logic
         .templates
         .insert("AmericaInfantryTankHunter".into(), unit);
@@ -3470,5 +3471,6 @@ fn sw_module_fixture(
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
+        reference_object: None,
     }
 }

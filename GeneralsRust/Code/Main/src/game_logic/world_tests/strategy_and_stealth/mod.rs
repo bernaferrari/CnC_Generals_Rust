@@ -26,7 +26,8 @@ fn attach_command_special_power(
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
-    });
+        reference_object: None,
+});
 }
 
 fn arm_attacker_then_attack(attacker: &mut Object, target_id: ObjectId, damage: f32) {

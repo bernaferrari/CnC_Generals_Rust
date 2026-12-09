@@ -245,10 +245,12 @@ pub fn in_sneak_shockwave_radius_2d(center: (f32, f32), target: (f32, f32), radi
 /// Whether residual target can take sneak-attack shockwave damage.
 ///
 /// Retail RadiusDamageAffects = ALLIES ENEMIES NEUTRALS (hits everyone in radius
-/// including allies). Residual still skips dead / under-construction structures
-/// that are not fully built? Fail-closed: damage all alive non-under-construction.
-pub fn is_legal_sneak_shockwave_target(is_alive: bool, under_construction: bool) -> bool {
-    is_alive && !under_construction
+/// including allies). C++ `Object::attemptDamage` (Object.cpp:1794-1798) has no
+/// under-construction gate — only kill XP is skipped for builders — so a
+/// structure still under construction takes the shockwave damage exactly like
+/// a completed one.
+pub fn is_legal_sneak_shockwave_target(is_alive: bool) -> bool {
+    is_alive
 }
 
 /// Scheduled multi-shockwave residual pulse (Start FireWeaponUpdate matrix).
@@ -645,9 +647,8 @@ mod tests {
     fn shockwave_radius_and_target_filter() {
         assert!(in_sneak_shockwave_radius_2d((0.0, 0.0), (50.0, 0.0), 50.0));
         assert!(!in_sneak_shockwave_radius_2d((0.0, 0.0), (51.0, 0.0), 50.0));
-        assert!(is_legal_sneak_shockwave_target(true, false));
-        assert!(!is_legal_sneak_shockwave_target(false, false));
-        assert!(!is_legal_sneak_shockwave_target(true, true));
+        assert!(is_legal_sneak_shockwave_target(true));
+        assert!(!is_legal_sneak_shockwave_target(false));
     }
 
     #[test]

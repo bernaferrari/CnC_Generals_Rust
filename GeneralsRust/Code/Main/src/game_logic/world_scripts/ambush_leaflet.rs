@@ -1036,7 +1036,6 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use generals_sim::sneak_attack::{
             SNEAK_ATTACK_RESIDUAL_TEMPLATE, in_sneak_shockwave_radius_2d,
-            is_legal_sneak_shockwave_target,
         };
 
         self.host_sneak_attacks.clear_frame_events();
@@ -1045,7 +1044,7 @@ impl GameLogic {
         let due_pulses = self.host_sneak_attacks.take_due_shockwaves(self.frame);
         for pulse in due_pulses {
             let center = (pulse.target_position.x, pulse.target_position.z);
-            let candidates: Vec<(ObjectId, bool)> = self
+            let candidates: Vec<ObjectId> = self
                 .objects
                 .registered()
                 .filter_map(|(id, obj)| {
@@ -1056,18 +1055,15 @@ impl GameLogic {
                     if !in_sneak_shockwave_radius_2d(center, (pos.x, pos.z), pulse.radius) {
                         return None;
                     }
-                    let under_construction =
-                        obj.status.under_construction || obj.construction_percent + 0.001 < 1.0;
-                    Some((*id, under_construction))
+                    // C++ `Object::attemptDamage` has no under-construction gate:
+                    // structures still being built take the shockwave damage.
+                    Some(*id)
                 })
                 .collect();
 
             let mut hits: u32 = 0;
             let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
-            for (id, under_construction) in candidates {
-                if !is_legal_sneak_shockwave_target(true, under_construction) {
-                    continue;
-                }
+            for id in candidates {
                 let Some(target) = self.objects.get_mut(&id) else {
                     continue;
                 };

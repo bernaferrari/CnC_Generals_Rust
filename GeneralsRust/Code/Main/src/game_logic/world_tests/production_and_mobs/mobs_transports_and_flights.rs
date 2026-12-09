@@ -292,7 +292,8 @@ fn special_power_create_starts_unit_recharge() {
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
-    });
+        reference_object: None,
+});
     logic
         .templates
         .insert("AmericaInfantryColonelBurton".into(), tpl);

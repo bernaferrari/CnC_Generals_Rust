@@ -1481,7 +1481,8 @@ fn plant_timed_demo_charge_command_plants_after_reach() {
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
-    });
+        reference_object: None,
+});
     game_logic.templates.insert("AmericaInfantryColonelBurton".into(), burton);
 
     let burton_id = game_logic
@@ -1681,7 +1682,8 @@ fn plant_and_detonate_remote_demo_charge_residual() {
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
-    });
+        reference_object: None,
+});
     game_logic.templates.insert("AmericaInfantryColonelBurton".into(), burton);
 
     let burton_id = game_logic

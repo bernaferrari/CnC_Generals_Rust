@@ -248,6 +248,10 @@ pub enum KindOf {
     RevealsEnemyPaths,
     /// C++ KINDOF_IGNORE_DOCKING_BONES (bit 115), independent of a Draw model.
     IgnoreDockingBones,
+    /// C++ `KINDOF_TECH_BASE_DEFENSE` (bit 111). `AIPlayer` sneak-attack
+    /// valuation penalizes these exactly like FS_BASE_DEFENSE
+    /// (AIPlayer.cpp:1297). Append-only host KindOf save ordinal.
+    TechBaseDefense,
 }
 
 impl KindOf {
@@ -348,6 +352,7 @@ impl KindOf {
         KindOf::EmpHardened,
         KindOf::RevealsEnemyPaths,
         KindOf::IgnoreDockingBones,
+        KindOf::TechBaseDefense,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -447,6 +452,7 @@ impl KindOf {
             Self::EmpHardened => "EmpHardened",
             Self::RevealsEnemyPaths => "RevealsEnemyPaths",
             Self::IgnoreDockingBones => "IgnoreDockingBones",
+            Self::TechBaseDefense => "TechBaseDefense",
         }
     }
 
@@ -493,6 +499,7 @@ impl KindOf {
             "EMP_HARDENED" | "EMPHARDENED" => Some(Self::EmpHardened),
             "REVEALS_ENEMY_PATHS" | "REVEALSENEMYPATHS" => Some(Self::RevealsEnemyPaths),
             "IGNORE_DOCKING_BONES" | "IGNOREDOCKINGBONES" => Some(Self::IgnoreDockingBones),
+            "TECH_BASE_DEFENSE" | "TECHBASEDEFENSE" => Some(Self::TechBaseDefense),
 
             "DRONE" => Some(Self::Drone),
             _ => None,

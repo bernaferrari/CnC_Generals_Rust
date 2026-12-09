@@ -875,7 +875,8 @@ pub(super) fn ensure_test_black_lotus_template(game_logic: &mut GameLogic) {
             starts_paused: false,
             scripted_special_power_only: false,
             cash_bounty: None,
-        });
+            reference_object: None,
+});
     }
     game_logic.admit_default_locomotors_if_unadmitted();
     t.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
@@ -1258,7 +1259,8 @@ pub(super) fn author_superweapon_special_power_module(
             starts_paused: false,
             scripted_special_power_only: false,
             cash_bounty: None,
-        });
+            reference_object: None,
+});
 }
 
 /// Mapless fixtures have no admitted module list; this stands in for an

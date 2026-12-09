@@ -1656,7 +1656,8 @@ fn burton_and_tnt_plant_reject_bridges() {
             starts_paused: false,
             scripted_special_power_only: false,
             cash_bounty: None,
-        });
+            reference_object: None,
+});
     game_logic
         .templates
         .insert("ChinaInfantryTankHunter".into(), hunter);
@@ -1798,7 +1799,8 @@ fn tank_hunter_tnt_cooldown_uses_preparation_and_accepts_script_reset() {
             starts_paused: false,
             scripted_special_power_only: false,
             cash_bounty: None,
-        });
+            reference_object: None,
+});
     hunter.charge_plant_abilities.push(crate::game_logic::ChargePlantAbilityMetadata {
         special_power_template: "SpecialAbilityTankHunterTNTAttack".into(),
         special_object: Some("TNTStickyBomb".into()),

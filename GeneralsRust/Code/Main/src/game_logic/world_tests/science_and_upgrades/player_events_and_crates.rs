@@ -988,7 +988,8 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
-    });
+        reference_object: None,
+});
     st.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 1,
         module_tag: Some("ModuleTag_Repair".into()),
@@ -1005,7 +1006,8 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
-    });
+        reference_object: None,
+});
     st.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 2,
         module_tag: Some("ModuleTag_CIA".into()),
@@ -1022,7 +1024,8 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
-    });
+        reference_object: None,
+});
     logic.templates.insert("AmericaCommandCenter".into(), st);
     let id = logic
         .create_object(
@@ -1087,7 +1090,8 @@ fn superweapon_sabotage_resets_shared_n_sync_player_timer() {
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
-    });
+        reference_object: None,
+});
     logic
         .templates
         .insert("AmericaParticleCannonUplink".into(), st);

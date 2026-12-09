@@ -22,6 +22,7 @@ fn test_module(
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
+        reference_object: None,
     }
 }
 

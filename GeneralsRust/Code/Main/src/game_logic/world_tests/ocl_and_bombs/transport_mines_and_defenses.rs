@@ -546,7 +546,8 @@ fn cluster_mines_special_power_places_mines() {
             starts_paused: false,
             scripted_special_power_only: false,
             cash_bounty: None,
-        });
+            reference_object: None,
+});
     }
 
     // Ensure controlling player + science residual (SCIENCE_ClusterMines gate).
