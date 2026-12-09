@@ -128,23 +128,33 @@ impl NeutronBlastBehavior {
             }
         }
 
+        // C++ NeutonBlastBehavior.cpp:95-120: check dead/infantry, then invoke
+        // the virtual contain->killAllContained() (without holding target's
+        // write lock so removal callbacks cannot deadlock; for OverlordContain
+        // this only kills the redirected bunker's occupants, never the rider).
+        let contain_to_kill = OBJECT_REGISTRY
+            .with_object_mut(target_id, |target| {
+                if target.is_effectively_dead() {
+                    return None;
+                }
+
+                if target.is_kind_of(KindOf::Infantry) {
+                    target.kill(None, None);
+                }
+
+                target.get_contain()
+            })
+            .flatten();
+
+        if let Some(contain) = contain_to_kill {
+            if let Ok(mut contain_guard) = contain.lock() {
+                let _ = contain_guard.kill_all_contained();
+            }
+        }
+
         let _ = OBJECT_REGISTRY.with_object_mut(target_id, |target| {
             if target.is_effectively_dead() {
                 return;
-            }
-
-            if target.is_kind_of(KindOf::Infantry) {
-                target.kill(None, None);
-            }
-
-            if let Some(contain) = target.get_contain() {
-                if let Ok(contain_guard) = contain.lock() {
-                    for contained_id in contain_guard.get_contained_objects().iter() {
-                        let _ = OBJECT_REGISTRY.with_object_mut(*contained_id, |contained| {
-                            contained.kill(None, None);
-                        });
-                    }
-                }
             }
 
             if target.is_kind_of(KindOf::Vehicle) && !target.is_kind_of(KindOf::Drone) {
@@ -279,5 +289,98 @@ impl NeutronBlastBehaviorFactory {
         module_data: game_engine::common::thing::module::ModuleDataHandle,
     ) -> Result<Box<dyn BehaviorModuleInterface>, Box<dyn std::error::Error + Send + Sync>> {
         Ok(Box::new(NeutronBlastBehavior::new_with_module_data(thing, module_data)?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contain_module_overrides::ContainModuleDataAdapter;
+    use crate::object::contain::open_contain::{OpenContain, OpenContainModuleData};
+    use crate::object::contain::overlord_contain::{OverlordContain, OverlordContainModuleData};
+    use game_engine::common::thing::module::ModuleDataHandle;
+    use std::sync::Mutex;
+
+    #[test]
+    fn neutron_blast_calls_virtual_kill_all_contained_preserving_overlord_rider() {
+        let _serial = crate::test_sync::lock();
+        let common = Arc::new(game_engine::common::common_services::CommonServices::new());
+        let stores = crate::system::engine_stores::new_for_world();
+        let services = Arc::clone(stores.services());
+        game_engine::common::common_services::with_common_services(&common, || {
+            crate::system::engine_stores::with_active_stores(&stores, || {
+                let source = Arc::new(RwLock::new(GameObject::new_test(9101, 100.0)));
+                let overlord = Arc::new(RwLock::new(GameObject::new_test(9102, 500.0)));
+                let bunker = Arc::new(RwLock::new(GameObject::new_test(9103, 300.0)));
+                let occupant = Arc::new(RwLock::new(GameObject::new_test(9104, 100.0)));
+                for (id, obj) in [
+                    (9101, &source),
+                    (9102, &overlord),
+                    (9103, &bunker),
+                    (9104, &occupant),
+                ] {
+                    services.object_registry().register_object(id, obj);
+                }
+
+                // Bunker contains occupant.
+                let mut bunker_contain = OpenContain::new(
+                    Arc::downgrade(&bunker),
+                    ModuleDataHandle::new(ContainModuleDataAdapter::new(
+                        OpenContainModuleData::default(),
+                    )),
+                )
+                .unwrap();
+                bunker_contain.bind_owning_world(&Arc::downgrade(&services));
+                bunker_contain
+                    .add_to_contain_list(9104)
+                    .expect("occupant added to bunker");
+                bunker
+                    .write()
+                    .unwrap()
+                    .set_contain(Some(Arc::new(Mutex::new(bunker_contain))));
+
+                // Overlord carries bunker and redirects contain to it.
+                let overlord_data = OverlordContainModuleData::default();
+                let mut overlord_contain = OverlordContain::new(
+                    Arc::downgrade(&overlord),
+                    ModuleDataHandle::new(ContainModuleDataAdapter::new(overlord_data)),
+                )
+                .unwrap();
+                overlord_contain
+                    .base
+                    .base
+                    .bind_owning_world(&Arc::downgrade(&services));
+                overlord_contain
+                    .base
+                    .base
+                    .add_to_contain_list(9103)
+                    .expect("bunker added to overlord");
+                overlord_contain
+                    .activate_redirected_contain()
+                    .expect("redirection activates");
+                overlord
+                    .write()
+                    .unwrap()
+                    .set_contain(Some(Arc::new(Mutex::new(overlord_contain))));
+
+                let blast_data = ModuleDataHandle::new(NeutronBlastBehaviorModuleData::default());
+                let blast =
+                    NeutronBlastBehavior::new_with_module_data(source.clone(), blast_data).unwrap();
+                blast.neutron_blast_to_object(9101, 9102);
+
+                assert!(
+                    occupant.read().unwrap().is_effectively_dead(),
+                    "redirected bunker passenger must be killed by neutron blast"
+                );
+                assert!(
+                    !bunker.read().unwrap().is_effectively_dead(),
+                    "Overlord rider (bunker) must survive killAllContained like C++ OverlordContain.cpp:386-392"
+                );
+
+                for id in [9101, 9102, 9103, 9104] {
+                    services.object_registry().unregister_object(id);
+                }
+            });
+        });
     }
 }

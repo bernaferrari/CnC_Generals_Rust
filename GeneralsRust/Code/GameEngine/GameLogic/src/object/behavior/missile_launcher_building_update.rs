@@ -529,7 +529,8 @@ impl SpecialPowerUpdateInterface for MissileLauncherBuildingUpdate {
     }
 
     fn is_active(&self) -> bool {
-        self.door_state != DoorStateType::Closed
+        // C++ MissileLauncherBuildingUpdate.h:84: isActive() = m_doorState != m_timeoutState
+        self.door_state != self.timeout_state
     }
 
     fn get_command_option(&self) -> crate::modules::SpecialPowerCommandOptions {
@@ -550,7 +551,9 @@ impl SpecialPowerUpdateInterface for MissileLauncherBuildingUpdate {
         &self,
         _command: Option<&crate::command_button::CommandButton>,
     ) -> bool {
-        self.door_state != DoorStateType::Closed
+        // C++ MissileLauncherBuildingUpdate.cpp:196-202:
+        // "it doesn't matter what state the door is in; the power is never 'in use'"
+        false
     }
 }
 
@@ -699,5 +702,47 @@ impl Module for MissileLauncherBuildingUpdateModule {
         &mut self,
     ) -> Option<&mut dyn game_engine::common::thing::update_module::UpdateModuleInterface> {
         Some(self.behavior_mut())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_active_tracks_door_vs_timeout_state_and_power_never_in_use() {
+        let owner = Arc::new(RwLock::new(GameObject::new_test(1, 100.0)));
+        let data = game_engine::common::thing::module::ModuleDataHandle::new(
+            MissileLauncherBuildingUpdateModuleData::default(),
+        );
+        let mut update = MissileLauncherBuildingUpdate::new(owner, data)
+            .expect("MissileLauncherBuildingUpdate constructs");
+
+        // Initial Closed == Closed => not active, never in use.
+        assert!(!SpecialPowerUpdateInterface::is_active(&update));
+        assert!(!SpecialPowerUpdateInterface::is_power_currently_in_use(
+            &update, None
+        ));
+
+        // Transitioning states (door_state != timeout_state) => active, still never in use.
+        for (door, timeout, expected_active) in [
+            (DoorStateType::Closed, DoorStateType::Closed, false),
+            (DoorStateType::Opening, DoorStateType::Open, true),
+            (DoorStateType::Open, DoorStateType::Open, false),
+            (DoorStateType::WaitingToClose, DoorStateType::Closing, true),
+            (DoorStateType::Closing, DoorStateType::Closed, true),
+        ] {
+            update.door_state = door;
+            update.timeout_state = timeout;
+            assert_eq!(
+                SpecialPowerUpdateInterface::is_active(&update),
+                expected_active,
+                "door={door:?} timeout={timeout:?}"
+            );
+            assert!(
+                !SpecialPowerUpdateInterface::is_power_currently_in_use(&update, None),
+                "C++ MissileLauncherBuildingUpdate::isPowerCurrentlyInUse is always false (door={door:?})"
+            );
+        }
     }
 }

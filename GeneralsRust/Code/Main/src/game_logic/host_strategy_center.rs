@@ -424,6 +424,13 @@ pub fn strategy_center_stealth_detection_range_when_enabled() -> f32 {
 /// Door residual lifecycle event for delayed setBattlePlan / audio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostBattlePlanDoorEvent {
+    /// TRANSITIONSTATUS_UNPACKING — radar blip + initiation message + announcement audio
+    /// (`BattlePlanUpdate.cpp:513-578`).
+    BeganUnpacking {
+        center_id: ObjectId,
+        player_id: u32,
+        plan: HostBattlePlan,
+    },
     /// TRANSITIONSTATUS_ACTIVE — apply setBattlePlan(plan) residual.
     BecameActive {
         center_id: ObjectId,
@@ -685,6 +692,11 @@ impl HostBattlePlanDoorState {
                 if let Some(desired) = self.desired_plan {
                     let audio = desired.unpack_audio();
                     self.begin_unpack(desired, frame);
+                    events.push(HostBattlePlanDoorEvent::BeganUnpacking {
+                        center_id: self.center_id,
+                        player_id: self.player_id,
+                        plan: desired,
+                    });
                     events.push(HostBattlePlanDoorEvent::Audio {
                         center_id: self.center_id,
                         event: audio,
@@ -1262,6 +1274,16 @@ impl HostBattlePlan {
             HostBattlePlan::SearchAndDestroy => BATTLE_PLAN_SEARCH_AND_DESTROY_PACK_AUDIO,
         }
     }
+
+    /// Retail `BattlePlanUpdate` GameText initiation message label
+    /// (`BattlePlanUpdate.cpp:533`, `:552`, `:571`).
+    pub fn message_label(self) -> &'static str {
+        match self {
+            HostBattlePlan::Bombardment => BATTLE_PLAN_BOMBARDMENT_MESSAGE,
+            HostBattlePlan::HoldTheLine => BATTLE_PLAN_HOLD_THE_LINE_MESSAGE,
+            HostBattlePlan::SearchAndDestroy => BATTLE_PLAN_SEARCH_AND_DESTROY_MESSAGE,
+        }
+    }
 }
 
 /// Whether template is a residual USA Strategy Center building.
@@ -1740,6 +1762,11 @@ impl HostBattlePlanRegistry {
                 state.begin_unpack(plan, frame);
                 self.door_states.push(state);
                 self.door_transition_count = self.door_transition_count.saturating_add(1);
+                events.push(HostBattlePlanDoorEvent::BeganUnpacking {
+                    center_id,
+                    player_id,
+                    plan,
+                });
                 events.push(HostBattlePlanDoorEvent::Audio {
                     center_id,
                     event: plan.unpack_audio(),
@@ -1757,6 +1784,7 @@ impl HostBattlePlanRegistry {
             let tick_events = state.tick(frame);
             for ev in &tick_events {
                 match ev {
+                    HostBattlePlanDoorEvent::BeganUnpacking { .. } => {}
                     HostBattlePlanDoorEvent::Audio { .. } => {
                         self.door_transition_count = self.door_transition_count.saturating_add(1);
                     }

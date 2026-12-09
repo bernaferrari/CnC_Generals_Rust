@@ -102,10 +102,15 @@ impl PowerPlantUpdate {
         Ok(Self {
             object_id: object.read().ok().map(|g| g.get_id()).unwrap_or(crate::common::INVALID_ID),
             module_data: game_engine::common::thing::module::ModuleDataView::new(data, |data| data.as_any().downcast_ref::<PowerPlantUpdateModuleData>().expect("PowerPlantUpdate module data type")),
-            next_call_frame_and_phase: 0,
+            // C++ PowerPlantUpdate.cpp:38-45: born asleep forever until extendRods(true) wakes it.
+            next_call_frame_and_phase: UPDATE_SLEEP_FOREVER.to_u32(),
             extended: false,
             extend_done_frame: 0,
         })
+    }
+
+    pub fn initial_wake_frame(&self) -> UnsignedInt {
+        self.next_call_frame_and_phase
     }
 
 
@@ -216,6 +221,10 @@ impl BehaviorModuleInterface for PowerPlantUpdate {
     fn get_power_plant_update_interface(&mut self) -> Option<&mut dyn PowerPlantUpdateInterface> {
         Some(self)
     }
+
+    fn behavior_initial_wake_frame(&mut self) -> Option<u32> {
+        Some(self.initial_wake_frame())
+    }
 }
 
 impl PowerPlantUpdateInterface for PowerPlantUpdate {
@@ -315,6 +324,10 @@ impl Module for PowerPlantUpdateModule {
     ) -> Option<&mut dyn game_engine::common::thing::update_module::UpdateModuleInterface> {
         Some(self.behavior_mut())
     }
+
+    fn get_initial_wake_frame(&mut self) -> Option<u32> {
+        Some(self.behavior.initial_wake_frame())
+    }
 }
 
 // Factory for creating PowerPlantUpdate instances
@@ -384,6 +397,35 @@ mod tests {
     fn test_power_plant_creation() {
         let data = PowerPlantUpdateModuleData::default();
         assert_eq!(data.rods_extend_time, 0);
+    }
+
+    #[test]
+    fn power_plant_starts_sleeping_forever_like_cpp() {
+        let _lock = crate::test_sync::lock();
+        let owner = RodOwner::new(0xD157);
+        let data = game_engine::common::thing::module::ModuleDataHandle::new(
+            PowerPlantUpdateModuleData::default(),
+        );
+        let mut update =
+            PowerPlantUpdate::new_with_module_data(owner.object.clone(), data.clone()).unwrap();
+        assert_eq!(
+            update.next_call_frame_and_phase,
+            UPDATE_SLEEP_FOREVER.to_u32()
+        );
+        assert_eq!(
+            BehaviorModuleInterface::behavior_initial_wake_frame(&mut update),
+            Some(UPDATE_SLEEP_FOREVER.to_u32())
+        );
+
+        let mut module = PowerPlantUpdateModule::new(
+            update,
+            &AsciiString::from("PowerPlantUpdate"),
+            data,
+        );
+        assert_eq!(
+            Module::get_initial_wake_frame(&mut module),
+            Some(UPDATE_SLEEP_FOREVER.to_u32())
+        );
     }
 
     #[test]

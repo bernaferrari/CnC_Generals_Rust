@@ -3663,3 +3663,135 @@ fn battle_plan_team_departure_inverts_and_entry_reapplies_accumulated_bonus_resi
     );
     assert!(object.weapon_bonus_battle_plan_hold_the_line);
 }
+
+#[test]
+fn battle_plan_announcements_and_radar_events_fire_on_unpack_not_pack_intent() {
+    use crate::game_logic::host_strategy_center::{
+        BATTLE_PLAN_ANIMATION_FRAMES, BATTLE_PLAN_BOMBARDMENT_AUDIO,
+        BATTLE_PLAN_BOMBARDMENT_MESSAGE, BATTLE_PLAN_HOLD_THE_LINE_AUDIO,
+        BATTLE_PLAN_HOLD_THE_LINE_MESSAGE, HostBattlePlan,
+    };
+    use game_engine::common::system::radar::RadarEventType;
+
+    let mut logic = GameLogic::new();
+    ensure_test_player_for_team(&mut logic, Team::USA);
+    admit_battle_plan_strategy_center_template(&mut logic);
+    let center = logic
+        .create_object_for_player("AmericaStrategyCenter", 0, Vec3::new(120.0, 0.0, 80.0))
+        .expect("center");
+    rest_strategy_center_turret_at_natural_pose(&mut logic, center);
+
+    // 1. Initial plan from Idle enters Unpacking immediately -> radar event,
+    //    localized MESSAGE:BattlePlan*Initiated label, and announcement audio.
+    logic.queued_audio_events.clear();
+    logic.radar_notifications.clear();
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(center)));
+    assert!(
+        logic
+            .radar()
+            .get_active_events()
+            .iter()
+            .any(|ev| ev.event_type == RadarEventType::BattlePlan),
+        "initial unpack must create RADAR_EVENT_BATTLE_PLAN"
+    );
+    let initial_notices = logic.radar_notifications.snapshot();
+    assert!(
+        initial_notices
+            .iter()
+            .any(|n| n.text == BATTLE_PLAN_BOMBARDMENT_MESSAGE),
+        "initial unpack must post MESSAGE:BattlePlanBombardmentInitiated, got {:?}",
+        initial_notices
+    );
+    assert!(
+        logic
+            .queued_audio_events
+            .iter()
+            .any(|a| a.event_type == BATTLE_PLAN_BOMBARDMENT_AUDIO),
+        "initial unpack must queue Bombardment announcement audio"
+    );
+
+    // Finish Bombardment unpack -> Active.
+    advance_battle_plan_door_to_active(&mut logic);
+
+    // 2. Switching to HoldTheLine starts Packing (not Unpacking yet) -> must
+    //    NOT announce HoldTheLine or emit a BattlePlan radar event yet.
+    logic.queued_audio_events.clear();
+    logic.radar_notifications.clear();
+    let battle_plan_events_before = logic
+        .radar()
+        .get_active_events()
+        .iter()
+        .filter(|ev| ev.event_type == RadarEventType::BattlePlan)
+        .count();
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(center)));
+    let packing_notices = logic.radar_notifications.snapshot();
+    assert!(
+        !packing_notices
+            .iter()
+            .any(|n| n.text == BATTLE_PLAN_HOLD_THE_LINE_MESSAGE || n.text.starts_with("Battle plan:")),
+        "plan switch must not announce during Packing or emit debug strings, got {:?}",
+        packing_notices
+    );
+    assert!(
+        !logic
+            .queued_audio_events
+            .iter()
+            .any(|a| a.event_type == BATTLE_PLAN_HOLD_THE_LINE_AUDIO),
+        "HoldTheLine announcement audio must wait until Unpacking"
+    );
+    assert_eq!(
+        logic
+            .radar()
+            .get_active_events()
+            .iter()
+            .filter(|ev| ev.event_type == RadarEventType::BattlePlan)
+            .count(),
+        battle_plan_events_before,
+        "no new RADAR_EVENT_BATTLE_PLAN during Packing"
+    );
+
+    // Finish Packing -> Idle (still no HoldTheLine announcement).
+    logic.frame = logic.frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    logic
+        .tick_battle_plan_door_residuals()
+        .expect("pack -> idle tick");
+    assert!(
+        !logic
+            .radar_notifications
+            .snapshot()
+            .iter()
+            .any(|n| n.text == BATTLE_PLAN_HOLD_THE_LINE_MESSAGE),
+        "still Idle before Unpacking starts"
+    );
+
+    // Next update enters Idle -> Unpacking -> now announce HoldTheLine!
+    logic.frame = logic.frame.saturating_add(1);
+    logic
+        .tick_battle_plan_door_residuals()
+        .expect("idle -> unpack tick");
+    assert!(
+        logic
+            .radar_notifications
+            .snapshot()
+            .iter()
+            .any(|n| n.text == BATTLE_PLAN_HOLD_THE_LINE_MESSAGE),
+        "Idle -> Unpacking must post MESSAGE:BattlePlanHoldTheLineInitiated"
+    );
+    assert!(
+        logic
+            .queued_audio_events
+            .iter()
+            .any(|a| a.event_type == BATTLE_PLAN_HOLD_THE_LINE_AUDIO),
+        "Idle -> Unpacking must queue HoldTheLine announcement audio"
+    );
+    assert_eq!(
+        logic
+            .radar()
+            .get_active_events()
+            .iter()
+            .filter(|ev| ev.event_type == RadarEventType::BattlePlan)
+            .count(),
+        battle_plan_events_before + 1,
+        "Idle -> Unpacking must create RADAR_EVENT_BATTLE_PLAN"
+    );
+}

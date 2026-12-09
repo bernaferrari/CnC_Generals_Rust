@@ -965,6 +965,13 @@ impl GameLogic {
         events.extend(self.battle_plans.tick_door_residuals(frame));
         for event in events {
             match event {
+                HostBattlePlanDoorEvent::BeganUnpacking {
+                    center_id,
+                    player_id,
+                    plan,
+                } => {
+                    self.announce_battle_plan_unpack(center_id, player_id, plan);
+                }
                 HostBattlePlanDoorEvent::Audio { center_id, event } => {
                     let pos = self
                         .objects
@@ -1706,6 +1713,13 @@ impl GameLogic {
         );
         for event in door_events {
             match event {
+                HostBattlePlanDoorEvent::BeganUnpacking {
+                    center_id: cid,
+                    player_id: pid,
+                    plan: unpack_plan,
+                } => {
+                    self.announce_battle_plan_unpack(cid, pid, unpack_plan);
+                }
                 HostBattlePlanDoorEvent::Audio {
                     center_id: cid,
                     event: name,
@@ -1749,13 +1763,6 @@ impl GameLogic {
         }
         self.stamp_battle_plan_door_model_conditions();
 
-        // C++ announcement audio + radar event fire when UNPACKING starts
-        // (and on first select). Host residual: always on select intent.
-        self.queue_audio_event(
-            AudioEventRequest::new(audio)
-                .with_position(audio_pos)
-                .with_priority(180),
-        );
         let _ = self.combat_particles.spawn(
             CombatParticleKind::WeaponImpact,
             audio_pos,
@@ -1763,20 +1770,44 @@ impl GameLogic {
             Some(center_id),
             None,
         );
-        self.queue_radar_message_at(
-            format!("Battle plan: {:?}", plan),
-            audio_pos,
-            radar_notifications::RadarKind::Ally,
-        );
+
+        true
+    }
+
+    /// C++ `BattlePlanUpdate::setStatus(TRANSITIONSTATUS_UNPACKING)`
+    /// (`BattlePlanUpdate.cpp:513-578`): play the player-colored
+    /// `RADAR_EVENT_BATTLE_PLAN` blip, post the localized
+    /// `MESSAGE:BattlePlan*Initiated` UI message, and queue the plan's
+    /// announcement audio.
+    fn announce_battle_plan_unpack(
+        &mut self,
+        center_id: ObjectId,
+        player_id: u32,
+        plan: crate::game_logic::host_strategy_center::HostBattlePlan,
+    ) {
+        let pos = self
+            .objects
+            .get(&center_id)
+            .map(|o| o.get_position())
+            .unwrap_or(Vec3::ZERO);
         if let Some(player) = self.players.get(&player_id) {
             self.host_create_player_radar_event(
                 crate::game_logic::host_radar::pack_player_color_argb(player.color_rgb),
-                audio_pos,
+                pos,
                 game_engine::common::system::radar::RadarEventType::BattlePlan,
             );
         }
-
-        true
+        self.queue_radar_label_at(
+            plan.message_label(),
+            Vec::new(),
+            pos,
+            radar_notifications::RadarKind::Ally,
+        );
+        self.queue_audio_event(
+            AudioEventRequest::new(plan.activate_audio())
+                .with_position(pos)
+                .with_priority(180),
+        );
     }
 
     /// Host Emergency Repair residual registry (activate + honesty).

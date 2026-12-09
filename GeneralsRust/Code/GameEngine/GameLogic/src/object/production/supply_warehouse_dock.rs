@@ -280,9 +280,11 @@ impl SupplyWarehouseDockUpdate {
         );
         if cur_dist_sqr > close_enough_sqr {
             let mut new_pos = *docker_guard.get_position();
-            let range = 0.4 * crate::path::PATHFIND_CELL_SIZE_F;
-            new_pos.x += GameLogicRandomValueReal!(-range, range);
-            new_pos.y += GameLogicRandomValueReal!(-range, range);
+            // C++ SupplyWarehouseDockUpdate.cpp:81-85: two inclusive integer
+            // GameLogicRandomValue(-range, range) draws for x then y.
+            let range = (0.4 * crate::path::PATHFIND_CELL_SIZE_F) as i32;
+            new_pos.x += crate::GameLogicRandomValue!(-range, range) as f32;
+            new_pos.y += crate::GameLogicRandomValue!(-range, range) as f32;
             drop(docker_guard);
             if let Ok(mut docker_write) = docker.write() {
                 let _ = docker_write.set_position(&new_pos);
@@ -765,5 +767,56 @@ mod tests {
 
         dock.set_cash_value(0);
         assert_eq!(module.behavior.get_boxes_stored(), 0);
+    }
+
+    #[test]
+    fn supply_warehouse_far_docker_nudge_draws_two_integer_rng_values() {
+        let _serial = crate::test_sync::lock();
+        let common = Arc::new(game_engine::common::common_services::CommonServices::new());
+        let services = crate::system::engine_stores::new_world_services();
+        game_engine::common::common_services::with_common_services(&common, || {
+            crate::system::engine_stores::with_world_services(&services, || {
+                let warehouse = Arc::new(RwLock::new(Object::new_test(9301, 1000.0)));
+                let docker = Arc::new(RwLock::new(Object::new_test(9302, 200.0)));
+                let _ = warehouse
+                    .write()
+                    .unwrap()
+                    .set_position(&Coord3D::new(0.0, 0.0, 0.0));
+                let _ = docker
+                    .write()
+                    .unwrap()
+                    .set_position(&Coord3D::new(200.0, 100.0, 0.0));
+
+                let mut logic = crate::system::game_logic::GameLogic::new();
+                logic.register_object(warehouse.clone()).unwrap();
+                logic.register_object(docker.clone()).unwrap();
+
+                let mut data = SupplyWarehouseDockUpdateData::default();
+                data.starting_boxes = 10;
+                let mut dock = SupplyWarehouseDockUpdate::new(data, 9301, &Coord3D::ZERO);
+
+                let range = (0.4 * crate::path::PATHFIND_CELL_SIZE_F) as i32;
+                game_engine::common::random_value::init_random_with_seed(0x1357_9BDF);
+                let expected_dx = crate::GameLogicRandomValue!(-range, range) as f32;
+                let expected_dy = crate::GameLogicRandomValue!(-range, range) as f32;
+
+                // Re-seed identically and trigger the far-docker nudge.
+                game_engine::common::random_value::init_random_with_seed(0x1357_9BDF);
+                let transferred = dock
+                    .perform_supply_transfer(&docker, None)
+                    .expect("transfer check succeeds");
+                assert!(!transferred, "far docker should be nudged, not receive box");
+
+                let moved = *docker.read().unwrap().get_position();
+                assert_eq!(moved.x, 200.0 + expected_dx);
+                assert_eq!(moved.y, 100.0 + expected_dy);
+                assert_eq!(moved.x.fract(), 0.0, "C++ integer RNG produces whole offsets");
+                assert_eq!(moved.y.fract(), 0.0, "C++ integer RNG produces whole offsets");
+
+                logic.destroy_object(9301);
+                logic.destroy_object(9302);
+                let _ = logic.process_destroy_list();
+            });
+        });
     }
 }

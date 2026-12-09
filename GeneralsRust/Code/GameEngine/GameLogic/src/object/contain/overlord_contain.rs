@@ -832,7 +832,7 @@ impl OverlordContain {
 
     /// Activate redirection to contained bunker.
     /// Matches C++ OverlordContain::activateRedirectedContain (OverlordContain.h:99)
-    fn activate_redirected_contain(&mut self) -> GameResult<()> {
+    pub(crate) fn activate_redirected_contain(&mut self) -> GameResult<()> {
         if self.base.base.get_contain_count() == 1 {
             self.redirection_activated = true;
         }
@@ -988,6 +988,14 @@ impl ContainModuleInterface for OverlordContain {
     }
 
     fn get_contained_objects(&self) -> std::borrow::Cow<'_, [ObjectID]> {
+        // C++ OverlordContain.cpp:460-466: redirect to the rider's contain
+        // when active instead of exposing the Overlord's own rider list.
+        if let Ok(Some(redirected)) = self.redirected_contain_for_mutation() {
+            if let Ok(guard) = redirected.try_lock() {
+                return std::borrow::Cow::Owned(guard.get_contained_objects().into_owned());
+            }
+            return std::borrow::Cow::Owned(Vec::new());
+        }
         ContainModuleInterface::get_contained_objects(&self.base)
     }
 
@@ -1435,5 +1443,75 @@ mod tests {
             Some(&1),
             "C++ xfers m_redirectionActivated after TransportContain state"
         );
+    }
+
+    #[test]
+    fn get_contained_objects_redirects_to_bunker_when_active() {
+        let _serial = crate::test_sync::lock();
+        let common = Arc::new(game_engine::common::common_services::CommonServices::new());
+        let services = crate::system::engine_stores::new_world_services();
+        game_engine::common::common_services::with_common_services(&common, || {
+            crate::system::engine_stores::with_world_services(&services, || {
+                let overlord = Arc::new(RwLock::new(Object::new_test(9201, 500.0)));
+                let bunker = Arc::new(RwLock::new(Object::new_test(9202, 300.0)));
+                let occupant = Arc::new(RwLock::new(Object::new_test(9203, 100.0)));
+                for (id, obj) in [(9201, &overlord), (9202, &bunker), (9203, &occupant)] {
+                    services.object_registry().register_object(id, obj);
+                }
+
+                let mut bunker_data = TransportContainModuleData::default();
+                bunker_data.slot_capacity = 5;
+                let mut bunker_contain = TransportContain::new(
+                    Arc::downgrade(&bunker),
+                    ModuleDataHandle::new(ContainModuleDataAdapter::new(bunker_data)),
+                )
+                .unwrap();
+                bunker_contain
+                    .base
+                    .bind_owning_world(&Arc::downgrade(&services));
+                bunker_contain
+                    .base
+                    .add_to_contain_list(9203)
+                    .expect("occupant added to bunker");
+                bunker
+                    .write()
+                    .unwrap()
+                    .set_contain(Some(Arc::new(Mutex::new(bunker_contain))));
+
+                let mut overlord_contain = OverlordContain::new(
+                    Arc::downgrade(&overlord),
+                    ModuleDataHandle::new(ContainModuleDataAdapter::new(
+                        OverlordContainModuleData::default(),
+                    )),
+                )
+                .unwrap();
+                overlord_contain
+                    .base
+                    .base
+                    .bind_owning_world(&Arc::downgrade(&services));
+                overlord_contain
+                    .base
+                    .base
+                    .add_to_contain_list(9202)
+                    .expect("bunker added to overlord");
+
+                // Before redirection is activated: returns Overlord's own rider list.
+                assert_eq!(
+                    ContainModuleInterface::get_contained_objects(&overlord_contain).as_ref(),
+                    &[9202]
+                );
+
+                // Once redirected: C++ OverlordContain::getContainedItemsList delegates to bunker.
+                overlord_contain.redirection_activated = true;
+                assert_eq!(
+                    ContainModuleInterface::get_contained_objects(&overlord_contain).as_ref(),
+                    &[9203]
+                );
+
+                for id in [9201, 9202, 9203] {
+                    services.object_registry().unregister_object(id);
+                }
+            });
+        });
     }
 }
