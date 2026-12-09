@@ -63,6 +63,21 @@ pub const BLACK_MARKET_FLOATING_TEXT_ALPHA: u8 = 230;
 
 /// Retail InitialCaptureBonus residual (0 for GLABlackMarket).
 pub const BLACK_MARKET_INITIAL_CAPTURE_BONUS: u32 = 0;
+
+/// Retail compatibility values for synthetic black-market templates. The
+/// legacy fake bit comes from the old name/KindOf heuristic; authored
+/// `AutoDepositUpdate ActualMoney` replaces it whenever the module exists.
+pub(crate) fn legacy_black_market_auto_deposit_values(
+    actual_money: bool,
+) -> crate::game_logic::host_oil_derrick::AutoDepositValues {
+    crate::game_logic::host_oil_derrick::AutoDepositValues {
+        deposit_interval_frames: BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES,
+        deposit_amount: BLACK_MARKET_DEPOSIT_AMOUNT as i32,
+        initial_capture_bonus: BLACK_MARKET_INITIAL_CAPTURE_BONUS as i32,
+        actual_money,
+    }
+}
+
 /// Retail MaxHealth residual.
 pub const BLACK_MARKET_MAX_HEALTH: f32 = 1000.0;
 /// Retail BuildCost residual.
@@ -109,11 +124,12 @@ pub const BLACK_MARKET_DEATH_FX: &str = "FX_StructureSmallDeath";
 pub const BLACK_MARKET_COMMAND_SET: &str = "GLABlackMarketCommandSet";
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
+/// Matches C++ `INI::parseDurationUnsignedInt` (`INI.cpp:1693-1697`): `ceilf(ConvertDurationFromMsecsToFrames(ms))`.
 pub fn black_market_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
     }
-    ((ms as f32) / (1000.0 / BLACK_MARKET_LOGIC_FPS)).round() as u32
+    ((ms as f32) * (BLACK_MARKET_LOGIC_FPS / 1000.0)).ceil() as u32
 }
 
 /// Convert deposit timing milliseconds to logic frames (30 FPS residual).
@@ -234,9 +250,14 @@ impl HostBlackMarketRegistry {
 
     /// Ensure market is tracked; returns the next deposit frame for this market.
     /// Matches C++ AutoDepositUpdate ctor: depositOnFrame = now + depositFrame.
-    pub fn ensure_scheduled(&mut self, market_id: ObjectId, current_frame: u32) -> u32 {
+    pub fn ensure_scheduled(
+        &mut self,
+        market_id: ObjectId,
+        current_frame: u32,
+        deposit_interval_frames: u32,
+    ) -> u32 {
         *self.next_deposit_frame.entry(market_id).or_insert_with(|| {
-            current_frame.saturating_add(BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES.max(1))
+            current_frame.saturating_add(deposit_interval_frames)
         })
     }
     /// Peek scheduled next deposit frame without inserting.
@@ -251,18 +272,24 @@ impl HostBlackMarketRegistry {
 
     /// When due, schedule next interval and record a deposit of `amount`.
     /// Returns deposited amount (0 if not yet due).
-    pub fn try_deposit(&mut self, market_id: ObjectId, current_frame: u32, amount: u32) -> u32 {
-        if amount == 0 {
-            return 0;
-        }
-        let next = self.ensure_scheduled(market_id, current_frame);
+    pub fn try_deposit(
+        &mut self,
+        market_id: ObjectId,
+        current_frame: u32,
+        deposit_interval_frames: u32,
+        amount: u32,
+    ) -> u32 {
+        let next = self.ensure_scheduled(market_id, current_frame, deposit_interval_frames);
         if current_frame < next {
             return 0;
         }
         self.next_deposit_frame.insert(
             market_id,
-            current_frame.saturating_add(BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES.max(1)),
+            current_frame.saturating_add(deposit_interval_frames),
         );
+        if amount == 0 {
+            return 0;
+        }
         self.deposits = self.deposits.saturating_add(1);
         self.cash_total = self.cash_total.saturating_add(amount);
         amount
@@ -359,11 +386,11 @@ mod tests {
         assert_eq!(deposit_interval_frames_from_ms(1000), 30);
         let mut reg = HostBlackMarketRegistry::new();
         let id = ObjectId(1);
-        assert_eq!(reg.try_deposit(id, 0, BLACK_MARKET_DEPOSIT_AMOUNT), 0);
+        assert_eq!(reg.try_deposit(id, 0, 60, BLACK_MARKET_DEPOSIT_AMOUNT), 0);
         // First schedule is current + interval when first seen at frame 0.
-        assert_eq!(reg.try_deposit(id, 60, BLACK_MARKET_DEPOSIT_AMOUNT), 20);
-        assert_eq!(reg.try_deposit(id, 60, BLACK_MARKET_DEPOSIT_AMOUNT), 0);
-        assert_eq!(reg.try_deposit(id, 120, BLACK_MARKET_DEPOSIT_AMOUNT), 20);
+        assert_eq!(reg.try_deposit(id, 60, 60, BLACK_MARKET_DEPOSIT_AMOUNT), 20);
+        assert_eq!(reg.try_deposit(id, 60, 60, BLACK_MARKET_DEPOSIT_AMOUNT), 0);
+        assert_eq!(reg.try_deposit(id, 120, 60, BLACK_MARKET_DEPOSIT_AMOUNT), 20);
         assert_eq!(reg.deposits(), 2);
         assert_eq!(reg.cash_total(), 40);
     }
@@ -395,5 +422,10 @@ mod tests {
         assert_eq!(black_market_ms_to_frames(2000), 60);
         assert_eq!(black_market_ms_to_frames(5000), 150);
         assert_eq!(black_market_ms_to_frames(500), 15);
+        // C++ INI::parseDurationUnsignedInt uses ceilf, not round.
+        assert_eq!(black_market_ms_to_frames(1), 1);
+        assert_eq!(black_market_ms_to_frames(34), 2);
+        assert_eq!(black_market_ms_to_frames(100), 3);
+        assert_eq!(black_market_ms_to_frames(101), 4);
     }
 }

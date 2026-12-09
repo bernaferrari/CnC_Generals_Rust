@@ -775,6 +775,58 @@ fn black_market_residual_skips_fake_market() {
 }
 
 #[test]
+fn authored_auto_deposit_module_controls_market_and_derrick_income() {
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([(
+            "authored-auto-deposit.ini".into(),
+            "Object GLABlackMarket\nKindOf = STRUCTURE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AutoDepositUpdate DepositTag\nDepositTiming = 1000\nDepositAmount = 30\nInitialCaptureBonus = 0\nActualMoney = Yes\nUpgradedBoost = UpgradeType:Upgrade_AmericaSupplyLines Boost:7\nEnd\nEnd\n\
+             Object FakeGLABlackMarket\nKindOf = STRUCTURE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AutoDepositUpdate DepositTag\nDepositTiming = 1000\nDepositAmount = 30\nInitialCaptureBonus = 0\nActualMoney = Yes\nUpgradedBoost = UpgradeType:Upgrade_AmericaSupplyLines Boost:7\nEnd\nEnd\n\
+             Object TestOilDerrick\nKindOf = STRUCTURE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AutoDepositUpdate DepositTag\nDepositTiming = 1000\nDepositAmount = 50\nInitialCaptureBonus = 123\nActualMoney = Yes\nUpgradedBoost = UpgradeType:Upgrade_AmericaSupplyLines Boost:9\nEnd\nEnd\n"
+                .into(),
+        )])
+        .unwrap();
+    let mut player = Player::new(0, Team::USA, "USA", true);
+    player.resources.supplies = 0;
+    player.add_completed_upgrade(crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES);
+    world.add_player(player);
+    world
+        .create_object_for_player("GLABlackMarket", 0, Vec3::ZERO)
+        .unwrap();
+    world
+        .create_object_for_player("FakeGLABlackMarket", 0, Vec3::new(20.0, 0.0, 0.0))
+        .unwrap();
+    world
+        .create_object_for_player("TestOilDerrick", 0, Vec3::new(40.0, 0.0, 0.0))
+        .unwrap();
+
+    world.set_current_frame(0);
+    world.update_black_market_deposits();
+    world.update_oil_derrick_deposits();
+    assert_eq!(
+        world.get_player(0).unwrap().resources.supplies,
+        123,
+        "the first ownership edge uses authored InitialCaptureBonus"
+    );
+
+    world.set_current_frame(29);
+    world.update_black_market_deposits();
+    world.update_oil_derrick_deposits();
+    assert_eq!(world.get_player(0).unwrap().resources.supplies, 123);
+
+    world.set_current_frame(30);
+    world.update_black_market_deposits();
+    world.update_oil_derrick_deposits();
+    assert_eq!(
+        world.black_market_residual_cash_total(),
+        74,
+        "both markets use DepositAmount 30 + authored boost 7; ActualMoney=Yes overrides the fake-name heuristic"
+    );
+    assert_eq!(world.oil_derrick_residual_cash_total(), 59);
+    assert_eq!(world.get_player(0).unwrap().resources.supplies, 256);
+}
+
+#[test]
 fn accepted_gather_event_contains_only_executor_accepted_carriers() {
     use crate::command_system::{CommandType, GameCommand, ModifierKeys};
 
@@ -1204,6 +1256,13 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
             .add_kind_of(KindOf::Harvester)
             .add_kind_of(KindOf::Aircraft)
             .set_health(100.0);
+        chinook.supply_truck_metadata = Some(crate::game_logic::SupplyTruckMetadata {
+            max_boxes: 8,
+            warehouse_scan_distance: 100.0,
+            warehouse_delay_frames: 0,
+            center_delay_frames: 0,
+            upgraded_supply_boost: REGULAR_CHINOOK_UPGRADED_SUPPLY_BOOST,
+        });
         game_logic
             .templates
             .insert("AmericaVehicleChinook".to_string(), chinook);
@@ -1269,22 +1328,25 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
             );
         }
 
-        const CARGO: u32 = 400;
+        const BOXES: i32 = 4;
         let chinook_id = game_logic
             .create_object("AmericaVehicleChinook", Team::USA, Vec3::new(0.0, 0.0, 0.0))
             .expect("chinook");
         let frame = game_logic.frame;
         {
             let chinook = game_logic.host_object_mut(chinook_id).expect("chinook mut");
-            chinook.set_stored_supplies(CARGO);
+            chinook.set_carried_supply_boxes(BOXES);
             chinook.set_ai_state(
                 AIState::ReturningResources,
                 frame,
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             );
         }
+        let cargo = BOXES as u32 * game_logic.supply_box_value() as u32;
 
         let cash_before = game_logic.get_player(0).unwrap().resources.supplies;
+        // Frame 1 enters SupplyTruckState::DockingCenter; frame 2 executes the deposit.
+        game_logic.update();
         game_logic.update();
         let dropoffs = game_logic.take_supply_dropoff_events();
         assert_eq!(
@@ -1296,7 +1358,7 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
         assert_eq!(dropoff.carrier_id, chinook_id);
         assert_eq!(dropoff.player_id, 0);
         assert_eq!(
-            dropoff.carried_amount, CARGO,
+            dropoff.carried_amount, cargo,
             "event reports carried cargo, not passive income or upgrade bonus"
         );
         let cash_after = game_logic.get_player(0).unwrap().resources.supplies;
@@ -1309,8 +1371,8 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
 
         let remaining = game_logic
             .host_object(chinook_id)
-            .map(|o| o.stored_resources.supplies)
-            .unwrap_or(u32::MAX);
+            .map(|o| o.carried_supply_boxes())
+            .unwrap_or(i32::MAX);
         assert_eq!(remaining, 0, "cargo must clear on drop-off");
 
         let expected_boost = if with_supply_lines {
@@ -1319,12 +1381,12 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
             0
         };
         assert!(
-            gained >= CARGO.saturating_add(expected_boost),
-            "drop-off cash too low (gained={gained}, cargo={CARGO}, boost={expected_boost}, with_supply_lines={with_supply_lines})"
+            gained >= cargo.saturating_add(expected_boost),
+            "drop-off cash too low (gained={gained}, cargo={cargo}, boost={expected_boost}, with_supply_lines={with_supply_lines})"
         );
         assert_eq!(bonus, expected_boost);
 
-        let pure_deposit = CARGO.saturating_add(bonus);
+        let pure_deposit = cargo.saturating_add(bonus);
         (gained, pure_deposit, bonus, upgrade_complete)
     }
 

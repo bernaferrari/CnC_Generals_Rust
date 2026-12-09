@@ -611,8 +611,21 @@ impl GameLogic {
                     .oil_derricks
                     .note_non_neutral_gain(object_id, owner_key)
                 {
+                    let interval = self
+                        .objects
+                        .get(&object_id)
+                        .map_or(
+                            crate::game_logic::host_oil_derrick::LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
+                            |object| {
+                                crate::game_logic::host_oil_derrick::auto_deposit_values(
+                                    object.get_template(),
+                                    crate::game_logic::host_oil_derrick::LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
+                                )
+                            },
+                        )
+                        .deposit_interval_frames;
                     self.oil_derricks
-                        .reschedule_after_capture(object_id, self.frame);
+                        .reschedule_after_capture(object_id, self.frame, interval);
                 }
             }
         }

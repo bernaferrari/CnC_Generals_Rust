@@ -413,7 +413,6 @@ impl GameLogic {
             let (
                                 carrier_worker_boost,
                 carrier_is_chinook,
-                carrier_is_combat_chinook,
                 carrier_authored_boost,
                 carrier_has_supply_lines,
             ) = self
@@ -455,16 +454,15 @@ impl GameLogic {
                             &o.template_name,
                         ) || o.chinook_ai.is_some()
                             || o.is_combat_chinook_style_container();
-                    let is_combat = o.is_combat_chinook_style_container();
                     let authored = o
                         .thing()
                         .template
                         .supply_truck_metadata
                         .map(|m| m.upgraded_supply_boost)
                         .unwrap_or(0);
-                                    (worker_boost, is_chinook, is_combat, authored, supply_lines)
+                                    (worker_boost, is_chinook, authored, supply_lines)
                 })
-                                .unwrap_or((0, false, false, 0, false));
+                                .unwrap_or((0, false, 0, false));
 
             // C++ ChinookAIUpdate::getUpgradedSupplyBoost
             // (ChinookAIUpdate.cpp:1644-1652): the CARRIER's
@@ -475,7 +473,6 @@ impl GameLogic {
             let supply_lines_boost =
                 crate::game_logic::host_supply_gather::collector_supply_lines_boost(
                     carrier_is_chinook,
-                    carrier_is_combat_chinook,
                     carrier_authored_boost,
                     has_supply_lines,
                 );

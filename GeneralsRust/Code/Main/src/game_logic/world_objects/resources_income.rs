@@ -235,11 +235,8 @@ impl GameLogic {
     ) {
         use crate::game_logic::host_auto_deposit_log::AutoDepositKind;
         use crate::game_logic::host_oil_derrick::{
-            HostAutoDepositFloatingText, oil_derrick_deposit_amount,
-            should_display_stealthed_floating_cash,
+            HostAutoDepositFloatingText, should_display_stealthed_floating_cash,
         };
-
-        use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
 
         if ev.amount == 0 {
             return;
@@ -254,15 +251,10 @@ impl GameLogic {
                 self.black_markets.force_record_deposit(ev.id, ev.amount)
             }
             AutoDepositKind::OilDerrick => {
-                let has_supply_lines = owner_player_id
-                    .and_then(|player_id| self.players.get(&player_id))
-                    .is_some_and(|player| {
-                        player.has_unlocked_upgrade(UPGRADE_AMERICA_SUPPLY_LINES)
-                    });
-                let (amount, boost) = oil_derrick_deposit_amount(has_supply_lines);
+                let boost = ev.supply_lines_boost;
                 self.oil_derricks
                     .set_next_deposit(ev.id, ev.next_deposit_frame);
-                let d = self.oil_derricks.force_record_deposit(ev.id, amount, boost);
+                let d = self.oil_derricks.force_record_deposit(ev.id, ev.amount, boost);
                 if boost > 0 {
                     self.oil_derricks.supply_lines_boost_cash_total = self
                         .oil_derricks
@@ -283,8 +275,7 @@ impl GameLogic {
                 let earned = match ev.kind {
                     AutoDepositKind::BlackMarket => deposited,
                     AutoDepositKind::OilDerrick => {
-                        crate::game_logic::host_oil_derrick::OIL_DERRICK_DEPOSIT_AMOUNT
-                            .min(deposited)
+                        deposited.saturating_sub(ev.supply_lines_boost.min(deposited))
                     }
                 };
                 player.add_money_earned(earned);
@@ -337,14 +328,26 @@ impl GameLogic {
 
     pub(in super::super) fn update_black_market_deposits(&mut self) {
         use crate::game_logic::host_black_market::{
-            BLACK_MARKET_DEPOSIT_AMOUNT, is_black_market_template, is_fake_black_market_template,
-            is_legal_black_market_income_source,
+            is_black_market_template, is_fake_black_market_template,
+            is_legal_black_market_income_source, legacy_black_market_auto_deposit_values,
         };
 
-        use crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText;
+        use crate::game_logic::host_oil_derrick::{
+            AutoDepositValues, HostAutoDepositFloatingText, auto_deposit_upgraded_supply_boost,
+            auto_deposit_values,
+        };
 
         let frame = self.frame;
-        let markets: Vec<(ObjectId, Team, Option<u32>, Vec3, bool, bool, bool, bool)> = self
+        let markets: Vec<(
+            ObjectId,
+            Team,
+            Option<u32>,
+            Vec3,
+            bool,
+            bool,
+            bool,
+            AutoDepositValues,
+        )> = self
             .objects
             .registered()
             .filter_map(|(id, obj)| {
@@ -373,6 +376,10 @@ impl GameLogic {
                 ) {
                     return None;
                 }
+                let values = auto_deposit_values(
+                    obj.get_template(),
+                    legacy_black_market_auto_deposit_values(!fake),
+                );
                 Some((
                     *id,
                     obj.team,
@@ -380,8 +387,8 @@ impl GameLogic {
                     obj.get_position(),
                     obj.status.stealthed,
                     obj.status.detected,
-                    !fake,
                     obj.is_disabled(),
+                    values,
                 ))
             })
             .collect();
@@ -401,30 +408,57 @@ impl GameLogic {
             self.black_markets.forget(id);
         }
 
-        for (market_id, team, object_owner, pos, stealthed, detected, actual_money, disabled) in
-            markets
-        {
+        for (market_id, team, object_owner, pos, stealthed, detected, disabled, values) in markets {
+            let owner_player_id = self.player_owner_for_event(object_owner, team);
+            let boost = self.objects.get(&market_id).map_or(0, |obj| {
+                auto_deposit_upgraded_supply_boost(obj.get_template(), None, |upgrade| {
+                    owner_player_id
+                        .and_then(|player_id| self.players.get(&player_id))
+                        .is_some_and(|player| player.has_unlocked_upgrade(upgrade))
+                })
+            });
+            let interval = values.deposit_interval_frames;
             // C++ GameLogic.cpp:3715-3718: AutoDepositUpdate is not called while
             // disabled; m_depositOnFrame stays put (freeze, not miss-and-reschedule).
-            self.black_markets.ensure_scheduled(market_id, frame);
-            if disabled {
+            let next_deposit = self.black_markets.ensure_scheduled(market_id, frame, interval);
+            if disabled || frame < next_deposit {
                 continue;
             }
-            // C++ AutoDepositUpdate.cpp:143-149 — only `m_isActualMoney`
-            // credits `Money::deposit`; an ActualMoney=No (fake GLA Black
-            // Market) still runs its schedule/display but never credits cash.
-            // The residual registry observes actual credits, so fake markets
-            // must not record deposits here.
-            let deposited = if actual_money {
-                self.black_markets
-                    .try_deposit(market_id, frame, BLACK_MARKET_DEPOSIT_AMOUNT)
+
+            // AutoDepositUpdate::update re-arms m_depositOnFrame before the
+            // amount/construction gates. Even a zero or non-money deposit therefore
+            // consumes this frame's schedule slot.
+            let money_amount = if values.deposit_amount > 0 {
+                values.deposit_amount.wrapping_add(boost)
             } else {
                 0
             };
-            if deposited == 0 {
+            let deposit_amount = if values.actual_money && values.deposit_amount > 0 {
+                money_amount as u32
+            } else {
+                0
+            };
+            let deposited = self
+                .black_markets
+                .try_deposit(market_id, frame, interval, deposit_amount);
+
+            // C++ AutoDepositUpdate.cpp:143-149 — only `m_isActualMoney`
+            // credits `Money::deposit`; the score is always the authored base
+            // DepositAmount, not the upgrade-boosted moneyAmount.
+            if deposited != 0 {
+                if let Some(player_id) = owner_player_id {
+                    if let Some((player, economy_events)) =
+                        self.player_and_economy_events_mut(player_id)
+                    {
+                        player.credit_supplies(deposited, economy_events);
+                        player.add_money_earned(values.deposit_amount as u32);
+                    }
+                }
+            }
+            if money_amount <= 0 {
                 continue;
             }
-            let owner_player_id = self.player_owner_for_event(object_owner, team);
+            let display_amount = money_amount as u32;
             let player_color = owner_player_id
                 .and_then(|player_id| self.players.get(&player_id))
                 .map(|player| player.color_rgb)
@@ -432,16 +466,6 @@ impl GameLogic {
             let is_local = owner_player_id
                 .map(|player_id| self.is_local_player(player_id))
                 .unwrap_or(false);
-            if actual_money {
-                if let Some(player_id) = owner_player_id {
-                    if let Some((player, economy_events)) =
-                        self.player_and_economy_events_mut(player_id)
-                    {
-                        player.credit_supplies(deposited, economy_events);
-                        player.add_money_earned(deposited);
-                    }
-                }
-            }
             // AutoDeposit floating text residual + STEALTHED local display gate.
             // Structure geometry scatter residual (±0.3 major/minor radius).
             use crate::game_logic::host_oil_derrick::{
@@ -465,7 +489,7 @@ impl GameLogic {
                     .record_floating_text(HostAutoDepositFloatingText::new(
                         market_id,
                         float_pos,
-                        deposited,
+                        display_amount,
                         player_color,
                         frame,
                         false,
@@ -485,16 +509,25 @@ impl GameLogic {
     /// Fail-closed: not full InGameUI GPU draw (STEALTHED local display gate residual closed).
     pub(in super::super) fn update_oil_derrick_deposits(&mut self) {
         use crate::game_logic::host_oil_derrick::{
-            HostAutoDepositFloatingText, OIL_DERRICK_INITIAL_CAPTURE_BONUS,
+            AutoDepositValues, HostAutoDepositFloatingText, LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
+            OIL_DERRICK_SUPPLY_LINES_BOOST, OIL_DERRICK_SUPPLY_LINES_UPGRADE,
+            auto_deposit_upgraded_supply_boost, auto_deposit_values,
             is_legal_oil_derrick_income_source, is_oil_derrick_template,
-            oil_derrick_deposit_amount,
         };
-
-        use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
 
         let frame = self.frame;
         // Collect all oil derricks (including neutral — need for stale cleanup / capture detect).
-        let derricks: Vec<(ObjectId, Team, Option<u32>, Vec3, bool, bool, bool, bool)> = self
+        let derricks: Vec<(
+            ObjectId,
+            Team,
+            Option<u32>,
+            Vec3,
+            bool,
+            bool,
+            bool,
+            bool,
+            AutoDepositValues,
+        )> = self
             .objects
             .registered()
             .filter_map(|(id, obj)| {
@@ -515,13 +548,14 @@ impl GameLogic {
                     constructed,
                     obj.status.stealthed,
                     obj.status.detected,
+                    auto_deposit_values(obj.get_template(), LEGACY_OIL_DERRICK_AUTO_DEPOSIT),
                 ))
             })
             .collect();
 
         let live: std::collections::HashSet<ObjectId> = derricks
             .iter()
-            .map(|(id, _, _, _, _, _, _, _)| *id)
+            .map(|(id, _, _, _, _, _, _, _, _)| *id)
             .collect();
         let stale: Vec<ObjectId> = self
             .oil_derricks
@@ -533,7 +567,7 @@ impl GameLogic {
             self.oil_derricks.forget(id);
         }
 
-        for (derrick_id, team, object_owner, pos, alive, constructed, stealthed, detected) in
+        for (derrick_id, team, object_owner, pos, alive, constructed, stealthed, detected, values) in
             derricks
         {
             let is_neutral = team == Team::Neutral;
@@ -552,11 +586,23 @@ impl GameLogic {
             let is_local = owner_player_id
                 .map(|player_id| self.is_local_player(player_id))
                 .unwrap_or(false);
-            let has_supply_lines = owner_player_id
-                .and_then(|player_id| self.players.get(&player_id))
-                .is_some_and(|player| player.has_unlocked_upgrade(UPGRADE_AMERICA_SUPPLY_LINES));
+            let boost = self.objects.get(&derrick_id).map_or(0, |obj| {
+                auto_deposit_upgraded_supply_boost(
+                    obj.get_template(),
+                    Some((
+                        OIL_DERRICK_SUPPLY_LINES_UPGRADE,
+                        OIL_DERRICK_SUPPLY_LINES_BOOST as i32,
+                    )),
+                    |upgrade| {
+                        owner_player_id
+                            .and_then(|player_id| self.players.get(&player_id))
+                            .is_some_and(|player| player.has_unlocked_upgrade(upgrade))
+                    },
+                )
+            });
             use crate::game_logic::host_oil_derrick::should_display_stealthed_floating_cash;
             let show_float = should_display_stealthed_floating_cash(stealthed, detected, is_local);
+            let interval = values.deposit_interval_frames;
 
             // C++ awardInitialCaptureBonus always resets depositOnFrame on
             // becomingTeamMember(yes), even when InitialCaptureBonus is spent.
@@ -566,12 +612,13 @@ impl GameLogic {
                 .note_non_neutral_gain(derrick_id, owner_key)
             {
                 self.oil_derricks
-                    .reschedule_after_capture(derrick_id, frame);
+                    .reschedule_after_capture(derrick_id, frame, interval);
             }
             // InitialCaptureBonus residual: first non-neutral ownership only.
+            let capture_bonus_amount = values.initial_capture_bonus.max(0) as u32;
             let bonus = self
                 .oil_derricks
-                .try_capture_bonus(derrick_id, OIL_DERRICK_INITIAL_CAPTURE_BONUS);
+                .try_capture_bonus(derrick_id, capture_bonus_amount);
             if bonus > 0 {
                 if let Some(player_id) = owner_player_id {
                     if let Some((player, economy_events)) =
@@ -616,32 +663,53 @@ impl GameLogic {
                 .objects
                 .get(&derrick_id)
                 .is_some_and(|obj| obj.is_disabled());
-            self.oil_derricks.ensure_scheduled(derrick_id, frame);
-            if disabled {
+            let next_deposit = self.oil_derricks.ensure_scheduled(derrick_id, frame, interval);
+            if disabled || frame < next_deposit {
                 continue;
             }
 
-            let (amount, boost) = oil_derrick_deposit_amount(has_supply_lines);
-            let deposited = self
-                .oil_derricks
-                .try_deposit(derrick_id, frame, amount, boost);
-            if deposited == 0 {
-                continue;
+            // AutoDepositUpdate re-arms its schedule before the DepositAmount
+            // gate. ActualMoney controls only the credit; moneyAmount still
+            // drives the floating text either way.
+            let money_amount = if values.deposit_amount > 0 {
+                values.deposit_amount.wrapping_add(boost)
+            } else {
+                0
+            };
+            let boost_for_registry = boost.max(0) as u32;
+            let deposit_amount = if values.actual_money && values.deposit_amount > 0 {
+                money_amount as u32
+            } else {
+                0
+            };
+            let deposited = self.oil_derricks.try_deposit(
+                derrick_id,
+                frame,
+                interval,
+                deposit_amount,
+                boost_for_registry.min(deposit_amount),
+            );
+            if deposited != 0 && boost_for_registry > 0 {
+                self.supply_lines_bonus_cash_total = self
+                    .supply_lines_bonus_cash_total
+                    .saturating_add(boost_for_registry.min(deposited));
             }
-            if boost > 0 {
-                self.supply_lines_bonus_cash_total =
-                    self.supply_lines_bonus_cash_total.saturating_add(boost);
-            }
-            if let Some(player_id) = owner_player_id {
-                if let Some((player, economy_events)) =
-                    self.player_and_economy_events_mut(player_id)
-                {
-                    player.credit_supplies(deposited, economy_events);
-                    // C++ AutoDepositUpdate.cpp:148 addMoneyEarned(m_depositAmount)
-                    // — not moneyAmount (deposit + SupplyLines boost).
-                    player.add_money_earned(deposited.saturating_sub(boost));
+            if deposited != 0 {
+                if let Some(player_id) = owner_player_id {
+                    if let Some((player, economy_events)) =
+                        self.player_and_economy_events_mut(player_id)
+                    {
+                        player.credit_supplies(deposited, economy_events);
+                        // C++ AutoDepositUpdate.cpp:148 addMoneyEarned(m_depositAmount)
+                        // — not moneyAmount (deposit + UpgradedBoost).
+                        player.add_money_earned(values.deposit_amount as u32);
+                    }
                 }
             }
+            if money_amount <= 0 {
+                continue;
+            }
+            let display_amount = money_amount as u32;
             if show_float {
                 use crate::game_logic::host_oil_derrick::{
                     OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS, structure_floating_text_scatter,
@@ -662,7 +730,7 @@ impl GameLogic {
                     .record_floating_text(HostAutoDepositFloatingText::new(
                         derrick_id,
                         float_pos,
-                        deposited,
+                        display_amount,
                         player_color,
                         frame,
                         false,

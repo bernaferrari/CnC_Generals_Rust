@@ -281,6 +281,23 @@ pub fn wanting_dock_target(number_boxes: i32) -> WantingDockTarget {
     }
 }
 
+/// Convert the legacy cash-valued worker cargo residue into physical box
+/// occupancy using this map's authored `ValuePerSupplyBox`. Positive partial
+/// cargo still occupies the box being filled; `ValuePerSupplyBox <= 0` is
+/// malformed INI, so fail closed to that same single occupied box rather than
+/// dividing by zero.
+pub fn legacy_worker_supply_boxes(stored_cash: u32, value_per_box: i32) -> i32 {
+    if stored_cash == 0 {
+        return 0;
+    }
+    if value_per_box <= 0 {
+        return 1;
+    }
+    stored_cash
+        .div_ceil(value_per_box as u32)
+        .min(i32::MAX as u32) as i32
+}
+
 /// SupplyWarehouseDockUpdate::setCashValue uses a float quotient and ceil.
 fn warehouse_boxes_from_cash(cash: i32, value_per_box: i32) -> Option<i32> {
     let boxes = (cash as f32 / value_per_box as f32).ceil();
@@ -295,6 +312,23 @@ pub(crate) const WAREHOUSE_HEALING_RULES: WarehouseHealingRules = WarehouseHeali
     pulse_interval_frames: crate::game_logic::host_structure_economy_residual::SUPPLY_WAREHOUSE_SELF_HEAL_DELAY_FRAMES,
     heal_amount: crate::game_logic::host_structure_economy_residual::SUPPLY_WAREHOUSE_SELF_HEAL_AMOUNT,
 };
+
+/// Resolve this warehouse's authored `SupplyWarehouseCripplingBehavior` data.
+/// Synthetic legacy templates keep the retail residual; an authored module that
+/// omits the fields correctly inherits the C++ zero defaults (no healing).
+pub(crate) fn warehouse_healing_rules_for_template(
+    template: &crate::game_logic::ThingTemplate,
+) -> WarehouseHealingRules {
+    template
+        .authored_module_data::<
+            gamelogic::object::behavior::SupplyWarehouseCripplingBehaviorModuleData,
+        >("SupplyWarehouseCripplingBehavior")
+        .map_or(WAREHOUSE_HEALING_RULES, |data| WarehouseHealingRules {
+            suppression_frames: data.self_heal_suppression,
+            pulse_interval_frames: data.self_heal_delay,
+            heal_amount: data.self_heal_amount,
+        })
+}
 
 /// C++ `SupplyCenterDockUpdate::action` stealth grant gate:
 /// center STEALTHED and (`isTemporaryGrant` or docker lacks `CAN_STEALTH`).
@@ -369,25 +403,19 @@ pub fn chinook_available_for_supplying(
     !wanting_enter_or_exit && contain_count == 0 && !is_overlord_style
 }
 
-/// C++ `SupplyCenterDockUpdate::action` + `getUpgradedSupplyBoost`:
-/// Chinooks return INI `UpgradedSupplyBoost` only with `Upgrade_AmericaSupplyLines`.
-/// Trucks return 0. Worker shoes is a separate upgrade.
+/// C++ `SupplyCenterDockUpdate::action` + `ChinookAIUpdate::getUpgradedSupplyBoost`:
+/// Chinooks return their authored `UpgradedSupplyBoost` only with
+/// `Upgrade_AmericaSupplyLines` — including an authored zero. Trucks return 0.
+/// Worker Shoes is a separate upgrade.
 pub fn collector_supply_lines_boost(
     is_chinook: bool,
-    is_combat_chinook: bool,
     authored_boost: u32,
     has_supply_lines: bool,
 ) -> u32 {
-    if !is_chinook || !has_supply_lines {
-        return 0;
-    }
-    if authored_boost > 0 {
-        return authored_boost;
-    }
-    if is_combat_chinook {
-        crate::game_logic::host_combat_chinook::COMBAT_CHINOOK_UPGRADED_SUPPLY_BOOST
+    if is_chinook && has_supply_lines {
+        authored_boost
     } else {
-        REGULAR_CHINOOK_UPGRADED_SUPPLY_BOOST
+        0
     }
 }
 
@@ -449,9 +477,10 @@ impl crate::game_logic::GameLogic {
             }
             let max_h = obj.health.maximum.max(obj.max_health).max(1.0);
             let cur = obj.health.current;
+            let rules = warehouse_healing_rules_for_template(obj.get_template());
             let amount = self
                 .warehouse_healing
-                .next_pulse(id, frame, cur, max_h, WAREHOUSE_HEALING_RULES);
+                .next_pulse(id, frame, cur, max_h, rules);
             // The module-state borrow ends before entering the receiving
             // world's synchronous Body/healing callbacks.
             if amount > 0.0 {
@@ -705,14 +734,11 @@ mod tests {
     fn supply_lines_boost_is_chinook_ini_only() {
         // C++ ChinookAIUpdate::getUpgradedSupplyBoost (ChinookAIUpdate.cpp:1644-1652)
         // vs SupplyTruckAIUpdate.h:196 returning 0.
-        assert_eq!(collector_supply_lines_boost(false, false, 0, true), 0);
-        assert_eq!(collector_supply_lines_boost(true, false, 0, false), 0);
-        assert_eq!(
-            collector_supply_lines_boost(true, false, 0, true),
-            REGULAR_CHINOOK_UPGRADED_SUPPLY_BOOST
-        );
-        assert_eq!(collector_supply_lines_boost(true, true, 0, true), 60);
-        assert_eq!(collector_supply_lines_boost(true, true, 4, true), 4);
+        assert_eq!(collector_supply_lines_boost(false, 4, true), 0);
+        assert_eq!(collector_supply_lines_boost(true, 4, false), 0);
+        assert_eq!(collector_supply_lines_boost(true, 0, true), 0);
+        assert_eq!(collector_supply_lines_boost(true, 4, true), 4);
+        assert_eq!(collector_supply_lines_boost(true, 60, true), 60);
     }
 
     #[test]
@@ -738,6 +764,16 @@ mod tests {
         assert_eq!(warehouse_boxes_from_cash(0, 75), Some(0));
         assert_eq!(warehouse_boxes_from_cash(-126, 125), Some(-1));
         assert_eq!(warehouse_boxes_from_cash(-1, 125), Some(0));
+    }
+
+    #[test]
+    fn legacy_worker_boxes_use_authored_box_value_and_keep_partial_cargo() {
+        assert_eq!(legacy_worker_supply_boxes(0, 40), 0);
+        assert_eq!(legacy_worker_supply_boxes(1, 40), 1);
+        assert_eq!(legacy_worker_supply_boxes(39, 40), 1);
+        assert_eq!(legacy_worker_supply_boxes(40, 40), 1);
+        assert_eq!(legacy_worker_supply_boxes(41, 40), 2);
+        assert_eq!(legacy_worker_supply_boxes(75, 0), 1);
     }
 
     #[test]

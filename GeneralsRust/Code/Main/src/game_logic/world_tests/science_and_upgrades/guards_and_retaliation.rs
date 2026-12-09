@@ -1761,8 +1761,8 @@ fn tn_guard_nemesis_uses_tunnel_attack_goal() {
 
 #[test]
 fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
-    // C++ TunnelContain::update: info->m_noEffect skip + lastDamageTimestamp
-    // windowed by TheAI->getAiData()->m_guardEnemyScanRate.
+    // C++ TunnelContain::update (TunnelContain.cpp:466): lastDamageTimestamp +
+    // LOGICFRAMES_PER_SECOND > getFrame() (30 frames, not GuardEnemyScanRate).
     use crate::game_logic::combat::DamageType;
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
     let mut logic = guard_test_world();
@@ -1807,8 +1807,12 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
         "no-effect (status) damage must not rally the tunnel-guard pool"
     );
 
-    let rate = logic.host_guard_enemy_scan_rate().max(1);
-    logic.frame = rate;
+    // Damage older than GuardEnemyScanRate (15) but within LOGICFRAMES_PER_SECOND (30)
+    // must still reach TunnelTracker::updateNemesis (TunnelContain.cpp:466).
+    let scan_rate = logic.host_guard_enemy_scan_rate().max(1);
+    let one_sec = game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
+    assert!(scan_rate < one_sec);
+    logic.frame = one_sec;
     {
         let o = logic.objects.get_mut(&tnl).unwrap();
         o.last_damage_info_type = Some(DamageType::Bullet);
@@ -1820,9 +1824,25 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
             .tunnel_network
             .get_cur_nemesis_id(gla_key, logic.frame)
             .is_none(),
-        "stale last-damage outside GuardEnemyScanRate must not write nemesis"
+        "stale last-damage at or past LOGICFRAMES_PER_SECOND (30) must not write nemesis"
     );
 
+    logic.frame = scan_rate + 5;
+    {
+        let o = logic.objects.get_mut(&tnl).unwrap();
+        o.last_damage_timestamp = Some(0);
+    }
+    logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
+    assert_eq!(
+        logic
+            .tunnel_network
+            .get_cur_nemesis_id(gla_key, logic.frame),
+        Some(eid),
+        "damage between GuardEnemyScanRate (15) and LOGICFRAMES_PER_SECOND (30) must write nemesis"
+    );
+
+    logic.tunnel_network.clear_nemesis(gla_key);
+    logic.frame = one_sec;
     {
         let o = logic.objects.get_mut(&tnl).unwrap();
         o.last_damage_timestamp = Some(1);
@@ -1833,7 +1853,7 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
             .tunnel_network
             .get_cur_nemesis_id(gla_key, logic.frame),
         Some(eid),
-        "fresh health-damaging hit inside the scan window must write nemesis"
+        "fresh health-damaging hit inside LOGICFRAMES_PER_SECOND must write nemesis"
     );
 }
 

@@ -114,4 +114,58 @@ mod worker_boost_tests {
         assert_eq!(boost(&world, hauler, false), 0);
         assert_eq!(boost(&world, named, true), 0);
     }
+
+    #[test]
+    fn auto_deposit_and_warehouse_healing_use_typed_authored_values() {
+        let mut world = GameLogic::new();
+        world
+            .admit_receiving_module_content(
+                crate::assets::ReceivingObjectContent::from_sources([(
+                    "receiving-economy-modules.ini".into(),
+                    "Object TechOilDerrick\nKindOf = STRUCTURE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AutoDepositUpdate DepositTag\nDepositTiming = 1500\nDepositAmount = 33\nInitialCaptureBonus = 120\nActualMoney = No\nUpgradedBoost = UpgradeType:Upgrade_AmericaSupplyLines Boost:9\nEnd\nEnd\n\
+                     Object SupplyWarehouse\nKindOf = STRUCTURE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = SupplyWarehouseCripplingBehavior HealTag\nSelfHealSupression = 2000\nSelfHealDelay = 250\nSelfHealAmount = 7.5\nEnd\nEnd\n\
+                     Object EmptyWarehouse\nKindOf = STRUCTURE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = SupplyWarehouseCripplingBehavior HealTag\nEnd\nEnd\n"
+                        .into(),
+                )])
+                .unwrap(),
+            )
+            .unwrap();
+
+        let deposit_template = world.templates.get("TechOilDerrick").unwrap();
+        let values = crate::game_logic::host_oil_derrick::auto_deposit_values(
+            deposit_template,
+            crate::game_logic::host_oil_derrick::LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
+        );
+        assert_eq!(values.deposit_interval_frames, 45);
+        assert_eq!(values.deposit_amount, 33);
+        assert_eq!(values.initial_capture_bonus, 120);
+        assert!(!values.actual_money);
+        let boost = crate::game_logic::host_oil_derrick::auto_deposit_upgraded_supply_boost(
+            deposit_template,
+            None,
+            |upgrade| upgrade == crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES,
+        );
+        assert_eq!(boost, 9);
+        let missing_boost = crate::game_logic::host_oil_derrick::auto_deposit_upgraded_supply_boost(
+            deposit_template,
+            None,
+            |_| false,
+        );
+        assert_eq!(missing_boost, 0);
+
+        let warehouse = world.templates.get("SupplyWarehouse").unwrap();
+        let rules = crate::game_logic::host_supply_gather::warehouse_healing_rules_for_template(
+            warehouse,
+        );
+        assert_eq!(rules.suppression_frames, 60);
+        assert_eq!(rules.pulse_interval_frames, 8);
+        assert_eq!(rules.heal_amount, 7.5);
+
+        let empty = world.templates.get("EmptyWarehouse").unwrap();
+        let empty_rules =
+            crate::game_logic::host_supply_gather::warehouse_healing_rules_for_template(empty);
+        assert_eq!(empty_rules.suppression_frames, 0);
+        assert_eq!(empty_rules.pulse_interval_frames, 0);
+        assert_eq!(empty_rules.heal_amount, 0.0);
+    }
 }

@@ -62,6 +62,70 @@ pub const OIL_DERRICK_SUPPLY_LINES_BOOST: u32 = 20;
 /// Retail Upgrade_AmericaSupplyLines name honesty for oil derrick boost.
 pub const OIL_DERRICK_SUPPLY_LINES_UPGRADE: &str = "Upgrade_AmericaSupplyLines";
 
+/// Scalar AutoDepositUpdate module data consumed by the host residual scheduler.
+/// Durations are already 30 Hz logic frames because the typed module parser
+/// applies C++ `INI::parseDurationUnsignedInt` at admission time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AutoDepositValues {
+    pub deposit_interval_frames: u32,
+    pub deposit_amount: i32,
+    pub initial_capture_bonus: i32,
+    pub actual_money: bool,
+}
+
+/// Retail compatibility values for synthetic templates that predate receiving
+/// module admission. Authored `AutoDepositUpdate` data always replaces these.
+pub(crate) const LEGACY_OIL_DERRICK_AUTO_DEPOSIT: AutoDepositValues = AutoDepositValues {
+    deposit_interval_frames: OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES,
+    deposit_amount: OIL_DERRICK_DEPOSIT_AMOUNT as i32,
+    initial_capture_bonus: OIL_DERRICK_INITIAL_CAPTURE_BONUS as i32,
+    actual_money: true,
+};
+
+/// Read the template's authored `AutoDepositUpdateModuleData`; synthetic
+/// legacy templates keep the retail residual supplied by the caller.
+pub(crate) fn auto_deposit_values(
+    template: &crate::game_logic::ThingTemplate,
+    legacy_fallback: AutoDepositValues,
+) -> AutoDepositValues {
+    let Some(data) = template.authored_module_data::<
+        gamelogic::object::behavior::AutoDepositUpdateModuleData,
+    >("AutoDepositUpdate") else {
+        return legacy_fallback;
+    };
+    AutoDepositValues {
+        deposit_interval_frames: data.deposit_frame,
+        deposit_amount: data.deposit_amount,
+        initial_capture_bonus: data.initial_capture_bonus,
+        actual_money: data.is_actual_money,
+    }
+}
+
+/// C++ `AutoDepositUpdate::getUpgradedSupplyBoost`: scan the authored
+/// `UpgradedBoost` list in declaration order and return the first upgrade the
+/// controlling player has completed. The legacy oil-derrick fallback is the
+/// retail Supply Lines pair and applies only when no typed module exists.
+pub(crate) fn auto_deposit_upgraded_supply_boost(
+    template: &crate::game_logic::ThingTemplate,
+    legacy_upgrade: Option<(&str, i32)>,
+    mut has_upgrade: impl FnMut(&str) -> bool,
+) -> i32 {
+    if let Some(data) = template.authored_module_data::<
+        gamelogic::object::behavior::AutoDepositUpdateModuleData,
+    >("AutoDepositUpdate") {
+        return data
+            .upgrade_boost
+            .iter()
+            .find_map(|pair| {
+                has_upgrade(pair.upgrade_type.as_str()).then_some(pair.boost_amount)
+            })
+            .unwrap_or(0);
+    }
+    legacy_upgrade.map_or(0, |(upgrade_type, amount)| {
+        if has_upgrade(upgrade_type) { amount } else { 0 }
+    })
+}
+
 /// C++ AutoDepositUpdate → Money::deposit → MiscAudio MoneyDepositSound.
 pub const OIL_DERRICK_DEPOSIT_AUDIO: &str = "MoneyDepositSound";
 
@@ -148,11 +212,12 @@ pub fn structure_floating_text_scatter(
 }
 
 /// Convert deposit timing milliseconds to logic frames (30 FPS residual).
+/// Matches C++ `INI::parseDurationUnsignedInt` (`INI.cpp:1693-1697`): `ceilf(ConvertDurationFromMsecsToFrames(ms))`.
 pub fn deposit_interval_frames_from_ms(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
     }
-    ((ms as f32) / (1000.0 / OIL_DERRICK_LOGIC_FPS)).round() as u32
+    ((ms as f32) * (OIL_DERRICK_LOGIC_FPS / 1000.0)).ceil() as u32
 }
 
 /// True when a template is a residual oil derrick tech building.
@@ -379,13 +444,16 @@ impl HostOilDerrickRegistry {
 
     /// Ensure derrick is tracked; returns the next deposit frame.
     /// Matches C++ AutoDepositUpdate ctor: depositOnFrame = now + depositFrame.
-    pub fn ensure_scheduled(&mut self, derrick_id: ObjectId, current_frame: u32) -> u32 {
+    pub fn ensure_scheduled(
+        &mut self,
+        derrick_id: ObjectId,
+        current_frame: u32,
+        deposit_interval_frames: u32,
+    ) -> u32 {
         *self
             .next_deposit_frame
             .entry(derrick_id)
-            .or_insert_with(|| {
-                current_frame.saturating_add(OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES.max(1))
-            })
+            .or_insert_with(|| current_frame.saturating_add(deposit_interval_frames))
     }
     /// Peek scheduled next deposit frame without inserting.
     pub fn peek_next_deposit(&self, derrick_id: ObjectId) -> Option<u32> {
@@ -406,20 +474,21 @@ impl HostOilDerrickRegistry {
         &mut self,
         derrick_id: ObjectId,
         current_frame: u32,
+        deposit_interval_frames: u32,
         amount: u32,
         supply_lines_boost: u32,
     ) -> u32 {
-        if amount == 0 {
-            return 0;
-        }
-        let next = self.ensure_scheduled(derrick_id, current_frame);
+        let next = self.ensure_scheduled(derrick_id, current_frame, deposit_interval_frames);
         if current_frame < next {
             return 0;
         }
         self.next_deposit_frame.insert(
             derrick_id,
-            current_frame.saturating_add(OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES.max(1)),
+            current_frame.saturating_add(deposit_interval_frames),
         );
+        if amount == 0 {
+            return 0;
+        }
         self.deposits = self.deposits.saturating_add(1);
         self.cash_total = self.cash_total.saturating_add(amount);
         self.supply_lines_boost_cash_total = self
@@ -505,10 +574,15 @@ impl HostOilDerrickRegistry {
     }
 
     /// Reset deposit schedule after capture (C++ awardInitialCaptureBonus line 98).
-    pub fn reschedule_after_capture(&mut self, derrick_id: ObjectId, current_frame: u32) {
+    pub fn reschedule_after_capture(
+        &mut self,
+        derrick_id: ObjectId,
+        current_frame: u32,
+        deposit_interval_frames: u32,
+    ) {
         self.next_deposit_frame.insert(
             derrick_id,
-            current_frame.saturating_add(OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES.max(1)),
+            current_frame.saturating_add(deposit_interval_frames),
         );
     }
 
@@ -561,14 +635,19 @@ mod tests {
         assert_eq!(OIL_DERRICK_DEPOSIT_TIMING_MS, 12000);
         assert_eq!(OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES, 360);
         assert_eq!(deposit_interval_frames_from_ms(12000), 360);
+        // C++ INI::parseDurationUnsignedInt uses ceilf, not round.
+        assert_eq!(deposit_interval_frames_from_ms(1), 1);
+        assert_eq!(deposit_interval_frames_from_ms(34), 2);
+        assert_eq!(deposit_interval_frames_from_ms(100), 3);
+        assert_eq!(deposit_interval_frames_from_ms(101), 4);
         assert_eq!(OIL_DERRICK_INITIAL_CAPTURE_BONUS, 1000);
 
         let mut reg = HostOilDerrickRegistry::new();
         let id = ObjectId(1);
-        assert_eq!(reg.try_deposit(id, 0, OIL_DERRICK_DEPOSIT_AMOUNT, 0), 0);
-        assert_eq!(reg.try_deposit(id, 360, OIL_DERRICK_DEPOSIT_AMOUNT, 0), 200);
-        assert_eq!(reg.try_deposit(id, 360, OIL_DERRICK_DEPOSIT_AMOUNT, 0), 0);
-        assert_eq!(reg.try_deposit(id, 720, OIL_DERRICK_DEPOSIT_AMOUNT, 0), 200);
+        assert_eq!(reg.try_deposit(id, 0, 360, OIL_DERRICK_DEPOSIT_AMOUNT, 0), 0);
+        assert_eq!(reg.try_deposit(id, 360, 360, OIL_DERRICK_DEPOSIT_AMOUNT, 0), 200);
+        assert_eq!(reg.try_deposit(id, 360, 360, OIL_DERRICK_DEPOSIT_AMOUNT, 0), 0);
+        assert_eq!(reg.try_deposit(id, 720, 360, OIL_DERRICK_DEPOSIT_AMOUNT, 0), 200);
         assert_eq!(reg.deposits(), 2);
         assert_eq!(reg.cash_total(), 400);
     }
@@ -582,8 +661,8 @@ mod tests {
         let id = ObjectId(3);
         let (amount, boost) = oil_derrick_deposit_amount(true);
         // First observe schedules next deposit at frame 360.
-        assert_eq!(reg.try_deposit(id, 0, amount, boost), 0);
-        assert_eq!(reg.try_deposit(id, 360, amount, boost), 220);
+        assert_eq!(reg.try_deposit(id, 0, 360, amount, boost), 0);
+        assert_eq!(reg.try_deposit(id, 360, 360, amount, boost), 220);
         assert_eq!(reg.supply_lines_boost_cash_total(), 20);
 
         let ft = HostAutoDepositFloatingText::new(

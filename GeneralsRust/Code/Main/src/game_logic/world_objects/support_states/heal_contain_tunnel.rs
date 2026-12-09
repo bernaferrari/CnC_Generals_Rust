@@ -82,9 +82,11 @@ impl GameLogic {
         }
 
         // Each living TunnelContain::update heals the shared tracker (C++ per-entrance).
+        // C++ TunnelContain.cpp:441-459 has no under_construction gate: every living
+        // tunnel entrance calls tunnelSystem->healObjects(m_framesForFullHeal).
         let mut tunnel_ticks: Vec<(u32, u32)> = Vec::new();
         for obj in self.objects.registered_values() {
-            if !obj.is_alive() || obj.status.under_construction {
+            if !obj.is_alive() {
                 continue;
             }
             let is_tunnel = obj.is_tunnel_network_style_container()
@@ -200,9 +202,9 @@ impl GameLogic {
         use game_engine::common::game_common::Relationship;
 
         // C++ AITNGuardIdleState::lookForInnerTarget (goal victim first) then
-        // TunnelContain::update last-damage write. Scan-rate is AIData
-        // m_guardEnemyScanRate (host_guard_enemy_scan_rate), not a hard 30.
-        let scan_rate = self.host_guard_enemy_scan_rate();
+        // TunnelContain::update last-damage write. TunnelContain.cpp:466 checks
+        // `getLastDamageTimestamp() + LOGICFRAMES_PER_SECOND > getFrame()` (30 frames).
+        let nemesis_recency_frames = game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
         let mut writes: Vec<(u32, ObjectId, bool)> = Vec::new();
         for obj in self.objects.registered_values() {
             if !obj.is_alive() || obj.status.under_construction {
@@ -230,7 +232,7 @@ impl GameLogic {
             {
                 continue;
             }
-            if ts.saturating_add(scan_rate) <= self.frame {
+            if ts.saturating_add(nemesis_recency_frames) <= self.frame {
                 continue;
             }
             writes.push((player_id, src, true));
@@ -624,12 +626,17 @@ impl GameLogic {
         can_move: bool,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_supply_gather::{WantingDockTarget, wanting_dock_target};
+        use crate::game_logic::host_supply_gather::{
+            WantingDockTarget, legacy_worker_supply_boxes, wanting_dock_target,
+        };
+        let value_per_box = self.supply_box_value();
         let number_boxes = self.objects.get(&object_id).map_or(0, |object| {
             if object.thing().template.supply_truck_metadata.is_some() {
                 object.carried_supply_boxes()
+            } else if object.carried_supply_boxes() > 0 {
+                object.carried_supply_boxes()
             } else {
-                i32::from(object.stored_resources.supplies >= crate::game_logic::host_structure_economy_residual::VALUE_PER_SUPPLY_BOX as u32)
+                legacy_worker_supply_boxes(object.stored_resources.supplies, value_per_box)
             }
         });
         if let Some(obj) = self.objects.get_mut(&object_id) {

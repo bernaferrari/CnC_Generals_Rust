@@ -344,6 +344,24 @@ fn tunnel_healing_continues_after_real_world_snapshot_restore() {
 }
 
 #[test]
+fn under_construction_tunnel_entrance_still_ticks_shared_pool_healing() {
+    // C++ TunnelContain.cpp:441-459: TunnelContain::update calls
+    // tunnelSystem->healObjects(m_framesForFullHeal) without gating on
+    // under_construction, so a second building entrance still contributes its
+    // per-entrance heal pass.
+    let (mut owner, _first, passenger) = world("TunnelContain", "");
+    let building = owner
+        .create_object_for_player("ContainmentHealingOwner", 1, Vec3::new(100.0, 0.0, 50.0))
+        .unwrap();
+    owner
+        .host_object_mut(building)
+        .unwrap()
+        .set_status_under_construction(true);
+    owner.tick_heal_contain_and_tunnel().unwrap();
+    assert_healing(&owner, passenger, None, 20.0 + 2.0 * (100.0 / 30.0));
+}
+
+#[test]
 fn zero_duration_enabled_garrison_heals_fully_without_exit() {
     let (mut owner, container, passenger) =
         world_with_duration("GarrisonContain", "HealObjects = Yes", 0);
