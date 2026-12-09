@@ -409,6 +409,7 @@ fn ground_height_triangle_interpolation_lower() {
         waypoint_links: vec![],
         polygon_triggers: vec![],
         texture_tiles: vec![],
+        cell_cliff_state: None,
         tile_ndxes: vec![],
         texture_classes: vec![],
     };
@@ -451,6 +452,7 @@ fn ground_height_triangle_interpolation_upper() {
         waypoint_links: vec![],
         polygon_triggers: vec![],
         texture_tiles: vec![],
+        cell_cliff_state: None,
         tile_ndxes: vec![],
         texture_classes: vec![],
     };
@@ -475,6 +477,7 @@ fn ground_height_matches_cpp_triangle_split() {
         waypoint_links: vec![],
         polygon_triggers: vec![],
         texture_tiles: vec![],
+        cell_cliff_state: None,
         tile_ndxes: vec![],
         texture_classes: vec![],
     };
@@ -522,6 +525,7 @@ fn ground_height_with_border_offset() {
         waypoint_links: vec![],
         polygon_triggers: vec![],
         texture_tiles: vec![],
+        cell_cliff_state: None,
         tile_ndxes: vec![],
         texture_classes: vec![],
     };
@@ -653,6 +657,7 @@ fn ground_height_clamped_at_edges() {
         waypoint_links: vec![],
         polygon_triggers: vec![],
         texture_tiles: vec![],
+        cell_cliff_state: None,
         tile_ndxes: vec![],
         texture_classes: vec![],
     };
@@ -680,6 +685,7 @@ fn ground_height_normal_computed() {
         waypoint_links: vec![],
         polygon_triggers: vec![],
         texture_tiles: vec![],
+        cell_cliff_state: None,
         tile_ndxes: vec![],
         texture_classes: vec![],
     };

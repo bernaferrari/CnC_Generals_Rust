@@ -127,6 +127,7 @@ pub struct MapLoader {
     sides: Option<SidesList>,
     tile_ndxes: Vec<i16>,
     texture_classes: Vec<game_engine::map_data::MapTextureClass>,
+    cell_cliff_state: Option<Vec<u8>>,
 }
 
 impl MapLoader {
@@ -144,6 +145,7 @@ impl MapLoader {
             sides: None,
             tile_ndxes: Vec::new(),
             texture_classes: Vec::new(),
+            cell_cliff_state: None,
         }
     }
 
@@ -176,6 +178,7 @@ impl MapLoader {
             water_height: self.extract_water_height(),
             bridges: self.bridges.clone(),
             texture_tiles: Vec::new(),
+            cell_cliff_state: self.cell_cliff_state.clone(),
             tile_ndxes: self.tile_ndxes.clone(),
             texture_classes: self.texture_classes.clone(),
             boundaries: self.heightmap.boundaries.clone(),
@@ -373,9 +376,32 @@ impl MapLoader {
         self.polygon_triggers = context.triggers.get_triggers().to_vec();
         self.waypoint_defs = context.waypoint_defs;
         self.waypoint_links = context.waypoint_links;
+        // C++ TerrainLogic::addWaypoint (TerrainLogic.cpp:1330-1344) snaps
+        // loc.z = getGroundHeight(loc.x, loc.y) before storing the waypoint.
+        for waypoint in &mut self.waypoint_defs {
+            waypoint.location.z = game_engine::map_data::sample_ground_height(
+                &self.heightmap.data,
+                self.heightmap.width,
+                self.heightmap.height,
+                self.heightmap.border_size,
+                waypoint.location.x,
+                waypoint.location.y,
+            );
+        }
+        for location in self.waypoints.values_mut() {
+            location.z = game_engine::map_data::sample_ground_height(
+                &self.heightmap.data,
+                self.heightmap.width,
+                self.heightmap.height,
+                self.heightmap.border_size,
+                location.x,
+                location.y,
+            );
+        }
         self.sides = context.sides;
         self.tile_ndxes = context.tile_ndxes;
         self.texture_classes = context.texture_classes;
+        self.cell_cliff_state = context.cell_cliff_state;
 
         self.tech_positions.clear();
         self.supply_positions.clear();
@@ -464,6 +490,7 @@ impl MapLoader {
         self.sides = None;
         self.tile_ndxes.clear();
         self.texture_classes.clear();
+        self.cell_cliff_state = None;
     }
 }
 
@@ -479,6 +506,7 @@ struct MapParseContext {
     sides: Option<SidesList>,
     tile_ndxes: Vec<i16>,
     texture_classes: Vec<game_engine::map_data::MapTextureClass>,
+    cell_cliff_state: Option<Vec<u8>>,
     script_templates: Option<ScriptTemplateLookup>,
     bridge_markers: BridgeMarkers,
     common: Option<Arc<CommonServices>>,
@@ -501,6 +529,7 @@ impl MapParseContext {
             sides: None,
             tile_ndxes: Vec::new(),
             texture_classes: Vec::new(),
+            cell_cliff_state: None,
             script_templates,
             bridge_markers: BridgeMarkers::default(),
             common,
@@ -528,9 +557,10 @@ fn parse_blend_tile_data_chunk(
     let decoded = input.read_chunk_body(|bytes, _, _| {
         decode_blend_tile_texture_data(bytes, version, width, height)
     });
-    if let Some(Some((tile_ndxes, texture_classes))) = decoded {
+    if let Some(Some((tile_ndxes, texture_classes, cell_cliff_state))) = decoded {
         ctx.tile_ndxes = tile_ndxes;
         ctx.texture_classes = texture_classes;
+        ctx.cell_cliff_state = cell_cliff_state;
     }
     true
 }
@@ -540,7 +570,11 @@ fn decode_blend_tile_texture_data(
     version: u16,
     width: i32,
     height: i32,
-) -> Option<(Vec<i16>, Vec<game_engine::map_data::MapTextureClass>)> {
+) -> Option<(
+    Vec<i16>,
+    Vec<game_engine::map_data::MapTextureClass>,
+    Option<Vec<u8>>,
+)> {
     let mut cursor = BlendTileCursor { bytes, pos: 0 };
     let len = cursor.i32()?;
     if len <= 0 {
@@ -555,14 +589,25 @@ fn decode_blend_tile_texture_data(
     if version >= 5 {
         cursor.skip(len.checked_mul(2)?)?; // cliff info indexes
     }
+    // C++ WorldHeightMap.cpp:1083-1098 — v7 remaps the legacy (width+1)/8
+    // file stride into the (width+7)/8 flip-state stride; v8 reads it native.
+    let mut cell_cliff_state = None;
     if version >= 7 {
+        let flip_state_width = ((width + 7) / 8).max(0) as usize;
+        let rows = height.max(0) as usize;
         let byte_width = if version == 7 {
-            (width + 1) / 8 // legacy incorrect length, C++ WorldHeightMap.cpp:1094
+            ((width + 1) / 8).max(0) as usize // legacy incorrect length, C++ WorldHeightMap.cpp:1094
         } else {
-            (width + 7) / 8
+            flip_state_width
+        };
+        let data = cursor.take(byte_width.checked_mul(rows)?)?;
+        let mut remapped = vec![0u8; flip_state_width * rows];
+        for row in 0..rows {
+            let src = row * byte_width;
+            let dst = row * flip_state_width;
+            remapped[dst..dst + byte_width].copy_from_slice(&data[src..src + byte_width]);
         }
-        .max(0) as usize;
-        cursor.skip(byte_width.checked_mul(height.max(0) as usize)?)?;
+        cell_cliff_state = Some(remapped);
     }
     cursor.i32()?; // num bitmap tiles
     cursor.i32()?; // num blended tiles
@@ -583,7 +628,7 @@ fn decode_blend_tile_texture_data(
             name,
         });
     }
-    Some((tile_ndxes, texture_classes))
+    Some((tile_ndxes, texture_classes, cell_cliff_state))
 }
 
 struct BlendTileCursor<'a> {

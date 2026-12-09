@@ -836,6 +836,7 @@ fn structure_placement_rejects_restricted_base_terrain_on_flat_walkable_ground()
                 .collect(),
             edge_texture_classes: vec![],
             blended_tiles: vec![],
+            cell_cliff_state: None,
         },
         &definitions,
     );

@@ -18,6 +18,7 @@ fn unchanged_water_and_shoreline_keep_their_gpu_buffers() {
         packed_xy: 0,
         verts: points,
         t: [0.0, 0.25, 0.5, 0.75],
+        flip: false,
     });
     visual.set_map_water_areas(vec![TerrainWaterArea {
         points: points.to_vec(),

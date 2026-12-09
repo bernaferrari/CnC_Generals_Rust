@@ -222,6 +222,10 @@ pub struct BlendTileData {
     pub edge_texture_classes: Vec<BlendTileTextureClass>,
     /// C++ `m_blendedTiles[1..]` — horiz/vert/diagonal + inverted + edge class.
     pub blended_tiles: Vec<BlendTileInfo>,
+    /// C++ `m_cellCliffState` (BlendTileData v7+): authored passable/impassable
+    /// bitmap in the canonical `(width+7)/8`-bytes-per-row stride. `None` for
+    /// pre-v7 maps, where C++ re-derives cliff flags from heights.
+    pub cell_cliff_state: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]

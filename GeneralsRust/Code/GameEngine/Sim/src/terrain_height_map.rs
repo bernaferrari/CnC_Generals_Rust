@@ -217,6 +217,14 @@ impl TerrainHeightMap {
             .rebuild(&self.map_data, self.map_dx, self.map_dy);
     }
 
+    /// C++ v7/v8 map load: replace the height-derived cliff bits with the
+    /// authored bitmap (WorldHeightMap.cpp:1083-1098). Runtime height edits
+    /// still refresh cells from heights, matching C++ setCliffState callers.
+    pub fn admit_authored_cliff_state(&mut self, bits: &[u8]) {
+        self.cliff_state
+            .from_authored(bits, self.map_dx, self.map_dy);
+    }
+
     pub fn clear(&mut self) {
         self.bump_height_revision();
         self.map_data.clear();

@@ -90,15 +90,22 @@ pub fn parse_runtime_waypoints_from_chunky(
     let mut waypoints = Vec::new();
     let mut links = Vec::new();
     let keys = MapObjectNameKeys::resolve();
+    // C++ TerrainLogic::addWaypoint (TerrainLogic.cpp:1330-1344) snaps
+    // loc.z = getGroundHeight(loc.x, loc.y) before storing the waypoint.
+    let heightmap = generals_map::decode_heightmap(chunky).ok().flatten();
 
     if let Some((version, payload)) = find_chunk_by_label(body, &chunky.toc, OBJECTS_LIST_LABEL)? {
         parse_chunk_sequence(payload, &chunky.toc, |label, child_version, data| {
             if label != OBJECT_LABEL {
                 return Ok(());
             }
-            if let Some(waypoint) =
-                parse_waypoint_object_chunk(data, child_version.max(version), &chunky.toc, &keys)?
-            {
+            if let Some(waypoint) = parse_waypoint_object_chunk(
+                data,
+                child_version.max(version),
+                &chunky.toc,
+                &keys,
+                heightmap.as_ref(),
+            )? {
                 waypoints.push(waypoint);
             }
             Ok(())
@@ -171,6 +178,8 @@ pub fn parse_runtime_map_objects_bundle_from_chunky(
     let mut bridges = Vec::new();
     let mut waypoints = Vec::new();
     let keys = MapObjectNameKeys::resolve();
+    // C++ TerrainLogic::addWaypoint snaps waypoint z to the terrain ground height.
+    let heightmap = generals_map::decode_heightmap(chunky).ok().flatten();
     if let Some((version, payload)) = find_chunk_by_label(body, &chunky.toc, OBJECTS_LIST_LABEL)? {
         parse_chunk_sequence(payload, &chunky.toc, |label, child_version, data| {
             if label != OBJECT_LABEL {
@@ -210,6 +219,9 @@ pub fn parse_runtime_map_objects_bundle_from_chunky(
                 flags,
             });
             if dict.get_type(keys.waypoint_id).is_some() {
+                if let Some(heightmap) = heightmap.as_ref() {
+                    z = sample_heightmap_ground_height(heightmap, x, y);
+                }
                 let waypoint_id = if dict.get_type(keys.waypoint_id) == Some(DictType::Int) {
                     dict.get_int(keys.waypoint_id).max(0) as u32
                 } else {
@@ -387,6 +399,8 @@ pub fn parse_objects_list_for_settings_from_chunky(
     let mut objects = Vec::new();
     let mut waypoints = Vec::new();
     let mut camera = None;
+    // C++ TerrainLogic::addWaypoint snaps waypoint z to the terrain ground height.
+    let heightmap = generals_map::decode_heightmap(chunky).ok().flatten();
 
     let Some((version, payload)) = find_chunk_by_label(body, &chunky.toc, OBJECTS_LIST_LABEL)? else {
         if let Some((version, payload)) =
@@ -439,6 +453,9 @@ pub fn parse_objects_list_for_settings_from_chunky(
             Dict::new()
         };
         if properties.get_type(keys.waypoint_id).is_some() {
+            if let Some(heightmap) = heightmap.as_ref() {
+                z = sample_heightmap_ground_height(heightmap, x, y);
+            }
             let waypoint_id = if properties.get_type(keys.waypoint_id) == Some(DictType::Int) {
                 properties.get_int(keys.waypoint_id).max(0) as u32
             } else {
@@ -770,6 +787,7 @@ fn parse_waypoint_object_chunk(
     version: u16,
     toc: &HashMap<u32, String>,
     keys: &MapObjectNameKeys,
+    heightmap: Option<&HeightMapData>,
 ) -> LoaderResult<Option<RuntimeWaypoint>> {
     let mut reader = BinaryReader::new(data);
     if reader.remaining() < 20 {
@@ -781,6 +799,10 @@ fn parse_waypoint_object_chunk(
     let mut z = reader.read_f32()?;
     if version <= 2 {
         z = 0.0;
+    }
+    // C++ addWaypoint: z is always replaced by the terrain ground height.
+    if let Some(heightmap) = heightmap {
+        z = sample_heightmap_ground_height(heightmap, x, y);
     }
     let _angle = reader.read_f32()?;
     let _flags = reader.read_i32()?;

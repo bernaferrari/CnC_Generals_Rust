@@ -434,6 +434,7 @@ impl GameLogic {
                 // logic terrain needs the same packed tile indices and texture
                 // classes for BuildAssistant restrict-construction sampling.
                 map_data.tile_ndxes = blend.tile_ndxes.clone();
+                map_data.cell_cliff_state = blend.cell_cliff_state.clone();
                 map_data.texture_classes = blend
                     .texture_classes
                     .iter()

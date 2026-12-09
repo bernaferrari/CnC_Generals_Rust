@@ -63,6 +63,25 @@ impl CliffBitfield {
         Self::default()
     }
 
+    /// C++ `WorldHeightMap` BlendTileData v7/v8 load: the authored cliff
+    /// bitmap is kept verbatim instead of re-deriving flags from heights
+    /// (WorldHeightMap.cpp:1083-1098). Rows use the `(map_dx+7)/8` stride.
+    pub fn from_authored(&mut self, bits: &[u8], map_dx: i32, map_dy: i32) {
+        if map_dx <= 0 || map_dy <= 0 {
+            self.clear();
+            return;
+        }
+        let flip_state_width = (map_dx + 7) / 8;
+        let len = (flip_state_width as usize).saturating_mul(map_dy.max(0) as usize);
+        let mut owned = vec![0u8; len];
+        let copy = bits.len().min(len);
+        owned[..copy].copy_from_slice(&bits[..copy]);
+        self.bits = owned;
+        self.flip_state_width = flip_state_width;
+        self.width = map_dx;
+        self.height = map_dy;
+    }
+
     /// C++ `WorldHeightMap::initCliffFlagsFromHeights`.
     pub fn from_heights(map_data: &[u8], map_dx: i32, map_dy: i32) -> Self {
         let mut bits = Self {

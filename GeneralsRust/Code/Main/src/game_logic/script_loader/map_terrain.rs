@@ -16,6 +16,20 @@ pub fn parse_heightmap_data_from_chunky(chunky: &ChunkyMap) -> LoaderResult<Opti
     Ok(generals_map::decode_heightmap(chunky)?)
 }
 
+/// C++ `BaseHeightMapRenderObjClass::getHeightMapHeight` (BaseHeightMap.cpp:828-909):
+/// triangle-split interpolation of raw height samples, height = sample * MAP_HEIGHT_SCALE,
+/// with the border-size offset and extent-3 clip fallback.
+pub fn sample_heightmap_ground_height(heightmap: &HeightMapData, x: f32, y: f32) -> f32 {
+    game_engine::map_data::sample_ground_height(
+        &heightmap.data,
+        heightmap.width,
+        heightmap.height,
+        heightmap.border_size,
+        x,
+        y,
+    )
+}
+
 pub fn parse_blend_tile_data_from_chunky(
     chunky: &ChunkyMap,
     heightmap: &HeightMapData,
@@ -49,15 +63,29 @@ pub fn parse_blend_tile_data_from_chunky(
     } else {
         vec![0; data_size]
     };
+    // C++ WorldHeightMap.cpp:1083-1098 — authored per-cell cliff bitmap.
+    // v7 remaps the buggy (width+1)/8 file stride into the (width+7)/8
+    // m_flipStateWidth stride; v8 reads the native stride directly. Maps
+    // older than v7 carry no bitmap and C++ initCliffFlagsFromHeights
+    // re-derives it, so None keeps that path.
+    let mut cell_cliff_state = None;
     if version >= 7 {
+        let flip_state_width = ((heightmap.width + 7) / 8).max(0) as usize;
+        let rows = heightmap.height.max(0) as usize;
         let byte_width = if version == 7 {
-            (heightmap.width + 1) / 8
+            ((heightmap.width + 1) / 8).max(0) as usize
         } else {
-            (heightmap.width + 7) / 8
+            flip_state_width
+        };
+        let byte_count = byte_width.saturating_mul(rows);
+        let data = reader.read_bytes(byte_count)?;
+        let mut remapped = vec![0u8; flip_state_width * rows];
+        for row in 0..rows {
+            let src = row * byte_width;
+            let dst = row * flip_state_width;
+            remapped[dst..dst + byte_width].copy_from_slice(&data[src..src + byte_width]);
         }
-        .max(0) as usize;
-        let byte_count = byte_width.saturating_mul(heightmap.height.max(0) as usize);
-        reader.read_bytes(byte_count)?;
+        cell_cliff_state = Some(remapped);
     }
 
     let _num_bitmap_tiles = reader.read_i32()?;
@@ -153,9 +181,20 @@ pub fn parse_blend_tile_data_from_chunky(
             mutant: reader.read_u8()? != 0,
         });
     }
-    // C++ constructor sanitizes indices against the loaded table.
+    // C++ constructor sanitizes indices against the loaded table
+    // (WorldHeightMap.cpp:509-522 — "patch bad maps").
     for index in &mut cliff_info_ndxes {
         if *index < 0 || *index as usize >= num_cliff_info {
+            *index = 0;
+        }
+    }
+    for index in &mut blend_tile_ndxes {
+        if *index < 0 || *index as usize >= num_blended_tiles {
+            *index = 0;
+        }
+    }
+    for index in &mut extra_blend_tile_ndxes {
+        if *index < 0 || *index as usize >= num_blended_tiles {
             *index = 0;
         }
     }
@@ -192,6 +231,7 @@ pub fn parse_blend_tile_data_from_chunky(
         texture_classes,
         edge_texture_classes,
         blended_tiles,
+        cell_cliff_state,
     }))
 }
 

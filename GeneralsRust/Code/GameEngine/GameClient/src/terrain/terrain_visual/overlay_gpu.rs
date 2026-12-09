@@ -473,7 +473,20 @@ impl TerrainVisualImpl {
                     packed_c: ((a * 255.0) as u32) << 24 | 0x00ff_ffff,
                 });
             }
-            indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+            // C++ BaseHeightMap.cpp:2542-2559 — the feather quad follows the
+            // cell's quick-flip diagonal so the blend hugs the terrain surface.
+            if tile.flip {
+                indices.extend_from_slice(&[
+                    base + 1,
+                    base + 3,
+                    base,
+                    base + 1,
+                    base + 2,
+                    base + 3,
+                ]);
+            } else {
+                indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+            }
         }
         if vertices.is_empty() {
             self.shoreline_meshes.clear();

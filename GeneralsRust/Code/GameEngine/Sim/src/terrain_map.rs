@@ -90,6 +90,11 @@ impl TerrainMap {
         self.geometry
             .height_map
             .admit(map.width, map.height, map.border_size, map.heightmap)?;
+        // C++ WorldHeightMap.cpp:1083-1098 — v7/v8 maps keep the authored
+        // passable/impassable bitmap; pre-v7 maps re-derive it from heights.
+        if let Some(bits) = &map.cell_cliff_state {
+            self.geometry.height_map.admit_authored_cliff_state(bits);
+        }
         self.admit_texture_tiles(&map.tile_ndxes, &map.texture_classes);
         self.geometry.boundaries.replace(map.boundaries);
         self.regions

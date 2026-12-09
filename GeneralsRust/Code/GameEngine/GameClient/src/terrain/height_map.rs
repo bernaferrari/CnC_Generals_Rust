@@ -141,6 +141,9 @@ pub struct ShoreLineTile {
     pub packed_xy: u32,
     pub verts: [[f32; 3]; 4],
     pub t: [f32; 4],
+    /// C++ `m_map->getQuickFlipState(x,y)` at this cell (BaseHeightMap.cpp:2542):
+    /// the terrain triangulation diagonal the feather quad must follow.
+    pub flip: bool,
 }
 
 const STRETCH_LIMIT: f32 = 1.5;
@@ -1042,6 +1045,75 @@ impl HeightMap {
         ([uu, vv], uv.stretched)
     }
 
+    /// C++ `m_cellFlipState` evaluation: `FlatHeightMapRenderObjClass` clears
+    /// the bits, then each `W3DTerrainBackground` tile (16x16 cells) runs
+    /// `setFlipRecursive` — a quadtree that flips the four corners of any
+    /// height-uniform block (W3DTerrainBackground.cpp:397-440). Leaf cells
+    /// (`width == 1`) always match. Returns one bool per cell in row-major
+    /// map order; out-of-map writes are dropped like C++ bounds silently do
+    /// for the shoreline consumers.
+    pub fn compute_cpp_flip_states(&self) -> Vec<bool> {
+        const CELLS_PER_TILE: i32 = 16;
+        let width = self.width as i32;
+        let height = self.height as i32;
+        let mut states = vec![false; (width.max(0) * height.max(0)) as usize];
+        if width < 1 || height < 1 {
+            return states;
+        }
+        let limit_x = width - 1;
+        let limit_y = height - 1;
+        let tiles_x = (width + CELLS_PER_TILE - 2) / CELLS_PER_TILE;
+        let tiles_y = (height + CELLS_PER_TILE - 2) / CELLS_PER_TILE;
+        for tile_y in 0..tiles_y {
+            for tile_x in 0..tiles_x {
+                let x_origin = tile_x * CELLS_PER_TILE;
+                let y_origin = tile_y * CELLS_PER_TILE;
+                let mut stack = vec![(0i32, 0i32, CELLS_PER_TILE)];
+                while let Some((x_offset, y_offset, tile_width)) = stack.pop() {
+                    let min_x = x_origin + x_offset;
+                    let min_y = y_origin + y_offset;
+                    let corner = self.get_raw_height(min_x, min_y);
+                    let mut uniform = true;
+                    'scan: for i in 0..=tile_width {
+                        for j in 0..=tile_width {
+                            let k = (min_x + i).min(limit_x);
+                            let l = (min_y + j).min(limit_y);
+                            if corner != self.get_raw_height(k, l) {
+                                uniform = false;
+                                break 'scan;
+                            }
+                        }
+                    }
+                    if tile_width == 1 {
+                        uniform = true;
+                    }
+                    if uniform {
+                        for (cx, cy) in [
+                            (min_x, min_y),
+                            (min_x + tile_width, min_y),
+                            (min_x + tile_width, min_y + tile_width),
+                            (min_x, min_y + tile_width),
+                        ] {
+                            if cx >= 0 && cy >= 0 && cx < width && cy < height {
+                                states[(cy * width + cx) as usize] = true;
+                            }
+                        }
+                        continue;
+                    }
+                    let half = tile_width / 2;
+                    if half == 0 {
+                        continue;
+                    }
+                    stack.push((x_offset, y_offset, half));
+                    stack.push((x_offset, y_offset + half, half));
+                    stack.push((x_offset + half, y_offset, half));
+                    stack.push((x_offset + half, y_offset + half, half));
+                }
+            }
+        }
+        states
+    }
+
     /// C++ `updateShorelineTiles` over the full map.
     pub fn rebuild_shoreline_tiles(
         &self,
@@ -1086,6 +1158,7 @@ impl HeightMap {
         let mut top = vec![0.0; sample_count];
         let mut bottom = vec![0.0; sample_count];
         sample_row(rows.start, &mut top);
+        let flip_states = self.compute_cpp_flip_states();
         let mut tiles = Vec::new();
         for j in rows {
             sample_row(j + 1, &mut bottom);
@@ -1135,6 +1208,10 @@ impl HeightMap {
                         ((w2 - t2) * depth_scale).clamp(0.0, 1.0),
                         ((w3 - t3) * depth_scale).clamp(0.0, 1.0),
                     ],
+                    flip: flip_states
+                        .get((j * self.width as i32 + i).max(0) as usize)
+                        .copied()
+                        .unwrap_or(false),
                 });
             }
             std::mem::swap(&mut top, &mut bottom);

@@ -105,6 +105,9 @@ pub struct MapData {
     pub waypoints: Vec<MapWaypoint>,
     /// Waypoint link pairs (id1, id2)
     pub waypoint_links: Vec<(u32, u32)>,
+    /// C++ `m_cellCliffState` (BlendTileData v7+): authored cliff bitmap in
+    /// `(width+7)/8`-bytes-per-row stride. `None` re-derives from heights.
+    pub cell_cliff_state: Option<Vec<u8>>,
     /// Packed per-cell tile indices from BlendTileData (full grid incl. border).
     pub tile_ndxes: Vec<i16>,
     /// Texture class ranges resolving packed tile indices to terrain type names.
@@ -120,6 +123,7 @@ impl MapData {
             water_height: None,
             bridges: Vec::new(),
             texture_tiles: Vec::new(),
+            cell_cliff_state: None,
             tile_ndxes: Vec::new(),
             texture_classes: Vec::new(),
             boundaries: Vec::new(),
@@ -140,6 +144,47 @@ pub struct MapWaypoint {
     pub path_label2: String,
     pub path_label3: String,
     pub bi_directional: bool,
+}
+
+/// C++ `BaseHeightMapRenderObjClass::getHeightMapHeight` (BaseHeightMap.cpp:828-909)
+/// over raw 8-bit samples: triangle-split interpolation scaled by
+/// MAP_HEIGHT_SCALE, with the border-size offset and extent-3 clip fallback.
+/// Used to snap waypoints to the terrain (`TerrainLogic::addWaypoint`).
+pub fn sample_ground_height(data: &[u8], width: i32, height: i32, border: i32, x: f32, y: f32) -> f32 {
+    const MAP_XY_FACTOR: f32 = 10.0;
+    const MAP_HEIGHT_SCALE: f32 = MAP_XY_FACTOR / 16.0;
+    if width <= 0 || height <= 0 || data.is_empty() {
+        return 0.0;
+    }
+    let sample = |ix: i32, iy: i32| -> f32 {
+        let cx = ix.clamp(0, width - 1);
+        let cy = iy.clamp(0, height - 1);
+        f32::from(data.get((cx + cy * width) as usize).copied().unwrap_or(0))
+    };
+    let xdiv = x / MAP_XY_FACTOR;
+    let ydiv = y / MAP_XY_FACTOR;
+    let ixf = xdiv.floor();
+    let iyf = ydiv.floor();
+    let fx = xdiv - ixf;
+    let fy = ydiv - iyf;
+    let ix = ixf as i32 + border;
+    let iy = iyf as i32 + border;
+    if ix > width - 3 || iy > height - 3 || iy < 1 || ix < 1 {
+        return sample(ix, iy) * MAP_HEIGHT_SCALE;
+    }
+    let idx = (ix + iy * width) as usize;
+    let row = width as usize;
+    let at = |i: usize| -> f32 { f32::from(data.get(i).copied().unwrap_or(0)) };
+    let p0 = at(idx);
+    let p2 = at(idx + row + 1);
+    let h = if fy > fx {
+        let p3 = at(idx + row);
+        p3 + (1.0 - fy) * (p0 - p3) + fx * (p2 - p3)
+    } else {
+        let p1 = at(idx + 1);
+        p1 + fy * (p2 - p1) + (1.0 - fx) * (p0 - p1)
+    };
+    h * MAP_HEIGHT_SCALE
 }
 
 /// Open a raw or compressed map's chunky payload.
