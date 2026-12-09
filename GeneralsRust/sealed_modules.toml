@@ -664,3 +664,15 @@ path = "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/renderin
 cpp = "GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/meshgeometry.cpp"
 evidence = "GeneralsRust/docs/RENDERER_PLAN.md"
 note = "Uncapped dynamic HTree bone-palette packer for whole-page storage buffer skinning; zero globals, zero unsafe, verified by second_frame_reuses_skinned_bind_groups."
+
+[[module]]
+path = "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/mesh_system_impl/shadow_volume.rs"
+cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/Shadow/W3DVolumetricShadow.cpp"
+evidence = "GeneralsRust/docs/RENDERER_PLAN.md"
+note = "Welded-edge stencil shadow volumes with cached caster uploads and 0x7fa0a0a0 multiply fill (R9); zero globals, zero unsafe."
+
+[[module]]
+path = "Code/GameEngine/GameClient/src/gui/ui_renderer/text_atlas.rs"
+cpp = "GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/render2dsentence.cpp"
+evidence = "GeneralsRust/docs/RENDERER_PLAN.md"
+note = "Bounded multi-page shelf-packed UI text atlas with LRU page recycling (R11); zero globals, zero unsafe, verified by text_atlas unit tests and GPU readback."

@@ -263,6 +263,7 @@ struct UIFrameBuffers {
     vertex_data: Vec<UIVertex>,
     index_data: Vec<u32>,
     instance_data: Vec<UIInstance>,
+    command_ranges: Vec<(u32, u32)>,
     open: bool,
 }
 
@@ -279,6 +280,7 @@ impl UIFrameBuffers {
         self.vertex_data.clear();
         self.index_data.clear();
         self.instance_data.clear();
+        self.command_ranges.clear();
     }
 
     fn clear_all(&mut self) {
@@ -1771,7 +1773,8 @@ impl UIRenderer {
         render_pass: &mut RenderPass,
         target_size: (u32, u32),
     ) -> Result<()> {
-        if target_size.0 == 0 || target_size.1 == 0 {
+        if target_size.0 == 0 || target_size.1 == 0 || self.frame_buffers.draw_commands.is_empty() {
+            self.last_frame_stats = RenderStats::default();
             return Ok(());
         }
         // Update uniform buffer
@@ -1801,8 +1804,7 @@ impl UIRenderer {
 
         // Combine all vertex and index data and track per-command index spans.
         let mut vertex_offset = 0u32;
-        let mut command_ranges: Vec<(u32, u32)> =
-            Vec::with_capacity(self.frame_buffers.draw_commands.len());
+        self.frame_buffers.command_ranges.clear();
         for command in &self.frame_buffers.draw_commands {
             if !Self::vertex_budget_allows(
                 self.frame_buffers.vertex_data.len(),
@@ -1828,7 +1830,7 @@ impl UIRenderer {
             }
 
             let count = command.indices.len() as u32;
-            command_ranges.push((start, count));
+            self.frame_buffers.command_ranges.push((start, count));
             stats.vertices_rendered += command.vertices.len() as u32;
             stats.triangles_rendered += count / 3;
         }
@@ -1867,6 +1869,7 @@ impl UIRenderer {
             }
             let mut current_pipeline: Option<PipelineKind> = None;
             let mut current_texture: Option<Arc<TextureView>> = None;
+            let mut current_scissor: Option<(u32, u32, u32, u32)> = None;
             // R11: consecutive commands with the same pipeline, texture and
             // scissor whose index spans are contiguous become one draw; the
             // primitives keep their order, so blending is unchanged.
@@ -1883,8 +1886,11 @@ impl UIRenderer {
                 }
             };
 
-            for (command, (start, count)) in
-                self.frame_buffers.draw_commands.iter().zip(command_ranges)
+            for (command, &(start, count)) in self
+                .frame_buffers
+                .draw_commands
+                .iter()
+                .zip(self.frame_buffers.command_ranges.iter())
             {
                 let (pipeline, pipeline_kind) =
                     match (command.texture.is_some(), command.blend_mode) {
@@ -1987,7 +1993,10 @@ impl UIRenderer {
                     }
                 }
 
-                render_pass.set_scissor_rect(scissor.0, scissor.1, scissor.2, scissor.3);
+                if current_scissor != Some(scissor) {
+                    render_pass.set_scissor_rect(scissor.0, scissor.1, scissor.2, scissor.3);
+                    current_scissor = Some(scissor);
+                }
                 pending = Some((key, start, count));
             }
             flush(render_pass, &mut pending, &mut stats);
