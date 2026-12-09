@@ -4,7 +4,9 @@ use super::UpgradeMuxData;
 use crate::common::ascii_string::AsciiString;
 use crate::common::ini::{FieldParse, INI, INIError};
 use crate::common::system::{Snapshotable, Xfer};
-use crate::common::thing::module::{ModuleData, NameKeyType, RadarUpgradeConfig};
+use crate::common::thing::module::{
+    ActiveShroudUpgradeConfig, ModuleData, NameKeyType, RadarUpgradeConfig,
+};
 use std::any::Any;
 
 macro_rules! impl_definition {
@@ -476,3 +478,165 @@ impl WeaponBonusUpgradeModuleData {
 }
 
 impl_definition!(WeaponBonusUpgradeModuleData);
+
+/// Module data describing the science to grant when the upgrade activates.
+#[derive(Debug, Clone)]
+pub struct GrantScienceUpgradeModuleData {
+    module_tag_name_key: NameKeyType,
+    pub upgrade_mux_data: UpgradeMuxData,
+    grant_science_name: AsciiString,
+}
+
+impl Default for GrantScienceUpgradeModuleData {
+    fn default() -> Self {
+        Self {
+            module_tag_name_key: 0,
+            upgrade_mux_data: UpgradeMuxData::default(),
+            grant_science_name: AsciiString::new(),
+        }
+    }
+}
+
+impl GrantScienceUpgradeModuleData {
+    pub fn grant_science_name(&self) -> &AsciiString {
+        &self.grant_science_name
+    }
+
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, GRANT_SCIENCE_UPGRADE_FIELDS)
+    }
+}
+
+impl_definition!(GrantScienceUpgradeModuleData);
+
+fn parse_grant_science_field(
+    _ini: &mut INI,
+    data: &mut GrantScienceUpgradeModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    if tokens.is_empty() {
+        return Err(INIError::InvalidData);
+    }
+    data.grant_science_name = AsciiString::from(tokens[0]);
+    Ok(())
+}
+
+const GRANT_SCIENCE_UPGRADE_FIELDS: &[FieldParse<GrantScienceUpgradeModuleData>] = upgrade_fields!(
+    GrantScienceUpgradeModuleData,
+    FieldParse {
+        token: "GrantScience",
+        parse: parse_grant_science_field,
+    },
+);
+
+/// Module data describing the experience scalar upgrade.
+#[derive(Debug, Clone)]
+pub struct ExperienceScalarUpgradeModuleData {
+    module_tag_name_key: NameKeyType,
+    pub upgrade_mux_data: UpgradeMuxData,
+    add_xp_scalar: f32,
+}
+
+impl Default for ExperienceScalarUpgradeModuleData {
+    fn default() -> Self {
+        Self {
+            module_tag_name_key: 0,
+            upgrade_mux_data: UpgradeMuxData::default(),
+            add_xp_scalar: 0.0,
+        }
+    }
+}
+
+impl ExperienceScalarUpgradeModuleData {
+    pub fn add_xp_scalar(&self) -> f32 {
+        self.add_xp_scalar
+    }
+
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, EXPERIENCE_SCALAR_UPGRADE_FIELDS)
+    }
+}
+
+impl_definition!(ExperienceScalarUpgradeModuleData);
+
+fn parse_add_xp_scalar_field(
+    _ini: &mut INI,
+    data: &mut ExperienceScalarUpgradeModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    if tokens.is_empty() {
+        return Err(INIError::InvalidData);
+    }
+    data.add_xp_scalar = INI::parse_real(tokens[0])?;
+    Ok(())
+}
+
+const EXPERIENCE_SCALAR_UPGRADE_FIELDS: &[FieldParse<ExperienceScalarUpgradeModuleData>] =
+    upgrade_fields!(
+        ExperienceScalarUpgradeModuleData,
+        FieldParse {
+            token: "AddXPScalar",
+            parse: parse_add_xp_scalar_field,
+        },
+    );
+
+/// Module data describing the active shroud upgrade.
+#[derive(Debug, Clone)]
+pub struct ActiveShroudUpgradeModuleData {
+    module_tag_name_key: NameKeyType,
+    pub upgrade_mux_data: UpgradeMuxData,
+    new_shroud_range: f32,
+}
+
+impl Default for ActiveShroudUpgradeModuleData {
+    fn default() -> Self {
+        Self {
+            module_tag_name_key: 0,
+            upgrade_mux_data: UpgradeMuxData::default(),
+            new_shroud_range: 0.0,
+        }
+    }
+}
+
+impl ActiveShroudUpgradeModuleData {
+    pub fn new_shroud_range(&self) -> f32 {
+        self.new_shroud_range
+    }
+
+    pub fn set_new_shroud_range(&mut self, range: f32) {
+        self.new_shroud_range = range;
+    }
+
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, ACTIVE_SHROUD_UPGRADE_FIELDS)
+    }
+}
+
+impl_definition!(
+    ActiveShroudUpgradeModuleData,
+    fn get_active_shroud_upgrade_config(&self) -> Option<ActiveShroudUpgradeConfig> {
+        Some(ActiveShroudUpgradeConfig {
+            new_shroud_range: self.new_shroud_range,
+        })
+    },
+);
+
+fn parse_new_shroud_range_field(
+    _ini: &mut INI,
+    data: &mut ActiveShroudUpgradeModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    if tokens.is_empty() {
+        return Err(INIError::InvalidData);
+    }
+    data.new_shroud_range = INI::parse_real(tokens[0])?;
+    Ok(())
+}
+
+const ACTIVE_SHROUD_UPGRADE_FIELDS: &[FieldParse<ActiveShroudUpgradeModuleData>] = upgrade_fields!(
+    ActiveShroudUpgradeModuleData,
+    FieldParse {
+        token: "NewShroudRange",
+        parse: parse_new_shroud_range_field,
+    },
+);

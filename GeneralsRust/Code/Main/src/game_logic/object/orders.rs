@@ -749,10 +749,17 @@ impl Object {
             return;
         }
         if self.applied_upgrades.insert(upgrade.to_string()) {
-            if let Some(add) =
-                crate::game_logic::host_unit_training::add_xp_scalar_for_upgrade(upgrade)
+            // Admitted templates govern XP scalars via ExperienceScalarUpgrade
+            // in the ordered mux; only unadmitted non-structure templates use
+            // the legacy Upgrade_AmericaAdvancedTraining name peel.
+            if self.get_template().receiving_client_template.is_none()
+                && !self.is_kind_of(KindOf::Structure)
             {
-                self.add_experience_scalar(add);
+                if let Some(add) =
+                    crate::game_logic::host_unit_training::add_xp_scalar_for_upgrade(upgrade)
+                {
+                    self.add_experience_scalar(add);
+                }
             }
         }
     }

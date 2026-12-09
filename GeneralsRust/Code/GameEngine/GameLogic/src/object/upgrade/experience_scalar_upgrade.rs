@@ -1,64 +1,13 @@
 #[cfg(test)]
 use std::sync::Arc;
+#[cfg(test)]
+use crate::common::Real;
 
-use crate::common::{LegacyModuleData, ObjectID, Real, UpgradeMaskType};
-use crate::object::upgrade::upgrade_module::{UpgradeMuxData, mux_can_upgrade, mux_reset_upgrade};
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use crate::common::{ObjectID, UpgradeMaskType};
+use crate::object::upgrade::upgrade_module::{mux_can_upgrade, mux_reset_upgrade};
 use game_engine::common::system::{Snapshotable, Xfer};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
-
-/// Module data describing the experience scalar upgrade.
-#[derive(Debug, Clone)]
-pub struct ExperienceScalarUpgradeModuleData {
-    module_tag_name_key: NameKeyType,
-    pub upgrade_mux_data: UpgradeMuxData,
-    add_xp_scalar: Real,
-}
-
-impl Default for ExperienceScalarUpgradeModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            upgrade_mux_data: UpgradeMuxData::default(),
-            add_xp_scalar: 0.0,
-        }
-    }
-}
-
-impl ExperienceScalarUpgradeModuleData {
-    pub fn add_xp_scalar(&self) -> Real {
-        self.add_xp_scalar
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, EXPERIENCE_SCALAR_UPGRADE_FIELDS)
-    }
-}
-
-crate::impl_legacy_module_data_with_key_field!(
-    ExperienceScalarUpgradeModuleData,
-    module_tag_name_key
-);
-
-impl Snapshotable for ExperienceScalarUpgradeModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
+pub use game_engine::common::system::upgrade::ExperienceScalarUpgradeModuleData;
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataView, NameKeyType};
 
 /// Upgrade module that increases XP gain rate on the owning object.
 pub struct ExperienceScalarUpgrade {
@@ -146,36 +95,15 @@ impl ExperienceScalarUpgrade {
     }
 }
 
-impl ExperienceScalarUpgradeModuleData {
-    pub(crate) fn apply_to_object(&self, owner: &mut crate::object::Object) {
-        // ExperienceScalarUpgrade.cpp:59–66 adds to this owner's existing scalar.
-        let _ = owner.with_experience_tracker_mut(|tracker| {
-            tracker.set_experience_scalar(tracker.get_experience_scalar() + self.add_xp_scalar);
-        });
-    }
+pub(crate) fn apply_to_object(
+    data: &ExperienceScalarUpgradeModuleData,
+    owner: &mut crate::object::Object,
+) {
+    // ExperienceScalarUpgrade.cpp:59–66 adds to this owner's existing scalar.
+    let _ = owner.with_experience_tracker_mut(|tracker| {
+        tracker.set_experience_scalar(tracker.get_experience_scalar() + data.add_xp_scalar());
+    });
 }
-
-fn parse_add_xp_scalar_field(
-    _ini: &mut INI,
-    data: &mut ExperienceScalarUpgradeModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    data.add_xp_scalar = tokens[0]
-        .parse::<Real>()
-        .map_err(|_| INIError::InvalidData)?;
-    Ok(())
-}
-
-crate::impl_upgrade_mux_field_parsers!(ExperienceScalarUpgradeModuleData);
-
-const EXPERIENCE_SCALAR_UPGRADE_FIELDS: &[FieldParse<ExperienceScalarUpgradeModuleData>] =
-    crate::upgrade_mux_field_table!(FieldParse {
-        token: "AddXPScalar",
-        parse: parse_add_xp_scalar_field,
-    },);
 
 #[cfg(test)]
 #[path = "experience_scalar_upgrade/tests.rs"]

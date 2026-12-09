@@ -2,12 +2,13 @@
 use super::*;
 use crate::game_logic::thing::ReceivingClientTemplate;
 use game_engine::common::system::upgrade::{
-    ArmorUpgradeModuleData, CommandSetUpgradeModuleData, MaxHealthUpgradeModuleData,
-    ModelConditionUpgradeModuleData, ObjectCreationUpgradeDefinition, PassengersFireUpgradeModuleData,
-    PowerPlantUpgradeModuleData,
-    RadarUpgradeModuleData, ReplaceObjectUpgradeModuleData, StatusBitsUpgradeModuleData,
-    StealthUpgradeModuleData, SubObjectsUpgradeModuleData, UpgradeMask, UpgradeMuxDefinition,
-    WeaponBonusUpgradeModuleData, WeaponSetUpgradeModuleData,
+    ActiveShroudUpgradeModuleData, ArmorUpgradeModuleData, CommandSetUpgradeModuleData,
+    ExperienceScalarUpgradeModuleData, GrantScienceUpgradeModuleData, MaxHealthUpgradeModuleData,
+    ModelConditionUpgradeModuleData, ObjectCreationUpgradeDefinition,
+    PassengersFireUpgradeModuleData, PowerPlantUpgradeModuleData, RadarUpgradeModuleData,
+    ReplaceObjectUpgradeModuleData, StatusBitsUpgradeModuleData, StealthUpgradeModuleData,
+    SubObjectsUpgradeModuleData, UpgradeMask, UpgradeMuxDefinition, WeaponBonusUpgradeModuleData,
+    WeaponSetUpgradeModuleData,
 };
 use generals_sim::upgrade::UpgradeConditions;
 
@@ -40,6 +41,39 @@ struct AuthoredMaxHealthUpgrade {
 impl AuthoredMaxHealthUpgrade {
     fn executed_key(&self) -> String {
         format!("MaxHealthUpgrade#{}", self.source_index)
+    }
+}
+
+struct AuthoredGrantScienceUpgrade {
+    source_index: usize,
+    data: ModuleDataView<GrantScienceUpgradeModuleData>,
+}
+
+impl AuthoredGrantScienceUpgrade {
+    fn executed_key(&self) -> String {
+        format!("GrantScienceUpgrade#{}", self.source_index)
+    }
+}
+
+struct AuthoredExperienceScalarUpgrade {
+    source_index: usize,
+    data: ModuleDataView<ExperienceScalarUpgradeModuleData>,
+}
+
+impl AuthoredExperienceScalarUpgrade {
+    fn executed_key(&self) -> String {
+        format!("ExperienceScalarUpgrade#{}", self.source_index)
+    }
+}
+
+struct AuthoredActiveShroudUpgrade {
+    source_index: usize,
+    data: ModuleDataView<ActiveShroudUpgradeModuleData>,
+}
+
+impl AuthoredActiveShroudUpgrade {
+    fn executed_key(&self) -> String {
+        format!("ActiveShroudUpgrade#{}", self.source_index)
     }
 }
 
@@ -152,6 +186,9 @@ enum AuthoredOrderedUpgrade {
     Radar(AuthoredRadarUpgrade),
     PassengersFire(AuthoredPassengersFireUpgrade),
     MaxHealth(AuthoredMaxHealthUpgrade),
+    GrantScience(AuthoredGrantScienceUpgrade),
+    ExperienceScalar(AuthoredExperienceScalarUpgrade),
+    ActiveShroud(AuthoredActiveShroudUpgrade),
     Weapon(AuthoredWeaponUpgrade),
 }
 
@@ -190,6 +227,9 @@ impl AuthoredOrderedUpgrade {
             Self::CommandSet(module) => object.applied_upgrades.contains(&module.executed_key()),
             Self::PassengersFire(module) => object.applied_upgrades.contains(&module.executed_key()),
             Self::MaxHealth(module) => object.applied_upgrades.contains(&module.executed_key()),
+            Self::GrantScience(module) => object.applied_upgrades.contains(&module.executed_key()),
+            Self::ExperienceScalar(module) => object.applied_upgrades.contains(&module.executed_key()),
+            Self::ActiveShroud(module) => object.applied_upgrades.contains(&module.executed_key()),
             Self::Weapon(module) => object.applied_upgrades.contains(&module.executed_key()),
         }
     }
@@ -214,6 +254,9 @@ impl AuthoredOrderedUpgrade {
             Self::Radar(module) => f(&module.data.read().upgrade_mux_data.definition),
             Self::PassengersFire(module) => f(&module.data.read().upgrade_mux_data.definition),
             Self::MaxHealth(module) => f(&module.data.read().upgrade_mux_data.definition),
+            Self::GrantScience(module) => f(&module.data.read().upgrade_mux_data.definition),
+            Self::ExperienceScalar(module) => f(&module.data.read().upgrade_mux_data.definition),
+            Self::ActiveShroud(module) => f(&module.data.read().upgrade_mux_data.definition),
             Self::Weapon(module) => f(&module.mux.read()),
         }
     }
@@ -354,6 +397,24 @@ impl GameLogic {
                     let data = upgrade_data_view::<MaxHealthUpgradeModuleData>(&module.data)?;
                     return Some(AuthoredOrderedUpgrade::MaxHealth(
                         AuthoredMaxHealthUpgrade { source_index, data }
+                    ));
+                }
+                if module.name.as_str().eq_ignore_ascii_case("GrantScienceUpgrade") {
+                    let data = upgrade_data_view::<GrantScienceUpgradeModuleData>(&module.data)?;
+                    return Some(AuthoredOrderedUpgrade::GrantScience(
+                        AuthoredGrantScienceUpgrade { source_index, data }
+                    ));
+                }
+                if module.name.as_str().eq_ignore_ascii_case("ExperienceScalarUpgrade") {
+                    let data = upgrade_data_view::<ExperienceScalarUpgradeModuleData>(&module.data)?;
+                    return Some(AuthoredOrderedUpgrade::ExperienceScalar(
+                        AuthoredExperienceScalarUpgrade { source_index, data }
+                    ));
+                }
+                if module.name.as_str().eq_ignore_ascii_case("ActiveShroudUpgrade") {
+                    let data = upgrade_data_view::<ActiveShroudUpgradeModuleData>(&module.data)?;
+                    return Some(AuthoredOrderedUpgrade::ActiveShroud(
+                        AuthoredActiveShroudUpgrade { source_index, data }
                     ));
                 }
                 if module.name.as_str().eq_ignore_ascii_case("WeaponSetUpgrade") {
@@ -655,6 +716,45 @@ impl GameLogic {
                     }
                     Ok(())
                 }
+                AuthoredOrderedUpgrade::GrantScience(module) => {
+                    // GrantScienceUpgrade.cpp:66-80: grant whatever GrantScience names
+                    // to the controlling player.
+                    let science = module
+                        .data
+                        .read()
+                        .grant_science_name()
+                        .as_str()
+                        .trim()
+                        .to_owned();
+                    if !science.is_empty() && !science.eq_ignore_ascii_case("None") {
+                        let owner = self
+                            .objects
+                            .get(&object_id)
+                            .and_then(|object| self.player_owner_for_host_object(object));
+                        if let Some(owner) = owner {
+                            if let Some(player) = self.players.get_mut(&owner) {
+                                if player.unlock_science(&science) {
+                                    self.replace_grant_command_upgrades.record_science(&science);
+                                }
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+                AuthoredOrderedUpgrade::ExperienceScalar(module) => {
+                    // ExperienceScalarUpgrade.cpp:52-62: add m_addXPScalar to existing scalar.
+                    let add = module.data.read().add_xp_scalar();
+                    if let Some(object) = self.objects.get_mut(&object_id) {
+                        object.add_experience_scalar(add);
+                    }
+                    Ok(())
+                }
+                AuthoredOrderedUpgrade::ActiveShroud(module) => {
+                    // ActiveShroudUpgrade.cpp:58-66: setShroudRange + handlePartitionCellMaintenance.
+                    let range = module.data.read().new_shroud_range();
+                    self.apply_active_shroud_upgrade(object_id, range);
+                    Ok(())
+                }
                 AuthoredOrderedUpgrade::Weapon(module) => {
                     match module.kind {
                         AuthoredWeaponUpgradeKind::Set => {
@@ -772,6 +872,15 @@ impl GameLogic {
                             object.applied_upgrades.insert(module.executed_key());
                         }
                         AuthoredOrderedUpgrade::MaxHealth(module) => {
+                            object.applied_upgrades.insert(module.executed_key());
+                        }
+                        AuthoredOrderedUpgrade::GrantScience(module) => {
+                            object.applied_upgrades.insert(module.executed_key());
+                        }
+                        AuthoredOrderedUpgrade::ExperienceScalar(module) => {
+                            object.applied_upgrades.insert(module.executed_key());
+                        }
+                        AuthoredOrderedUpgrade::ActiveShroud(module) => {
                             object.applied_upgrades.insert(module.executed_key());
                         }
                         AuthoredOrderedUpgrade::Weapon(module) => {
@@ -968,6 +1077,18 @@ impl GameLogic {
                         }
                         Some(AuthoredOrderedUpgrade::MaxHealth(module)) => {
                             // Object.cpp:4491-4503 resets execution, not health.
+                            object.applied_upgrades.remove(&module.executed_key());
+                        }
+                        Some(AuthoredOrderedUpgrade::GrantScience(module)) => {
+                            // C++ resetUpgrade clears execution without revoking granted science.
+                            object.applied_upgrades.remove(&module.executed_key());
+                        }
+                        Some(AuthoredOrderedUpgrade::ExperienceScalar(module)) => {
+                            // C++ resetUpgrade clears execution without undoing added scalar.
+                            object.applied_upgrades.remove(&module.executed_key());
+                        }
+                        Some(AuthoredOrderedUpgrade::ActiveShroud(module)) => {
+                            // C++ resetUpgrade clears execution without reverting shroud range.
                             object.applied_upgrades.remove(&module.executed_key());
                         }
                         Some(AuthoredOrderedUpgrade::Weapon(module)) => {

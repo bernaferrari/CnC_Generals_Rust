@@ -889,7 +889,12 @@ impl Object {
                             &data.read(), self, loading_map,
                         )
                     }
-                    PreparedUpgrade::ExperienceScalar(data) => data.read().apply_to_object(self),
+                    PreparedUpgrade::ExperienceScalar(data) => {
+                        crate::object::upgrade::experience_scalar_upgrade::apply_to_object(
+                            &data.read(),
+                            self,
+                        );
+                    }
                     PreparedUpgrade::WeaponBonus(_) => {
                         crate::object::upgrade::weapon_bonus_upgrade::apply_to_object(self);
                     }

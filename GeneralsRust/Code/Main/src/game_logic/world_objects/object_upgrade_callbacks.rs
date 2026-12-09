@@ -390,20 +390,23 @@ impl GameLogic {
             presentation_effects,
         );
 
-        // C++ GrantScienceUpgrade residual.
-        if let Some(science) =
-            crate::game_logic::host_replace_object_upgrade::grant_science_for_upgrade(upgrade)
-                .filter(|_| status_upgrade_first_give)
-        {
-            let owner = self
-                .objects
-                .get(&object_id)
-                .filter(|object| self.live_draw_playback_identity(object) == identity)
-                .and_then(|object| object.owner_player_id);
-            if let Some(owner) = owner {
-                if let Some(player) = self.players.get_mut(&owner) {
-                    if player.unlock_science(science) {
-                        self.replace_grant_command_upgrades.record_science(science);
+        // C++ GrantScienceUpgrade residual (only for unadmitted legacy templates;
+        // admitted templates run authored GrantScienceUpgrade modules via the ordered mux).
+        if !has_admitted_upgrade_roster {
+            if let Some(science) =
+                crate::game_logic::host_replace_object_upgrade::grant_science_for_upgrade(upgrade)
+                    .filter(|_| status_upgrade_first_give)
+            {
+                let owner = self
+                    .objects
+                    .get(&object_id)
+                    .filter(|object| self.live_draw_playback_identity(object) == identity)
+                    .and_then(|object| object.owner_player_id);
+                if let Some(owner) = owner {
+                    if let Some(player) = self.players.get_mut(&owner) {
+                        if player.unlock_science(science) {
+                            self.replace_grant_command_upgrades.record_science(science);
+                        }
                     }
                 }
             }
@@ -469,3 +472,5 @@ mod replace_position_owner_tests;
 mod visual_upgrade_tests;
 #[cfg(test)]
 mod stealth_upgrade_tests;
+#[cfg(test)]
+mod upgrade_mux_parity_tests;

@@ -2703,9 +2703,9 @@ impl GameLogic {
             );
             self.verify_factory_birth(id, birth)?;
 
-            if !starts_under_construction {
-                // C++ ExperienceScalarUpgrade after player Upgrade_AmericaAdvancedTraining:
-                // Object::updateUpgradeModules on create fires AddXPScalar for later spawns.
+            if !starts_under_construction && !self.has_admitted_upgrade_roster(id) {
+                // Legacy unadmitted fallback for Upgrade_AmericaAdvancedTraining:
+                // admitted templates run ExperienceScalarUpgrade in the ordered mux.
                 {
                     use crate::game_logic::host_unit_training::{
                         UPGRADE_AMERICA_ADVANCED_TRAINING, sciences_include_advanced_training,

@@ -1,68 +1,18 @@
-use crate::common::{AsciiString, ObjectID, UpgradeMaskType};
+use crate::common::{ObjectID, UpgradeMaskType};
 use crate::modules::UpgradeModuleInterface;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::upgrade::upgrade_module::{
-    UpgradeMuxData, mux_can_upgrade, mux_give_self_upgrade_for_object,
+    mux_can_upgrade, mux_give_self_upgrade_for_object,
 };
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::rts::{SCIENCE_INVALID, ScienceType, get_science_store};
 use game_engine::common::system::{Snapshotable, Xfer};
-use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
+pub use game_engine::common::system::upgrade::GrantScienceUpgradeModuleData;
+use game_engine::common::thing::module::{Module, NameKeyType};
 
 /// Wave 448: host-only path has no dual-world factory objects.
 #[inline]
 fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
-}
-
-/// Module data describing the science to grant when the upgrade activates.
-#[derive(Debug, Clone)]
-pub struct GrantScienceUpgradeModuleData {
-    module_tag_name_key: NameKeyType,
-    pub upgrade_mux_data: UpgradeMuxData,
-    grant_science_name: AsciiString,
-}
-
-impl Default for GrantScienceUpgradeModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            upgrade_mux_data: UpgradeMuxData::default(),
-            grant_science_name: AsciiString::default(),
-        }
-    }
-}
-
-impl GrantScienceUpgradeModuleData {
-    pub fn grant_science_name(&self) -> &AsciiString {
-        &self.grant_science_name
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, GRANT_SCIENCE_UPGRADE_FIELDS)
-    }
-}
-
-crate::impl_legacy_module_data_with_key_field!(GrantScienceUpgradeModuleData, module_tag_name_key);
-
-impl Snapshotable for GrantScienceUpgradeModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
 }
 
 /// Upgrade module that grants a science to the owning player.
@@ -198,23 +148,3 @@ impl UpgradeModuleInterface for GrantScienceUpgrade {
         );
     }
 }
-
-fn parse_grant_science_field(
-    _ini: &mut INI,
-    data: &mut GrantScienceUpgradeModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    data.grant_science_name = AsciiString::from(tokens[0]);
-    Ok(())
-}
-
-crate::impl_upgrade_mux_field_parsers!(GrantScienceUpgradeModuleData);
-
-const GRANT_SCIENCE_UPGRADE_FIELDS: &[FieldParse<GrantScienceUpgradeModuleData>] =
-    crate::upgrade_mux_field_table!(FieldParse {
-        token: "GrantScience",
-        parse: parse_grant_science_field,
-    },);

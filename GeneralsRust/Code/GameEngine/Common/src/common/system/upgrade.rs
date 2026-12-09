@@ -20,12 +20,13 @@ pub use center::{
 };
 pub use mask::{UPGRADE_MAX_COUNT, UpgradeMask};
 pub use module_data::{
-    ArmorUpgradeModuleData, CommandSetUpgradeModuleData, CostModifierUpgradeModuleData,
-    MaxHealthChangeType, MaxHealthUpgradeModuleData, ModelConditionUpgradeModuleData,
-    ObjectCreationUpgradeDefinition, PassengersFireUpgradeModuleData, PowerPlantUpgradeModuleData,
-    RadarUpgradeModuleData, ReplaceObjectUpgradeModuleData, StatusBitsUpgradeModuleData,
-    StealthUpgradeModuleData, SubObjectsUpgradeModuleData, WeaponBonusUpgradeModuleData,
-    WeaponSetUpgradeModuleData,
+    ActiveShroudUpgradeModuleData, ArmorUpgradeModuleData, CommandSetUpgradeModuleData,
+    CostModifierUpgradeModuleData, ExperienceScalarUpgradeModuleData,
+    GrantScienceUpgradeModuleData, MaxHealthChangeType, MaxHealthUpgradeModuleData,
+    ModelConditionUpgradeModuleData, ObjectCreationUpgradeDefinition,
+    PassengersFireUpgradeModuleData, PowerPlantUpgradeModuleData, RadarUpgradeModuleData,
+    ReplaceObjectUpgradeModuleData, StatusBitsUpgradeModuleData, StealthUpgradeModuleData,
+    SubObjectsUpgradeModuleData, WeaponBonusUpgradeModuleData, WeaponSetUpgradeModuleData,
 };
 pub use mux::{UpgradeMuxData, UpgradeMuxDefinition};
 pub use template::{UpgradeTemplate, UpgradeType};
