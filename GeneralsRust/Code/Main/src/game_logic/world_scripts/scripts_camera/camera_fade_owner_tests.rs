@@ -133,7 +133,7 @@ fn native_fade_freezes_actual_authored_receiver_without_global_selection_or_cloc
             assert_eq!(freeze(&mut peer).intensity, 0.75);
             let builder = crate::save_load::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&first).unwrap();
-            let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+            let encoded = generals_save::codec::encode(&snapshot).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
             // The positional legacy body remains unchanged; its framed SESC

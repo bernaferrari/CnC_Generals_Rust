@@ -65,7 +65,7 @@ fn receiving_side_lists_keep_order_owner_and_ai_save_continuation() {
     );
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let mut restored = build_world("SecondBuilding");
     builder
@@ -96,7 +96,7 @@ fn receiving_replay_observer_keeps_local_identity_through_peer_reset_and_restore
     assert!(owner.get_player(id).unwrap().is_observer);
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let mut restored = GameLogic::new();
     restored.install_replay_observer_side();

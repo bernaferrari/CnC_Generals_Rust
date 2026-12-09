@@ -181,7 +181,7 @@ fn same_template_overrides_follow_actions_eligibility_frame_reset_and_encoded_re
                 button: None,
             })
     );
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _) = fixture();
     builder

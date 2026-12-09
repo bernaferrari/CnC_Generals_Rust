@@ -1538,8 +1538,8 @@ mod retained_upgrade_entry_tests {
         ));
         let (_, id) = original.ready_upgrade_entry(1.0).unwrap();
         assert_ne!(id, 0);
-        let bytes = bincode_legacy::serialize(&original).unwrap();
-        let mut restored: BuildingData = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&original).unwrap();
+        let mut restored: BuildingData = generals_save::codec::decode_exact(&bytes).unwrap();
         assert_eq!(restored.production_queue[0].runtime_entry_identity, 0);
         let (_, admitted) = restored.ready_upgrade_entry(1.0).unwrap();
         assert_ne!(admitted, 0);

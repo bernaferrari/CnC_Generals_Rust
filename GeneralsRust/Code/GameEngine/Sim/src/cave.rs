@@ -393,9 +393,9 @@ mod tests {
 
         let first = populated(false);
         let second = populated(true);
-        let bytes = bincode_legacy::serialize(&first).unwrap();
-        assert_eq!(bytes, bincode_legacy::serialize(&second).unwrap());
-        let mut restored: CaveSystem = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&first).unwrap();
+        assert_eq!(bytes, generals_save::codec::encode(&second).unwrap());
+        let mut restored: CaveSystem = generals_save::codec::decode_exact(&bytes).unwrap();
         assert_eq!(
             restored.cave_ids_for_index(0),
             vec![ObjectId(101), ObjectId(100)]

@@ -59,7 +59,7 @@ fn authored_identity_and_default_team_survive_actual_encoded_restore() {
     source.get_player_mut(1).unwrap().name = "Different Label".into();
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = world("Receiving Labels");
     restored.clear_all_players();

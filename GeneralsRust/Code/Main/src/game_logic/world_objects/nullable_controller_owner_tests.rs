@@ -68,7 +68,7 @@ fn actual_encoded_no_team_controller_continuation_does_not_acquire_a_peer_factio
     source.try_add_object(object).unwrap();
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = world();
     builder

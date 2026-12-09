@@ -109,14 +109,3 @@ fn exact_original_garrison_player_roundtrips_independent_of_faction() {
     assert_eq!(data.original_team, Some(Team::USA));
     assert_eq!(data.original_garrison_player_id, Some(7));
 }
-
-#[test]
-fn typed_world_rejects_previous_incomplete_identity_body_before_write() {
-    use crate::save_load::SaveLoadError;
-    let mut snapshot = WorldSnapshot::default();
-    snapshot.version = 32;
-    assert!(matches!(
-        snapshot.to_bytes(),
-        Err(SaveLoadError::VersionMismatch { actual: 32, .. })
-    ));
-}

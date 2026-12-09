@@ -204,6 +204,7 @@ fn mapless_bad_companion_and_late_snapshot_failure_preserve_live_grid_factory_an
                         &info,
                         None,
                         Some(&payload),
+                        None,
                         SAVED_GAME_MODE_NONE,
                         &game_engine::System::CampaignManagerXferState::default(),
                         MapAdmissionIntent::Mapless,
@@ -240,7 +241,7 @@ fn mapless_bad_companion_and_late_snapshot_failure_preserve_live_grid_factory_an
 }
 
 fn copy_snapshot(snapshot: &WorldSnapshot) -> WorldSnapshot {
-    bincode_legacy::deserialize(&bincode_legacy::serialize(snapshot).unwrap()).unwrap()
+    generals_save::codec::decode_exact(&generals_save::codec::encode(snapshot).unwrap()).unwrap()
 }
 
 #[test]

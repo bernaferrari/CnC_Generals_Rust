@@ -401,12 +401,12 @@ fn receiving_native_draw_phase_and_retirement_use_equal_id_local_owners() {
     );
     first.set_frame(39);
     assert!(first.admit_native_draw_frame(false));
-    let before = bincode_legacy::serialize(&particles.capture_archive()).unwrap();
+    let before = generals_save::codec::encode(&particles.capture_archive()).unwrap();
     let mut failed_candidate = GameClient::new().unwrap();
     assert!(failed_candidate.restore_from_archive(&invalid_drawable_archive()).is_err());
     drop(failed_candidate);
     assert_eq!(
-        bincode_legacy::serialize(&particles.capture_archive()).unwrap(),
+        generals_save::codec::encode(&particles.capture_archive()).unwrap(),
         before
     );
     peer.retire_native_drawable_particles_with_services(None, &mut peer_particles);
@@ -423,7 +423,7 @@ fn receiving_native_draw_phase_and_retirement_use_equal_id_local_owners() {
     peer.try_invalidate_presentation_drawable_world().unwrap();
     assert!(peer.find_drawable_by_id(peer_id).is_none());
     assert_eq!(
-        bincode_legacy::serialize(&particles.capture_archive()).unwrap(),
+        generals_save::codec::encode(&particles.capture_archive()).unwrap(),
         before,
         "peer retirement/invalidation leaves receiving A unchanged"
     );

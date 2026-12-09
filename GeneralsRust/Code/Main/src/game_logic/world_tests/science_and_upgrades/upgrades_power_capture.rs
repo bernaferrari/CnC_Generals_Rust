@@ -442,7 +442,7 @@ fn authored_plant_bonuses_reach_the_receiving_grid_at_each_callback() {
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     builder
         .restore_from_snapshot(&decoded, &mut restored)
@@ -544,7 +544,7 @@ fn disabled_plant_callbacks_keep_signed_credits_through_capture_and_recovery() {
         .restore_from_snapshot(&control_snapshot, &mut restored_control)
         .unwrap();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     builder
         .restore_from_snapshot(&decoded, &mut restored)

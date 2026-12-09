@@ -203,7 +203,7 @@ fn encoded_world_radius_reconstruction_allocates_only_in_receiving_client() {
     }
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::decode_bincode_world_snapshot(&bytes).unwrap();
     // Generic snapshot replacement operates on a detached candidate; the
     // source's live native actor/client resources stay active throughout.

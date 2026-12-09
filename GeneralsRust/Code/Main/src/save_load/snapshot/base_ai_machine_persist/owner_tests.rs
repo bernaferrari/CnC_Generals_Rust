@@ -114,7 +114,7 @@ fn actual_guard_world_native_round_trip_and_reset_keep_peer_owner_unchanged() {
     let factory = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = factory.create_world_snapshot(&source).unwrap();
     let decoded: crate::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&bincode_legacy::serialize(&snapshot).unwrap()).unwrap();
+        generals_save::codec::decode_exact(&generals_save::codec::encode(&snapshot).unwrap()).unwrap();
     let (mut receiving, receiving_actor) = world();
     assert_eq!(actor, receiving_actor);
     factory
@@ -167,7 +167,7 @@ fn actual_hunt_command_preserves_parent_and_scan_in_receiving_native_owner() {
     let factory = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = factory.create_world_snapshot(&source).unwrap();
     let decoded: crate::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&bincode_legacy::serialize(&snapshot).unwrap()).unwrap();
+        generals_save::codec::decode_exact(&generals_save::codec::encode(&snapshot).unwrap()).unwrap();
     let (mut receiving, receiving_actor) = world();
     factory
         .restore_from_snapshot(&decoded, &mut receiving)
@@ -211,7 +211,7 @@ fn invalid_retained_parent_is_rejected_before_typed_world_restore() {
         "goals": invalid["goals"].clone(),
     });
     payload.continuation = Some(serde_json::from_value(invalid).unwrap());
-    let wire = bincode::serde::encode_to_vec(&snapshot, bincode::config::legacy()).unwrap();
+    let wire = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&wire).unwrap();
     let (mut receiving, receiving_actor) = world();
     receiving.set_current_frame(77);

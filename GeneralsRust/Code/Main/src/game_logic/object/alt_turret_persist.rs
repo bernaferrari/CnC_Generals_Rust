@@ -130,8 +130,8 @@ mod tests {
         rt.did_fire = true;
         rt.move_loop_playing = true;
         let envelope = src.capture_object_lifecycle().unwrap();
-        let bytes = bincode_legacy::serialize(&envelope).unwrap();
-        let envelope = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&envelope).unwrap();
+        let envelope = generals_save::codec::decode_exact(&bytes).unwrap();
         let mut dst = alt_owner();
         dst.apply_object_lifecycle(&envelope).unwrap();
         let ai = dst.alt_turret_ai.as_ref().unwrap();

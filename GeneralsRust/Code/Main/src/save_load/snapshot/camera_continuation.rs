@@ -101,12 +101,12 @@ mod tests {
             .create_world_snapshot(&world)
             .unwrap();
         let expected = world.capture_camera_continuation().unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-        let snapshot: super::super::WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
+        let snapshot: super::super::WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         assert_eq!(
-            bincode_legacy::serialize(&snapshot.camera_continuation.as_ref().unwrap().logic)
+            generals_save::codec::encode(&snapshot.camera_continuation.as_ref().unwrap().logic)
                 .unwrap(),
-            bincode_legacy::serialize(&world.capture_logic_camera_continuation().unwrap()).unwrap()
+            generals_save::codec::encode(&world.capture_logic_camera_continuation().unwrap()).unwrap()
         );
         let mut restored = GameLogic::new();
         super::super::SnapshotBuilder::new()

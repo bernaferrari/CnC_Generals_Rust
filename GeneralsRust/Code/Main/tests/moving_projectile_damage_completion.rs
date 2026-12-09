@@ -114,8 +114,8 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     let deadline = original.next_damage_fx_time;
     let damage_type = original.last_damage_fx_done;
     let after_impact = builder.create_world_snapshot(&running.world).unwrap();
-    let encoded = bincode_legacy::serialize(&after_impact).unwrap();
-    let decoded = bincode_legacy::deserialize(&encoded).unwrap();
+    let encoded = generals_save::codec::encode(&after_impact).unwrap();
+    let decoded = generals_save::codec::decode_exact(&encoded).unwrap();
     let mut after_load = make(THROTTLE_MS);
     builder
         .restore_from_snapshot(&decoded, &mut after_load.world)
@@ -124,7 +124,7 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     assert_eq!(loaded.next_damage_fx_time, deadline);
     assert_eq!(loaded.last_damage_fx_done, damage_type);
     let mut invalid = builder.create_world_snapshot(&running.world).unwrap();
-    invalid.version = u32::MAX;
+    invalid.audio_policy.policy.volumes.sound = f32::NAN;
     let before = after_load.world.get_current_frame();
     assert!(
         builder
@@ -966,8 +966,8 @@ fn projectile_suicide_applies_to_the_shell_inside_its_blast() {
 
         let builder = generals_main::save_load::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&f.world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-        let decoded = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
+        let decoded = generals_save::codec::decode_exact(&bytes).unwrap();
         let mut restored = make();
         builder
             .restore_from_snapshot(&decoded, &mut restored.world)
@@ -1465,9 +1465,9 @@ fn moving_directional_splash_uses_projectile_pose_and_receiving_weapon_angle() {
     narrow.accept();
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&narrow.world).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded: generals_main::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&encoded).unwrap();
+        generals_save::codec::decode_exact(&encoded).unwrap();
     let (candidate, _) = world(0.1);
     let mut restored = candidate.world;
     builder

@@ -287,9 +287,9 @@ mod tests {
         assert_eq!(registry.take_due_die_fx(id, 0), 0);
         assert_eq!(registry.take_due_die_ocl(id, 8), 0);
         registry.mark_death(id, u32::MAX - 3);
-        let encoded = bincode_legacy::serialize(&registry).unwrap();
+        let encoded = generals_save::codec::encode(&registry).unwrap();
         let mut restored: HostBridgeBehaviorRegistry =
-            bincode_legacy::deserialize(&encoded).unwrap();
+            generals_save::codec::decode_exact(&encoded).unwrap();
         assert_eq!(restored.take_due_die_fx(id, 4), 1);
         assert_eq!(restored.take_due_die_ocl(id, 4), 1);
         assert_eq!(restored.take_due_die_fx(id, 4), 0);

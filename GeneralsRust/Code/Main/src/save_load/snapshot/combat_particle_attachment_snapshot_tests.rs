@@ -87,7 +87,7 @@ fn malformed_combat_particle_save_leaves_the_receiving_world_unchanged() {
         let mut corrupt = builder.create_world_snapshot(&world).unwrap();
         change(&mut corrupt.combat_particles.systems[0]);
         assert!(corrupt.to_bytes().is_err());
-        let encoded = bincode_legacy::serialize(&corrupt).unwrap();
+        let encoded = generals_save::codec::encode(&corrupt).unwrap();
         assert!(WorldSnapshot::from_bytes(&encoded).is_err());
         assert!(builder.restore_from_snapshot(&corrupt, &mut receiver).is_err());
         assert_eq!(receiver.get_current_frame(), 77);

@@ -285,7 +285,7 @@ fn actual_body_death_and_encoded_restore_keep_output_on_the_receiver() {
             assert_eq!(id, pid);
             let builder = crate::save_load::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&owner).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             running(&mut owner, id, Vec3::new(17., 0., 25.));

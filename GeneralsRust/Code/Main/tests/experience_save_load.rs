@@ -216,26 +216,21 @@ fn missing_or_invalid_experience_is_not_a_recovery_sentinel() {
         serde_json::from_value::<generals_main::save_load::ObjectSnapshot>(object_json).is_err()
     );
 
-    let config = bincode::config::legacy();
-    let bytes = bincode::serde::encode_to_vec(
-        Experience { current: 10.0, level: VeterancyLevel::Veteran },
-        config,
-    ).unwrap();
+    let bytes = generals_save::codec::encode(&Experience {
+        current: 10.0,
+        level: VeterancyLevel::Veteran,
+    })
+    .unwrap();
     let mut invalid = bytes.clone();
-    invalid[4..].copy_from_slice(&99u32.to_le_bytes());
-    assert!(bincode::serde::decode_from_slice::<Experience, _>(&invalid, config).is_err());
+    invalid[4] = 99;
+    assert!(generals_save::codec::decode_exact::<Experience>(&invalid).is_err());
     for length in 0..bytes.len() {
-        assert!(
-            bincode::serde::decode_from_slice::<Experience, _>(&bytes[..length], config).is_err()
-        );
+        assert!(generals_save::codec::decode_exact::<Experience>(&bytes[..length]).is_err());
     }
 
-    // An unsupported world schema must fail before restore touches its actors.
-    snapshot.version = 22;
+    // A malformed snapshot must fail before restore touches its actors.
+    snapshot.audio_policy.policy.volumes.sound = f32::NAN;
     let mut restored = world([10.0, 100.0, 1000.0]);
-    assert!(matches!(
-        builder.restore_from_snapshot(&snapshot, &mut restored),
-        Err(SaveLoadError::VersionMismatch { .. })
-    ));
+    assert!(builder.restore_from_snapshot(&snapshot, &mut restored).is_err());
     assert!(restored.host_objects().registered_is_empty());
 }

@@ -982,7 +982,7 @@ End";
     );
     source.objects.get_mut(&id).unwrap().jet_slow_death = state;
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = fixture();
     builder
@@ -1307,7 +1307,7 @@ End";
     check_heading(&source, 0.25);
     let builder = crate::save_load::SnapshotBuilder::new();
     let bytes =
-        bincode_legacy::serialize(&builder.create_world_snapshot(&source).unwrap()).unwrap();
+        generals_save::codec::encode(&builder.create_world_snapshot(&source).unwrap()).unwrap();
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = fixture();
     builder

@@ -90,7 +90,7 @@ impl BaseAiObjectSnapshot {
 
 #[cfg(test)]
 pub(crate) fn round_trip_typed_record(snapshot: &BaseAiObjectSnapshot) -> BaseAiObjectSnapshot {
-    let bytes = bincode::serde::encode_to_vec(snapshot, bincode::config::legacy()).unwrap();
+    let bytes = generals_save::codec::encode(snapshot).unwrap();
     super::world_codec::decode_exact(&bytes).unwrap()
 }
 

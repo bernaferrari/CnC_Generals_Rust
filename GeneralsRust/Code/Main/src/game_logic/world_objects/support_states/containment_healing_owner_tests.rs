@@ -312,7 +312,7 @@ fn tunnel_healing_continues_after_real_world_snapshot_restore() {
         .unwrap();
     owner.tick_heal_contain_and_tunnel().unwrap();
     let builder = crate::save_load::SnapshotBuilder::new();
-    let bytes = bincode_legacy::serialize(&builder.create_world_snapshot(&owner).unwrap()).unwrap();
+    let bytes = generals_save::codec::encode(&builder.create_world_snapshot(&owner).unwrap()).unwrap();
     let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = world("TunnelContain", "");
     builder

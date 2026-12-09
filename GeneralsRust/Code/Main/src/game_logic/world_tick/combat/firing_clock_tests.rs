@@ -139,7 +139,7 @@ fn authored_random_deadline_survives_encoded_world_and_continues_at_exact_frame(
     );
     let deadline = source.objects[&shooter].weapon.as_ref().unwrap().next_fire_frame;
     let builder = crate::save_load::SnapshotBuilder::new();
-    let bytes = bincode_legacy::serialize(&builder.create_world_snapshot(&source).unwrap()).unwrap();
+    let bytes = generals_save::codec::encode(&builder.create_world_snapshot(&source).unwrap()).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = authored_clock_world(30, 90, 0, false);
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -274,7 +274,7 @@ fn normal_world_codec_retains_specialized_next_shot_and_omits_idle_reload_timer(
         .ammo = Some(2);
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&original).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut loaded = GameLogic::new();
     loaded.templates = original.templates.clone();

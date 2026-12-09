@@ -94,7 +94,7 @@ fn pending_authored_spawn_survives_snapshot_and_stays_session_owned() {
     assert!(source.host_object(owner).unwrap().spawn_behavior.child_births().is_empty());
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, restored_owner) = fixture();
     assert_eq!(owner, restored_owner);

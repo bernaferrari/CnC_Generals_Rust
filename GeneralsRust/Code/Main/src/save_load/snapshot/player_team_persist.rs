@@ -885,8 +885,8 @@ mod tests {
             teams: Some(teams.clone()),
         };
 
-        let bytes = bincode_legacy::serialize(&chunks).unwrap();
-        let decoded: PlayerTeamChunks = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&chunks).unwrap();
+        let decoded: PlayerTeamChunks = generals_save::codec::decode_exact(&bytes).unwrap();
         let parsed_players = decoded.players.unwrap();
         assert_eq!(parsed_players.host_starting_cash, Some(17_321));
         assert_eq!(
@@ -1117,8 +1117,8 @@ mod tests {
         }
 
         let chunks = stamp_from_live(&source).expect("capture");
-        let bytes = bincode_legacy::serialize(&chunks).unwrap();
-        let decoded: PlayerTeamChunks = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&chunks).unwrap();
+        let decoded: PlayerTeamChunks = generals_save::codec::decode_exact(&bytes).unwrap();
         let parsed = decoded.teams.unwrap();
         assert!(
             parsed.prototypes[0].production_condition_always_false,
@@ -1174,8 +1174,8 @@ mod tests {
         }
 
         let chunks = stamp_from_live(&source).expect("capture owner");
-        let bytes = bincode_legacy::serialize(&chunks).unwrap();
-        let decoded: PlayerTeamChunks = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&chunks).unwrap();
+        let decoded: PlayerTeamChunks = generals_save::codec::decode_exact(&bytes).unwrap();
         let parsed = decoded.teams.unwrap();
         assert_eq!(parsed.prototypes[0].production_priority, 42);
         assert_eq!(parsed.teams[0].state, "SourceState");
@@ -1245,8 +1245,8 @@ mod tests {
             .add_player(engine);
 
         let chunks = stamp_from_live(&source).expect("capture owner");
-        let bytes = bincode_legacy::serialize(&chunks).unwrap();
-        let decoded: PlayerTeamChunks = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&chunks).unwrap();
+        let decoded: PlayerTeamChunks = generals_save::codec::decode_exact(&bytes).unwrap();
         let parsed = decoded.players.clone().expect("players chunk");
         assert_eq!(parsed.players[0].bombard_battle_plans, 2);
         assert_eq!(parsed.players[0].hold_the_line_battle_plans, 1);

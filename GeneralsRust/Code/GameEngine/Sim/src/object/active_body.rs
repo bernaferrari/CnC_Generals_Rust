@@ -222,9 +222,9 @@ mod tests {
         ledger.next_damage_fx_time = u32::MAX;
         ledger.kill_experience_awarded = true;
 
-        let bytes = bincode_legacy::serialize(&ledger).expect("serialize ledger");
+        let bytes = generals_save::codec::encode(&ledger).expect("serialize ledger");
         let decoded: ActiveBodyLedger =
-            bincode_legacy::deserialize(&bytes).expect("deserialize ledger");
+            generals_save::codec::decode_exact(&bytes).expect("deserialize ledger");
 
         assert_eq!(decoded.health.current.to_bits(), ledger.health.current.to_bits());
         assert_eq!(decoded.health.maximum.to_bits(), ledger.health.maximum.to_bits());

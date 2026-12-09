@@ -278,7 +278,7 @@ fn superweapon_missile_save_continues_the_same_owned_flight() {
     let peer_before = peer.objects[&id].clone();
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&original).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = world_for_target(RetailTarget::Vehicle, true);
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -337,7 +337,7 @@ fn detonated_retail_missile_hides_only_its_model_and_stays_hidden_after_save() {
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&original).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -423,7 +423,7 @@ fn lost_target_kill_self_retains_the_visible_retail_missile() {
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&world).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = world_for_target(RetailTarget::Vehicle, true);
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -465,7 +465,7 @@ fn retail_battery_shot_continues_after_encoded_world_save() {
     let peer_before = peer.objects[&id].clone();
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&original).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();

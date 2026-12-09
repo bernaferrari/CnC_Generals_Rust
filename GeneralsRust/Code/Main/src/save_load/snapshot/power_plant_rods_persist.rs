@@ -210,7 +210,7 @@ mod tests {
 
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, _) = world_with_plant();
         builder
@@ -305,8 +305,8 @@ mod tests {
             rods_extended: true,
             done_frame: 120,
         }];
-        let encoded = bincode_legacy::serialize(&rows).unwrap();
-        let restored: Vec<PowerPlantRodsRecordSnapshot> = bincode_legacy::deserialize(&encoded).unwrap();
+        let encoded = generals_save::codec::encode(&rows).unwrap();
+        let restored: Vec<PowerPlantRodsRecordSnapshot> = generals_save::codec::decode_exact(&encoded).unwrap();
         assert_eq!(restored, rows);
     }
 

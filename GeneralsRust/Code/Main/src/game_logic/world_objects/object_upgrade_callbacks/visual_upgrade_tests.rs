@@ -110,7 +110,7 @@ fn issued_subobject_overrides_survive_encoded_restore_without_the_trigger() {
 
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let wire = snapshot.to_bytes().unwrap();
     let mut direct = WorldSnapshot::from_bytes(&wire).unwrap();

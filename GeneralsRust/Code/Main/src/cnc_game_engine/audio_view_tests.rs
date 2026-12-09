@@ -33,7 +33,7 @@ fn completed_audio_observation_uses_receiving_hag_fx_heading_and_raw_ground() {
     let receiving = world(17.);
     let mut peer = world(91.);
     let before =
-        bincode_legacy::serialize(&SessionCameraState::capture(&receiving.session_view.camera))
+        generals_save::codec::encode(&SessionCameraState::capture(&receiving.session_view.camera))
             .unwrap();
     let completed_eye = receiving.session_view.camera.camera_position;
     for frame in 0..120 {
@@ -68,7 +68,7 @@ fn completed_audio_observation_uses_receiving_hag_fx_heading_and_raw_ground() {
         assert!(audio.get_listener_position().x.is_finite());
     }
     assert_eq!(
-        bincode_legacy::serialize(&SessionCameraState::capture(&receiving.session_view.camera))
+        generals_save::codec::encode(&SessionCameraState::capture(&receiving.session_view.camera))
             .unwrap(),
         before,
         "observation cannot advance HAG, shake or saved camera state"

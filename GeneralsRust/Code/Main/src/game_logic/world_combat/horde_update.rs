@@ -376,7 +376,7 @@ mod tests {
         source.apply_owned_horde_morale(shooter, true, MoraleUpgrades::default());
         let builder = crate::save_load::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut restored = armed_world(&ini);
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();

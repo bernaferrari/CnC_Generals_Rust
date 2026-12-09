@@ -4,9 +4,9 @@ use super::*;
 pub(super) fn roundtrip_record(
     record: &NativeCameraContinuation,
 ) -> Result<NativeCameraContinuation, String> {
-    let bytes = bincode_legacy::serialize(record).map_err(|e| e.to_string())?;
+    let bytes = generals_save::codec::encode(record).map_err(|e| e.to_string())?;
     let restored: NativeCameraContinuation =
-        bincode_legacy::deserialize(&bytes).map_err(|e| e.to_string())?;
+        generals_save::codec::decode_exact(&bytes).map_err(|e| e.to_string())?;
     restored.validate()?;
     Ok(restored)
 }
@@ -218,14 +218,14 @@ mod tests {
         let decoded = roundtrip_record(&record).unwrap();
         assert_eq!(decoded.1.camera_settings, settings);
         assert_eq!(decoded.1.camera_settings.bounds(), (100., 450.));
-        let mut malformed = bincode_legacy::serialize(&settings).unwrap();
+        let mut malformed = generals_save::codec::encode(&settings).unwrap();
         let len = malformed.len();
         malformed[len - 4..].copy_from_slice(&f32::NAN.to_le_bytes());
-        record.1.camera_settings = bincode_legacy::deserialize(&malformed).unwrap();
+        record.1.camera_settings = generals_save::codec::decode_exact(&malformed).unwrap();
         assert!(roundtrip_record(&record).is_err());
         malformed[len - 4..].copy_from_slice(&450f32.to_le_bytes());
         malformed[len - 8..len - 4].copy_from_slice(&99f32.to_le_bytes());
-        record.1.camera_settings = bincode_legacy::deserialize(&malformed).unwrap();
+        record.1.camera_settings = generals_save::codec::decode_exact(&malformed).unwrap();
         assert!(roundtrip_record(&record).is_err());
 
         let world = crate::game_logic::GameLogic::new();
@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn filter_and_hag_resume_together_without_peer_or_extra_present_advancement() {
         let camera = super::super::tests::fixture();
-        let observations = bincode_legacy::serialize(&camera).unwrap();
+        let observations = generals_save::codec::encode(&camera).unwrap();
         let mut world = crate::game_logic::GameLogic::new();
         world.session_view.filter.set_filter(FilterType::MotionBlur);
         world
@@ -268,7 +268,7 @@ mod tests {
         );
         let decoded = roundtrip_record(&record).unwrap();
         assert_eq!(
-            bincode_legacy::serialize(&decoded.0).unwrap(),
+            generals_save::codec::encode(&decoded.0).unwrap(),
             observations,
             "HAG basis/goal and camera movement records are unchanged"
         );

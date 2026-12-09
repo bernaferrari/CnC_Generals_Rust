@@ -906,7 +906,7 @@ mod music_completion_tests {
             .set_named_volume("Game_USA_11", 0.55);
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let snapshot = decode_bincode_world_snapshot(&bytes).unwrap();
         let mut world = world_with_player();
         builder.restore_from_snapshot(&snapshot, &mut world).unwrap();

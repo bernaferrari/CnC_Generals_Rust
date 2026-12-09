@@ -20,21 +20,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::time::SystemTime;
 
-/// Initial Rust release world layout. The reader accepts only this layout.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 0;
-
-/// Validate the Rust outer envelope before consuming or restoring its body.
-pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
-    if version == WORLD_SNAPSHOT_BINCODE_VERSION {
-        Ok(())
-    } else {
-        Err(crate::save_load::SaveLoadError::VersionMismatch {
-            expected: WORLD_SNAPSHOT_BINCODE_VERSION,
-            actual: version,
-        })
-    }
-}
-
 /// Optimized successors must be later raw nodes, never cycles or invalid indices.
 pub(crate) fn validate_path_links(path: &PathRoute) -> SaveLoadResult<()> {
     let nodes = path.nodes();
@@ -107,27 +92,12 @@ pub(crate) fn validate_world_path_links(snapshot: &WorldSnapshot) -> SaveLoadRes
 }
 
 /// Game world snapshot containing all persistent game state
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct AudioPolicySnapshot {
-    pub version: u8,
     pub policy: game_engine::common::audio::script_policy::ScriptAudioPolicy,
-}
-impl Default for AudioPolicySnapshot {
-    fn default() -> Self {
-        Self {
-            version: 1,
-            policy: Default::default(),
-        }
-    }
 }
 impl AudioPolicySnapshot {
     pub fn validate(&self) -> SaveLoadResult<()> {
-        if self.version != 1 {
-            return Err(crate::save_load::SaveLoadError::Corrupted(format!(
-                "unsupported AudioPolicy subsection {}",
-                self.version
-            )));
-        }
         self.policy
             .validate()
             .map_err(crate::save_load::SaveLoadError::Corrupted)
@@ -135,7 +105,6 @@ impl AudioPolicySnapshot {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct WorldSnapshot {
-    pub version: u32,
     pub timestamp: SystemTime,
     pub frame_number: u64,
     pub random_seed: u64,
@@ -157,40 +126,26 @@ pub struct WorldSnapshot {
     pub(crate) native_hulk_max_lifetime_override: i32,
     pub(crate) initial_skirmish: Option<Box<InitialAdmissionRecord>>,
 
-    /// Host superweapon strike queue (DaisyCutter / A10 / … residual).
-    /// Absolute impact frames must survive so mid-flight loads still detonate.
-    #[serde(default)]
+    /// Host superweapon strike queue (DaisyCutter / A10 / …).
     pub special_power_strikes: SpecialPowerStrikeRegistrySnapshot,
     pub a10_flight: Option<super::A10FlightSnapshot>,
 
-    /// Host combat particle registry residual (active systems only path).
-    /// Fail-closed: not full client W3D particle GPU state.
-    #[serde(default)]
+    /// Host combat particle registry (active systems).
     pub combat_particles: CombatParticleRegistrySnapshot,
 
-    /// Host upgrade research queue residual (Capture / FlashBang / TOW / …).
-    /// Mid-flight loads must keep pending research so complete unlocks still fire.
-    #[serde(default)]
+    /// Host upgrade research queue.
     pub host_upgrades: HostUpgradeRegistrySnapshot,
 
-    /// Next unused logical accepted-weapon-discharge sequence.  `0` is never
-    /// emitted: Object marker sequence zero is reserved for "unseen".
-    #[serde(default = "default_next_weapon_discharge_sequence")]
+    /// Next unused logical accepted-weapon-discharge sequence (`0` is reserved for unseen).
     pub next_weapon_discharge_sequence: u64,
 
-    /// Renderer-local visual state companion.  It is validated against a fresh
-    /// frozen presentation topology only after a successful staged restore.
-    #[serde(default)]
+    /// Renderer-local visual state companion.
     pub client_drawables: ClientDrawableWorldSnapshot,
 
-    /// Exact offline Skirmish PlayerTemplate bindings. Kept as a world tail:
-    /// appending this to historical nested `PlayerSnapshot` Xfer records
-    /// would misalign every direct v1-v4 stream.
-    #[serde(default)]
+    /// Exact offline Skirmish PlayerTemplate bindings.
     pub player_template_bindings: Vec<PlayerTemplateBindingSnapshot>,
 
     /// Exact C++ PartitionManager shroud counters and pending undo-reveal queue.
-    #[serde(default)]
     pub shroud: ShroudSnapshot,
     /// Geometry of applied object looks and covers in the saved grid.
     pub object_sightings: ObjectSightingsSnapshot,
@@ -198,96 +153,26 @@ pub struct WorldSnapshot {
     /// Session-owned conductor continuations in Object registration order.
     pub railroad_cars: Vec<HostRailroadCar>,
 
-    /// Session camera state and optional native input. Live capture writes this record.
-    #[serde(default)]
+    /// Session camera state and optional native input.
     pub camera_continuation: Option<CameraContinuationSnapshot>,
 
-    /// C++ `Object::xfer` instance name (`m_name`) and `AIUpdateInterface::xfer`
-    /// guard anchors. World tail so v1-v10 nested object records stay aligned.
-    #[serde(default)]
     pub object_instance_guards: Vec<ObjectInstanceGuardSnapshot>,
-
-    /// C++ `OverchargeBehavior::xfer` `m_overchargeActive`. World tail so
-    /// nested Object/Building records stay aligned with v1-v11 streams.
-    #[serde(default)]
     pub overcharge_active: Vec<ObjectOverchargeSnapshot>,
-
-    /// C++ `Object::xfer` `m_visionSpiedMask` + SpyVisionUpdate / CIA
-    /// registry. World tail so nested Object records stay aligned with
-    /// v1-v12 streams (`Object.cpp:4126-4130`).
-    #[serde(default)]
     pub cia_intelligence: crate::game_logic::host_cia_intelligence::HostCiaIntelligenceRegistry,
-    #[serde(default)]
     pub vision_spied: Vec<ObjectVisionSpiedSnapshot>,
-
-    /// C++ `Object::xfer` `m_builderID` (`Object.cpp:4050-4053`) plus
-    /// `DozerAIUpdate` BUILD task (`DozerAIUpdate.cpp:1986`).
-    #[serde(default)]
     pub builder_tasks: Vec<ObjectBuilderTaskSnapshot>,
-
-    /// C++ `GameLogic::xfer` v6 `TheBuildAssistant->xferTheSellList`
-    /// (object id + sell frame). Mid-sell buildings stay on this list.
-    #[serde(default)]
     pub sell_list: Vec<SellListEntrySnapshot>,
-
-    /// C++ `Object::xfer` sole-heal window, contain enter-frame, garrison
-    /// original team, and formation stamp, keyed by ObjectId.
-    #[serde(default)]
     pub object_persist: Vec<ObjectPersistTailSnapshot>,
-
-    /// C++ `Drawable::xfer` v7 hidden / stealth opacity / loco / expiration
-    /// / terrain decal. World tail so historical `ClientDrawableStateSnapshot`
-    /// records stay aligned.
-    #[serde(default)]
     pub client_drawable_visuals: Vec<ClientDrawableVisualSnapshot>,
-
-    /// C++ `Object::xfer` (`Object.cpp:4218-4246`) trigger-area slots.
-    /// World tail so nested `ObjectSnapshot` / `object_persist` stay aligned.
-    #[serde(default)]
     pub object_triggers: Vec<ObjectTriggerPersistSnapshot>,
-
-    /// C++ `GameLogic::xfer` v2 `m_isScoringEnabled`. Default true matches
-    /// leftover `impl_init` so pre-v17 loads keep awarding score.
-    #[serde(default = "default_scoring_enabled")]
     pub is_scoring_enabled: bool,
-
-    /// C++ `GameLogic::xfer` v10 `m_superweaponRestriction` as the live
-    /// Limit Superweapons cap (`skirmish_rules.limit_superweapons`).
-    #[serde(default)]
     pub limit_superweapons: bool,
-
-    /// Shared CaveIndex trackers. This is the Rust host continuation, not
-    /// the positional C++ `CaveSystem::xfer` v1 wire representation.
-    #[serde(default)]
     pub cave_system: generals_sim::cave::CaveSystem,
-
-    /// C++ `Player::m_tunnelSystem` TunnelTracker communal pool.
-    #[serde(default)]
     pub tunnel_network: crate::game_logic::HostTunnelNetworkRegistry,
-
-    /// C++ ParkingPlace / FlightDeck reservations and active helipad motion.
-    #[serde(default)]
     pub airfield_parking: AirfieldParkingWorldSnapshot,
-
-    /// C++ InGameUI / View / ScriptEngine / GameLogic v5-v9 / TerrainLogic /
-    /// Radar / remaining Drawable::xfer residuals. World tail so v1-v17
-    /// nested records stay aligned.
-    #[serde(default)]
     pub world_runtime: super::world_runtime_persist::WorldRuntimeSnapshot,
-
-    /// Reserved v18 sibling for FixW1805Vet experience_sink/scalar persist.
-    #[serde(default)]
     pub object_experience_trackers: Vec<ObjectExperienceTrackerSnapshot>,
-
-    /// C++ `Object::xfer` (`Object.cpp:4403`) `m_commandSetStringOverride`.
-    /// World tail so nested `ObjectSnapshot` stays aligned with v1-v18 streams.
-    #[serde(default)]
     pub object_command_sets: Vec<ObjectCommandSetSnapshot>,
-
-    /// C++ `StealthUpdate::xfer` disguise identity + transition
-    /// (`StealthUpdate.cpp:1141-1177`). World tail so nested
-    /// `ObjectSnapshot` / `ObjectStatusSnapshot` stay aligned with v1-v19.
-    #[serde(default)]
     pub object_disguises: Vec<ObjectDisguiseSnapshot>,
 
     /// The driving logic instance's exact six C++ `theGameLogicSeed` words.
@@ -297,34 +182,22 @@ pub struct WorldSnapshot {
     pub next_object_id: u32,
 
     /// Exact accepted shots and absolute delayed-damage deadlines of this world.
-    /// Required by schema 23; a missing payload must never default to an empty queue.
     pub pending_combat: crate::game_logic::combat::PendingCombatSnapshot,
     pub combat_projectile: super::combat_projectile_persist::CombatContinuationSnapshot,
     /// Ordered flare creations that have not reached the receiving factory.
     pub pending_countermeasure_flares: Vec<generals_sim::combat::countermeasures::PendingCountermeasureFlareSpawn>,
-    /// Required versioned match audio policy; physical device preferences are not a save field.
+    /// Match audio policy; physical device preferences are not a save field.
     pub audio_policy: AudioPolicySnapshot,
 
     /// Per-session dynamic debris generation continuation (C++ GameLOD parity).
-    #[serde(default)]
     pub dynamic_debris_generations: u32,
 
-    /// Schema-61 typed lifecycle prefix records. Appending this field is a
-    /// deliberate archive/world wire break documented in `save_format.md`;
-    /// older positional bodies are rejected by their archive/world versions.
-    #[serde(default)]
     pub lifecycle_records: LifecycleRecordSnapshots,
     /// Physical removals resume in the same order after synchronous death callbacks.
     pub(crate) pending_object_removals: std::collections::VecDeque<crate::game_logic::DestructionEvent>,
 
-    /// Typed GhostObject continuation travels with this decoded save. It is
-    /// an archive companion outside the typed world record.
-    #[serde(skip)]
+    /// Fog-of-war ghost scene owned by `GameLogic`.
     pub(crate) w3d_ghost_archive: Option<super::w3d_ghost_save::W3DGhostObjectManagerArchive>,
-    /// Typed ParticleSystem continuation owned by this load/save candidate, never
-    /// inserted into the historical GameLogic positional body.
-    #[serde(skip)]
-    pub(crate) particle_system_archive: Option<generals_particles::archive::ParticleSystemManagerArchive>,
 }
 
 /// C++ `ExperienceTracker::xfer` `m_experienceSink` + `m_experienceScalar`.
@@ -549,7 +422,6 @@ pub const fn default_next_weapon_discharge_sequence() -> u64 {
 impl Default for WorldSnapshot {
     fn default() -> Self {
         Self {
-            version: WORLD_SNAPSHOT_BINCODE_VERSION,
             timestamp: crate::save_load::save_wall_time(),
             frame_number: 0,
             random_seed: 0,
@@ -617,24 +489,6 @@ impl Default for WorldSnapshot {
             lifecycle_records: LifecycleRecordSnapshots::default(),
             pending_object_removals: Default::default(),
             w3d_ghost_archive: None,
-            particle_system_archive: None,
         }
     }
-}
-
-/// Wave 79 Drawable residual honesty: StealthLook ordinal survives ObjectStatus.
-pub fn honesty_drawable_residual_fields_wave79_ok() -> bool {
-    // HostCamoStealthLook ordinals (Drawable.h residual).
-    let looks = [0u8, 1, 2, 3, 4, 5];
-    looks.iter().all(|&look| {
-        let mut status = ObjectStatusSnapshot::default();
-        status.camo_stealth_look = look;
-        status.stealthed = look != 0;
-        status.detected = look == 3 || look == 4;
-        // Round-trip via clone residual.
-        let cloned = status.clone();
-        cloned.camo_stealth_look == look
-            && cloned.stealthed == status.stealthed
-            && cloned.detected == status.detected
-    }) && ObjectStatusSnapshot::default().camo_stealth_look == 0
 }

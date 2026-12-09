@@ -133,7 +133,7 @@ fn particle_eviction_native_restore_admits_in_stream_order_and_failure_is_atomic
     assert_eq!(restored.field_particle_count(), 37);
     assert_eq!(restored.on_screen_particle_count(), 23);
     let ordinal = restored.next_particle_ordinal;
-    let before = bincode_legacy::serialize(&restored.capture_archive()).unwrap();
+    let before = generals_save::codec::encode(&restored.capture_archive()).unwrap();
     let mut invalid = archive.clone();
     invalid.systems.last_mut().unwrap().template_name = "MissingTemplate".into();
     assert!(restored.restore_archive(&invalid).is_err());
@@ -141,7 +141,7 @@ fn particle_eviction_native_restore_admits_in_stream_order_and_failure_is_atomic
     assert_eq!(restored.field_particle_count(), 37);
     assert_eq!(restored.on_screen_particle_count(), 23);
     assert_eq!(
-        bincode_legacy::serialize(&restored.capture_archive()).unwrap(),
+        generals_save::codec::encode(&restored.capture_archive()).unwrap(),
         before
     );
     // C++ re-creates particles grouped by saved system then local FIFO, not by
@@ -292,7 +292,7 @@ fn particle_eviction_admission_exhaustion_rejects_without_mutation() {
 fn particle_eviction_missing_integration_id_leaves_receiver_unchanged() {
     crate::test_support::ensure_ambient_host();
     let mut manager = interleaved();
-    let before = bincode_legacy::serialize(&manager.capture_archive()).unwrap();
+    let before = generals_save::codec::encode(&manager.capture_archive()).unwrap();
     let count = manager.particle_count();
     let ordinal = manager.next_particle_ordinal;
     assert!(matches!(
@@ -300,7 +300,7 @@ fn particle_eviction_missing_integration_id_leaves_receiver_unchanged() {
         Err(ParticleSystemError::InvalidSystemId(999))
     ));
     assert_eq!(
-        bincode_legacy::serialize(&manager.capture_archive()).unwrap(),
+        generals_save::codec::encode(&manager.capture_archive()).unwrap(),
         before
     );
     assert_eq!(manager.particle_count(), count);

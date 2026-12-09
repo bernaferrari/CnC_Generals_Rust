@@ -116,7 +116,7 @@ impl GameStateManager {
             let _ = self.replay_manager.record_event_with_player(
                 ReplayEventType::DebugCommand,
                 0,
-                format!("save_game:{}", slot_name).as_bytes(),
+                ReplayEventPayload::Debug(format!("save_game:{}", slot_name)),
             );
         }
 
@@ -297,8 +297,7 @@ impl GameStateManager {
         let snapshot_builder = SnapshotBuilder::new();
         let world_snapshot = snapshot_builder.create_world_snapshot(game_logic)?;
 
-        let serialized = bincode_legacy::serialize(&world_snapshot)
-            .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
+        let serialized = generals_save::codec::encode(&world_snapshot)?;
 
         Ok(crc32fast::hash(&serialized))
     }
@@ -341,8 +340,8 @@ impl GameStateManager {
         for (filename, data) in save_data {
             let save_path = self.save_file_manager.get_save_path(&filename);
 
-            // Validate data before writing
-            if data.len() >= 8 && &data[0..4] == b"GZHS" {
+            // Validate archive magic before writing
+            if data.starts_with(generals_save::SAVE_MAGIC) {
                 std::fs::write(&save_path, data)?;
                 imported_count += 1;
             }

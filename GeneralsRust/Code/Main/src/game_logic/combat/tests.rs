@@ -2938,8 +2938,8 @@ pub(in crate::game_logic) mod tests {
         assert!(!p.is_homing, "a coordinate shot has no tracked object");
         assert_eq!(p.update(1.0 / 30.0, true), ProjectileStep::Alive);
 
-        let bytes = bincode_legacy::serialize(&combat.live_projectile_arena_snapshot()).unwrap();
-        let arena: LiveProjectileArenaSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&combat.live_projectile_arena_snapshot()).unwrap();
+        let arena: LiveProjectileArenaSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         let mut restored = CombatSystem::new();
         restored.restore_live_projectile_arena(arena.validate().unwrap());
         for owner in [&mut combat, &mut restored] {

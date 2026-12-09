@@ -187,7 +187,7 @@ fn pilot_find_vehicle_base_center_fallback_residual() {
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&game_logic).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let saved = crate::save_load::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "USA AI", false));

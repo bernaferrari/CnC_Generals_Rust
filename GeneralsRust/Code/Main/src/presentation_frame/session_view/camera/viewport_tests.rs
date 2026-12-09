@@ -208,9 +208,9 @@ fn receiving_viewport_survives_actual_camera_codec_without_pose_or_hag_advance()
     source.camera_yaw_frame = 17;
     source.camera_zoom_frame = 23;
     source.camera_pitch_frame = 31;
-    let bytes = bincode_legacy::serialize(&SessionCameraState::capture(&source)).unwrap();
+    let bytes = generals_save::codec::encode(&SessionCameraState::capture(&source)).unwrap();
     let detached: SessionCameraState =
-        bincode_legacy::deserialize_exact_with_limit::<65536, _>(&bytes).unwrap();
+        generals_save::codec::decode_exact_with_limit::<65536, _>(&bytes).unwrap();
     detached.validate().unwrap();
     let mut receiving = SessionCamera::default();
     receiving.resize_display(1001, 777).unwrap();
@@ -219,12 +219,12 @@ fn receiving_viewport_survives_actual_camera_codec_without_pose_or_hag_advance()
     let viewport = receiving.viewport;
     let receiving_projection = receiving.projection_matrix;
     let peer = SessionCamera::default();
-    let peer_bytes = bincode_legacy::serialize(&SessionCameraState::capture(&peer)).unwrap();
+    let peer_bytes = generals_save::codec::encode(&SessionCameraState::capture(&peer)).unwrap();
     detached.admit(&mut receiving);
     assert_eq!(receiving.viewport, viewport);
     assert_eq!(receiving.view_matrix, source.view_matrix);
     assert_eq!(receiving.projection_matrix, source.projection_matrix);
-    let hag = bincode_legacy::serialize(&receiving.native_camera.capture_continuation()).unwrap();
+    let hag = generals_save::codec::encode(&receiving.native_camera.capture_continuation()).unwrap();
     // Native host admission rebuilds only the receiving display projection.
     // It does not advance the saved completed pose, axes or HAG.
     receiving.rebuild_projection();
@@ -240,11 +240,11 @@ fn receiving_viewport_survives_actual_camera_codec_without_pose_or_hag_advance()
         (17, 23, 31)
     );
     assert_eq!(
-        bincode_legacy::serialize(&receiving.native_camera.capture_continuation()).unwrap(),
+        generals_save::codec::encode(&receiving.native_camera.capture_continuation()).unwrap(),
         hag
     );
     assert_eq!(
-        bincode_legacy::serialize(&SessionCameraState::capture(&peer)).unwrap(),
+        generals_save::codec::encode(&SessionCameraState::capture(&peer)).unwrap(),
         peer_bytes
     );
     assert_eq!(peer.viewport, TacticalViewport::default());
@@ -257,25 +257,25 @@ fn invalid_receiving_viewport_operations_preserve_owner_pose_projection_and_hag(
     camera.set_view_height_px(482).unwrap();
     camera.native_camera.initialize_map(80., 300., 37.5, 0.);
     camera.camera_yaw_frame = 17;
-    let before = bincode_legacy::serialize(&SessionCameraState::capture(&camera)).unwrap();
+    let before = generals_save::codec::encode(&SessionCameraState::capture(&camera)).unwrap();
     let viewport = camera.viewport;
     assert!(camera.resize_display(801, 0).is_err());
     assert!(camera.set_view_height_px(0).is_err());
     assert!(camera.viewport.set_rect(i32::MAX, 0, 2, 2).is_err());
     assert_eq!(camera.viewport, viewport);
     assert_eq!(
-        bincode_legacy::serialize(&SessionCameraState::capture(&camera)).unwrap(),
+        generals_save::codec::encode(&SessionCameraState::capture(&camera)).unwrap(),
         before
     );
     // Retained integer crop can truncate to zero while shrinking. That failed
     // candidate must not publish a new display extent or projection either.
     camera.set_view_height_px(1).unwrap();
-    let before = bincode_legacy::serialize(&SessionCameraState::capture(&camera)).unwrap();
+    let before = generals_save::codec::encode(&SessionCameraState::capture(&camera)).unwrap();
     let viewport = camera.viewport;
     assert!(camera.resize_display(1, 1).is_err());
     assert_eq!(camera.viewport, viewport);
     assert_eq!(
-        bincode_legacy::serialize(&SessionCameraState::capture(&camera)).unwrap(),
+        generals_save::codec::encode(&SessionCameraState::capture(&camera)).unwrap(),
         before
     );
 }
@@ -286,7 +286,7 @@ fn outbound_viewport_observation_cannot_mutate_camera_or_hag_owner() {
     let mut camera = SessionCamera::default();
     camera.resize_display(801, 603).unwrap();
     camera.set_view_height_px(482).unwrap();
-    let before = bincode_legacy::serialize(&SessionCameraState::capture(&camera)).unwrap();
+    let before = generals_save::codec::encode(&SessionCameraState::capture(&camera)).unwrap();
     let mut observation = game_client::display::view::View::new();
     camera.viewport.observe_in_core_view(&mut observation);
     assert_eq!(
@@ -302,7 +302,7 @@ fn outbound_viewport_observation_cannot_mutate_camera_or_hag_owner() {
     assert_eq!(camera.viewport.size(), (801, 482));
     assert_eq!(camera.viewport.origin(), (0, 0));
     assert_eq!(
-        bincode_legacy::serialize(&SessionCameraState::capture(&camera)).unwrap(),
+        generals_save::codec::encode(&SessionCameraState::capture(&camera)).unwrap(),
         before
     );
     camera.viewport.observe_in_core_view(&mut observation);

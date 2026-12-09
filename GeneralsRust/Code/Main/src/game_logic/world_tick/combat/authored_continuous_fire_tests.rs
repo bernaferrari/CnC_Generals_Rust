@@ -144,7 +144,7 @@ fn saved_tracker_continues_with_the_receiving_fired_slot() {
     shot(&mut game, shooter, 101);
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&game).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let (mut restored, restored_shooter, _, _) = world("2", "3", 0, 1000);
     assert_eq!(shooter, restored_shooter);

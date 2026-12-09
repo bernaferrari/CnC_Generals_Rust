@@ -58,8 +58,8 @@ pub(crate) fn validate_host_alliances(
         };
         if saved.host_alliance_team.is_none() || matches.next().is_some() {
             return Err(SaveLoadError::Corrupted(format!(
-                "WorldSnapshot {} requires one CHUNK_Players host alliance for player {}",
-                world.version, host.id
+                "WorldSnapshot requires one CHUNK_Players host alliance for player {}",
+                host.id
             )));
         }
         let Some(identity) = &saved.host_side_identity else {

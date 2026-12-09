@@ -120,6 +120,7 @@ fn version_zero_camera_restore_preserves_captured_map_bounds_and_receiving_input
                 None,
                 None,
                 None, // no paired TerrainVisual in this direct staging fixture
+                None,
                 "camera",
                 crate::game_logic::GameMode::Skirmish,
                 super::host_authority::RestoreTemplateCatalog::from_world(&source),

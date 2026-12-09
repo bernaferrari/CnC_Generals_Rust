@@ -32,19 +32,17 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
             zoom: 1.0,
         };
         saves
-            .save_game_with_client_save_state(
-                name,
-                world,
-                ClientDrawableWorldSnapshot::default(),
-                &mut client,
-                &info,
-                ClientSaveState {
-                    camera: Some(camera),
-                    camera_continuation: None,
-                    control_groups: Some(ControlGroupSave {
-                        players: BTreeMap::from([(0, groups)]),
+            .save(
+                SaveRequest::new(name, world, &info)
+                    .with_client_drawables(ClientDrawableWorldSnapshot::default())
+                    .with_client(&mut client)
+                    .with_session_state(ClientSaveState {
+                        camera: Some(camera),
+                        camera_continuation: None,
+                        control_groups: Some(ControlGroupSave {
+                            players: BTreeMap::from([(0, groups)]),
+                        }),
                     }),
-                },
             )
             .unwrap();
     }
@@ -112,19 +110,17 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
     let mut client = game_client::core::game_client::GameClient::new().unwrap();
     assert!(
         saves
-            .save_game_with_client_save_state(
-                "groups_a",
-                &a,
-                ClientDrawableWorldSnapshot::default(),
-                &mut client,
-                &info,
-                ClientSaveState {
-                    camera: None,
-                    camera_continuation: None,
-                    control_groups: Some(ControlGroupSave {
-                        players: BTreeMap::from([(0, BTreeMap::from([(10, vec![42])]))]),
+            .save(
+                SaveRequest::new("groups_a", &a, &info)
+                    .with_client_drawables(ClientDrawableWorldSnapshot::default())
+                    .with_client(&mut client)
+                    .with_session_state(ClientSaveState {
+                        camera: None,
+                        camera_continuation: None,
+                        control_groups: Some(ControlGroupSave {
+                            players: BTreeMap::from([(0, BTreeMap::from([(10, vec![42])]))]),
+                        }),
                     }),
-                },
             )
             .is_err()
     );
@@ -163,19 +159,17 @@ fn owned_control_groups_new_record_preserves_typed_player_team_capsule() {
             let mut saves = SaveFileManager::with_save_directory(directory.path());
             let mut client = game_client::core::game_client::GameClient::new().unwrap();
             saves
-                .save_game_with_client_save_state(
-                    "owned_capsule",
-                    &source,
-                    ClientDrawableWorldSnapshot::default(),
-                    &mut client,
-                    &fixture_save_info(),
-                    ClientSaveState {
-                        camera: None,
-                        camera_continuation: None,
-                        control_groups: Some(ControlGroupSave {
-                            players: BTreeMap::from([(0, BTreeMap::from([(3, vec![42, 43])]))]),
+                .save(
+                    SaveRequest::new("owned_capsule", &source, &fixture_save_info())
+                        .with_client_drawables(ClientDrawableWorldSnapshot::default())
+                        .with_client(&mut client)
+                        .with_session_state(ClientSaveState {
+                            camera: None,
+                            camera_continuation: None,
+                            control_groups: Some(ControlGroupSave {
+                                players: BTreeMap::from([(0, BTreeMap::from([(3, vec![42, 43])]))]),
+                            }),
                         }),
-                    },
                 )
                 .unwrap();
             let crate::save_load::DecodedGameSave {
@@ -229,7 +223,7 @@ fn generic_snapshot_never_imports_or_restores_foreign_core_squads() {
             peer.add_player(Player::new(0, Team::USA, "GroupsOwner", true));
             let builder = SnapshotBuilder::new();
             let saved = builder.create_world_snapshot(&owner).unwrap();
-            let encoded = bincode_legacy::serialize(&saved).unwrap();
+            let encoded = generals_save::codec::encode(&saved).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
             builder.restore_from_snapshot(&decoded, &mut peer).unwrap();

@@ -90,7 +90,7 @@ fn save(m: &mut SaveFileManager, slot: &str, w: &GameLogic) {
             &w.world_services,
         )));
         client.set_frame(23);
-        m.save_game_with_client_state(slot, w, Default::default(), &mut client, &info)
+        m.save(crate::save_load::SaveRequest::new(slot, w, &info).with_client(&mut client))
             .unwrap();
     }
     #[cfg(not(feature = "game_client"))]
@@ -260,11 +260,6 @@ fn direct_config_archive_rebuilds_saved_initial_foundation_before_strict_map_cov
             let built = SnapshotBuilder::new()
                 .create_world_snapshot(&source)
                 .unwrap();
-            assert_eq!(
-                built.version,
-                crate::save_load::snapshot::WORLD_SNAPSHOT_BINCODE_VERSION,
-                "initial admission must not downgrade absolute-scale capability"
-            );
             assert!(
                 crate::save_load::snapshot::initial_skirmish::read(&built)
                     .unwrap()
@@ -289,11 +284,6 @@ fn direct_config_archive_rebuilds_saved_initial_foundation_before_strict_map_cov
                     .unwrap()
                     .as_deref(),
                 Some(initial.as_ref())
-            );
-            assert_eq!(
-                snapshot.version,
-                crate::save_load::snapshot::WORLD_SNAPSHOT_BINCODE_VERSION,
-                "the actual encoded save retains current capability"
             );
             let expected_definitions = definitions(&source);
             assert!(expected_definitions

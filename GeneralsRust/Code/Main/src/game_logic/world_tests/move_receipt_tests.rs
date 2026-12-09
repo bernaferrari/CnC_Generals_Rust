@@ -226,8 +226,8 @@ fn restoring_a_snapshot_baselines_only_the_receiving_world_output_case() {
     );
     let pending = receiver.movement_events.snapshot_pending().to_vec();
     let receiver_session = receiver.movement_events.session().clone();
-    let version = saved.version;
-    saved.version = u32::MAX;
+    let sound_vol = saved.audio_policy.policy.volumes.sound;
+    saved.audio_policy.policy.volumes.sound = f32::NAN;
     assert!(
         builder
             .restore_from_snapshot(&saved, &mut receiver)
@@ -235,7 +235,7 @@ fn restoring_a_snapshot_baselines_only_the_receiving_world_output_case() {
     );
     assert_eq!(receiver.movement_events.snapshot_pending(), pending);
     assert_eq!(receiver.movement_events.session(), &receiver_session);
-    saved.version = version;
+    saved.audio_policy.policy.volumes.sound = sound_vol;
     builder
         .restore_from_snapshot(&saved, &mut receiver)
         .unwrap();

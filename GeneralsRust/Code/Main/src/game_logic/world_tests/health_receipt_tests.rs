@@ -178,8 +178,8 @@ fn snapshot_restore_invalidates_only_the_receivers_transient_health_transport() 
     assert_eq!(owner.health_events.snapshot_ordered(), pending);
     set_fixture_health(&mut receiver, receiver_id, 50.0);
     let receiver_pending = receiver.health_events.snapshot_ordered();
-    let version = snapshot.version;
-    snapshot.version = u32::MAX;
+    let sound_vol = snapshot.audio_policy.policy.volumes.sound;
+    snapshot.audio_policy.policy.volumes.sound = f32::NAN;
     assert!(
         builder
             .restore_from_snapshot(&snapshot, &mut receiver)
@@ -187,7 +187,7 @@ fn snapshot_restore_invalidates_only_the_receivers_transient_health_transport() 
     );
     assert_eq!(receiver.health_events.snapshot_ordered(), receiver_pending);
     assert_eq!(owner.health_events.snapshot_ordered(), pending);
-    snapshot.version = version;
+    snapshot.audio_policy.policy.volumes.sound = sound_vol;
     builder
         .restore_from_snapshot(&snapshot, &mut receiver)
         .unwrap();

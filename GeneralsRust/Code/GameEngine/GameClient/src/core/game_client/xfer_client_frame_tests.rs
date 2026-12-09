@@ -55,8 +55,8 @@ fn client_archive_resumes_receiving_named_timer_flash() {
     assert_eq!(flashing.len(), 1);
     assert_ne!(flashing, next_frame);
 
-    let bytes = bincode_legacy::serialize(&archive).unwrap();
-    let saved = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&archive).unwrap();
+    let saved = generals_save::codec::decode_exact(&bytes).unwrap();
     let mut receiving = client();
     let mut peer = client();
     let peer_phase = peer.capture_archive().unwrap().named_timer_flash;

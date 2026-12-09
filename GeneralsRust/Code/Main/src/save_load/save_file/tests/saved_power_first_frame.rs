@@ -729,7 +729,7 @@ fn saved_power_process() {
         let producer = &decoded.objects[&ObjectId(1)];
         write_json(
             &dir.join("reader-decoded.json"),
-            &json!({"world_version":decoded.version,
+            &json!({"world_version":generals_save::FORMAT_VERSION,
             "producer_health":producer.health,"producer_status":producer.status,
             "producer_type":producer.object_type}),
         );

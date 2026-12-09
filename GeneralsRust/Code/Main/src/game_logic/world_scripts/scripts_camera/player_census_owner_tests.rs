@@ -558,7 +558,7 @@ fn canonical_player_census_identity_survives_encoded_world_snapshot_restore() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
     let mut receiver = GameLogic::new();
     receiver.add_player(

@@ -396,8 +396,8 @@ fn flammable_save_restores_due_damage_without_restarting_the_live_burning_loop()
 
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
-    let saved: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
+    let saved: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let mut receiving = fixture();
     builder.restore_from_snapshot(&saved, &mut receiving).unwrap();
     let object = receiving.host_object(id).unwrap();

@@ -298,15 +298,15 @@ fn append_while_waiting_survives_the_pending_path_result() {
         &[Vec3::new(300.0, 0.0, 125.0)]
     ));
     assert_eq!(source.snapshot_pending_host_paths().len(), 3);
-    let version = saved.version;
-    saved.version = 1;
+    let sound_vol = saved.audio_policy.policy.volumes.sound;
+    saved.audio_policy.policy.volumes.sound = f32::NAN;
     assert!(builder.restore_from_snapshot(&saved, &mut source).is_err());
     assert_eq!(
         source.snapshot_pending_host_paths().len(),
         3,
         "failed load changed the queue"
     );
-    saved.version = version;
+    saved.audio_policy.policy.volumes.sound = sound_vol;
     let ai = saved.lifecycle_records.ai_teams.as_mut().unwrap();
     assert!(ai.pending_quick_goals.is_empty());
     let pending_order = &mut ai.pending_order;
@@ -496,7 +496,7 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
         reloaded.host_object(id).unwrap().movement.target_position,
     );
     let peer_before = restored.host_object(id).unwrap().get_position();
-    after_reload.version = 1;
+    after_reload.audio_policy.policy.volumes.sound = f32::NAN;
     assert!(
         builder
             .restore_from_snapshot(&after_reload, &mut reloaded)

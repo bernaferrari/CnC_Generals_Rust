@@ -291,14 +291,14 @@ fn manager_decode_keeps_other_owners_creation_locks_and_scene_events_unchanged()
 }
 
 #[test]
-fn named_ghost_companion_does_not_change_the_gamelogic_positional_body() {
+fn w3d_ghost_archive_roundtrips_inside_world_snapshot() {
     let mut snapshot = WorldSnapshot::default();
-    let body = bincode_legacy::serialize(&snapshot).unwrap();
-    snapshot.w3d_ghost_archive =
-        Some(capture_w3d_ghost_archive(&ghost_owner("SeparateBlock", Some(42), 0)).unwrap());
-    assert_eq!(bincode_legacy::serialize(&snapshot).unwrap(), body);
+    let ghost = capture_w3d_ghost_archive(&ghost_owner("EmbeddedGhost", Some(42), 0)).unwrap();
+    snapshot.w3d_ghost_archive = Some(ghost);
+    let body = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&body).unwrap();
-    assert!(decoded.w3d_ghost_archive.is_none());
+    let loaded = decode_w3d_ghost_archive(decoded.w3d_ghost_archive.as_ref().unwrap()).unwrap();
+    assert_ghost(&loaded, "EmbeddedGhost", Some(42), 0);
 }
 
 #[cfg(feature = "game_client")]
@@ -356,11 +356,13 @@ fn presentation_freezes_the_driving_ghost_owner_and_retains_its_snapshot() {
 }
 
 #[test]
-fn typed_world_record_leaves_the_named_ghost_companion_in_the_archive() {
+fn typed_world_record_roundtrips_w3d_ghost_archive() {
     let mut source = WorldSnapshot::default();
     source.w3d_ghost_archive =
-        Some(capture_w3d_ghost_archive(&ghost_owner("PreviousNamedLoad", Some(42), 0)).unwrap());
+        Some(capture_w3d_ghost_archive(&ghost_owner("DirectWorldGhost", Some(42), 0)).unwrap());
     let bytes = source.to_bytes().unwrap();
     let destination = WorldSnapshot::from_bytes(&bytes).unwrap();
-    assert!(destination.w3d_ghost_archive.is_none());
+    let loaded =
+        decode_w3d_ghost_archive(destination.w3d_ghost_archive.as_ref().unwrap()).unwrap();
+    assert_ghost(&loaded, "DirectWorldGhost", Some(42), 0);
 }

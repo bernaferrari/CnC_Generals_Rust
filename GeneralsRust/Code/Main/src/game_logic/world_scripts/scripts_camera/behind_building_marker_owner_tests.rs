@@ -47,7 +47,7 @@ fn behind_building_marker_script_and_save_use_the_receiving_world() {
 
             let saved = builder.create_world_snapshot(&source).unwrap();
             assert!(!saved.world_runtime.show_behind_building_markers);
-            let encoded = bincode_legacy::serialize(&saved).unwrap();
+            let encoded = generals_save::codec::encode(&saved).unwrap();
             let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
             peer.with_own_services(|| {
                 builder

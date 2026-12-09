@@ -396,7 +396,7 @@ fn encoded_restore_rebinds_fear_definition_and_discards_outgoing_audio() {
                         let (source, id) = receiving("SavedFear", 1, 0);
             let builder = crate::save_load::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let (mut receiver, rid) = receiving("SavedFear", 1, 0);
@@ -406,7 +406,7 @@ fn encoded_restore_rebinds_fear_definition_and_discards_outgoing_audio() {
                 .push(AudioEventRequest::new("OutgoingAudio"));
             let mut invalid =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
-            invalid.version = u32::MAX;
+            invalid.audio_policy.policy.volumes.sound = f32::NAN;
             assert!(
                 builder
                     .restore_from_snapshot(&invalid, &mut receiver)

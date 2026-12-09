@@ -124,7 +124,6 @@ mod tests {
         let mut original_only = WorldSnapshot::default();
         let source = admission.source.as_ref().unwrap();
         bind_original_if_needed(&mut original_only, Some(source)).unwrap();
-        assert_eq!(original_only.version, 0);
         assert!(
             crate::save_load::snapshot::initial_skirmish::read(&original_only)
                 .unwrap()
@@ -136,10 +135,10 @@ mod tests {
                 .as_ref(),
             Some(source)
         );
-        let first = bincode_legacy::serialize(&original_only).unwrap();
+        let first = generals_save::codec::encode(&original_only).unwrap();
         bind_original_if_needed(&mut original_only, Some(source)).unwrap();
         assert_eq!(
-            bincode_legacy::serialize(&original_only).unwrap(),
+            generals_save::codec::encode(&original_only).unwrap(),
             first,
             "rebinding Original metadata must not duplicate or alter the world body"
         );

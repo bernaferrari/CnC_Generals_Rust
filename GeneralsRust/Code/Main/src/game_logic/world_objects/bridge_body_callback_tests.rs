@@ -650,7 +650,7 @@ fn detached_span_death_cannot_break_peer_or_restored_receiving_bridge() {
             let a = bridge(&mut owner, Vec3::new(50.0, 5.0, 50.0));
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let saved = builder.create_world_snapshot(&owner).unwrap();
-            let bytes = bincode_legacy::serialize(&saved).unwrap();
+            let bytes = generals_save::codec::encode(&saved).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let mut receiving = GameLogic::new();
@@ -726,7 +726,7 @@ fn receiving_bridge_damage_fx_observes_slot_order_and_restore_healing_is_immedia
             assert_eq!(owner.objects[&span].health.current, 140.0);
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let saved = builder.create_world_snapshot(&owner).unwrap();
-            let bytes = bincode_legacy::serialize(&saved).unwrap();
+            let bytes = generals_save::codec::encode(&saved).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let mut receiving = GameLogic::new();
@@ -1026,7 +1026,7 @@ fn repaired_bridge_begins_new_owned_score_episode_and_preserves_saved_future() {
                     assert!(!world.objects[&span].kill_experience_awarded);
                     let builder = crate::save_load::SnapshotBuilder::new();
                     let snapshot = builder.create_world_snapshot(&world).unwrap();
-                    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+                    let bytes = generals_save::codec::encode(&snapshot).unwrap();
                     let decoded =
                         crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
                     let mut restored = GameLogic::new();

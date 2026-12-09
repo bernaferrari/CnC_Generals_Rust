@@ -357,7 +357,7 @@ fn actual_non40_map_snapshot_continues_shroud_expiry_and_receiving_index() {
             }
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
             let peer_before = peer
                 .world_services

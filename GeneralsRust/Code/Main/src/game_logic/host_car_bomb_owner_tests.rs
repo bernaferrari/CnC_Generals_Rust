@@ -273,8 +273,8 @@ fn authored_reject_unmanned_controls_live_recrew_frozen_facts_and_native_restore
     );
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&owner).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
-    let saved = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
+    let saved = generals_save::codec::decode_exact(&bytes).unwrap();
     let (mut restored, restored_crew, restored_husk) = receiving(true);
     builder
         .restore_from_snapshot(&saved, &mut restored)

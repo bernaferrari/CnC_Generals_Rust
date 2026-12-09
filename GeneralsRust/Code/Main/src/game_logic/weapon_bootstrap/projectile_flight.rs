@@ -179,10 +179,10 @@ mod tests {
             (HostMissilePhase::Kill, 2_u32),
             (HostMissilePhase::Detonated, 3_u32),
         ] {
-            let bytes = bincode_legacy::serialize(&phase).unwrap();
+            let bytes = generals_save::codec::encode(&phase).unwrap();
             assert_eq!(bytes, encoded.to_le_bytes());
             assert_eq!(
-                bincode_legacy::deserialize::<HostMissilePhase>(&bytes).unwrap(),
+                generals_save::codec::decode_exact::<HostMissilePhase>(&bytes).unwrap(),
                 phase
             );
         }

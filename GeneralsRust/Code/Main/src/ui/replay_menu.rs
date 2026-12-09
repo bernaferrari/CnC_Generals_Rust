@@ -278,17 +278,8 @@ impl ReplayMenu {
         &self,
         path: &PathBuf,
     ) -> Result<ReplayHeader, Box<dyn std::error::Error>> {
-        use std::io::Read;
-
-        let mut file = std::fs::File::open(path)?;
-        let mut buffer = Vec::new();
-        file.read_to_end(&mut buffer)?;
-
-        // Parse replay header
-        let header: ReplayHeader = bincode_legacy::deserialize(&buffer)
-            .map_err(|e| format!("Failed to parse replay header: {}", e))?;
-
-        Ok(header)
+        crate::save_load::ReplayManager::read_replay_header_from_path(path)
+            .map_err(|e| format!("Failed to parse replay header: {e}").into())
     }
 
     fn sort_replay_files(&mut self) {

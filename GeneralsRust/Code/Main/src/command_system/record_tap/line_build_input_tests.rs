@@ -74,8 +74,8 @@ fn explicit_line_facing_survives_message_conversion_and_owned_admission() {
 #[test]
 fn facing_payload_round_trip_retains_owner_and_ordered_selection() {
     let command = facing_command(-0.75);
-    let data = bincode_legacy::serialize(&command).expect("serialize facing command");
-    let decoded: GameCommand = bincode_legacy::deserialize(&data).expect("decode facing command");
+    let data = generals_save::codec::encode(&command).expect("serialize facing command");
+    let decoded: GameCommand = generals_save::codec::decode_exact(&data).expect("decode facing command");
     assert_eq!(decoded.command_type, command.command_type);
     assert_eq!(decoded.player_id, 7);
     assert_eq!(decoded.command_id, 81);
@@ -99,9 +99,9 @@ fn original_line_payload_tag_and_layout_remain_unchanged() {
     for component in [10.0_f32, 2.0, 20.0, 10.0, 2.0, 40.0] {
         expected.extend_from_slice(&component.to_le_bytes());
     }
-    assert_eq!(bincode_legacy::serialize(&original).unwrap(), expected);
+    assert_eq!(generals_save::codec::encode(&original).unwrap(), expected);
     assert_eq!(
-        bincode_legacy::deserialize::<CommandType>(&expected).unwrap(),
+        generals_save::codec::decode_exact::<CommandType>(&expected).unwrap(),
         original
     );
 }

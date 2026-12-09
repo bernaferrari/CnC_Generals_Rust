@@ -106,7 +106,7 @@ fn scoring_owner_encoded_save_and_failed_candidate_preserve_actual_kill_gates() 
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&live).unwrap();
     assert!(!saved.is_scoring_enabled);
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let saved = decode_bincode_world_snapshot(&bytes).unwrap();
     // Map/player admission creates the canonical default-team prototypes.
     let (mut restored, _, _) = world();
@@ -118,7 +118,7 @@ fn scoring_owner_encoded_save_and_failed_candidate_preserve_actual_kill_gates() 
     let mut candidate = GameLogic::new();
     candidate.execute_scoring_script_for_test(false);
     let mut malformed = decode_bincode_world_snapshot(&bytes).unwrap();
-    malformed.version = u32::MAX;
+    malformed.audio_policy.policy.volumes.sound = f32::NAN;
     assert!(
         builder
             .restore_from_snapshot(&malformed, &mut candidate)

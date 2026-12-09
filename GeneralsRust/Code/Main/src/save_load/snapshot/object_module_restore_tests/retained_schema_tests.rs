@@ -94,7 +94,7 @@ fn off_map_status_preserves_the_source_flag_at_identical_coordinates() {
     receiver.host_object_mut(on).unwrap().status.off_map = true;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     builder
         .restore_from_snapshot(&snapshot, &mut receiver)

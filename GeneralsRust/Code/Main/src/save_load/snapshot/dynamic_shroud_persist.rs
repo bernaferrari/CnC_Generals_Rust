@@ -248,7 +248,7 @@ mod tests {
 
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let loaded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut receiving = GameLogic::new();
         builder

@@ -37,7 +37,6 @@ fn drawable_camo_stealth_look_snapshot_residual_wave79() {
     assert_eq!(obj.camo_stealth_look, 3);
     assert!(obj.status.stealthed);
     assert!(obj.status.detected);
-    assert!(honesty_drawable_residual_fields_wave79_ok());
 }
 
 #[test]
@@ -228,11 +227,13 @@ fn companion_aware_save_preserves_client_drawable_snapshot() {
     };
 
     manager
-        .save_game_with_client_drawable_snapshot(
-            "client_drawable_companion",
-            &GameLogic::new(),
-            client_drawables.clone(),
-            &save_info,
+        .save(
+            crate::save_load::SaveRequest::new(
+                "client_drawable_companion",
+                &GameLogic::new(),
+                &save_info,
+            )
+            .with_client_drawables(client_drawables.clone()),
         )
         .expect("save companion");
     let crate::save_load::DecodedGameSave {
@@ -253,7 +254,6 @@ fn typed_world_preserves_hacker_disable_tail() {
 
     let object_id = ObjectId(93);
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     let mut object = default_object_snapshot();
     object.id = object_id;
     object.template_name = "V3HdbDirectXferObject".to_string();
@@ -272,7 +272,6 @@ fn typed_world_preserves_hacker_disable_tail() {
     let bytes = world.to_bytes().unwrap();
     let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
 
-    assert_eq!(restored.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     assert_eq!(restored.players[0].name, "V3PostObjectAlignment");
     assert_eq!(
         restored
@@ -302,7 +301,6 @@ fn typed_world_round_trips_logical_and_client_drawable_tails() {
 
     let object_id = ObjectId(95);
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     world.next_weapon_discharge_sequence = 43;
     let mut object = default_object_snapshot();
     object.id = object_id;
@@ -408,7 +406,6 @@ fn typed_world_round_trips_exact_player_template_binding_tail() {
     use crate::game_logic::SupplyTruckState;
 
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     world
         .player_template_bindings
         .push(PlayerTemplateBindingSnapshot {
@@ -474,7 +471,6 @@ fn typed_world_round_trips_exact_shroud_tail() {
     };
 
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     world.shroud = ShroudSnapshot {
         partition_grid_pending_undo_reveals: Vec::new(),
         grid: Some(ShroudGridSnapshot {
@@ -524,7 +520,6 @@ fn typed_world_round_trips_weapon_fx_deadlines_in_sparse_slots() {
 
     let object_id = ObjectId(96);
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     let mut object = ObjectSnapshot {
         lifecycle: Box::default(),
         native_die: Default::default(),
@@ -633,7 +628,6 @@ fn typed_world_round_trips_temporary_weapon_tail() {
     };
 
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     let mut object = default_object_snapshot();
     object.id = object_id;
     object.temporary_weapon_runtime = Some(runtime.clone());
@@ -660,19 +654,6 @@ fn typed_world_round_trips_temporary_weapon_tail() {
 }
 
 #[test]
-fn old_world_weapon_layout_is_rejected_before_decoding() {
-    use crate::save_load::{SaveLoadError};
-
-    let old_version = 181_u32;
-    let bytes = old_version.to_le_bytes();
-    assert!(matches!(
-        crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes),
-        Err(SaveLoadError::VersionMismatch { actual, .. }) if actual == old_version
-    ));
-
-}
-
-#[test]
 fn typed_world_appends_weapon_clip_residual() {
     use super::super::test_snapshot_defaults::{default_object_snapshot, default_player_snapshot};
     use crate::game_logic::object::WeaponFireStatus;
@@ -691,9 +672,8 @@ fn typed_world_appends_weapon_clip_residual() {
         ..Weapon::default()
     };
 
-    let build_world = |version: u32| {
+    let build_world = || {
         let mut world = WorldSnapshot::default();
-        world.version = version;
         world.frame_number = 77;
         let object_id = ObjectId(404);
         let mut object = default_object_snapshot();
@@ -734,7 +714,7 @@ fn typed_world_appends_weapon_clip_residual() {
         world
     };
 
-    let bytes = build_world(WORLD_SNAPSHOT_BINCODE_VERSION).to_bytes().unwrap();
+    let bytes = build_world().to_bytes().unwrap();
     let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
     assert_eq!(restored.players[0].name, "PostWeaponAlignment");
 

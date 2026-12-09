@@ -187,7 +187,7 @@ fn encoded_body_kind_restores_with_and_without_receiving_definitions() {
     source.frame = 40;
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     // The Body capsule can supply an unspecified receiving Body class; it
     // cannot replace the independently admitted Die module identity catalog.
@@ -321,8 +321,8 @@ fn bound_body_kind_does_not_change_positional_template_bytes() {
     let mut unbound = bound.clone();
     unbound.body_kind = None;
     assert_eq!(
-        bincode_legacy::serialize(&bound).unwrap(),
-        bincode_legacy::serialize(&unbound).unwrap()
+        generals_save::codec::encode(&bound).unwrap(),
+        generals_save::codec::encode(&unbound).unwrap()
     );
 }
 
@@ -420,7 +420,7 @@ fn exercise_native_field_body(spawner: usize) {
         );
         let builder = crate::save_load::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&owner).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut restored = GameLogic::new();
         // Re-admit the actual authored Object definitions, including empty

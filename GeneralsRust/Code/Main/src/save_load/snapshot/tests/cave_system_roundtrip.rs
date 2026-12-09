@@ -112,11 +112,9 @@ fn cave_saved_world_continues_in_receiving_capacity_without_touching_same_id_pee
                 save_type: SaveFileType::Normal,
             };
             manager
-                .save_game_with_client_drawable_snapshot(
-                    "caves",
-                    &source,
-                    ClientDrawableWorldSnapshot::default(),
-                    &info,
+                .save(
+                    crate::save_load::SaveRequest::new("caves", &source, &info)
+                        .with_client_drawables(ClientDrawableWorldSnapshot::default()),
                 )
                 .unwrap();
             let mut snapshot = manager.load_game_snapshot("caves").unwrap().snapshot;

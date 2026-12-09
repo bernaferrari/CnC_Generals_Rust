@@ -25,7 +25,7 @@ fn repair_cache_roundtrip_preserves_zero_rate_fractional_duration_and_peer() {
     assert_eq!(id, peer_id);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = GameLogic::new();
     builder
@@ -66,7 +66,7 @@ fn repair_cache_raw_float_values_and_historical_ids_survive() {
             .restore_repair_dock_state(frames, Some(ObjectId(u32::MAX)), rate);
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut restored = GameLogic::new();
         builder
@@ -201,7 +201,7 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
     assert_eq!(source.objects[&dock].repair_dock_cache.last_repair, Some(master));
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "SavedRepairOwner", true));
@@ -281,7 +281,7 @@ fn repair_cache_saved_definition_rebinds_factory_for_future_creations() {
         .restore_repair_dock_state(2.5, Some(ObjectId(90)), 4.0);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut receiver = GameLogic::new();
     builder
@@ -353,7 +353,7 @@ fn malformed_typed_repair_dock_rejects_before_receiver_mutation() {
         .as_mut()
         .unwrap()
         .frames_bits = f32::NAN.to_bits();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     assert!(super::super::decode_bincode_world_snapshot(&bytes).is_err());
 
     let (mut receiver, same_id) = owner(3.0);

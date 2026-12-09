@@ -9,8 +9,8 @@ fn typed_tracker_restores_continuation_without_idle_reload() {
     source.continuous_fire_level = 1;
     source.continuous_fire_coast_until_frame = 200;
     source.frame_to_force_reload = 150;
-    let bytes = bincode_legacy::serialize(&source.capture_object_lifecycle().unwrap()).unwrap();
-    let saved = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&source.capture_object_lifecycle().unwrap()).unwrap();
+    let saved = generals_save::codec::decode_exact(&bytes).unwrap();
     let mut owner = Object::new(ThingTemplate::new("TrackerOwner"), ObjectId(1), Team::USA);
     owner.apply_object_lifecycle(&saved).unwrap();
     assert_eq!(owner.consecutive_shots_at_target, 5);

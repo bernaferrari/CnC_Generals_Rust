@@ -55,8 +55,8 @@ fn saved_land_airfield_heals_on_its_original_frame() {
 
     let builder = SnapshotBuilder::new();
     let bytes =
-        bincode_legacy::serialize(&builder.create_world_snapshot(&source).unwrap()).unwrap();
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        generals_save::codec::encode(&builder.create_world_snapshot(&source).unwrap()).unwrap();
+    let decoded: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     builder
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();

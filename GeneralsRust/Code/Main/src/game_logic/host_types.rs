@@ -75,9 +75,9 @@ mod tests {
             (KindOf::PortableStructure, 89),
             (KindOf::BoobyTrap, 90),
         ] {
-            let bytes = bincode_legacy::serialize(&kind).unwrap();
+            let bytes = generals_save::codec::encode(&kind).unwrap();
             assert_eq!(bytes, ordinal.to_le_bytes());
-            assert_eq!(bincode_legacy::deserialize::<KindOf>(&bytes).unwrap(), kind);
+            assert_eq!(generals_save::codec::decode_exact::<KindOf>(&bytes).unwrap(), kind);
         }
     }
 
@@ -205,10 +205,10 @@ mod reject_unmanned_kind_tests {
             ),
             1u128 << 109
         );
-        let bytes = bincode_legacy::serialize(&KindOf::RejectUnmanned).unwrap();
+        let bytes = generals_save::codec::encode(&KindOf::RejectUnmanned).unwrap();
         assert_eq!(bytes, 87u32.to_le_bytes());
         assert_eq!(
-            bincode_legacy::deserialize::<KindOf>(&bytes).unwrap(),
+            generals_save::codec::decode_exact::<KindOf>(&bytes).unwrap(),
             KindOf::RejectUnmanned
         );
     }

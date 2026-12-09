@@ -155,15 +155,15 @@ mod tests {
         .into_iter()
         .enumerate()
         {
-            let bytes = bincode_legacy::serialize(&mode).unwrap();
-            assert_eq!(bytes, (index as u32).to_le_bytes());
+            let bytes = generals_save::codec::encode(&mode).unwrap();
+            assert_eq!(bytes, [index as u8]);
             assert_eq!(
                 decode_exact::<ClientDrawableAnimationMode>(&bytes).unwrap(),
                 mode
             );
         }
-        for invalid in [6_u32, 255] {
-            assert!(decode_exact::<ClientDrawableAnimationMode>(&invalid.to_le_bytes()).is_err());
+        for invalid in [6_u8, 250] {
+            assert!(decode_exact::<ClientDrawableAnimationMode>(&[invalid]).is_err());
         }
     }
 

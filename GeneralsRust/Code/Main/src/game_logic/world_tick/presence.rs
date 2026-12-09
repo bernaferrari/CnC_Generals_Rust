@@ -479,7 +479,7 @@ mod tests {
         assert!(source.select_local_player(None));
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+        let encoded = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
         let mut receiver = GameLogic::new();
         // Match mode is supplied by the receiving load session, not this DTO.

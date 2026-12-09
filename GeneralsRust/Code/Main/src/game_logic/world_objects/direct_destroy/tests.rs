@@ -95,7 +95,7 @@ fn authored_delete_callbacks_queue_nested_children_in_behavior_order() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&receiver).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = world(true);
     builder

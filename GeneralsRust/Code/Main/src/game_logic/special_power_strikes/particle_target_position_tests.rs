@@ -226,8 +226,8 @@ fn swath_retarget_uses_latest_live_frame_and_encoded_frame_is_not_replayed() {
     );
     assert!(registry.set_beam_override_destination(id, current + Vec3::X * 100., 11));
     assert_eq!(registry.beam_fields()[0].current_target_position, current);
-    let bytes = bincode_legacy::serialize(&registry.beam_fields()[0]).unwrap();
-    let restored: HostParticleBeamField = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&registry.beam_fields()[0]).unwrap();
+    let restored: HostParticleBeamField = generals_save::codec::decode_exact(&bytes).unwrap();
     assert_eq!(restored.last_drive_update_frame, 11);
     assert_eq!(restored.current_target_position, current);
     let mut peer = HostSpecialPowerStrikeRegistry::new();

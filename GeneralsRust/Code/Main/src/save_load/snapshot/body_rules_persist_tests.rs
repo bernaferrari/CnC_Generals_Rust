@@ -44,7 +44,7 @@ fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_con
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(matches!(snapshot.body_rules, BodyRulesSnapshot::Receiving { .. }));
-    let wire = bincode_legacy::serialize(&snapshot).unwrap();
+    let wire = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&wire).unwrap();
     let mut receiving = world(0.5, 0.2);
     builder
@@ -94,7 +94,7 @@ fn malformed_body_rules_fail_full_restore_before_old_actor_frame_or_policy_chang
     for rules in invalid_rules {
         let mut bad = builder.create_world_snapshot(&source).unwrap();
         bad.body_rules = rules;
-        let wire = bincode_legacy::serialize(&bad).unwrap();
+        let wire = generals_save::codec::encode(&bad).unwrap();
         assert!(decode_bincode_world_snapshot(&wire).is_err());
         assert!(builder.restore_from_snapshot(&bad, &mut receiving).is_err());
         assert_eq!(receiving.get_current_frame(), 77);
@@ -128,7 +128,7 @@ fn current_encoded_save_restores_queued_a10_deliveries() {
     // Current envelope only; capsule-less v30 bodies were Rust-only history.
     let saved = builder.create_world_snapshot(&source).unwrap();
     let mut receiving = world(0.5, 0.2);
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     builder
         .restore_from_snapshot(&decoded, &mut receiving)
@@ -159,9 +159,9 @@ fn authored_thresholds_round_trip_without_changing_bits() {
     assert!(scalar.is_finite());
     let source = world(scalar, 0.4);
     let footer = capture(&source);
-    let bytes = bincode_legacy::serialize(&footer).unwrap();
+    let bytes = generals_save::codec::encode(&footer).unwrap();
     let decoded: BodyRulesSnapshot =
-        bincode_legacy::deserialize(&bytes).unwrap();
+        generals_save::codec::decode_exact(&bytes).unwrap();
     assert_eq!(decoded, footer);
     assert_eq!(
         decode_policy(&decoded).unwrap(),

@@ -211,8 +211,8 @@ mod tests {
     #[test]
     fn typed_records_round_trip() {
         let snapshot = crate::save_load::snapshot::WorldSnapshot::default();
-        let encoded = bincode_legacy::serialize(&snapshot.lifecycle_records).unwrap();
-        let decoded: LifecycleRecordSnapshots = bincode_legacy::deserialize(&encoded).unwrap();
+        let encoded = generals_save::codec::encode(&snapshot.lifecycle_records).unwrap();
+        let decoded: LifecycleRecordSnapshots = generals_save::codec::decode_exact(&encoded).unwrap();
         assert_eq!(decoded, snapshot.lifecycle_records);
     }
 

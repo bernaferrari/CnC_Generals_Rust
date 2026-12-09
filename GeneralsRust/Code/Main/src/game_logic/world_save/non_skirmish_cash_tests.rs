@@ -270,7 +270,7 @@ fn encoded_restore_retains_base_resolved_cash_and_spent_wallet_separately() {
             source.players.get_mut(&id).unwrap().resources.supplies = 3;
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
             let mut restored = world(Some(0), 93_000);
             // Production stages the saved map's definitions before restoring

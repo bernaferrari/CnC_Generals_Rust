@@ -112,8 +112,8 @@ fn null_team_garrison_recalculation_and_save_keep_null_original_identity() {
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .expect("save null-Team empty Garrison");
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let (mut receiving, _, _) = no_team_world();
     SnapshotBuilder::new()
         .restore_from_snapshot(&decoded, &mut receiving)

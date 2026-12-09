@@ -439,7 +439,7 @@ mod tests {
             }
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+            let encoded = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
             let (mut receiving, receiving_id) = carrier();
             let (peer, peer_id) = carrier();

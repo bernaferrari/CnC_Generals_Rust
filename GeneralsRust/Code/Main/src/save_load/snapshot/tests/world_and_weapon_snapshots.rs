@@ -58,7 +58,7 @@ fn encoded_object_pose_preserves_cached_angle_at_pi_without_touching_peer() {
         assert_eq!(actual_angle.is_sign_negative(), matrix_edge);
         let builder = SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&saved).unwrap();
+        let bytes = generals_save::codec::encode(&saved).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut restored = authored_snapshot_world(CONTENT);
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -83,7 +83,7 @@ fn encoded_object_pose_rejects_unnormalized_angles_before_world_mutation() {
     for invalid in [f32::MAX, -f32::MAX, beyond_pi, -beyond_pi, f32::NAN] {
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
         snapshot.objects.get_mut(&id).unwrap().geometry.rotation = invalid;
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let error = builder.restore_from_snapshot(&decoded, &mut receiving).unwrap_err();
         assert!(error.to_string().contains("Invalid Object pose"), "{error}");
@@ -343,7 +343,7 @@ fn object_snapshot_visibility_wins_over_stale_raw_status_bits() {
         let mut receiving = GameLogic::new();
         receiving.templates = source.templates.clone();
         receiving.add_player(Player::new(1, Team::USA, "PlayerOne", true));
-        let bytes = bincode_legacy::serialize(&snapshot).expect("encode status snapshot");
+        let bytes = generals_save::codec::encode(&snapshot).expect("encode status snapshot");
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes)
             .expect("decode typed status word");
         builder
@@ -525,9 +525,8 @@ fn snapshot_v5_restores_exact_human_and_ai_skirmish_template_bindings() {
 
 #[test]
 fn snapshot_current_rejects_stale_template_pair() {
-    let mut legacy = WorldSnapshot::default();
-    legacy.version = 4;
-    legacy.players.push(PlayerSnapshot {
+    let mut stale = WorldSnapshot::default();
+    stale.players.push(PlayerSnapshot {
         id: 0,
         name: "Legacy".to_string(),
         general_name: String::new(),
@@ -553,8 +552,6 @@ fn snapshot_current_rejects_stale_template_pair() {
         },
     });
     let builder = SnapshotBuilder::new();
-    let mut stale = legacy;
-    stale.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     stale
         .player_template_bindings
         .push(PlayerTemplateBindingSnapshot {
@@ -827,7 +824,7 @@ fn snapshot_keeps_signed_inventory_with_exact_actor_and_generic_resources() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut receiving = authored_snapshot_world(CONTENT);
     builder.restore_from_snapshot(&snapshot, &mut receiving).unwrap();
@@ -1471,7 +1468,7 @@ fn snapshot_restore_preserves_tertiary_weapon_and_permanent_lock() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-    let bytes = bincode_legacy::serialize(&snapshot).expect("encode weapon clocks");
+    let bytes = generals_save::codec::encode(&snapshot).expect("encode weapon clocks");
     let snapshot = super::super::world_codec::decode_bincode_world_snapshot(&bytes)
         .expect("decode weapon clocks");
     let mut restored = GameLogic::new();

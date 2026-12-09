@@ -558,13 +558,9 @@ impl CampaignManager {
 
     /// Save mission state for between-mission saves
     pub fn save_mission_state(&mut self, save_state: MissionSaveState) -> SaveLoadResult<()> {
-        // Save to file
         let save_path = self.campaign_directory.join("mission_state.dat");
-        let data = bincode_legacy::serialize(&save_state)
-            .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
-        let compressed = compression::compress(&data)?;
-        super::replace_save_file(&save_path, &compressed)?;
+        let encoded = generals_save::encode(&save_state)?;
+        super::replace_save_file(&save_path, &encoded)?;
         self.mission_save_state = Some(save_state);
 
         Ok(())
@@ -578,11 +574,8 @@ impl CampaignManager {
             return Ok(None);
         }
 
-        let compressed = std::fs::read(&save_path)?;
-        let data = compression::decompress(&compressed)?;
-
-        let save_state: MissionSaveState = bincode_legacy::deserialize(&data)
-            .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
+        let bytes = std::fs::read(&save_path)?;
+        let save_state: MissionSaveState = generals_save::decode(&bytes)?;
 
         self.mission_save_state = Some(save_state.clone());
         Ok(Some(save_state))
@@ -735,18 +728,12 @@ impl CampaignManager {
 
     /// Export campaign progress for sharing/backup
     pub fn export_progress(&self) -> SaveLoadResult<Vec<u8>> {
-        let data = bincode_legacy::serialize(&self.player_progress)
-            .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
-        compression::compress(&data)
+        generals_save::encode(&self.player_progress).map_err(SaveLoadError::from)
     }
 
     /// Import campaign progress from backup
     pub fn import_progress(&mut self, data: &[u8]) -> SaveLoadResult<()> {
-        let decompressed = compression::decompress(data)?;
-
-        let progress: CampaignProgress = bincode_legacy::deserialize(&decompressed)
-            .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
+        let progress: CampaignProgress = generals_save::decode(data)?;
 
         self.commit_progress(progress)
     }
@@ -777,11 +764,8 @@ impl CampaignManager {
         let progress_path = self.campaign_directory.join("progress.dat");
 
         if progress_path.exists() {
-            let compressed = std::fs::read(&progress_path)?;
-            let data = compression::decompress(&compressed)?;
-
-            self.player_progress = bincode_legacy::deserialize(&data)
-                .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
+            let bytes = std::fs::read(&progress_path)?;
+            self.player_progress = generals_save::decode(&bytes)?;
         }
 
         // Update rank based on honor points
@@ -793,11 +777,8 @@ impl CampaignManager {
     fn commit_progress(&mut self, progress: CampaignProgress) -> SaveLoadResult<()> {
         let progress_path = self.campaign_directory.join("progress.dat");
 
-        let data = bincode_legacy::serialize(&progress)
-            .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
-        let compressed = compression::compress(&data)?;
-        super::replace_save_file(&progress_path, &compressed)?;
+        let encoded = generals_save::encode(&progress)?;
+        super::replace_save_file(&progress_path, &encoded)?;
         self.player_progress = progress;
 
         Ok(())

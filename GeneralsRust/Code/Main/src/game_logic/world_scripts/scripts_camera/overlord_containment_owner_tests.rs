@@ -190,8 +190,8 @@ fn overlord_redirection_phase_survives_typed_lifecycle_record() {
         .unwrap()
         .capture_object_lifecycle()
         .expect("valid lifecycle capture");
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
-    let decoded = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
+    let decoded = generals_save::codec::decode_exact(&bytes).unwrap();
     owner
         .host_object_mut(hull)
         .unwrap()

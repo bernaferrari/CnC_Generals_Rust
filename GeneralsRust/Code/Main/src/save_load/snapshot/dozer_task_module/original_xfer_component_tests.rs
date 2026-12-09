@@ -102,7 +102,7 @@ fn admitted_main_dozer_record_preserves_original_cpp_fields() {
         let (world, id) = passive_admitted_source(case);
         let component = DozerTaskObjectSnapshot::capture(world.host_object(id).unwrap())
             .expect("production admitted Main capture");
-        let encoded = bincode::serde::encode_to_vec(&component, bincode::config::legacy()).unwrap();
+        let encoded = generals_save::codec::encode(&component).unwrap();
         let saved: DozerTaskObjectSnapshot =
             crate::save_load::snapshot::world_codec::decode_exact(&encoded).unwrap();
         assert_eq!(saved.source.as_ref().unwrap().1, "DozerTaskSource");

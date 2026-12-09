@@ -136,8 +136,8 @@ mod tests {
             projectiles: Vec::new(),
         };
         let storage = storage(arena);
-        let bytes = bincode_legacy::serialize(&storage).unwrap();
-        let loaded: CombatContinuationSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&storage).unwrap();
+        let loaded: CombatContinuationSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         let restored = loaded.decode(None).unwrap();
         let mut world = GameLogic::new();
         world
@@ -201,8 +201,8 @@ mod tests {
         };
         record.projectiles[0].missile_motion = Some(MissileMotion::from(motion));
         let current = storage(record.clone());
-        let bytes = bincode_legacy::serialize(&current).unwrap();
-        let recovered: CombatContinuationSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&current).unwrap();
+        let recovered: CombatContinuationSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         assert_eq!(recovered, current);
         let decoded = recovered.decode(None).unwrap();
         let mut world = GameLogic::new();
@@ -290,8 +290,8 @@ mod tests {
         shot.flight_runtime.step = 1;
         shot.flight_runtime.path_segments = 2;
         let saved = storage(arena);
-        let bytes = bincode_legacy::serialize(&saved).unwrap();
-        let loaded: CombatContinuationSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&saved).unwrap();
+        let loaded: CombatContinuationSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         let mut world = GameLogic::new();
         world
             .combat_system

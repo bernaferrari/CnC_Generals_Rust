@@ -62,8 +62,8 @@ fn cluster_mines_delivery_resumes_after_version_zero_roundtrip() {
     assert!(!approach.flight.delivery_complete());
     assert!(approach.flight.previous_distance_squared() > 0.0);
 
-    let bytes = bincode_legacy::serialize(&capture_record(&source).unwrap()).unwrap();
-    let record = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&capture_record(&source).unwrap()).unwrap();
+    let record = generals_save::codec::decode_exact(&bytes).unwrap();
     let mut restored = new_world();
     SnapshotBuilder::new()
         .restore_from_snapshot(&record, &mut restored)
@@ -712,8 +712,8 @@ fn direct_object_runtime_preserves_exact_float_bits() {
         selectable: true,
         ..Default::default()
     };
-    let bytes = bincode_legacy::serialize(&object).unwrap();
-    let decoded: ObjectRuntimeSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&object).unwrap();
+    let decoded: ObjectRuntimeSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     decoded.validate().unwrap();
     assert_eq!(decoded.vision_range.to_bits(), (-0.0f32).to_bits());
     assert_eq!(

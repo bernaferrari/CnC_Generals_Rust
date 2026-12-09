@@ -675,7 +675,7 @@ mod tests {
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, _) = spawned_radar_world();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -744,7 +744,7 @@ mod tests {
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, _) = fixture();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -821,7 +821,7 @@ End";
 
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&world).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let mut restored = fixture();
             builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -958,7 +958,7 @@ End
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
         for (owner, credited_base) in [(&mut world, 0), (&mut restored, 20)] {
@@ -990,7 +990,7 @@ End
         assert_deadlines(&world);
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, _) = fixture();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -1199,7 +1199,7 @@ End
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
 
@@ -1236,7 +1236,7 @@ End
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
 
@@ -1263,7 +1263,7 @@ End
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
 
@@ -1304,7 +1304,7 @@ End
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, ids) = spawned_radar_world();
         assert_eq!(ids, [parent, child, grandchild]);
@@ -1519,7 +1519,7 @@ End";
             saved.power_provided = provided;
             saved.power_required = required;
         }
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut restored = receiving_energy_defaults_world();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -1563,7 +1563,7 @@ End";
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, _, _) = power_scaffold_world();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -1636,7 +1636,7 @@ End";
 
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&world).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let (mut restored, _, _) = power_scaffold_world();
             builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -1733,7 +1733,7 @@ End";
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
 
@@ -1776,7 +1776,7 @@ End";
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, _, _) = power_scaffold_world();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();

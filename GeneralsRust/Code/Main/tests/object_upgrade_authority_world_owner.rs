@@ -9,10 +9,7 @@ use gamelogic::scripting::{
 };
 use generals_main::{
     game_logic::{BuildingData, BuildingType, GameLogic, GameMode, ObjectId, Player, Team},
-    save_load::{
-        SnapshotBuilder, WORLD_SNAPSHOT_BINCODE_VERSION,
-        snapshot::WorldSnapshot,
-    },
+    save_load::{SnapshotBuilder, snapshot::WorldSnapshot},
 };
 
 fn saved_garrison_teams(snapshot: &WorldSnapshot) -> Vec<u32> {
@@ -258,9 +255,8 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     let snapshot = builder.create_world_snapshot(&receiving).unwrap();
     assert_eq!(saved_garrison_teams(&snapshot).len(), 1);
     assert_typed_continuations(&snapshot);
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
-    assert_eq!(decoded.version, snapshot.version);
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     assert_typed_continuations(&decoded);
     let (mut restored, restored_id, restored_child) = world(root.path(), "Receiving");
     assert_eq!(restored_id, receiving_id);
@@ -290,10 +286,9 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     );
 
     // Direct Xfer must carry the same Team identity and Object completion.
-    let mut direct: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let direct: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let direct_bytes = direct.to_bytes().unwrap();
     let direct_decoded = WorldSnapshot::from_bytes(&direct_bytes).unwrap();
-    assert_eq!(direct_decoded.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     assert_typed_continuations(&direct_decoded);
     let (mut direct_restored, _, _) = world(root.path(), "Receiving");
     builder
@@ -329,13 +324,10 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
         vec!["ReceivingCreateGrantChild".into(), restored_child]
     );
 
-    let mut obsolete: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
-    obsolete.version = 35;
+    let mut invalid: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
+    invalid.audio_policy.policy.volumes.sound = f32::NAN;
     let health_before = restored.host_object(restored_id).unwrap().health.current;
-    assert!(matches!(
-        builder.restore_from_snapshot(&obsolete, &mut restored),
-        Err(generals_main::save_load::SaveLoadError::VersionMismatch { actual: 35, .. })
-    ));
+    assert!(builder.restore_from_snapshot(&invalid, &mut restored).is_err());
     assert_eq!(
         restored.host_object(restored_id).unwrap().health.current,
         health_before

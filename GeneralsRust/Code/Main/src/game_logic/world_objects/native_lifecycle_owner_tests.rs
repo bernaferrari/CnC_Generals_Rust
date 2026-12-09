@@ -762,7 +762,7 @@ fn restored_legacy_height_die_still_samples_terrain_through_ai() {
 
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let snapshot = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut receiving = GameLogic::new();
     receiving.templates.insert(name.into(), template);

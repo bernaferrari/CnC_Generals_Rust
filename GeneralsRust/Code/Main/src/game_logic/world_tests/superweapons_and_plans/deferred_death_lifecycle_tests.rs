@@ -429,7 +429,7 @@ fn parsed_active_slow_death_snapshot_preserves_latch_and_original_deadline_conti
                 let snapshot = builder
                     .create_world_snapshot(&source)
                     .expect("capture actual active death");
-                let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+                let bytes = generals_save::codec::encode(&snapshot).unwrap();
                 let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes)
                     .expect("decode actual world save bytes");
                 let mut loaded = GameLogic::new();

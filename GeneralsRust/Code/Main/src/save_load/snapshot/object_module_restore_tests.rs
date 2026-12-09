@@ -37,7 +37,7 @@ mod object_creation_upgrade_state_tests {
 
         let builder = super::super::SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&saved).unwrap();
+        let bytes = generals_save::codec::encode(&saved).unwrap();
         let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
 
         let (mut restored, restored_id) = world_with_creation_modules();
@@ -129,7 +129,7 @@ mod tests {
         }
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let snapshot = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut loaded, loaded_id) = world();
         assert_eq!(id, loaded_id);
@@ -196,7 +196,7 @@ mod tests {
         }
         let builder = super::super::SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&saved).unwrap();
+        let bytes = generals_save::codec::encode(&saved).unwrap();
         let saved = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, _, _) = world();
         builder
@@ -248,7 +248,7 @@ mod tests {
             .apply_motive_force(Vec3::ZERO, u32::MAX - 1);
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let snapshot = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut restored = GameLogic::new();
         restored.templates = world.templates.clone();
@@ -301,7 +301,7 @@ mod tests {
         assert!(pending_before.x > 0.);
         let builder = super::super::SnapshotBuilder::new();
         let valid = builder.create_world_snapshot(&source).unwrap();
-        let wire = bincode_legacy::serialize(&valid).unwrap();
+        let wire = generals_save::codec::encode(&valid).unwrap();
 
         for corruption in 0..3 {
             let mut bad = super::super::decode_bincode_world_snapshot(&wire).unwrap();
@@ -327,9 +327,6 @@ mod tests {
             assert_eq!(peer.host_object(peer_id).unwrap().physics_accel, Vec3::ZERO);
         }
 
-        let mut old = super::super::decode_bincode_world_snapshot(&wire).unwrap();
-        old.version = 1;
-        assert!(builder.restore_from_snapshot(&old, &mut receiver).is_err());
         assert!(std::sync::Arc::ptr_eq(
             &identity,
             &receiver.host_object(id).unwrap().visual_draw_identity_token
@@ -384,7 +381,7 @@ mod tests {
         }
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let wire = bincode_legacy::serialize(&snapshot).unwrap();
+        let wire = generals_save::codec::encode(&snapshot).unwrap();
         let snapshot = super::super::decode_bincode_world_snapshot(&wire).unwrap();
         let mut loaded = GameLogic::new();
         loaded.templates = source.templates.clone();
@@ -433,8 +430,8 @@ mod tests {
             up_z: -0.75,
         };
         assert_eq!(
-            bincode_legacy::serialize(&shock).unwrap(),
-            bincode_legacy::serialize(&(
+            generals_save::codec::encode(&shock).unwrap(),
+            generals_save::codec::encode(&(
                 shock.stun_frames,
                 shock.yaw_rate,
                 shock.pitch_rate,
@@ -455,8 +452,8 @@ mod tests {
             last_collidee: Some(ObjectId(11)),
         };
         assert_eq!(
-            bincode_legacy::serialize(&collision).unwrap(),
-            bincode_legacy::serialize(&(
+            generals_save::codec::encode(&collision).unwrap(),
+            generals_save::codec::encode(&(
                 collision.current_overlap,
                 collision.previous_overlap,
                 collision.ignore_collisions_with,
@@ -545,8 +542,8 @@ mod tests {
             .as_ref()
             .unwrap();
         assert_eq!(
-            bincode_legacy::serialize(&radar.extension).unwrap(),
-            bincode_legacy::serialize(&(90_u32, false, true)).unwrap(),
+            generals_save::codec::encode(&radar.extension).unwrap(),
+            generals_save::codec::encode(&(90_u32, false, true)).unwrap(),
             "nesting the RadarUpdate continuation preserves the existing save fields"
         );
 

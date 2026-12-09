@@ -1094,7 +1094,7 @@ fn authored_demo_trap_scan_rate_counts_down_before_next_scan() {
     use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
     let (mut restored, restored_trap, restored_enemy) =
         authored_demo_trap_world(modules, "", blast_ini, "");

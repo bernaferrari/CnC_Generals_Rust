@@ -1023,7 +1023,7 @@ mod emission_player_owner_tests {
                 );
                 let builder = crate::save_load::SnapshotBuilder::new();
                 let saved = builder.create_world_snapshot(&source).unwrap();
-                let bytes = bincode_legacy::serialize(&saved).unwrap();
+                let bytes = generals_save::codec::encode(&saved).unwrap();
                 let saved = crate::save_load::decode_bincode_world_snapshot(&bytes).unwrap();
                 let client_archive = source_particles.capture_archive();
                 let (mut restored, prepared_id) = world(ObjectShroudStatus::Clear, position);

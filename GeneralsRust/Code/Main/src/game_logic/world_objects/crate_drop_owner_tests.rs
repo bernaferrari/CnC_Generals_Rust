@@ -57,7 +57,7 @@ fn authored_crate_data_keeps_draw_order_and_receiving_catalog_after_save() {
     let (mut original, victim) = admitted_world(SECOND);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&original).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, restored_victim) = admitted_world(SECOND);
     builder

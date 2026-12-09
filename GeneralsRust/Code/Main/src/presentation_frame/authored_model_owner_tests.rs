@@ -30,12 +30,10 @@ fn receiving_model_frame_selects_its_own_condition_table() {
     ));
     let input = UnitRenderInput::from_renderable(&peer_frame.objects[0]);
     assert!(std::sync::Arc::ptr_eq(models, &input.draw_models));
-    let wire = bincode::config::legacy();
-    let legacy = bincode::serde::encode_to_vec(models.to_vec(), wire).unwrap();
-    assert_eq!(bincode::serde::encode_to_vec(models, wire).unwrap(), legacy);
-    let (restored, consumed): (std::sync::Arc<[crate::assets::AuthoredDrawModel]>, _) =
-        bincode::serde::decode_from_slice(&legacy, wire).unwrap();
-    assert_eq!(consumed, legacy.len());
+    let legacy = generals_save::codec::encode(&models.to_vec()).unwrap();
+    assert_eq!(generals_save::codec::encode(models).unwrap(), legacy);
+    let restored: std::sync::Arc<[crate::assets::AuthoredDrawModel]> =
+        generals_save::codec::decode_exact(&legacy).unwrap();
     assert_eq!(restored, *models);
     let pristine = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     assert!(pristine.objects[0].model_key.is_none());

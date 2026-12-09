@@ -89,8 +89,8 @@ fn projectileless_self_damage_keeps_fire_position_and_target_delay_across_save()
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&self_world).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&encoded).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded: WorldSnapshot = generals_save::codec::decode_exact(&encoded).unwrap();
     let (mut restored, _, _, _) = world(true, false);
     builder
         .restore_from_snapshot(&decoded, &mut restored)

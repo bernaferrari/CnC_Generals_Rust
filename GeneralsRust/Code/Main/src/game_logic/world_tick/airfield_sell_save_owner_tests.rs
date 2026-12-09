@@ -50,7 +50,7 @@ fn authored_airfield_sale_slow_death_world_snapshot_continues_to_original_retire
     );
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     // The receiver was admitted through the same real player/default-team and
     // Object definitions before its births, rather than global CorePlayer setup.

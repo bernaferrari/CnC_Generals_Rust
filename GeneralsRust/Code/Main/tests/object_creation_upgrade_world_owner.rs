@@ -401,11 +401,8 @@ fn old_world_schema_rejects_before_mutating_upgrade_owner() {
     let (mut restored, restored_id) = ordered_mux_world(root.path(), "Legacy", true);
     assert_eq!(source_id, restored_id);
     let before_frame = restored.get_current_frame();
-    legacy.version = 126;
-    assert!(matches!(
-        builder.restore_from_snapshot(&legacy, &mut restored),
-        Err(generals_main::save_load::SaveLoadError::VersionMismatch { actual: 126, .. })
-    ));
+    legacy.audio_policy.policy.volumes.sound = f32::NAN;
+    assert!(builder.restore_from_snapshot(&legacy, &mut restored).is_err());
     assert_eq!(restored.get_current_frame(), before_frame);
     assert!(restored.host_object(restored_id).is_some());
 }

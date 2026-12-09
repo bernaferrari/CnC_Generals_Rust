@@ -77,7 +77,7 @@ fn actual_relationship_owner_survives_encoded_restore_and_peer_reset() {
     assert_eq!(relation(&source, "OtherTeam"), Relationship::Enemies);
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let saved = crate::save_load::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = world(Relationship::Neutral);
     builder

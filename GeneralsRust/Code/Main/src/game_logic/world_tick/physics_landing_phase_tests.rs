@@ -182,7 +182,7 @@ fn bulk_stamp_kill_bit_runs_installed_die_before_armor_and_survives_encoded_cont
             resting(&mut owner, id);
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let saved = builder.create_world_snapshot(&owner).unwrap();
-            let bytes = bincode_legacy::serialize(&saved).unwrap();
+            let bytes = generals_save::codec::encode(&saved).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let (mut restored, restored_id) = world_fx(Some(&catalog));
@@ -205,7 +205,7 @@ fn bulk_stamp_kill_bit_runs_installed_die_before_armor_and_survives_encoded_cont
             assert!(!peer.objects[&id].status.on_die_started);
             assert_eq!(peer.session_view.impulse.intensity, 0.);
             let post = builder.create_world_snapshot(&owner).unwrap();
-            let post_bytes = bincode_legacy::serialize(&post).unwrap();
+            let post_bytes = generals_save::codec::encode(&post).unwrap();
             let post =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&post_bytes).unwrap();
             builder.restore_from_snapshot(&post, &mut restored).unwrap();

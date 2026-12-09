@@ -10,12 +10,12 @@ fn arena_bytes(world: &GameLogic) -> Vec<u8> {
     // State comparison only; never impose this sorting on gameplay visitation.
     let mut projectiles = world.combat_system.projectiles_snapshot();
     projectiles.sort_by_key(|projectile| projectile.id.0);
-    bincode_legacy::serialize(&projectiles).unwrap()
+    generals_save::codec::encode(&projectiles).unwrap()
 }
 
 fn encoded_snapshot(world: &GameLogic) -> WorldSnapshot {
     let snapshot = SnapshotBuilder::new().create_world_snapshot(world).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap()
 }
 
@@ -121,7 +121,7 @@ fn encoded_wrong_template_missile_is_rejected_without_touching_receiver_or_peer(
     // ProfileTarget is another real authored receiving template, not a missing
     // template that would fail the generic Object factory preflight.
     corrupted.objects.get_mut(&id).unwrap().template_name = "ProfileTarget".into();
-    let bytes = bincode_legacy::serialize(&corrupted).unwrap();
+    let bytes = generals_save::codec::encode(&corrupted).unwrap();
     assert!(crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).is_err());
 
     let (mut receiving, _, _) = launch(1000);
@@ -152,7 +152,7 @@ fn corrupted_projectile_template_cannot_rebind_a_live_actor() {
     let flight = flights.projectiles.iter_mut().find(|shot| shot.id == id).unwrap();
     assert_eq!(flight.projectile_object_name, "SameMissile");
     flight.projectile_object_name = "OtherMissil".into();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     assert!(crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).is_err());
     let (mut receiving, _, _) = launch(1000);
     let before = arena_bytes(&receiving);

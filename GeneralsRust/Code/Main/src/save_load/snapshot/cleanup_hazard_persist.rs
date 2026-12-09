@@ -176,8 +176,8 @@ mod tests {
             move_range_bits: 300.0f32.to_bits(),
             next_shot_frame: 88,
         }];
-        let encoded = bincode_legacy::serialize(&rows).unwrap();
-        let restored: Vec<CleanupHazardRecordSnapshot> = bincode_legacy::deserialize(&encoded).unwrap();
+        let encoded = generals_save::codec::encode(&rows).unwrap();
+        let restored: Vec<CleanupHazardRecordSnapshot> = generals_save::codec::decode_exact(&encoded).unwrap();
         assert_eq!(restored, rows);
     }
 

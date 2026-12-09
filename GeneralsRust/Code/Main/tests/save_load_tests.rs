@@ -16,47 +16,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tempfile::TempDir;
 
 #[test]
-fn test_compression() {
-    // Test basic compression
-    let original_data = vec![42u8; 10000];
-    let compressed = compression::compress(&original_data).unwrap();
-
-    // Compressed should be smaller than original for repetitive data
-    assert!(compressed.len() < original_data.len());
-
-    // Test decompression
-    let decompressed = compression::decompress(&compressed).unwrap();
-    assert_eq!(decompressed, original_data);
-}
-
-#[test]
-fn test_compression_detection() {
-    let uncompressed_data = vec![1, 2, 3, 4, 5];
-    let compressed_data = compression::compress(&uncompressed_data).unwrap();
-
-    // If compression was beneficial, it should be marked as compressed
-    if compressed_data.len() < uncompressed_data.len() * 9 / 10 {
-        assert!(compression::is_compressed(&compressed_data).unwrap());
-    }
-
-    // Uncompressed data should not be detected as compressed
-    assert!(!compression::is_compressed(&uncompressed_data).unwrap());
-}
-
-#[test]
-fn test_compression_chunked() {
-    let original_data = vec![123u8; 100000];
-
-    // Compress in chunks
-    let compressed = compression::compress_chunked(&original_data, 8192).unwrap();
-
-    // Decompress
-    let decompressed = compression::decompress_chunked(&compressed).unwrap();
-
-    assert_eq!(decompressed, original_data);
-}
-
-#[test]
 fn test_save_file_manager_basic() {
     let temp_dir = TempDir::new().unwrap();
     let mut manager = SaveFileManager::with_save_directory(temp_dir.path().to_path_buf());
@@ -82,14 +41,13 @@ fn test_world_snapshot_serialization() {
     snapshot.random_seed = 67890;
 
     // Serialize
-    let serialized = bincode_legacy::serialize(&snapshot).unwrap();
+    let serialized = generals_save::codec::encode(&snapshot).unwrap();
 
     // Deserialize
-    let deserialized: WorldSnapshot = bincode_legacy::deserialize(&serialized).unwrap();
+    let deserialized: WorldSnapshot = generals_save::codec::decode_exact(&serialized).unwrap();
 
     assert_eq!(deserialized.frame_number, 12345);
     assert_eq!(deserialized.random_seed, 67890);
-    assert_eq!(deserialized.version, snapshot.version);
 }
 
 #[test]
@@ -124,10 +82,10 @@ fn test_object_snapshot_serialization() {
     snapshot.id = ObjectId(123);
 
     // Serialize
-    let serialized = bincode_legacy::serialize(&snapshot).unwrap();
+    let serialized = generals_save::codec::encode(&snapshot).unwrap();
 
     // Deserialize
-    let deserialized: ObjectSnapshot = bincode_legacy::deserialize(&serialized).unwrap();
+    let deserialized: ObjectSnapshot = generals_save::codec::decode_exact(&serialized).unwrap();
 
     assert_eq!(deserialized.id, ObjectId(123));
     assert_eq!(deserialized.template_name, "TestUnit");
@@ -167,10 +125,10 @@ fn test_player_snapshot_serialization() {
     };
 
     // Serialize
-    let serialized = bincode_legacy::serialize(&snapshot).unwrap();
+    let serialized = generals_save::codec::encode(&snapshot).unwrap();
 
     // Deserialize
-    let deserialized: PlayerSnapshot = bincode_legacy::deserialize(&serialized).unwrap();
+    let deserialized: PlayerSnapshot = generals_save::codec::decode_exact(&serialized).unwrap();
 
     assert_eq!(deserialized.id, 0);
     assert_eq!(deserialized.name, "Player 1");
@@ -203,10 +161,10 @@ fn test_campaign_progress_serialization() {
     };
 
     // Serialize
-    let serialized = bincode_legacy::serialize(&progress).unwrap();
+    let serialized = generals_save::codec::encode(&progress).unwrap();
 
     // Deserialize
-    let deserialized: CampaignProgress = bincode_legacy::deserialize(&serialized).unwrap();
+    let deserialized: CampaignProgress = generals_save::codec::decode_exact(&serialized).unwrap();
 
     assert_eq!(deserialized.player_name, "TestPlayer");
     assert_eq!(deserialized.current_campaign, Some(CampaignId::USACampaign));
@@ -234,10 +192,10 @@ fn test_replay_header_serialization() {
     });
 
     // Serialize
-    let serialized = bincode_legacy::serialize(&header).unwrap();
+    let serialized = generals_save::codec::encode(&header).unwrap();
 
     // Deserialize
-    let deserialized: ReplayHeader = bincode_legacy::deserialize(&serialized).unwrap();
+    let deserialized: ReplayHeader = generals_save::codec::decode_exact(&serialized).unwrap();
 
     assert_eq!(deserialized.magic, *b"GZRP");
     assert_eq!(deserialized.map_name, "Tournament Desert");
@@ -252,19 +210,22 @@ fn test_replay_event_serialization() {
         frame: 12345,
         player_id: 0,
         event_type: ReplayEventType::MoveCommand,
-        data: vec![1, 2, 3, 4, 5],
+        payload: ReplayEventPayload::Debug("move_payload".to_string()),
     };
 
     // Serialize
-    let serialized = bincode_legacy::serialize(&event).unwrap();
+    let serialized = generals_save::codec::encode(&event).unwrap();
 
     // Deserialize
-    let deserialized: ReplayEvent = bincode_legacy::deserialize(&serialized).unwrap();
+    let deserialized: ReplayEvent = generals_save::codec::decode_exact(&serialized).unwrap();
 
     assert_eq!(deserialized.frame, 12345);
     assert_eq!(deserialized.player_id, 0);
     assert_eq!(deserialized.event_type, ReplayEventType::MoveCommand);
-    assert_eq!(deserialized.data, vec![1, 2, 3, 4, 5]);
+    assert!(matches!(
+        deserialized.payload,
+        ReplayEventPayload::Debug(ref s) if s == "move_payload"
+    ));
 }
 
 #[test]
@@ -296,10 +257,10 @@ fn test_mission_info_serialization() {
     };
 
     // Serialize
-    let serialized = bincode_legacy::serialize(&mission).unwrap();
+    let serialized = generals_save::codec::encode(&mission).unwrap();
 
     // Deserialize
-    let deserialized: MissionInfo = bincode_legacy::deserialize(&serialized).unwrap();
+    let deserialized: MissionInfo = generals_save::codec::decode_exact(&serialized).unwrap();
 
     assert_eq!(deserialized.id, "usa_01");
     assert_eq!(deserialized.campaign_id, CampaignId::USACampaign);
@@ -343,10 +304,10 @@ fn test_save_game_info() {
     };
 
     // Serialize
-    let serialized = bincode_legacy::serialize(&info).unwrap();
+    let serialized = generals_save::codec::encode(&info).unwrap();
 
     // Deserialize
-    let deserialized: SaveGameInfo = bincode_legacy::deserialize(&serialized).unwrap();
+    let deserialized: SaveGameInfo = generals_save::codec::decode_exact(&serialized).unwrap();
 
     assert_eq!(deserialized.filename, "quicksave");
     assert_eq!(deserialized.display_name, "Quick Save");

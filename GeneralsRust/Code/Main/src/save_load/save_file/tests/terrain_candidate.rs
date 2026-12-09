@@ -382,6 +382,7 @@ fn direct_archive_bad_terrain_companion_preserves_running_foreign_world() {
                     &info,
                     None,
                     Some(&archive),
+                    None,
                     SAVED_GAME_MODE_SINGLE_PLAYER,
                     &game_engine::System::CampaignManagerXferState::default(),
                     MapAdmissionIntent::Authored,

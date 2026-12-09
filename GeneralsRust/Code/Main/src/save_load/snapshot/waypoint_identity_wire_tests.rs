@@ -152,15 +152,15 @@ fn assert_full_snapshot_waypoint_preflight_preserves_receiver(
         .stamp_pending_waypoint(0, [String::new(), String::new(), String::new()]);
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let snapshot_bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let snapshot_bytes = generals_save::codec::encode(&snapshot).unwrap();
     let mut malformed =
         crate::save_load::snapshot::decode_bincode_world_snapshot(&snapshot_bytes).unwrap();
     corrupt(malformed.lifecycle_records.ai_teams.as_mut().unwrap());
-    let bytes = bincode_legacy::serialize(&malformed).unwrap();
+    let bytes = generals_save::codec::encode(&malformed).unwrap();
     // Deliberately bypass archive decode validation so the restore preflight
     // itself proves that receiver identity/Terrain checks precede mutation.
     let malformed: crate::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&bytes).unwrap();
+        generals_save::codec::decode_exact(&bytes).unwrap();
     let (mut receiving, old_id) = world();
     receiving.destroy_object(old_id).unwrap();
     receiving.process_destroy_list();

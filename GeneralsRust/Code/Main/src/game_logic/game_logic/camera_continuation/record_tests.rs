@@ -175,7 +175,7 @@ fn camera_owner_reset_cancels_actual_scalar_and_tracking_flags_without_replacing
     let position = world.session_view.camera.camera_position;
     let view = world.session_view.camera.view_matrix;
     let projection = world.session_view.camera.projection_matrix;
-    let hag = bincode_legacy::serialize(
+    let hag = generals_save::codec::encode(
         &world
             .session_view
             .camera
@@ -205,7 +205,7 @@ fn camera_owner_reset_cancels_actual_scalar_and_tracking_flags_without_replacing
     assert_eq!(world.session_view.camera.view_matrix, view);
     assert_eq!(world.session_view.camera.projection_matrix, projection);
     assert_eq!(
-        bincode_legacy::serialize(
+        generals_save::codec::encode(
             &world
                 .session_view
                 .camera

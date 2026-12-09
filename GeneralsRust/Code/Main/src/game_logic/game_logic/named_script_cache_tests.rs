@@ -157,7 +157,7 @@ mod receiving_tests {
                     .unwrap();
                 let builder = crate::save_load::SnapshotBuilder::new();
                 let snapshot = builder.create_world_snapshot(&owner).unwrap();
-                let wire = bincode_legacy::serialize(&snapshot).unwrap();
+                let wire = generals_save::codec::encode(&snapshot).unwrap();
                 let decoded =
                     crate::save_load::snapshot::decode_bincode_world_snapshot(&wire).unwrap();
                 let (mut restored, _) = world("Unrelated");

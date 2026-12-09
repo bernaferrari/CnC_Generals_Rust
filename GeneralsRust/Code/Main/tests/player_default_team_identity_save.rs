@@ -4,8 +4,8 @@ use generals_main::save_load::snapshot::{
 };
 
 fn encode_and_decode(chunks: &PlayerTeamChunks) -> PlayerTeamChunks {
-    let encoded = bincode_legacy::serialize(chunks).expect("encode player and team records");
-    bincode_legacy::deserialize(&encoded).expect("decode player and team records")
+    let encoded = generals_save::codec::encode(chunks).expect("encode player and team records");
+    generals_save::codec::decode_exact(&encoded).expect("decode player and team records")
 }
 
 fn world_with_player() -> GameLogic {

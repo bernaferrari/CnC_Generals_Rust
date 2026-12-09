@@ -2401,7 +2401,7 @@ mod spawn_behavior_parity {
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&owner).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, restored_nid) = make_nexus_logic();
         assert_eq!(restored_nid, nid);
@@ -2665,7 +2665,7 @@ mod spawn_behavior_parity {
 
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
         builder.restore_from_snapshot(&decoded, &mut receiver).unwrap();
 

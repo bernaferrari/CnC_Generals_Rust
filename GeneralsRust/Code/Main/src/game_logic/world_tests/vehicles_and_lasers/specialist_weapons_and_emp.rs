@@ -165,7 +165,7 @@ fn supw_patriot_emp_residual_dual_slot_and_disable() {
             assert_eq!(victim.status.airborne_target, airborne);
             if elapsed == 1 {
                 let saved = builder.create_world_snapshot(&world).unwrap();
-                let bytes = bincode_legacy::serialize(&saved).unwrap();
+                let bytes = generals_save::codec::encode(&saved).unwrap();
                 let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes)
                     .unwrap();
                 let (mut receiving, _, _) = superweapon_world(airborne);

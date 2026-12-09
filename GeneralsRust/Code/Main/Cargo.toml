@@ -68,7 +68,6 @@ tempfile = { workspace = true }
 flate2 = { workspace = true }
 generals_map = { path = "../GameEngine/Map" }
 rodio = { workspace = true }
-bincode_legacy = { workspace = true }
 # Core game engine dependencies
 game_engine = { path = "../GameEngine/Common", features = ["audio"] }
 gamelogic = { path = "../GameEngine/GameLogic" }
@@ -120,14 +119,12 @@ image = {workspace = true}
 
 # Network dependencies
 serde = {workspace = true, features = ["derive", "rc"]}
-bincode = {workspace = true}
 crc32fast = {workspace = true}
 thiserror = {workspace = true}
 serde_json = { workspace = true }
 parking_lot = { workspace = true }
 
 # Save/Load system dependencies
-lz4_flex = {workspace = true}
 zstd = {workspace = true}
 
 # Compression / chunk decoding

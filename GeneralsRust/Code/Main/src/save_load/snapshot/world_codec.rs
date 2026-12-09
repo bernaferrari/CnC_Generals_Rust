@@ -1,19 +1,10 @@
-//! Typed Rust world codec; validate the outer version before decoding the body.
+//! Typed Rust world codec backed by `generals_save::codec`.
 use super::*;
 use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-// Decode through the actual bincode 2 adapter wire configuration. The local
-// bincode_legacy Options setters do not enforce trailing-byte rejection.
+
 pub(super) fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> SaveLoadResult<T> {
-    let (value, consumed) =
-        bincode::serde::decode_from_slice::<T, _>(bytes, bincode::config::legacy())
-            .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
-    if consumed != bytes.len() {
-        return Err(SaveLoadError::Serialization(
-            "Trailing bytes in current Rust snapshot payload".to_string(),
-        ));
-    }
-    Ok(value)
+    generals_save::codec::decode_exact(bytes).map_err(SaveLoadError::from)
 }
 
 pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
@@ -99,12 +90,6 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveL
 }
 
 pub(crate) fn decode_bincode_world_snapshot(payload: &[u8]) -> SaveLoadResult<WorldSnapshot> {
-    // Decode only the fixed-integer little-endian u32 envelope first. Reject
-    // unsupported versions before interpreting the positional world body.
-    let (version, _): (u32, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy())
-            .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
-    validate_world_snapshot_version(version)?;
     let snapshot: WorldSnapshot = decode_exact(payload)?;
     validate_decoded_world_snapshot(&snapshot)?;
     Ok(snapshot)
@@ -113,11 +98,9 @@ pub(crate) fn decode_bincode_world_snapshot(payload: &[u8]) -> SaveLoadResult<Wo
 impl WorldSnapshot {
     /// Encode a single typed world record for a standalone transfer.
     pub fn to_bytes(&self) -> SaveLoadResult<Vec<u8>> {
-        validate_world_snapshot_version(self.version)?;
         self.audio_policy.validate()?;
         validate_decoded_world_snapshot(self)?;
-        let bytes = bincode_legacy::serialize(self)
-            .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
+        let bytes = generals_save::codec::encode(self)?;
         validate_size(bytes.len())?;
         Ok(bytes)
     }
@@ -146,29 +129,8 @@ mod tests {
     use crate::save_load::snapshot::LifecycleRecordSnapshots;
 
     fn round_trip(snapshot: &WorldSnapshot) -> WorldSnapshot {
-        let bytes = bincode_legacy::serialize(snapshot).unwrap();
-        let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
-        decoded
-    }
-
-    #[test]
-    fn typed_world_rejects_schema_before_decoding_the_body() {
-        assert_eq!(WORLD_SNAPSHOT_BINCODE_VERSION, 0);
-        for version in [1_u32, 181, u32::MAX] {
-            let snapshot = WorldSnapshot {
-                version,
-                ..WorldSnapshot::default()
-            };
-            for error in [
-                snapshot.to_bytes().unwrap_err(),
-                WorldSnapshot::from_bytes(&version.to_le_bytes()).unwrap_err(),
-            ] {
-                assert!(matches!(
-                    error,
-                    SaveLoadError::VersionMismatch { actual, .. } if actual == version
-                ));
-            }
-        }
+        let bytes = generals_save::codec::encode(snapshot).unwrap();
+        decode_bincode_world_snapshot(&bytes).unwrap()
     }
 
     #[test]
@@ -181,7 +143,7 @@ mod tests {
     fn standalone_transfer_is_exactly_one_typed_world_record() {
         let snapshot = WorldSnapshot::default();
         let bytes = snapshot.to_bytes().unwrap();
-        assert_eq!(bytes, bincode_legacy::serialize(&snapshot).unwrap());
+        assert_eq!(bytes, generals_save::codec::encode(&snapshot).unwrap());
         let decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
         assert_eq!(decoded.lifecycle_records, snapshot.lifecycle_records);
         let mut trailing = bytes;
@@ -194,10 +156,10 @@ mod tests {
 
     #[test]
     fn obsolete_positional_bytes_appended_to_world_are_rejected() {
-        let mut bytes = bincode_legacy::serialize(&WorldSnapshot::default()).unwrap();
+        let mut bytes = generals_save::codec::encode(&WorldSnapshot::default()).unwrap();
         bytes.extend_from_slice(b"CPRJ");
         let error = decode_bincode_world_snapshot(&bytes).unwrap_err();
-        assert!(error.to_string().contains("Trailing bytes"), "{error}");
+        assert!(error.to_string().contains("trailing bytes"), "{error}");
     }
 
     #[test]
@@ -725,7 +687,7 @@ mod tests {
             (duplicate, "duplicate saved player"),
             (nonfinite, "non-finite special-power timer"),
         ] {
-            let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+            let encoded = generals_save::codec::encode(&snapshot).unwrap();
             let error = decode_bincode_world_snapshot(&encoded).unwrap_err();
             assert!(error.to_string().contains(expected_error), "{error}");
             let error = builder.restore_from_snapshot(&snapshot, &mut source).unwrap_err();

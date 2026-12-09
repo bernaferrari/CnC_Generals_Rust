@@ -426,7 +426,7 @@ mod tests {
         let expected = actual.score_academy_context();
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&actual).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         // C++ loads the save onto the already-loaded map: TeamFactory::xfer
         // requires every saved team prototype to exist, so the receiving

@@ -283,7 +283,7 @@ mod tests {
 
     fn partition_record_bytes(world: &GameLogic) -> Vec<u8> {
         let record = world.capture_partition_continuation().unwrap().into_save_record();
-        bincode_legacy::serialize(&record).unwrap()
+        generals_save::codec::encode(&record).unwrap()
     }
 
     #[test]
@@ -346,10 +346,10 @@ mod tests {
                 );
                 // Dirty continuation must survive actual serde encoding before its owner phase.
                 let saved = owner.capture_partition_continuation().unwrap().into_save_record();
-                let bytes = bincode_legacy::serialize(&saved).unwrap();
+                let bytes = generals_save::codec::encode(&saved).unwrap();
                 let loaded: crate::save_load::snapshot::PartitionContinuationRecordSnapshot =
-                    bincode_legacy::deserialize(&bytes).unwrap();
-                assert_eq!(bincode_legacy::serialize(&loaded).unwrap(), bytes);
+                    generals_save::codec::decode_exact(&bytes).unwrap();
+                assert_eq!(generals_save::codec::encode(&loaded).unwrap(), bytes);
             },
         );
     }
@@ -434,7 +434,7 @@ mod tests {
                     partition_record_bytes(&peer);
                 let builder = SnapshotBuilder::new();
                 let snapshot = builder.create_world_snapshot(&owner).unwrap();
-                let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+                let bytes = generals_save::codec::encode(&snapshot).unwrap();
                 let decoded =
                     crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
                 let mut restored = GameLogic::new();

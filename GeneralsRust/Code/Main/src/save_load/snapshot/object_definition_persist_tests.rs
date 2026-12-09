@@ -37,7 +37,7 @@ fn actual_bincode_world_keeps_copied_mutable_shape_and_same_id_peer_reset_is_ine
             assert_eq!(*peer.host_object(other).unwrap().geometry_info(), shape);
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&owner).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let mut restored = GameLogic::new();
@@ -85,7 +85,7 @@ fn malformed_typed_geometry_rejects_before_receiver_mutation() {
         .as_mut()
         .unwrap()
         .minor_radius = f32::NAN;
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decode_error = super::decode_bincode_world_snapshot(&bytes).unwrap_err();
     assert!(decode_error.to_string().contains("invalid shape extent"));
 
@@ -120,7 +120,7 @@ fn invalid_current_layer_rejects_before_receiver_mutation() {
         .unwrap()
         .lifecycle
         .current_layer = Some(u8::MAX);
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decode_error = super::decode_bincode_world_snapshot(&bytes).unwrap_err();
     assert!(decode_error.to_string().contains("Object current layer"));
 

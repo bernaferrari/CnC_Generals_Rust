@@ -122,8 +122,8 @@ mod tests {
         let mut restored = Object::new(
             ThingTemplate::new("WeaponClock"), ObjectId(2), Team::USA,
         );
-        let bytes = bincode_legacy::serialize(&source.capture_object_lifecycle().unwrap()).unwrap();
-        let saved = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&source.capture_object_lifecycle().unwrap()).unwrap();
+        let saved = generals_save::codec::decode_exact(&bytes).unwrap();
         restored.apply_object_lifecycle(&saved).unwrap();
         let primary = restored.weapon.as_ref().unwrap();
         assert_eq!(primary.next_fire_frame, 123);

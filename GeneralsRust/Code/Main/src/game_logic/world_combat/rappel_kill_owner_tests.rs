@@ -123,7 +123,7 @@ fn two_ordered_combat_drop_kills_score_before_receiving_rappeller_death_and_save
     }
     let builder = crate::save_load::SnapshotBuilder::new();
     let encoded =
-        bincode_legacy::serialize(&builder.create_world_snapshot(&owner).unwrap()).unwrap();
+        generals_save::codec::encode(&builder.create_world_snapshot(&owner).unwrap()).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let (mut restored, _, _, _) = fixture();
     builder

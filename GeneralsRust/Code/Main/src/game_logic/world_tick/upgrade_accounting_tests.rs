@@ -104,8 +104,8 @@ fn completed_upgrade_score_and_academy_survive_encoded_save_and_future_completio
     )]);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let snapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let snapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let (mut restored, _) = world(800, "OBJECT");
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
@@ -240,8 +240,8 @@ fn production_upgrade_and_encoded_restore_never_publish_into_foreign_core_player
             );
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&owner).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-            let snapshot = bincode_legacy::deserialize(&bytes).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
+            let snapshot = generals_save::codec::decode_exact(&bytes).unwrap();
             let (mut restored, _) = world(800, "PLAYER");
             builder
                 .restore_from_snapshot(&snapshot, &mut restored)

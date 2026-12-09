@@ -282,7 +282,7 @@ fn admitted_sparse_lobby_and_replay_names_drive_tech_queries_after_restore() {
 
                 let snapshotter = SnapshotBuilder::new();
                 let snapshot = snapshotter.create_world_snapshot(&enemy_world).unwrap();
-                let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+                let encoded = generals_save::codec::encode(&snapshot).unwrap();
                 let decoded =
                     crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
                 let (mut restored, restored_id) = admitted_world(mode, Relationship::Neutral);

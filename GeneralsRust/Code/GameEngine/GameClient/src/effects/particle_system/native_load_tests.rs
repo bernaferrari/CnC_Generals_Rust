@@ -161,7 +161,7 @@ fn native_particle_load_generation_side_effects_failed_candidate_does_not_publis
     receiving
         .restore_archive(&authored_archive(3, false, 5.0, u32::MAX - 1))
         .unwrap();
-    let before = bincode_legacy::serialize(&receiving.capture_archive()).unwrap();
+    let before = generals_save::codec::encode(&receiving.capture_archive()).unwrap();
     let before_system = receiving.find_particle_system(1).unwrap();
     let before_bonus = before_system.accumulated_size_bonus;
     let before_store = before_system.personality_counter;
@@ -170,7 +170,7 @@ fn native_particle_load_generation_side_effects_failed_candidate_does_not_publis
     invalid.systems[0].particles[1].color_target_key = u32::MAX;
     assert!(receiving.restore_archive(&invalid).is_err());
     assert_eq!(
-        bincode_legacy::serialize(&receiving.capture_archive()).unwrap(),
+        generals_save::codec::encode(&receiving.capture_archive()).unwrap(),
         before
     );
     assert_eq!(receiving.runtime_owner(), owner);

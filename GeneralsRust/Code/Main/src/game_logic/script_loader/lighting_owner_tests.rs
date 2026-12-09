@@ -112,8 +112,8 @@ fn lighting_continuation_preserves_effective_scene_and_rejects_before_mutation()
     force_rules.force_models_to_follow_weather = true;
     source.admit_lighting_rules_base(force_rules);
     source.apply_map_lighting(parsed(3, 4, 0.1).lighting.as_ref().unwrap());
-    let bytes = bincode_legacy::serialize(&source.capture_lighting_continuation()).unwrap();
-    let saved = bincode_legacy::deserialize::<
+    let bytes = generals_save::codec::encode(&source.capture_lighting_continuation()).unwrap();
+    let saved = generals_save::codec::decode_exact::<
         crate::game_logic::lighting_rules::LightingContinuation,
     >(&bytes)
     .unwrap();

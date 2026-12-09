@@ -137,7 +137,7 @@ fn reversed_timer_draw_continues_after_world_snapshot_restore() {
 
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let encoded = bincode_legacy::serialize(&saved).unwrap();
+    let encoded = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let mut restored = GameLogic::new();
     builder

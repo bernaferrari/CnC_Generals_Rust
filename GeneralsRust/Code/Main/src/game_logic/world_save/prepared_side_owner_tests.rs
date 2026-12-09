@@ -369,7 +369,7 @@ fn prepared_admission_roles_survive_encoded_snapshot_restore() {
             let neutral = retained(&source, "");
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
             let mut foreign = configured();
             prepare(&mut foreign, "ForeignCivilian", true);
@@ -569,7 +569,7 @@ fn receiving_prepared_sides_survive_peer_reset_restore_and_busy_global_adapter()
             );
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&receiving).unwrap();
-            let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+            let encoded = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
             let mut restored = crate::skirmish_config::lobby_definition_tests::slot_world();
             restored

@@ -125,19 +125,19 @@ mod tests {
                 ..Default::default()
             },
         ));
-        let bytes = bincode_legacy::serialize(&saved).unwrap();
+        let bytes = generals_save::codec::encode(&saved).unwrap();
         let typed = generals_sim::combat::projectile_snapshot::LiveProjectileArenaRecordSnapshot::from(saved.clone());
-        let typed_bytes = bincode_legacy::serialize(&typed).unwrap();
+        let typed_bytes = generals_save::codec::encode(&typed).unwrap();
         let typed: generals_sim::combat::projectile_snapshot::LiveProjectileArenaRecordSnapshot =
-            bincode_legacy::deserialize(&typed_bytes).unwrap();
+            generals_save::codec::decode_exact(&typed_bytes).unwrap();
         assert_eq!(typed.projectiles[0].radius_damage_angle_bits, 0.625_f32.to_bits());
         assert!(typed.projectiles[0].damage_at_self);
         let mut invalid_angle = typed.clone();
         invalid_angle.projectiles[0].radius_damage_angle_bits = f32::INFINITY.to_bits();
         assert!(invalid_angle.validate_world().is_err());
-        assert_eq!(bincode_legacy::serialize(&LiveProjectileArenaSnapshot::from(typed)).unwrap(), bytes);
-        let decoded: LiveProjectileArenaSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
-        assert_eq!(bincode_legacy::serialize(&decoded).unwrap(), bytes);
+        assert_eq!(generals_save::codec::encode(&LiveProjectileArenaSnapshot::from(typed)).unwrap(), bytes);
+        let decoded: LiveProjectileArenaSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
+        assert_eq!(generals_save::codec::encode(&decoded).unwrap(), bytes);
         let mut combat = CombatSystem::new();
         combat.restore_live_projectile_arena(decoded.validate().unwrap());
         let canonical = combat.live_projectile_arena_snapshot();
@@ -150,8 +150,8 @@ mod tests {
             vec![99999, 100000]
         );
         assert_eq!(
-            bincode_legacy::serialize(&canonical.projectiles[1]).unwrap(),
-            bincode_legacy::serialize(&saved.projectiles[0]).unwrap()
+            generals_save::codec::encode(&canonical.projectiles[1]).unwrap(),
+            generals_save::codec::encode(&saved.projectiles[0]).unwrap()
         );
         let mut invalid = canonical.clone();
         invalid.projectiles[0].flight_runtime.path_segments = 3;

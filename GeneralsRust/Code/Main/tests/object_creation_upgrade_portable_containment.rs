@@ -232,9 +232,9 @@ fn authored_upgrade_ocl_uses_kindof_and_receiving_world_containment() {
     let saved = SnapshotBuilder::new()
         .create_world_snapshot(&owner)
         .expect("snapshot authored HelixContain world");
-    let bytes = bincode_legacy::serialize(&saved).expect("serialize positional world snapshot");
+    let bytes = generals_save::codec::encode(&saved).expect("serialize positional world snapshot");
     let decoded: WorldSnapshot =
-        bincode_legacy::deserialize(&bytes).expect("deserialize positional world snapshot");
+        generals_save::codec::decode_exact(&bytes).expect("deserialize positional world snapshot");
     let (mut restored, restored_host, _) = world(root.path(), "Owner", HELIX_NAME, true);
     assert_eq!(restored_host, owner_host);
     SnapshotBuilder::new()

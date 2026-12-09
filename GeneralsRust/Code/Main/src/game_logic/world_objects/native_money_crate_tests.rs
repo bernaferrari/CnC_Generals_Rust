@@ -188,7 +188,7 @@ fn pickup(world: &mut GameLogic, picker: ObjectId, name: &str, amount: u32) {
 fn restore(source: &GameLogic, target: &mut GameLogic) {
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(source).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     builder.restore_from_snapshot(&decoded, target).unwrap();
 }

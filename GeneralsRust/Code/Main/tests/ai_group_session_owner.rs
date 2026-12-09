@@ -638,8 +638,8 @@ fn current_hunt_and_named_guard_continue_after_save_load() {
     hunt(&mut original);
     let builder = generals_main::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&original).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded = generals_save::codec::decode_exact(&bytes).unwrap();
     let (mut restored, _, _, _) = world(&map);
     builder
         .restore_from_snapshot(&decoded, &mut restored)
@@ -1267,8 +1267,8 @@ fn guard_retaliate_restores_its_victim_and_anchor_in_the_receiving_session() {
     assert!(anchor.is_some());
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded = generals_save::codec::decode_exact(&bytes).unwrap();
     builder.restore_from_snapshot(&decoded, &mut peer).unwrap();
     let restored = peer.host_object(actor).unwrap();
     assert_eq!(restored.ai_state(), AIState::GuardRetaliating);
@@ -1498,15 +1498,15 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
         None
     );
 
-    let mut previous_schema = generals_main::save_load::SnapshotBuilder::new()
+    let mut invalid_snapshot = generals_main::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    previous_schema.version = 126;
+    invalid_snapshot.audio_policy.policy.volumes.sound = f32::NAN;
     let previous_result = generals_main::save_load::SnapshotBuilder::new()
-        .restore_from_snapshot(&previous_schema, &mut peer);
+        .restore_from_snapshot(&invalid_snapshot, &mut peer);
     assert!(
-        matches!(&previous_result, Err(generals_main::save_load::SaveLoadError::VersionMismatch { actual: 126, .. })),
-        "unexpected previous-schema restore result: {previous_result:?}"
+        previous_result.is_err(),
+        "unexpected invalid-snapshot restore result: {previous_result:?}"
     );
     assert_eq!(peer.get_current_frame(), before_frame);
     assert_eq!(
@@ -1946,8 +1946,8 @@ fn guard_aggressor_attack_keeps_the_receiving_guard_parent() {
     let (mut fresh, fresh_actor, _, _) = world_with_options(&map, true, true, false);
     admit_players(&mut fresh);
     assert_eq!(fresh_actor, actor);
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded = generals_save::codec::decode_exact(&bytes).unwrap();
     builder.restore_from_snapshot(&decoded, &mut fresh).unwrap();
     assert_eq!(
         fresh.host_object(actor).unwrap().guard_chase_phase(),
@@ -2379,7 +2379,7 @@ fn typed_guard_continuation_retains_the_staged_target() {
     record["BaseAi"]["continuation"]["guard_target_types"] = expected.clone();
     modules.insert("ReceivingBaseAI".into(), serde_json::from_value(record).unwrap());
 
-    let decoded = bincode_legacy::deserialize(&bincode_legacy::serialize(&saved).unwrap()).unwrap();
+    let decoded = generals_save::codec::decode_exact(&generals_save::codec::encode(&saved).unwrap()).unwrap();
     let (mut receiver, _, _, _) = world(&map);
     builder.restore_from_snapshot(&decoded, &mut receiver).unwrap();
     let roundtrip = builder.create_world_snapshot(&receiver).unwrap();
@@ -2476,8 +2476,8 @@ fn same_named_teams_own_independent_targets_through_retaliation_and_restore() {
     assert_eq!(targets(&peer), before);
     let builder = generals_main::save_load::snapshot::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&owner).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
-    let decoded = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
+    let decoded = generals_save::codec::decode_exact(&bytes).unwrap();
     let (mut restored, _, _, _) = world(&map);
     builder
         .restore_from_snapshot(&decoded, &mut restored)

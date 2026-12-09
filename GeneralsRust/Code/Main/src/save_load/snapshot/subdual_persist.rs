@@ -281,8 +281,8 @@ mod tests {
     fn typed_subdual_row_preserves_negative_pool_and_maximum_countdown() {
         let rows = sample_subdual_rows();
         validate_typed_payload(&rows).unwrap();
-        let encoded = bincode_legacy::serialize(&rows).unwrap();
-        let decoded: Vec<SubdualRecordSnapshot> = bincode_legacy::deserialize(&encoded).unwrap();
+        let encoded = generals_save::codec::encode(&rows).unwrap();
+        let decoded: Vec<SubdualRecordSnapshot> = generals_save::codec::decode_exact(&encoded).unwrap();
         assert_eq!(decoded, rows);
     }
 

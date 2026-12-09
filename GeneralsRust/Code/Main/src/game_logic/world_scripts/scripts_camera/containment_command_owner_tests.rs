@@ -317,8 +317,8 @@ fn shell_named_exit_orders_a_busy_airborne_chinook_to_land_before_riders_exit() 
     // Save while the script command is still queued in the aircraft.
     let builder = SnapshotBuilder::new();
     let bytes =
-        bincode_legacy::serialize(&builder.create_world_snapshot(&receiving).unwrap()).unwrap();
-    let snapshot: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        generals_save::codec::encode(&builder.create_world_snapshot(&receiving).unwrap()).unwrap();
+    let snapshot: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let (mut restored, _, _) = world();
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
 

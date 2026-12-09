@@ -120,7 +120,7 @@ fn normal_save_preserves_sneaky_collision_expiry_without_peer_retiming() {
     let snapshot = original
         .with_own_services(|| builder.create_world_snapshot(&original))
         .unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = receiving_world(700);
     restored
@@ -199,7 +199,7 @@ fn factory_installs_active_three_slot_deadlines_and_restores_saved_frames() {
     let snapshot = owner
         .with_own_services(|| builder.create_world_snapshot(&owner))
         .unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _) = factory(900);
     restored

@@ -59,7 +59,7 @@ fn encoded_native_modules_restore_fresh_and_in_place_without_constructor_draws()
     source.frame = 40;
     let builder = super::super::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     let saved_runtime = decoded.objects[&id]
         .lifecycle
@@ -82,7 +82,7 @@ fn encoded_native_modules_restore_fresh_and_in_place_without_constructor_draws()
         .as_mut()
         .unwrap();
     runtime.states.swap(0, 2);
-    let bad_bytes = bincode_legacy::serialize(&malformed).unwrap();
+    let bad_bytes = generals_save::codec::encode(&malformed).unwrap();
     assert!(super::super::decode_bincode_world_snapshot(&bad_bytes).is_err());
 
     for definitions_loaded in [false, true] {
@@ -212,7 +212,7 @@ fn bound_empty_deceptive_name_stays_empty_after_fresh_encoded_restore() {
     let id = source.create_object(name, Team::USA, Vec3::ZERO).unwrap();
     let builder = super::super::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut receiving = GameLogic::new();
     receiving
@@ -246,7 +246,7 @@ fn explicit_empty_roster_round_trips_and_missing_or_conflicting_state_is_rejecte
     let id = source.create_object(name, Team::USA, Vec3::ZERO).unwrap();
     let builder = super::super::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
 
     let mut receiving = GameLogic::new();
@@ -340,7 +340,7 @@ fn pending_and_completed_empty_transport_restore_continue_once_through_real_snap
                         }
                     }
                     let snapshot = builder.create_world_snapshot(&source).unwrap();
-                    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+                    let encoded = generals_save::codec::encode(&snapshot).unwrap();
                     let decoded = super::super::decode_bincode_world_snapshot(&encoded).unwrap();
                     let mut receiving = GameLogic::new();
                     install(&mut receiving, name);
@@ -392,7 +392,7 @@ fn encoded_hulk_lifetime_restores_only_to_the_receiving_owner() {
     assert_eq!(saved.native_hulk_max_lifetime_override, 77);
     let mut peer = GameLogic::new();
     peer.native_hulk_max_lifetime_override = 123;
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut receiving = GameLogic::new();
     receiving.native_hulk_max_lifetime_override = 999;

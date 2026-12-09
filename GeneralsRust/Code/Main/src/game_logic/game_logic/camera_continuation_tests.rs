@@ -118,13 +118,13 @@ fn logic_camera_continuation_peer_reset_and_malformed_candidates_leave_owner_unc
     let mut invalid = GameLogic::decode_camera_continuation(&baseline).unwrap();
     invalid.owned_extras.target.x = f32::NAN;
     assert!(
-        GameLogic::decode_camera_continuation(&bincode_legacy::serialize(&invalid).unwrap())
+        GameLogic::decode_camera_continuation(&generals_save::codec::encode(&invalid).unwrap())
             .is_err()
     );
     let mut too_many = GameLogic::decode_camera_continuation(&baseline).unwrap();
     too_many.hooks.camera_move_home_requests = vec![(); MAX_ITEMS + 1];
     assert!(
-        GameLogic::decode_camera_continuation(&bincode_legacy::serialize(&too_many).unwrap())
+        GameLogic::decode_camera_continuation(&generals_save::codec::encode(&too_many).unwrap())
             .is_err()
     );
     assert_eq!(a.capture_camera_continuation().unwrap(), baseline);
@@ -183,7 +183,7 @@ fn logic_camera_continuation_retains_path_segments_rolling_and_pending_admission
     );
     let mut broken = GameLogic::decode_camera_continuation(&bytes).unwrap();
     broken.owned_extras.motion.segment = usize::MAX;
-    let malformed = bincode_legacy::serialize(&broken).unwrap();
+    let malformed = generals_save::codec::encode(&broken).unwrap();
     assert!(GameLogic::decode_camera_continuation(&malformed).is_err());
 }
 

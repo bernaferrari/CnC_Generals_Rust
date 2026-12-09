@@ -54,7 +54,7 @@ fn normal_world_codec_preserves_selected_attacker_and_next_frame_future() {
     );
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&original).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let mut loaded = GameLogic::new();
     loaded.templates = original.templates.clone();
@@ -164,7 +164,7 @@ fn normal_encoded_world_preserves_same_current_health_body_enum_and_ai_dead_flag
     }
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&original).unwrap();
-    let encoded = bincode_legacy::serialize(&saved).unwrap();
+    let encoded = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let (mut restored, _) = world();
     builder
@@ -196,7 +196,7 @@ fn normal_save_preserves_distinct_initial_health_and_both_kill_receipt_values() 
         .kill_experience_awarded = false;
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&original).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _) = world();
     // Reused owner state must not survive the authoritative saved false.

@@ -9,8 +9,8 @@ use crate::game_logic::{KindOf, ObjectId, Team, ThingTemplate, Weapon};
 
 fn round_trip_lifecycle_snapshot(object: &Object) -> ObjectLifecycleSnapshot {
     let envelope = object.capture_object_lifecycle().expect("capture");
-    let bytes = bincode_legacy::serialize(&envelope).expect("encode saved lifecycle");
-    bincode_legacy::deserialize(&bytes).expect("decode saved lifecycle")
+    let bytes = generals_save::codec::encode(&envelope).expect("encode saved lifecycle");
+    generals_save::codec::decode_exact(&bytes).expect("decode saved lifecycle")
 }
 
 #[test]

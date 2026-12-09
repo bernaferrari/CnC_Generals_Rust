@@ -158,7 +158,7 @@ fn snapshot_round_trips_a_pending_physical_removal_and_drains_it_once() {
     let snapshot = builder
         .create_world_snapshot(&world)
         .expect("pending removals serialize after callbacks return");
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let mut receiving = GameLogic::new();
     receiving.templates.insert(

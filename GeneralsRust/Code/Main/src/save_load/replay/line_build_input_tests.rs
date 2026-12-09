@@ -68,8 +68,9 @@ fn facing_line_command_survives_current_replay_event_stream() {
     assert_eq!(events[0].frame, 12);
     assert_eq!(events[0].player_id, 7);
     assert_eq!(events[0].event_type, ReplayEventType::BuildCommand);
-    let restored: GameCommand = bincode_legacy::deserialize(&events[0].data)
-        .expect("same command decoder as playback event admission");
+    let ReplayEventPayload::Command(restored) = &events[0].payload else {
+        panic!("expected typed Command payload, got {:?}", events[0].payload);
+    };
     assert_eq!(restored.command_type, command.command_type);
     assert_eq!(restored.player_id, command.player_id);
     assert_eq!(restored.selected_units, command.selected_units);

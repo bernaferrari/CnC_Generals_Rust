@@ -2,17 +2,14 @@
 //! The parent fixture binds parsed named weapons through actual world admission.
 use super::*;
 use crate::game_logic::combat::live_projectileless_delayed_count_for_test;
-use crate::save_load::snapshot::{
-    SnapshotBuilder, WORLD_SNAPSHOT_BINCODE_VERSION,
-    WorldSnapshot,
-};
+use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot};
 
 fn encoded_snapshot(world: &GameLogic) -> WorldSnapshot {
     let captured = SnapshotBuilder::new()
         .create_world_snapshot(world)
         .expect("capture actual driving world");
-    let wire = bincode_legacy::serialize(&captured).expect("serialize actual schema");
-    bincode_legacy::deserialize(&wire).expect("decode actual schema")
+    let wire = generals_save::codec::encode(&captured).expect("serialize actual schema");
+    generals_save::codec::decode_exact(&wire).expect("decode actual schema")
 }
 
 fn apply_due(world: &mut GameLogic) {
@@ -69,13 +66,12 @@ fn encoded_pending_missile_keeps_accepted_launch_pose_after_shooter_is_destroyed
     source_world.process_destroy_list_if_needed();
 
     let mut original = SnapshotBuilder::new().create_world_snapshot(&source_world).unwrap();
-    let expected_pending = bincode_legacy::serialize(&original.pending_combat).unwrap();
+    let expected_pending = generals_save::codec::encode(&original.pending_combat).unwrap();
     let captured = encoded_snapshot(&source_world);
     let bytes = original.to_bytes().unwrap();
-    let mut direct = WorldSnapshot::from_bytes(&bytes).unwrap();
-    assert_eq!(direct.version, WORLD_SNAPSHOT_BINCODE_VERSION);
+    let direct = WorldSnapshot::from_bytes(&bytes).unwrap();
     for saved in [&captured, &direct] {
-        assert_eq!(bincode_legacy::serialize(&saved.pending_combat).unwrap(), expected_pending);
+        assert_eq!(generals_save::codec::encode(&saved.pending_combat).unwrap(), expected_pending);
         let (mut destination, _, _) = world(FLIGHT_FIRST);
         SnapshotBuilder::new().restore_from_snapshot(saved, &mut destination).unwrap();
         assert!(!destination.objects.contains_key(&source));
@@ -106,7 +102,7 @@ fn nonfinite_queued_launch_is_rejected_before_encoded_or_world_restore() {
     assert!(SnapshotBuilder::new().create_world_snapshot(&source_world).is_err());
     // Model an encoded corrupt record without bypassing capture validation.
     captured.pending_combat = source_world.combat_system.pending_combat_snapshot();
-    let wire = bincode_legacy::serialize(&captured).unwrap();
+    let wire = generals_save::codec::encode(&captured).unwrap();
     assert!(crate::save_load::snapshot::decode_bincode_world_snapshot(&wire).is_err());
     assert!(captured.to_bytes().is_err());
     let (mut destination, receiver, _) = world(FLIGHT_FIRST);
@@ -311,11 +307,11 @@ fn pending_combat_snapshot_explicit_empty_state_replaces_both_dirty_destination_
 }
 
 #[test]
-fn pending_combat_snapshot_rejects_old_schema_before_mutating_live_owner() {
+fn pending_combat_snapshot_rejects_malformed_snapshot_before_mutating_live_owner() {
     let (mut source, shooter, target) = world(FLIGHT_FIRST);
     accept(&mut source, shooter, target, 10.0);
     let mut captured = encoded_snapshot(&source);
-    captured.version = 22;
+    captured.audio_policy.policy.volumes.sound = f32::NAN;
     captured.frame_number = 999;
     let (mut destination, own_shooter, own_target) = world(FLIGHT_SECOND);
     accept(&mut destination, own_shooter, own_target, 10.0);
@@ -326,13 +322,7 @@ fn pending_combat_snapshot_rejects_old_schema_before_mutating_live_owner() {
     };
     let before = observe(&destination);
     let result = SnapshotBuilder::new().restore_from_snapshot(&captured, &mut destination);
-    assert!(matches!(
-        result,
-        Err(crate::save_load::SaveLoadError::VersionMismatch {
-            expected: WORLD_SNAPSHOT_BINCODE_VERSION,
-            actual: 22
-        })
-    ));
+    assert!(result.is_err());
     assert_eq!(
         observe(&destination),
         before,
@@ -506,12 +496,8 @@ fn pending_combat_snapshot_current_wire_has_exact_schema_and_end_boundary() {
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();
-    assert_eq!(snapshot.version, WORLD_SNAPSHOT_BINCODE_VERSION);
-    let wire = bincode_legacy::serialize(&snapshot).unwrap();
-    // Only the current envelope is readable; older Rust-only envelopes are
-    // rejected before the body (types.rs validate_world_snapshot_version).
+    let wire = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&wire).unwrap();
-    assert_eq!(decoded.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     let mut decoded_combat = crate::game_logic::combat::CombatSystem::new();
     decoded_combat.restore_pending_combat(&decoded.pending_combat);
     assert_eq!(
@@ -519,8 +505,8 @@ fn pending_combat_snapshot_current_wire_has_exact_schema_and_end_boundary() {
         1
     );
     assert_eq!(
-        bincode_legacy::serialize(&decoded.pending_combat).unwrap(),
-        bincode_legacy::serialize(&snapshot.pending_combat).unwrap(),
+        generals_save::codec::encode(&decoded.pending_combat).unwrap(),
+        generals_save::codec::encode(&snapshot.pending_combat).unwrap(),
         "typed queues retain their body"
     );
     for cut in [0, 3, 4, wire.len() - 1] {
@@ -532,25 +518,6 @@ fn pending_combat_snapshot_current_wire_has_exact_schema_and_end_boundary() {
     let mut trailing = wire.clone();
     trailing.extend_from_slice(b"unframed data");
     assert!(crate::save_load::snapshot::decode_bincode_world_snapshot(&trailing).is_err());
-    for version in [
-        1u32,
-        22,
-        23,
-        28,
-        29,
-        181,
-        u32::MAX,
-    ] {
-        let mut incompatible = wire.clone();
-        incompatible[..4].copy_from_slice(&version.to_le_bytes());
-        assert!(matches!(
-            crate::save_load::snapshot::decode_bincode_world_snapshot(&incompatible),
-            Err(crate::save_load::SaveLoadError::VersionMismatch {
-                expected: WORLD_SNAPSHOT_BINCODE_VERSION,
-                actual
-            }) if actual == version
-        ));
-    }
     assert_eq!(source.objects[&target].health.current, 100.0);
     // C++ ceil(30 / (300 * rounded_f32(1/30))) schedules frame 103.
     source.frame = 102;

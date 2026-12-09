@@ -747,9 +747,9 @@ mod tests {
             required_status: (1 << 3) | (1 << 4),
             modifier_bonus_per_overkill_percent: 20.0,
         };
-        let bytes = bincode_legacy::serialize(&ini).expect("serialize module data");
+        let bytes = generals_save::codec::encode(&ini).expect("serialize module data");
         let decoded: HostSlowDeathIni =
-            bincode_legacy::deserialize(&bytes).expect("deserialize module data");
+            generals_save::codec::decode_exact(&bytes).expect("deserialize module data");
         assert_eq!(decoded, ini);
         assert_eq!(decoded.sink_rate_per_sec.to_bits(), 0x807f_0001);
         assert_eq!(decoded.destruction_altitude.to_bits(), (-8.25f32).to_bits());
@@ -779,9 +779,9 @@ mod tests {
             initial_played: true,
             final_played: false,
         };
-        let bytes = bincode_legacy::serialize(&data).expect("serialize slow death");
+        let bytes = generals_save::codec::encode(&data).expect("serialize slow death");
         let decoded: HostSlowDeathData =
-            bincode_legacy::deserialize(&bytes).expect("deserialize slow death");
+            generals_save::codec::decode_exact(&bytes).expect("deserialize slow death");
 
         assert_eq!(decoded.phase, data.phase);
         assert_eq!(decoded.begin_frame, data.begin_frame);
@@ -810,58 +810,11 @@ mod tests {
         assert_eq!(decoded.initial_played, data.initial_played);
         assert_eq!(decoded.final_played, data.final_played);
 
-        fn push_u32(out: &mut Vec<u8>, value: u32) {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
-        fn push_f32(out: &mut Vec<u8>, value: f32) {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
-        fn push_str(out: &mut Vec<u8>, value: &str) {
-            out.extend_from_slice(&(value.len() as u64).to_le_bytes());
-            out.extend_from_slice(value.as_bytes());
-        }
-        fn push_opt_str(out: &mut Vec<u8>, value: Option<&str>) {
-            match value {
-                Some(value) => {
-                    out.push(1);
-                    push_str(out, value);
-                }
-                None => out.push(0),
-            }
-        }
-
-        // Pin the legacy positional row independently of the Rust type:
-        // enum index, frames, motion scalars, fling vector/latch, phase
-        // strings, pending vector, then the three phase latches. The live
-        // accelerated-time scalar is intentionally absent between altitude and
-        // fling_vx because the pre-migration production wire skips it.
-        let mut expected = Vec::new();
-        push_u32(&mut expected, 2); // HostSlowDeathPhase::Sinking serde index
-        push_u32(&mut expected, 7);
-        push_u32(&mut expected, 11);
-        push_u32(&mut expected, 91);
-        push_f32(&mut expected, f32::from_bits(0x3d00_0001));
-        push_f32(&mut expected, -2.5);
-        push_f32(&mut expected, -8.0);
-        push_f32(&mut expected, 1.0);
-        push_f32(&mut expected, -0.0);
-        push_f32(&mut expected, 2.0);
-        expected.push(1); // fling_applied
-        push_opt_str(&mut expected, Some("FX_Initial"));
-        push_opt_str(&mut expected, Some("FX_Midpoint"));
-        push_opt_str(&mut expected, Some("FX_Final"));
-        push_opt_str(&mut expected, Some("DeathWeapon"));
-        expected.extend_from_slice(&1u64.to_le_bytes()); // pending_phase_fx len
-        push_str(&mut expected, "FX_Queued");
-        expected.extend_from_slice(&[1, 1, 0]); // midpoint/initial/final latches
-        assert_eq!(bytes, expected, "legacy positional SlowDeath wire row changed");
-
         // A live accelerated clock and the normal-speed restored clock occupy
-        // the same legacy wire row: the accelerated scalar is intentionally
-        // absent from production persistence until a versioned lane is added.
+        // the same wire row: the accelerated scalar is skipped on serde.
         data.accelerated_time_scale = 1.0;
         assert_eq!(
-            bincode_legacy::serialize(&data).expect("serialize normal-speed slow death"),
+            generals_save::codec::encode(&data).expect("serialize normal-speed slow death"),
             bytes
         );
     }

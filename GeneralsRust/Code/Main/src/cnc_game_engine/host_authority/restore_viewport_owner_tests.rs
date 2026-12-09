@@ -18,7 +18,7 @@ fn receiving_view() -> SessionView {
     view
 }
 fn height(view: &SessionView) -> Vec<u8> {
-    bincode_legacy::serialize(&view.camera.native_camera.capture_continuation()).unwrap()
+    generals_save::codec::encode(&view.camera.native_camera.capture_continuation()).unwrap()
 }
 
 #[test]

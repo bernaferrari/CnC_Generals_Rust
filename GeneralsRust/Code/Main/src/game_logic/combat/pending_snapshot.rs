@@ -41,8 +41,8 @@ mod pending_launch_snapshot_tests {
             queue.snapshot()
         };
         let snapshot = build_snapshot(queued.clone(), delayed.clone());
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-        let decoded: PendingCombatSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
+        let decoded: PendingCombatSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         let mut restored = generals_sim::combat::ShotQueue::default();
         restored.restore(&decoded);
         let queued_restored = restored.take_accepted();

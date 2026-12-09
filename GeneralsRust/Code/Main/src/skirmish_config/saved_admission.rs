@@ -588,7 +588,7 @@ mod tests {
             rules: GameRulesSnapshot::default_rules(),
             slots: Vec::new(),
         };
-        let expected = bincode_legacy::serialize(&HistoricalConfig {
+        let expected = generals_save::codec::encode(&HistoricalConfig {
             recorded_palette: None,
             map: &config.map,
             random_seed: config.random_seed,
@@ -598,8 +598,8 @@ mod tests {
         })
         .unwrap();
         config.source_game_info = Some((SkirmishGameInfo::default(), 3));
-        assert_eq!(bincode_legacy::serialize(&config).unwrap(), expected);
-        let decoded: SkirmishMatchConfig = bincode_legacy::deserialize(&expected).unwrap();
+        assert_eq!(generals_save::codec::encode(&config).unwrap(), expected);
+        let decoded: SkirmishMatchConfig = generals_save::codec::decode_exact(&expected).unwrap();
         assert!(decoded.source_game_info.is_none());
     }
     #[test]

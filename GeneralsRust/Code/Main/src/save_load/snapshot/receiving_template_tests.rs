@@ -51,7 +51,7 @@ fn saved() -> (WorldSnapshot, ObjectId) {
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     (
         crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap(),
         id,

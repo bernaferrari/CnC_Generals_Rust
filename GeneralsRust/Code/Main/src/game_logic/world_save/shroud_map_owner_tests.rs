@@ -326,7 +326,7 @@ fn restored_unit_look_expires_after_moving() {
 
             let builder = SnapshotBuilder::new();
             let saved = builder.create_world_snapshot(&source).unwrap();
-            let wire = bincode_legacy::serialize(&saved).unwrap();
+            let wire = generals_save::codec::encode(&saved).unwrap();
             let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&wire).unwrap();
             let mut restored = load(&path);
             admit_units(&mut restored, 80.0);

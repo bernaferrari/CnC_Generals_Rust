@@ -223,7 +223,7 @@ mod mixed_goal_tests {
             .unwrap();
         // The scalar Object fields still carry the original object goal.
         component.runtime.target_pos = Some(glam::Vec3::X);
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut candidate = GameLogic::new();
         candidate.templates = world.templates.clone();

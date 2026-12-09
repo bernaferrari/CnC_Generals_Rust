@@ -241,6 +241,7 @@ fn malformed_client_chunk_rejects_candidate_before_touching_live_client() {
                 None,
                 Some(invalid_chunk),
                 None, // no paired TerrainVisual in this direct staging fixture
+                None,
                 "corrupt_client",
                 GameMode::SinglePlayer,
                 RestoreTemplateCatalog {
@@ -348,21 +349,21 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                     &source.world_services,
                 )));
                 client.set_frame(41);
-                saves.save_game_with_client_state(
-                    "valid_map",
-                    &source,
-                    client_drawables.clone(),
-                    &mut client,
-                    &save_info("valid_map", map_name.clone()),
+                let info = save_info("valid_map", map_name.clone());
+                saves.save(
+                    crate::save_load::SaveRequest::new("valid_map", &source, &info)
+                        .with_client_drawables(client_drawables.clone())
+                        .with_client(&mut client),
                 )
             };
             #[cfg(not(feature = "game_client"))]
-            let save_result = saves.save_game_with_client_drawable_snapshot(
-                "valid_map",
-                &source,
-                client_drawables.clone(),
-                &save_info("valid_map", map_name.clone()),
-            );
+            let save_result = {
+                let info = save_info("valid_map", map_name.clone());
+                saves.save(
+                    crate::save_load::SaveRequest::new("valid_map", &source, &info)
+                        .with_client_drawables(client_drawables.clone()),
+                )
+            };
             save_result.expect("write valid staged restore save");
 
             // A host restore receives this application's loaded catalog, not
@@ -731,6 +732,7 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
                 None,
                 staged_client_bytes,
                 None, // no paired TerrainVisual in this direct staging fixture
+                None,
                 "forced_stage_failure",
                 GameMode::Skirmish,
                 RestoreTemplateCatalog {
@@ -1077,6 +1079,7 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                         None,
                         None,
                         None, // no paired TerrainVisual in this direct staging fixture
+                        None,
                         "owned_companions",
                         GameMode::Skirmish,
                         RestoreTemplateCatalog {
@@ -1859,15 +1862,12 @@ End
                     client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(
                         Arc::clone(&source.world_services),
                     ));
+                    let info = save_info("owned_services", map_name.clone());
                     saves
-                        .save_game_with_client_save_state_and_native_terrain(
-                            "owned_services",
-                            &source,
-                            Default::default(),
-                            &mut client,
-                            &save_info("owned_services", map_name.clone()),
-                            Default::default(),
-                            Some(&visual),
+                        .save(
+                            crate::save_load::SaveRequest::new("owned_services", &source, &info)
+                                .with_client(&mut client)
+                                .with_terrain(Some(&visual)),
                         )
                         .unwrap();
                     observed
@@ -1882,9 +1882,10 @@ End
                     .unwrap();
                 let catalog = source.templates.clone();
                 let crate::save_load::DecodedGameSave {
-                    mut snapshot,
+                    snapshot,
                     save_info: info,
                     saved_game_mode,
+                    particle_system_archive,
                     ..
                 } = saves.load_game_snapshot("owned_services").unwrap();
                 #[cfg(feature = "game_client")]
@@ -1938,8 +1939,7 @@ End
                             None,
                         )
                         .unwrap();
-                    let original_particle_state =
-                        snapshot.particle_system_archive.replace(
+                    let tampered_particle_state =
                         generals_particles::archive::ParticleSystemManagerArchive {
                             next_system_id: 1,
                             random_seed: [0; 6],
@@ -1976,8 +1976,7 @@ End
                                     particles: Vec::new(),
                                 },
                             ],
-                        },
-                    );
+                        };
                     let failure = CnCGameEngine::stage_decoded_saved_world_for_restore_with_native(
                         &snapshot,
                         save_info("terminal-owned-services", map_name.clone()),
@@ -1985,6 +1984,7 @@ End
                         None,
                         None,
                         None,
+                        Some(&tampered_particle_state),
                         "terminal-owned-services",
                         GameMode::Skirmish,
                         crate::save_load::CampaignMapContext::default(),
@@ -2013,7 +2013,6 @@ End
                         Some(&mut attempt),
                     );
                     drop(attempt);
-                    snapshot.particle_system_archive = original_particle_state;
                     let mut failure = match failure {
                         Err(failure) => failure,
                         Ok(_) => panic!("selected native retirement must reject real saved stage"),
@@ -2119,6 +2118,7 @@ End
                     None,
                     None,
                     None, // no paired TerrainVisual in this direct staging fixture
+                    particle_system_archive.as_ref(),
                     "owned_services",
                     GameMode::Skirmish,
                     crate::save_load::CampaignMapContext::default(),
@@ -2572,6 +2572,7 @@ End
                     None,
                     None,
                     client_bytes,
+                    None,
                     None,
                     "containment-audio-stage",
                     GameMode::Skirmish,

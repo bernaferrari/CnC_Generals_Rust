@@ -49,12 +49,12 @@ fn native_record_preserves_literal_reflection_roll_and_nonuniform_scale() {
     assert_eq!(state.completed_eye, Vec3::new(16.0, 32.0, 48.0));
     assert_eq!(state.completed_forward, Vec3::new(0.0, 0.0, 8.0));
     assert_eq!(state.completed_up, Vec3::new(4.0, 0.0, 0.0));
-    let observations = bincode_legacy::serialize(&state).unwrap();
+    let observations = generals_save::codec::encode(&state).unwrap();
     let bytes = with_completed_view(&state, view, filter());
     let decoded = roundtrip_record(&bytes).unwrap();
     assert_eq!(bits(decoded.completed_view()), bits(view));
     assert_eq!(decoded.1.filter, filter());
-    assert_eq!(bincode_legacy::serialize(&decoded.0).unwrap(), observations);
+    assert_eq!(generals_save::codec::encode(&decoded.0).unwrap(), observations);
     assert_ne!(bits(state.completed_view()), bits(view));
 }
 
@@ -120,8 +120,8 @@ fn paired_world_snapshot_preserves_full_completed_view_without_peer_or_hag_step(
     let builder = crate::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     crate::save_load::snapshot::write_native_camera_continuation(&mut snapshot, decoded).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let snapshot: crate::save_load::WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let snapshot: crate::save_load::WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let mut peer = GameLogic::new();
     peer.session_view.camera.view_matrix = Mat4::from_translation(Vec3::new(101.0, 103.0, 107.0));
     let peer_before = peer.capture_camera_continuation().unwrap();
@@ -201,13 +201,13 @@ fn full_matrix_pairing_detects_handedness_that_eye_forward_up_cannot() {
     let mut snapshot = crate::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&fixture_owner)
         .unwrap();
-    let before = bincode_legacy::serialize(&snapshot.camera_continuation).unwrap();
+    let before = generals_save::codec::encode(&snapshot.camera_continuation).unwrap();
     assert!(
         crate::save_load::snapshot::write_native_camera_continuation(&mut snapshot, decoded)
             .is_err()
     );
     assert_eq!(
-        bincode_legacy::serialize(&snapshot.camera_continuation).unwrap(),
+        generals_save::codec::encode(&snapshot.camera_continuation).unwrap(),
         before
     );
     assert_eq!(source.capture_camera_continuation().unwrap(), source_before);

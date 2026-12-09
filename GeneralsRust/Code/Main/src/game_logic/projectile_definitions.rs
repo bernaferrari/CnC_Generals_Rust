@@ -731,7 +731,7 @@ mod tests {
         assert!(source_world.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source_world).unwrap();
-        let bytes = bincode::serde::encode_to_vec(&snapshot, bincode::config::legacy()).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         // Definitions are external content, not mutable save state. This
         // independently admitted receiving match must retain its own rules.

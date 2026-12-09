@@ -17,14 +17,14 @@ fn camera_owned_source_view_sidecar_round_trips_as_typed_admission_metadata() {
     // distinctly and round-trip without touching the native camera pose.
     let mut persist = WorldRuntimeSnapshot::default();
     camera(0.0).write_to(&mut persist);
-    let without = bincode_legacy::serialize(&persist).unwrap();
+    let without = generals_save::codec::encode(&persist).unwrap();
     persist.tactical_view_camera = Some(TacticalViewPersist {
         angle: 2.0,
         position: [99.0, 88.0, 77.0],
     });
-    let with = bincode_legacy::serialize(&persist).unwrap();
+    let with = generals_save::codec::encode(&persist).unwrap();
     assert_ne!(with, without);
-    let decoded: WorldRuntimeSnapshot = bincode_legacy::deserialize(&with).unwrap();
+    let decoded: WorldRuntimeSnapshot = generals_save::codec::decode_exact(&with).unwrap();
     assert_eq!(decoded.camera(), Some(camera(0.0)));
     assert_eq!(
         decoded.tactical_view_camera,
@@ -33,7 +33,7 @@ fn camera_owned_source_view_sidecar_round_trips_as_typed_admission_metadata() {
             position: [99.0, 88.0, 77.0],
         })
     );
-    let decoded_without: WorldRuntimeSnapshot = bincode_legacy::deserialize(&without).unwrap();
+    let decoded_without: WorldRuntimeSnapshot = generals_save::codec::decode_exact(&without).unwrap();
     assert_eq!(decoded_without.camera(), Some(camera(0.0)));
     assert_eq!(decoded_without.tactical_view_camera, None);
 }
@@ -46,10 +46,10 @@ fn camera_owned_parse_capture_restore_interleaving_never_publishes_to_peer() {
     let mut saved_b = capture_world_runtime(&b);
     camera(0.0).write_to(&mut saved_a);
     camera(1.0).write_to(&mut saved_b);
-    let source_a = bincode_legacy::serialize(&saved_a).unwrap();
-    let source_b = bincode_legacy::serialize(&saved_b).unwrap();
-    let saved_a: WorldRuntimeSnapshot = bincode_legacy::deserialize(&source_a).unwrap();
-    let saved_b: WorldRuntimeSnapshot = bincode_legacy::deserialize(&source_b).unwrap();
+    let source_a = generals_save::codec::encode(&saved_a).unwrap();
+    let source_b = generals_save::codec::encode(&saved_b).unwrap();
+    let saved_a: WorldRuntimeSnapshot = generals_save::codec::decode_exact(&source_a).unwrap();
+    let saved_b: WorldRuntimeSnapshot = generals_save::codec::decode_exact(&source_b).unwrap();
     restore_world_runtime(&saved_b, &mut b).unwrap();
     // Logic-only capture cannot consume either another world's camera or its own
     // detached native record: the engine explicitly supplies that view at save.
@@ -61,7 +61,7 @@ fn camera_owned_parse_capture_restore_interleaving_never_publishes_to_peer() {
     assert_eq!(saved_b.camera(), Some(camera(1.0)));
     assert_ne!(source_a, source_b);
     assert_eq!(
-        bincode_legacy::serialize(&saved_a).unwrap(),
+        generals_save::codec::encode(&saved_a).unwrap(),
         source_a
     );
 }

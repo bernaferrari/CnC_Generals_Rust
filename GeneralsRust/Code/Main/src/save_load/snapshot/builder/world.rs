@@ -81,7 +81,6 @@ impl SnapshotBuilder {
         snapshot: &WorldSnapshot,
         candidate: &mut GameLogic,
     ) -> SaveLoadResult<()> {
-        validate_world_snapshot_version(snapshot.version)?;
         validate_world_path_links(snapshot)?;
         snapshot.airfield_parking.validate()?;
         snapshot
@@ -247,7 +246,6 @@ impl SnapshotBuilder {
 
         // Create the world snapshot with actual game state
         let mut snapshot = WorldSnapshot {
-            version: WORLD_SNAPSHOT_BINCODE_VERSION,
             timestamp: crate::save_load::save_wall_time(),
             frame_number: game_logic.get_current_frame(),
             // Last observed base-seed broadcast for the driving instance
@@ -278,9 +276,6 @@ impl SnapshotBuilder {
             // attaches it through the explicit companion-aware save API.
             client_drawables: ClientDrawableWorldSnapshot::default(),
             w3d_ghost_archive: Some(capture_w3d_ghost_archive(game_logic.fog_ghost_scene())?),
-            // Production save attaches this after GameClient::xfer, preserving
-            // C++ named-block phase order. Pure logic snapshots have none.
-            particle_system_archive: None,
             player_template_bindings: self.snapshot_player_template_bindings(game_logic)?,
             shroud,
             object_sightings,
@@ -327,7 +322,6 @@ impl SnapshotBuilder {
             combat_projectile,
             pending_countermeasure_flares: game_logic.countermeasures.pending_flare_spawns().to_vec(),
             audio_policy: AudioPolicySnapshot {
-                version: 1,
                 policy: game_logic.queued_audio_events.policy().clone(),
             },
             dynamic_debris_generations: game_logic.current_dynamic_debris_generations(),
@@ -396,7 +390,6 @@ impl SnapshotBuilder {
         snapshot: &WorldSnapshot,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
-        validate_world_snapshot_version(snapshot.version)?;
         snapshot.validate_pending_countermeasure_flares()?;
         validate_world_path_links(snapshot)?;
         snapshot.airfield_parking.validate()?;

@@ -646,7 +646,7 @@ mod bulk_retirement_order_tests {
         incoming.add_player(player);
         let builder = SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&incoming).unwrap();
-        let encoded = bincode_legacy::serialize(&saved).unwrap();
+        let encoded = generals_save::codec::encode(&saved).unwrap();
         let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
         let mut outgoing = GameLogic::new();
         outgoing.frame = 0;
@@ -831,7 +831,7 @@ End
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&receiver).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = world();
     builder

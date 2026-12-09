@@ -382,9 +382,9 @@ fn suspended_overlay_snapshot_preserves_future_full_step_continuation() {
     step(&mut source);
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let encoded = bincode_legacy::serialize(&saved).unwrap();
+    let encoded = generals_save::codec::encode(&saved).unwrap();
     let decoded: crate::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&encoded).unwrap();
+        generals_save::codec::decode_exact(&encoded).unwrap();
     let (mut restored, restored_id, _) = world();
     assert_eq!(id, restored_id);
     authored_rates(&mut restored, 60, 7);

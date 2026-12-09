@@ -153,7 +153,7 @@ End"
     assert!(removed.host_object(peer_launcher).is_none());
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&removed).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = fixture("RemovedLauncherChild");
     builder
@@ -477,7 +477,7 @@ fn detonation_effects_use_projectile_veterancy_and_receiving_weapon_after_restor
     assert_eq!(world.objects[&launcher].experience.level, VeterancyLevel::Rookie);
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&world).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = ranked_detonation_world("FirstRankedChild");
     builder.restore_from_snapshot(&saved, &mut restored).unwrap();

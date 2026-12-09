@@ -261,7 +261,7 @@ fn default_autoheal_owner_and_pulse_deadline_survive_real_world_snapshot() {
     owner.frame = 51;
     owner.update_default_auto_heal().unwrap();
     let builder = crate::save_load::SnapshotBuilder::new();
-    let bytes = bincode_legacy::serialize(&builder.create_world_snapshot(&owner).unwrap()).unwrap();
+    let bytes = generals_save::codec::encode(&builder.create_world_snapshot(&owner).unwrap()).unwrap();
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, restored_id) = world(100.0, 100.0);
     assert_eq!(id, restored_id);

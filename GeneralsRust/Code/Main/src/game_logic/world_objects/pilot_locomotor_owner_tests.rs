@@ -153,7 +153,7 @@ fn selected_air_admission_reconstructs_through_normal_world_save() {
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&owner)
         .unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
     let mut restored = admitted_world("ComancheLocomotor", "VEHICLE SELECTABLE", "Yes");
     SnapshotBuilder::new()
@@ -413,7 +413,7 @@ fn pilot_scan_uses_birth_relative_wake_frame_across_save() {
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = admitted_world("CrusaderLocomotor", "VEHICLE SELECTABLE", "Yes");
     SnapshotBuilder::new()

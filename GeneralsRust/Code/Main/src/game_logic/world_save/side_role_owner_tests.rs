@@ -315,7 +315,7 @@ fn owned_admission_roles_and_names_survive_encoded_save_continuation() {
             source.players.get_mut(&observer).unwrap().name = "Renamed replay".into();
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
             let mut foreign = configured(false, false);
             foreign.reset();

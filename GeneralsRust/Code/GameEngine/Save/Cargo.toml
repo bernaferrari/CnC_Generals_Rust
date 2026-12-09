@@ -4,13 +4,13 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 
-description = "Versioned binary save archive envelope (zstd + bincode-legacy) for GeneralsRust"
+description = "Versioned binary save archive envelope (zstd + bincode 2) for GeneralsRust"
 publish = false
 
 [lints]
 workspace = true
 
 [dependencies]
-bincode_legacy = { workspace = true }
+bincode = { workspace = true, features = ["serde"] }
 serde = { workspace = true }
 zstd = { workspace = true }

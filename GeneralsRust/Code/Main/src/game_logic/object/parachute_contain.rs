@@ -95,8 +95,8 @@ mod tests {
         };
         object.parachute_attachments = Some(state.clone());
         let envelope = object.capture_object_lifecycle().unwrap();
-        let bytes = bincode_legacy::serialize(&envelope).unwrap();
-        let envelope = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&envelope).unwrap();
+        let envelope = generals_save::codec::decode_exact(&bytes).unwrap();
         let mut loaded = Object::new(
             ThingTemplate::new("SourceParaCache"),
             ObjectId(44),

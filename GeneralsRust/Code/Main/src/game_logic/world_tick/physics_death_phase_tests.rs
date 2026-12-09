@@ -224,7 +224,7 @@ fn installed_overlap_completes_death_and_promotion_before_armor_in_both_crush_pa
                 assert!(!peer.objects[&victim].status.on_die_started);
                 let builder = crate::save_load::snapshot::SnapshotBuilder::new();
                 let saved = builder.create_world_snapshot(&owner).unwrap();
-                let bytes = bincode_legacy::serialize(&saved).unwrap();
+                let bytes = generals_save::codec::encode(&saved).unwrap();
                 let decoded =
                     crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
                 // C++ load admits the same map/player/team definitions before
@@ -281,7 +281,7 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
             }
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let saved = builder.create_world_snapshot(&owner).unwrap();
-            let bytes = bincode_legacy::serialize(&saved).unwrap();
+            let bytes = generals_save::codec::encode(&saved).unwrap();
             let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let (mut restored, restored_victim) = world(false);
             admit_fx(&mut restored, &catalog);

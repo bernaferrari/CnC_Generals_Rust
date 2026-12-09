@@ -137,7 +137,7 @@ fn authored_passenger_death_type_preserves_default_override_and_saved_continuati
             parsed_world_with_contain_attributes("TransportContain", "", 100, attributes);
         let builder = crate::save_load::SnapshotBuilder::new();
         let bytes =
-            bincode_legacy::serialize(&builder.create_world_snapshot(&owner).unwrap()).unwrap();
+            generals_save::codec::encode(&builder.create_world_snapshot(&owner).unwrap()).unwrap();
         let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, _, _) =
             parsed_world_with_contain_attributes("TransportContain", "", 100, attributes);

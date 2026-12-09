@@ -106,8 +106,8 @@ fn presentation_freezes_each_sessions_fx_sounds() {
     };
     assert_eq!(names(&first_frame), ["FirstSound"]);
     assert_eq!(names(&second_frame), ["SecondSound"]);
-    let bytes = bincode_legacy::serialize(&first_frame).unwrap();
-    let restored: PresentationFrame = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&first_frame).unwrap();
+    let restored: PresentationFrame = generals_save::codec::decode_exact(&bytes).unwrap();
     assert_eq!(names(&restored), ["FirstSound"]);
 }
 
@@ -157,8 +157,8 @@ fn map_fx_overrides_and_failed_peer_load_are_session_owned() {
     assert_eq!(second.fx_list_sound_names("Shared"), ["SecondMap"]);
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&first).unwrap();
-    let encoded = bincode_legacy::serialize(&saved).unwrap();
-    let decoded = bincode_legacy::deserialize(&encoded).unwrap();
+    let encoded = generals_save::codec::encode(&saved).unwrap();
+    let decoded = generals_save::codec::decode_exact(&encoded).unwrap();
     let mut loaded = GameLogic::new();
     loaded.admit_object_ini_sources(std::iter::empty()).unwrap();
     loaded.start_new_game(GameMode::SinglePlayer).unwrap();
@@ -169,7 +169,7 @@ fn map_fx_overrides_and_failed_peer_load_are_session_owned() {
         .unwrap();
     assert_eq!(loaded.fx_list_sound_names("Shared"), ["FirstMap"]);
     let mut invalid = builder.create_world_snapshot(&first).unwrap();
-    invalid.version = u32::MAX;
+    invalid.audio_policy.policy.volumes.sound = f32::NAN;
     assert!(
         builder
             .restore_from_snapshot(&invalid, &mut loaded)

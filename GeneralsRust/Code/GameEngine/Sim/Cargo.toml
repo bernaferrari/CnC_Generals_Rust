@@ -28,7 +28,7 @@ serde = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-bincode_legacy = { workspace = true }
+generals_save = { path = "../Save" }
 serde_json = { workspace = true }
 # Scripted-draw test sources (script_raw/script_int) are cfg-gated behind
 # test-ambient-services in the Common crate; cfg(test) there only applies to

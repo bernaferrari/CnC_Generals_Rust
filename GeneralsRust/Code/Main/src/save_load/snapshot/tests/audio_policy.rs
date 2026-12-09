@@ -56,17 +56,6 @@ fn malformed_audio_policy_rejects_before_receiver_state_changes() {
         receiving.queued_audio_events.policy().override_for("Keep"),
         Some(0.25)
     );
-    snapshot.audio_policy.policy.volumes.sound = 1.;
-    snapshot.audio_policy.version = 2;
-    assert!(
-        builder
-            .restore_from_snapshot(&snapshot, &mut receiving)
-            .is_err()
-    );
-    assert_eq!(
-        receiving.queued_audio_events.policy().override_for("Keep"),
-        Some(0.25)
-    );
 }
 
 /// GameLogic::reset discards the previous world's pending semantic audio while a

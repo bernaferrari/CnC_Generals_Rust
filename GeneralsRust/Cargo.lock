@@ -3237,7 +3237,6 @@ dependencies = [
  "approx",
  "async-io",
  "async-lock",
- "bincode_legacy",
  "bitflags 2.13.2",
  "bytemuck",
  "chrono",
@@ -3258,6 +3257,7 @@ dependencies = [
  "generals_game_domain",
  "generals_particles",
  "generals_presentation",
+ "generals_save",
  "generals_ui",
  "gilrs",
  "glam",
@@ -3416,7 +3416,6 @@ dependencies = [
 name = "gamelogic"
 version = "0.1.0"
 dependencies = [
- "bincode_legacy",
  "bitflags 2.13.2",
  "crc32fast",
  "criterion",
@@ -3454,11 +3453,11 @@ dependencies = [
 name = "generals-sim"
 version = "0.1.0"
 dependencies = [
- "bincode_legacy",
  "bitflags 2.13.2",
  "game_engine",
  "generals_game_domain",
  "generals_map",
+ "generals_save",
  "glam",
  "log",
  "rustc-hash 2.1.2",
@@ -3505,8 +3504,6 @@ dependencies = [
  "anyhow",
  "async-io",
  "base64 0.23.1",
- "bincode",
- "bincode_legacy",
  "bitflags 2.13.2",
  "blocking",
  "bytemuck",
@@ -3534,7 +3531,6 @@ dependencies = [
  "js-sys",
  "libc",
  "log",
- "lz4_flex",
  "mimalloc",
  "native-dialog",
  "objc",
@@ -3589,7 +3585,7 @@ dependencies = [
 name = "generals_save"
 version = "0.1.0"
 dependencies = [
- "bincode_legacy",
+ "bincode",
  "serde",
  "zstd",
 ]

@@ -206,7 +206,6 @@ fn native32_same_target_pending_requests_restore_without_legacy_repair_activatio
     source.dozer_new_task_repair(id, target).unwrap();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("save");
-    assert_eq!(snapshot.version, 0);
     let (mut restored, _, _) = world();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
@@ -822,7 +821,7 @@ fn actual_build_native_mid_action_resumes_progress_without_production_timer_cont
     let factory = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = factory.create_world_snapshot(&source).unwrap();
     let decoded: crate::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&bincode_legacy::serialize(&snapshot).unwrap()).unwrap();
+        generals_save::codec::decode_exact(&generals_save::codec::encode(&snapshot).unwrap()).unwrap();
     let (mut restored, restored_builder, restored_site) = action_build_world();
     assert_eq!((builder, site), (restored_builder, restored_site));
     factory
@@ -858,7 +857,7 @@ fn scheduled_build_restore_and_same_id_peer_remain_world_owned() {
     let factory = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = factory.create_world_snapshot(&source).unwrap();
     let decoded: crate::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&bincode_legacy::serialize(&snapshot).unwrap()).unwrap();
+        generals_save::codec::decode_exact(&generals_save::codec::encode(&snapshot).unwrap()).unwrap();
     let (mut restored, restored_builder, restored_site) = action_build_world();
     assert_eq!((builder, site), (restored_builder, restored_site));
     factory.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -887,7 +886,7 @@ fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_o
             .unwrap();
         let object = snapshot.objects.get(&builder).unwrap();
         let module = object.modules.get("ReceivingDozerTasks").unwrap();
-        bincode_legacy::serialize(module).unwrap()
+        generals_save::codec::encode(module).unwrap()
     }
     let (mut source, builder, site) = action_build_world();
     let (peer, peer_builder, _) = action_build_world();

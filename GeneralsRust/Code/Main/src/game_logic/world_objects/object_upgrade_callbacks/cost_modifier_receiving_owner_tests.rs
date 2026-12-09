@@ -226,7 +226,7 @@ End
 
         let builder = SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&receiver).unwrap();
-        let bytes = bincode_legacy::serialize(&saved).unwrap();
+        let bytes = generals_save::codec::encode(&saved).unwrap();
         let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, restored_hull_team) = world(contain_class, hull_cost_first);
         assert_eq!(restored_hull_team, hull_team);
@@ -396,7 +396,7 @@ fn mounted_stock_refinery_grants_captures_restores_and_deletes_its_cost_modifier
 
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&world).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
             let mut restored = stock_world(&definitions);
             builder
@@ -593,7 +593,7 @@ fn authored_cost_modifier_is_world_scoped_across_capture_delete_and_snapshot() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&a).expect("capture world");
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _) = world("-10%", false);
     builder
@@ -667,7 +667,7 @@ fn cost_modifier_save_preserves_each_ordered_row_and_wrapped_refcount() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _) = world("-25%", false);
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -710,7 +710,7 @@ fn map_added_cost_module_keeps_its_own_capture_and_delete_slot_through_save() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = make_world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();

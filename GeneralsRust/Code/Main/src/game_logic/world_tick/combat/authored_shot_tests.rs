@@ -1092,7 +1092,7 @@ fn scatter_sequence_continues_identically_after_same_id_world_restore() {
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let checkpoint = builder.create_world_snapshot(&owner).unwrap();
-    let encoded = bincode_legacy::serialize(&checkpoint).unwrap();
+    let encoded = generals_save::codec::encode(&checkpoint).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     builder.restore_from_snapshot(&decoded, &mut peer).unwrap();
     for last in [1, 0] {

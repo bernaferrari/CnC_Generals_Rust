@@ -163,7 +163,7 @@ fn retail_patriot_coordinate_kill_waits_for_the_move_callback() {
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&world).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = self::world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -389,7 +389,7 @@ fn retail_patriot_continues_in_flight_after_encoded_world_save() {
     assert_eq!(original.objects[&id].get_position(), position);
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&original).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -430,7 +430,7 @@ fn retail_tomahawk_tracks_moving_target_and_continues_after_save_and_target_loss
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&original).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = world_for(
         "TomahawkMissileWeapon", "TomahawkMissile", "TomahawkMissileLocomotor",

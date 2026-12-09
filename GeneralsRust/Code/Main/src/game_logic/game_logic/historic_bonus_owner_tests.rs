@@ -277,8 +277,8 @@ fn saving_between_projectile_impacts_preserves_the_next_firestorm() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&live).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let mut resumed = GameLogic::new();
     resumed.admit_historic_damage_limit(90);
     builder
@@ -331,8 +331,8 @@ fn projectile_damage_status_survives_save_in_each_delivery_phase() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&live).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let mut resumed = GameLogic::new();
     builder
         .restore_from_snapshot(&decoded, &mut resumed)

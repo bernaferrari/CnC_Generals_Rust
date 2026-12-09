@@ -193,7 +193,7 @@ mod tests {
                 };
                 snapshot.lifecycle_records.hotkey_squads =
                     Some(typed_control_groups_record(&groups).unwrap());
-                let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+                let encoded = generals_save::codec::encode(&snapshot).unwrap();
                 let snapshot = super::super::decode_bincode_world_snapshot(&encoded).unwrap();
                 assert!(
                     snapshot.lifecycle_records.hotkey_squads.is_some(),

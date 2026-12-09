@@ -396,9 +396,9 @@ mod debris_generation_snapshot_tests {
         let expected: Vec<_> = (0..6)
             .map(|_| source.debris_lod.is_debris_skipped())
             .collect();
-        let bytes = bincode_legacy::serialize(&snapshot).expect("encode save");
+        let bytes = generals_save::codec::encode(&snapshot).expect("encode save");
         let snapshot: crate::save_load::snapshot::WorldSnapshot =
-            bincode_legacy::deserialize(&bytes).expect("decode save");
+            generals_save::codec::decode_exact(&bytes).expect("decode save");
 
         let mut restored = GameLogic::new();
         restored.admit_dynamic_debris_skip_mask(1);
@@ -425,7 +425,7 @@ mod debris_generation_snapshot_tests {
         let builder = SnapshotBuilder::new();
         let source = GameLogic::new();
         let mut snapshot = builder.create_world_snapshot(&source).expect("capture");
-        snapshot.audio_policy.version = 0;
+        snapshot.audio_policy.policy.volumes.sound = f32::NAN;
 
         let mut receiving = GameLogic::new();
         receiving.admit_dynamic_debris_skip_mask(3);

@@ -60,7 +60,7 @@ fn contact_weapon_reads_the_receiving_module_and_weapon_after_save() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = world(Some(13), true);
     builder

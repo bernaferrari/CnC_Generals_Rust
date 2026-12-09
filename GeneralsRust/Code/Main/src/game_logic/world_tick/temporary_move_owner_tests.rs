@@ -251,7 +251,7 @@ fn expired_but_unobserved_actual_overlay_saves_and_resumes_on_receiving_owner() 
     let factory = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = factory.create_world_snapshot(&source).unwrap();
     let decoded: crate::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&bincode_legacy::serialize(&snapshot).unwrap()).unwrap();
+        generals_save::codec::decode_exact(&generals_save::codec::encode(&snapshot).unwrap()).unwrap();
     factory
         .restore_from_snapshot(&decoded, &mut receiving)
         .unwrap();

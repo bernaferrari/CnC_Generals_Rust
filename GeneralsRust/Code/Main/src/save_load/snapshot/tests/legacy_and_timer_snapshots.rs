@@ -4,7 +4,6 @@ use super::*;
 #[test]
 fn typed_world_preserves_player_and_object_ids() {
     let mut source = WorldSnapshot::default();
-    source.version = crate::save_load::snapshot::WORLD_SNAPSHOT_BINCODE_VERSION;
     let mut player = super::super::test_snapshot_defaults::default_player_snapshot();
     player.id = 7;
     player.name = "LegacyHost".into();
@@ -16,10 +15,6 @@ fn typed_world_preserves_player_and_object_ids() {
     let bytes = source.to_bytes().unwrap();
     let destination = WorldSnapshot::from_bytes(&bytes).unwrap();
 
-    assert_eq!(
-        destination.version,
-        crate::save_load::snapshot::WORLD_SNAPSHOT_BINCODE_VERSION
-    );
     assert_eq!(destination.players.len(), 1);
     assert_eq!(destination.players[0].id, 7);
     assert_eq!(destination.players[0].name, "LegacyHost");
@@ -85,11 +80,9 @@ fn companion_save_round_trips_mid_recoil_animation_and_discharge_sequence() {
         save_type: SaveFileType::Normal,
     };
     manager
-        .save_game_with_client_drawable_snapshot(
-            "mid_recoil",
-            &GameLogic::new(),
-            client_drawables.clone(),
-            &save_info,
+        .save(
+            crate::save_load::SaveRequest::new("mid_recoil", &GameLogic::new(), &save_info)
+                .with_client_drawables(client_drawables.clone()),
         )
         .expect("save mid-recoil");
     let crate::save_load::DecodedGameSave { snapshot, .. } = manager
@@ -173,11 +166,9 @@ fn companion_save_round_trips_w3d_ghost_snapshots() {
         save_type: SaveFileType::Normal,
     };
     manager
-        .save_game_with_client_drawable_snapshot(
-            "ghosts",
-            &source,
-            ClientDrawableWorldSnapshot::default(),
-            &save_info,
+        .save(
+            crate::save_load::SaveRequest::new("ghosts", &source, &save_info)
+                .with_client_drawables(ClientDrawableWorldSnapshot::default()),
         )
         .expect("save ghosts");
 
@@ -390,7 +381,6 @@ fn snapshot_round_trips_guard_anchors() {
 fn typed_world_round_trips_instance_name_and_guard_tail() {
 
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     world
         .object_instance_guards
         .push(ObjectInstanceGuardSnapshot {
@@ -598,7 +588,6 @@ fn typed_world_round_trips_cia_builder_sell_tail() {
         .create_world_snapshot(&source)
         .unwrap();
     world.builder_tasks.clear();
-    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     let mut spies = generals_sim::object::VisionSpies::default();
     spies.update(0, true);
     world.vision_spied.push(ObjectVisionSpiedSnapshot {
@@ -843,14 +832,14 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
 
             let previous_layout = vec![(ObjectId(50), vec![(Some(ObjectId(60)), false), (None, true)])];
             assert_eq!(
-                bincode_legacy::serialize(&snapshot.airfield_parking.fields).unwrap(),
-                bincode_legacy::serialize(&previous_layout).unwrap()
+                generals_save::codec::encode(&snapshot.airfield_parking.fields).unwrap(),
+                generals_save::codec::encode(&previous_layout).unwrap()
             );
             let bytes = snapshot.to_bytes().expect("encode the world archive");
             let mut malformed = WorldSnapshot::from_bytes(&bytes).unwrap();
             let slots = &mut malformed.airfield_parking.fields[0].spaces;
             slots[1] = slots[0];
-            let malformed_bytes = bincode_legacy::serialize(&malformed).unwrap();
+            let malformed_bytes = generals_save::codec::encode(&malformed).unwrap();
             assert!(
                 WorldSnapshot::from_bytes(&malformed_bytes).is_err(),
                 "one aircraft cannot hold two stalls",

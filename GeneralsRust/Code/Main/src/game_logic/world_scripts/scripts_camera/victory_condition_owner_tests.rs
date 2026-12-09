@@ -62,7 +62,7 @@ fn same_id_victory_conditions_survive_peer_reset_and_encoded_restore() {
     assert_eq!((unit, target), (peer_unit, peer_target));
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     assert!(owner.evaluate_victory_condition().unwrap().is_some());
     assert!(peer.evaluate_victory_condition().unwrap().is_none());

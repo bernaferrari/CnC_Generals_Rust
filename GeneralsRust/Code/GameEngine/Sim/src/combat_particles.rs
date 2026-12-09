@@ -2208,8 +2208,8 @@ mod tests {
             bone_name: Some("SMOKE01".to_owned()),
         };
         registry.get_active_mut(id).unwrap().attachment = Some(attachment.clone());
-        let bytes = bincode_legacy::serialize(&registry.snapshot_for_save()).unwrap();
-        let saved: CombatParticleRegistrySnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&registry.snapshot_for_save()).unwrap();
+        let saved: CombatParticleRegistrySnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         saved.validate().unwrap();
 
         let mut receiver = CombatParticleRegistry::new();

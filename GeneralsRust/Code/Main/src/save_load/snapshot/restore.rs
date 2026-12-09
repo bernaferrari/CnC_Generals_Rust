@@ -1715,7 +1715,7 @@ mod admission_lifetime_tests {
         receiver.frame = 919;
         receiver.destroy_object(id);
         let before_queue =
-            bincode_legacy::serialize(&receiver.pending_object_removal_snapshot()).unwrap();
+            generals_save::codec::encode(&receiver.pending_object_removal_snapshot()).unwrap();
         let before_generation = receiver.host_object(id).unwrap().visual_object_generation;
         let before_order = receiver.objects.ordered_ids().to_vec();
         let before_audio = receiver.queued_audio_events.len();
@@ -1732,7 +1732,7 @@ mod admission_lifetime_tests {
         assert!(receiver.host_object(id).unwrap().status.destroyed);
         assert_eq!(receiver.queued_audio_events.len(), before_audio);
         assert_eq!(
-            bincode_legacy::serialize(&receiver.pending_object_removal_snapshot()).unwrap(),
+            generals_save::codec::encode(&receiver.pending_object_removal_snapshot()).unwrap(),
             before_queue
         );
         assert!(!peer.host_object(id).unwrap().status.destroyed);
@@ -1767,7 +1767,7 @@ mod admission_lifetime_tests {
             } else {
                 assert!(modules.remove("ReceivingBaseAI").is_some());
             }
-            let bytes = bincode_legacy::serialize(&malformed).unwrap();
+            let bytes = generals_save::codec::encode(&malformed).unwrap();
             let decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
             let error = builder
                 .restore_from_snapshot(&decoded, &mut receiver)

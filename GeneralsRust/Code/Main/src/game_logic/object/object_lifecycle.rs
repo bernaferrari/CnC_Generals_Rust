@@ -155,15 +155,15 @@ mod tests {
         let envelope = src
             .capture_object_lifecycle()
             .expect("valid lifecycle capture");
-        let bytes = bincode_legacy::serialize(&envelope).unwrap();
-        let envelope: ObjectLifecycleSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&envelope).unwrap();
+        let envelope: ObjectLifecycleSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
 
         let mut dst = test_object();
         dst.apply_object_lifecycle(&envelope).expect("apply");
         let again = dst
             .capture_object_lifecycle()
             .expect("valid lifecycle capture");
-        assert_eq!(bincode_legacy::serialize(&again).unwrap(), bytes);
+        assert_eq!(generals_save::codec::encode(&again).unwrap(), bytes);
         assert_eq!(
             dst.slow_death.as_ref().map(|s| s.destroy_at_frame),
             Some(20)
@@ -202,8 +202,8 @@ mod tests {
         let envelope = src
             .capture_object_lifecycle()
             .expect("valid lifecycle capture");
-        let bytes = bincode_legacy::serialize(&envelope).unwrap();
-        let envelope: ObjectLifecycleSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&envelope).unwrap();
+        let envelope: ObjectLifecycleSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
 
         let mut dst = test_object();
         dst.apply_object_lifecycle(&envelope).expect("apply");

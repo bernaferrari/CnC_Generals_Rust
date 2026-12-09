@@ -73,7 +73,7 @@ fn applied_armor_survives_trigger_removal_and_encoded_restore() {
 
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let bincode_snapshot = decode_bincode_world_snapshot(&bytes).unwrap();
     let wire = snapshot.to_bytes().unwrap();
     let mut xfer_snapshot = WorldSnapshot::from_bytes(&wire).unwrap();
@@ -128,7 +128,7 @@ fn chemical_suits_decal_uses_the_modules_authored_triggers() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = world(&behavior, 25);
     builder

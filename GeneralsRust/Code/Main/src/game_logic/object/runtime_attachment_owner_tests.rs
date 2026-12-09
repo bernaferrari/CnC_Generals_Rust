@@ -26,7 +26,7 @@ fn world(position: Vec3) -> (GameLogic, ObjectId) {
     (world, id)
 }
 fn partition_bytes(world: &GameLogic) -> Vec<u8> {
-    bincode_legacy::serialize(&world.capture_partition_continuation().unwrap().into_save_record()).unwrap()
+    generals_save::codec::encode(&world.capture_partition_continuation().unwrap().into_save_record()).unwrap()
 }
 fn cash_value(world: &GameLogic, position: Vec3) -> u32 {
     world
@@ -67,7 +67,7 @@ fn trigger_bytes(world: &GameLogic) -> Vec<u8> {
             )
         })
         .collect();
-    bincode_legacy::serialize(&values).unwrap()
+    generals_save::codec::encode(&values).unwrap()
 }
 #[test]
 fn detached_object_clone_pose_preserves_same_id_source_partition_and_trigger_owners() {

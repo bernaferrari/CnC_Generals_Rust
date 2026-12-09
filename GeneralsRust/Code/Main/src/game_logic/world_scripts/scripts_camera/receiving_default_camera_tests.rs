@@ -114,9 +114,9 @@ fn receiving_world_save_admits_defaults_and_failed_decode_is_inert() {
                 .set_height(420.0, 100.0, 1050.0);
             let builder = crate::save_load::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let snapshot: crate::save_load::WorldSnapshot =
-                bincode_legacy::deserialize(&bytes).unwrap();
+                generals_save::codec::decode_exact(&bytes).unwrap();
             let mut receiving = GameLogic::new();
             set_defaults(&mut receiving, -0.5, 0.25);
             let stale = PresentationFrame::try_build_from_logic(&mut receiving, 0).unwrap();

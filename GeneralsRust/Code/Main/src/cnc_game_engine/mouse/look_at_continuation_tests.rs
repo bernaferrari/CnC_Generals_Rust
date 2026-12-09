@@ -1,6 +1,5 @@
 //! Native continuation calls the real local LookAt owner capture/admit methods.
 use super::*;
-use bincode_legacy::Options;
 
 #[test]
 fn bookmarks_cancel_scroll_and_input_recency_survive_detached_admission() {
@@ -20,12 +19,8 @@ fn bookmarks_cancel_scroll_and_input_recency_survive_detached_admission() {
     original.note_scripted_camera_player_cancel(ScriptedCameraPlayerCancel::LookAt);
     original.wheel_stopped_scroll = true;
     original.letterbox_os_cursor_hidden = true;
-    let encoded = bincode_legacy::DefaultOptions::new()
-        .serialize(&original.capture_continuation())
-        .unwrap();
-    let decoded: LookAtContinuation = bincode_legacy::DefaultOptions::new()
-        .deserialize(&encoded)
-        .unwrap();
+    let encoded = generals_save::codec::encode(&original.capture_continuation()).unwrap();
+    let decoded: LookAtContinuation = generals_save::codec::decode_exact(&encoded).unwrap();
     decoded.validate().unwrap();
     let mut restored = LookAtHostModes::default();
     restored.admit_continuation(decoded);
@@ -74,12 +69,8 @@ fn malformed_bookmark_or_cursor_does_not_mutate_receiving_modes() {
 fn historical_broken_lock_observation_is_ignored_without_blocking_canonical_relock() {
     let mut dto = LookAtHostModes::default().capture_continuation();
     dto.camera_follow_lock_broken = true;
-    let bytes = bincode_legacy::DefaultOptions::new()
-        .serialize(&dto)
-        .unwrap();
-    let decoded: LookAtContinuation = bincode_legacy::DefaultOptions::new()
-        .deserialize(&bytes)
-        .unwrap();
+    let bytes = generals_save::codec::encode(&dto).unwrap();
+    let decoded: LookAtContinuation = generals_save::codec::decode_exact(&bytes).unwrap();
     decoded.validate().unwrap();
     let mut receiver = LookAtHostModes::default();
     receiver.admit_continuation(decoded);

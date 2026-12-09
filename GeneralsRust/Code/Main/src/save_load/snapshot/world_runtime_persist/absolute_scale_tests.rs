@@ -57,8 +57,8 @@ fn nonunit_drawable_constructor_and_presentation_use_one_absolute_scale() {
 fn absolute_drawable_scale_round_trips_without_reapplying_template_scale() {
     let (mut world, id) = world();
     let absolute = capture_world_runtime(&world);
-    let encoded = bincode_legacy::serialize(&absolute).unwrap();
-    let decoded = bincode_legacy::deserialize(&encoded).unwrap();
+    let encoded = generals_save::codec::encode(&absolute).unwrap();
+    let decoded = generals_save::codec::decode_exact(&encoded).unwrap();
     world.host_object_mut(id).unwrap().drawable_instance_scale = 7.0;
     restore_world_runtime(&decoded, &mut world).unwrap();
     assert_eq!(

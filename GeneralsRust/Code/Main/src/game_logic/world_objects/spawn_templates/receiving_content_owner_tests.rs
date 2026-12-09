@@ -301,7 +301,7 @@ fn encoded_snapshot_rebinds_to_receiving_catalog_without_reparsing_or_peer_subst
     let id = world.create_object(NAME, Team::USA, Vec3::ZERO).unwrap();
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = receiving(Some(2.5));
     let expected = restored

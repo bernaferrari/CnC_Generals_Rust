@@ -253,7 +253,7 @@ fn authored_anthrax_bomb_bound_no_ocl_suppresses_invented_blast() {
     use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
     let builder = SnapshotBuilder::new();
     let encoded =
-        bincode_legacy::serialize(&builder.create_world_snapshot(&world).unwrap()).unwrap();
+        generals_save::codec::encode(&builder.create_world_snapshot(&world).unwrap()).unwrap();
     let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
     let mut restored = authored_anthrax_world();
     restored.clear_all_players();
@@ -304,7 +304,7 @@ fn authored_anthrax_bomb_flight_survives_snapshot_restore() {
 
     let builder = SnapshotBuilder::new();
     let encoded =
-        bincode_legacy::serialize(&builder.create_world_snapshot(&world).unwrap()).unwrap();
+        generals_save::codec::encode(&builder.create_world_snapshot(&world).unwrap()).unwrap();
     let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
     let mut restored = authored_anthrax_world();
     restored.clear_all_players();

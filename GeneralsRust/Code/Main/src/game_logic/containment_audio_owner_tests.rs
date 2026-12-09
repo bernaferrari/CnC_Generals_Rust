@@ -249,7 +249,7 @@ fn native_containment_encoded_restore_rebinds_audio_to_receiving_template() {
     enter(&mut a, c, p, &mut before);
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&a).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = world("Save");
     builder

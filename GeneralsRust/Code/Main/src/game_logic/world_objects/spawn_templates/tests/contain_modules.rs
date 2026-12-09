@@ -768,8 +768,8 @@ End
         let roster = &bunker.thing().template.contain_module.initial_roster;
         // These two fields retain their positional encoding inside authored metadata.
         assert_eq!(
-            bincode_legacy::serialize(roster).unwrap(),
-            bincode_legacy::serialize(&(payload, count as i32)).unwrap(),
+            generals_save::codec::encode(roster).unwrap(),
+            generals_save::codec::encode(&(payload, count as i32)).unwrap(),
         );
         let occupants = bunker.contained_units();
         assert_eq!(occupants.len(), count);

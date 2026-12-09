@@ -55,7 +55,7 @@ fn snapshot_round_trips_dozer_repair_task_and_continues_only_receiving_owner() {
     let factory = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = factory.create_world_snapshot(&source).unwrap();
     let decoded: crate::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&bincode_legacy::serialize(&snapshot).unwrap()).unwrap();
+        generals_save::codec::decode_exact(&generals_save::codec::encode(&snapshot).unwrap()).unwrap();
     let (mut receiving, receiving_dozer, receiving_site) = world();
     assert_eq!((dozer, site), (receiving_dozer, receiving_site));
     factory

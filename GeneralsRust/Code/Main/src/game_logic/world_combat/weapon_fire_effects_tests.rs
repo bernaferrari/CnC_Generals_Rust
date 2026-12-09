@@ -161,7 +161,7 @@ fn normal_fire_ocl_precedes_lethal_body_callback_and_save_never_replays_it() {
     assert!(!owner.has_pending_object_removals());
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&owner).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut loaded, _, _) = world(false, 0, 1);
     builder.restore_from_snapshot(&saved, &mut loaded).unwrap();

@@ -551,12 +551,10 @@ fn paired_particle_sav_companion_adopts_actual_loaded_ids_without_replaying_omis
         save_type: crate::save_load::SaveFileType::QuickSave,
     };
     saves
-        .save_game_with_client_state(
-            "quicksave",
-            &world,
-            ClientDrawableWorldSnapshot::default(),
-            &mut client,
-            &save_info,
+        .save(
+            crate::save_load::SaveRequest::new("quicksave", &world, &save_info)
+                .with_client_drawables(ClientDrawableWorldSnapshot::default())
+                .with_client(&mut client),
         )
         .unwrap();
 
@@ -575,7 +573,6 @@ fn paired_particle_sav_companion_adopts_actual_loaded_ids_without_replaying_omis
     // The load adopts the companion's receipt into the restored world, as
     // the staged load does after ParticleSystemManager::restore_archive.
     let archive = decoded
-        .snapshot
         .particle_system_archive
         .as_ref()
         .expect("paired save carries the ParticleSystemManager companion");

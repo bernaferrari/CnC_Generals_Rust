@@ -187,7 +187,7 @@ fn normal_encoded_save_preserves_zero_and_negative_constructor_body_state() {
         let expected = original.host_object(id).unwrap().health.current;
         let builder = crate::save_load::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&original).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut restored = receiving("SavedBody", initial, 200.0);
         builder

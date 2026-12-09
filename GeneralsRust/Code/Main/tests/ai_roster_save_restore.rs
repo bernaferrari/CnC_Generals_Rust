@@ -375,9 +375,8 @@ fn ai_roster_save_process() {
         } = manager.load_game_snapshot("roster").unwrap();
         write_json(
             &dir.join("reader-decoded.json"),
-            &json!({"world_version":decoded.version,"ai_rows":decoded.ai_players}),
+            &json!({"world_version":generals_save::FORMAT_VERSION,"ai_rows":decoded.ai_players}),
         );
-        assert_eq!(decoded.version, 0);
         assert_eq!(
             decoded
                 .ai_players

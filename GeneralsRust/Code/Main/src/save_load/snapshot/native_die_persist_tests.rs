@@ -57,7 +57,7 @@ fn native_die_capsule_roundtrip_retains_receipts_without_touching_equal_id_peer(
     assert!(source.host_object(id).unwrap().status.on_die_started);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     builder
         .restore_from_snapshot(&decoded, &mut receiving)

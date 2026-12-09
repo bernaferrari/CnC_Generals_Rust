@@ -87,7 +87,7 @@ fn restored_team_roster_follows_object_admission_even_after_a_member_rejoined() 
     }
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "OrderOwner", true));
@@ -169,7 +169,7 @@ fn invalid_order_is_rejected_before_mutating_receiving_world() {
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     snapshot.lifecycle_records.object_order.clear();
     assert!(snapshot.to_bytes().is_err());
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decode_error = super::super::decode_bincode_world_snapshot(&bytes).unwrap_err();
     assert!(decode_error.to_string().contains("Object list order"));
     let mut receiving = world();

@@ -87,7 +87,7 @@ fn model_less_template_same_id_peer_and_restore_use_their_receiving_data() {
     assert_eq!(first, second);
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&world).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = receiving(name, "ClientUpdate = SwayClientUpdate ClientTag\nEnd");
     builder
@@ -182,7 +182,7 @@ fn curated_receiving_body_uses_own_maximum_initial_and_saved_reset_baseline() {
     );
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&first).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = body(40.0, 25.0);
     builder

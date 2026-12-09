@@ -129,7 +129,7 @@ fn saved_false_death_start_overwrites_an_equal_id_receiving_world() {
         .unwrap()
         .status
         .on_die_started = true;
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut restored)
@@ -174,7 +174,7 @@ fn malformed_owned_slow_death_fails_before_mutating_receiver() {
         .unwrap()
         .status
         .off_map = true;
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let error = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap_err();
     assert!(
         error.to_string().contains("SlowDeath runtime scalar"),

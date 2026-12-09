@@ -250,12 +250,6 @@ mod tests {
         let before = receiver.host_object(sentinel).unwrap().get_position();
         assert!(builder.restore_from_snapshot(&snapshot, &mut receiver).is_err());
         assert_eq!(receiver.host_object(sentinel).unwrap().get_position(), before);
-        snapshot.version = 43;
-        assert!(matches!(
-            builder.restore_from_snapshot(&snapshot, &mut receiver),
-            Err(SaveLoadError::VersionMismatch { actual: 43, .. })
-        ));
-        assert_eq!(receiver.host_object(sentinel).unwrap().get_position(), before);
     }
 
 
@@ -347,8 +341,8 @@ mod tests {
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         assert_eq!(snapshot.railroad_cars.len(), 1);
-        let encoded = bincode_legacy::serialize(&snapshot).unwrap();
-        let mut restored: WorldSnapshot = bincode_legacy::deserialize(&encoded).unwrap();
+        let encoded = generals_save::codec::encode(&snapshot).unwrap();
+        let mut restored: WorldSnapshot = generals_save::codec::decode_exact(&encoded).unwrap();
 
         let car = restored.railroad_cars[0].clone();
         let mut missing = car.clone();

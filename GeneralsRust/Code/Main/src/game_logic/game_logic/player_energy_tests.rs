@@ -118,7 +118,7 @@ fn sabotage_snapshot_restores_raw_grid_and_future_deadline_without_replaying_adm
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert_eq!(snapshot.players.len(), 1);
     assert_eq!(snapshot.players[0].power_sabotaged_till_frame, 50);
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let mut restored = admitted_world();
     builder

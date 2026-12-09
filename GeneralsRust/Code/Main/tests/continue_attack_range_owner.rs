@@ -592,7 +592,7 @@ fn continuation_preserves_attack_entry_position_through_save_load() {
     // A detached continuation with a different entry position must search
     // around that position, even though the current victim is unchanged.
     let mut shifted_save: generals_main::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&bincode_legacy::serialize(&saved).unwrap()).unwrap();
+        generals_save::codec::decode_exact(&generals_save::codec::encode(&saved).unwrap()).unwrap();
     let mut shifted_ai = ai;
     shifted_ai["BaseAi"]["continuation"]["attack_original_victim_pos"] =
         serde_json::json!([120.0, 0.0, 20.0]);

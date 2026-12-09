@@ -2192,21 +2192,21 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         let result = self
             .save_file_manager
-            .save_game_with_client_save_state_and_native_terrain(
-                slot,
-                &self.game_logic,
-                client_drawables,
-                &mut self.game_client,
-                save_info,
-                client_save,
-                native_terrain,
+            .save(
+                crate::save_load::SaveRequest::new(slot, &self.game_logic, save_info)
+                    .with_client_drawables(client_drawables)
+                    .with_session_state(client_save)
+                    .with_client(&mut self.game_client)
+                    .with_terrain(native_terrain),
             )
             .map_err(|e| format!("{e}"));
         #[cfg(not(feature = "game_client"))]
         let result = self
             .save_file_manager
-            .save_game_with_session_state(
-                slot, &self.game_logic, client_drawables, save_info, client_save,
+            .save(
+                crate::save_load::SaveRequest::new(slot, &self.game_logic, save_info)
+                    .with_client_drawables(client_drawables)
+                    .with_session_state(client_save),
             )
             .map_err(|error| error.to_string());
         // C++ GameState::saveGame (GameState.cpp:547-597): HUD
@@ -2404,8 +2404,9 @@ impl CnCGameEngine {
             campaign_state,
             snapshot,
             save_info,
-            game_client_archive: game_client_archive,
+            game_client_archive,
             terrain_visual_archive,
+            particle_system_archive,
             saved_game_mode,
             map_admission_intent: _,
         } = save_file_manager
@@ -2419,6 +2420,7 @@ impl CnCGameEngine {
             campaign_state.as_ref(),
             game_client_archive,
             terrain_visual_archive,
+            particle_system_archive.as_ref(),
             slot,
             active_mode,
             campaign_context,
@@ -2480,6 +2482,7 @@ impl CnCGameEngine {
             saved_game_mode,
             game_client_archive,
             terrain_visual_archive,
+            particle_system_archive,
             map_admission_intent: _,
         } = decoded;
         let staged = Self::stage_decoded_saved_world_for_restore(
@@ -2489,6 +2492,7 @@ impl CnCGameEngine {
             campaign_state.as_ref(),
             game_client_archive,
             terrain_visual_archive,
+            particle_system_archive.as_ref(),
             slot,
             live.game_mode(),
             RestoreTemplateCatalog::from_world(live),
@@ -2752,6 +2756,7 @@ impl CnCGameEngine {
         campaign_state: Option<&game_engine::System::CampaignManagerXferState>,
         game_client_archive: Option<crate::save_load::snapshot::GameClientArchive>,
         terrain_visual_archive: Option<crate::save_load::snapshot::TerrainVisualArchive>,
+        particle_system_archive: Option<&generals_particles::archive::ParticleSystemManagerArchive>,
         slot: &str,
         active_mode: crate::game_logic::GameMode,
         template_catalog: RestoreTemplateCatalog<'_>,
@@ -2785,6 +2790,7 @@ impl CnCGameEngine {
             campaign_state,
             game_client_archive,
             terrain_visual_archive,
+            particle_system_archive,
             slot,
             active_mode,
             crate::save_load::CampaignMapContext::default(),
@@ -2816,6 +2822,7 @@ impl CnCGameEngine {
         campaign_state: Option<&game_engine::System::CampaignManagerXferState>,
         game_client_archive: Option<crate::save_load::snapshot::GameClientArchive>,
         terrain_visual_archive: Option<crate::save_load::snapshot::TerrainVisualArchive>,
+        particle_system_archive: Option<&generals_particles::archive::ParticleSystemManagerArchive>,
         slot: &str,
         active_mode: crate::game_logic::GameMode,
         campaign_context: crate::save_load::CampaignMapContext,
@@ -3085,7 +3092,7 @@ impl CnCGameEngine {
                 }
             }
             #[cfg(feature = "game_client")]
-            if let Some(archive) = snapshot.particle_system_archive.as_ref() {
+            if let Some(archive) = particle_system_archive {
                 let native = native
                     .as_mut()
                     .ok_or("particle companion requires a detached native presentation owner")?;

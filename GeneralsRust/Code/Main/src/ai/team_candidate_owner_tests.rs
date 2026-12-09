@@ -276,7 +276,7 @@ fn encoded_restore_and_foreign_reset_keep_candidate_owner() {
     world.update_owned_ai_military(1, 1.0, &data);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
     // Typed restore receives the same prepared map definitions, as the real
     // native stage loads that saved map before applying the continuation.

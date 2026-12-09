@@ -483,15 +483,15 @@ fn retained_definition_does_not_change_raw_thing_positional_wire() {
     let (owner, id) = world(0, 10.0);
     let thing = owner.host_object(id).unwrap().thing().clone();
     assert!(thing.template.structure_topple_definition.is_some());
-    let encoded = bincode_legacy::serialize(&thing).unwrap();
+    let encoded = generals_save::codec::encode(&thing).unwrap();
     let mut without_definition = thing.clone();
     without_definition.template.structure_topple_definition = None;
     assert_eq!(
         encoded,
-        bincode_legacy::serialize(&without_definition).unwrap(),
+        generals_save::codec::encode(&without_definition).unwrap(),
         "immutable admission data never appends fields to positional Thing serde"
     );
-    let decoded: crate::game_logic::Thing = bincode_legacy::deserialize(&encoded).unwrap();
+    let decoded: crate::game_logic::Thing = generals_save::codec::decode_exact(&encoded).unwrap();
     assert!(decoded.template.authored_structure_topple);
     assert!(decoded.template.structure_topple_definition.is_none());
     assert_eq!(decoded.get_transform_matrix(), thing.get_transform_matrix());
@@ -731,7 +731,7 @@ fn unsupported_crushing_template_rejects_before_owned_phase_cursor_or_fx() {
             let (mut owner, source) = world_fx(0, 10.0, Some(&weapon), "", Some(&catalog));
             kill(&mut owner, source);
             effects.try_iter().for_each(drop);
-            let before = bincode_legacy::serialize(
+            let before = generals_save::codec::encode(
                 owner
                     .host_object(source)
                     .unwrap()
@@ -744,7 +744,7 @@ fn unsupported_crushing_template_rejects_before_owned_phase_cursor_or_fx() {
             let error = owner.update_owned_structure_topple(source).unwrap_err();
             assert!(error.contains("projectile/stream birth"), "{error}");
             assert_eq!(
-                bincode_legacy::serialize(
+                generals_save::codec::encode(
                     owner
                         .host_object(source)
                         .unwrap()

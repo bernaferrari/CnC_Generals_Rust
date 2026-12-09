@@ -716,7 +716,7 @@ fn retail_he_bio_death_fires_one_blast_and_one_poison_field() {
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&logic).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut loaded = GameLogic::new();
     loaded.weapon_definitions = logic.weapon_definitions.clone();

@@ -121,8 +121,8 @@ fn thing_raw_pose_decode_still_derives_cache_from_matrix() {
     thing.cached_position = Vec3::splat(500.0);
     thing.cached_dir_vector = Vec3::Z;
     thing.cache_valid = false;
-    let bytes = bincode_legacy::serialize(&thing).unwrap();
-    let restored: Thing = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&thing).unwrap();
+    let restored: Thing = generals_save::codec::decode_exact(&bytes).unwrap();
     let derived = (-matrix.x_axis.z).atan2(matrix.x_axis.x);
     assert_eq!(restored.get_transform_matrix(), matrix);
     assert_eq!(restored.get_orientation().to_bits(), derived.to_bits());

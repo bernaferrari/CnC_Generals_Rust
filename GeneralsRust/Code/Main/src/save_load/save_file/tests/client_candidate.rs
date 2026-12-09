@@ -26,6 +26,7 @@ fn archive(
             &info,
             client_archive,
             None,
+            None,
             SAVED_GAME_MODE_SINGLE_PLAYER,
             &game_engine::System::CampaignManagerXferState::default(),
             MapAdmissionIntent::Authored,
@@ -73,13 +74,9 @@ fn decoded_client_archives_survive_interleaved_files_failures_and_absent_payload
 
             // Corruption is contained in that candidate archive. It must not
             // publish companion data that an unrelated valid archive can take.
-            let mut invalid = decode_versioned_archive(&b_archive);
-            invalid.snapshot.version += 1;
-            std::fs::write(
-                b_manager.get_save_path("broken"),
-                encode_versioned_archive(&invalid),
-            )
-            .unwrap();
+            let mut invalid = b_archive.clone();
+            invalid[8..12].copy_from_slice(&(generals_save::FORMAT_VERSION + 1).to_le_bytes());
+            std::fs::write(b_manager.get_save_path("broken"), &invalid).unwrap();
             assert!(b_manager.load_game_snapshot("broken").is_err());
             assert!(b_manager.load_game_snapshot("missing").is_err());
 

@@ -423,8 +423,8 @@ mod tests {
         assert_eq!(registry.delivery_strike_id(delivery), Some(44));
         assert!(!registry.delivery_is_final(delivery));
 
-        let bytes = bincode_legacy::serialize(&registry).unwrap();
-        let mut restored: A10DeliveryRegistry = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&registry).unwrap();
+        let mut restored: A10DeliveryRegistry = generals_save::codec::decode_exact(&bytes).unwrap();
         assert_eq!(
             restored.delivery_for_transport(ObjectId(20)),
             Some(delivery)

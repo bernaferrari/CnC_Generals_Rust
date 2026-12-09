@@ -285,7 +285,7 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
     );
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source_world).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     assert_eq!(decoded.objects[&victim].health.current, 0.);
     let directory = tempfile::tempdir().unwrap();
@@ -326,8 +326,8 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
     let (peer, peer_source, peer_victim) = setup();
     assert_eq!((source, victim), (peer_source, peer_victim));
     let before_queue =
-        bincode_legacy::serialize(&restored.pending_object_removal_snapshot()).unwrap();
-    let before_bounty = bincode_legacy::serialize(&restored.cash_bounty).unwrap();
+        generals_save::codec::encode(&restored.pending_object_removal_snapshot()).unwrap();
+    let before_bounty = generals_save::codec::encode(&restored.cash_bounty).unwrap();
     let before_health = restored.health_events.snapshot_ordered();
     let before_economy = format!("{:?}", restored.economy_events);
     let before_audio = restored.queued_audio_events.len();
@@ -349,11 +349,11 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
     );
     assert!(restored.objects[&victim].kill_experience_awarded);
     assert_eq!(
-        bincode_legacy::serialize(&restored.pending_object_removal_snapshot()).unwrap(),
+        generals_save::codec::encode(&restored.pending_object_removal_snapshot()).unwrap(),
         before_queue
     );
     assert_eq!(
-        bincode_legacy::serialize(&restored.cash_bounty).unwrap(),
+        generals_save::codec::encode(&restored.cash_bounty).unwrap(),
         before_bounty
     );
     assert_eq!(restored.health_events.snapshot_ordered(), before_health);

@@ -50,7 +50,7 @@ struct OrdinaryAiContinuation {
 impl PartialEq for AiPlayerQueueSnapshot {
     fn eq(&self, other: &Self) -> bool {
         // Save equality distinguishes negative zero from positive zero.
-        bincode_legacy::serialize(self).ok() == bincode_legacy::serialize(other).ok()
+        generals_save::codec::encode(self).ok() == generals_save::codec::encode(other).ok()
     }
 }
 
@@ -372,8 +372,8 @@ mod tests {
     fn queue_snapshot(queue: AiPlayerQueueSnapshot) -> super::super::WorldSnapshot {
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.ai_player_queue = Some(queue);
-        let encoded = bincode_legacy::serialize(&snapshot).expect("encode typed queue");
-        bincode_legacy::deserialize(&encoded).expect("decode typed queue")
+        let encoded = generals_save::codec::encode(&snapshot).expect("encode typed queue");
+        generals_save::codec::decode_exact(&encoded).expect("decode typed queue")
     }
 
     fn china_ai_logic() -> GameLogic {
@@ -501,8 +501,8 @@ mod tests {
 
         let builder = SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&saved).unwrap();
-        let decoded = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&saved).unwrap();
+        let decoded = generals_save::codec::decode_exact(&bytes).unwrap();
         let mut receiving = china_ordinary_receiving_logic();
         // As with a real resumed map, the receiving TeamFactory already has
         // each authored default prototype before the save applies the roster.
@@ -650,11 +650,11 @@ mod tests {
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.ai_player_queue = None;
         let mut target = china_ai_logic();
-        let before = bincode_legacy::serialize(&capture(&target).unwrap()).unwrap();
+        let before = generals_save::codec::encode(&capture(&target).unwrap()).unwrap();
         apply_from_snapshot(&snapshot, &mut target).unwrap();
         assert_eq!(
             before,
-            bincode_legacy::serialize(&capture(&target).unwrap()).unwrap()
+            generals_save::codec::encode(&capture(&target).unwrap()).unwrap()
         );
     }
 

@@ -63,7 +63,7 @@ fn eva_announcement_owner_tests_rejected_detached_load_keeps_live_receipt() {
     let mut malformed = builder
         .create_world_snapshot(&candidate)
         .expect("empty candidate snapshot");
-    malformed.version = u32::MAX;
+    malformed.audio_policy.policy.volumes.sound = f32::NAN;
     assert!(
         builder
             .restore_from_snapshot(&malformed, &mut candidate)

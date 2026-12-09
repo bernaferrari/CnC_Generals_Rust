@@ -349,8 +349,10 @@ impl SessionCameraState {
         projected.native_camera.basis_yaw_degrees = self.native_camera.basis_yaw_degrees;
         projected.view_matrix = self.view_matrix;
         projected.projection_matrix = self.projection_matrix;
-        let expected = bincode_legacy::serialize(self).map_err(|error| error.to_string())?;
-        let observed = bincode_legacy::serialize(&projected).map_err(|error| error.to_string())?;
+        let expected =
+            generals_save::codec::encode(self).map_err(|error| error.to_string())?;
+        let observed =
+            generals_save::codec::encode(&projected).map_err(|error| error.to_string())?;
         if expected != observed {
             return Err("logic/native session camera continuation disagrees".into());
         }

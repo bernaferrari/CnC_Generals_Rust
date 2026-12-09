@@ -10,10 +10,7 @@ use gamelogic::scripting::engine::ScriptEngine;
 use generals_main::command_executor::CommandExecutor;
 use generals_main::command_system::{CommandResult, CommandType, GameCommand, ModifierKeys};
 use generals_main::game_logic::{AIState, GameLogic, GameMode, ObjectId, Player, Team};
-use generals_main::save_load::{
-    SaveLoadError, SnapshotBuilder,
-    WORLD_SNAPSHOT_BINCODE_VERSION, WorldSnapshot,
-};
+use generals_main::save_load::{SnapshotBuilder, WorldSnapshot};
 use glam::Vec3;
 
 fn map_file(root: &std::path::Path) -> std::path::PathBuf {
@@ -1822,35 +1819,14 @@ fn saved_garrison_team(snapshot: &WorldSnapshot, object: ObjectId) -> Option<u32
 }
 
 fn clone_bincode_snapshot(snapshot: &WorldSnapshot) -> WorldSnapshot {
-    let encoded = bincode_legacy::serialize(snapshot).expect("encode snapshot clone");
-    bincode_legacy::deserialize(&encoded).expect("decode snapshot clone")
-}
-
-#[test]
-fn typed_world_rejects_legacy_garrison_versions() {
-    for legacy_version in [34u32, 35] {
-        let mut source = WorldSnapshot::default();
-        source.version = legacy_version;
-        for error in [
-            source.to_bytes().unwrap_err(),
-            WorldSnapshot::from_bytes(&legacy_version.to_le_bytes()).unwrap_err(),
-        ] {
-            assert!(matches!(
-                error,
-                SaveLoadError::VersionMismatch {
-                    expected: WORLD_SNAPSHOT_BINCODE_VERSION,
-                    actual,
-                } if actual == legacy_version
-            ));
-        }
-    }
+    let encoded = generals_save::codec::encode(snapshot).expect("encode snapshot clone");
+    generals_save::codec::decode_exact(&encoded).expect("decode snapshot clone")
 }
 
 #[test]
 fn current_default_snapshot_roundtrips_and_restores() {
     let snapshot = WorldSnapshot::default();
     let decoded = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
-    assert_eq!(decoded.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     assert!(decoded.objects.is_empty());
     let mut receiver = GameLogic::new();
     SnapshotBuilder::new()
@@ -2212,8 +2188,8 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
         "a rejected uncached template must not replace the receiving world"
     );
 
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let binary: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let binary: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let mut direct_source = clone_bincode_snapshot(&snapshot);
     let bytes = direct_source.to_bytes().unwrap();
     let mut direct = WorldSnapshot::from_bytes(&bytes).unwrap();
@@ -2317,12 +2293,12 @@ fn authored_tunnel_capacity_is_session_owned_and_retained_by_restore() {
     assert!(!two.unit_has_capacity_for(other_tunnel, 2));
     assert!(!two.unit_has_capacity_for(other_cave, 2));
     // Restore mutable tracker state from a snapshot into a world with its own rules.
-    let source_caves = bincode_legacy::deserialize(
-        &bincode_legacy::serialize(one.cave_system_residual()).unwrap(),
+    let source_caves = generals_save::codec::decode_exact(
+        &generals_save::codec::encode(one.cave_system_residual()).unwrap(),
     )
     .unwrap();
-    let source_tunnels = bincode_legacy::deserialize(
-        &bincode_legacy::serialize(one.tunnel_network_residual()).unwrap(),
+    let source_tunnels = generals_save::codec::decode_exact(
+        &generals_save::codec::encode(one.tunnel_network_residual()).unwrap(),
     )
     .unwrap();
     two.restore_cave_system(source_caves).unwrap();
@@ -3073,8 +3049,8 @@ fn hidden_garrison_entry_uses_true_stealth_and_nonstealth_counts() {
             );
             // Serialized diagnostic frames cannot carry the private runtime
             // authority fact; they must not invent an input decision.
-            let encoded = bincode_legacy::serialize(frame).unwrap();
-            let decoded: PresentationFrame = bincode_legacy::deserialize(&encoded).unwrap();
+            let encoded = generals_save::codec::encode(frame).unwrap();
+            let decoded: PresentationFrame = generals_save::codec::decode_exact(&encoded).unwrap();
             let target = decoded.objects.iter().find(|o| o.id == host).unwrap();
             assert_eq!(
                 decoded.normal_enter_available_capacity_for_local(target),

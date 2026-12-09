@@ -480,7 +480,7 @@ fn encoded_restore_keeps_spent_balances_and_initial_cash_separately() {
             source.players.get_mut(&0).unwrap().resources.supplies = 3;
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
             let mut restored = configured(0);
             assert!(

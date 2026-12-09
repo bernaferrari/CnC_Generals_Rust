@@ -121,7 +121,7 @@ fn admitted_stream_mob_cannon_body_state_and_save_are_canonical() {
     assert_body(&peer, peer_ids);
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let (mut restored, _) = world(900);
     builder
@@ -161,7 +161,7 @@ fn projectile_factory_veterancy_callback_observes_authored_initial_ratio() {
     }
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut loaded, _) = world_with_body(900, 60.0, true);
     builder

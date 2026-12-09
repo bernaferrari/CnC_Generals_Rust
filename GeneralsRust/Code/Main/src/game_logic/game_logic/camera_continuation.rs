@@ -196,7 +196,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub(crate) fn capture_camera_continuation(&self) -> Result<Vec<u8>, String> {
-        bincode_legacy::serialize(&self.capture_logic_camera_continuation()?)
+        generals_save::codec::encode(&self.capture_logic_camera_continuation()?)
             .map_err(|error| error.to_string())
     }
 
@@ -208,7 +208,7 @@ impl GameLogic {
             return Err("camera continuation exceeds 4 MiB".into());
         }
         let state: LogicCameraContinuation =
-            bincode_legacy::deserialize_exact_with_limit::<MAX_BYTES, _>(bytes)
+            generals_save::codec::decode_exact_with_limit::<MAX_BYTES, _>(bytes)
                 .map_err(|error| error.to_string())?;
         state.validate()?;
         Ok(state)

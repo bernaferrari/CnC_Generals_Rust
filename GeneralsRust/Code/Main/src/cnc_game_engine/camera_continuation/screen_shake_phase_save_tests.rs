@@ -49,17 +49,15 @@ fn actual_archive_preserves_immediate_shake_active_native_state_and_next_logic_a
             };
             let mut client = game_client::core::game_client::GameClient::new().unwrap();
             saves
-                .save_game_with_client_save_state(
-                    "immediate_shake",
-                    &source,
-                    ClientDrawableWorldSnapshot::default(),
-                    &mut client,
-                    &info,
-                    ClientSaveState {
-                        camera: None,
-                        camera_continuation: Some(native),
-                        control_groups: None,
-                    },
+                .save(
+                    crate::save_load::SaveRequest::new("immediate_shake", &source, &info)
+                        .with_client_drawables(ClientDrawableWorldSnapshot::default())
+                        .with_client(&mut client)
+                        .with_session_state(ClientSaveState {
+                            camera: None,
+                            camera_continuation: Some(native),
+                            control_groups: None,
+                        }),
                 )
                 .unwrap();
             let crate::save_load::DecodedGameSave { snapshot, .. } =

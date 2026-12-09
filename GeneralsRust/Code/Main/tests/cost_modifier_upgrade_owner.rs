@@ -142,9 +142,9 @@ fn authored_cost_modifier_isolated_across_capture_delete_and_encoded_restore() {
     let snapshot = builder
         .create_world_snapshot(&first)
         .expect("capture snapshot");
-    let encoded = bincode_legacy::serialize(&snapshot).expect("encode world snapshot");
+    let encoded = generals_save::codec::encode(&snapshot).expect("encode world snapshot");
     let decoded: WorldSnapshot =
-        bincode_legacy::deserialize(&encoded).expect("decode world snapshot");
+        generals_save::codec::decode_exact(&encoded).expect("decode world snapshot");
     let (mut restored, _) = world("-10%", false);
     builder
         .restore_from_snapshot(&decoded, &mut restored)

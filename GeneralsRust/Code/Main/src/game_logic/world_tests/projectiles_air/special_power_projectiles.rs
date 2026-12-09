@@ -1367,8 +1367,8 @@ fn emp_pulse_spawns_effect_spheroid_residual() {
     // This exercises the existing encoded v18 Drawable-scale leaf, not a claim
     // that EMP module lifetime/target-scale continuation is fully saved.
     let saved = crate::save_load::snapshot::world_runtime_persist::capture_world_runtime(&logic);
-    let encoded = bincode_legacy::serialize(&saved).unwrap();
-    let decoded = bincode_legacy::deserialize(&encoded).unwrap();
+    let encoded = generals_save::codec::encode(&saved).unwrap();
+    let decoded = generals_save::codec::decode_exact(&encoded).unwrap();
     logic.host_object_mut(sid).unwrap().drawable_instance_scale = 7.0;
     crate::save_load::snapshot::world_runtime_persist::restore_world_runtime(&decoded, &mut logic).unwrap();
     let restored = logic.host_object(sid).unwrap();

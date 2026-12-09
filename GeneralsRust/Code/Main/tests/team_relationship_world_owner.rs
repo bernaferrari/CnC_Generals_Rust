@@ -825,9 +825,9 @@ fn player_team_overrides_keep_exact_team_identity_across_worlds_and_saves() {
 
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded: generals_main::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&bytes).unwrap();
+        generals_save::codec::decode_exact(&bytes).unwrap();
     let (mut restored, restored_source, restored_target) = world(&map);
     builder
         .restore_from_snapshot(&decoded, &mut restored)
@@ -953,9 +953,9 @@ fn scripted_team_overrides_are_immediate_directed_and_world_owned() {
 
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded: generals_main::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&encoded).unwrap();
+        generals_save::codec::decode_exact(&encoded).unwrap();
     let (mut restored, restored_source, restored_target) = world(&map);
     builder
         .restore_from_snapshot(&decoded, &mut restored)

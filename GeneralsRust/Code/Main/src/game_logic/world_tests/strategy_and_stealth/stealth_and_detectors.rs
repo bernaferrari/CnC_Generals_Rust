@@ -1203,7 +1203,7 @@ fn cleanup_stream_continues_after_an_encoded_world_restore() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&running).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = world();
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();

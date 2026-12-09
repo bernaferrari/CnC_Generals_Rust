@@ -128,17 +128,14 @@ fn decode_versioned_archive(bytes: &[u8]) -> SaveArchive {
 
 fn encode_versioned_archive(archive: &SaveArchive) -> Vec<u8> {
     encode_versioned_save_archive(&SaveArchiveRef {
-        version: archive.version,
         save_info: &archive.save_info,
-        pristine_map_name: archive.pristine_map_name.as_deref(),
         snapshot: &archive.snapshot,
         campaign_state: archive.campaign_state.as_ref(),
         map_admission_intent: archive.map_admission_intent,
         saved_game_mode: archive.saved_game_mode,
         game_client_archive: archive.game_client_archive.as_ref(),
         terrain_visual_archive: archive.terrain_visual_archive.as_ref(),
-        ghost_object_archive: archive.snapshot.w3d_ghost_archive.as_ref(),
-        particle_system_archive: archive.snapshot.particle_system_archive.as_ref(),
+        particle_system_archive: archive.particle_system_archive.as_ref(),
         map: archive.map.as_ref(),
     })
     .expect("encode mutated versioned test archive")
@@ -146,17 +143,14 @@ fn encode_versioned_archive(archive: &SaveArchive) -> Vec<u8> {
 
 fn encode_snapshot_archive(snapshot: &WorldSnapshot, save_info: &SaveGameInfo) -> Vec<u8> {
     encode_versioned_save_archive(&SaveArchiveRef {
-        version: VERSIONED_SAVE_ARCHIVE_VERSION,
         save_info,
-        pristine_map_name: save_info.pristine_map_name.as_deref(),
         snapshot,
         campaign_state: Some(&game_engine::System::CampaignManagerXferState::default()),
         map_admission_intent: MapAdmissionIntent::Authored,
         saved_game_mode: Some(SAVED_GAME_MODE_SINGLE_PLAYER),
         game_client_archive: None,
         terrain_visual_archive: None,
-        ghost_object_archive: snapshot.w3d_ghost_archive.as_ref(),
-        particle_system_archive: snapshot.particle_system_archive.as_ref(),
+        particle_system_archive: None,
         map: None,
     })
     .expect("encode snapshot test archive")
@@ -170,13 +164,18 @@ fn archive_decoder_fits_a_constrained_native_stack() {
         "archive_decoder_fits_a_constrained_native_stack",
         || {
             let bytes = encode_snapshot_archive(&WorldSnapshot::default(), &fixture_save_info());
-            let version = std::thread::Builder::new()
+            let frame = std::thread::Builder::new()
                 .stack_size(768 * 1024)
-                .spawn(move || decode_versioned_save_archive(&bytes).unwrap().snapshot.version)
+                .spawn(move || {
+                    decode_versioned_save_archive(&bytes)
+                        .unwrap()
+                        .snapshot
+                        .frame_number
+                })
                 .expect("spawn constrained archive decoder")
                 .join()
                 .expect("decode on constrained stack");
-            assert_eq!(version, WORLD_SNAPSHOT_BINCODE_VERSION);
+            assert_eq!(frame, 0);
         },
     );
 }
@@ -306,13 +305,17 @@ fn archive_cannot_extract_its_map_over_another_save() {
 }
 
 #[test]
-fn only_version_zero_archives_are_readable() {
-    assert_eq!(VERSIONED_SAVE_ARCHIVE_VERSION, 0);
-    for unsupported in [1_u32, 35, u32::MAX] {
-        let encoded = generals_save::encode(&unsupported).unwrap();
+fn only_current_format_version_archives_are_readable() {
+    let valid = encode_snapshot_archive(&WorldSnapshot::default(), &fixture_save_info());
+    for unsupported in [0_u32, 2, 35, u32::MAX] {
+        let mut wrong_version = valid.clone();
+        wrong_version[8..12].copy_from_slice(&unsupported.to_le_bytes());
         assert!(matches!(
-            decode_versioned_save_archive(&encoded),
-            Err(SaveLoadError::VersionMismatch { expected: 0, actual }) if actual == unsupported
+            decode_versioned_save_archive(&wrong_version),
+            Err(SaveLoadError::VersionMismatch {
+                expected,
+                actual,
+            }) if expected == generals_save::FORMAT_VERSION && actual == unsupported
         ));
     }
 }

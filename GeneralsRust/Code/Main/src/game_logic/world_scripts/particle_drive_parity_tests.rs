@@ -269,7 +269,7 @@ fn encoded_particle_drive_continues_full_vector_and_receiving_ground_after_resto
             assert_eq!(source.special_power_strikes.beam_fields().len(), 1);
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+            let encoded = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
             // Same independently admitted definitions/map and actual team foundation.
             let mut restored = world(delta, 10);
@@ -314,7 +314,7 @@ fn encoded_particle_swath_continues_with_captured_settings() {
         source.process_destroy_list();
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+        let encoded = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
         let mut restored = world(Vec3::new(3., 12., 4.), 10);
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -451,7 +451,7 @@ fn encoded_nonmanual_particle_target_continues_canonical_frame_and_ground() {
             assert!(!source.has_pending_object_removals());
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+            let encoded = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
             let mut restored = swath_world(60);
             builder
@@ -562,7 +562,7 @@ fn authored_swath_fires_damages_and_survives_save_without_peer_leak() {
         let builder = SnapshotBuilder::new();
         let restore = |source: &GameLogic, distance, amplitude| {
             let snapshot = builder.create_world_snapshot(source).unwrap();
-            let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+            let encoded = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
             let (mut result, _) = authored_swath_world(distance, amplitude);
             builder.restore_from_snapshot(&decoded, &mut result).unwrap();

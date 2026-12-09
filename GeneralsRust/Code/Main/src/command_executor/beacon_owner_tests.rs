@@ -267,8 +267,8 @@ fn encoded_roster_replacement_cannot_reuse_the_previous_beacon_entry() {
     // saved allocator restarts at one, as the replacement boundary permits.
     source.set_next_object_id_for_restore(id);
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     builder.restore_from_snapshot(&decoded, &mut owner).unwrap();
     assert!(owner.host_objects().registered_is_empty());
     assert_eq!(host_beacon_caption(&owner, id), None);

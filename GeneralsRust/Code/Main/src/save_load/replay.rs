@@ -136,12 +136,38 @@ pub struct ReplayTeamInfo {
 }
 
 /// Player disconnect information
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DisconnectInfo {
     pub player_id: u32,
     pub player_name: String,
     pub disconnect_frame: u64,
     pub reason: String,
+}
+
+/// Typed payload carried by a recorded [`ReplayEvent`] without double-encoding.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ReplayEventPayload {
+    None,
+    Command(GameCommand),
+    SpecialPower {
+        power_name: String,
+        target: glam::Vec3,
+    },
+    PlayerDisconnect(DisconnectInfo),
+    CrcMismatch {
+        expected: u32,
+        actual: u32,
+        frame: u64,
+    },
+    Sync {
+        checksum: u32,
+    },
+    Radar {
+        text: String,
+        position: Option<[f32; 3]>,
+        kind: u8,
+    },
+    Debug(String),
 }
 
 /// Recorded game event
@@ -150,7 +176,7 @@ pub struct ReplayEvent {
     pub frame: u64,
     pub player_id: u32,
     pub event_type: ReplayEventType,
-    pub data: Vec<u8>,
+    pub payload: ReplayEventPayload,
 }
 
 /// Types of events recorded in replays
@@ -333,7 +359,7 @@ impl ReplayManager {
         self.mode = RecorderMode::Recording;
 
         // Record game start event
-        self.record_event(ReplayEventType::GameStart, &[])?;
+        self.record_event(ReplayEventType::GameStart, ReplayEventPayload::None)?;
 
         log::info!("Started recording replay: {}", filepath.display());
         Ok(())
@@ -346,7 +372,7 @@ impl ReplayManager {
         }
 
         // Record game end event
-        self.record_event(ReplayEventType::GameEnd, &[])?;
+        self.record_event(ReplayEventType::GameEnd, ReplayEventPayload::None)?;
 
         // Update header with final information
         self.recording_header.end_time = save_wall_time()
@@ -462,12 +488,11 @@ impl ReplayManager {
         }
 
         let event_type = replay_event_type_for_command(&command.command_type);
-
-        // Serialize command data
-        let data = bincode_legacy::serialize(command)
-            .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
-        self.record_event_with_player(event_type, command.player_id, &data)?;
+        self.record_event_with_player(
+            event_type,
+            command.player_id,
+            ReplayEventPayload::Command(command.clone()),
+        )?;
 
         Ok(())
     }
@@ -483,21 +508,14 @@ impl ReplayManager {
             return Ok(());
         }
 
-        #[derive(Serialize)]
-        struct SpecialPowerData {
-            power_name: String,
-            target: glam::Vec3,
-        }
-
-        let power_data = SpecialPowerData {
-            power_name: power_name.to_string(),
-            target,
-        };
-
-        let data = bincode_legacy::serialize(&power_data)
-            .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
-        self.record_event_with_player(ReplayEventType::SpecialPower, player_id, &data)?;
+        self.record_event_with_player(
+            ReplayEventType::SpecialPower,
+            player_id,
+            ReplayEventPayload::SpecialPower {
+                power_name: power_name.to_string(),
+                target,
+            },
+        )?;
 
         Ok(())
     }
@@ -524,10 +542,11 @@ impl ReplayManager {
             .disconnect_info
             .push(disconnect.clone());
 
-        let data = bincode_legacy::serialize(&disconnect)
-            .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
-        self.record_event_with_player(ReplayEventType::PlayerDisconnect, player_id, &data)?;
+        self.record_event_with_player(
+            ReplayEventType::PlayerDisconnect,
+            player_id,
+            ReplayEventPayload::PlayerDisconnect(disconnect),
+        )?;
 
         Ok(())
     }
@@ -543,25 +562,17 @@ impl ReplayManager {
             return Ok(());
         }
 
-        #[derive(Serialize)]
-        struct CrcMismatchData {
-            expected: u32,
-            actual: u32,
-            frame: u64,
-        }
-
-        let mismatch_data = CrcMismatchData {
-            expected,
-            actual,
-            frame,
-        };
-        let data = bincode_legacy::serialize(&mismatch_data)
-            .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
         self.recording_header.desync_occurred = true;
         self.desync_detected = true;
 
-        self.record_event(ReplayEventType::CrcMismatch, &data)?;
+        self.record_event(
+            ReplayEventType::CrcMismatch,
+            ReplayEventPayload::CrcMismatch {
+                expected,
+                actual,
+                frame,
+            },
+        )?;
 
         log::error!(
             "CRC mismatch recorded at frame {}: expected 0x{:08X}, got 0x{:08X}",
@@ -615,10 +626,14 @@ impl ReplayManager {
     /// Get replay information without starting playback
     pub fn get_replay_info(&self, filename: &str) -> SaveLoadResult<ReplayHeader> {
         let filepath = self.get_replay_path(filename);
-        let file = File::open(&filepath)?;
-        let mut reader = BufReader::new(file);
+        Self::read_replay_header_from_path(&filepath)
+    }
 
-        self.read_replay_header(&mut reader)
+    /// Read a replay file's header from an explicit path.
+    pub fn read_replay_header_from_path(filepath: &std::path::Path) -> SaveLoadResult<ReplayHeader> {
+        let file = File::open(filepath)?;
+        let mut reader = BufReader::new(file);
+        Self::read_replay_header_from_reader(&mut reader)
     }
 
     /// List available replay files
@@ -665,21 +680,25 @@ impl ReplayManager {
 
     // Private implementation methods
 
-    fn record_event(&mut self, event_type: ReplayEventType, data: &[u8]) -> SaveLoadResult<()> {
-        self.record_event_with_player(event_type, 0, data)
+    fn record_event(
+        &mut self,
+        event_type: ReplayEventType,
+        payload: ReplayEventPayload,
+    ) -> SaveLoadResult<()> {
+        self.record_event_with_player(event_type, 0, payload)
     }
 
     pub fn record_event_with_player(
         &mut self,
         event_type: ReplayEventType,
         player_id: u32,
-        data: &[u8],
+        payload: ReplayEventPayload,
     ) -> SaveLoadResult<()> {
         let event = ReplayEvent {
             frame: self.current_frame,
             player_id,
             event_type,
-            data: data.to_vec(),
+            payload,
         };
 
         self.recorded_events.push(event);
@@ -699,8 +718,7 @@ impl ReplayManager {
         let checksum = self.calculate_frame_checksum();
         self.frame_checksums.insert(self.current_frame, checksum);
 
-        let data = checksum.to_le_bytes();
-        self.record_event(ReplayEventType::Sync, &data)?;
+        self.record_event(ReplayEventType::Sync, ReplayEventPayload::Sync { checksum })?;
 
         Ok(())
     }
@@ -742,68 +760,65 @@ impl ReplayManager {
         command_system: &mut CommandSystem,
         game_logic: &mut crate::game_logic::GameLogic,
     ) -> SaveLoadResult<()> {
-        match event.event_type {
-            ReplayEventType::MoveCommand
-            | ReplayEventType::AttackCommand
-            | ReplayEventType::BuildCommand
-            | ReplayEventType::SellCommand
-            | ReplayEventType::SelectCommand
-            | ReplayEventType::Upgrade
-            | ReplayEventType::StopCommand
-            | ReplayEventType::GuardCommand
-            | ReplayEventType::PatrolCommand => {
-                let command: GameCommand = bincode_legacy::deserialize(&event.data)
-                    .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
-                let _result = command_system.execute_command(&command, game_logic);
+        match (&event.event_type, &event.payload) {
+            (
+                ReplayEventType::MoveCommand
+                | ReplayEventType::AttackCommand
+                | ReplayEventType::BuildCommand
+                | ReplayEventType::SellCommand
+                | ReplayEventType::SelectCommand
+                | ReplayEventType::Upgrade
+                | ReplayEventType::StopCommand
+                | ReplayEventType::GuardCommand
+                | ReplayEventType::PatrolCommand,
+                ReplayEventPayload::Command(command),
+            ) => {
+                let _result = command_system.execute_command(command, game_logic);
                 game_logic
                     .replay_pending
                     .queue_selection_remirror(command.player_id as i32);
             }
 
-            ReplayEventType::SpecialPower => {
-                // Handle special power activation
+            (ReplayEventType::SpecialPower, _) => {
                 log::debug!("Replaying special power at frame {}", event.frame);
             }
 
-            ReplayEventType::RadarEvent | ReplayEventType::BeaconEvent => {
-                #[derive(serde::Deserialize)]
-                struct RadarReplayPayload {
-                    text: String,
-                    position: Option<[f32; 3]>,
-                    kind: u8,
-                }
-                if let Ok(payload) = bincode_legacy::deserialize::<RadarReplayPayload>(&event.data)
-                {
-                    let pos = payload.position.map(|p| glam::Vec3::new(p[0], p[1], p[2]));
-                    let kind = match payload.kind {
-                        1 => crate::game_logic::radar_notifications::RadarKind::Attack,
-                        2 => crate::game_logic::radar_notifications::RadarKind::Ally,
-                        _ => crate::game_logic::radar_notifications::RadarKind::Generic,
-                    };
-                    log::debug!(
-                        "Replaying radar/beacon event {:?} @ {:?} (kind {:?})",
-                        payload.text,
-                        pos,
-                        kind
-                    );
-                    let world_pos = pos.unwrap_or(glam::Vec3::ZERO);
-                    match event.event_type {
-                        ReplayEventType::BeaconEvent => {
-                            game_logic.note_replay_beacon(world_pos);
-                            game_logic.queue_radar_message_at(payload.text, world_pos, kind);
-                        }
-                        _ => {
-                            game_logic.queue_radar_message_at(payload.text, world_pos, kind);
-                        }
+            (
+                ReplayEventType::RadarEvent | ReplayEventType::BeaconEvent,
+                ReplayEventPayload::Radar {
+                    text,
+                    position,
+                    kind,
+                },
+            ) => {
+                let pos = position.map(|p| glam::Vec3::new(p[0], p[1], p[2]));
+                let kind = match kind {
+                    1 => crate::game_logic::radar_notifications::RadarKind::Attack,
+                    2 => crate::game_logic::radar_notifications::RadarKind::Ally,
+                    _ => crate::game_logic::radar_notifications::RadarKind::Generic,
+                };
+                log::debug!(
+                    "Replaying radar/beacon event {:?} @ {:?} (kind {:?})",
+                    text,
+                    pos,
+                    kind
+                );
+                let world_pos = pos.unwrap_or(glam::Vec3::ZERO);
+                match event.event_type {
+                    ReplayEventType::BeaconEvent => {
+                        game_logic.note_replay_beacon(world_pos);
+                        game_logic.queue_radar_message_at(text.clone(), world_pos, kind);
+                    }
+                    _ => {
+                        game_logic.queue_radar_message_at(text.clone(), world_pos, kind);
                     }
                 }
             }
 
-            ReplayEventType::PlayerDisconnect => {
-                let disconnect: DisconnectInfo = bincode_legacy::deserialize(&event.data)
-                    .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
+            (
+                ReplayEventType::PlayerDisconnect,
+                ReplayEventPayload::PlayerDisconnect(disconnect),
+            ) => {
                 log::info!(
                     "Player {} disconnected at frame {}: {}",
                     disconnect.player_name,
@@ -812,35 +827,25 @@ impl ReplayManager {
                 );
             }
 
-            ReplayEventType::Sync => {
-                // Validate sync checksum
-                if event.data.len() >= 4 {
-                    let recorded_checksum = u32::from_le_bytes([
-                        event.data[0],
-                        event.data[1],
-                        event.data[2],
-                        event.data[3],
-                    ]);
+            (ReplayEventType::Sync, ReplayEventPayload::Sync { checksum }) => {
+                let current_checksum = self.calculate_frame_checksum();
 
-                    let current_checksum = self.calculate_frame_checksum();
-
-                    if recorded_checksum != current_checksum {
-                        log::warn!(
-                            "Sync mismatch at frame {}: recorded 0x{:08X}, current 0x{:08X}",
-                            event.frame,
-                            recorded_checksum,
-                            current_checksum
-                        );
-                        self.desync_detected = true;
-                    }
+                if *checksum != current_checksum {
+                    log::warn!(
+                        "Sync mismatch at frame {}: recorded 0x{:08X}, current 0x{:08X}",
+                        event.frame,
+                        checksum,
+                        current_checksum
+                    );
+                    self.desync_detected = true;
                 }
             }
 
-            ReplayEventType::GameStart => {
+            (ReplayEventType::GameStart, _) => {
                 log::info!("Replay game started at frame {}", event.frame);
             }
 
-            ReplayEventType::GameEnd => {
+            (ReplayEventType::GameEnd, _) => {
                 log::info!("Replay game ended at frame {}", event.frame);
             }
 
@@ -853,20 +858,13 @@ impl ReplayManager {
     }
 
     fn write_replay_file(&self, writer: &mut BufWriter<File>) -> SaveLoadResult<()> {
-        // Write header
-        let header_data = bincode_legacy::serialize(&self.recording_header)
-            .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
+        let header_data = generals_save::codec::encode(&self.recording_header)?;
         writer.write_all(&(header_data.len() as u32).to_le_bytes())?;
         writer.write_all(&header_data)?;
 
-        // Write events
         writer.write_all(&(self.recorded_events.len() as u32).to_le_bytes())?;
-
         for event in &self.recorded_events {
-            let event_data = bincode_legacy::serialize(event)
-                .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
+            let event_data = generals_save::codec::encode(event)?;
             writer.write_all(&(event_data.len() as u32).to_le_bytes())?;
             writer.write_all(&event_data)?;
         }
@@ -876,6 +874,12 @@ impl ReplayManager {
     }
 
     fn read_replay_header(&self, reader: &mut BufReader<File>) -> SaveLoadResult<ReplayHeader> {
+        Self::read_replay_header_from_reader(reader)
+    }
+
+    fn read_replay_header_from_reader(
+        reader: &mut BufReader<File>,
+    ) -> SaveLoadResult<ReplayHeader> {
         let mut size_bytes = [0u8; 4];
         reader.read_exact(&mut size_bytes)?;
         let header_size = u32::from_le_bytes(size_bytes) as usize;
@@ -883,10 +887,7 @@ impl ReplayManager {
         let mut header_data = vec![0u8; header_size];
         reader.read_exact(&mut header_data)?;
 
-        let header: ReplayHeader = bincode_legacy::deserialize(&header_data)
-            .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
-        Ok(header)
+        Ok(generals_save::codec::decode_exact(&header_data)?)
     }
 
     fn read_replay_events(&self, reader: &mut BufReader<File>) -> SaveLoadResult<Vec<ReplayEvent>> {
@@ -903,9 +904,7 @@ impl ReplayManager {
             let mut event_data = vec![0u8; event_size];
             reader.read_exact(&mut event_data)?;
 
-            let event: ReplayEvent = bincode_legacy::deserialize(&event_data)
-                .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-
+            let event: ReplayEvent = generals_save::codec::decode_exact(&event_data)?;
             events.push(event);
         }
 

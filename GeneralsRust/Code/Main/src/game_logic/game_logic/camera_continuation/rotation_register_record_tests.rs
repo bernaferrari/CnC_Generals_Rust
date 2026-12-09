@@ -15,7 +15,7 @@ struct RawRegisters {
     hold_frames: u32,
 }
 fn raw(value: RawRegisters) -> RotationRegistersState {
-    bincode_legacy::deserialize(&bincode_legacy::serialize(&value).unwrap()).unwrap()
+    generals_save::codec::decode_exact(&generals_save::codec::encode(&value).unwrap()).unwrap()
 }
 fn tracking() -> GameLogic {
     let mut owner = GameLogic::new();
@@ -108,7 +108,7 @@ fn malformed_saved_registers_and_projection_reject_before_receiving_mutation() {
         let mut direct = GameLogic::decode_camera_continuation(&valid).unwrap();
         direct.owned_extras.rotation_registers = registers;
         assert!(
-            GameLogic::decode_camera_continuation(&bincode_legacy::serialize(&direct).unwrap())
+            GameLogic::decode_camera_continuation(&generals_save::codec::encode(&direct).unwrap())
                 .is_err()
         );
         assert!(receiver.admit_camera_continuation(direct).is_err());

@@ -671,8 +671,8 @@ fn saved_registry_metadata_does_not_repair_a_clear_status() {
         .set_status_booby_trapped(false);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let (mut restored, _, restored_target) = world();
     assert_eq!(target, restored_target);
     builder
@@ -1066,8 +1066,8 @@ fn sticky_charge_retains_exact_team_and_experience_sink_after_save() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let (mut restored, _, _) = world();
     builder
         .restore_from_snapshot(&decoded, &mut restored)

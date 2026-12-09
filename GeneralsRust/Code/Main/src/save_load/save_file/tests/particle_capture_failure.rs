@@ -30,19 +30,17 @@ mod mission_particle_capture {
                     .particle_systems_mut()
                     .create_particle_system(&template, true)
                     .unwrap();
-                let result = saves.save_game_with_client_state(
-                    "mission_particle_capture",
-                    &world,
-                    ClientDrawableWorldSnapshot::default(),
-                    &mut client,
-                    &save_info,
+                let result = saves.save(
+                    SaveRequest::new("mission_particle_capture", &world, &save_info)
+                        .with_client_drawables(ClientDrawableWorldSnapshot::default())
+                        .with_client(&mut client),
                 );
                 client.particle_systems_mut().reset().unwrap();
                 result.expect("mission save must not encode the excluded particle block");
                 let bytes = std::fs::read(saves.get_save_path("mission_particle_capture")).unwrap();
                 let archive = decode_versioned_archive(&bytes);
                 assert_eq!(archive.save_info.save_type, SaveFileType::Mission);
-                assert!(archive.snapshot.particle_system_archive.is_none());
+                assert!(archive.particle_system_archive.is_none());
                 assert!(archive.campaign_state.is_some());
             },
         );

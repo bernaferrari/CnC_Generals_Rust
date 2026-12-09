@@ -1,49 +1,78 @@
-//! `generals-save`: the versioned binary save archive envelope.
+//! `generals-save`: the single versioned binary save archive envelope and codec.
 //!
-//! Every GeneralsRust `.sav` file is one framed archive:
+//! Every GeneralsRust save/progress archive is one framed zstd archive:
 //!
 //! ```text
-//! [8B magic "GZHRSAV\0"][u64 LE plain_len][optional zstd skippable metadata frame][zstd frame]
+//! [8B magic "GZHRSAV\0"][u32 LE format_version][u64 LE plain_len][optional zstd skippable metadata frame][zstd frame]
 //! ```
 //!
-//! The zstd frame expands to a bincode-legacy serialization of the archive
-//! schema owned by the caller (`SaveArchive` in `Main`). This crate owns the
-//! *envelope only*: magic authentication, the decompressed-size field, the
-//! size cap, and the codec pair. Schema versioning is the payload's
-//! responsibility — `SaveArchive.version` is checked by `Main` after decode.
+//! The zstd frame expands to a `bincode` 2 (`config::standard()`) serde payload.
 //!
 //! # Versioning policy
 //!
-//! - **Envelope version**: implicit. `SAVE_MAGIC` identifies the file family;
-//!   there is no envelope version field. If the framing itself ever changes,
-//!   change the magic so old readers reject the file as `InvalidFormat`
-//!   rather than mis-parsing it.
-//! - **Schema version**: a `version` field inside the serialized payload,
-//!   checked by the owner crate after [`decode`]. Bumping a schema version is
-//!   a schema-owner decision; this crate does not interpret it.
+//! `FORMAT_VERSION` in the outer header is the single authoritative schema/wire
+//! version for GeneralsRust archives. Readers validate `SAVE_MAGIC` and
+//! `FORMAT_VERSION` before decompressing or decoding any payload bytes.
 //!
 //! # Determinism
 //!
-//! `encode` is byte-for-byte deterministic **iff** the serialized value is:
-//! bincode-legacy has a fixed layout for a given value, and `zstd::bulk` at a
-//! fixed level is deterministic for identical input. Callers must therefore
-//! serialize maps in a deterministic order (`BTreeMap`/sorted `Vec`, not
-//! `HashMap`) for save → byte-identical-save guarantees.
-//!
-//! # Error model
-//!
-//! [`SaveError`] distinguishes read failures from invalid frame sizes and
-//! codec failures. The reader enforces the size cap before decompressing,
-//! and bincode must consume the payload exactly.
+//! [`encode`] is byte-for-byte deterministic **iff** the serialized value is:
+//! `bincode::config::standard()` has a fixed layout for a given value, and
+//! `zstd::bulk` at [`ZSTD_LEVEL`] is deterministic for identical input. Callers
+//! should serialize maps in deterministic order (`BTreeMap` / sorted `Vec`).
 
 #![cfg_attr(not(test), deny(dead_code, clippy::unwrap_used))]
 
 use serde::{Serialize, de::DeserializeOwned};
 use std::io::{self, Read};
 
+/// Single bincode 2 serde codec shared across all non-network persistence paths.
+pub mod codec {
+    use crate::{SaveError, SaveResult};
+    use bincode::config;
+    use serde::{Serialize, de::DeserializeOwned};
+
+    /// Encode `value` with `bincode::config::standard()`.
+    pub fn encode<T: Serialize + ?Sized>(value: &T) -> SaveResult<Vec<u8>> {
+        bincode::serde::encode_to_vec(value, config::standard())
+            .map_err(|e| SaveError::Serialization(e.to_string()))
+    }
+
+    /// Decode `T` with `bincode::config::standard()`, rejecting trailing bytes.
+    pub fn decode_exact<T: DeserializeOwned>(bytes: &[u8]) -> SaveResult<T> {
+        let (value, consumed) = bincode::serde::decode_from_slice(bytes, config::standard())
+            .map_err(|e| SaveError::Serialization(e.to_string()))?;
+        if consumed != bytes.len() {
+            return Err(SaveError::Serialization(format!(
+                "trailing bytes in payload: consumed {consumed} of {} bytes",
+                bytes.len()
+            )));
+        }
+        Ok(value)
+    }
+
+    /// Decode `T` with a hard byte-read/allocation limit, rejecting trailing bytes.
+    pub fn decode_exact_with_limit<const LIMIT: usize, T: DeserializeOwned>(
+        bytes: &[u8],
+    ) -> SaveResult<T> {
+        let cfg = config::standard().with_limit::<LIMIT>();
+        let (value, consumed) = bincode::serde::decode_from_slice(bytes, cfg)
+            .map_err(|e| SaveError::Serialization(e.to_string()))?;
+        if consumed != bytes.len() {
+            return Err(SaveError::Serialization(format!(
+                "trailing bytes in payload: consumed {consumed} of {} bytes",
+                bytes.len()
+            )));
+        }
+        Ok(value)
+    }
+}
+
 /// File-family magic. First 8 bytes of every archive; identifies the framing.
-/// Change this (not just a version field) if the frame layout ever changes.
 pub const SAVE_MAGIC: &[u8; 8] = b"GZHRSAV\0";
+
+/// Single archive format & schema version checked in the outer frame header.
+pub const FORMAT_VERSION: u32 = 1;
 
 /// Hard cap on the decompressed payload. Bounds allocation against crafted
 /// length fields before `zstd` sees the frame.
@@ -53,8 +82,8 @@ pub const MAX_SAVE_BYTES: usize = 512 * 1024 * 1024;
 /// be part of the format, not a caller choice.
 pub const ZSTD_LEVEL: i32 = 3;
 
-/// Bytes in the frame header: magic + little-endian u64 decompressed size.
-pub const HEADER_BYTES: usize = 16;
+/// Bytes in the frame header: 8B magic + 4B format version + 8B plain length.
+pub const HEADER_BYTES: usize = 20;
 const METADATA_FRAME_MAGIC: [u8; 4] = 0x184D_2A5E_u32.to_le_bytes();
 const ZSTD_FRAME_MAGIC: [u8; 4] = 0xFD2F_B528_u32.to_le_bytes();
 const MAX_METADATA_BYTES: usize = 64 * 1024;
@@ -64,6 +93,8 @@ const MAX_METADATA_BYTES: usize = 64 * 1024;
 pub enum SaveError {
     /// Bytes are not a `SAVE_MAGIC` archive (too short, or wrong magic).
     InvalidFormat,
+    /// Outer header version disagrees with [`FORMAT_VERSION`].
+    VersionMismatch { expected: u32, actual: u32 },
     /// The frame authenticated but is malformed: size overflow, size cap
     /// exceeded, or declared vs. actual decompressed length mismatch.
     Corrupted(String),
@@ -79,6 +110,10 @@ impl std::fmt::Display for SaveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidFormat => write!(f, "not a GeneralsRust save archive"),
+            Self::VersionMismatch { expected, actual } => write!(
+                f,
+                "save archive version mismatch: expected {expected}, got {actual}"
+            ),
             Self::Corrupted(msg) => write!(f, "corrupted save archive: {msg}"),
             Self::Compression(msg) => write!(f, "save archive compression error: {msg}"),
             Self::Serialization(msg) => write!(f, "save archive serialization error: {msg}"),
@@ -99,22 +134,19 @@ impl std::error::Error for SaveError {
 pub type SaveResult<T> = Result<T, SaveError>;
 
 /// Serialize `value` and wrap it in the versioned archive frame.
-///
-/// The stored size is the *decompressed* payload length; readers use it as a
-/// trusted bound for `zstd::bulk::decompress` after the cap check.
 pub fn encode<T: Serialize + ?Sized>(value: &T) -> SaveResult<Vec<u8>> {
     encode_frame(value, None)
 }
 
 fn encode_frame<T: Serialize + ?Sized>(value: &T, metadata: Option<&[u8]>) -> SaveResult<Vec<u8>> {
-    let plain =
-        bincode_legacy::serialize(value).map_err(|e| SaveError::Serialization(e.to_string()))?;
+    let plain = codec::encode(value)?;
     check_payload_size(plain.len())?;
     let compressed = zstd::bulk::compress(&plain, ZSTD_LEVEL)
         .map_err(|e| SaveError::Compression(e.to_string()))?;
     let metadata_bytes = metadata.map_or(0, |bytes| 8 + bytes.len());
     let mut out = Vec::with_capacity(HEADER_BYTES + metadata_bytes + compressed.len());
     out.extend_from_slice(SAVE_MAGIC);
+    out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
     out.extend_from_slice(&(plain.len() as u64).to_le_bytes());
     if let Some(metadata) = metadata {
         out.extend_from_slice(&METADATA_FRAME_MAGIC);
@@ -131,8 +163,7 @@ pub fn encode_with_metadata<T: Serialize, M: Serialize>(
     value: &T,
     metadata: &M,
 ) -> SaveResult<Vec<u8>> {
-    let metadata = bincode_legacy::serialize(metadata)
-        .map_err(|error| SaveError::Serialization(error.to_string()))?;
+    let metadata = codec::encode(metadata)?;
     if metadata.len() > MAX_METADATA_BYTES {
         return Err(SaveError::Serialization(format!(
             "save metadata exceeds {MAX_METADATA_BYTES} bytes"
@@ -153,7 +184,7 @@ pub fn read_metadata<M: DeserializeOwned>(mut reader: impl Read) -> SaveResult<M
     reader
         .read_exact(&mut header)
         .map_err(|_| SaveError::InvalidFormat)?;
-    payload_len(&header)?;
+    parse_header(&header)?;
     let mut field = [0; 4];
     read(&mut reader, &mut field)?;
     if field != METADATA_FRAME_MAGIC {
@@ -174,31 +205,27 @@ pub fn read_metadata<M: DeserializeOwned>(mut reader: impl Read) -> SaveResult<M
             "missing compressed save payload".into(),
         ));
     }
-    bincode_legacy::deserialize_exact_with_limit::<MAX_METADATA_BYTES, M>(&bytes)
-        .map_err(|error| SaveError::Serialization(error.to_string()))
+    codec::decode_exact_with_limit::<MAX_METADATA_BYTES, M>(&bytes)
 }
 
-/// Decompress and deserialize one archive payload.
-///
-/// Rejects non-archives, oversized payloads, and size lies. Requires bincode
-/// to consume the decompressed payload exactly — trailing bytes are
-/// corruption, not forward-compatibility, because the schema owner
-/// (not this crate) is responsible for extension fields.
+/// Decompress and deserialize one archive payload from bytes.
 pub fn decode<T: DeserializeOwned>(data: &[u8]) -> SaveResult<T> {
-    deserialize_plain(&decompress_payload(data)?)
+    codec::decode_exact(&decompress_payload(data)?)
+}
+
+/// Read, decompress, and deserialize one archive payload from a reader.
+pub fn decode_reader<T: DeserializeOwned>(reader: impl Read) -> SaveResult<T> {
+    codec::decode_exact(&read_payload(reader)?)
 }
 
 /// Authenticate the frame and return the decompressed payload bytes.
-///
-/// Exported for callers that must inspect the payload before committing to a
-/// schema decode (e.g. reading a header field first). Prefer [`decode`].
 pub fn decompress_payload(data: &[u8]) -> SaveResult<Vec<u8>> {
-    let plain_len = payload_len(data)?;
+    let plain_len = parse_header(data)?;
     decompress_frame(&data[HEADER_BYTES..], plain_len)
 }
 
-/// Read and decompress an archive. Check the header before buffering input
-/// and bound the compressed bytes by what the encoder can write for that size.
+/// Read and decompress an archive. Checks the header before buffering input
+/// and bounds the compressed bytes by what the encoder can write for that size.
 pub fn read_payload(mut reader: impl Read) -> SaveResult<Vec<u8>> {
     let mut header = [0; HEADER_BYTES];
     reader.read_exact(&mut header).map_err(|error| {
@@ -208,7 +235,7 @@ pub fn read_payload(mut reader: impl Read) -> SaveResult<Vec<u8>> {
             SaveError::Io(error)
         }
     })?;
-    let plain_len = payload_len(&header)?;
+    let plain_len = parse_header(&header)?;
     let limit = compressed_size_limit(plain_len);
     let mut compressed = Vec::new();
     reader
@@ -240,12 +267,22 @@ fn decompress_frame(compressed: &[u8], plain_len: usize) -> SaveResult<Vec<u8>> 
     Ok(plain)
 }
 
-fn payload_len(data: &[u8]) -> SaveResult<usize> {
-    let (size, _) = data
-        .strip_prefix(SAVE_MAGIC)
-        .and_then(<[u8]>::split_first_chunk::<8>)
+fn parse_header(data: &[u8]) -> SaveResult<usize> {
+    let rest = data.strip_prefix(SAVE_MAGIC).ok_or(SaveError::InvalidFormat)?;
+    let (version_bytes, rest) = rest
+        .split_first_chunk::<4>()
         .ok_or(SaveError::InvalidFormat)?;
-    let plain_len = u64::from_le_bytes(*size);
+    let (size_bytes, _) = rest
+        .split_first_chunk::<8>()
+        .ok_or(SaveError::InvalidFormat)?;
+    let version = u32::from_le_bytes(*version_bytes);
+    if version != FORMAT_VERSION {
+        return Err(SaveError::VersionMismatch {
+            expected: FORMAT_VERSION,
+            actual: version,
+        });
+    }
+    let plain_len = u64::from_le_bytes(*size_bytes);
     let plain_len = usize::try_from(plain_len)
         .map_err(|_| SaveError::Corrupted("archive size does not fit this platform".into()))?;
     check_payload_size(plain_len)?;
@@ -261,23 +298,20 @@ fn check_payload_size(len: usize) -> SaveResult<()> {
     Ok(())
 }
 
-/// Deserialize a decompressed payload with the exact-consumption check that
-/// [`decode`] applies. Use with [`decompress_payload`] for two-stage reads.
-pub fn deserialize_plain<T: DeserializeOwned>(plain: &[u8]) -> SaveResult<T> {
-    use bincode_legacy::Options;
-    bincode_legacy::DefaultOptions::new()
-        .deserialize(plain)
-        .map_err(|e| SaveError::Serialization(e.to_string()))
+/// Frame already-compressed zstd bytes into an archive with [`FORMAT_VERSION`].
+pub fn frame_compressed(plain_len: usize, compressed: &[u8]) -> Vec<u8> {
+    frame_compressed_with_version(FORMAT_VERSION, plain_len, compressed)
 }
 
-/// Frame already-compressed zstd bytes into an archive.
-///
-/// Test/utility path for constructing archives whose payload was produced
-/// outside [`encode`] (e.g. fixtures embedding retail-era bytes). The frame
-/// is still fully authenticated on decode.
-pub fn frame_compressed(plain_len: usize, compressed: &[u8]) -> Vec<u8> {
+/// Frame already-compressed zstd bytes with an explicit header version (for testing).
+pub fn frame_compressed_with_version(
+    version: u32,
+    plain_len: usize,
+    compressed: &[u8],
+) -> Vec<u8> {
     let mut out = Vec::with_capacity(compressed.len() + HEADER_BYTES);
     out.extend_from_slice(SAVE_MAGIC);
+    out.extend_from_slice(&version.to_le_bytes());
     out.extend_from_slice(&(plain_len as u64).to_le_bytes());
     out.extend_from_slice(compressed);
     out
@@ -291,7 +325,6 @@ mod tests {
 
     #[derive(Debug, PartialEq, Serialize, Deserialize)]
     struct Fixture {
-        version: u32,
         name: String,
         table: BTreeMap<u32, Vec<u8>>,
         maybe: Option<(i64, f64)>,
@@ -299,7 +332,6 @@ mod tests {
 
     fn fixture() -> Fixture {
         Fixture {
-            version: 6,
             name: "dune".into(),
             table: [(3u32, vec![1, 2]), (1, vec![9])].into_iter().collect(),
             maybe: Some((-7, 0.5)),
@@ -310,7 +342,26 @@ mod tests {
     fn roundtrip() {
         let bytes = encode(&fixture()).unwrap();
         assert_eq!(&bytes[..8], SAVE_MAGIC);
+        assert_eq!(&bytes[8..12], &FORMAT_VERSION.to_le_bytes());
         assert_eq!(decode::<Fixture>(&bytes).unwrap(), fixture());
+        assert_eq!(decode_reader::<Fixture>(bytes.as_slice()).unwrap(), fixture());
+    }
+
+    #[test]
+    fn rejects_unsupported_format_version_before_decompressing() {
+        for bad_version in [0_u32, FORMAT_VERSION + 1, u32::MAX] {
+            let framed = frame_compressed_with_version(bad_version, 4, b"junk");
+            assert!(matches!(
+                decode::<Fixture>(&framed),
+                Err(SaveError::VersionMismatch { expected: FORMAT_VERSION, actual })
+                    if actual == bad_version
+            ));
+            assert!(matches!(
+                read_metadata::<String>(framed.as_slice()),
+                Err(SaveError::VersionMismatch { expected: FORMAT_VERSION, actual })
+                    if actual == bad_version
+            ));
+        }
     }
 
     #[test]
@@ -320,16 +371,10 @@ mod tests {
         let value = fixture();
         let bytes = encode_with_metadata(&value, &value.name).unwrap();
         let mut cursor = Cursor::new(&bytes);
-        assert_eq!(
-            read_metadata::<String>(&mut cursor).unwrap(),
-            value.name
-        );
+        assert_eq!(read_metadata::<String>(&mut cursor).unwrap(), value.name);
         assert!((cursor.position() as usize) < bytes.len());
         assert_eq!(decode::<Fixture>(&bytes).unwrap(), value);
-        assert_eq!(
-            deserialize_plain::<Fixture>(&read_payload(bytes.as_slice()).unwrap()).unwrap(),
-            value
-        );
+        assert_eq!(decode_reader::<Fixture>(bytes.as_slice()).unwrap(), value);
     }
 
     #[test]
@@ -357,7 +402,8 @@ mod tests {
             &b""[..],
             &b"GZHRSAV"[..],
             &b"GZHRSAV\0\0"[..],
-            &b"NOTASAVE________"[..],
+            &b"GZHRSAV\0\x01\x00\x00\x00\x00\x00"[..],
+            &b"NOTASAVE____________"[..],
         ] {
             assert!(matches!(
                 decode::<Fixture>(data),
@@ -395,8 +441,6 @@ mod tests {
 
     #[test]
     fn rejects_size_lie() {
-        // Declared plain_len larger than the real payload: zstd output is
-        // shorter than declared, caught by the post-decompress check.
         let bytes = encode(&fixture()).unwrap();
         let compressed = &bytes[HEADER_BYTES..];
         let lie = frame_compressed(16 * 1024 * 1024, compressed);
@@ -422,19 +466,16 @@ mod tests {
 
     #[test]
     fn corrupted_zstd_is_compression_error() {
-        let bytes = encode(&fixture()).unwrap();
         let lie = frame_compressed(1024, b"not a zstd frame");
         assert!(matches!(
             decode::<Fixture>(&lie),
             Err(SaveError::Compression(_))
         ));
-        // Also: valid zstd of non-bincode bytes is a serialization error.
         let junk = zstd::bulk::compress(b"hello", ZSTD_LEVEL).unwrap();
         let framed = frame_compressed(5, &junk);
         assert!(matches!(
             decode::<Fixture>(&framed),
             Err(SaveError::Serialization(_)) | Err(SaveError::Corrupted(_))
         ));
-        let _ = bytes;
     }
 }

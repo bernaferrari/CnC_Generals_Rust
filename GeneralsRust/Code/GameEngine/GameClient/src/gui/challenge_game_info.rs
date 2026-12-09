@@ -60,9 +60,9 @@ mod tests {
         info.slots[0].color = 4;
         info.slots[0].orig_color = -1;
         let restored = info.clone();
-        let encoded = bincode_legacy::serialize(&saved).expect("write campaign record");
+        let encoded = generals_save::codec::encode(&saved).expect("write campaign record");
         let saved: CampaignManagerXferState =
-            bincode_legacy::deserialize(&encoded).expect("read campaign record");
+            generals_save::codec::decode_exact(&encoded).expect("read campaign record");
         second.apply_logic_chunk_state(saved);
         assert_eq!(
             second.capture_logic_chunk_state().challenge_info,

@@ -112,7 +112,7 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
                 crate::presentation_frame::camera::continuation::SessionCameraState::capture(
                     &source.session_view.camera,
                 );
-            let expected_height = bincode_legacy::serialize(&state.height).unwrap();
+            let expected_height = generals_save::codec::encode(&state.height).unwrap();
             let expected_view = view;
             let directory = tempfile::tempdir().unwrap();
             let mut saves = SaveFileManager::with_save_directory(directory.path());
@@ -132,17 +132,18 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
             };
             let mut client = game_client::core::game_client::GameClient::new().unwrap();
             saves
-                .save_game_with_client_save_state(
-                    "native_die",
-                    &source,
-                    ClientDrawableWorldSnapshot::default(),
-                    &mut client,
-                    &info,
-                    ClientSaveState {
-                        camera: None,
-                        camera_continuation: Some(record_for_camera(&state, &source.session_view.camera)),
-                        control_groups: None,
-                    },
+                .save(
+                    crate::save_load::SaveRequest::new("native_die", &source, &info)
+                        .with_client_drawables(ClientDrawableWorldSnapshot::default())
+                        .with_client(&mut client)
+                        .with_session_state(ClientSaveState {
+                            camera: None,
+                            camera_continuation: Some(record_for_camera(
+                                &state,
+                                &source.session_view.camera,
+                            )),
+                            control_groups: None,
+                        }),
                 )
                 .unwrap();
             let crate::save_load::DecodedGameSave { snapshot, .. } =
@@ -154,17 +155,17 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
                 .restore_from_snapshot(&snapshot, &mut receiving)
                 .unwrap();
             assert_eq!(
-                bincode_legacy::serialize(
+                generals_save::codec::encode(
                     &crate::presentation_frame::camera::continuation::SessionCameraState::capture(
                         &receiving.session_view.camera
                     )
                 )
                 .unwrap(),
-                bincode_legacy::serialize(&expected_camera).unwrap(),
+                generals_save::codec::encode(&expected_camera).unwrap(),
                 "the real world snapshot restores its complete owned camera without a native window"
             );
             assert_eq!(
-                bincode_legacy::serialize(
+                generals_save::codec::encode(
                     &receiving
                         .session_view
                         .camera
@@ -190,7 +191,7 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
                 })
                 .unwrap();
             assert_eq!(
-                bincode_legacy::serialize(&height.capture_continuation()).unwrap(),
+                generals_save::codec::encode(&height.capture_continuation()).unwrap(),
                 expected_height
             );
             assert_eq!(receiving.session_view.capture(), expected_view);

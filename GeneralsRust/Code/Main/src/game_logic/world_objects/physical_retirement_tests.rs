@@ -370,7 +370,7 @@ fn failed_owned_retirement_is_not_live_or_retried_and_cannot_advance_save_create
                 );
                 let before_generation = owner.next_visual_object_generation;
                 let before_pending =
-                    bincode_legacy::serialize(&owner.pending_object_removal_snapshot()).unwrap();
+                    generals_save::codec::encode(&owner.pending_object_removal_snapshot()).unwrap();
                 let template = owner
                     .objects
                     .failed_retirement_object()
@@ -389,7 +389,7 @@ fn failed_owned_retirement_is_not_live_or_retried_and_cannot_advance_save_create
                 assert!(owner.objects.get(&id).is_none());
                 assert_eq!(owner.next_visual_object_generation, before_generation);
                 assert_eq!(
-                    bincode_legacy::serialize(&owner.pending_object_removal_snapshot()).unwrap(),
+                    generals_save::codec::encode(&owner.pending_object_removal_snapshot()).unwrap(),
                     before_pending
                 );
                 assert_eq!(
@@ -489,8 +489,8 @@ fn colliding_admission_preserves_pending_old_lifetime_until_one_native_retiremen
             old.kill_experience_awarded
         );
         assert_eq!(
-            bincode_legacy::serialize(&owner.objects[&id].native_die_runtime).unwrap(),
-            bincode_legacy::serialize(&old.native_die_runtime).unwrap()
+            generals_save::codec::encode(&owner.objects[&id].native_die_runtime).unwrap(),
+            generals_save::codec::encode(&old.native_die_runtime).unwrap()
         );
         assert_eq!(owner.objects.ordered_ids(), old_order);
         assert_eq!(owner.pending_object_removal_snapshot().len(), pending.len());

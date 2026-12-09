@@ -171,8 +171,8 @@ mod tests {
                 pulse_phase: -0.0,
             },
         };
-        let encoded = bincode_legacy::serialize(&snapshot).unwrap();
-        let restored: ObjectStealthSnapshot = bincode_legacy::deserialize(&encoded).unwrap();
+        let encoded = generals_save::codec::encode(&snapshot).unwrap();
+        let restored: ObjectStealthSnapshot = generals_save::codec::decode_exact(&encoded).unwrap();
         assert_eq!(restored.runtime, snapshot.runtime.saved_state());
         assert_eq!(restored.runtime.pulse_phase.to_bits(), (-0.0f32).to_bits());
         assert!(restored.can_stealth && restored.awake);

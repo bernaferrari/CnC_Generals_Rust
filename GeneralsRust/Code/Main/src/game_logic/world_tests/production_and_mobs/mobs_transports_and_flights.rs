@@ -2107,7 +2107,7 @@ fn neutron_missile_resumes_flight_and_rng_after_encoded_world_restore() {
     assert!(running.objects.neutron_missile_flight(missile).unwrap().is_armed);
 
     let builder = SnapshotBuilder::new();
-    let bytes = bincode_legacy::serialize(&builder.create_world_snapshot(&running).unwrap()).unwrap();
+    let bytes = generals_save::codec::encode(&builder.create_world_snapshot(&running).unwrap()).unwrap();
     let saved = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = world();
     builder.restore_from_snapshot(&saved, &mut restored).unwrap();

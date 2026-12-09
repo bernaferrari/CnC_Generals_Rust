@@ -391,11 +391,11 @@ fn panic_state_and_waypoint_path_survive_world_snapshot_roundtrip() {
     let snapshot = builder
         .create_world_snapshot(&source)
         .expect("capture panicking world");
-    let encoded = bincode_legacy::serialize(&snapshot).expect("encode panic snapshot");
+    let encoded = generals_save::codec::encode(&snapshot).expect("encode panic snapshot");
     let decoded: crate::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&encoded).expect("decode panic snapshot");
+        generals_save::codec::decode_exact(&encoded).expect("decode panic snapshot");
     let decode_again = || {
-        bincode_legacy::deserialize::<crate::save_load::snapshot::WorldSnapshot>(&encoded)
+        generals_save::codec::decode_exact::<crate::save_load::snapshot::WorldSnapshot>(&encoded)
             .expect("decode panic snapshot for corrupted-input control")
     };
 
@@ -762,9 +762,9 @@ fn panic_waypoint_choice_and_next_rng_survive_save_load_continuation() {
     let snapshot = builder
         .create_world_snapshot(&source)
         .expect("capture forked panic path");
-    let encoded = bincode_legacy::serialize(&snapshot).expect("encode panic path");
+    let encoded = generals_save::codec::encode(&snapshot).expect("encode panic path");
     let decoded: crate::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&encoded).expect("decode panic path");
+        generals_save::codec::decode_exact(&encoded).expect("decode panic path");
     let mut restored = GameLogic::new();
     install_panic_fork_path(&restored);
     admit_panic_content(&mut restored);

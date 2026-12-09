@@ -93,11 +93,11 @@ fn debris_generation_save_continuation_is_owned_by_the_restored_world() {
         .create_world_snapshot(&peer)
         .unwrap()
         .dynamic_debris_generations;
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
 
-    let mut invalid: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
-    invalid.audio_policy.version = 0;
+    let mut invalid: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
+    invalid.audio_policy.policy.volumes.sound = f32::NAN;
     let restored_before = builder
         .create_world_snapshot(&restored)
         .unwrap()

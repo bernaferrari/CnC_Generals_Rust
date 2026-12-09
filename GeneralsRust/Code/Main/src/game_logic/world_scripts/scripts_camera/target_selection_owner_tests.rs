@@ -302,7 +302,7 @@ fn saved_policy_continues_and_peer_reset_does_not_select_another_interpreter() {
             .choose_victim_always_uses_normal
     );
     let (mut restored, _, _, _) = fixture(false);
-    let encoded = bincode_legacy::serialize(&saved).unwrap();
+    let encoded = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     assert!(
         decoded

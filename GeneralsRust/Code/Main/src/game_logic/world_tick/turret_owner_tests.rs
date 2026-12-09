@@ -225,7 +225,7 @@ fn normal_encoded_save_continues_existing_sweep_before_another_shot() {
     );
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&original).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut loaded = GameLogic::new();
     admit_turret_content(&mut loaded);
@@ -312,7 +312,7 @@ fn receiving_object_target_captures_team_immediately_and_load_resolves_actual_vi
     world.host_object_mut(victim).unwrap().team = Team::GLA;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut loaded = GameLogic::new();
     admit_turret_content(&mut loaded);

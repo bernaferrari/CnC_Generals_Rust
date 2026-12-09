@@ -35,8 +35,8 @@ fn team_prototype_admission_order_round_trips_typed_record() {
             .collect::<Vec<_>>(),
         ["Alpha", "Zulu"]
     );
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
-    let restored: TeamFactoryChunkPersist = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
+    let restored: TeamFactoryChunkPersist = generals_save::codec::decode_exact(&bytes).unwrap();
     apply_teams_to_leftover(&destination.team_factory, &restored).unwrap();
     assert_eq!(
         destination.team_factory.lock().unwrap().prototype_names(),

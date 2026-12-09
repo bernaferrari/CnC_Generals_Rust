@@ -28,13 +28,13 @@ fn populated() -> ParticleSystemManager {
 fn assert_unchanged_on_error(archive: &ParticleSystemManagerArchive) {
     let mut live = populated();
     let owner = live.runtime_owner();
-    let before = bincode_legacy::serialize(&live.capture_archive()).unwrap();
+    let before = generals_save::codec::encode(&live.capture_archive()).unwrap();
     let counts = (live.next_system_id, live.particle_count, live.system_count);
 
     assert!(live.restore_archive(archive).is_err());
 
     assert_eq!(
-        bincode_legacy::serialize(&live.capture_archive()).unwrap(),
+        generals_save::codec::encode(&live.capture_archive()).unwrap(),
         before
     );
     assert_eq!(live.runtime_owner(), owner);
@@ -65,7 +65,7 @@ fn saved_particle_rows(archive: &ParticleSystemManagerArchive) -> Vec<Vec<u8>> {
     archive
         .systems
         .iter()
-        .map(|system| bincode_legacy::serialize(&system.particles).unwrap())
+        .map(|system| generals_save::codec::encode(&system.particles).unwrap())
         .collect()
 }
 

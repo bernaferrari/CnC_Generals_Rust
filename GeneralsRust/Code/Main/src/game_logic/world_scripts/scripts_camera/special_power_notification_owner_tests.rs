@@ -305,7 +305,7 @@ fn special_power_event_encoded_continuation_preserves_receiving_history_and_flus
     ));
     let builder = crate::save_load::SnapshotBuilder::new();
     let captured = builder.create_world_snapshot(&owner).unwrap();
-    let bytes = bincode_legacy::serialize(&captured).unwrap();
+    let bytes = generals_save::codec::encode(&captured).unwrap();
     let decoded = crate::save_load::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut receiving, _, _) = world(false);
     builder

@@ -82,7 +82,7 @@ fn encoded_restore_with_terminal(
 ) -> GameLogic {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = world_with_terminal(labels, terminal_id);
     builder
@@ -519,7 +519,7 @@ fn aircraft_linked_patrol_repeats_and_resumes_the_active_leg_from_typed_save() {
     assert_eq!(cursor(&owner), 2, "{}", waypoint_motion_debug(&owner, id));
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
-    let bytes = bincode_legacy::serialize(&builder.create_world_snapshot(&owner).unwrap()).unwrap();
+    let bytes = generals_save::codec::encode(&builder.create_world_snapshot(&owner).unwrap()).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = linked_aircraft_world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();

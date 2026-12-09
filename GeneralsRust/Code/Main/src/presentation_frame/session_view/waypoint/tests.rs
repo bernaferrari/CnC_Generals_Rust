@@ -168,8 +168,8 @@ fn continuation_validator_rejects_bad_indices_and_accepts_cached_retarget_length
     let mut invalid = state.clone();
     invalid.angles[0] = f32::NAN;
     assert!(invalid.validate().is_err());
-    let encoded = bincode_legacy::serialize(&state).unwrap();
-    let restored: WaypointMotion = bincode_legacy::deserialize(&encoded).unwrap();
+    let encoded = generals_save::codec::encode(&state).unwrap();
+    let restored: WaypointMotion = generals_save::codec::decode_exact(&encoded).unwrap();
     restored.validate().unwrap();
     assert_eq!(restored.lengths, state.lengths);
     assert_eq!(restored.points[2].x.to_bits(), state.points[2].x.to_bits());

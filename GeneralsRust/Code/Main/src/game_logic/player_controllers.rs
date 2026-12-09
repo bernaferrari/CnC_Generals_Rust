@@ -140,7 +140,7 @@ mod tests {
         let saved = owner
             .with_own_services(|| builder.create_world_snapshot(&owner))
             .unwrap();
-        let encoded = bincode_legacy::serialize(&saved).unwrap();
+        let encoded = generals_save::codec::encode(&saved).unwrap();
         let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
         // Actual native restore prepares the saved map with its receiving
         // immutable definitions before applying the mutable continuation.

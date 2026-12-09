@@ -130,7 +130,7 @@ End
 
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&world).unwrap();
-    let wire = bincode_legacy::serialize(&saved).unwrap();
+    let wire = generals_save::codec::encode(&saved).unwrap();
     let restored = decode_bincode_world_snapshot(&wire).unwrap();
     builder.restore_from_snapshot(&restored, &mut peer).unwrap();
     assert_eq!(riders(&publish(&mut peer), peer_bike), ["MemoRifle", "MemoAlternate"]);
@@ -1464,8 +1464,8 @@ fn hidden_actor_stays_in_the_receiving_roster_without_a_drawable() {
             ),
             None
         );
-        let encoded = bincode_legacy::serialize(row).unwrap();
-        let decoded: RenderableObject = bincode_legacy::deserialize(&encoded).unwrap();
+        let encoded = generals_save::codec::encode(row).unwrap();
+        let decoded: RenderableObject = generals_save::codec::decode_exact(&encoded).unwrap();
         assert!(decoded.drawable_hidden);
     }
     assert!(earlier.objects.iter().all(|row| row.id != id));

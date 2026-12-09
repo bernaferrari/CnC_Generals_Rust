@@ -136,7 +136,7 @@ pub struct AiTeamRecordSnapshot {
 // Compare the exact serialized values, including negative zero and subnormals.
 impl PartialEq for AiTeamRecordSnapshot {
     fn eq(&self, other: &Self) -> bool {
-        match (bincode_legacy::serialize(self), bincode_legacy::serialize(other)) {
+        match (generals_save::codec::encode(self), generals_save::codec::encode(other)) {
             (Ok(left), Ok(right)) => left == right,
             _ => false,
         }
@@ -922,8 +922,8 @@ mod typed_wire_tests {
             pending_order: vec![7],
             ..Default::default()
         };
-        let bytes = bincode_legacy::serialize(&record).unwrap();
-        let mut decoded: AiTeamRecordSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&record).unwrap();
+        let mut decoded: AiTeamRecordSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         assert_eq!(record, decoded);
         validate_typed_payload(&decoded).unwrap();
         let order = &decoded.orders[0];
@@ -1057,8 +1057,8 @@ mod tests {
         use crate::save_load::{ WorldSnapshot};
         let encoded = snapshot.to_bytes().unwrap();
         let mut decoded = WorldSnapshot::from_bytes(&encoded).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-        let binary: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
+        let binary: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         let original_route = &source.host_object(id).unwrap().movement.path;
         assert_eq!(&decoded.objects[&id].movement.path, original_route);
         assert_eq!(&binary.objects[&id].movement.path, original_route);
@@ -1122,13 +1122,13 @@ mod tests {
         movement.path.push(Vec3::Y);
         assert_eq!(movement.path_cursor.previous(), Some(1));
         assert_eq!(movement.path_cursor.current(), None);
-        let wire = bincode_legacy::serialize(&movement.path_cursor).unwrap();
-        let indices: (Option<u64>, Option<u64>) = bincode_legacy::deserialize(&wire).unwrap();
+        let wire = generals_save::codec::encode(&movement.path_cursor).unwrap();
+        let indices: (Option<u64>, Option<u64>) = generals_save::codec::decode_exact(&wire).unwrap();
         assert_eq!(indices, (Some(1), None));
 
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut receiving = ranger_logic();
         builder.restore_from_snapshot(&decoded, &mut receiving).unwrap();
@@ -1157,12 +1157,12 @@ mod tests {
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         let route = &snapshot.objects[&id].movement.path;
-        let wire = bincode_legacy::serialize(&snapshot).unwrap();
+        let wire = generals_save::codec::encode(&snapshot).unwrap();
         for (index, next) in [(0, Some(0)), (0, Some(3)), (1, Some(0)), (0, None), (1, None)] {
             let mut nodes = route.nodes().to_vec();
-            let original = bincode_legacy::serialize(&nodes[index]).unwrap();
+            let original = generals_save::codec::encode(&nodes[index]).unwrap();
             nodes[index].next_optimized = next;
-            let invalid = bincode_legacy::serialize(&nodes[index]).unwrap();
+            let invalid = generals_save::codec::encode(&nodes[index]).unwrap();
             assert!(PathRoute::from_nodes(nodes, false).is_none());
             let offset = wire.windows(original.len()).position(|part| part == original).unwrap();
             let mut bytes = wire.clone();
@@ -1187,13 +1187,13 @@ mod tests {
         object.movement.path_cursor = object.movement.path.cursor_start();
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let valid_wire = bincode_legacy::serialize(&snapshot).unwrap();
+        let valid_wire = generals_save::codec::encode(&snapshot).unwrap();
         let flat = PathRoute::from_coords(vec![Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z]);
         // Raw node 1 was skipped; raw node 2 with predecessor 1 is nonadjacent.
         for ordinal in [1, 2] {
-            let mut malformed: crate::save_load::WorldSnapshot = bincode_legacy::deserialize(&valid_wire).unwrap();
+            let mut malformed: crate::save_load::WorldSnapshot = generals_save::codec::decode_exact(&valid_wire).unwrap();
             malformed.objects.get_mut(&id).unwrap().movement.path_cursor = flat.cursor_at_ordinal(ordinal);
-            let bytes = bincode_legacy::serialize(&malformed).unwrap();
+            let bytes = generals_save::codec::encode(&malformed).unwrap();
             assert!(super::super::decode_bincode_world_snapshot(&bytes).is_err());
             assert!(malformed.to_bytes().is_err());
 

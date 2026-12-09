@@ -57,7 +57,7 @@ fn construction_rules_two_worlds_reset_and_failed_candidate_keep_effective_limit
     let mut candidate = GameLogic::new();
     candidate.admit_production_energy_base(rules(-2));
     let mut malformed = builder.create_world_snapshot(&candidate).unwrap();
-    malformed.version = u32::MAX;
+    malformed.audio_policy.policy.volumes.sound = f32::NAN;
     assert!(
         builder
             .restore_from_snapshot(&malformed, &mut candidate)

@@ -1289,8 +1289,8 @@ End
         source.railed_dock_update(ferry, config, &mut Default::default()).unwrap();
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-        let snapshot: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
+        let snapshot: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         let mut restored = GameLogic::new();
         install(&mut restored);
         builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
@@ -1385,8 +1385,8 @@ End
             "being within a pathfinding cell must not complete the approach");
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let queued = builder.create_world_snapshot(&world).unwrap();
-        let queued_bytes = bincode_legacy::serialize(&queued).unwrap();
-        let queued: crate::save_load::snapshot::WorldSnapshot = bincode_legacy::deserialize(&queued_bytes).unwrap();
+        let queued_bytes = generals_save::codec::encode(&queued).unwrap();
+        let queued: crate::save_load::snapshot::WorldSnapshot = generals_save::codec::decode_exact(&queued_bytes).unwrap();
         let mut queued_world = GameLogic::new();
         queued_world.admit_object_ini_sources([("rail-turret.ini".into(), ini.into())]).unwrap();
         builder.restore_from_snapshot(&queued, &mut queued_world).unwrap();
@@ -1399,8 +1399,8 @@ End
         // must not consult a later model state when continuing the approach.
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-        let snapshot: crate::save_load::snapshot::WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
+        let snapshot: crate::save_load::snapshot::WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         let mut restored = GameLogic::new();
         restored.admit_object_ini_sources([("rail-turret.ini".into(), ini.into())]).unwrap();
         builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();

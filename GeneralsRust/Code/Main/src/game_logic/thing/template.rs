@@ -2794,8 +2794,8 @@ mod authored_model_identity_tests {
         let mut wire_peer = first.clone();
         wire_peer.authored_draw_modules = None;
         assert_eq!(
-            bincode::serde::encode_to_vec(&first, bincode::config::legacy()).unwrap(),
-            bincode::serde::encode_to_vec(&wire_peer, bincode::config::legacy()).unwrap()
+            generals_save::codec::encode(&first).unwrap(),
+            generals_save::codec::encode(&wire_peer).unwrap()
         );
     }
 }

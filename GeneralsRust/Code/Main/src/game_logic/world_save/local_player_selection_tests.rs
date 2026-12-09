@@ -34,7 +34,7 @@ fn local_player_selection_is_single_world_owned_and_survives_receiving_restore()
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&saved_world).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
 
     // The receiving world owns local identity across restore. Saved local

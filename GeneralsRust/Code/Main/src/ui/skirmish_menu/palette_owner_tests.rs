@@ -79,7 +79,7 @@ End
             let snapshot = crate::save_load::SnapshotBuilder::new()
                 .create_world_snapshot(&world)
                 .unwrap();
-            let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+            let encoded = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = crate::save_load::decode_bincode_world_snapshot(&encoded).unwrap();
             let saved =
                 crate::save_load::snapshot::initial_skirmish::read_for_restore(&decoded, None)

@@ -165,9 +165,9 @@ fn same_id_panic_worlds_interleave_and_restore_without_crossing_state_or_rng() {
     let snapshot = builder
         .create_world_snapshot(&world_a)
         .expect("snapshot world A");
-    let encoded = bincode_legacy::serialize(&snapshot).expect("encode world A");
+    let encoded = generals_save::codec::encode(&snapshot).expect("encode world A");
     let decoded: crate::save_load::snapshot::WorldSnapshot =
-        bincode_legacy::deserialize(&encoded).expect("decode world A");
+        generals_save::codec::decode_exact(&encoded).expect("decode world A");
     let mut restored_a = GameLogic::new();
     install_panic_fork_path(&restored_a);
     admit_panic_content(&mut restored_a);
@@ -201,13 +201,13 @@ fn panic_snapshot_rejects_invalid_internal_move_layer_ordinals() {
     let snapshot = builder
         .create_world_snapshot(&source)
         .expect("capture panic state");
-    let encoded = bincode_legacy::serialize(&snapshot).expect("encode panic snapshot");
+    let encoded = generals_save::codec::encode(&snapshot).expect("encode panic snapshot");
 
     // C++ AIFollowWaypointPathState::computeGoal emits ground or wall for a
     // waypoint. Exercise both the invalid sentinel and an out-of-range byte.
     for invalid_layer in [0u8, 255u8] {
         let mut malformed: crate::save_load::snapshot::WorldSnapshot =
-            bincode_legacy::deserialize(&encoded).expect("decode fresh panic snapshot");
+            generals_save::codec::decode_exact(&encoded).expect("decode fresh panic snapshot");
         let Some(crate::save_load::snapshot::ModuleSnapshot::Panic(state)) = malformed
             .objects
             .get_mut(&PANIC_UNIT)
@@ -237,7 +237,7 @@ fn panic_snapshot_rejects_unreachable_timer_and_nonfinite_width_capsules() {
     let snapshot = builder
         .create_world_snapshot(&source)
         .expect("capture panic state");
-    let encoded = bincode_legacy::serialize(&snapshot).expect("encode panic snapshot");
+    let encoded = generals_save::codec::encode(&snapshot).expect("encode panic snapshot");
 
     let valid_wait = 10 + (PANIC_UNIT.0 & 0x7) as i32;
     let malformed_cases = [
@@ -248,7 +248,7 @@ fn panic_snapshot_rejects_unreachable_timer_and_nonfinite_width_capsules() {
     ];
     for (timer, wait_frames) in malformed_cases {
         let mut malformed: crate::save_load::snapshot::WorldSnapshot =
-            bincode_legacy::deserialize(&encoded).expect("decode fresh panic snapshot");
+            generals_save::codec::decode_exact(&encoded).expect("decode fresh panic snapshot");
         let Some(crate::save_load::snapshot::ModuleSnapshot::Panic(state)) = malformed
             .objects
             .get_mut(&PANIC_UNIT)

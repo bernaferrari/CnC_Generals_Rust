@@ -1,5 +1,4 @@
 pub mod campaign;
-pub mod compression;
 pub mod game_state;
 mod map_paths;
 pub mod replay;
@@ -8,7 +7,6 @@ pub mod snapshot;
 
 // Re-export core functionality
 pub use campaign::*;
-pub use compression::*;
 pub use game_state::*;
 pub use replay::*;
 pub use save_file::*;
@@ -96,6 +94,7 @@ impl From<generals_save::SaveError> for SaveLoadError {
         use generals_save::SaveError as E;
         match error {
             E::InvalidFormat => Self::InvalidFormat,
+            E::VersionMismatch { expected, actual } => Self::VersionMismatch { expected, actual },
             E::Corrupted(msg) => Self::Corrupted(msg),
             E::Compression(msg) => Self::Compression(msg),
             E::Serialization(msg) => Self::Serialization(msg),
@@ -123,8 +122,6 @@ pub struct SaveGameInfo {
     pub description: String,
     pub map_name: String,
     /// Decoded GameStateMap companion identity, separate from extracted geometry.
-    /// Transport only: native positional fields and legacy JSON schema stay unchanged.
-    #[serde(skip)]
     pub pristine_map_name: Option<String>,
     pub campaign_side: Option<String>,
     pub mission_number: Option<u32>,

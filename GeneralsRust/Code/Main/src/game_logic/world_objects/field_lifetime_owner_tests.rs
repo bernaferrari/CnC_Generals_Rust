@@ -301,7 +301,7 @@ fn rejected_kill_stays_asleep(field: Field) {
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut fresh = GameLogic::new();
     // This fixture supplied custom immutable field authoring before creation.

@@ -39,7 +39,7 @@ fn encoded_restore_rebinds_body_promotion_cue_from_actual_receiving_catalog() {
     );
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut receiving = promotion_catalog_world("ReceivingBodyCue");
     // No templates inserted or copied: restoration must resolve actual private content.
@@ -75,7 +75,7 @@ fn restore_without_camera_record_clears_receiving_transient_animations() {
     let builder = SnapshotBuilder::new();
     let mut saved = builder.create_world_snapshot(&source).unwrap();
     saved.camera_continuation = None;
-    let encoded = bincode_legacy::serialize(&saved).unwrap();
+    let encoded = generals_save::codec::encode(&saved).unwrap();
     let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
     let mut receiving = promotion_catalog_world("ReceivingBodyCue");
     let old = receiving
@@ -162,34 +162,26 @@ fn direct_restore_preflight_failure_preserves_promotion_birth_audio_and_peer() {
         vec!["ReceivingBodyCue", "ReceivingMisc"]
     );
     let builder = SnapshotBuilder::new();
-    for invalid_version in [true, false] {
+    {
         let mut saved = builder.create_world_snapshot(&peer).unwrap();
-        if !invalid_version {
-            // Structurally encodable, but rejected by the receiving geometry preflight.
-            saved.shroud.grid = Some(ShroudGridSnapshot {
-                width: 1,
-                height: 1,
-                cell_size: 0.0,
-                cells: vec![ShroudCellSnapshot::default()],
-            });
-        }
-        let encoded = bincode_legacy::serialize(&saved).unwrap();
-        let mut decoded = decode_bincode_world_snapshot(&encoded).unwrap();
-        if invalid_version {
-            // Decode a real supported envelope first; exercise the DIRECT API's guard.
-            decoded.version = u32::MAX;
-        }
+        // Structurally encodable, but rejected by the receiving geometry preflight.
+        saved.shroud.grid = Some(ShroudGridSnapshot {
+            width: 1,
+            height: 1,
+            cell_size: 0.0,
+            cells: vec![ShroudCellSnapshot::default()],
+        });
+        let encoded = generals_save::codec::encode(&saved).unwrap();
+        let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
         let error = builder
             .restore_from_snapshot(&decoded, &mut receiving)
             .unwrap_err();
-        if !invalid_version {
-            assert!(
-                error
-                    .to_string()
-                    .contains("shroud snapshot cell size is invalid"),
-                "{error}"
-            );
-        }
+        assert!(
+            error
+                .to_string()
+                .contains("shroud snapshot cell size is invalid"),
+            "{error}"
+        );
         assert_eq!(
             observe(&receiving),
             receiving_before,

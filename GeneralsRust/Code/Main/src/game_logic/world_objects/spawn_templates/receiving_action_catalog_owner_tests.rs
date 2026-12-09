@@ -42,7 +42,7 @@ fn actual_receiving_metadata_and_encoded_recreation_keep_same_template_peer_poli
     assert_eq!((a.reload_time_frames, b.reload_time_frames), (180, 270));
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::decode_bincode_world_snapshot(&encoded).unwrap();
     let mut receiving = world("3000");
     receiving

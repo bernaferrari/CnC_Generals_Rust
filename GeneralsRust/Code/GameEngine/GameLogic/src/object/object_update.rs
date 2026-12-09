@@ -655,11 +655,11 @@ impl Object {
         force_y: f32,
         force_z: f32,
     ) -> Result<(), String> {
-        // Trigger force application event
-        let force_data = (force_x, force_y, force_z);
-        let serialized = bincode_legacy::serialize(&force_data)
-            .map_err(|e| format!("Serialization error: {}", e))?;
-        self.trigger_event("apply_force", &serialized)
+        let mut bytes = [0u8; 12];
+        bytes[0..4].copy_from_slice(&force_x.to_le_bytes());
+        bytes[4..8].copy_from_slice(&force_y.to_le_bytes());
+        bytes[8..12].copy_from_slice(&force_z.to_le_bytes());
+        self.trigger_event("apply_force", &bytes)
     }
 
     /// Trigger an event on this object

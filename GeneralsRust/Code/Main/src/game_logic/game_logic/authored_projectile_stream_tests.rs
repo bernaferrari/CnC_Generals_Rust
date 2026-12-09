@@ -554,9 +554,9 @@ fn accepted_queued_stream_survives_restore_and_weapon_selection_in_same_id_world
         assert_eq!(world.combat_system.projectile_count(), 0);
 
         let pending = world.combat_system.pending_combat_snapshot();
-        let bytes = bincode_legacy::serialize(&pending).unwrap();
+        let bytes = generals_save::codec::encode(&pending).unwrap();
         assert_eq!(world.combat_system.take_pending_projectiles().len(), 1);
-        world.combat_system.restore_pending_combat(&bincode_legacy::deserialize(&bytes).unwrap());
+        world.combat_system.restore_pending_combat(&generals_save::codec::decode_exact(&bytes).unwrap());
         let shooter = world.objects.get_mut(&source).unwrap();
         assert!(shooter.set_weapon_lock(0, WeaponLockType::LockedPermanently));
         shooter.set_active_weapon_slot(0);
@@ -831,7 +831,7 @@ fn uranium_shell_upgrade_is_owner_scoped_at_launch_in_flight_and_after_load() {
     flying.add_completed_player_upgrade(0, UPGRADE);
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&flying).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut loaded, _, _) = uranium_projectile_world();
     builder.restore_from_snapshot(&saved, &mut loaded).unwrap();
@@ -841,7 +841,7 @@ fn uranium_shell_upgrade_is_owner_scoped_at_launch_in_flight_and_after_load() {
     let (mut before_load, source, target) = uranium_projectile_world();
     uranium_launch(&mut before_load, source, target);
     let saved = builder.create_world_snapshot(&before_load).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut loaded_before_upgrade, _, _) = uranium_projectile_world();
     builder.restore_from_snapshot(&saved, &mut loaded_before_upgrade).unwrap();
@@ -881,7 +881,7 @@ fn pending_shell_bonus_after_load_waits_for_receiving_materialization_phase() {
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source_world).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut receiving, _, _) = uranium_projectile_world();
     builder.restore_from_snapshot(&saved, &mut receiving).unwrap();
@@ -1039,7 +1039,7 @@ fn authored_neutron_shell_restores_its_body_and_bursts_at_the_saved_pose() {
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&world).unwrap();
-    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _, _) = authored_neutron_shell_world(true);
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();

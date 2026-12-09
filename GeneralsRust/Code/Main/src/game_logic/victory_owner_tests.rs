@@ -375,8 +375,8 @@ fn successful_restore_resets_runtime_victory_state() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let before = gameplay_observation(&receiver);
-    let saved_version = snapshot.version;
-    snapshot.version = u32::MAX;
+    let saved_sound = snapshot.audio_policy.policy.volumes.sound;
+    snapshot.audio_policy.policy.volumes.sound = f32::NAN;
     assert!(
         builder
             .restore_from_snapshot(&snapshot, &mut receiver)
@@ -387,7 +387,7 @@ fn successful_restore_resets_runtime_victory_state() {
         receiver.current_victory_condition(),
         Some(VictoryCondition::Winner(0))
     );
-    snapshot.version = saved_version;
+    snapshot.audio_policy.policy.volumes.sound = saved_sound;
     builder
         .restore_from_snapshot(&snapshot, &mut receiver)
         .unwrap();

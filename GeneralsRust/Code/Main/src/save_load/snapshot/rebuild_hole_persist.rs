@@ -193,8 +193,8 @@ mod tests {
             rebuild_worker_id: None,
             rebuild_reconstructing_id: Some(ObjectId(33)),
         }];
-        let encoded = bincode_legacy::serialize(&rows).unwrap();
-        let restored: Vec<RebuildHoleRecordSnapshot> = bincode_legacy::deserialize(&encoded).unwrap();
+        let encoded = generals_save::codec::encode(&rows).unwrap();
+        let restored: Vec<RebuildHoleRecordSnapshot> = generals_save::codec::decode_exact(&encoded).unwrap();
         assert_eq!(restored, rows);
     }
 

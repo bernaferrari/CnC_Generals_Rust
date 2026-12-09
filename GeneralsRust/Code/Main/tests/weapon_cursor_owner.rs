@@ -333,8 +333,8 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
     use generals_main::save_load::{ WorldSnapshot};
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&boosted).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let bincode_snapshot: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let bincode_snapshot: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let stream = snapshot.to_bytes().unwrap();
     let mut xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
     let mut restored = Vec::new();
@@ -523,8 +523,8 @@ fn weapon_activity_roundtrips_bincode_and_xfer() {
         .is_firing_weapon = true;
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let bincode_snapshot: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let bincode_snapshot: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let stream = snapshot.to_bytes().unwrap();
     let mut xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
     for saved in [&bincode_snapshot, &xfer_snapshot] {
@@ -565,20 +565,16 @@ fn obsolete_world_versions_leave_the_receiving_world_untouched() {
         .is_aiming_weapon = true;
     let builder = SnapshotBuilder::new();
     let mut rejected = builder.create_world_snapshot(&source).unwrap();
-    for version in [18_u32, 19, 20, 126] {
-        rejected.version = version;
+    rejected.audio_policy.policy.volumes.sound = f32::NAN;
+    {
         let (mut receiving, receiver, receiver_carrier) =
             contained_weapon_world_with_fire(true, false, Some(false));
         let target = glam::Vec3::new(70.0, 0.0, 30.0);
         receiving.host_object_mut(receiver).unwrap().target_location = Some(target);
 
-        let error = builder
+        let _error = builder
             .restore_from_snapshot(&rejected, &mut receiving)
             .unwrap_err();
-        assert!(matches!(
-            error,
-            SaveLoadError::VersionMismatch { actual, .. } if actual == version
-        ));
         assert!(
             !receiving
                 .host_object(receiver_carrier)
@@ -610,13 +606,12 @@ fn rejected_nonfinite_target_position_leaves_session_unchanged() {
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let record = &mut snapshot.objects.get_mut(&actor).unwrap().lifecycle.runtime;
-    let mut body = bincode_legacy::serialize(record).unwrap();
+    let mut body = generals_save::codec::encode(record).unwrap();
     let position_bytes: Vec<_> = position.to_array().into_iter().flat_map(f32::to_le_bytes).collect();
     let x = body.windows(position_bytes.len()).position(|bytes| bytes == position_bytes).unwrap();
     body[x..x + 4].copy_from_slice(&f32::NAN.to_le_bytes());
-    *record = bincode_legacy::deserialize(&body).unwrap();
-    for version in [snapshot.version, 38] {
-        snapshot.version = version;
+    *record = generals_save::codec::decode_exact(&body).unwrap();
+    {
         let (mut running, attacker, _) = contained_weapon_world_with_fire(true, false, Some(false));
         let before = glam::Vec3::new(3.0, 0.0, 9.0);
         running.host_object_mut(attacker).unwrap().target_location = Some(before);
@@ -1305,8 +1300,8 @@ fn passenger_fire_runtime_override_survives_save_formats_and_peer_interleaving()
             .unwrap();
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-        let bincode_snapshot: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
+        let bincode_snapshot: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         let stream = snapshot.to_bytes().unwrap();
         let mut xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
         for decoded in [&bincode_snapshot, &xfer_snapshot] {

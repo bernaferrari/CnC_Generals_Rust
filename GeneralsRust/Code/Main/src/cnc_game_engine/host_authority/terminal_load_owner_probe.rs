@@ -325,7 +325,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     engine.selected_objects = vec![live_id];
     engine.runtime_host_ui_screen_override = Some("RetainedOwnerSentinel".into());
     let seed = engine.game_logic.logic_random.seed_words();
-    let pending = bincode_legacy::serialize(&engine.game_logic.pending_object_removal_snapshot())
+    let pending = generals_save::codec::encode(&engine.game_logic.pending_object_removal_snapshot())
         .map_err(anyhow::Error::msg)?;
     let windows = engine
         .game_client
@@ -349,7 +349,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
         assert!(engine.rejected_native_worlds.validate_admission().is_err());
         assert!(engine.game_logic.object_retirement_error().is_none());
         assert_eq!(
-            bincode_legacy::serialize(&engine.game_logic.pending_object_removal_snapshot())
+            generals_save::codec::encode(&engine.game_logic.pending_object_removal_snapshot())
                 .unwrap(),
             pending
         );

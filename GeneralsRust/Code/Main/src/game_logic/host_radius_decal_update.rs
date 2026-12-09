@@ -849,7 +849,7 @@ mod player_owner_tests {
         }
         let builder = crate::save_load::SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&source).unwrap();
-        let bytes = bincode_legacy::serialize(&saved).unwrap();
+        let bytes = generals_save::codec::encode(&saved).unwrap();
         let saved = crate::save_load::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, prepared_object) = world((11, 22, 33), 0);
         assert_eq!(prepared_object, object);
@@ -1134,7 +1134,7 @@ mod player_owner_tests {
         }
         let builder = crate::save_load::SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&source).unwrap();
-        let encoded = bincode_legacy::serialize(&saved).unwrap();
+        let encoded = generals_save::codec::encode(&saved).unwrap();
         let decoded = crate::save_load::decode_bincode_world_snapshot(&encoded).unwrap();
         let mut restored = GameLogic::new();
         prepare(&mut restored, 0);

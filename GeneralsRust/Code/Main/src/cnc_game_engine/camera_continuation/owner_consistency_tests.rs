@@ -68,14 +68,14 @@ fn mismatched_native_save_rejects_before_splicing_previously_captured_bytes() {
     let mut snapshot = crate::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();
-    let before = bincode_legacy::serialize(&snapshot.camera_continuation).unwrap();
+    let before = generals_save::codec::encode(&snapshot.camera_continuation).unwrap();
     native.0.camera_zoom = 2.;
     assert!(
         crate::save_load::snapshot::write_native_camera_continuation(&mut snapshot, native)
             .is_err()
     );
     assert_eq!(
-        bincode_legacy::serialize(&snapshot.camera_continuation).unwrap(),
+        generals_save::codec::encode(&snapshot.camera_continuation).unwrap(),
         before
     );
 }
@@ -163,8 +163,8 @@ fn plain_world_snapshot_resumes_actual_headless_camera_owner_without_native_reco
             .is_none()
     );
     assert!(crate::save_load::snapshot::read_owned_session_camera(&snapshot).unwrap());
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let snapshot: crate::save_load::WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let snapshot: crate::save_load::WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let mut receiving = GameLogic::new();
     builder
         .restore_from_snapshot(&snapshot, &mut receiving)

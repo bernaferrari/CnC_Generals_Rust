@@ -284,8 +284,8 @@ fn active_axis_height_future_survives_roundtrip_pause_fast_and_peer() {
             uninterrupted.camera_zoom_target
         );
         assert_eq!(
-            bincode_legacy::serialize(&restored.height).unwrap(),
-            bincode_legacy::serialize(&uninterrupted.height).unwrap()
+            generals_save::codec::encode(&restored.height).unwrap(),
+            generals_save::codec::encode(&uninterrupted.height).unwrap()
         );
     }
     assert!(restored.camera_zoom_target.is_none());
@@ -383,23 +383,24 @@ fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
         fixture_on_owner(state, &mut world);
         let mut client = game_client::core::game_client::GameClient::new().unwrap();
         saves
-            .save_game_with_client_save_state(
-                name,
-                &world,
-                ClientDrawableWorldSnapshot::default(),
-                &mut client,
-                &info,
-                ClientSaveState {
-                    // A second caller-supplied pose cannot override the full owner's pose.
-                    camera: Some(CameraPersist {
-                        angle: 9.0,
-                        position: [999.0; 3],
-                        target: [888.0; 3],
-                        zoom: 1.2,
+            .save(
+                crate::save_load::SaveRequest::new(name, &world, &info)
+                    .with_client_drawables(ClientDrawableWorldSnapshot::default())
+                    .with_client(&mut client)
+                    .with_session_state(ClientSaveState {
+                        // A second caller-supplied pose cannot override the full owner's pose.
+                        camera: Some(CameraPersist {
+                            angle: 9.0,
+                            position: [999.0; 3],
+                            target: [888.0; 3],
+                            zoom: 1.2,
+                        }),
+                        camera_continuation: Some(record_for_camera(
+                            state,
+                            &world.session_view.camera,
+                        )),
+                        control_groups: None,
                     }),
-                    camera_continuation: Some(record_for_camera(state, &world.session_view.camera)),
-                    control_groups: None,
-                },
             )
             .unwrap();
     }
@@ -427,8 +428,8 @@ fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
     assert_eq!(saved_native.0.camera_zoom_duration, 3.0);
     assert_eq!(peer_native.0.camera_target, Vec3::splat(90.0));
     assert_eq!(
-        bincode_legacy::serialize(&saved_native.0.height).unwrap(),
-        bincode_legacy::serialize(&a.height).unwrap()
+        generals_save::codec::encode(&saved_native.0.height).unwrap(),
+        generals_save::codec::encode(&a.height).unwrap()
     );
     assert_eq!(saved_native.0.completed_eye, a.completed_eye);
 }

@@ -309,6 +309,7 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                     None,
                     None,
                     None, // no paired TerrainVisual in this direct staging fixture
+                    None,
                     "ocl",
                     GameMode::Skirmish,
                     crate::save_load::CampaignMapContext::default(),
@@ -378,6 +379,7 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                         None,
                         None,
                         None, // no paired TerrainVisual in this direct staging fixture
+                        None,
                         "ocl",
                         GameMode::Skirmish,
                         crate::save_load::CampaignMapContext::default(),
@@ -438,13 +440,11 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                 client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
                     &source.world_services,
                 )));
+                let save_info = info();
                 saves
-                    .save_game_with_client_state(
-                        "mapped_armor",
-                        &source,
-                        Default::default(),
-                        &mut client,
-                        &info(),
+                    .save(
+                        crate::save_load::SaveRequest::new("mapped_armor", &source, &save_info)
+                            .with_client(&mut client),
                     )
                     .unwrap();
             }

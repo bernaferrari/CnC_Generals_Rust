@@ -27,8 +27,8 @@ fn encoded_save_armor_continuation_uses_receiving_catalog_and_preserves_peer() {
         .unwrap();
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
 
     // The same authored name resolves independently in each receiving session.
     let mut peer = receiving_world(0.5);

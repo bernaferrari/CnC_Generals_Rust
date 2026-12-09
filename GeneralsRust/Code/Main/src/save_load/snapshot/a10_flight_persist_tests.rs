@@ -23,10 +23,10 @@ fn encoded_world_snapshot_restores_effective_lighting_but_keeps_receiver_baselin
         .unwrap();
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     assert_eq!(
-        bincode_legacy::serialize(&decoded).unwrap(),
+        generals_save::codec::encode(&decoded).unwrap(),
         bytes,
         "typed archive re-encoding must be exact"
     );

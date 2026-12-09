@@ -42,22 +42,33 @@ fn local_manager(names: &[&str]) -> ParticleSystemManager {
 }
 
 fn archive_key(archive: &ParticleSystemManagerArchive) -> Vec<u8> {
-    bincode_legacy::serialize(archive).expect("typed particle archive is serializable")
+    generals_save::codec::encode(archive).expect("typed particle archive is serializable")
 }
 
 fn archive(companion: Option<ParticleSystemManagerArchive>) -> Vec<u8> {
-    let mut snapshot = WorldSnapshot::default();
-    snapshot.particle_system_archive = companion;
-    encode_snapshot_archive(&snapshot, &fixture_save_info())
+    let snapshot = WorldSnapshot::default();
+    let save_info = fixture_save_info();
+    encode_versioned_save_archive(&SaveArchiveRef {
+        save_info: &save_info,
+        snapshot: &snapshot,
+        campaign_state: Some(&game_engine::System::CampaignManagerXferState::default()),
+        map_admission_intent: MapAdmissionIntent::Authored,
+        saved_game_mode: Some(SAVED_GAME_MODE_SINGLE_PLAYER),
+        game_client_archive: None,
+        terrain_visual_archive: None,
+        particle_system_archive: companion.as_ref(),
+        map: None,
+    })
+    .expect("encode particle archive fixture")
 }
 
-fn parsed(bytes: &[u8]) -> WorldSnapshot {
-    *decode_versioned_archive(bytes).snapshot
+fn parsed(bytes: &[u8]) -> SaveArchive {
+    decode_versioned_archive(bytes)
 }
 
-fn assert_loaded(manager: &mut ParticleSystemManager, snapshot: &WorldSnapshot, expected: Vec3) {
+fn assert_loaded(manager: &mut ParticleSystemManager, archive: &SaveArchive, expected: Vec3) {
     let receipt = manager
-        .restore_archive(snapshot.particle_system_archive.as_ref().unwrap())
+        .restore_archive(archive.particle_system_archive.as_ref().unwrap())
         .unwrap();
     assert!(receipt.belongs_to(manager));
     assert!(receipt.contains_system(1));
@@ -107,7 +118,7 @@ fn particle_candidate_resave_preserves_the_owned_typed_archive() {
     let owned = parsed(&archive(Some(payload)));
     let decoded = parsed(&archive(None));
     assert!(decoded.particle_system_archive.is_none());
-    let encoded = encode_snapshot_archive(&owned, &fixture_save_info());
+    let encoded = encode_versioned_archive(&owned);
     let reparsed = parsed(&encoded);
     assert_eq!(
         archive_key(reparsed.particle_system_archive.as_ref().unwrap()),
@@ -121,12 +132,12 @@ fn corrupt_particle_candidate_does_not_contaminate_prior_candidate() {
     let payload = local_particle_archive("CandidateSurvives", Vec3::new(3.0, 4.0, 5.0));
     let payload_key = archive_key(&payload);
     let good = parsed(&archive(Some(payload)));
-    let mut corrupt = decode_versioned_archive(&archive(Some(local_particle_archive(
+    let mut corrupt = archive(Some(local_particle_archive(
         "FailedCandidate",
         Vec3::ZERO,
-    ))));
-    corrupt.snapshot.version += 1;
-    assert!(decode_versioned_save_archive(&encode_versioned_archive(&corrupt)).is_err());
+    )));
+    corrupt[8..12].copy_from_slice(&(generals_save::FORMAT_VERSION + 1).to_le_bytes());
+    assert!(decode_versioned_save_archive(&corrupt).is_err());
     assert_eq!(
         archive_key(good.particle_system_archive.as_ref().unwrap()),
         payload_key

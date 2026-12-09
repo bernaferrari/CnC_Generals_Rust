@@ -130,8 +130,8 @@ mod tests {
         }];
 
         let archive = capture_terrain_visual_archive(&source, Some(&marks), vec![tree.clone()]);
-        let encoded = bincode_legacy::serialize(&archive).expect("encode terrain companion");
-        let decoded = bincode_legacy::deserialize(&encoded).expect("decode terrain companion");
+        let encoded = generals_save::codec::encode(&archive).expect("encode terrain companion");
+        let decoded = generals_save::codec::decode_exact(&encoded).expect("decode terrain companion");
         let prepared =
             prepare_terrain_visual_archive(&receiving, &decoded).expect("prepare terrain");
 

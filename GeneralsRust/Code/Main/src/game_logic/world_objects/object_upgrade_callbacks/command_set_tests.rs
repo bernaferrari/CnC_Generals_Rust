@@ -109,7 +109,7 @@ fn command_set_reads_live_upgrade_masks_at_its_authored_position() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&command_first).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = world(true, "OBJECT");
     builder

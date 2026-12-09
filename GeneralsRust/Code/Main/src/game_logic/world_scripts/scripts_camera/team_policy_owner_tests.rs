@@ -379,7 +379,7 @@ fn authored_team_priorities_survive_sync_and_save_without_rewriting_siblings() {
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let save = builder.create_world_snapshot(&owner).unwrap();
-    let encoded = bincode_legacy::serialize(&save).unwrap();
+    let encoded = generals_save::codec::encode(&save).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     builder.restore_from_snapshot(&decoded, &mut peer).unwrap();
     assert_eq!(prototype_priority(&peer, SOURCE), 8);

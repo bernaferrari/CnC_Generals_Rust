@@ -40,8 +40,8 @@ fn typed_squads_round_trip_every_player_and_explicit_empty_owner() {
             (1, BTreeMap::new()),
         ]),
     };
-    let bytes = bincode_legacy::serialize(&records(&owned)).unwrap();
-    let decoded = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = generals_save::codec::encode(&records(&owned)).unwrap();
+    let decoded = generals_save::codec::decode_exact(&bytes).unwrap();
     let parsed = read_typed_control_groups(&decoded).unwrap().unwrap();
     assert_eq!(parsed[&0][&3], [42, 43]);
     assert!(parsed[&1].is_empty());
@@ -89,7 +89,7 @@ fn typed_control_groups_preserve_named_history() {
     );
     snapshot.lifecycle_records.hotkey_squads =
         Some(typed_control_groups_record(&owned(&[99])).unwrap());
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&encoded).unwrap();
     let mut restored = GameLogic::new();
     super::super::SnapshotBuilder::new()

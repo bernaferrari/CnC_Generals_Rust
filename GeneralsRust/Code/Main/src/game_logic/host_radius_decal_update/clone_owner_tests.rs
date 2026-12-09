@@ -76,7 +76,7 @@ fn actual_encoded_world_radius_restore_reacquires_resource_without_stealing_sour
             assert!(source.create_delivery_radius_decal(id, source_pos));
             let builder = crate::save_load::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = crate::save_load::decode_bincode_world_snapshot(&bytes).unwrap();
             assert!(
                 rendered_at(source_pos),

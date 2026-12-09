@@ -127,7 +127,7 @@ fn receiving_threat_map_solo_zero_reset_and_encoded_continuation_use_effective_v
             let nonzero = spawn(&mut world, 37);
             let builder = crate::save_load::SnapshotBuilder::new();
             let nonzero_snapshot = builder.create_world_snapshot(&world).unwrap();
-            let nonzero_bytes = bincode_legacy::serialize(&nonzero_snapshot).unwrap();
+            let nonzero_bytes = generals_save::codec::encode(&nonzero_snapshot).unwrap();
             let nonzero_decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&nonzero_bytes).unwrap();
             let mut nonzero_restored = receiving(7);
@@ -160,7 +160,7 @@ fn receiving_threat_map_solo_zero_reset_and_encoded_continuation_use_effective_v
             );
             spawn(&mut peer, 91);
             let snapshot = builder.create_world_snapshot(&world).unwrap();
-            let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+            let encoded = generals_save::codec::encode(&snapshot).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
             let mut restored = receiving(7);
@@ -278,7 +278,7 @@ fn actual_bincode_pending_scalar_cell_observation_continues_without_early_restam
             world.set_fixture_object_position(id, Vec3::new(160., 0., 0.));
             let builder = crate::save_load::SnapshotBuilder::new();
             let bytes =
-                bincode_legacy::serialize(&builder.create_world_snapshot(&world).unwrap()).unwrap();
+                generals_save::codec::encode(&builder.create_world_snapshot(&world).unwrap()).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let mut loaded = receiving_scalar_grid(17);
@@ -396,7 +396,7 @@ fn actual_nearest_enemy_scalar_query_observes_factory_phase_and_saved_stale_cell
             );
             let builder = crate::save_load::SnapshotBuilder::new();
             let bytes =
-                bincode_legacy::serialize(&builder.create_world_snapshot(&world).unwrap()).unwrap();
+                generals_save::codec::encode(&builder.create_world_snapshot(&world).unwrap()).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let mut loaded = receiving_scalar_grid(17);
@@ -482,7 +482,7 @@ fn actual_direct_delete_retains_original_scalar_residual_but_lethal_body_clears_
                 "ordinary lethal Body performs original effectivelyDead maintenance"
             );
             let builder = crate::save_load::SnapshotBuilder::new();
-            let bytes = bincode_legacy::serialize(&builder.create_world_snapshot(&direct).unwrap())
+            let bytes = generals_save::codec::encode(&builder.create_world_snapshot(&direct).unwrap())
                 .unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();

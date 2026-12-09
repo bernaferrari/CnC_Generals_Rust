@@ -701,7 +701,7 @@ fn authored_scud_storm_resumes_live_missile_after_encoded_restore() {
 
     let builder = SnapshotBuilder::new();
     let bytes =
-        bincode_legacy::serialize(&builder.create_world_snapshot(&source).unwrap()).unwrap();
+        generals_save::codec::encode(&builder.create_world_snapshot(&source).unwrap()).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = storm_death_world(false);
     // The shared fixture already seeded the sorted team prototypes (0 then 1).
@@ -799,7 +799,7 @@ fn authored_scud_storm_missing_list_stays_inert_after_restore() {
 
     let builder = SnapshotBuilder::new();
     let bytes =
-        bincode_legacy::serialize(&builder.create_world_snapshot(&source).unwrap()).unwrap();
+        generals_save::codec::encode(&builder.create_world_snapshot(&source).unwrap()).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     // Seed the receiver's team factory with the same prototypes, then clear:
     // restore owns the runtime roster, not the prototype definitions.

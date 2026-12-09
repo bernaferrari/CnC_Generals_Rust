@@ -209,28 +209,25 @@ fn mounted_optimized_map_tree_retires_its_drawable_on_fresh_and_saved_foundation
             assert_eq!(falling.topple_state, W3DToppleState::Falling);
             let mut saves = SaveFileManager::with_save_directory(directory.path().join("Save"));
             let mut client = game_client::core::game_client::GameClient::new().unwrap();
+            let save_info = SaveGameInfo {
+                filename: "falling-tree".into(),
+                display_name: "Falling tree".into(),
+                description: String::new(),
+                map_name: fresh_map.to_string_lossy().into_owned(),
+                pristine_map_name: None,
+                campaign_side: None,
+                mission_number: None,
+                save_date: std::time::SystemTime::now(),
+                game_version: String::new(),
+                play_time: std::time::Duration::ZERO,
+                difficulty: GameDifficulty::Medium,
+                save_type: SaveFileType::Normal,
+            };
             saves
-                .save_game_with_client_save_state_and_native_terrain(
-                    "falling-tree",
-                    &fresh_world,
-                    Default::default(),
-                    &mut client,
-                    &SaveGameInfo {
-                        filename: "falling-tree".into(),
-                        display_name: "Falling tree".into(),
-                        description: String::new(),
-                        map_name: fresh_map.to_string_lossy().into_owned(),
-                        pristine_map_name: None,
-                        campaign_side: None,
-                        mission_number: None,
-                        save_date: std::time::SystemTime::now(),
-                        game_version: String::new(),
-                        play_time: std::time::Duration::ZERO,
-                        difficulty: GameDifficulty::Medium,
-                        save_type: SaveFileType::Normal,
-                    },
-                    Default::default(),
-                    Some(source_visual),
+                .save(
+                    crate::save_load::SaveRequest::new("falling-tree", &fresh_world, &save_info)
+                        .with_client(&mut client)
+                        .with_terrain(Some(source_visual)),
                 )
                 .unwrap();
             let archive = saves.load_game_snapshot("falling-tree").unwrap();

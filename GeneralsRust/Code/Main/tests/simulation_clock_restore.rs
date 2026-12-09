@@ -64,7 +64,7 @@ fn invalid_clock_is_rejected_before_mutating_a_session() {
             carried_seconds,
         };
         assert!(snapshot.to_bytes().is_err());
-        let malformed = bincode_legacy::serialize(&snapshot).unwrap();
+        let malformed = generals_save::codec::encode(&snapshot).unwrap();
         assert!(WorldSnapshot::from_bytes(&malformed).is_err());
         let error = builder
             .restore_from_snapshot(&snapshot, &mut world)

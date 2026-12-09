@@ -988,8 +988,8 @@ mod tests {
         assert_eq!(live.recoil_slots[0][1].recoil_rate, 2.0);
 
         let saved = snapshot_from_visual_state(7, 0, &live).unwrap();
-        let bytes = bincode_legacy::serialize(&saved).unwrap();
-        let decoded: ClientDrawableStateSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&saved).unwrap();
+        let decoded: ClientDrawableStateSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         let mut restored = ObjectVisualState {
             identity: Some(identity),
             recoil_slots: restored_recoil_slots_for_topology(&decoded, &topology, &kinematics).unwrap(),

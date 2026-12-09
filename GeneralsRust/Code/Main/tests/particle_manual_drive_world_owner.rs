@@ -1,9 +1,6 @@
 use generals_main::command_system::SpecialPowerType;
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
-use generals_main::save_load::{
-    SaveLoadError, SnapshotBuilder, WorldSnapshot,
-    WORLD_SNAPSHOT_BINCODE_VERSION,
-};
+use generals_main::save_load::{SnapshotBuilder, WorldSnapshot};
 use glam::Vec3;
 
 const SOURCE: &str = "ParticleSettingsSource";
@@ -55,17 +52,13 @@ fn queue(game: &mut GameLogic, source: ObjectId) -> u32 {
 }
 
 fn bincode_roundtrip(snapshot: &WorldSnapshot) -> WorldSnapshot {
-    let bytes = bincode::serde::encode_to_vec(snapshot, bincode::config::legacy()).unwrap();
-    let (decoded, consumed): (WorldSnapshot, usize) =
-        bincode::serde::decode_from_slice(&bytes, bincode::config::legacy()).unwrap();
-    assert_eq!(consumed, bytes.len());
-    decoded
+    let bytes = generals_save::codec::encode(snapshot).unwrap();
+    generals_save::codec::decode_exact(&bytes).unwrap()
 }
 
 fn xfer_roundtrip(snapshot: &mut WorldSnapshot) -> WorldSnapshot {
     let bytes = snapshot.to_bytes().unwrap();
-    let mut decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
-    decoded
+    WorldSnapshot::from_bytes(&bytes).unwrap()
 }
 
 fn advance_until_beam(game: &mut GameLogic) {
@@ -284,20 +277,6 @@ fn authored_settings_are_instance_owned_and_survive_queued_and_active_save_paths
 
     let builder = SnapshotBuilder::new();
     let mut queued = builder.create_world_snapshot(&first).unwrap();
-    assert_eq!(queued.version, WORLD_SNAPSHOT_BINCODE_VERSION);
-
-    // Both readers reject obsolete outer versions before using their settings.
-    let mut obsolete = bincode_roundtrip(&queued);
-    obsolete.version = 37;
-    let mut receiving = world(90, 240, "100ms").0;
-    assert!(matches!(
-        builder.restore_from_snapshot(&bincode_roundtrip(&obsolete), &mut receiving),
-        Err(SaveLoadError::VersionMismatch { actual: 37, .. })
-    ));
-    assert!(matches!(
-        WorldSnapshot::from_bytes(&37_u32.to_le_bytes()),
-        Err(SaveLoadError::VersionMismatch { actual: 37, .. })
-    ));
 
     // Both current codecs retain the source settings before impact.
     let queued_bincode = bincode_roundtrip(&queued);
@@ -308,7 +287,6 @@ fn authored_settings_are_instance_owned_and_survive_queued_and_active_save_paths
     assert_strike(&queued_bincode_world, first_strike, 90.0, 240.0, 3);
 
     let queued_direct = xfer_roundtrip(&mut queued);
-    assert_eq!(queued_direct.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     let mut queued_direct_world = world(90, 240, "100ms").0;
     builder
         .restore_from_snapshot(&queued_direct, &mut queued_direct_world)

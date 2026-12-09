@@ -487,7 +487,7 @@ fn retained_authored_die_receipts_survive_encoded_world_restore() {
             assert_eq!(events.try_iter().count(), 2);
             let builder = crate::save_load::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&owner).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let (mut restored, restored_id, _) = world(modules, &catalog);

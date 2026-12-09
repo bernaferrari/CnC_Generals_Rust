@@ -97,7 +97,7 @@ fn normal_apro_save_preserves_sniper_counter_and_resumed_next_hit() {
     snipe(&mut original, victim, source);
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&original).unwrap();
-    let encoded = bincode_legacy::serialize(&saved).unwrap();
+    let encoded = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let (mut restored, _) = world(900);
     builder

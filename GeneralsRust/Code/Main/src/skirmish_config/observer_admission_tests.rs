@@ -58,11 +58,11 @@ fn original_observer() -> SkirmishGameInfo {
 #[test]
 fn appended_observer_variant_preserves_historical_selection_discriminants() {
     assert_eq!(
-        bincode_legacy::serialize(&SkirmishPlayerTemplateSelection::Random).unwrap(),
+        generals_save::codec::encode(&SkirmishPlayerTemplateSelection::Random).unwrap(),
         [1, 0, 0, 0]
     );
     assert_eq!(
-        bincode_legacy::serialize(&SkirmishPlayerTemplateSelection::Observer).unwrap(),
+        generals_save::codec::encode(&SkirmishPlayerTemplateSelection::Observer).unwrap(),
         [2, 0, 0, 0]
     );
     let exact = SkirmishPlayerTemplateSelection::Exact {
@@ -70,7 +70,7 @@ fn appended_observer_variant_preserves_historical_selection_discriminants() {
         template_index: 2,
     };
     assert_eq!(
-        &bincode_legacy::serialize(&exact).unwrap()[..4],
+        &generals_save::codec::encode(&exact).unwrap()[..4],
         &[0, 0, 0, 0]
     );
 }
@@ -284,7 +284,7 @@ fn original_minus_two_observer_survives_native_initial_capsule_and_reconstructio
                 &admission,
             )
             .unwrap();
-            let archive = bincode_legacy::serialize(&snapshot).unwrap();
+            let archive = generals_save::codec::encode(&snapshot).unwrap();
             let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&archive)
                 .unwrap();
             let receiving =

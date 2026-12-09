@@ -34,10 +34,10 @@ fn native_logic_constraint_disagreement_and_nonfinite_record_reject_detached() {
             .unwrap_err()
             .contains("constraint")
     );
-    let mut invalid = bincode_legacy::serialize(&cache).unwrap();
+    let mut invalid = generals_save::codec::encode(&cache).unwrap();
     let len = invalid.len();
     invalid[len - 4..].copy_from_slice(&f32::NAN.to_le_bytes());
-    record.1.constraints = bincode_legacy::deserialize(&invalid).unwrap();
+    record.1.constraints = generals_save::codec::decode_exact(&invalid).unwrap();
     assert!(roundtrip_record(&record).is_err());
     assert_eq!(before, world.capture_camera_continuation().unwrap());
 }

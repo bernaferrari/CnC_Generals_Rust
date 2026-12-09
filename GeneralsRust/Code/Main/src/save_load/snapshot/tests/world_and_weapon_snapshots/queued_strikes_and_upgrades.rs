@@ -341,7 +341,7 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
     let snapshot = builder
         .create_world_snapshot(&source)
         .expect("actual A10 mid-flight snapshot");
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = receiving_world();
     builder

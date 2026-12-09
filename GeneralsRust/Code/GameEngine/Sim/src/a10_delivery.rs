@@ -539,7 +539,7 @@ mod tests {
         // In fixed-width bincode a map is a length followed by key/value pairs.
         // Use a sequence here to encode malformed duplicate keys that a BTreeMap
         // cannot represent.
-        let bytes = bincode_legacy::serialize(&(
+        let bytes = generals_save::codec::encode(&(
             0_u32,
             0_u32,
             0_u32,
@@ -550,7 +550,7 @@ mod tests {
             BTreeMap::<ObjectId, A10DeliveryId>::new(),
         ))
         .unwrap();
-        let error = bincode_legacy::deserialize::<A10DeliveryRegistry>(&bytes).unwrap_err();
+        let error = generals_save::codec::decode_exact::<A10DeliveryRegistry>(&bytes).unwrap_err();
         assert!(error.to_string().contains("duplicate A-10 map identity"));
     }
 
@@ -562,8 +562,8 @@ mod tests {
             .begin_delivery(ObjectId(20), A10StrikeScienceTier::Level1, None)
             .unwrap();
         assert!(registry.bind_transport(delivery, actor));
-        let bytes = bincode_legacy::serialize(&(registry, vec![actor, actor])).unwrap();
-        let error = bincode_legacy::deserialize::<A10DeliveryContinuation>(&bytes).unwrap_err();
+        let bytes = generals_save::codec::encode(&(registry, vec![actor, actor])).unwrap();
+        let error = generals_save::codec::decode_exact::<A10DeliveryContinuation>(&bytes).unwrap_err();
         assert!(error.to_string().contains("duplicate A-10 actor identity"));
     }
     #[test]

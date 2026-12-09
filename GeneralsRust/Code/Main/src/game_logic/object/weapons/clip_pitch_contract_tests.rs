@@ -122,9 +122,9 @@ fn delayed_clip_poll_retains_original_deadline_in_existing_weapon_payload() {
 
     // Exercise the existing Weapon serde payload actually used by host saves.
     // This is not a SaveFileManager framing or whole-world restore claim.
-    let bytes = bincode_legacy::serialize(attacker.weapon.as_ref().unwrap()).unwrap();
-    let restored: Weapon = bincode_legacy::deserialize(&bytes).unwrap();
-    assert_eq!(bincode_legacy::serialize(&restored).unwrap(), bytes);
+    let bytes = generals_save::codec::encode(attacker.weapon.as_ref().unwrap()).unwrap();
+    let restored: Weapon = generals_save::codec::decode_exact(&bytes).unwrap();
+    assert_eq!(generals_save::codec::encode(&restored).unwrap(), bytes);
     attacker.weapon = Some(restored);
     attacker.refresh_weapon_fire_status(4.0);
     assert_eq!(attacker.weapon_fire_status, WeaponFireStatus::ReadyToFire);

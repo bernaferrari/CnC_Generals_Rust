@@ -607,7 +607,7 @@ mod tests {
         object.weapon.as_mut().unwrap().last_fire_frame = 36;
         let builder = crate::save_load::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&original).unwrap();
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, _) = world(90.0);
         builder

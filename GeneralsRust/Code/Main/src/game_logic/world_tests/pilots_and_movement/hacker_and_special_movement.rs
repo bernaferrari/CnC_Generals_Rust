@@ -3151,7 +3151,7 @@ fn emp_mines_wait_for_a_generated_field_and_replace_its_recorded_mines_after_loa
     assert!(!initial.mines.contains(&unrelated));
 
     let snapshot = SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
     let mut restored = GameLogic::new();
     admit(&mut restored);

@@ -22,7 +22,6 @@ event-listener = "5.4"
 futures.workspace = true
 generals_particles = { path = "../Particles" }
 generals_ui = { path = "../UI" }
-bincode_legacy = { workspace = true }
 # Error handling
 thiserror = { workspace = true }
 
@@ -123,6 +122,7 @@ objc = { workspace = true, optional = true }
 # Audio handled cross-platform by cpal/rodio
 
 [dev-dependencies]
+generals_save = { path = "../Save" }
 approx = {workspace = true}
 tempfile = {workspace = true}
 criterion = {workspace = true, features = ["html_reports"]}

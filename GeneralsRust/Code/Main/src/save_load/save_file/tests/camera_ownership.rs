@@ -31,13 +31,11 @@ fn camera_owned_save_manager_interleaved_archives_preserve_full_native_pose() {
         ("camera_b", &b, &mut client_b, camera_b),
     ] {
         saves
-            .save_game_with_client_state_and_camera(
-                name,
-                world,
-                ClientDrawableWorldSnapshot::default(),
-                client,
-                &info,
-                camera,
+            .save(
+                SaveRequest::new(name, world, &info)
+                    .with_client_drawables(ClientDrawableWorldSnapshot::default())
+                    .with_client(client)
+                    .with_camera(camera),
             )
             .unwrap();
     }
@@ -62,8 +60,8 @@ fn camera_owned_save_manager_interleaved_archives_preserve_full_native_pose() {
         let mut restored = GameLogic::new();
         saves.restore_game_snapshot(loaded, &mut restored).unwrap();
         assert_eq!(capture_world_runtime(&restored).camera(), None);
-        let native = bincode_legacy::serialize(loaded).unwrap();
-        let decoded: WorldSnapshot = bincode_legacy::deserialize(&native).unwrap();
+        let native = generals_save::codec::encode(loaded).unwrap();
+        let decoded: WorldSnapshot = generals_save::codec::decode_exact(&native).unwrap();
         assert_eq!(decoded.world_runtime.camera(), Some(expected));
         assert_eq!(
             decoded.world_runtime.tactical_view_camera,
@@ -92,13 +90,11 @@ fn camera_owned_save_manager_interleaved_archives_preserve_full_native_pose() {
     ] {
         assert!(
             saves
-                .save_game_with_client_state_and_camera(
-                    "invalid_camera",
-                    &a,
-                    ClientDrawableWorldSnapshot::default(),
-                    &mut client_a,
-                    &info,
-                    invalid,
+                .save(
+                    SaveRequest::new("invalid_camera", &a, &info)
+                        .with_client_drawables(ClientDrawableWorldSnapshot::default())
+                        .with_client(&mut client_a)
+                        .with_camera(invalid),
                 )
                 .is_err()
         );

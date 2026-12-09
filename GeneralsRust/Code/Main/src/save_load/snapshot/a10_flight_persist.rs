@@ -9,8 +9,6 @@ use generals_sim::a10_delivery::{A10DeliveryContinuation, A10DeliveryId, A10Deli
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
-
 /// Saved A10 flight registry and lighting. Lighting floats retain their
 /// exact IEEE binary32 bits through encoding and validation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,12 +149,6 @@ pub(super) fn decode_and_validate(
 
 pub(super) fn validate(payload: &A10FlightSnapshot) -> SaveLoadResult<()> {
     validate_typed_payload(payload)?;
-    // Fixed-int bincode stores the lighting bit fields at the same widths as their floats.
-    let size = bincode::serde::encode_into_std_write(payload, &mut std::io::sink(), bincode::config::legacy())
-        .map_err(|error| corrupted(format!("A10 payload size: {error}")))?;
-    if size > MAX_PAYLOAD_BYTES {
-        return Err(corrupted("A10 flight continuation exceeds size limit"));
-    }
     Ok(())
 }
 
@@ -402,8 +394,8 @@ mod tests {
         source.a10_strike_flight_reg.complete_delivery_if_final(id);
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.a10_flight = Some(capture(&source).unwrap());
-        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-        let snapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
+        let snapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         let decoded = decode_and_validate(
             &snapshot,
             &source,
@@ -448,11 +440,11 @@ mod tests {
             empty_flight.lighting.time_of_day,
             TimeOfDay::Night as u8
         );
-        let empty_encoded = bincode_legacy::serialize(&empty_snapshot).unwrap();
+        let empty_encoded = generals_save::codec::encode(&empty_snapshot).unwrap();
         let empty_decoded = super::super::decode_bincode_world_snapshot(&empty_encoded).unwrap();
         assert_eq!(
-            bincode_legacy::serialize(&empty_decoded.a10_flight).unwrap(),
-            bincode_legacy::serialize(&empty_snapshot.a10_flight).unwrap(),
+            generals_save::codec::encode(&empty_decoded.a10_flight).unwrap(),
+            generals_save::codec::encode(&empty_snapshot.a10_flight).unwrap(),
             "exact-bit lighting and semantic rows must survive typed archive encoding"
         );
 
@@ -487,7 +479,7 @@ mod tests {
                 }),
             "typed A10F continuation must be captured"
         );
-        let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+        let encoded = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = super::super::decode_bincode_world_snapshot(&encoded).unwrap();
         let mut restored = owned_a10_world();
         builder

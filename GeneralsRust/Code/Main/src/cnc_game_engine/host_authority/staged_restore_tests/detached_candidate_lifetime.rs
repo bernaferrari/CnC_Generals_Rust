@@ -19,6 +19,7 @@ fn stage_decoded(
         saved_game_mode,
         game_client_archive,
         terrain_visual_archive,
+        particle_system_archive,
         map_admission_intent: _,
     } = decoded;
     let catalog = source.templates.clone();
@@ -29,6 +30,7 @@ fn stage_decoded(
         None,
         game_client_archive,
         terrain_visual_archive,
+        particle_system_archive.as_ref(),
         slot,
         GameMode::Shell,
         RestoreTemplateCatalog {
@@ -107,9 +109,9 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
             let mut malformed_c = saves
                 .load_game_snapshot("held_a")
                 .expect("actual archive decoder C");
-            // Exercise the real snapshot version admission after the real map load,
+            // Exercise real snapshot validation failure after the real map load,
             // rather than injecting a closure which pretends restoration failed.
-            malformed_c.snapshot.version = u32::MAX;
+            malformed_c.snapshot.audio_policy.policy.volumes.sound = f32::NAN;
             live.frame = 99;
             let before = crate::authoritative_world::AuthorityProbe::capture(&live, 0);
             let live_services = Arc::clone(&live.world_services);
@@ -141,14 +143,14 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
             let failure = match peer.with_own_services(|| {
                 stage_decoded(&mut saves, malformed_c, &live, "malformed_c")
             }) {
-                Ok(_) => panic!("unsupported actual snapshot version must reject"),
+                Ok(_) => panic!("malformed actual snapshot must reject"),
                 Err(failure) => failure,
             };
             assert!(
                 failure.retained_logic.is_none(),
                 "real failed-candidate cleanup must complete"
             );
-            assert!(failure.reason.contains("version"), "{}", failure.reason);
+            assert!(!failure.reason.is_empty(), "{}", failure.reason);
             assert_eq!(
                 crate::authoritative_world::AuthorityProbe::capture(&live, 0),
                 before,

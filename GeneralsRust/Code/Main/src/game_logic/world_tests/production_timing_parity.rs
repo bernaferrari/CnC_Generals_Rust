@@ -695,7 +695,7 @@ fn worker_modifier_save_restore_and_foreign_reset_keep_exact_identity() {
                 snapshot.player_template_bindings[0].template_name,
                 "Owner48WorkerGeneral"
             );
-            let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+            let encoded = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
             let mut restored = production_restore_receiver(&source);
             builder
@@ -753,7 +753,7 @@ fn queued_duration_restore_continues_general_queue_at_cpp_frame77() {
             }
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
             let mut restored = production_restore_receiver(&source);
             builder
@@ -836,7 +836,7 @@ fn queued_duration_restore_keeps_upgrade_authored_frames_without_general_or_powe
             }
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
             let mut restored = production_restore_receiver(&source);
             register_test_upgrade(&mut restored, UPGRADE, "PLAYER", 40, 3);
@@ -934,7 +934,7 @@ fn queued_duration_restore_accepts_retained_inactive_controlling_player() {
                         .unwrap()
                         .owner_player_id = None;
                 }
-                let bytes = bincode_legacy::serialize(&saved).unwrap();
+                let bytes = generals_save::codec::encode(&saved).unwrap();
                 let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
                 let mut restored = production_restore_receiver(&source);
                 builder
@@ -1139,7 +1139,7 @@ fn queued_upgrade_restore_rejects_missing_definition_from_foreign_catalog() {
             let wallet = live.players[&0].effective_supplies();
             let builder = SnapshotBuilder::new();
             let saved = builder.create_world_snapshot(&live).unwrap();
-            let bytes = bincode_legacy::serialize(&saved).unwrap();
+            let bytes = generals_save::codec::encode(&saved).unwrap();
             let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
             let (mut foreign, foreign_producer) = production_world("Owner48ForeignGeneral");
             assert_eq!(foreign_producer, producer);
@@ -1219,7 +1219,7 @@ fn queued_upgrade_restore_preserves_authored_zero_and_fractional_continuation() 
                 }
                 let builder = SnapshotBuilder::new();
                 let snapshot = builder.create_world_snapshot(&source).unwrap();
-                let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+                let bytes = generals_save::codec::encode(&snapshot).unwrap();
                 let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
                 let mut restored = production_restore_receiver(&source);
                 register_upgrade_restore_rule(&mut restored, name, "PLAYER", paid_cost, seconds);
@@ -1319,7 +1319,7 @@ fn queued_upgrade_restore_cancellation_ignores_same_name_object_power() {
             }
             let builder = SnapshotBuilder::new();
             let saved = builder.create_world_snapshot(&source).unwrap();
-            let bytes = bincode_legacy::serialize(&saved).unwrap();
+            let bytes = generals_save::codec::encode(&saved).unwrap();
             let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
             let mut restored = production_restore_receiver(&source);
             register_upgrade_restore_rule(&mut restored, NAME, "PLAYER", 37, 1.25);
