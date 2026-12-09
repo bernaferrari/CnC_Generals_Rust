@@ -199,7 +199,7 @@ fn active_facades_follow_interleaved_owners_when_process_slot_is_empty() {
     let bootstrap_difficulty = TheScriptEngine::get_global_difficulty();
     let _bootstrap = BootstrapDifficultyRestore::set(bootstrap_difficulty);
     let mut first = engine_with_owner_flag("facade-first", crate::player::GameDifficulty::Easy);
-    let mut second = engine_with_owner_flag("facade-second", crate::player::GameDifficulty::Brutal);
+    let mut second = engine_with_owner_flag("facade-second", crate::player::GameDifficulty::Hard);
 
     assert_eq!(
         drive_owner(&mut first, "facade-first", "facade-second", 2),
@@ -233,7 +233,7 @@ fn active_facades_ignore_foreign_slot_then_standalone_calls_fall_back_to_it() {
     let _bootstrap = BootstrapDifficultyRestore::set(bootstrap_difficulty);
     let foreign = engine_with_owner_flag("foreign-only", crate::player::GameDifficulty::Easy);
     let _foreign_slot = ScriptEngineSlotRestore::install(Some(foreign));
-    let mut driving = engine_with_owner_flag("driving-only", crate::player::GameDifficulty::Brutal);
+    let mut driving = engine_with_owner_flag("driving-only", crate::player::GameDifficulty::Hard);
 
     assert_eq!(
         drive_owner(&mut driving, "driving-only", "foreign-only", 3),

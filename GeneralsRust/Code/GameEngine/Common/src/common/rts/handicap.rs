@@ -386,23 +386,6 @@ impl Handicap {
         handicap
     }
 
-    /// Create a handicap preset for Brutal difficulty (extreme player disadvantage)
-    ///
-    /// Brutal mode significantly increases costs and build times, designed for
-    /// the most challenging gameplay experience.
-    pub fn preset_brutal() -> Self {
-        let mut handicap = Self::new();
-
-        // Buildings are significantly more expensive and slower
-        handicap.set_handicap(HandicapType::BuildCost, ThingType::Buildings, 1.5);
-        handicap.set_handicap(HandicapType::BuildTime, ThingType::Buildings, 1.5);
-
-        // Generic units also face steep penalties
-        handicap.set_handicap(HandicapType::BuildCost, ThingType::Generic, 1.35);
-        handicap.set_handicap(HandicapType::BuildTime, ThingType::Generic, 1.35);
-
-        handicap
-    }
 
     /// Create a handicap from a Dict configuration
     ///
@@ -612,29 +595,6 @@ mod tests {
         );
     }
 
-    /// Test: Brutal difficulty preset
-    #[test]
-    fn test_preset_brutal() {
-        let handicap = Handicap::preset_brutal();
-
-        // Brutal mode should have significantly increased costs and build times
-        assert_eq!(
-            handicap.get_handicap_direct(HandicapType::BuildCost, ThingType::Buildings),
-            1.5
-        );
-        assert_eq!(
-            handicap.get_handicap_direct(HandicapType::BuildTime, ThingType::Buildings),
-            1.5
-        );
-        assert_eq!(
-            handicap.get_handicap_direct(HandicapType::BuildCost, ThingType::Generic),
-            1.35
-        );
-        assert_eq!(
-            handicap.get_handicap_direct(HandicapType::BuildTime, ThingType::Generic),
-            1.35
-        );
-    }
 
     /// Test: from_dict constructor
     #[test]

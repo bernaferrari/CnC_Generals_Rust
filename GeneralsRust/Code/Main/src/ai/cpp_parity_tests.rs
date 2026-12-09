@@ -160,10 +160,6 @@ fn aidata_timing_constants_match_retail_defaults() {
     assert!((AIPlayer::TEAMS_WEALTHY_RATE - 2.0).abs() < 1e-5);
     assert!((AIPlayer::TEAMS_POOR_RATE - 0.6).abs() < 1e-5);
     assert!((AIPlayer::TEAM_RESOURCES_TO_START - 0.1).abs() < 1e-5);
-    // setAIDifficulty does not rewrite TeamSeconds; modifiers stay unused there.
-    assert!((AIDifficulty::Easy.get_build_delay_modifier() - 2.0).abs() < 1e-5);
-    assert!((AIDifficulty::Medium.get_build_delay_modifier() - 1.0).abs() < 1e-5);
-    assert!((AIDifficulty::Hard.get_build_delay_modifier() - 0.7).abs() < 1e-5);
 }
 
 #[test]

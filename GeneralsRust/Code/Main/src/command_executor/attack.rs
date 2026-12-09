@@ -1045,7 +1045,7 @@ impl crate::game_logic::GameLogic {
                 }
                 best.map(|(id, _)| id)
             }
-            AIDifficulty::Hard | AIDifficulty::Brutal => live.first().map(|(id, _, _)| *id),
+            AIDifficulty::Hard => live.first().map(|(id, _, _)| *id),
         }
     }
 

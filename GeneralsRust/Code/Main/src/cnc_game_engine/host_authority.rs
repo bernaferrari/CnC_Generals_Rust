@@ -1376,7 +1376,7 @@ impl CnCGameEngine {
         match difficulty {
             crate::ai::AIDifficulty::Easy => GameDifficulty::Easy,
             crate::ai::AIDifficulty::Medium => GameDifficulty::Medium,
-            crate::ai::AIDifficulty::Hard | crate::ai::AIDifficulty::Brutal => GameDifficulty::Hard,
+            crate::ai::AIDifficulty::Hard => GameDifficulty::Hard,
         }
     }
 

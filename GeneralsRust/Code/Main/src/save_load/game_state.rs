@@ -102,7 +102,6 @@ impl GameStateManager {
                 crate::ai::AIDifficulty::Easy => GameDifficulty::Easy,
                 crate::ai::AIDifficulty::Medium => GameDifficulty::Medium,
                 crate::ai::AIDifficulty::Hard => GameDifficulty::Hard,
-                crate::ai::AIDifficulty::Brutal => GameDifficulty::Hard, // Map Brutal to Hard
             },
             save_type,
         };

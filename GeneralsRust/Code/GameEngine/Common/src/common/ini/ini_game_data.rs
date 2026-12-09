@@ -56,7 +56,6 @@ pub enum Difficulty {
     Easy,
     Normal,
     Hard,
-    Brutal,
 }
 
 pub use generals_game_domain::body::BodyDamageType;

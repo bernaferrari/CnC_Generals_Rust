@@ -469,7 +469,6 @@ impl TheGameLogic {
         match difficulty {
             0 => crate::system::game_initialization::GameDifficulty::Easy,
             2 => crate::system::game_initialization::GameDifficulty::Hard,
-            3 => crate::system::game_initialization::GameDifficulty::Brutal,
             _ => crate::system::game_initialization::GameDifficulty::Normal,
         }
     }

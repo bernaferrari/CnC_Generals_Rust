@@ -78,7 +78,6 @@ pub enum GameDifficulty {
     Easy = 0,
     Normal = 1,
     Hard = 2,
-    Brutal = 3,
 }
 
 impl From<generals_sim::scripting::frame::AIDifficulty> for GameDifficulty {
@@ -88,7 +87,6 @@ impl From<generals_sim::scripting::frame::AIDifficulty> for GameDifficulty {
             AIDifficulty::Easy => Self::Easy,
             AIDifficulty::Medium => Self::Normal,
             AIDifficulty::Hard => Self::Hard,
-            AIDifficulty::Brutal => Self::Brutal,
         }
     }
 }
@@ -99,7 +97,6 @@ impl From<GameDifficulty> for generals_sim::scripting::frame::AIDifficulty {
             GameDifficulty::Easy => Self::Easy,
             GameDifficulty::Normal => Self::Medium,
             GameDifficulty::Hard => Self::Hard,
-            GameDifficulty::Brutal => Self::Brutal,
         }
     }
 }

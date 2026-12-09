@@ -83,7 +83,6 @@ impl AIPlayer {
             construction_priorities: Vec::new(),
             threat_assessment: ThreatAssessment::default(),
             strategic_decision_maker: StrategicDecisionMaker::new(),
-            difficulty_handler: DifficultyHandler::new(to_ai_difficulty(difficulty), "USA"),
             build_order_optimizer: BuildOrderOptimizer::new(),
             threat_system: ThreatAssessmentSystem::new(),
         }
@@ -183,12 +182,9 @@ impl AIPlayer {
             return Ok(());
         }
 
-        let attack_ratio = match self.difficulty {
-            GameDifficulty::Easy => 1.5,
-            GameDifficulty::Normal => 1.0,
-            GameDifficulty::Hard => 0.7,
-            GameDifficulty::Brutal => 0.5,
-        };
+        // C++ has no difficulty-scaled attack gate; skirmish attacks come
+        // from team OnCreate scripts.  This host residual uses a flat ratio.
+        let attack_ratio = 1.0;
 
         if strength >= threat * attack_ratio {
             self.launch_attack()?;

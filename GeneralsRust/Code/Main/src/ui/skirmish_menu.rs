@@ -23,7 +23,6 @@ pub enum PlayerType {
     EasyAI,
     MediumAI,
     HardAI,
-    BrutalAI,
     Closed,
 }
 
@@ -533,8 +532,7 @@ impl SkirmishMenu {
             PlayerType::Open => PlayerType::EasyAI,
             PlayerType::EasyAI => PlayerType::MediumAI,
             PlayerType::MediumAI => PlayerType::HardAI,
-            PlayerType::HardAI => PlayerType::BrutalAI,
-            PlayerType::BrutalAI => PlayerType::Human,
+            PlayerType::HardAI => PlayerType::Human,
             PlayerType::Human => PlayerType::Closed,
             PlayerType::Closed => PlayerType::Open,
         };
@@ -730,7 +728,6 @@ impl Renderable for SkirmishMenu {
                 PlayerType::EasyAI => Self::text("skirmish.slot_easy_ai", "Easy AI"),
                 PlayerType::MediumAI => Self::text("skirmish.slot_medium_ai", "Medium AI"),
                 PlayerType::HardAI => Self::text("skirmish.slot_hard_ai", "Hard AI"),
-                PlayerType::BrutalAI => Self::text("skirmish.slot_brutal_ai", "Brutal AI"),
                 PlayerType::Closed => Self::text("skirmish.slot_closed", "Closed"),
             };
 

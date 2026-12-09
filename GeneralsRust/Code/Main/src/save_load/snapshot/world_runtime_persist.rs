@@ -485,7 +485,6 @@ fn capture_world_runtime_impl(
             crate::ai::AIDifficulty::Easy => 0,
             crate::ai::AIDifficulty::Medium => 1,
             crate::ai::AIDifficulty::Hard => 2,
-            crate::ai::AIDifficulty::Brutal => 3,
         };
         persist.script_engine_tail = Some(tail);
     }

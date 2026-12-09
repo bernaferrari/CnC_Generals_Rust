@@ -243,7 +243,7 @@ impl AIPlayer {
                         desired = match self.difficulty {
                             GameDifficulty::Easy => info.easy,
                             GameDifficulty::Normal => info.normal,
-                            GameDifficulty::Hard | GameDifficulty::Brutal => info.hard,
+                            GameDifficulty::Hard => info.hard,
                         };
                         break;
                     }

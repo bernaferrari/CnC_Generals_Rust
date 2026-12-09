@@ -20,10 +20,8 @@
 use super::SkillSet;
 use generals_sim::ai_economy::*;
 use generals_sim::time::LOGIC_HZ as LOGICFRAMES_PER_SECOND;
-use crate::ai::modules::GameDifficulty as AiGameDifficulty;
 use crate::ai::modules::{
-    BuildOrderOptimizer, DifficultyHandler, StrategicDecision, StrategicDecisionMaker,
-    ThreatAssessmentSystem,
+    BuildOrderOptimizer, StrategicDecision, StrategicDecisionMaker, ThreatAssessmentSystem,
 };
 use crate::ai::{AI, AiError, AiGroup, AttitudeType, ScienceType, the_ai};
 use crate::ai::{CommandSourceType, GuardMode};
@@ -58,16 +56,6 @@ use std::sync::{Arc, RwLock};
 #[inline]
 pub(crate) fn dual_world_registry_unavailable() -> bool {
     OBJECT_REGISTRY.is_empty()
-}
-
-/// Convert the public GameDifficulty (from player module) to the AI-specific enum
-pub(crate) fn to_ai_difficulty(diff: GameDifficulty) -> AiGameDifficulty {
-    match diff {
-        GameDifficulty::Easy => AiGameDifficulty::Easy,
-        GameDifficulty::Normal => AiGameDifficulty::Normal,
-        GameDifficulty::Hard => AiGameDifficulty::Hard,
-        GameDifficulty::Brutal => AiGameDifficulty::Brutal,
-    }
 }
 
 mod interface;

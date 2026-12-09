@@ -79,7 +79,6 @@ impl generals_sim::team::TeamProductionConditionHost for MainTeamProductionCondi
             gamelogic::player::GameDifficulty::Easy => Difficulty::Easy,
             gamelogic::player::GameDifficulty::Normal => Difficulty::Normal,
             gamelogic::player::GameDifficulty::Hard => Difficulty::Hard,
-            gamelogic::player::GameDifficulty::Brutal => Difficulty::Brutal,
         }
     }
 }

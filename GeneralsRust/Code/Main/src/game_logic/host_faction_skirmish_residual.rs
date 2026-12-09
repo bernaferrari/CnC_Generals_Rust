@@ -465,7 +465,7 @@ pub fn human_solo_health_bonus_for_difficulty(diff: AIDifficulty) -> f32 {
     match diff {
         AIDifficulty::Easy => HUMAN_SOLO_HEALTH_BONUS_EASY,
         AIDifficulty::Medium => HUMAN_SOLO_HEALTH_BONUS_NORMAL,
-        AIDifficulty::Hard | AIDifficulty::Brutal => HUMAN_SOLO_HEALTH_BONUS_HARD,
+        AIDifficulty::Hard => HUMAN_SOLO_HEALTH_BONUS_HARD,
     }
 }
 
@@ -478,7 +478,7 @@ pub fn solo_weapon_bonus_condition(is_human: bool, difficulty: AIDifficulty) -> 
     let diff_idx = match difficulty {
         AIDifficulty::Easy => 0u8,
         AIDifficulty::Medium => 1,
-        AIDifficulty::Hard | AIDifficulty::Brutal => 2,
+        AIDifficulty::Hard => 2,
     };
     let base = if is_human {
         WEAPON_BONUS_SOLO_HUMAN_EASY_ORDINAL
@@ -637,7 +637,7 @@ pub fn resource_gatherers_for_side_difficulty(side: &str, diff: AIDifficulty) ->
     Some(match diff {
         AIDifficulty::Easy => info.resource_gatherers_easy,
         AIDifficulty::Medium => info.resource_gatherers_normal,
-        AIDifficulty::Hard | AIDifficulty::Brutal => info.resource_gatherers_hard,
+        AIDifficulty::Hard => info.resource_gatherers_hard,
     })
 }
 
@@ -863,17 +863,14 @@ mod tests {
                 && (human_solo_health_bonus_for_difficulty(AIDifficulty::Easy) - 1.50).abs() < 0.001
                 && (human_solo_health_bonus_for_difficulty(AIDifficulty::Medium) - 1.00).abs() < 0.001
                 && (human_solo_health_bonus_for_difficulty(AIDifficulty::Hard) - 0.80).abs() < 0.001
-                && (human_solo_health_bonus_for_difficulty(AIDifficulty::Brutal) - 0.80).abs() < 0.001
                 && HUMAN_SOLO_HEALTH_BONUS_EASY > HUMAN_SOLO_HEALTH_BONUS_NORMAL
                 && HUMAN_SOLO_HEALTH_BONUS_NORMAL > HUMAN_SOLO_HEALTH_BONUS_HARD
                 && solo_weapon_bonus_condition(true, AIDifficulty::Easy) == 16
                 && solo_weapon_bonus_condition(true, AIDifficulty::Medium) == 17
                 && solo_weapon_bonus_condition(true, AIDifficulty::Hard) == 18
-                && solo_weapon_bonus_condition(true, AIDifficulty::Brutal) == 18
                 && solo_weapon_bonus_condition(false, AIDifficulty::Easy) == 19
                 && solo_weapon_bonus_condition(false, AIDifficulty::Medium) == 20
                 && solo_weapon_bonus_condition(false, AIDifficulty::Hard) == 21
-                && solo_weapon_bonus_condition(false, AIDifficulty::Brutal) == 21
         });
     }
 
@@ -885,7 +882,7 @@ mod tests {
                 && resource_gatherers_for_side_difficulty(SIDE_AMERICA, AIDifficulty::Medium) == Some(2)
                 && resource_gatherers_for_side_difficulty(SIDE_CHINA, AIDifficulty::Hard) == Some(2)
                 && resource_gatherers_for_side_difficulty(SIDE_GLA, AIDifficulty::Easy) == Some(5)
-                && resource_gatherers_for_side_difficulty(SIDE_GLA_TOXIN, AIDifficulty::Brutal) == Some(5)
+                && resource_gatherers_for_side_difficulty(SIDE_GLA_TOXIN, AIDifficulty::Hard) == Some(5)
                 && resource_gatherers_for_side_difficulty(SIDE_AMERICA_AIRFORCE, AIDifficulty::Easy)
                     == Some(2)
                 // Base defense residual anchors.

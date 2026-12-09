@@ -57,7 +57,6 @@ impl AIManager {
                 AIDifficulty::Easy => "Easy",
                 AIDifficulty::Medium => "Medium",
                 AIDifficulty::Hard => "Hard",
-                AIDifficulty::Brutal => "Brutal",
             }
         );
     }
@@ -468,7 +467,6 @@ impl AIManager {
             AIDifficulty::Easy => "Easy",
             AIDifficulty::Medium => "Medium",
             AIDifficulty::Hard => "Hard",
-            AIDifficulty::Brutal => "Brutal",
         }
     }
 
@@ -480,7 +478,7 @@ impl AIManager {
         } else if value.eq_ignore_ascii_case("hard") {
             Some(AIDifficulty::Hard)
         } else if value.eq_ignore_ascii_case("brutal") {
-            Some(AIDifficulty::Brutal)
+            Some(AIDifficulty::Hard)
         } else {
             None
         }
@@ -585,13 +583,12 @@ impl AIManager {
             return None;
         }
 
-        let mut counts = [0usize; 4]; // Easy, Medium, Hard, Brutal
+        let mut counts = [0usize; 3]; // Easy, Medium, Hard
         for ai_player in self.ai_players.values() {
             let idx = match ai_player.difficulty {
                 AIDifficulty::Easy => 0,
                 AIDifficulty::Medium => 1,
                 AIDifficulty::Hard => 2,
-                AIDifficulty::Brutal => 3,
             };
             counts[idx] += 1;
         }
@@ -607,8 +604,7 @@ impl AIManager {
         Some(match best_idx {
             0 => AIDifficulty::Easy,
             1 => AIDifficulty::Medium,
-            2 => AIDifficulty::Hard,
-            _ => AIDifficulty::Brutal,
+            _ => AIDifficulty::Hard,
         })
     }
 

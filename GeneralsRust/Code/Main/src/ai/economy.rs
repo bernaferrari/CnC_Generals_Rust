@@ -42,7 +42,6 @@ impl AIPlayer {
                 AIDifficulty::Easy => 500,
                 AIDifficulty::Medium => 800,
                 AIDifficulty::Hard => 1200,
-                AIDifficulty::Brutal => 1500,
             };
             player.resources.supplies < resource_threshold
         } else {

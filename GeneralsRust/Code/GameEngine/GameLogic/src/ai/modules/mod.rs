@@ -29,7 +29,6 @@ pub mod worker_ai;
 
 // Strategic AI modules
 pub mod build_order;
-pub mod difficulty_handling;
 pub mod strategic_decision;
 pub mod threat_assessment;
 
@@ -46,9 +45,6 @@ pub use wander_ai::WanderAIUpdate;
 pub use worker_ai::WorkerAIUpdate;
 
 pub use build_order::BuildOrderOptimizer;
-pub use difficulty_handling::{
-    AISkillSet, DifficultyAdjustedParams, DifficultyHandler, DifficultyModifiers, GameDifficulty,
-};
 pub use strategic_decision::{
     AttackTiming, ExpansionStrategy, GamePhase, ResourceManagementStrategy, StrategicDecision,
     StrategicDecisionMaker, StrategicStance,

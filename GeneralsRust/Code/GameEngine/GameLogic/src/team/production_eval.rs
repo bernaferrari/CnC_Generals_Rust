@@ -54,7 +54,6 @@ impl TeamProductionConditionHost for LegacyTeamProductionConditionHost {
             crate::player::GameDifficulty::Easy => Difficulty::Easy,
             crate::player::GameDifficulty::Normal => Difficulty::Normal,
             crate::player::GameDifficulty::Hard => Difficulty::Hard,
-            crate::player::GameDifficulty::Brutal => Difficulty::Brutal,
         }
     }
 }

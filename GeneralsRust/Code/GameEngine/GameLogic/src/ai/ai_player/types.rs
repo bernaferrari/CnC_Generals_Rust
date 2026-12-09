@@ -76,9 +76,6 @@ pub struct AIPlayer {
     /// Strategic decision maker (new integrated system)
     pub(super) strategic_decision_maker: StrategicDecisionMaker,
 
-    /// Difficulty handler (new integrated system)
-    pub(super) difficulty_handler: DifficultyHandler,
-
     /// Build order optimizer (new integrated system)
     pub(super) build_order_optimizer: BuildOrderOptimizer,
 

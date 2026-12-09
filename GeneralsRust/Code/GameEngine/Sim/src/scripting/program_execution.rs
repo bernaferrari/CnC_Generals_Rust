@@ -41,7 +41,7 @@ impl From<generals_game_domain::AIDifficulty> for ScriptDifficulty {
         match difficulty {
             AIDifficulty::Easy => Self::Easy,
             AIDifficulty::Medium => Self::Normal,
-            AIDifficulty::Hard | AIDifficulty::Brutal => Self::Hard,
+            AIDifficulty::Hard => Self::Hard,
         }
     }
 }

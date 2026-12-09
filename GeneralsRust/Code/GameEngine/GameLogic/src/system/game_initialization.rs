@@ -80,7 +80,6 @@ pub enum GameDifficulty {
     Easy,
     Normal,
     Hard,
-    Brutal,
 }
 
 impl From<GameDifficulty> for Difficulty {
@@ -89,7 +88,6 @@ impl From<GameDifficulty> for Difficulty {
             GameDifficulty::Easy => Difficulty::Easy,
             GameDifficulty::Normal => Difficulty::Normal,
             GameDifficulty::Hard => Difficulty::Hard,
-            GameDifficulty::Brutal => Difficulty::Brutal,
         }
     }
 }
@@ -99,7 +97,6 @@ fn skirmish_difficulty_from_int(value: i32) -> Option<Difficulty> {
         0 => Some(Difficulty::Easy),
         1 => Some(Difficulty::Normal),
         2 => Some(Difficulty::Hard),
-        3 => Some(Difficulty::Brutal),
         _ => None,
     }
 }
@@ -1208,7 +1205,6 @@ impl GameInitializer {
                 Difficulty::Easy => LogicGameDifficulty::Easy,
                 Difficulty::Normal => LogicGameDifficulty::Normal,
                 Difficulty::Hard => LogicGameDifficulty::Hard,
-                Difficulty::Brutal => LogicGameDifficulty::Brutal,
             };
             logic_player.set_difficulty(base_logic_diff);
             if let Some(player_diff) = system_player.skirmish_difficulty {
@@ -1216,8 +1212,7 @@ impl GameInitializer {
                     Difficulty::Easy => LogicGameDifficulty::Easy,
                     Difficulty::Normal => LogicGameDifficulty::Normal,
                     Difficulty::Hard => LogicGameDifficulty::Hard,
-                    Difficulty::Brutal => LogicGameDifficulty::Brutal,
-                };
+                    };
                 logic_player.set_difficulty(logic_diff);
             }
 
@@ -1996,7 +1991,6 @@ mod tests {
         assert_eq!(Difficulty::from(GameDifficulty::Easy), Difficulty::Easy);
         assert_eq!(Difficulty::from(GameDifficulty::Normal), Difficulty::Normal);
         assert_eq!(Difficulty::from(GameDifficulty::Hard), Difficulty::Hard);
-        assert_eq!(Difficulty::from(GameDifficulty::Brutal), Difficulty::Brutal);
     }
 }
 

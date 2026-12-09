@@ -3127,7 +3127,7 @@ impl GameLogic {
         let diff_idx = match difficulty {
             crate::ai::AIDifficulty::Easy => 0,
             crate::ai::AIDifficulty::Medium => 1,
-            crate::ai::AIDifficulty::Hard | crate::ai::AIDifficulty::Brutal => 2,
+            crate::ai::AIDifficulty::Hard => 2,
         };
         let health_factor = self.solo_player_health_bonus_for_difficulty[type_idx][diff_idx];
         let solo = crate::game_logic::host_faction_skirmish_residual::solo_weapon_bonus_condition(

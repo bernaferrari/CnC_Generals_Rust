@@ -55,7 +55,6 @@ pub enum MissionDifficulty {
     Easy,
     Normal,
     Hard,
-    Brutal,
 }
 
 impl MissionDifficulty {
@@ -64,7 +63,6 @@ impl MissionDifficulty {
             MissionDifficulty::Easy => "Easy",
             MissionDifficulty::Normal => "Normal",
             MissionDifficulty::Hard => "Hard",
-            MissionDifficulty::Brutal => "Brutal",
         }
     }
 
@@ -73,7 +71,6 @@ impl MissionDifficulty {
             MissionDifficulty::Easy => 0.8,
             MissionDifficulty::Normal => 1.0,
             MissionDifficulty::Hard => 1.2,
-            MissionDifficulty::Brutal => 1.5,
         }
     }
 }

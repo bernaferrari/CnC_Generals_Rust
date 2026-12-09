@@ -1208,7 +1208,6 @@ impl TheScriptEngine {
             0 => crate::player::GameDifficulty::Easy,
             1 => crate::player::GameDifficulty::Normal,
             2 => crate::player::GameDifficulty::Hard,
-            3 => crate::player::GameDifficulty::Brutal,
             _ => crate::player::GameDifficulty::Normal,
         };
         let _ = crate::scripting::engine::with_script_engine_mut(|engine| {

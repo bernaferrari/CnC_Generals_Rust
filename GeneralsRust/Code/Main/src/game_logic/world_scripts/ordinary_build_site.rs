@@ -86,6 +86,7 @@ impl GameLogic {
             return Ok(None);
         };
         let team = owner.team;
+        let skirmish = owner.map_side.is_skirmish_ai;
         position.y += self.raw_terrain_ground_height_at(position);
         let legal = |candidate, options, effects: &mut ScriptPresentationEffects<'_>| {
             self.legal_build_code_at_angle_with_player(
@@ -109,7 +110,7 @@ impl GameLogic {
         }
         if !legal(position, full, effects) {
             if let Some(nearby) =
-                wiggle_ordinary_build_position(position, 5, |site| legal(site, full, effects))
+                wiggle_dozer_build_position(position, skirmish, |site| legal(site, full, effects))
             {
                 position = nearby;
             } else if !legal(position, enemy_only, effects) {
@@ -326,6 +327,85 @@ fn wiggle_ordinary_build_position(
                 }
             }
         }
+    }
+    None
+}
+
+/// AIPlayer.cpp:529-575 dozer relocation walk, ported exactly.
+///
+/// Non-skirmish scans `posOffset` 0,2,4,6,8 cells (limit 10 cells).
+/// Skirmish bumps `posOffset` an extra 2 cells inside the loop, so the scan
+/// runs 2,6,10,...,118 cells out to a 120-cell limit on a sparser grid, and
+/// every scan position shifts one extra cell along the scan direction.
+/// The opposite-edge hit is only honored when the scan line ends there —
+/// the C++ loop does not break on it, so a later same-line failure
+/// overwrites the hit.  All of that is observable and preserved here.
+fn wiggle_dozer_build_position(
+    position: Vec3,
+    skirmish: bool,
+    mut legal: impl FnMut(Vec3) -> bool,
+) -> Option<Vec3> {
+    let cell = generals_sim::pathfinding::PATHFIND_CELL_SIZE_F;
+    let limit = if skirmish { 120.0 * cell } else { 10.0 * cell };
+    let mut pos_offset = 0.0f32;
+    while pos_offset < limit {
+        if skirmish {
+            pos_offset += 2.0 * cell;
+        }
+        let offset = pos_offset / 2.0;
+        let mut found: Option<Vec3> = None;
+
+        // Horizontal edges: z = pos.z - offset, scanning x across, probing
+        // the opposite edge at z + posOffset after each failure.
+        let z_edge = position.z - offset;
+        let mut x = position.x - offset;
+        while x <= position.x + offset {
+            if skirmish {
+                x += cell;
+            }
+            let site = Vec3::new(x, position.y, z_edge);
+            if legal(site) {
+                found = Some(site);
+                break;
+            }
+            // C++ does not break on an opposite-edge hit; the next scan
+            // step overwrites it unless the scan line ends here.
+            let opposite = Vec3::new(x, position.y, z_edge + pos_offset);
+            if legal(opposite) {
+                found = Some(opposite);
+            } else {
+                found = None;
+            }
+            x += cell;
+        }
+
+        // Vertical edges: x = pos.x - offset, scanning z across.
+        if found.is_none() {
+            let x_edge = position.x - offset;
+            let mut z = position.z - offset;
+            while z <= position.z + offset {
+                if skirmish {
+                    z += cell;
+                }
+                let site = Vec3::new(x_edge, position.y, z);
+                if legal(site) {
+                    found = Some(site);
+                    break;
+                }
+                let opposite = Vec3::new(x_edge + pos_offset, position.y, z);
+                if legal(opposite) {
+                    found = Some(opposite);
+                } else {
+                    found = None;
+                }
+                z += cell;
+            }
+        }
+
+        if found.is_some() {
+            return found;
+        }
+        pos_offset += 2.0 * cell;
     }
     None
 }

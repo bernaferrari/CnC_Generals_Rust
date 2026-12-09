@@ -261,7 +261,8 @@ fn default_random_and_duplicate_indices_resolve_once_on_receiving_admission() {
             );
             menu.cycle_slot_player_type(1);
             menu.cycle_slot_player_type(1);
-            assert_eq!(menu.slots[1].player_type, PlayerType::BrutalAI);
+            menu.cycle_slot_player_type(1);
+            assert_eq!(menu.slots[1].player_type, PlayerType::HardAI);
             assert!(menu.select_slot_color(0, 0));
             assert!(menu.select_slot_color(1, 0));
             let UIEvent::StartGame {
@@ -289,7 +290,7 @@ fn default_random_and_duplicate_indices_resolve_once_on_receiving_admission() {
             .unwrap();
             assert_eq!(
                 recorded.slots[1].ai_difficulty, 3,
-                "native Brutal remains original hard replay slot"
+                "native Hard remains original hard replay slot"
             );
         },
     );

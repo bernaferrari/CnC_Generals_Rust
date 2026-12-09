@@ -2156,7 +2156,7 @@ impl AIAttackSquadState {
                 }
                 best_id.and_then(|id| OBJECT_REGISTRY.get_object(id))
             }
-            crate::player::GameDifficulty::Hard | crate::player::GameDifficulty::Brutal => {
+            crate::player::GameDifficulty::Hard => {
                 object_ids
                     .first()
                     .and_then(|id| OBJECT_REGISTRY.get_object(*id))

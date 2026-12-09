@@ -154,7 +154,11 @@ impl AIPlayer {
         }
     }
 
-    /// Base interval seconds scaled by difficulty and wealth/poor rates.
+    /// Base interval seconds scaled by wealth/poor rates only.
+    ///
+    /// C++ AIPlayer.cpp:779-788/:814-823/:1702-1706: the structure and team
+    /// timers are `m_structureSeconds*FPS` / `m_teamSeconds*FPS`, divided only
+    /// by the poor/wealthy rate modifiers.  Difficulty never scales them.
     pub(super) fn scaled_interval_seconds(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -165,12 +169,11 @@ impl AIPlayer {
         if base_seconds <= 0.0 {
             return 0.0;
         }
-        let delay = self.difficulty.get_build_delay_modifier().max(0.01);
         let rate = self
             .resource_speed_rate(game_logic, for_structures)
             .max(0.01);
         // C++ rate multiplies speed → shorter wait when rate > 1.
-        (base_seconds * delay) / rate
+        base_seconds / rate
     }
 
     /// Calculate our military strength

@@ -353,7 +353,6 @@ pub enum GameDifficulty {
     Normal,
     Easy,
     Hard,
-    Brutal,
 }
 
 /// 3D Coordinate type for positions

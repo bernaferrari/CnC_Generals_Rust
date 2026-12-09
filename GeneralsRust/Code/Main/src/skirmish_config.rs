@@ -196,7 +196,6 @@ fn difficulty_from_player_type(t: PlayerType) -> Option<AIDifficulty> {
         PlayerType::EasyAI => Some(AIDifficulty::Easy),
         PlayerType::MediumAI => Some(AIDifficulty::Medium),
         PlayerType::HardAI => Some(AIDifficulty::Hard),
-        PlayerType::BrutalAI => Some(AIDifficulty::Brutal),
         _ => None,
     }
 }
@@ -206,7 +205,6 @@ fn difficulty_name(d: AIDifficulty) -> String {
         AIDifficulty::Easy => "Easy".into(),
         AIDifficulty::Medium => "Medium".into(),
         AIDifficulty::Hard => "Hard".into(),
-        AIDifficulty::Brutal => "Brutal".into(),
     }
 }
 
@@ -214,7 +212,7 @@ fn parse_difficulty(s: &str) -> AIDifficulty {
     match s.to_ascii_lowercase().as_str() {
         "easy" => AIDifficulty::Easy,
         "hard" => AIDifficulty::Hard,
-        "brutal" => AIDifficulty::Brutal,
+        "brutal" => AIDifficulty::Hard,
         _ => AIDifficulty::Medium,
     }
 }

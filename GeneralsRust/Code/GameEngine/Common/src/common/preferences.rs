@@ -71,7 +71,6 @@ pub enum Difficulty {
     Easy,
     Medium,
     Hard,
-    Brutal,
 }
 
 impl Default for Difficulty {

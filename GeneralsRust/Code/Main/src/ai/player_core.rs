@@ -1246,11 +1246,11 @@ impl AIPlayer {
         self.current_strategy = AIStrategy::EarlyGame;
         self.build_phase = AIBuildPhase::BaseConstruction;
 
-        // Retail AIData StructureSeconds=0 / TeamSeconds=10, scaled by difficulty.
-        let delay_modifier = self.difficulty.get_build_delay_modifier();
-        self.next_building_time =
-            self.last_update_time + (Self::STRUCTURE_SECONDS * delay_modifier);
-        self.next_team_time = self.last_update_time + (self.team_seconds * delay_modifier);
+        // Retail AIData StructureSeconds=0 / TeamSeconds=10.  C++ arms the
+        // first team at m_teamSeconds for every difficulty; difficulty never
+        // scales these timers.
+        self.next_building_time = self.last_update_time + Self::STRUCTURE_SECONDS;
+        self.next_team_time = self.last_update_time + self.team_seconds;
     }
 
     /// C++ `AISkirmishPlayer::acquireEnemy` (`AISkirmishPlayer.cpp:461-522`).

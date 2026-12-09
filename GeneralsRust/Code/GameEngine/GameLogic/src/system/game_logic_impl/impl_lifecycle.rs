@@ -887,7 +887,6 @@ impl GameLogic {
             let difficulty = match crate::helpers::TheScriptEngine::get_global_difficulty() {
                 0 => crate::system::game_initialization::GameDifficulty::Easy,
                 2 => crate::system::game_initialization::GameDifficulty::Hard,
-                3 => crate::system::game_initialization::GameDifficulty::Brutal,
                 _ => crate::system::game_initialization::GameDifficulty::Normal,
             };
 

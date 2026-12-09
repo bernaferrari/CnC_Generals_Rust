@@ -1387,7 +1387,7 @@ fn script_engine_xfer_tail_round_trips_freeze_timers_and_named_units() {
     get_named_object_tracker().clear().unwrap();
     let engine = ScriptEngine::new_in_published_world().unwrap();
     engine.do_freeze_time();
-    engine.set_global_difficulty(crate::player::GameDifficulty::Brutal);
+    engine.set_global_difficulty(crate::player::GameDifficulty::Hard);
     engine.start_end_game_timer();
     engine.set_current_track_name("Combat".into());
     engine.set_choose_victim_always_uses_normal(true);
@@ -1413,7 +1413,7 @@ fn script_engine_xfer_tail_round_trips_freeze_timers_and_named_units() {
 
     let restored = ScriptEngine::new_in_published_world().unwrap();
     restored.restore_xfer_tail(&tail);
-    assert_eq!(restored.get_global_difficulty(), crate::player::GameDifficulty::Brutal);
+    assert_eq!(restored.get_global_difficulty(), crate::player::GameDifficulty::Hard);
     assert!(restored.is_time_frozen_script());
     assert!(restored.is_game_ending());
     assert_eq!(restored.get_current_track_name(), "Combat");

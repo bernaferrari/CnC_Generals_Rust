@@ -204,7 +204,7 @@ impl GameLogic {
                         .is_some_and(|script| match difficulty {
                             AIDifficulty::Easy => script.easy,
                             AIDifficulty::Medium => script.normal,
-                            AIDifficulty::Hard | AIDifficulty::Brutal => script.hard,
+                            AIDifficulty::Hard => script.hard,
                         });
                     if !allowed {
                         state.always_false = true;

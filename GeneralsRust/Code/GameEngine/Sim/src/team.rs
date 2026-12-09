@@ -597,7 +597,7 @@ impl TeamPrototype {
         let ok_for_diff = match difficulty {
             Difficulty::Easy => script.easy,
             Difficulty::Normal => script.normal,
-            Difficulty::Hard | Difficulty::Brutal => script.hard,
+            Difficulty::Hard => script.hard,
         };
         if !ok_for_diff {
             rt.always_false = true;

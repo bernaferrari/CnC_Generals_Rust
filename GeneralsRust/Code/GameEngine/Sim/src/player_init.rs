@@ -53,7 +53,6 @@ pub enum Difficulty {
     Easy,
     Normal,
     Hard,
-    Brutal,
 }
 
 impl Difficulty {
@@ -64,7 +63,6 @@ impl Difficulty {
             Difficulty::Easy => 1.5,   // 50% more resources
             Difficulty::Normal => 1.0, // Normal resources
             Difficulty::Hard => 0.75,  // 25% less resources
-            Difficulty::Brutal => 0.5, // 50% less resources
         }
     }
 
@@ -75,7 +73,6 @@ impl Difficulty {
             Difficulty::Easy => 0.75,  // 25% faster
             Difficulty::Normal => 1.0, // Normal speed
             Difficulty::Hard => 1.25,  // 25% slower
-            Difficulty::Brutal => 1.5, // 50% slower
         }
     }
 }
@@ -575,7 +572,6 @@ mod tests {
         assert_eq!(Difficulty::Easy.get_resource_multiplier(), 1.5);
         assert_eq!(Difficulty::Normal.get_resource_multiplier(), 1.0);
         assert_eq!(Difficulty::Hard.get_resource_multiplier(), 0.75);
-        assert_eq!(Difficulty::Brutal.get_resource_multiplier(), 0.5);
     }
 
     #[test]

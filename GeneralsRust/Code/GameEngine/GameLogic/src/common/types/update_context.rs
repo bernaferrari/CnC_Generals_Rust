@@ -33,7 +33,6 @@ pub enum GameDifficulty {
     Easy,
     Medium,
     Hard,
-    Brutal,
 }
 
 impl Default for GameDifficulty {

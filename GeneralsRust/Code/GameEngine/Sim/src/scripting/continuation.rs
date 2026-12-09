@@ -20,7 +20,6 @@ pub const fn difficulty_to_wire(difficulty: AIDifficulty) -> i32 {
         AIDifficulty::Easy => 0,
         AIDifficulty::Medium => 1,
         AIDifficulty::Hard => 2,
-        AIDifficulty::Brutal => 3,
     }
 }
 
@@ -29,7 +28,6 @@ pub const fn difficulty_from_wire(ordinal: i32) -> Option<AIDifficulty> {
         0 => Some(AIDifficulty::Easy),
         1 => Some(AIDifficulty::Medium),
         2 => Some(AIDifficulty::Hard),
-        3 => Some(AIDifficulty::Brutal),
         _ => None,
     }
 }

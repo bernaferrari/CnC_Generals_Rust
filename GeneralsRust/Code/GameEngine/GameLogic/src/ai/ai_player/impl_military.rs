@@ -119,13 +119,9 @@ impl AIPlayer {
         let military_strength = self.military_state.total_military_strength;
         let enemy_strength = self.military_state.enemy_strength_estimate;
 
-        // Only attack if we have reasonable strength (difficulty affects this)
-        let strength_threshold = match self.difficulty {
-            GameDifficulty::Easy => 0.6,   // Easy AI needs 60% of enemy strength
-            GameDifficulty::Normal => 0.8, // Normal needs 80%
-            GameDifficulty::Hard => 1.0,   // Hard attacks at parity
-            GameDifficulty::Brutal => 1.2, // Brutal attacks when weaker
-        };
+        // C++ has no difficulty-scaled strength threshold; this host
+        // residual uses one flat value for every difficulty.
+        let strength_threshold = 0.8;
 
         if military_strength < enemy_strength * strength_threshold {
             // Not strong enough yet, keep building
@@ -362,15 +358,6 @@ impl AIPlayer {
             0.2 // Low pressure - economy is good
         };
 
-        // Difficulty affects economic pressure tolerance
-        // Easy AI more conservative, Hard AI more aggressive with spending
-        self.economic_state.economic_pressure *= match self.difficulty {
-            GameDifficulty::Easy => 1.3,   // More cautious
-            GameDifficulty::Normal => 1.0, // Standard
-            GameDifficulty::Hard => 0.8,   // More aggressive
-            GameDifficulty::Brutal => 0.6, // Very aggressive
-        };
-
         // Check for supply shortage (count active supply trucks)
         // This would scan player units for KINDOF_HARVESTER
         let active_harvesters = self.count_active_harvesters();
@@ -544,12 +531,9 @@ impl AIPlayer {
 
         // Early game (low resources, low military)
         if current_money < 2000 && military_strength < 50.0 {
-            return Ok(match self.difficulty {
-                GameDifficulty::Easy => AiStrategy::Turtle, // Play safe
-                GameDifficulty::Normal => AiStrategy::Economic, // Build economy
-                GameDifficulty::Hard => AiStrategy::Rush,   // Early pressure
-                GameDifficulty::Brutal => AiStrategy::Rush, // Aggressive start
-            });
+            // C++ picks no strategy by difficulty; the host residual uses
+            // one difficulty-independent choice.
+            return Ok(AiStrategy::Economic);
         }
 
         // Under heavy threat - defend
@@ -559,12 +543,8 @@ impl AIPlayer {
 
         // Strong military advantage - attack
         if military_strength > enemy_strength * 1.3 {
-            return Ok(match self.difficulty {
-                GameDifficulty::Easy => AiStrategy::Balanced, // Cautious attack
-                GameDifficulty::Normal => AiStrategy::Balanced, // Standard attack
-                GameDifficulty::Hard => AiStrategy::AllOut,   // Aggressive
-                GameDifficulty::Brutal => AiStrategy::AllOut, // Very aggressive
-            });
+            // Difficulty-independent, matching the absent C++ scaling.
+            return Ok(AiStrategy::Balanced);
         }
 
         // Good economy but weak military - tech rush

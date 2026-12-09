@@ -170,10 +170,10 @@ fn admit_stale_destination(logic: &mut GameLogic) {
     logic
         .create_object_for_player(ANCHORS[2], 3, Vec3::new(-2000.0, 0.0, 0.0))
         .unwrap();
-    logic.add_ai_opponent(3, Team::GLA, AIDifficulty::Brutal);
+    logic.add_ai_opponent(3, Team::GLA, AIDifficulty::Hard);
     assert_eq!(logic.host_ai_player_count(), 1);
     assert!(logic.is_host_ai_active(3));
-    assert_eq!(logic.host_ai_difficulty(3), Some(AIDifficulty::Brutal));
+    assert_eq!(logic.host_ai_difficulty(3), Some(AIDifficulty::Hard));
     assert_eq!(logic.snapshot_host_ai_players_for_save()[0].player_id, 3);
 }
 

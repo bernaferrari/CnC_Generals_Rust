@@ -194,7 +194,7 @@ impl GameLogic {
             .map_or(0, |info| match ai.difficulty {
                 AIDifficulty::Easy => info.easy,
                 AIDifficulty::Medium => info.normal,
-                AIDifficulty::Hard | AIDifficulty::Brutal => info.hard,
+                AIDifficulty::Hard => info.hard,
             })
             .wrapping_add(1);
         if let Some(building) = ai.building_queue.iter_mut()
