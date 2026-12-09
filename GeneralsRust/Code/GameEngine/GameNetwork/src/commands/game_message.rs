@@ -214,7 +214,7 @@ impl GameMessageArgumentValue {
         match self {
             Self::Integer(_) => 4,
             Self::Real(_) => 4,
-            Self::Boolean(_) => 4, // C++ pads bool to 4 bytes in union
+            Self::Boolean(_) => 1, // C++ NetPacket.cpp:880 writes sizeof(Bool) = 1 byte
             Self::ObjectID(_) => 4,
             Self::DrawableID(_) => 4,
             Self::TeamID(_) => 4,
@@ -222,7 +222,7 @@ impl GameMessageArgumentValue {
             Self::Pixel(_) => 8,        // 2 * i32
             Self::PixelRegion(_) => 16, // 4 * i32
             Self::Timestamp(_) => 4,
-            Self::WideChar(_) => 4, // C++ pads wchar to 4 bytes in union
+            Self::WideChar(_) => 2, // C++ NetPacket.cpp:902 writes sizeof(WideChar) = 2 bytes
         }
     }
 }
@@ -266,8 +266,8 @@ impl GameMessageArgument {
                 buffer.write_f32::<LittleEndian>(*val)?;
             }
             GameMessageArgumentValue::Boolean(val) => {
-                // C++ stores bool as 4 bytes (padded)
-                buffer.write_u32::<LittleEndian>(if *val { 1 } else { 0 })?;
+                // C++ NetPacket.cpp:880 writes sizeof(Bool) = 1 byte.
+                buffer.write_u8(if *val { 1 } else { 0 })?;
             }
             GameMessageArgumentValue::ObjectID(val) => {
                 buffer.write_u32::<LittleEndian>(*val)?;
@@ -298,8 +298,8 @@ impl GameMessageArgument {
                 buffer.write_u32::<LittleEndian>(*val)?;
             }
             GameMessageArgumentValue::WideChar(val) => {
-                // C++ stores wchar as 4 bytes (padded)
-                buffer.write_u32::<LittleEndian>(*val as u32)?;
+                // C++ NetPacket.cpp:902 writes sizeof(WideChar) = 2 bytes (Windows wchar_t).
+                buffer.write_u16::<LittleEndian>(*val)?;
             }
         }
 
@@ -319,7 +319,7 @@ impl GameMessageArgument {
                 GameMessageArgumentValue::Real(cursor.read_f32::<LittleEndian>()?)
             }
             GameMessageArgumentDataType::Boolean => {
-                let val = cursor.read_u32::<LittleEndian>()?;
+                let val = cursor.read_u8()?;
                 GameMessageArgumentValue::Boolean(val != 0)
             }
             GameMessageArgumentDataType::ObjectID => {
@@ -357,8 +357,8 @@ impl GameMessageArgument {
                 GameMessageArgumentValue::Timestamp(cursor.read_u32::<LittleEndian>()?)
             }
             GameMessageArgumentDataType::WideChar => {
-                let val = cursor.read_u32::<LittleEndian>()?;
-                GameMessageArgumentValue::WideChar(val as u16)
+                let val = cursor.read_u16::<LittleEndian>()?;
+                GameMessageArgumentValue::WideChar(val)
             }
             GameMessageArgumentDataType::Unknown => {
                 return Err(NetworkError::invalid_packet(format!(
@@ -391,8 +391,8 @@ impl GameMessageArgument {
                 GameMessageArgumentValue::Real(cursor.read_f32::<LittleEndian>()?)
             }
             GameMessageArgumentDataType::Boolean => {
-                bytes_read = 4;
-                let val = cursor.read_u32::<LittleEndian>()?;
+                bytes_read = 1;
+                let val = cursor.read_u8()?;
                 GameMessageArgumentValue::Boolean(val != 0)
             }
             GameMessageArgumentDataType::ObjectID => {
@@ -437,9 +437,9 @@ impl GameMessageArgument {
                 GameMessageArgumentValue::Timestamp(cursor.read_u32::<LittleEndian>()?)
             }
             GameMessageArgumentDataType::WideChar => {
-                bytes_read = 4;
-                let val = cursor.read_u32::<LittleEndian>()?;
-                GameMessageArgumentValue::WideChar(val as u16)
+                bytes_read = 2;
+                let val = cursor.read_u16::<LittleEndian>()?;
+                GameMessageArgumentValue::WideChar(val)
             }
             GameMessageArgumentDataType::Unknown => {
                 return Err(NetworkError::invalid_packet("unknown argument type"));
@@ -867,8 +867,9 @@ mod tests {
         let mut buffer = Vec::new();
         arg.serialize(&mut buffer).unwrap();
 
-        assert_eq!(buffer.len(), 5); // type + 4-byte padded bool
+        assert_eq!(buffer.len(), 2); // type (1) + C++ Bool (1)
         assert_eq!(buffer[0], 2); // Boolean type
+        assert_eq!(buffer[1], 1);
 
         let mut cursor = Cursor::new(buffer.as_slice());
         let deserialized = GameMessageArgument::deserialize(&mut cursor).unwrap();
@@ -878,6 +879,24 @@ mod tests {
         } else {
             panic!("Expected Boolean value");
         }
+    }
+
+    #[test]
+    fn test_argument_serialization_wide_char() {
+        let arg = GameMessageArgument::new(GameMessageArgumentValue::WideChar(0x0041));
+        let mut buffer = Vec::new();
+        arg.serialize(&mut buffer).unwrap();
+
+        assert_eq!(buffer.len(), 3); // type (1) + C++ WideChar u16 (2)
+        assert_eq!(buffer[0], 10); // WideChar type
+        assert_eq!(&buffer[1..3], &0x0041u16.to_le_bytes());
+
+        let mut cursor = Cursor::new(buffer.as_slice());
+        let deserialized = GameMessageArgument::deserialize(&mut cursor).unwrap();
+        assert!(matches!(
+            deserialized.value,
+            GameMessageArgumentValue::WideChar(0x0041)
+        ));
     }
 
     #[test]

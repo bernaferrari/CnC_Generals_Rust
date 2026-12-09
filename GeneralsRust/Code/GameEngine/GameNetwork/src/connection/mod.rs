@@ -41,9 +41,16 @@ fn pack_net_command(command: &NetCommand) -> NetworkResult<Vec<u8>> {
     Ok(crate::commands::cpp_compat_serialization::serialize_command_cpp_compat(&cmd_ref))
 }
 
+fn unpack_net_commands(data: &[u8]) -> NetworkResult<Vec<NetCommand>> {
+    crate::commands::cpp_compat_serialization::deserialize_commands_cpp_compat(data)
+        .map(|cmds| cmds.into_iter().map(|cmd| cmd.to_net_command()).collect())
+}
+
 fn unpack_net_command(data: &[u8]) -> NetworkResult<NetCommand> {
-    crate::commands::cpp_compat_serialization::deserialize_command_cpp_compat(data)
-        .map(|cmd| cmd.to_net_command())
+    unpack_net_commands(data)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| NetworkError::deserialization("empty command data"))
 }
 
 /// Mutable command-processing bookkeeping shared by the producers and consumers of
@@ -1062,87 +1069,89 @@ impl Connection {
             }
         };
 
-        let command: NetCommand = unpack_net_command(&payload)
+        let commands: Vec<NetCommand> = unpack_net_commands(&payload)
             .map_err(|e| NetworkError::generic(format!("failed to deserialize command: {}", e)))?;
 
-        let is_ack = matches!(
-            command.command_type,
-            NetCommandType::AckBoth | NetCommandType::AckStage1 | NetCommandType::AckStage2
-        );
+        for command in commands {
+            let is_ack = matches!(
+                command.command_type,
+                NetCommandType::AckBoth | NetCommandType::AckStage1 | NetCommandType::AckStage2
+            );
 
-        if let Some(layer) = &self.reliability {
-            if is_ack {
-                layer.process_acknowledgment(&command).await?;
-                self.sync_reliability_stats().await;
+            if let Some(layer) = &self.reliability {
+                if is_ack {
+                    layer.process_acknowledgment(&command).await?;
+                    self.sync_reliability_stats().await;
 
-                if let CommandPayload::Ack(data) = &command.payload {
-                    self.record_ack_latency(&data.command_id);
-                }
-            } else {
-                let ready_commands = layer.process_incoming(command).await?;
-                if !ready_commands.is_empty() {
-                    let mut commands_to_enqueue = Vec::new();
-                    for cmd in &ready_commands {
-                        if let Some(ctx) = &self.command_context {
-                            let result = ctx.handle_command(self.player_id, cmd).await;
-                            for response in result.responses {
-                                if let Err(err) = self.send_command(response).await {
-                                    warn!(
-                                        "Failed to send response command to player {}: {}",
-                                        self.player_id, err
-                                    );
-                                }
-                            }
-                            commands_to_enqueue.extend(result.additional_commands);
-                        }
-                        if cmd.command_type != NetCommandType::Wrapper {
-                            commands_to_enqueue.push(cmd.clone());
-                        }
-                    }
-                    if !commands_to_enqueue.is_empty() {
-                        self.enqueue_incoming_commands(commands_to_enqueue).await;
-                    }
-                }
-                self.sync_reliability_stats().await;
-            }
-        } else {
-            if is_ack {
-                if let CommandPayload::Ack(data) = &command.payload {
-                    self.record_ack_latency(&data.command_id);
-                }
-            } else {
-                if let Some(ctx) = &self.command_context {
-                    let result = ctx.handle_command(self.player_id, &command).await;
-                    for response in result.responses {
-                        if let Err(err) = self.send_command(response).await {
-                            warn!(
-                                "Failed to send response command to player {}: {}",
-                                self.player_id, err
-                            );
-                        }
-                    }
-                    let mut commands_to_enqueue = Vec::new();
-                    if command.command_type != NetCommandType::Wrapper {
-                        commands_to_enqueue.push(command.clone());
-                    }
-                    commands_to_enqueue.extend(result.additional_commands);
-                    if !commands_to_enqueue.is_empty() {
-                        self.enqueue_incoming_commands(commands_to_enqueue).await;
+                    if let CommandPayload::Ack(data) = &command.payload {
+                        self.record_ack_latency(&data.command_id);
                     }
                 } else {
-                    if command.command_type != NetCommandType::Wrapper {
-                        self.enqueue_incoming_commands(vec![command.clone()]).await;
+                    let ready_commands = layer.process_incoming(command).await?;
+                    if !ready_commands.is_empty() {
+                        let mut commands_to_enqueue = Vec::new();
+                        for cmd in &ready_commands {
+                            if let Some(ctx) = &self.command_context {
+                                let result = ctx.handle_command(self.player_id, cmd).await;
+                                for response in result.responses {
+                                    if let Err(err) = self.send_command(response).await {
+                                        warn!(
+                                            "Failed to send response command to player {}: {}",
+                                            self.player_id, err
+                                        );
+                                    }
+                                }
+                                commands_to_enqueue.extend(result.additional_commands);
+                            }
+                            if cmd.command_type != NetCommandType::Wrapper {
+                                commands_to_enqueue.push(cmd.clone());
+                            }
+                        }
+                        if !commands_to_enqueue.is_empty() {
+                            self.enqueue_incoming_commands(commands_to_enqueue).await;
+                        }
                     }
+                    self.sync_reliability_stats().await;
                 }
+            } else {
+                if is_ack {
+                    if let CommandPayload::Ack(data) = &command.payload {
+                        self.record_ack_latency(&data.command_id);
+                    }
+                } else {
+                    if let Some(ctx) = &self.command_context {
+                        let result = ctx.handle_command(self.player_id, &command).await;
+                        for response in result.responses {
+                            if let Err(err) = self.send_command(response).await {
+                                warn!(
+                                    "Failed to send response command to player {}: {}",
+                                    self.player_id, err
+                                );
+                            }
+                        }
+                        let mut commands_to_enqueue = Vec::new();
+                        if command.command_type != NetCommandType::Wrapper {
+                            commands_to_enqueue.push(command.clone());
+                        }
+                        commands_to_enqueue.extend(result.additional_commands);
+                        if !commands_to_enqueue.is_empty() {
+                            self.enqueue_incoming_commands(commands_to_enqueue).await;
+                        }
+                    } else {
+                        if command.command_type != NetCommandType::Wrapper {
+                            self.enqueue_incoming_commands(vec![command.clone()]).await;
+                        }
+                    }
 
-                if command.needs_acknowledgment() {
-                    let ack = NetCommand::ack(
-                        self.config.local_player_id,
-                        NetCommandType::AckBoth,
-                        command.id,
-                        command.player_id,
-                    );
-                    self.send_command(ack).await?;
+                    if command.needs_acknowledgment() {
+                        let ack = NetCommand::ack(
+                            self.config.local_player_id,
+                            NetCommandType::AckBoth,
+                            command.id,
+                            command.player_id,
+                        );
+                        self.send_command(ack).await?;
+                    }
                 }
             }
         }

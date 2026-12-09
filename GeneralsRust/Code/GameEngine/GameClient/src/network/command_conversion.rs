@@ -674,13 +674,24 @@ pub fn encode_game_message(message: &GameMessage) -> Option<GameCommandData> {
             ),
             checksum: 0,
         }),
-        GameMessageType::LogicCRC(crc) => Some(GameCommandData {
-            command_type: CommandType::LogicCrc as u32,
-            target_id: None,
-            position: None,
-            parameters: encode_params(vec![CommandParameter::Int(crc as i32)]),
-            checksum: 0,
-        }),
+        GameMessageType::LogicCRC(crc) => {
+            // C++ GameLogic.cpp:3642-3652 appends both the integer CRC and the
+            // boolean playback flag (argument 0 on Rust's LogicCRC(crc)).
+            let is_playback = matches!(
+                message.get_argument(0),
+                Some(game_engine::common::message_stream::GameMessageArgumentType::Boolean(true))
+            );
+            Some(GameCommandData {
+                command_type: CommandType::LogicCrc as u32,
+                target_id: None,
+                position: None,
+                parameters: encode_params(vec![
+                    CommandParameter::Int(crc as i32),
+                    CommandParameter::Bool(is_playback),
+                ]),
+                checksum: 0,
+            })
+        }
         GameMessageType::SetMineClearingDetail(level) => Some(GameCommandData {
             command_type: CommandType::SetMineClearingDetail as u32,
             target_id: None,
@@ -1204,7 +1215,13 @@ pub fn decode_game_command(data: &GameCommandData, player_id: u8) -> Option<Game
         CommandType::LogicCrc => {
             let params = ordered_params(data);
             let crc = parameter_to_int(params.get(0)?)? as u32;
-            Some(GameMessage::new(GameMessageType::LogicCRC(crc)))
+            let is_playback = params
+                .get(1)
+                .and_then(parameter_to_bool)
+                .unwrap_or(false);
+            let mut msg = GameMessage::new(GameMessageType::LogicCRC(crc));
+            msg.append_boolean_argument(is_playback);
+            Some(msg)
         }
         CommandType::SetMineClearingDetail => {
             let params = ordered_params(data);

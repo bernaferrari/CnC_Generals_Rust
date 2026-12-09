@@ -87,6 +87,9 @@ pub struct NetCommand {
     pub signature: Option<Vec<u8>>,
     /// Sequence number within frame
     pub sequence: u16,
+    /// C++ relay bitmask (`NetCommandRef::m_relay`)
+    #[serde(default)]
+    pub relay: u8,
 }
 
 impl NetCommand {
@@ -110,6 +113,7 @@ impl NetCommand {
             payload,
             signature: None,
             sequence: 0,
+            relay: 0,
         }
     }
 
@@ -501,6 +505,8 @@ pub enum CommandPayload {
     DisconnectFrame(DisconnectFrameData),
     /// Disconnect screen off command
     DisconnectScreenOff(DisconnectScreenOffData),
+    /// Destroy player command (C++ NetDestroyPlayerCommandMsg: playerIndex u32)
+    DestroyPlayer(DestroyPlayerData),
     /// Generic data for extensibility
     Generic(Vec<u8>),
 }
@@ -517,16 +523,17 @@ impl CommandPayload {
             Self::KeepAlive => 0,
             Self::FileTransfer(data) => data.filename.len() + 1 + 4 + data.data.len(),
             Self::FileProgress(_) => 6, // u16 + i32
-            Self::Progress(_) => 4,
-            Self::RunAheadMetrics(_) => 12,
+            Self::Progress(_) => 1,
+            Self::RunAheadMetrics(_) => 6,
             Self::RunAhead(_) => 3, // u16 + u8
-            Self::DisconnectVote(_) => 8,
+            Self::DisconnectVote(_) => 5,
             Self::FileAnnouncement(data) => data.metadata.filename.len() + 1 + 2 + 1,
             Self::FrameResendRequest(_) => 4, // u32 frame number
             Self::Wrapper(data) => 22 + data.data.len(), // Header + chunk data
             Self::DisconnectPlayer(_) => 5,   // u8 + u32
             Self::DisconnectFrame(_) => 4,    // u32
             Self::DisconnectScreenOff(_) => 4, // u32
+            Self::DestroyPlayer(_) => 4,       // u32 player_index
             Self::Generic(data) => data.len(),
         }
     }
@@ -659,9 +666,16 @@ impl CommandParameter {
             Self::Pixel(_, _) => 8,
             Self::PixelRegion(_, _, _, _) => 16,
             Self::Timestamp(_) => 4,
-            Self::WideChar(_) => 4,
+            Self::WideChar(_) => 2,
         }
     }
+}
+
+/// Destroy player command data (C++ NetDestroyPlayerCommandMsg, NetPacket.cpp:1171, 5466).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DestroyPlayerData {
+    /// Index of the player to self-destruct in GameLogic.
+    pub player_index: u32,
 }
 
 /// Chat command data

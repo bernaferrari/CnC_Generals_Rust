@@ -608,14 +608,14 @@ impl CommandPacketPayload {
             let mut command_data = vec![0u8; command_size];
             cursor.read_exact(&mut command_data)?;
 
-            // Use C++-compatible deserialization
-            let cmd_ref =
-                crate::commands::cpp_compat_serialization::deserialize_command_cpp_compat(
+            // Use C++-compatible stream deserialization (handles multi-command + Z repeat tags)
+            let cmd_refs =
+                crate::commands::cpp_compat_serialization::deserialize_commands_cpp_compat(
                     &command_data,
                 )?;
-            let command = cmd_ref.to_net_command();
-
-            commands.push(command);
+            for cmd_ref in cmd_refs {
+                commands.push(cmd_ref.to_net_command());
+            }
         }
 
         Ok(Self { commands })

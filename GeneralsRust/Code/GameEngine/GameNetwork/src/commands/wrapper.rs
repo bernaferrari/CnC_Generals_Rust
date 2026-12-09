@@ -149,12 +149,14 @@ impl WrapperCommand {
         let mut buffer = Vec::with_capacity(22 + self.data.len());
 
         // Write header fields (22 bytes total before data)
+        // C++ NetPacket.cpp:2743-2756 order:
+        // wrappedID, chunk, numChunks, totalDataLength, dataLength, dataOffset.
         buffer.write_u16::<LittleEndian>(self.wrapped_command_id)?;
         buffer.write_u32::<LittleEndian>(self.chunk_number)?;
         buffer.write_u32::<LittleEndian>(self.num_chunks)?;
-        buffer.write_u32::<LittleEndian>(self.data_offset)?;
         buffer.write_u32::<LittleEndian>(self.total_data_length)?;
         buffer.write_u32::<LittleEndian>(self.data_length)?;
+        buffer.write_u32::<LittleEndian>(self.data_offset)?;
 
         // Write chunk data
         buffer.write_all(&self.data)?;
@@ -180,13 +182,13 @@ impl WrapperCommand {
 
         let mut cursor = Cursor::new(data);
 
-        // Read header fields
+        // Read header fields (C++ NetPacket.cpp:5649-5668 order)
         let wrapped_command_id = cursor.read_u16::<LittleEndian>()?;
         let chunk_number = cursor.read_u32::<LittleEndian>()?;
         let num_chunks = cursor.read_u32::<LittleEndian>()?;
-        let data_offset = cursor.read_u32::<LittleEndian>()?;
         let total_data_length = cursor.read_u32::<LittleEndian>()?;
         let data_length = cursor.read_u32::<LittleEndian>()?;
+        let data_offset = cursor.read_u32::<LittleEndian>()?;
 
         // Read chunk data
         let pos = cursor.position() as usize;

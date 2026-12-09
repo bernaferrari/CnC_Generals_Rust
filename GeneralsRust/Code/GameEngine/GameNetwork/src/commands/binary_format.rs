@@ -122,6 +122,7 @@ impl BinaryMessageCodec {
             payload,
             signature: None,
             sequence: command_id,
+            relay: 0,
         })
     }
 

@@ -19,10 +19,10 @@ use crate::commands::game_message::{
     GameMessageArgumentValue,
 };
 use crate::commands::{
-    AckData, ChatData, CommandPayload, DisconnectFrameData, DisconnectPlayerData,
-    DisconnectScreenOffData, DisconnectVoteData, FileAnnouncementData, FileProgressData,
-    FileTransferData, FrameInfoData, FrameResendRequestData, GameCommandData, NetCommand,
-    NetCommandType, PlayerLeaveData, ProgressData, RunAheadData, RunAheadMetricsData,
+    AckData, ChatData, CommandPayload, DestroyPlayerData, DisconnectFrameData,
+    DisconnectPlayerData, DisconnectScreenOffData, DisconnectVoteData, FileAnnouncementData,
+    FileProgressData, FileTransferData, FrameInfoData, FrameResendRequestData, GameCommandData,
+    NetCommand, NetCommandType, PlayerLeaveData, ProgressData, RunAheadData, RunAheadMetricsData,
 };
 use crate::error::{NetworkError, NetworkResult};
 use byteorder::ReadBytesExt;
@@ -55,7 +55,7 @@ impl NetCommandRef {
 
         Self {
             command_type: cmd.command_type,
-            relay: 0, // Default relay value
+            relay: cmd.relay,
             player_id: cmd.player_id,
             id,
             execution_frame: cmd.execution_frame,
@@ -63,14 +63,19 @@ impl NetCommandRef {
         }
     }
 
-    /// Convert to NetCommand
+    /// Convert to NetCommand, preserving the wire command ID and relay mask.
     pub fn to_net_command(&self) -> NetCommand {
-        NetCommand::new(
+        let mut cmd = NetCommand::new(
             self.command_type,
             self.player_id,
             self.execution_frame,
             self.payload.clone(),
-        )
+        );
+        if self.id != 0 {
+            cmd.id = uuid::Uuid::from_u128(self.id as u128);
+        }
+        cmd.relay = self.relay;
+        cmd
     }
 }
 
@@ -392,10 +397,10 @@ fn append_command_data(cmd: &NetCommandRef, buf: &mut Vec<u8>) {
             buf.push(data.leaving_player_id);
         }
         (CommandPayload::RunAheadMetrics(data), NetCommandType::RunAheadMetrics) => {
-            // RunAheadMetrics: average_latency (4 bytes) + average_fps (4 bytes) + recommended_frames (2 bytes)
+            // C++ NetPacket.cpp:1106-1112: Real averageLatency (4 bytes) + UnsignedShort averageFps (2 bytes) = 6 bytes.
             buf.extend_from_slice(&data.average_latency.to_le_bytes());
-            buf.extend_from_slice(&data.average_fps.to_le_bytes());
-            buf.extend_from_slice(&data.recommended_frames.to_le_bytes());
+            let fps = data.average_fps.min(u16::MAX as u32) as u16;
+            buf.extend_from_slice(&fps.to_le_bytes());
         }
         (CommandPayload::Chat(data), NetCommandType::Chat) => {
             append_chat_data(data, buf);
@@ -404,8 +409,7 @@ fn append_command_data(cmd: &NetCommandRef, buf: &mut Vec<u8>) {
             append_disconnect_chat_data(data, buf);
         }
         (CommandPayload::Progress(data), NetCommandType::Progress) => {
-            // Progress: type (1 byte) + percentage (1 byte)
-            buf.push(data.progress_type as u8);
+            // C++ NetPacket.cpp:1548-1552: UnsignedByte percentage (1 byte).
             buf.push(data.percentage);
         }
         (CommandPayload::KeepAlive, NetCommandType::LoadComplete) => {
@@ -424,10 +428,9 @@ fn append_command_data(cmd: &NetCommandRef, buf: &mut Vec<u8>) {
             append_file_transfer_data(data, buf);
         }
         (CommandPayload::DisconnectVote(data), NetCommandType::DisconnectVote) => {
-            // DisconnectVote: target_slot (1 byte) + vote_frame (4 bytes) + vote_type (1 byte)
+            // C++ NetPacket.cpp:1458-1464: slot (1 byte) + voteFrame (4 bytes) = 5 bytes.
             buf.push(data.target_slot);
             buf.extend_from_slice(&data.vote_frame.to_le_bytes());
-            buf.push(data.vote_type as u8);
         }
         (CommandPayload::Wrapper(data), NetCommandType::Wrapper) => {
             // Wrapper command serialization
@@ -449,6 +452,10 @@ fn append_command_data(cmd: &NetCommandRef, buf: &mut Vec<u8>) {
         (CommandPayload::DisconnectScreenOff(data), NetCommandType::DisconnectScreenOff) => {
             // DisconnectScreenOff: new_frame (4 bytes)
             buf.extend_from_slice(&data.new_frame.to_le_bytes());
+        }
+        (CommandPayload::DestroyPlayer(data), NetCommandType::DestroyPlayer) => {
+            // C++ NetPacket.cpp:1171-1217: UnsignedInt playerIndex (4 bytes LE).
+            buf.extend_from_slice(&data.player_index.to_le_bytes());
         }
         (CommandPayload::RunAhead(data), NetCommandType::RunAhead) => {
             // RunAhead: run_ahead (2 bytes u16) + frame_rate (1 byte u8)
@@ -653,13 +660,14 @@ fn parse_command_data_with_len(
         NetCommandType::Wrapper => {
             // WrapperCommand is length-delimited by its data_length field. Parse
             // only that many bytes so a following tag is not absorbed into the
-            // chunk payload. In the Rust representation data_length is the
-            // final u32 of the 22-byte header.
+            // chunk payload. C++ header layout (NetPacket.cpp:2743-2756):
+            // wrappedID(2), chunk(4), numChunks(4), totalDataLength(4),
+            // dataLength(4) at bytes 14..18, dataOffset(4) at bytes 18..22.
             if data.len() < 22 {
                 return Err(NetworkError::deserialization("truncated wrapper header"));
             }
             let data_length =
-                u32::from_le_bytes([data[18], data[19], data[20], data[21]]) as usize;
+                u32::from_le_bytes([data[14], data[15], data[16], data[17]]) as usize;
             let wrapper_len = 22usize.checked_add(data_length).ok_or_else(|| {
                 NetworkError::deserialization("wrapper command length overflow")
             })?;
@@ -669,6 +677,15 @@ fn parse_command_data_with_len(
             let wrapper_data =
                 crate::commands::wrapper::WrapperCommand::deserialize(&data[..wrapper_len])?;
             return Ok((CommandPayload::Wrapper(wrapper_data), wrapper_len));
+        }
+        NetCommandType::DestroyPlayer => {
+            let mut idx_buf = [0u8; 4];
+            cursor
+                .read_exact(&mut idx_buf)
+                .map_err(|_| NetworkError::deserialization("truncated destroy player index"))?;
+            CommandPayload::DestroyPlayer(DestroyPlayerData {
+                player_index: u32::from_le_bytes(idx_buf),
+            })
         }
         NetCommandType::DisconnectPlayer => {
             CommandPayload::DisconnectPlayer(parse_disconnect_player_data(&mut cursor)?)
@@ -921,10 +938,10 @@ fn parse_player_leave_data(cursor: &mut Cursor<&[u8]>) -> NetworkResult<PlayerLe
 }
 
 /// Parse RunAheadMetrics data
+/// C++ NetPacket.cpp:5428-5442: Real averageLatency (4 bytes) + UnsignedShort averageFps (2 bytes) = 6 bytes.
 fn parse_run_ahead_metrics_data(cursor: &mut Cursor<&[u8]>) -> NetworkResult<RunAheadMetricsData> {
     let mut latency_buf = [0u8; 4];
-    let mut fps_buf = [0u8; 4];
-    let mut frames_buf = [0u8; 2];
+    let mut fps_buf = [0u8; 2];
 
     cursor
         .read_exact(&mut latency_buf)
@@ -932,14 +949,11 @@ fn parse_run_ahead_metrics_data(cursor: &mut Cursor<&[u8]>) -> NetworkResult<Run
     cursor
         .read_exact(&mut fps_buf)
         .map_err(|_| NetworkError::deserialization("truncated fps"))?;
-    cursor
-        .read_exact(&mut frames_buf)
-        .map_err(|_| NetworkError::deserialization("truncated frames"))?;
 
     Ok(RunAheadMetricsData {
         average_latency: f32::from_le_bytes(latency_buf),
-        average_fps: u32::from_le_bytes(fps_buf),
-        recommended_frames: u16::from_le_bytes(frames_buf),
+        average_fps: u32::from(u16::from_le_bytes(fps_buf)),
+        recommended_frames: 0,
     })
 }
 
@@ -982,24 +996,16 @@ fn parse_chat_data(cursor: &mut Cursor<&[u8]>) -> NetworkResult<ChatData> {
 }
 
 /// Parse Progress data
+/// C++ NetPacket.cpp:5606-5615: UnsignedByte percentage (1 byte).
 fn parse_progress_data(cursor: &mut Cursor<&[u8]>) -> NetworkResult<ProgressData> {
-    let mut progress_type_buf = [0u8; 1];
     let mut percentage_buf = [0u8; 1];
 
-    cursor
-        .read_exact(&mut progress_type_buf)
-        .map_err(|_| NetworkError::deserialization("truncated progress type"))?;
     cursor
         .read_exact(&mut percentage_buf)
         .map_err(|_| NetworkError::deserialization("truncated percentage"))?;
 
     Ok(ProgressData {
-        progress_type: match progress_type_buf[0] {
-            0 => crate::commands::ProgressType::Loading,
-            1 => crate::commands::ProgressType::Connection,
-            2 => crate::commands::ProgressType::FileTransfer,
-            _ => crate::commands::ProgressType::Loading,
-        },
+        progress_type: crate::commands::ProgressType::Loading,
         percentage: percentage_buf[0],
     })
 }
@@ -1091,10 +1097,10 @@ fn read_cstring(cursor: &mut Cursor<&[u8]>) -> NetworkResult<String> {
 }
 
 /// Parse DisconnectVote data
+/// C++ NetPacket.cpp:5587-5600: UnsignedByte slot (1 byte) + UnsignedInt voteFrame (4 bytes) = 5 bytes.
 fn parse_disconnect_vote_data(cursor: &mut Cursor<&[u8]>) -> NetworkResult<DisconnectVoteData> {
     let mut target_slot_buf = [0u8; 1];
     let mut vote_frame_buf = [0u8; 4];
-    let mut vote_type_buf = [0u8; 1];
 
     cursor
         .read_exact(&mut target_slot_buf)
@@ -1102,19 +1108,11 @@ fn parse_disconnect_vote_data(cursor: &mut Cursor<&[u8]>) -> NetworkResult<Disco
     cursor
         .read_exact(&mut vote_frame_buf)
         .map_err(|_| NetworkError::deserialization("truncated vote frame"))?;
-    cursor
-        .read_exact(&mut vote_type_buf)
-        .map_err(|_| NetworkError::deserialization("truncated vote type"))?;
 
     Ok(DisconnectVoteData {
         target_slot: target_slot_buf[0],
         vote_frame: u32::from_le_bytes(vote_frame_buf),
-        vote_type: match vote_type_buf[0] {
-            0 => crate::commands::DisconnectVoteType::Kick,
-            1 => crate::commands::DisconnectVoteType::Timeout,
-            2 => crate::commands::DisconnectVoteType::NetworkIssues,
-            _ => crate::commands::DisconnectVoteType::Kick,
-        },
+        vote_type: crate::commands::DisconnectVoteType::Kick,
     })
 }
 
@@ -1901,6 +1899,133 @@ mod ack_roundtrip_tests {
     fn test_z_repeat_first_command_is_rejected() {
         let result = deserialize_commands_cpp_compat(&[b'Z']);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_to_net_command_preserves_wire_id_and_relay() {
+        let mut cmd = NetCommand::keep_alive(3);
+        cmd.id = uuid::Uuid::from_u128(0x1234);
+        cmd.relay = 0x5A;
+        let wire = serialize_command_cpp_compat(&NetCommandRef::from_net_command(&cmd));
+        let roundtripped = deserialize_command_cpp_compat(&wire)
+            .unwrap()
+            .to_net_command();
+        assert_eq!(roundtripped.id, uuid::Uuid::from_u128(0x1234));
+        assert_eq!(roundtripped.relay, 0x5A);
+    }
+
+    #[test]
+    fn test_cpp_wire_sizes_destroy_player_run_ahead_metrics_disconnect_vote_progress() {
+        // DestroyPlayer: 4-byte LE player_index
+        let destroy = NetCommandRef {
+            command_type: NetCommandType::DestroyPlayer,
+            relay: 0,
+            player_id: 0,
+            id: 10,
+            execution_frame: 50,
+            payload: CommandPayload::DestroyPlayer(DestroyPlayerData { player_index: 3 }),
+        };
+        let bytes = serialize_command_cpp_compat(&destroy);
+        assert_eq!(&bytes[bytes.len() - 4..], &3u32.to_le_bytes());
+        let parsed = deserialize_command_cpp_compat(&bytes).unwrap();
+        assert_eq!(
+            parsed.payload,
+            CommandPayload::DestroyPlayer(DestroyPlayerData { player_index: 3 })
+        );
+
+        // RunAheadMetrics: 4-byte f32 latency + 2-byte u16 fps = 6 bytes
+        let metrics = NetCommandRef {
+            command_type: NetCommandType::RunAheadMetrics,
+            relay: 0,
+            player_id: 1,
+            id: 11,
+            execution_frame: 0,
+            payload: CommandPayload::RunAheadMetrics(RunAheadMetricsData {
+                average_latency: 42.5,
+                average_fps: 30,
+                recommended_frames: 0,
+            }),
+        };
+        let mbytes = serialize_command_cpp_compat(&metrics);
+        let d_pos = mbytes.iter().rposition(|&b| b == b'D').unwrap();
+        assert_eq!(mbytes.len() - (d_pos + 1), 6);
+        let mparsed = deserialize_command_cpp_compat(&mbytes).unwrap();
+        assert!(matches!(
+            mparsed.payload,
+            CommandPayload::RunAheadMetrics(RunAheadMetricsData {
+                average_fps: 30,
+                ..
+            })
+        ));
+
+        // DisconnectVote: 1-byte slot + 4-byte frame = 5 bytes
+        let vote = NetCommandRef {
+            command_type: NetCommandType::DisconnectVote,
+            relay: 0,
+            player_id: 1,
+            id: 12,
+            execution_frame: 0,
+            payload: CommandPayload::DisconnectVote(DisconnectVoteData {
+                target_slot: 2,
+                vote_frame: 123,
+                vote_type: crate::commands::DisconnectVoteType::Kick,
+            }),
+        };
+        let vbytes = serialize_command_cpp_compat(&vote);
+        let d_pos = vbytes.iter().rposition(|&b| b == b'D').unwrap();
+        assert_eq!(vbytes.len() - (d_pos + 1), 5);
+        let vparsed = deserialize_command_cpp_compat(&vbytes).unwrap();
+        assert!(matches!(
+            vparsed.payload,
+            CommandPayload::DisconnectVote(DisconnectVoteData {
+                target_slot: 2,
+                vote_frame: 123,
+                ..
+            })
+        ));
+
+        // Progress: 1-byte percentage
+        let prog = NetCommandRef {
+            command_type: NetCommandType::Progress,
+            relay: 0,
+            player_id: 1,
+            id: 13,
+            execution_frame: 0,
+            payload: CommandPayload::Progress(ProgressData {
+                progress_type: crate::commands::ProgressType::Loading,
+                percentage: 75,
+            }),
+        };
+        let pbytes = serialize_command_cpp_compat(&prog);
+        let d_pos = pbytes.iter().rposition(|&b| b == b'D').unwrap();
+        assert_eq!(pbytes.len() - (d_pos + 1), 1);
+        let pparsed = deserialize_command_cpp_compat(&pbytes).unwrap();
+        assert!(matches!(
+            pparsed.payload,
+            CommandPayload::Progress(ProgressData { percentage: 75, .. })
+        ));
+    }
+
+    #[test]
+    fn test_wrapper_header_cpp_field_order() {
+        let wrapper = crate::commands::wrapper::WrapperCommand {
+            wrapped_command_id: 7,
+            chunk_number: 1,
+            num_chunks: 3,
+            total_data_length: 1000,
+            data_length: 4,
+            data_offset: 400,
+            data: vec![1, 2, 3, 4],
+        };
+        let bytes = wrapper.serialize().unwrap();
+        assert_eq!(u16::from_le_bytes([bytes[0], bytes[1]]), 7);
+        assert_eq!(u32::from_le_bytes(bytes[2..6].try_into().unwrap()), 1);
+        assert_eq!(u32::from_le_bytes(bytes[6..10].try_into().unwrap()), 3);
+        assert_eq!(u32::from_le_bytes(bytes[10..14].try_into().unwrap()), 1000);
+        assert_eq!(u32::from_le_bytes(bytes[14..18].try_into().unwrap()), 4);
+        assert_eq!(u32::from_le_bytes(bytes[18..22].try_into().unwrap()), 400);
+        let roundtrip = crate::commands::wrapper::WrapperCommand::deserialize(&bytes).unwrap();
+        assert_eq!(roundtrip, wrapper);
     }
 
     #[test]
