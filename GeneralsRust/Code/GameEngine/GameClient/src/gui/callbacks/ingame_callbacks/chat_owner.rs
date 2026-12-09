@@ -407,7 +407,12 @@ fn toggle_selected(
             warn!("send_chat ignored; network not initialized");
         }
         if let Some(sender) = facts.local_slot {
-            push_network_chat_message(sender, filtered, mask, false, effects);
+            // C++ ConnectionManager.cpp:643: only echo locally when the
+            // sender's own slot bit is present in the recipient mask.
+            let sender_bit = 1i32.checked_shl(u32::from(sender)).unwrap_or(0);
+            if (mask & sender_bit) != 0 {
+                push_network_chat_message(sender, filtered, mask, false, effects);
+            }
         }
     }
     set_entry_text(&windows.text_entry, "", selected.as_deref_mut());

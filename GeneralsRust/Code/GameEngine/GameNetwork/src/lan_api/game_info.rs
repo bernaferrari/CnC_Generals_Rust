@@ -263,6 +263,13 @@ impl GameSlot {
         self.player.is_none() && !self.is_ai
     }
 
+    /// Check if this slot is an observer (C++ PLAYERTEMPLATE_OBSERVER).
+    pub fn is_observer(&self) -> bool {
+        self.faction.as_deref().is_some_and(|f| {
+            f.eq_ignore_ascii_case("observer") || f.eq_ignore_ascii_case("playertemplate_observer")
+        })
+    }
+
     /// Check if this slot has a human player
     pub fn is_human(&self) -> bool {
         self.player.is_some()
@@ -413,9 +420,21 @@ impl LanGameInfo {
         }
     }
 
-    /// Check if the game is full
+    /// Check if the game is full.
+    /// C++ LANAPIhandlers.cpp:285-343: compare occupied non-observer slots
+    /// against the map's starting-spot cap (`max_players`), while also ensuring
+    /// an open slot exists within the 8-slot lobby.
     pub fn is_full(&self) -> bool {
-        self.player_count >= self.max_players
+        let has_open_slot = self.slots.iter().any(|s| s.is_open && s.is_empty());
+        if !has_open_slot {
+            return true;
+        }
+        let non_observer_occupied = self
+            .slots
+            .iter()
+            .filter(|s| !s.is_empty() && !s.is_observer())
+            .count();
+        non_observer_occupied >= self.max_players as usize
     }
 
     /// Check if the game has started

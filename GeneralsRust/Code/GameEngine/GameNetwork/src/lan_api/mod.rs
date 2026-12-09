@@ -928,20 +928,40 @@ impl LanApi {
                 }
             }
             LanMessageType::MapAvailability => {
-                if let MessagePayload::MapStatus { has_map, .. } = &message.payload {
-                    {
-                        let mut lobby_guard = Arc::clone(lobby).write_owned().await;
-                        lobby_guard
-                            .update_player_map_status(sender_ip, *has_map)
-                            .await;
-                    }
-                    {
-                        let mut tables = tables.lock();
-                        if let Some(game) = tables.current_game.clone() {
-                            tables.games.insert(game.name.clone(), game);
+                if let MessagePayload::MapStatus {
+                    has_map, map_crc, ..
+                } = &message.payload
+                {
+                    // C++ LANAPIhandlers.cpp:526-548: ignore stale map-status
+                    // messages whose map CRC does not match the current game.
+                    let expected_crc = {
+                        let tables = tables.lock();
+                        tables.current_game.as_ref().and_then(|g| g.map_crc)
+                    };
+                    let crc_matches = match expected_crc {
+                        Some(expected) if expected != 0 && *map_crc != 0 => expected == *map_crc,
+                        _ => true,
+                    };
+                    if crc_matches {
+                        {
+                            let mut lobby_guard = Arc::clone(lobby).write_owned().await;
+                            lobby_guard
+                                .update_player_map_status(sender_ip, *has_map)
+                                .await;
                         }
+                        {
+                            let mut tables = tables.lock();
+                            if let Some(game) = tables.current_game.clone() {
+                                tables.games.insert(game.name.clone(), game);
+                            }
+                        }
+                        let _ = event_tx.send(LanEvent::MapStatus(sender_ip, *has_map));
+                    } else {
+                        debug!(
+                            "Ignoring stale MapAvailability from {} (crc={:#x}, expected={:?})",
+                            sender_ip, map_crc, expected_crc
+                        );
                     }
-                    let _ = event_tx.send(LanEvent::MapStatus(sender_ip, *has_map));
                 }
             }
             LanMessageType::SetAccept => {

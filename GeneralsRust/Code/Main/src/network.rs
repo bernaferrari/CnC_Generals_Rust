@@ -600,7 +600,23 @@ impl NetworkInterface {
             target_player
         );
         let mask = match chat_type {
-            ChatType::All => 0,
+            // C++ InGameChat.cpp:207-209: "everyone" sets one bit per active
+            // slot (never 0, which C++ interprets as no recipients).
+            ChatType::All => {
+                let guard = self.inner.read().await;
+                let ids = guard.player_ids().await;
+                let mut all_mask = 0u8;
+                for pid in ids {
+                    if pid < 8 {
+                        all_mask |= 1u8 << pid;
+                    }
+                }
+                if all_mask == 0 {
+                    let max_p = self.config.read().await.max_players.min(8);
+                    all_mask = if max_p >= 8 { 0xFF } else { (1u8 << max_p) - 1 };
+                }
+                all_mask
+            }
             ChatType::Team => self.team_chat_mask().await,
             ChatType::Private => {
                 if let Some(pid) = target_player {

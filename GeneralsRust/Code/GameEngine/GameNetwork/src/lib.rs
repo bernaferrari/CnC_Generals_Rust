@@ -328,6 +328,9 @@ pub struct NetworkInterface {
     frame_listener_counter: AtomicUsize,
     executed_frames: Arc<Mutex<VecDeque<ExecutedFrame>>>,
     load_progress: Mutex<Option<u8>>,
+    /// Per-frame lockstep CRCs keyed by `(frame -> (player_id -> crc))`
+    /// (C++ GameLogic.cpp:2531-2581 `m_cachedCRCs`).
+    cached_frame_crcs: Mutex<HashMap<u32, HashMap<u8, u32>>>,
 }
 
 /// Configuration for the network interface
@@ -1005,6 +1008,7 @@ impl NetworkInterface {
             frame_listener_counter,
             executed_frames: executed_frames.clone(),
             load_progress: Mutex::new(Some(0)),
+            cached_frame_crcs: Mutex::new(HashMap::new()),
         };
 
         {
@@ -1610,6 +1614,92 @@ impl NetworkInterface {
         self.frame_sync.lock().saw_crc_mismatch = true;
     }
 
+    /// Broadcast a periodic logic CRC to all connected peers (C++ GameLogic.cpp:3627-3654).
+    pub async fn broadcast_logic_crc(
+        &self,
+        frame: u32,
+        crc: u32,
+        is_playback: bool,
+    ) -> NetResult<()> {
+        const MSG_LOGIC_CRC: u32 = 1117; // C++ GameMessage::MSG_LOGIC_CRC
+        let mut parameters = HashMap::new();
+        parameters.insert(
+            "0".to_string(),
+            crate::commands::CommandParameter::Int(crc as i32),
+        );
+        parameters.insert(
+            "1".to_string(),
+            crate::commands::CommandParameter::Bool(is_playback),
+        );
+        let cmd = NetCommand::game_command(
+            self.local_player_id,
+            frame,
+            crate::commands::GameCommandData {
+                command_type: MSG_LOGIC_CRC,
+                target_id: None,
+                position: None,
+                parameters,
+                checksum: crc,
+            },
+        );
+        self.send_command(cmd).await
+    }
+
+    /// Record an executed `LogicCRC` for `player_id` at `frame` and, when the
+    /// local player's CRC executes, validate every connected player's CRC
+    /// (C++ GameLogicDispatch.cpp:1904-1948, GameLogic.cpp:2531-2581).
+    ///
+    /// Returns `true` if consistent (or still awaiting local execution), `false`
+    /// on the first mismatch or missing connected-player CRC.
+    pub async fn record_and_validate_logic_crc(
+        &self,
+        frame: u32,
+        player_id: u8,
+        crc: u32,
+    ) -> bool {
+        {
+            let mut cache = self.cached_frame_crcs.lock();
+            cache.entry(frame).or_default().insert(player_id, crc);
+            let min_keep = frame.saturating_sub(16);
+            cache.retain(|&f, _| f >= min_keep);
+        }
+
+        if player_id != self.local_player_id {
+            return true;
+        }
+
+        let player_ids = self.player_ids().await;
+        let mut connected = Vec::with_capacity(player_ids.len());
+        for pid in player_ids {
+            if self.is_player_connected(pid).await {
+                connected.push(pid);
+            }
+        }
+
+        let mismatch = {
+            let cache = self.cached_frame_crcs.lock();
+            let frame_crcs = cache.get(&frame);
+            connected.iter().any(|pid| {
+                match frame_crcs.and_then(|map| map.get(pid)) {
+                    Some(&peer_crc) => peer_crc != crc,
+                    None => true, // C++ treats missing connected peer CRC as mismatch
+                }
+            })
+        };
+
+        if mismatch {
+            self.set_saw_crc_mismatch();
+            error!(
+                frame = frame,
+                local_player = self.local_player_id,
+                local_crc = format_args!("{:#010x}", crc),
+                "Multiplayer CRC mismatch detected across connected peers"
+            );
+            return false;
+        }
+        true
+    }
+
     /// Highest frame that has been executed locally.
     pub fn execution_frame(&self) -> u32 {
         self.frame_sync.lock().execution_frame
@@ -1874,8 +1964,18 @@ impl NetworkInterface {
         self.shutdown().await
     }
 
-    /// Disconnect the specified remote player.
+    /// Broadcast synchronized `DestroyPlayer` for `player_id` and disconnect
+    /// them (C++ Network.cpp:635-655).
     pub async fn self_destruct_player(&self, player_id: u8) -> NetResult<()> {
+        let cmd = NetCommand::new(
+            NetCommandType::DestroyPlayer,
+            self.local_player_id,
+            0,
+            CommandPayload::DestroyPlayer(crate::commands::DestroyPlayerData {
+                player_index: u32::from(player_id),
+            }),
+        );
+        let _ = self.send_command(cmd).await;
         self.disconnect_player(player_id).await
     }
 

@@ -41,6 +41,9 @@ pub struct InGameChatCallbacks {
     active: bool,
     chat_type: InGameChatType,
     history: VecDeque<ChatEntry>,
+    /// C++ ConnectionManager.cpp:599-612: disconnect chat is routed to the
+    /// disconnect screen, kept separate from in-game chat history.
+    disconnect_history: VecDeque<ChatEntry>,
     max_history: usize,
     ui: InGameChatUiState,
     last_action: ResidualInGameChatAction,
@@ -118,6 +121,7 @@ impl InGameChatCallbacks {
             active: false,
             chat_type: InGameChatType::Allies,
             history: VecDeque::new(),
+            disconnect_history: VecDeque::new(),
             max_history: 200,
             ui: Default::default(),
             last_action: ResidualInGameChatAction::None,
@@ -129,6 +133,63 @@ impl InGameChatCallbacks {
     }
     pub fn get_history(&self) -> Vec<ChatEntry> {
         self.history.iter().cloned().collect()
+    }
+    pub fn get_disconnect_history(&self) -> Vec<ChatEntry> {
+        self.disconnect_history.iter().cloned().collect()
+    }
+
+    /// C++ ConnectionManager.cpp:614-653: filter incoming chat by target mask,
+    /// mute, and observer rules; format `[name] text`; route disconnect chat
+    /// separately for the disconnect voting screen.
+    #[allow(clippy::too_many_arguments)]
+    pub fn receive_network_message_filtered(
+        &mut self,
+        sender_id: u8,
+        sender_name: &str,
+        message: String,
+        target_mask: i32,
+        is_disconnect: bool,
+        local_slot: u8,
+        local_is_observer: bool,
+        sender_is_observer: bool,
+        sender_is_muted: bool,
+    ) -> Option<String> {
+        let can_see = (local_is_observer || !sender_is_observer) && !sender_is_muted;
+        if !can_see {
+            return None;
+        }
+        let local_bit = 1i32.checked_shl(u32::from(local_slot)).unwrap_or(0);
+        if !is_disconnect && (target_mask & local_bit) == 0 {
+            return None;
+        }
+
+        let chat_type = map_target_mask(target_mask);
+        let display_name = if sender_name.trim().is_empty() {
+            format!("P{sender_id}")
+        } else {
+            sender_name.to_string()
+        };
+        let ui_line = format!("[{display_name}] {message}");
+        let entry = ChatEntry {
+            sender_id,
+            message,
+            target_mask,
+            is_disconnect,
+            timestamp: SystemTime::now(),
+            chat_type,
+        };
+        if is_disconnect {
+            self.disconnect_history.push_back(entry);
+            while self.disconnect_history.len() > self.max_history {
+                self.disconnect_history.pop_front();
+            }
+        } else {
+            self.history.push_back(entry);
+            while self.history.len() > self.max_history {
+                self.history.pop_front();
+            }
+        }
+        Some(ui_line)
     }
 
     pub fn receive_network_message(

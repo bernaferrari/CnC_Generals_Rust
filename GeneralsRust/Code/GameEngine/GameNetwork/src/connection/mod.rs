@@ -395,10 +395,19 @@ impl CommandProcessorContext {
         }
 
         match command.command_type {
-            NetCommandType::PlayerLeave
-            | NetCommandType::DisconnectPlayer
-            | NetCommandType::DestroyPlayer => {
+            NetCommandType::PlayerLeave | NetCommandType::DisconnectPlayer => {
                 self.remove_player(player_id).await;
+            }
+            NetCommandType::DestroyPlayer => {
+                // C++ Network.cpp:635-655: DestroyPlayer targets the player index
+                // carried in the payload, NOT the command sender.
+                if let CommandPayload::DestroyPlayer(data) = &command.payload {
+                    if let Ok(target_id) = u8::try_from(data.player_index) {
+                        if target_id < crate::config::MAX_PLAYERS {
+                            self.remove_player(target_id).await;
+                        }
+                    }
+                }
             }
             NetCommandType::Chat | NetCommandType::DisconnectChat => {
                 if let CommandPayload::Chat(chat) = &command.payload {

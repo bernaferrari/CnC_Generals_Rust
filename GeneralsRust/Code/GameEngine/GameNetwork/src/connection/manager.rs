@@ -1244,7 +1244,7 @@ impl EnhancedConnectionManager {
     }
 
     /// Send file to players
-    /// Matches C++ ConnectionManager::sendFile()
+    /// Matches C++ ConnectionManager::sendFile() (ConnectionManager.cpp:2118-2175)
     pub async fn send_file(
         &self,
         path: &str,
@@ -1253,13 +1253,24 @@ impl EnhancedConnectionManager {
     ) -> NetworkResult<()> {
         use crate::commands::{CommandPayload, FileTransferData};
 
+        let data = std::fs::read(path).map_err(|err| {
+            NetworkError::invalid_command(format!("failed to read transfer file '{}': {}", path, err))
+        })?;
+        if data.is_empty() {
+            return Err(NetworkError::invalid_command(format!(
+                "refusing to transfer empty file '{}'",
+                path
+            )));
+        }
+        let checksum = crc32fast::hash(&data);
+
         let payload = CommandPayload::FileTransfer(FileTransferData {
             filename: path.to_string(),
-            data: Vec::new(), // Would contain actual file data
+            data,
             file_id: command_id as u32,
             chunk_number: 0,
             total_chunks: 1,
-            checksum: 0,
+            checksum,
         });
 
         let command = NetCommand::new(
@@ -1273,17 +1284,33 @@ impl EnhancedConnectionManager {
     }
 
     /// Send file announcement
-    /// Matches C++ ConnectionManager::sendFileAnnounce()
+    /// Matches C++ ConnectionManager::sendFileAnnounce() (ConnectionManager.cpp:2080-2116)
     pub async fn send_file_announce(&self, path: &str, player_mask: u8) -> NetworkResult<u16> {
         use crate::commands::{CommandPayload, FileAnnouncementData};
         use crate::file_transfer::{FileMetadata, TransferType};
 
+        let data = std::fs::read(path).map_err(|err| {
+            NetworkError::invalid_command(format!(
+                "cannot announce missing file '{}': {}",
+                path, err
+            ))
+        })?;
+        if data.is_empty() {
+            return Err(NetworkError::invalid_command(format!(
+                "cannot announce empty file '{}'",
+                path
+            )));
+        }
+
         let command_id = self.config.command_ids.next_id();
+        let crc = crc32fast::hash(&data).to_le_bytes();
+        let mut checksum = [0u8; 32];
+        checksum[..4].copy_from_slice(&crc);
 
         let metadata = FileMetadata {
             filename: path.to_string(),
-            file_size: 0, // Would read actual file size
-            checksum: [0u8; 32],
+            file_size: data.len() as u64,
+            checksum,
             transfer_type: TransferType::Map,
         };
 
@@ -1305,11 +1332,15 @@ impl EnhancedConnectionManager {
     }
 
     /// Get file transfer progress
-    /// Matches C++ ConnectionManager::getFileTransferProgress()
-    pub async fn get_file_transfer_progress(&self, player_id: u8, _path: &str) -> i32 {
+    /// Matches C++ ConnectionManager::getFileTransferProgress() (ConnectionManager.cpp:2187-2201)
+    pub async fn get_file_transfer_progress(&self, player_id: u8, path: &str) -> i32 {
         let tables = self.tables.read().await;
         for (_, state) in tables.active_transfers.iter() {
-            if state.participants.contains(&player_id) {
+            let path_matches = path.is_empty() || state.filename == path;
+            if path_matches && state.participants.contains(&player_id) {
+                if state.total_size == 0 {
+                    return 0;
+                }
                 return ((state.transferred as f64 / state.total_size as f64) * 100.0) as i32;
             }
         }

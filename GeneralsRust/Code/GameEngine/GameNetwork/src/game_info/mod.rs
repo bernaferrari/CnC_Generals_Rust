@@ -846,15 +846,49 @@ impl GameInfo {
     }
     pub fn set_map_crc(&mut self, map_crc: u32) {
         self.map_crc = map_crc;
+        self.recheck_local_map_file();
     }
     pub fn get_map_crc(&self) -> u32 {
         self.map_crc
     }
     pub fn set_map_size(&mut self, map_size: u32) {
         self.map_size = map_size;
+        self.recheck_local_map_file();
     }
     pub fn get_map_size(&self) -> u32 {
         self.map_size
+    }
+
+    /// C++ GameInfo.cpp:594-660: re-derive the local slot's `has_map` flag
+    /// against the local map's CRC and file size whenever the host's map
+    /// identity is updated.
+    pub fn verify_local_map_availability(
+        &mut self,
+        local_map_crc: Option<u32>,
+        local_map_size: Option<u32>,
+    ) {
+        let local_slot = self.get_local_slot_num();
+        if local_slot < 0 || (local_slot as usize) >= self.slots.len() {
+            return;
+        }
+        let crc_ok = self.map_crc == 0 || local_map_crc == Some(self.map_crc);
+        let size_ok = self.map_size == 0 || local_map_size == Some(self.map_size);
+        let has_map = local_map_crc.is_some() && crc_ok && size_ok;
+        self.slots[local_slot as usize].set_map_availability(has_map);
+    }
+
+    fn recheck_local_map_file(&mut self) {
+        if self.map_name.is_empty() || (self.map_crc == 0 && self.map_size == 0) {
+            return;
+        }
+        let path = std::path::Path::new(&self.map_name);
+        if path.is_file() {
+            if let Ok(bytes) = std::fs::read(path) {
+                let crc = crc32fast::hash(&bytes);
+                let size = bytes.len() as u32;
+                self.verify_local_map_availability(Some(crc), Some(size));
+            }
+        }
     }
     pub fn set_map_contents_mask(&mut self, mask: i32) {
         self.map_mask = mask;
