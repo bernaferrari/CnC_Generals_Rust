@@ -52,6 +52,7 @@ pub mod input_integration;
 pub mod input_system;
 pub mod input_system_simple;
 pub mod input_test;
+pub mod live_multiplayer;
 #[cfg(feature = "network")]
 pub mod network;
 #[cfg(not(feature = "network"))]

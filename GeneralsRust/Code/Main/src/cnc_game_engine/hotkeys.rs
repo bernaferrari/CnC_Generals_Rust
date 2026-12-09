@@ -1262,6 +1262,33 @@ impl CnCGameEngine {
                         };
                         let msg = format!("{prefix} {text}");
                         self.host_push_info_message(&msg);
+                        if let Some(session) = self.live_multiplayer.as_ref() {
+                            let mask = match target {
+                                crate::ui::ChatTarget::All => 0xFF,
+                                crate::ui::ChatTarget::Allies => {
+                                    let local_id = self.local_player_id_for_ui();
+                                    let local_team = self
+                                        .game_logic
+                                        .get_player(local_id)
+                                        .map(|p| p.team);
+                                    let mut allied_mask = 0u8;
+                                    for pid in 0u32..8 {
+                                        if let Some(p) = self.game_logic.get_player(pid) {
+                                            if Some(p.team) == local_team {
+                                                allied_mask |= 1u8 << (pid as u8);
+                                            }
+                                        }
+                                    }
+                                    if allied_mask == 0 { 0xFF } else { allied_mask }
+                                }
+                                crate::ui::ChatTarget::Player(pid) => {
+                                    if pid < 8 { 1u8 << (pid as u8) } else { 0xFF }
+                                }
+                            };
+                            if let Err(err) = session.send_chat(text, mask) {
+                                warn!("Failed to send live multiplayer chat: {err}");
+                            }
+                        }
                     }
                 }
                 return true;

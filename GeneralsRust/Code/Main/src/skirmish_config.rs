@@ -1214,6 +1214,38 @@ pub(crate) fn config_from_client_skirmish_setup_with_definitions(
 }
 
 #[cfg(feature = "game_client")]
+pub(crate) fn config_from_client_lan_setup_with_definitions(
+    setup: &game_client::gui::lan_setup::LanSetup,
+    map_override: Option<&str>,
+    definitions: Option<&game_engine::common::rts::player_template::PlayerTemplateStore>,
+    multiplayer: &game_engine::common::ini::ini_multiplayer::MultiplayerSettings,
+) -> Option<SkirmishMatchConfig> {
+    let info = setup.game_info();
+    let map = map_override
+        .map(str::trim)
+        .filter(|map| !map.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            (!setup.selected_map().trim().is_empty())
+                .then(|| setup.selected_map().trim().to_owned())
+        })
+        .or_else(|| {
+            (!info.get_map().trim().is_empty() && info.get_map() != "NOMAP")
+                .then(|| info.get_map().trim().to_owned())
+        })?;
+    let descriptor = game_engine::common::message_stream::ClientSkirmishLaunch {
+        map,
+        game_info: info.snapshot(),
+        local_slot: info.get_local_slot_num(),
+        old_factions_only: info.old_factions_only(),
+        fog_of_war: multiplayer.is_shroud_in_multiplayer,
+        game_mode_code: 1, // GAME_LAN
+        max_fps: 30,
+    };
+    config_from_skirmish_launch_with_definitions(&descriptor, definitions, multiplayer)
+}
+
+#[cfg(feature = "game_client")]
 pub fn config_from_skirmish_launch(
     descriptor: &game_engine::common::message_stream::ClientSkirmishLaunch,
     multiplayer: &game_engine::common::ini::ini_multiplayer::MultiplayerSettings,

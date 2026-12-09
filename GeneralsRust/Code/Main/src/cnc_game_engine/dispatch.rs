@@ -569,15 +569,11 @@ impl CnCGameEngine {
         ) {
             return Ok(false);
         }
-        // Network/replay stay out of this consumer (GameNetwork deferred).
+        // Replay stays on the Recorder lifecycle consumer; offline and live
+        // multiplayer matches cleanly clear and return to ScoreScreen / Menu.
         if matches!(
             self.host_match_game_mode,
-            Some(
-                crate::game_logic::GameMode::Multiplayer
-                    | crate::game_logic::GameMode::Internet
-                    | crate::game_logic::GameMode::Lan
-                    | crate::game_logic::GameMode::Replay
-            )
+            Some(crate::game_logic::GameMode::Replay)
         ) {
             return Ok(false);
         }
@@ -794,6 +790,29 @@ impl CnCGameEngine {
                     self.game_logic.player_template_definitions.as_ref(),
                     self.game_logic.multiplayer_definitions.as_deref()?,
                 )
+            }
+            #[cfg(not(feature = "game_client"))]
+            {
+                None
+            }
+        } else if matches!(mode, GameMode::Lan | GameMode::Multiplayer) {
+            #[cfg(feature = "game_client")]
+            {
+                self.game_logic
+                    .multiplayer_definitions
+                    .as_deref()
+                    .and_then(|mp| {
+                        crate::skirmish_config::config_from_client_lan_setup_with_definitions(
+                            &self
+                                .game_client
+                                .lan_setup()
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner()),
+                            Some(map.as_str()),
+                            self.game_logic.player_template_definitions.as_ref(),
+                            mp,
+                        )
+                    })
             }
             #[cfg(not(feature = "game_client"))]
             {

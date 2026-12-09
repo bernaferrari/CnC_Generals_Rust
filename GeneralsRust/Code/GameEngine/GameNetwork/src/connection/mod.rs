@@ -855,6 +855,12 @@ impl Connection {
         let retry_timeout_ms = config.retry_timeout_ms;
         let reliability = if config.enable_reliability {
             let mut reliability_config = ReliabilityConfig::default();
+            // C++ ConnectionManager/FrameData orders sequenced commands by
+            // `(execution_frame, player_id, command_id)` rather than a per-link
+            // stream sequence number (`cpp_compat_serialization` carries `id`
+            // and `execution_frame`, not `sequence`, so stream ordering would
+            // drop every sequenced command after the first `sequence == 0`).
+            reliability_config.enable_ordered_delivery = false;
             reliability_config.max_retries = config.max_retries;
             reliability_config.initial_timeout = Duration::from_millis(config.retry_timeout_ms);
             reliability_config.max_timeout =
@@ -1254,12 +1260,16 @@ impl Connection {
             if let Some(frame_manager) = &ctx.frame_manager {
                 let manager = frame_manager.read().await;
                 for command in &commands {
-                    if matches!(
+                    // C++ ConnectionManager.cpp: only frame-synchronized commands
+                    // enter FrameData; out-of-band control/chat/keepalive packets
+                    // (which carry execution_frame == 0) must not pollute Frame 0.
+                    if !matches!(
                         command.command_type,
-                        NetCommandType::AckBoth
-                            | NetCommandType::AckStage1
-                            | NetCommandType::AckStage2
-                            | NetCommandType::Wrapper
+                        NetCommandType::GameCommand
+                            | NetCommandType::FrameInfo
+                            | NetCommandType::PlayerLeave
+                            | NetCommandType::DestroyPlayer
+                            | NetCommandType::RunAhead
                     ) {
                         continue;
                     }

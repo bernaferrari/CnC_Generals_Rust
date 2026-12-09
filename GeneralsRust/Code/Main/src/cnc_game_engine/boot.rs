@@ -1385,6 +1385,7 @@ impl CnCGameEngine {
             control_bar: game_client::gui::control_bar::ControlBar::new(),
 
             game_logic,
+            live_multiplayer: None,
             campaign_manager,
             map_victory_rules,
             camera_rule_base,

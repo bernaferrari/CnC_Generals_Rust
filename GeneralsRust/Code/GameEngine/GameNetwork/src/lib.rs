@@ -563,7 +563,10 @@ impl FrameSyncState {
                 .map(|current| current.min(cushion))
                 .unwrap_or(cushion),
         );
-        self.adjust_run_ahead()
+        // C++ Network.cpp: run_ahead is a synchronized lockstep constant across
+        // all peers and must only change when a synchronized NetCommandType::RunAhead
+        // executes on every peer — never unilaterally from local cushion samples.
+        None
     }
 
     fn adjust_run_ahead(&mut self) -> Option<u32> {
@@ -1114,6 +1117,27 @@ impl NetworkInterface {
         queue.drain(..).collect()
     }
 
+    /// Return the actual bound socket address of the underlying transport, if bound.
+    pub fn local_addr(&self) -> Option<SocketAddr> {
+        self.transport.local_addr()
+    }
+
+    /// Bind the local transport directly to `addr` (fast path for LAN/localhost
+    /// without external UPnP/STUN discovery) and sync expected players.
+    pub async fn bind_local(&self, addr: SocketAddr) -> NetResult<SocketAddr> {
+        if !self.transport.is_ready() {
+            self.transport.set_bind_address(addr)?;
+            self.transport.bind().await?;
+        }
+        let bound = self.transport.local_addr().unwrap_or(addr);
+        if let IpAddr::V4(v4) = bound.ip() {
+            self.local_ip.store(u32::from(v4), Ordering::SeqCst);
+        }
+        self.local_port.store(bound.port(), Ordering::SeqCst);
+        self.sync_expected_players().await?;
+        Ok(bound)
+    }
+
     /// Initialize networking for a local game
     pub async fn init_local(&mut self, port: u16) -> NetResult<()> {
         info!("Initializing local networking on port {}", port);
@@ -1125,7 +1149,12 @@ impl NetworkInterface {
             self.transport.bind().await?;
         }
 
-        self.local_port.store(port, Ordering::SeqCst);
+        let bound_port = self
+            .transport
+            .local_addr()
+            .map(|addr| addr.port())
+            .unwrap_or(port);
+        self.local_port.store(bound_port, Ordering::SeqCst);
         self.nat.refresh(&self.transport).await?;
         if let Some(helper) = &self.firewall {
             match NetworkUtils::get_local_ip() {
@@ -1863,17 +1892,19 @@ impl NetworkInterface {
         self.notify_others_of_new_frame(frame).await
     }
 
-    /// Notify peers that we are on a new frame.
+    /// Notify peers that we are on a new frame (C++ `ConnectionManager::sendLocalCommandCount`).
     pub async fn notify_others_of_new_frame(&self, frame: u32) -> NetResult<()> {
         let (command_count, checksum) = {
             let manager = self.frame_manager.read().await;
-            manager.frame_info(frame).await.unwrap_or((0, 0))
+            let local_count = manager.player_command_count(frame, self.local_player_id).await;
+            let checksum = manager.frame_info(frame).await.map_or(0, |(_, c)| c);
+            (local_count, checksum)
         };
 
         let command = NetCommand::new(
             NetCommandType::FrameInfo,
             self.local_player_id,
-            0,
+            frame,
             CommandPayload::FrameInfo(FrameInfoData {
                 frame,
                 command_count,
@@ -2207,7 +2238,14 @@ impl NetworkInterface {
         }
         // The local FrameData copy and every remote copy carry the same id.
         command.stamp_command_id(&self.connection_manager.read().await.command_ids());
-        {
+        if matches!(
+            command.command_type,
+            NetCommandType::GameCommand
+                | NetCommandType::FrameInfo
+                | NetCommandType::PlayerLeave
+                | NetCommandType::DestroyPlayer
+                | NetCommandType::RunAhead
+        ) {
             let frame_manager = self.frame_manager.read().await;
             if let Err(err) = frame_manager.add_command(command.clone()).await {
                 debug!("Local command not buffered in FrameData: {}", err);
@@ -2404,6 +2442,16 @@ pub async fn init_network(config: NetworkConfig) -> NetResult<()> {
     Ok(())
 }
 
+/// Install an already-created per-application network interface.
+pub fn set_network(interface: Arc<NetworkInterface>) {
+    *network_app_state().0.lock() = Some(interface);
+}
+
+/// Clear the installed per-application network interface without blocking.
+pub fn clear_network() -> Option<Arc<NetworkInterface>> {
+    network_app_state().0.lock().take()
+}
+
 /// Get the per-application network interface
 pub fn get_network() -> Option<Arc<NetworkInterface>> {
     network_app_state().0.lock().clone()
@@ -2506,20 +2554,28 @@ mod tests {
             assert!(quit_frame >= 3);
             // Frame 0 (< quit_frame) still expects player 1; player 0 alone is NOT ready
             fm.add_command(NetCommand::new(
-                NetCommandType::KeepAlive,
+                NetCommandType::FrameInfo,
                 0,
                 0,
-                CommandPayload::KeepAlive,
+                CommandPayload::FrameInfo(crate::commands::FrameInfoData {
+                    frame: 0,
+                    command_count: 0,
+                    checksum: 0,
+                }),
             ))
             .await
             .unwrap();
             assert!(!fm.has_ready_frame().await);
             // Frame `quit_frame` (>= quit_frame) completes with player 0 alone
             fm.add_command(NetCommand::new(
-                NetCommandType::KeepAlive,
+                NetCommandType::FrameInfo,
                 0,
                 quit_frame,
-                CommandPayload::KeepAlive,
+                CommandPayload::FrameInfo(crate::commands::FrameInfoData {
+                    frame: quit_frame,
+                    command_count: 0,
+                    checksum: 0,
+                }),
             ))
             .await
             .unwrap();
@@ -2636,6 +2692,8 @@ mod tests {
         );
         peer0.send_command(cmd0).await.unwrap();
         peer1.send_command(cmd1).await.unwrap();
+        peer0.notify_others_of_new_frame(target_frame).await.unwrap();
+        peer1.notify_others_of_new_frame(target_frame).await.unwrap();
 
         let mut saw_chat = false;
         let mut peer0_frame_cmds = None;

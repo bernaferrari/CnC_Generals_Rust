@@ -19,6 +19,9 @@ impl CnCGameEngine {
             return Ok(false);
         }
         self.host_set_paused(false);
+        if let Some(mut session) = self.live_multiplayer.take() {
+            session.quit_and_shutdown(None);
+        }
         // The source closes the outgoing win/lose window before score collection.
         // Select this session's interpreter, never the globally installed one.
         if let Some(interpreter) = self.game_logic.script_interpreter() {

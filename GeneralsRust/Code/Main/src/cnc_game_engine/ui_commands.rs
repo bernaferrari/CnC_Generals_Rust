@@ -1885,6 +1885,12 @@ impl CnCGameEngine {
     /// Wave 584: host queue-command residual (no immediate process flush).
     #[inline]
     pub(super) fn host_queue_command(&mut self, command: crate::command_system::GameCommand) {
+        if let Some(session) = self.live_multiplayer.as_ref() {
+            if let Err(err) = session.send_game_command(&command) {
+                warn!("Failed to broadcast live multiplayer command: {err}");
+            }
+            return;
+        }
         // Wave 584/872/874/916/932: host queue residual via command-pipeline authority.
         // Queue-only path does not stamp sim timing — process/tick residuals own clocks.
         let _ = self

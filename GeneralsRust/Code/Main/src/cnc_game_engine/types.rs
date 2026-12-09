@@ -964,6 +964,8 @@ pub struct CnCGameEngine {
 
     // Game state
     pub(crate) game_logic: GameLogic,
+    /// Instance-owned live UDP lockstep multiplayer session (LAN / multiplayer).
+    pub(crate) live_multiplayer: Option<crate::live_multiplayer::LiveMultiplayerSession>,
     /// Main campaign metadata/progression owner admitted from this engine's
     /// accepted user-data root. GameLogic receives immutable map contexts only.
     pub(crate) campaign_manager: crate::save_load::CampaignManager,

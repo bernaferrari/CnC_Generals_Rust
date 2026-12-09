@@ -1949,32 +1949,106 @@ impl CnCGameEngine {
         }
 
         // Full update cycle for InGame state (matches C++ GameEngine::update())
+        if self.live_multiplayer.is_some() {
+            let mut incoming_chat = Vec::new();
+            let mut executed_frame = None;
+            let mut out_of_sync_now = false;
+            if let Some(session) = self.live_multiplayer.as_mut() {
+                if let Err(err) = session.poll() {
+                    warn!("Live multiplayer poll error: {err}");
+                }
+                incoming_chat = session.drain_incoming_chat();
+                executed_frame = session.pop_executed_frame();
+                out_of_sync_now = session.is_out_of_sync();
+            }
+            for line in incoming_chat {
+                let sender_name = self
+                    .game_logic
+                    .get_player(u32::from(line.sender_id))
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| format!("Player {}", line.sender_id));
+                let target = if line.target_mask == 0xFF {
+                    crate::ui::ChatTarget::All
+                } else {
+                    crate::ui::ChatTarget::Allies
+                };
+                self.chat_panel
+                    .add_player_message(&sender_name, &line.message, target);
+                self.host_push_info_message(&format!("{sender_name}: {}", line.message));
+            }
+            if out_of_sync_now {
+                error!("Multiplayer session detected CRC out-of-sync!");
+                self.host_push_info_message("GAME HAS DETECTED A MISMATCH (OUT OF SYNC)");
+            }
+            if let Some(exec_frame) = executed_frame {
+                // Inject synchronized peer commands directly into GameLogic's
+                // command queue (bypassing host_queue_command so they are not
+                // re-broadcast over UDP).
+                for command in exec_frame.commands {
+                    let _ = self.game_logic.apply_command_pipeline_op(
+                        crate::game_logic::CommandPipelineOp::Queue { command },
+                    );
+                }
+                for slot in exec_frame.destroy_players {
+                    let _ = self.game_logic.apply_command_pipeline_op(
+                        crate::game_logic::CommandPipelineOp::Queue {
+                            command: crate::command_system::GameCommand {
+                                command_type: crate::command_system::CommandType::SelfDestruct {
+                                    transfer_to_ally: false,
+                                },
+                                player_id: u32::from(slot),
+                                command_id: 0,
+                                timestamp: std::time::SystemTime::UNIX_EPOCH,
+                                selected_units: Vec::new(),
+                                modifier_keys: crate::command_system::ModifierKeys::default(),
+                            },
+                        },
+                    );
+                }
+                // Advance exactly one deterministic fixed logic frame matching
+                // the executed network frame.
+                let fixed_dt = game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;
+                if let Err(error) = self.host_run_ingame_logic_presentation_frame(fixed_dt) {
+                    error!("Native simulation/presentation could not be published: {error}");
+                    return Err(error);
+                }
+                let crc = self.game_logic.logic_crc();
+                if let Some(session) = self.live_multiplayer.as_mut() {
+                    if let Err(err) = session.submit_logic_crc_if_due(exec_frame.frame, crc) {
+                        warn!("Failed to broadcast live multiplayer LogicCRC: {err}");
+                    }
+                    if let Err(err) = session.seal_future_frame(exec_frame.frame) {
+                        warn!("Failed to seal future multiplayer frame: {err}");
+                    }
+                }
+            }
+        } else {
+            // C++ parity gate:
+            //   (Network == NULL && !isGamePaused()) || (Network && Network->isFrameDataReady()).
+            let network_frame_data_ready =
+                self.network_frame_data_ready_gate(self.host_is_in_multiplayer_game());
+            if self.frame_counter.is_multiple_of(30) {
+                info!(
+                    "ingame_logic_gate paused={} gl_paused={} net={:?} dt={:.4} logic_frame={} pres_frame={}",
+                    self.game_paused,
+                    self.game_logic.is_paused(),
+                    network_frame_data_ready,
+                    dt,
+                    // Wave 560 fail-closed: boot residual frame, no live dual-read.
+                    self.presentation_or_boot_logic_frame(),
+                    self.last_presentation_frame
+                        .as_ref()
+                        .map(|p| p.frame.0)
+                        .unwrap_or(u32::MAX),
+                );
+            }
 
-        // C++ parity gate:
-        //   (Network == NULL && !isGamePaused()) || (Network && Network->isFrameDataReady()).
-        let network_frame_data_ready =
-            self.network_frame_data_ready_gate(self.host_is_in_multiplayer_game());
-        if self.frame_counter.is_multiple_of(30) {
-            info!(
-                "ingame_logic_gate paused={} gl_paused={} net={:?} dt={:.4} logic_frame={} pres_frame={}",
-                self.game_paused,
-                self.game_logic.is_paused(),
-                network_frame_data_ready,
-                dt,
-                // Wave 560 fail-closed: boot residual frame, no live dual-read.
-                self.presentation_or_boot_logic_frame(),
-                self.last_presentation_frame
-                    .as_ref()
-                    .map(|p| p.frame.0)
-                    .unwrap_or(u32::MAX),
-            );
-        }
-
-        if Self::should_update_game_logic_frame(self.game_paused, network_frame_data_ready) {
-            // Wave 602: host InGame logic+shadow+presentation residual via helper.
-            if let Err(error) = self.host_run_ingame_logic_presentation_frame(dt) {
-                error!("Native simulation/presentation could not be published: {error}");
-                return Err(error);
+            if Self::should_update_game_logic_frame(self.game_paused, network_frame_data_ready) {
+                // Wave 602: host InGame logic+shadow+presentation residual via helper.
+                if let Err(error) = self.host_run_ingame_logic_presentation_frame(dt) {
+                    error!("Native simulation/presentation could not be published: {error}");
+                    return Err(error);
+                }
             }
         }
 

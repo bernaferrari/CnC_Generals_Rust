@@ -931,6 +931,20 @@ impl CnCGameEngine {
                     }
                 }
             }
+        } else if matches!(mode, GameMode::Lan | GameMode::Multiplayer) && skirmish.is_some() {
+            let config = skirmish.as_ref().expect("checked LAN lobby slots");
+            if let Err(error) = self.with_native_camera_effects(|world, effects| {
+                crate::skirmish_config::apply_skirmish_config_for_mode_with_effects(
+                    world, config, mode, effects,
+                )
+            }) {
+                warn!("Rejecting LAN GameInfo admission before map load: {error}");
+                self.return_to_main_menu_after_match()?;
+                return Ok(());
+            }
+            if let Some(local) = self.game_logic.local_player_id() {
+                self.current_player_id = local;
+            }
         } else {
             match player_template {
                 Some(player_template) => {
@@ -1220,6 +1234,35 @@ impl CnCGameEngine {
         } else {
             GameState::InGame
         })?;
+        // Attach a live UDP lockstep multiplayer session for LAN/multiplayer
+        // matches once map admission succeeds and signal LoadComplete to peers.
+        #[cfg(all(feature = "network", feature = "game_client"))]
+        if matches!(mode, GameMode::Lan | GameMode::Multiplayer) {
+            if self.live_multiplayer.is_none() {
+                let setup_handle = self.game_client.lan_setup();
+                let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                match crate::live_multiplayer::LiveMultiplayerSession::start_from_lan_setup(
+                    &setup,
+                    crate::live_multiplayer::DEFAULT_LAN_GAME_PORT,
+                ) {
+                    Ok(Some(session)) => {
+                        info!(
+                            "Started live LAN UDP lockstep session on {} (local slot {})",
+                            session.local_addr(),
+                            session.local_player_id()
+                        );
+                        self.live_multiplayer = Some(session);
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        warn!("Failed to start live LAN UDP lockstep session: {err}");
+                    }
+                }
+            }
+            if let Some(session) = self.live_multiplayer.as_ref() {
+                session.mark_load_complete();
+            }
+        }
         info!(
             "host_start_game_from_ui: pre-note menu_click={} was_menu={} offline={}",
             self.interactive_playability.menu_wnd_click, interactive_start_from_menu, offline_mode

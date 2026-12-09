@@ -162,20 +162,17 @@ impl FrameData {
             return false;
         }
 
-        // C++ FrameData.cpp:82-111: when FrameInfo advertised a command count
-        // for a player, require the exact count of received commands (0 for an
-        // idle frame). Fall back to presence/keepalive when FrameInfo is absent.
+        // C++ FrameData.cpp:82-111: every expected player must have advertised
+        // its FrameInfo command count for this frame AND delivered at least
+        // that many commands before the frame can execute. Never execute early
+        // on partial commands before FrameInfo arrives.
         expected_players.iter().all(|&player_id| {
-            if let Some(&expected_count) = self.expected_player_command_counts.get(&player_id) {
-                let actual = self
-                    .player_commands
-                    .get(&player_id)
-                    .map_or(0, Vec::len);
-                actual >= usize::from(expected_count)
-            } else {
-                self.player_commands.contains_key(&player_id)
-                    || self.has_keepalive_from_player(player_id)
-            }
+            self.expected_player_command_counts
+                .get(&player_id)
+                .is_some_and(|&expected_count| {
+                    let actual = self.player_commands.get(&player_id).map_or(0, Vec::len);
+                    actual >= usize::from(expected_count)
+                })
         })
     }
 
@@ -549,8 +546,9 @@ impl FrameDataManager {
 
             frame_data.add_command(command)?;
 
-            // Check if frame is now ready for execution
-            if frame_data.is_ready_for_execution(&expected_players) && !frame_data.is_complete {
+            // Check if frame is now ready for execution (and refresh checksum
+            // if an additional command arrived before execution).
+            if frame_data.is_ready_for_execution(&expected_players) && !frame_data.is_executed {
                 frame_data.mark_complete();
             }
         }
@@ -756,6 +754,17 @@ impl FrameDataManager {
             let command_count = frame.total_commands.min(u16::MAX as usize) as u16;
             (command_count, frame.checksum)
         })
+    }
+
+    /// Count of non-FrameInfo commands queued by `player_id` for `frame_number`.
+    /// Matches C++ `FrameData::getCommandCount()` used by `sendLocalCommandCount`.
+    pub async fn player_command_count(&self, frame_number: u32, player_id: u8) -> u16 {
+        let state = self.lock_state();
+        state
+            .frames
+            .get(&frame_number)
+            .and_then(|frame| frame.player_commands.get(&player_id))
+            .map_or(0, |cmds| cmds.len().min(u16::MAX as usize) as u16)
     }
 
     /// Current measured frames-per-second value.
@@ -978,10 +987,14 @@ mod tests {
         for p in [0u8, 1] {
             manager
                 .add_command(NetCommand::new(
-                    NetCommandType::KeepAlive,
+                    NetCommandType::FrameInfo,
                     p,
                     1,
-                    CommandPayload::KeepAlive,
+                    CommandPayload::FrameInfo(crate::commands::FrameInfoData {
+                        frame: 1,
+                        command_count: 0,
+                        checksum: 0,
+                    }),
                 ))
                 .await
                 .unwrap();
@@ -992,10 +1005,14 @@ mod tests {
         for p in [0u8, 1] {
             manager
                 .add_command(NetCommand::new(
-                    NetCommandType::KeepAlive,
+                    NetCommandType::FrameInfo,
                     p,
                     0,
-                    CommandPayload::KeepAlive,
+                    CommandPayload::FrameInfo(crate::commands::FrameInfoData {
+                        frame: 0,
+                        command_count: 0,
+                        checksum: 0,
+                    }),
                 ))
                 .await
                 .unwrap();
