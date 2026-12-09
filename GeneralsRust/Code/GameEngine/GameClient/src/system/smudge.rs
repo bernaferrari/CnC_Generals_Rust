@@ -228,6 +228,7 @@ impl SmudgeManager {
                 texture_name: String::new(),
                 shadow_type: 0,
                 uv_offset: [0.0, 0.0],
+                layer_height: None,
             })
             .collect()
     }

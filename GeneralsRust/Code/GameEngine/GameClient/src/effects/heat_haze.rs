@@ -69,7 +69,7 @@ pub fn build_heat_haze_quad(
     let mut verts = [HeatHazeVertex {
         view_pos: vs_center,
         uv: [0.0, 0.0],
-        opacity: smudge.opacity,
+        opacity: 0.0,
     }; 5];
     let mut offset = smudge.offset;
     for i in 0..4 {
@@ -85,10 +85,12 @@ pub fn build_heat_haze_quad(
         if uv[1] > tex_clamp[1] || uv[1] < 0.0 {
             offset[1] = 0.0;
         }
+        // C++ W3DSmudge.cpp:299-301: THE_COLOR = 0x00ffeedd gives alpha 0 on all
+        // four corner vertices; only vertex 4 (center) receives smudge.opacity.
         verts[i] = HeatHazeVertex {
             view_pos: pos,
             uv,
-            opacity: smudge.opacity,
+            opacity: 0.0,
         };
     }
     let uv_span_x = verts[3].uv[0] - verts[0].uv[0];
@@ -190,6 +192,12 @@ mod tests {
         let expected_v = verts[0].uv[1] + span_y * 0.7;
         assert!((verts[4].uv[0] - expected_u).abs() < 1.0e-5);
         assert!((verts[4].uv[1] - expected_v).abs() < 1.0e-5);
+        for (i, corner) in verts[..4].iter().enumerate() {
+            assert_eq!(
+                corner.opacity, 0.0,
+                "C++ W3DSmudge corner vertex {i} has zero alpha"
+            );
+        }
         assert!((verts[4].opacity - 0.7).abs() < f32::EPSILON);
         assert_eq!(heat_haze_triangle_indices(0).len(), 12);
     }

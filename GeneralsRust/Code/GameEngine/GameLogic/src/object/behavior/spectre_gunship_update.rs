@@ -361,7 +361,7 @@ fn parse_radius_decal_color(
         }
     }
 
-    data.color = ((a as u32) << 24) | ((b as u32) << 16) | ((g as u32) << 8) | (r as u32);
+    data.color = ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
     Ok(())
 }
 
@@ -742,7 +742,7 @@ impl SpectreGunshipUpdate {
             if template.color == 0 {
                 if let (Some(owner), Ok(list)) = (owner_index, ThePlayerList().read()) {
                     if let Some(player) = list.get_player(owner).and_then(|p| p.read().ok()) {
-                        decal.color = player.get_player_color().to_argb_u32();
+                        decal.set_player_color(player.get_player_color());
                     }
                 }
             }
@@ -1567,7 +1567,8 @@ mod tests {
         assert!((decal.min_opacity - 0.25).abs() < f32::EPSILON);
         assert!((decal.max_opacity - 0.75).abs() < f32::EPSILON);
         assert_eq!(decal.opacity_throb_time, 45);
-        assert_eq!(decal.color, 0x04030201);
+        // C++ Color.h:37-40 GameMakeColor(1, 2, 3, 4) = 0xAARRGGBB.
+        assert_eq!(decal.color, 0x04010203);
         assert!(decal.only_visible_to_owning_player);
     }
 

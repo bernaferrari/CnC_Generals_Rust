@@ -1236,21 +1236,33 @@ impl W3DModelDraw {
         } else {
             terrain_decal_texture_name(decal_type).to_owned()
         };
+        let shadow_type = crate::common::types::SHADOW_ALPHA_DECAL;
+        let (size_x, size_y) = self.resolve_projected_decal_size(
+            shadow_type,
+            template.get_shadow_size_x(),
+            template.get_shadow_size_y(),
+            owner.get_geometry_info(),
+        );
+        let position = Coord3D::new(transform.w_axis.x, transform.w_axis.y, transform.w_axis.z);
+        let layer_height = self.visual_hook_port().and_then(|hooks| {
+            hooks.projected_decal_layer_height(position.x, position.y, owner.get_layer())
+        });
         Some(TerrainDecalDesc {
             object_id: owner.get_id(),
             texture_name: texture,
-            size_x: template.get_shadow_size_x(),
-            size_y: template.get_shadow_size_y(),
+            size_x,
+            size_y,
             offset_x: template.get_shadow_offset_x(),
             offset_y: template.get_shadow_offset_y(),
             opacity: 1.0,
-            position: Coord3D::new(transform.w_axis.x, transform.w_axis.y, transform.w_axis.z),
+            position,
             angle: Self::matrix_z_rotation(&transform),
             hidden: self.hidden,
             shrouded: self.fully_obscured_by_shroud,
             shadow_enabled: self.shadow_enabled,
             is_unit_blob: false,
-            shadow_type: crate::common::types::SHADOW_ALPHA_DECAL,
+            shadow_type,
+            layer_height,
         })
     }
 
@@ -1268,7 +1280,8 @@ impl W3DModelDraw {
         }
 
         let mut texture = terrain_decal_texture_name(decal_type).to_string();
-        // C++ setTerrainDecal always uses ThingTemplate shadow size. setTerrainDecalSize
+        // C++ setTerrainDecal always uses ThingTemplate shadow size (falling back
+        // to the render object's bounding box when zero). setTerrainDecalSize
         // only calls setSize on a live decal and stores nothing, so a later
         // setTerrainDecal after release must not replay that override.
         let mut size = (0.0, 0.0);
@@ -1276,6 +1289,7 @@ impl W3DModelDraw {
         let mut position = Coord3D::new(0.0, 0.0, 0.0);
         let mut angle = 0.0;
         let mut shadow_type = crate::common::types::SHADOW_ALPHA_DECAL;
+        let mut layer = crate::common::PathfindLayerEnum::Ground;
         let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |obj| {
             if let Some(drawable_mtx) =
                 self.with_owner_drawable(|drawable| drawable.get_transform_matrix())
@@ -1297,9 +1311,16 @@ impl W3DModelDraw {
             if decal_type == TerrainDecalType::ShadowTexture {
                 shadow_type = tmpl.get_shadow_type_bits();
             }
-            size = (tmpl.get_shadow_size_x(), tmpl.get_shadow_size_y());
+            size = self.resolve_projected_decal_size(
+                shadow_type,
+                tmpl.get_shadow_size_x(),
+                tmpl.get_shadow_size_y(),
+                obj.get_geometry_info(),
+            );
             offset = (tmpl.get_shadow_offset_x(), tmpl.get_shadow_offset_y());
+            layer = obj.get_layer();
         });
+        let layer_height = visual_hooks.projected_decal_layer_height(position.x, position.y, layer);
 
         visual_hooks.set_terrain_decal(&TerrainDecalDesc {
             object_id: owner_id,
@@ -1316,11 +1337,12 @@ impl W3DModelDraw {
             shadow_enabled: !self.hidden && self.shadow_enabled,
             is_unit_blob: decal_type == TerrainDecalType::ShadowTexture,
             shadow_type,
+            layer_height,
         });
     }
 
     fn sync_terrain_decal_pose(&self) {
-        if self.terrain_decal == TerrainDecalType::None {
+        if self.terrain_decal == TerrainDecalType::None && !self.shadow_allocated {
             return;
         }
         let Some(owner_id) = self.owner_id else {
@@ -1335,15 +1357,21 @@ impl W3DModelDraw {
         let Ok(obj) = object.read() else {
             return;
         };
-        if let Some(drawable_mtx) =
+        let (position, angle) = if let Some(drawable_mtx) =
             self.with_owner_drawable(|drawable| drawable.get_transform_matrix())
         {
             let adjusted = self.adjust_transform_mtx(&drawable_mtx);
-            let position = Coord3D::new(adjusted.w_axis.x, adjusted.w_axis.y, adjusted.w_axis.z);
-            visual_hooks.set_terrain_decal_pose(owner_id, position, Self::matrix_z_rotation(&adjusted));
-            return;
-        }
-        visual_hooks.set_terrain_decal_pose(owner_id, *obj.get_position(), obj.get_orientation());
+            (
+                Coord3D::new(adjusted.w_axis.x, adjusted.w_axis.y, adjusted.w_axis.z),
+                Self::matrix_z_rotation(&adjusted),
+            )
+        } else {
+            (*obj.get_position(), obj.get_orientation())
+        };
+        let layer_height =
+            visual_hooks.projected_decal_layer_height(position.x, position.y, obj.get_layer());
+        visual_hooks.set_terrain_decal_pose(owner_id, position, angle);
+        visual_hooks.set_terrain_decal_layer_height(owner_id, layer_height);
     }
 
     /// C++ hidden render objects use the logic pose; visible objects use the

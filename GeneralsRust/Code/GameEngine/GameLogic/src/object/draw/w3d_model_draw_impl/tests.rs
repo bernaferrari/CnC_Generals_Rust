@@ -1169,6 +1169,124 @@ mod tests {
         assert_eq!(peek_hlod_live_child_states_in(&foreign_world, object_id), None);
         let _ = take_hlod_live_child_states_in(&owner_world, object_id);
     }
+
+    #[test]
+    fn projected_decal_size_falls_back_to_render_bounds_and_geometry_like_cpp() {
+        let _serial = crate::test_sync::lock();
+        let owner_world = crate::system::engine_stores::new_world_services();
+        let model_bounds: ModelBoundsHook =
+            std::sync::Arc::new(|model| (model == "AVTank").then_some(([0.0; 3], [6.0, 4.0, 5.0])));
+        register_model_bounds_hook_in(&owner_world, Some(model_bounds));
+
+        let mut data = W3DModelDrawModuleData::new();
+        let mut state = ModelConditionInfo::new();
+        state.model_name = AsciiString::from("AVTank");
+        data.condition_states.push(state);
+        let mut draw = W3DModelDraw::new(data);
+        let visual_owner =
+            crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world)).downgrade();
+        draw.on_bound_with_context(
+            &DrawModuleBindingContext {
+                owner_id: 9001,
+                indicator_color: Color::white(),
+                visual_owner: Some(visual_owner),
+            },
+            &ModelDrawContext {
+                instance_scale: 1.0,
+                state_particles: false,
+            },
+        );
+        let mut geometry = crate::common::types::GeometryInfo::default();
+        geometry.shape.set(
+            game_engine::common::system::GeometryType::Box,
+            false,
+            10.0,
+            9.0,
+            7.0,
+        );
+
+        // Explicit template size stays intact for SHADOW_DECAL.
+        assert_eq!(
+            draw.resolve_projected_decal_size(
+                crate::common::types::SHADOW_DECAL,
+                30.0,
+                20.0,
+                &geometry,
+            ),
+            (30.0, 20.0)
+        );
+        // Zero template size falls back to render-object bounding box (Extent * 2).
+        assert_eq!(
+            draw.resolve_projected_decal_size(
+                crate::common::types::SHADOW_DECAL,
+                0.0,
+                0.0,
+                &geometry,
+            ),
+            (12.0, 8.0)
+        );
+        // SHADOW_PROJECTION derives its footprint from the render-object bounding box.
+        assert_eq!(
+            draw.resolve_projected_decal_size(
+                crate::common::types::SHADOW_PROJECTION,
+                0.0,
+                0.0,
+                &geometry,
+            ),
+            (12.0, 8.0)
+        );
+        // When render bounds are unavailable, fall back to GeometryInfo extents * 2.
+        register_model_bounds_hook_in(&owner_world, None);
+        assert_eq!(
+            draw.resolve_projected_decal_size(
+                crate::common::types::SHADOW_DECAL,
+                0.0,
+                0.0,
+                &geometry,
+            ),
+            (18.0, 14.0)
+        );
+    }
+
+    #[test]
+    fn projected_decal_layer_height_uses_bridge_offset_when_not_on_ground() {
+        let _serial = crate::test_sync::lock();
+        let owner_world = crate::system::engine_stores::new_world_services();
+        {
+            let mut terrain = owner_world.terrain().write().unwrap();
+            let bridge_info = crate::terrain::BridgeInfo::from_landmark(
+                Coord3D::new(5.0, 5.0, 20.0),
+                0.0,
+                5.0,
+                5.0,
+                crate::object::INVALID_ID,
+            );
+            terrain.prepend_bridge_on_layer(
+                bridge_info,
+                AsciiString::from("TestBridge"),
+                crate::path::PathfindLayerEnum::Bridge1,
+            );
+        }
+        let hooks =
+            crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world))
+                .visual_hook_port();
+
+        assert_eq!(
+            hooks.projected_decal_layer_height(
+                5.0,
+                5.0,
+                crate::common::PathfindLayerEnum::Ground,
+            ),
+            None
+        );
+        let bridge_height = hooks
+            .projected_decal_layer_height(5.0, 5.0, crate::common::PathfindLayerEnum::Bridge1)
+            .expect("bridge layer height");
+        assert!(
+            (bridge_height - 21.5).abs() < 1e-4,
+            "expected BRIDGE_OFFSET_FACTOR (1.5) + bridge height (20.0) = 21.5, got {bridge_height}"
+        );
+    }
 }
 
 // Actual canonical runtime inspection/production callback, test build only.

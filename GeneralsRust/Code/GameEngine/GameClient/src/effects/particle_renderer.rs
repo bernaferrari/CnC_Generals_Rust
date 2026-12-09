@@ -242,7 +242,16 @@ fn build_decal_lattice(
             let rot_y = lx * sin_r + ly * cos_r;
             let wx = base.x + rot_x;
             let wy = base.y + rot_y;
-            let wz = sample_decal_ground_z(wx, wy, base.z, ground_height) + DECAL_HEIGHT_LIFT;
+            let ground_z = sample_decal_ground_z(wx, wy, base.z, ground_height);
+            // C++ W3DProjectedShadow.cpp:819-823, 1018-1055:
+            // non-ground objects clamp every vertex to max(terrainHeight, layerHeight);
+            // ground decals add a small terrain lift.
+            let wz = match decal.layer_height {
+                Some(layer_height) if layer_height.is_finite() && layer_height != 0.0 => {
+                    ground_z.max(layer_height)
+                }
+                _ => ground_z + DECAL_HEIGHT_LIFT,
+            };
             DecalVertex {
                 position: [wx, wy, wz],
                 color,
@@ -2212,6 +2221,7 @@ mod tests {
             texture_name: String::new(),
             shadow_type: 0,
             uv_offset: [0.0; 2],
+            layer_height: None,
         };
         let calls = std::cell::Cell::new(0usize);
         let ground_height = |_: f32, _: f32| {
@@ -2227,6 +2237,34 @@ mod tests {
             }),
             "every draped decal point must use the explicit receiving terrain height"
         );
+    }
+
+    #[test]
+    fn decal_lattice_clamps_to_bridge_layer_height_like_cpp() {
+        let decal = DecalRenderItem {
+            position: Vec3::new(10.0, 20.0, 25.0),
+            size: 4.0,
+            size_x: 4.0,
+            size_y: 4.0,
+            rotation: 0.0,
+            color: [1.0; 4],
+            texture_name: String::new(),
+            shadow_type: 0,
+            uv_offset: [0.0; 2],
+            layer_height: Some(26.5),
+        };
+        // Terrain is below the bridge on the left (x < 10) and above on the right (x >= 10).
+        let ground_height = |x: f32, _: f32| Some(if x < 10.0 { 5.0 } else { 30.0 });
+        let lattice = build_decal_lattice(&decal, Some(&ground_height))
+            .expect("valid bridge decal lattice");
+        for vertex in lattice.iter().flatten() {
+            let expected = if vertex.position[0] < 10.0 { 26.5 } else { 30.0 };
+            assert!(
+                (vertex.position[2] - expected).abs() < f32::EPSILON,
+                "C++ W3DProjectedShadow.cpp:1026 max(terrainHeight, layerHeight) mismatch at x={}",
+                vertex.position[0]
+            );
+        }
     }
 
     static HEAT_SMUDGE_TEST_LOCK: Mutex<()> = Mutex::new(());

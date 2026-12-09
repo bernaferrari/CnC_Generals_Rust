@@ -506,7 +506,7 @@ impl DynamicShroudClearingRangeUpdate {
                 if template.color == 0 {
                     if let (Some(owner), Ok(list)) = (owner_index, ThePlayerList().read()) {
                         if let Some(player) = list.get_player(owner).and_then(|p| p.read().ok()) {
-                            created.color = player.get_player_color().to_argb_u32();
+                            created.set_player_color(player.get_player_color());
                         }
                     }
                 }

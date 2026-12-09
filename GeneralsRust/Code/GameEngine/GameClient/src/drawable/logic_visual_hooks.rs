@@ -128,6 +128,7 @@ impl TerrainDecalClient for ProjectedDecalClient {
 
         handle.set_position(desc.position.x, desc.position.y, desc.position.z);
         handle.set_angle(desc.angle);
+        handle.set_layer_height(desc.layer_height);
         self.install_decal(
             desc.object_id,
             handle,
@@ -169,6 +170,19 @@ impl TerrainDecalClient for ProjectedDecalClient {
         if let Some(handle) = &entry.blob {
             handle.set_position(position.x, position.y, position.z);
             handle.set_angle(angle);
+        }
+    }
+
+    fn set_layer_height(&self, object_id: ObjectID, layer_height: Option<Real>) {
+        let state = self.state.lock();
+        let Some(entry) = state.get(&object_id) else {
+            return;
+        };
+        if let Some(handle) = &entry.decal {
+            handle.set_layer_height(layer_height);
+        }
+        if let Some(handle) = &entry.blob {
+            handle.set_layer_height(layer_height);
         }
     }
 
@@ -246,6 +260,7 @@ impl TerrainDecalClient for ProjectedDecalClient {
         };
         handle.set_position(desc.position.x, desc.position.y, desc.position.z);
         handle.set_angle(desc.angle);
+        handle.set_layer_height(desc.layer_height);
         self.install_blob(desc.object_id, handle, desc.shrouded);
         self.set_blob_render(desc.object_id, desc.shadow_enabled && !desc.hidden);
     }

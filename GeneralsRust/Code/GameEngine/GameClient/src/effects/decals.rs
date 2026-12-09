@@ -146,6 +146,8 @@ pub struct DecalRenderItem {
     pub shadow_type: u32,
     /// C++ `m_decalOffsetU/V`.
     pub uv_offset: [f32; 2],
+    /// C++ `W3DProjectedShadow.cpp:821, 1018-1035`: non-ground bridge/layer height clamp.
+    pub layer_height: Option<f32>,
 }
 
 /// Special radius-based decals
@@ -313,6 +315,7 @@ impl DecalManager {
                 texture_name: String::new(),
                 shadow_type: 0,
                 uv_offset: [0.0, 0.0],
+                layer_height: None,
             });
         }
 
@@ -336,6 +339,7 @@ impl DecalManager {
                 texture_name: String::new(),
                 shadow_type: 0,
                 uv_offset: [0.0, 0.0],
+                layer_height: None,
             });
         }
 

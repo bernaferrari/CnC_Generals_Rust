@@ -137,6 +137,35 @@ impl ClientVisualHookPort {
         }
     }
 
+    pub fn set_terrain_decal_layer_height(
+        &self,
+        object_id: ObjectID,
+        layer_height: Option<Real>,
+    ) {
+        if let Some(client) = self.terrain_decal_client() {
+            client.set_layer_height(object_id, layer_height);
+        }
+    }
+
+    /// C++ `W3DProjectedShadow.cpp:782, 819-822`:
+    /// `BRIDGE_OFFSET_FACTOR + TheTerrainLogic->getLayerHeight(pos.X, pos.Y, objectLayer)`
+    /// when the owning object is not on `LAYER_GROUND`.
+    pub fn projected_decal_layer_height(
+        &self,
+        x: Real,
+        y: Real,
+        layer: crate::common::PathfindLayerEnum,
+    ) -> Option<Real> {
+        if layer == crate::common::PathfindLayerEnum::Ground {
+            return None;
+        }
+        const BRIDGE_OFFSET_FACTOR: Real = 1.5;
+        let terrain = self.stores.terrain().read().ok()?;
+        let height =
+            crate::helpers::TheTerrainLogic::get_layer_height_in(&terrain, x, y, layer);
+        Some(BRIDGE_OFFSET_FACTOR + height)
+    }
+
     pub fn set_terrain_decal_shrouded(&self, object_id: ObjectID, shrouded: bool) {
         if let Some(client) = self.terrain_decal_client() {
             client.set_shrouded(object_id, shrouded);

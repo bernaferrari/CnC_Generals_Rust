@@ -167,7 +167,7 @@ fn receiving_live_decal_rows_keep_pixels_and_remove_absent_casters() {
             full.iter()
                 .map(|item| item.texture_name.as_str())
                 .collect::<Vec<_>>(),
-            ["EXHordeB", "EXHorde", "EXJunkCrate"]
+            ["EXJunkCrate", "EXHorde", "EXHordeB"]
         );
         let full_pixels = draw(&full);
         assert_eq!(full_pixels, draw(&legacy_rows(true, &live)));

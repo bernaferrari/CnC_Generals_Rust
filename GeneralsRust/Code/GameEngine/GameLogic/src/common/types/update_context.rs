@@ -314,17 +314,9 @@ fn projected_radius_decal_hooks() -> Option<&'static ProjectedRadiusDecalHooks> 
     PROJECTED_RADIUS_DECAL_HOOKS.get()
 }
 
-/// Leftover `Color::to_argb_u32` / leftover INI parse pack A|B|G|R.
-/// C++ `GameMakeColor` is A|R|G|B. Convert at the projected-shadow boundary.
-fn leftover_packed_to_game_argb(color: u32) -> u32 {
-    if color == 0 {
-        return 0;
-    }
-    let a = (color >> 24) & 0xFF;
-    let b = (color >> 16) & 0xFF;
-    let g = (color >> 8) & 0xFF;
-    let r = color & 0xFF;
-    (a << 24) | (r << 16) | (g << 8) | b
+/// Pack a `Color` into C++ `GameMakeColor(R, G, B, A)` = `(A << 24) | (R << 16) | (G << 8) | B`.
+fn color_to_game_argb(color: Color) -> u32 {
+    ((color.a as u32) << 24) | ((color.r as u32) << 16) | ((color.g as u32) << 8) | (color.b as u32)
 }
 
 /// Radius decal for visual effects
@@ -464,7 +456,7 @@ impl RadiusDecal {
             self.position.x,
             self.position.y,
             self.position.z,
-            leftover_packed_to_game_argb(self.color),
+            self.color,
             self.opacity,
             self.shadow_type,
         );
@@ -477,9 +469,23 @@ impl RadiusDecal {
         let Some(hooks) = projected_radius_decal_hooks() else {
             return;
         };
-        (hooks.set_color)(id, leftover_packed_to_game_argb(self.color));
+        (hooks.set_color)(id, self.color);
         (hooks.set_opacity)(id, self.opacity);
         (hooks.set_position)(id, self.position.x, self.position.y, self.position.z);
+    }
+
+    /// Set decal color in canonical C++ `GameMakeColor` ARGB (`0xAARRGGBB`) format.
+    pub fn set_color(&mut self, color_argb: u32) {
+        self.color = color_argb;
+        self.ensure_projected();
+        if let (Some(id), Some(hooks)) = (self.projected_id, projected_radius_decal_hooks()) {
+            (hooks.set_color)(id, self.color);
+        }
+    }
+
+    /// Set decal color from a player's `Color` (C++ `RadiusDecal.cpp:65` `owningPlayer->getPlayerColor()`).
+    pub fn set_player_color(&mut self, color: Color) {
+        self.set_color(color_to_game_argb(color));
     }
 
     /// Set decal opacity (0.0 to 1.0).
@@ -585,6 +591,20 @@ mod radius_decal_tests {
         assert_eq!(decal.texture_name.as_str(), "SCCArtilleryBarrage_China");
         decal.radius = 200.0;
         assert!(!decal.is_empty());
+    }
+
+    #[test]
+    fn radius_decal_preserves_authored_argb_and_packs_player_color_as_argb() {
+        let mut template = RadiusDecalTemplate::default();
+        template.texture_name = crate::common::AsciiString::from("SCCA10Strike_USA");
+        // C++ GameMakeColor(R:255, G:156, B:0, A:255) = 0xFFFF9C00 (orange).
+        template.color = 0xFFFF_9C00;
+        let mut decal =
+            RadiusDecal::from_template_with_radius(&template, Coord3D::origin(), 50.0);
+        assert_eq!(decal.color, 0xFFFF_9C00);
+
+        decal.set_player_color(super::Color::new(0x12, 0x34, 0x56, 0xFF));
+        assert_eq!(decal.color, 0xFF12_3456);
     }
 }
 

@@ -178,6 +178,9 @@ pub struct TerrainDecalDesc {
     pub is_unit_blob: bool,
     /// Template `getShadowType()` for `addShadow` only. Terrain decals stay alpha.
     pub shadow_type: u32,
+    /// C++ `W3DProjectedShadow.cpp:819-822`: `BRIDGE_OFFSET_FACTOR + getLayerHeight(...)`
+    /// when the owning object is not on `LAYER_GROUND`; `None` on ground.
+    pub layer_height: Option<Real>,
 }
 
 /// GameClient implementation of projected terrain decals.
@@ -186,6 +189,7 @@ pub trait TerrainDecalClient: Send + Sync {
     fn set_size(&self, object_id: ObjectID, x: Real, y: Real);
     fn set_opacity(&self, object_id: ObjectID, opacity: Real);
     fn set_pose(&self, object_id: ObjectID, position: Coord3D, angle: Real);
+    fn set_layer_height(&self, _object_id: ObjectID, _layer_height: Option<Real>) {}
     fn set_shrouded(&self, object_id: ObjectID, shrouded: bool);
     fn set_shadow_enabled(&self, object_id: ObjectID, enabled: bool);
     fn release(&self, object_id: ObjectID);

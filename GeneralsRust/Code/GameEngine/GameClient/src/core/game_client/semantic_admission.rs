@@ -1927,11 +1927,18 @@ impl GameClient {
         let manager = &mut self.drawables.projected_decals.manager;
         manager.cleanup();
         let mut items = manager.collect_render_items_with_policy(false);
-        // The old receiving update appended fresh live rows in this order.
-        items.extend(
-            live.into_iter()
-                .filter_map(crate::radius_decal::LiveTerrainDecalSpec::into_render_item),
-        );
+        // C++ W3DProjectedShadowManager::addDecal inserts new decals ahead of the
+        // first existing entry with the same texture, or at the head of m_decalList.
+        for item in live
+            .into_iter()
+            .filter_map(crate::radius_decal::LiveTerrainDecalSpec::into_render_item)
+        {
+            let insert_at = items
+                .iter()
+                .position(|existing| existing.texture_name.eq_ignore_ascii_case(&item.texture_name))
+                .unwrap_or(0);
+            items.insert(insert_at, item);
+        }
         items
     }
 }

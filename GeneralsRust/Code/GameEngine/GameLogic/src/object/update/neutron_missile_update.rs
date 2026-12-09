@@ -173,7 +173,7 @@ fn parse_radius_decal_color(
         }
     }
 
-    data.color = ((a as u32) << 24) | ((b as u32) << 16) | ((g as u32) << 8) | (r as u32);
+    data.color = ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
     Ok(())
 }
 
@@ -477,7 +477,7 @@ impl NeutronMissileUpdate {
                 if decal_template.color == 0 {
                     if let (Some(owner), Ok(list)) = (owner_index, ThePlayerList().read()) {
                         if let Some(player) = list.get_player(owner).and_then(|p| p.read().ok()) {
-                            decal.color = player.get_player_color().to_argb_u32();
+                            decal.set_player_color(player.get_player_color());
                         }
                     }
                 }

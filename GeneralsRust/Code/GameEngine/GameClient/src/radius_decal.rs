@@ -55,6 +55,8 @@ pub struct ShadowDecal {
     color: u32,
     additive_diffuse: u32,
     position: Coord3D,
+    /// C++ `W3DProjectedShadow.cpp:821`: non-ground bridge/layer height clamp.
+    layer_height: Option<Real>,
     /// C++ `m_decalOffsetU/V` = offset * (1/size).
     uv_offset: (Real, Real),
     opacity: i32,
@@ -71,6 +73,7 @@ impl ShadowDecal {
             color: 0xFFFF_FFFF,
             additive_diffuse: 0xFFFF_FFFF,
             position: Coord3D::new(0.0, 0.0, 0.0),
+            layer_height: None,
             uv_offset: (0.0, 0.0),
             opacity: 255,
             active: true,
@@ -89,6 +92,10 @@ impl ShadowDecal {
 
     fn set_position(&mut self, x: Real, y: Real, z: Real) {
         self.position = Coord3D::new(x, y, z);
+    }
+
+    fn set_layer_height(&mut self, layer_height: Option<Real>) {
+        self.layer_height = layer_height;
     }
 
     fn set_size(&mut self, x: Real, y: Real) {
@@ -157,6 +164,7 @@ impl LiveTerrainDecalSpec {
             texture_name: texture,
             shadow_type: SHADOW_ALPHA_DECAL,
             uv_offset: [uv_offset; 2],
+            layer_height: None,
         })
     }
 }
@@ -174,6 +182,10 @@ impl ShadowHandle {
         self.0.lock().set_position(x, y, z);
     }
 
+    pub fn set_layer_height(&self, layer_height: Option<Real>) {
+        self.0.lock().set_layer_height(layer_height);
+    }
+
     pub fn set_opacity(&self, opacity: i32) {
         self.0.lock().set_opacity(opacity);
     }
@@ -189,12 +201,18 @@ impl ShadowHandle {
 
 #[derive(Debug, Default)]
 pub struct ProjectedShadowManager {
+    /// C++ `W3DProjectedShadowManager::m_shadowList` (unit shadows via `addShadow`).
+    shadows: Vec<ShadowHandle>,
+    /// C++ `W3DProjectedShadowManager::m_decalList` (terrain/radius decals via `addDecal`).
     decals: Vec<ShadowHandle>,
 }
 
 impl ProjectedShadowManager {
     pub fn new() -> Self {
-        Self { decals: Vec::new() }
+        Self {
+            shadows: Vec::new(),
+            decals: Vec::new(),
+        }
     }
 
     pub fn add_decal(&mut self, info: &ShadowTypeInfo) -> Option<ShadowHandle> {
@@ -238,13 +256,37 @@ impl ProjectedShadowManager {
         };
         decal.is_unit_blob = is_unit_blob;
         let handle = ShadowHandle(Arc::new(Mutex::new(decal)));
-        self.decals.push(handle.clone());
+        // C++ W3DProjectedShadow.cpp:1531-1553, :1670-1689, :1868-1887:
+        // insert ahead of the first existing entry with the same texture, or at
+        // the head of the list (`m_shadowList` for blobs, `m_decalList` for decals).
+        let list = if is_unit_blob {
+            &mut self.shadows
+        } else {
+            &mut self.decals
+        };
+        let insert_at = list
+            .iter()
+            .position(|existing| {
+                existing
+                    .0
+                    .lock()
+                    .info
+                    .shadow_name
+                    .as_str()
+                    .eq_ignore_ascii_case(info.shadow_name.as_str())
+            })
+            .unwrap_or(0);
+        list.insert(insert_at, handle.clone());
         Some(handle)
     }
 
     /// Invalidate resources on this receiving client reset/drop, including
     /// outstanding module handles, before releasing manager storage.
     pub fn clear(&mut self) {
+        for handle in &self.shadows {
+            handle.release();
+        }
+        self.shadows.clear();
         for handle in &self.decals {
             handle.release();
         }
@@ -252,6 +294,7 @@ impl ProjectedShadowManager {
     }
 
     pub fn cleanup(&mut self) {
+        self.shadows.retain(|handle| handle.0.lock().active);
         self.decals.retain(|handle| handle.0.lock().active);
     }
 
@@ -261,20 +304,17 @@ impl ProjectedShadowManager {
     /// as textured projected decals. The live wgpu path reuses
     /// `ParticleRenderer::render_decals`.
     ///
-    /// C++ `renderShadows` (`W3DProjectedShadow.cpp:1303`) draws `m_shadowList`
-    /// only when `m_useShadowDecals`. `m_decalList` / `addDecal` stays ungated.
+    /// C++ `renderShadows` (`W3DProjectedShadow.cpp:1303-1451`) draws
+    /// `m_shadowList` first (only when `m_useShadowDecals`), then `m_decalList`
+    /// ungated.
     pub fn collect_render_items(&self) -> Vec<DecalRenderItem> {
         self.collect_render_items_with_policy(game_lod::use_shadow_decals())
     }
 
-    pub fn collect_render_items_with_policy(&self, blobs_on: bool) -> Vec<DecalRenderItem> {
-        let mut items = Vec::new();
-        for handle in &self.decals {
+    fn collect_list_items(list: &[ShadowHandle], items: &mut Vec<DecalRenderItem>) {
+        for handle in list {
             let decal = handle.0.lock();
             if !decal.active {
-                continue;
-            }
-            if decal.is_unit_blob && !blobs_on {
                 continue;
             }
             let opacity = decal.opacity.clamp(0, 255) as f32 / 255.0;
@@ -302,8 +342,17 @@ impl ProjectedShadowManager {
                 texture_name: decal.info.shadow_name.as_str().to_string(),
                 shadow_type: decal.info.shadow_type,
                 uv_offset: [decal.uv_offset.0, decal.uv_offset.1],
+                layer_height: decal.layer_height,
             });
         }
+    }
+
+    pub fn collect_render_items_with_policy(&self, blobs_on: bool) -> Vec<DecalRenderItem> {
+        let mut items = Vec::new();
+        if blobs_on {
+            Self::collect_list_items(&self.shadows, &mut items);
+        }
+        Self::collect_list_items(&self.decals, &mut items);
         items
     }
 }
@@ -1224,6 +1273,88 @@ mod tests {
         assert!((rgba[0] - 1.0).abs() < 0.01);
         assert!(rgba[1].abs() < 0.01);
         assert!(rgba[2].abs() < 0.01);
+    }
+
+    /// C++ W3DProjectedShadow.cpp:1312-1451, :1531-1553, :1868-1887:
+    /// unit shadows (`m_shadowList`) render before decals (`m_decalList`), and
+    /// within each list new entries insert ahead of the first same-texture entry
+    /// or at the head of the list for a new texture.
+    #[test]
+    fn projected_shadow_manager_emits_two_lists_head_inserted_like_cpp() {
+        crate::test_support::ensure_ambient_host();
+        let prev = game_engine::common::global_data::read_safe()
+            .map(|g| g.writable.use_shadow_decals)
+            .unwrap_or(true);
+        if let Ok(mut runtime) = game_engine::common::global_data::write_safe() {
+            runtime.writable.use_shadow_decals = true;
+        }
+
+        let make_info = |name: &str, shadow_type: u32| ShadowTypeInfo {
+            allow_updates: false,
+            allow_world_align: true,
+            shadow_type,
+            shadow_name: AsciiString::from(name),
+            size_x: 10.0,
+            size_y: 10.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+        };
+
+        let mut manager = ProjectedShadowManager::new();
+        let decal_a1 = manager
+            .add_decal(&make_info("TexA", SHADOW_ALPHA_DECAL))
+            .expect("decal A1");
+        decal_a1.set_position(1.0, 0.0, 0.0);
+
+        let blob_1 = manager
+            .add_shadow(&make_info(
+                "BlobA",
+                game_engine::common::thing::radius_decal_data::SHADOW_DECAL,
+            ))
+            .expect("blob 1");
+        blob_1.set_position(10.0, 0.0, 0.0);
+        blob_1.set_layer_height(Some(21.5));
+
+        let decal_b1 = manager
+            .add_decal(&make_info("TexB", SHADOW_ALPHA_DECAL))
+            .expect("decal B1");
+        decal_b1.set_position(2.0, 0.0, 0.0);
+
+        let blob_2 = manager
+            .add_shadow(&make_info(
+                "BlobB",
+                game_engine::common::thing::radius_decal_data::SHADOW_DECAL,
+            ))
+            .expect("blob 2");
+        blob_2.set_position(20.0, 0.0, 0.0);
+
+        let decal_a2 = manager
+            .add_decal(&make_info("TexA", SHADOW_ALPHA_DECAL))
+            .expect("decal A2");
+        decal_a2.set_position(3.0, 0.0, 0.0);
+
+        let items = manager.collect_render_items_with_policy(true);
+        let order: Vec<(&str, f32)> = items
+            .iter()
+            .map(|item| (item.texture_name.as_str(), item.position.x))
+            .collect();
+        // Shadows first (newest-first: BlobB, BlobA), then decals (TexB, then TexA newest-first: 3.0 before 1.0).
+        assert_eq!(
+            order,
+            vec![
+                ("BlobB", 20.0),
+                ("BlobA", 10.0),
+                ("TexB", 2.0),
+                ("TexA", 3.0),
+                ("TexA", 1.0),
+            ]
+        );
+        assert_eq!(items[1].layer_height, Some(21.5));
+        assert_eq!(items[0].layer_height, None);
+
+        if let Ok(mut runtime) = game_engine::common::global_data::write_safe() {
+            runtime.writable.use_shadow_decals = prev;
+        }
     }
 }
 
