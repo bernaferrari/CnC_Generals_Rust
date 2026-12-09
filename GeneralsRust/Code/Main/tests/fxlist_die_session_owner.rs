@@ -9,10 +9,14 @@ fn missing_session_death_fx_does_not_play_a_foreign_global_sound() {
     // Offer a same-named Sound list through the GameClient store accessor.
     // C++ FXListDie.cpp:41-70 only invokes its authored list; an absent
     // receiving list must never synthesize a sound from any other catalog.
-    game_client::fx_list::with_fx_list_store_mut(|s| {
-        s.apply_source("FXList FX_ForeignDieSession\n Sound\n Name = ForeignDieSound\n End\nEnd\n")
-            .expect("foreign global FX list");
-    });
+    // The explicit-catalog migration removed the ambient global store: a
+    // foreign catalog now only exists when a test constructs one locally.
+    // Keep it alive but never wire it into the receiving world - the death
+    // FX path must not consult foreign catalogs either way.
+    let mut foreign_catalog = game_client::fx_list::FXListStore::new();
+    foreign_catalog
+        .apply_source("FXList FX_ForeignDieSession\n Sound\n Name = ForeignDieSound\n End\nEnd\n")
+        .expect("foreign global FX list");
 
     let mut world = GameLogic::new();
     world.add_player(Player::new(0, Team::USA, "Attacker", true));

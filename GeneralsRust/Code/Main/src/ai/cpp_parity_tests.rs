@@ -3062,6 +3062,7 @@ fn two_ready_particle_cannons() -> (
         starts_paused: false,
         scripted_special_power_only: false,
         cash_bounty: None,
+        reference_object: None,
     });
     logic.templates.insert("AiSwPuc2".into(), puc);
 
