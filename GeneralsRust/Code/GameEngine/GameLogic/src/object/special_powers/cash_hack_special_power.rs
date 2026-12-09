@@ -428,27 +428,28 @@ fn parse_money_amount(
 }
 
 fn parse_upgrade_money_amount(
-    _ini: &mut INI,
+    ini: &mut INI,
     data: &mut CashHackSpecialPowerModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    // C++ parseCashHackUpgradePair: first token is science, second is amount
+    // C++ parseCashHackUpgradePair (CashHackSpecialPower.cpp:28-37):
+    // first token is Science via INI::parseScience (ScienceStore), second is Int amount.
     let non_eq: Vec<&&str> = tokens.iter().filter(|t| **t != "=").collect();
     if non_eq.len() < 2 {
         return Err(INIError::InvalidData);
     }
 
-    // Parse science by name hash (ScienceType = i32)
-    // In the full implementation, this would use ScienceStore lookup
     let science_name = *non_eq[0];
-    let mut hash: i32 = 0;
-    for c in science_name.chars() {
-        hash = hash.wrapping_mul(31).wrapping_add(c as i32);
-    }
     let science = if science_name.is_empty() {
-        ScienceType::default()
+        game_engine::common::rts::SCIENCE_INVALID
+    } else if let Some(facts) = ini.receiving_science_names() {
+        facts
+            .science(science_name)
+            .unwrap_or(game_engine::common::rts::SCIENCE_INVALID)
     } else {
-        hash.abs()
+        game_engine::common::rts::get_science_store()
+            .map(|store| store.get_science_from_internal_name(science_name))
+            .unwrap_or(game_engine::common::rts::SCIENCE_INVALID)
     };
     let amount = INI::parse_int(non_eq[1])?;
 
@@ -518,5 +519,37 @@ mod tests {
         let power = CashHackSpecialPower::new(0, 0, arc_data);
         // Should return Ok without panicking when owner doesn't exist
         assert!(power.do_special_power_at_object(999).is_ok());
+    }
+
+    #[test]
+    fn test_parse_upgrade_money_amount_uses_science_store_not_string_hash() {
+        use game_engine::common::rts::science::{ScienceInfo, ScienceNameFacts, ScienceStore};
+        use std::sync::Arc;
+
+        let mut store = ScienceStore::new_owned();
+        store.add_science(ScienceInfo::new(701, "SCIENCE_CashHack3"));
+        store.add_science(ScienceInfo::new(702, "SCIENCE_CashHack2"));
+        let facts = Arc::new(ScienceNameFacts::from_store(&store));
+
+        let mut ini = INI::new();
+        ini.set_receiving_science_names(facts);
+
+        let mut data = CashHackSpecialPowerModuleData::default();
+        parse_upgrade_money_amount(&mut ini, &mut data, &["=", "SCIENCE_CashHack3", "4000"])
+            .unwrap();
+        parse_upgrade_money_amount(&mut ini, &mut data, &["=", "SCIENCE_CashHack2", "2000"])
+            .unwrap();
+        parse_upgrade_money_amount(&mut ini, &mut data, &["=", "SCIENCE_Missing", "9999"]).unwrap();
+
+        assert_eq!(data.upgrades.len(), 3);
+        assert_eq!(data.upgrades[0].science, 701);
+        assert_eq!(data.upgrades[0].amount_to_steal, 4000);
+        assert_eq!(data.upgrades[1].science, 702);
+        assert_eq!(data.upgrades[1].amount_to_steal, 2000);
+        assert_eq!(
+            data.upgrades[2].science,
+            game_engine::common::rts::SCIENCE_INVALID
+        );
+        assert_eq!(data.upgrades[2].amount_to_steal, 9999);
     }
 }

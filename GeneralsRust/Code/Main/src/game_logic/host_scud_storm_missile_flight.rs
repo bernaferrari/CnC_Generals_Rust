@@ -19,8 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::game_logic::special_power_strikes::{
     SCUD_STORM_MISSILE_COUNT, SCUD_STORM_MISSILE_HEIGHT_DIE_TARGET, SCUD_STORM_MISSILE_IGNITION_FX,
     SCUD_STORM_MISSILE_OBJECT, ScudMissileLoftPhase, scud_missile_loft_phase,
-    scud_missile_spawn_height, scud_missile_speed_per_frame, scud_missile_thrust_wobble,
-    scud_storm_points,
+    scud_missile_spawn_height, scud_missile_speed_per_frame, scud_storm_points,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,7 +100,10 @@ impl HostScudStormMissileFlightData {
 
         let mut new_pos = pos;
         let mut vel = Vec3::ZERO;
-        let wobble = scud_missile_thrust_wobble(frame.wrapping_add(self.missile_index));
+        // C++ Drawable::calcPhysicsXformThrust (Drawable.cpp:1450-1513):
+        // thrust wobble only affects visual drawable pitch/yaw/roll and never
+        // perturbs the missile's world position or impact timing.
+        let _ = frame;
 
         match phase {
             ScudMissileLoftPhase::Loft => {
@@ -111,7 +113,7 @@ impl HostScudStormMissileFlightData {
                     new_pos.x += to_target.x / dist_h * horiz;
                     new_pos.z += to_target.z / dist_h * horiz;
                 }
-                new_pos.y += step * 0.85 + wobble * 0.5;
+                new_pos.y += step * 0.85;
                 vel = new_pos - pos;
                 self.traveled += vel.length();
             }
@@ -124,7 +126,7 @@ impl HostScudStormMissileFlightData {
                 }
                 // hold altitude residual near preferred
                 let preferred = scud_missile_spawn_height() * 0.85;
-                new_pos.y += (preferred - new_pos.y) * 0.08 + wobble * 0.3;
+                new_pos.y += (preferred - new_pos.y) * 0.08;
                 vel = new_pos - pos;
                 self.traveled += horiz;
             }
@@ -308,5 +310,41 @@ mod tests {
             }
         }
         assert!(grounded, "missile must ground within 400 frames");
+    }
+
+    #[test]
+    fn thrust_wobble_does_not_perturb_ballistic_trajectory_or_impact_timing() {
+        let mut a = HostScudStormMissileFlightData::start(
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(600.0, 0.0, 120.0),
+            0,
+            None,
+        );
+        let mut b = HostScudStormMissileFlightData::start(
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(600.0, 0.0, 120.0),
+            7,
+            None,
+        );
+        let mut pos_a = a.launch;
+        let mut pos_b = b.launch;
+        let mut impact_a = None;
+        let mut impact_b = None;
+        for f in 0..500 {
+            let ta = a.tick(pos_a, f);
+            let tb = b.tick(pos_b, f + 37);
+            assert_eq!(ta.pos, tb.pos, "frame {f}: world position must not depend on wobble");
+            assert_eq!(ta.phase, tb.phase, "frame {f}: phase must not depend on wobble");
+            assert_eq!(ta.grounded, tb.grounded, "frame {f}: grounding must match");
+            pos_a = ta.pos;
+            pos_b = tb.pos;
+            if ta.grounded {
+                impact_a = Some(f);
+                impact_b = Some(f);
+                break;
+            }
+        }
+        assert!(impact_a.is_some());
+        assert_eq!(impact_a, impact_b);
     }
 }

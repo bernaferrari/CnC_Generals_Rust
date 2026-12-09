@@ -194,11 +194,9 @@ impl DemoralizeSpecialPower {
             }
         }
 
+        // C++ DemoralizeSpecialPower.cpp:99-153 never returns early when range
+        // or duration is zero: it still scans the partition and plays m_fxList.
         let (range, duration) = self.compute_effect_parameters();
-
-        if range <= 0.0 || duration == 0 {
-            return Ok(());
-        }
 
         // Get owner's map status for filtering (C++ PartitionFilterSameMapStatus)
         let owner_off_map =
@@ -594,5 +592,73 @@ mod tests {
         let arc_data = game_engine::common::thing::module::ModuleDataHandle::new(data);
         let power = DemoralizeSpecialPower::new(0, 0, arc_data);
         assert!(power.do_special_power_at_object(999).is_ok());
+    }
+
+    #[test]
+    fn test_do_special_power_at_location_plays_fx_even_when_range_or_duration_zero() {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
+            "object::special_powers::demoralize_special_power::tests::test_do_special_power_at_location_plays_fx_even_when_range_or_duration_zero",
+            "GENERALS_DEMORALIZE_ZERO_FX_CHILD",
+        ) {
+            return;
+        }
+
+        use crate::common::types::{FXListId, FXListManagerInterface};
+        use crate::helpers::{TheFXListStore, register_fx_list_manager};
+        use crate::object::Object as GameObject;
+        use crate::object::registry::OBJECT_REGISTRY;
+        use glam::Mat4;
+        use std::sync::{Arc, Mutex, RwLock};
+
+        #[derive(Debug)]
+        struct PosFxRecorder {
+            pos_calls: Arc<Mutex<Vec<(FXListId, Coord3D)>>>,
+        }
+
+        impl FXListManagerInterface for PosFxRecorder {
+            fn do_fx_for_host_objects(
+                &self,
+                _fx_list: FXListId,
+                _primary: &crate::helpers::HostFxObjectPose,
+                _secondary: Option<&crate::helpers::HostFxObjectPose>,
+            ) {
+            }
+            fn do_fx_pos(&self, fx_list: FXListId, position: &Coord3D, _matrix: Option<&Mat4>) {
+                self.pos_calls.lock().unwrap().push((fx_list, *position));
+            }
+            fn do_fx_obj(&self, _fx_list: FXListId, _object_id: ObjectID) {}
+            fn do_fx_for_object(&self, _fx_list: FXListId, _object: &GameObject) {}
+            fn do_fx_obj_with_source(
+                &self,
+                _fx_list: FXListId,
+                _object_id: ObjectID,
+                _source_id: Option<ObjectID>,
+            ) {
+            }
+        }
+
+        let pos_calls = Arc::new(Mutex::new(Vec::new()));
+        assert!(register_fx_list_manager(Arc::new(PosFxRecorder {
+            pos_calls: Arc::clone(&pos_calls),
+        })));
+        let fx = TheFXListStore::ensure_fx_list("FX_DemoralizeZeroRangeTest");
+
+        let owner = Arc::new(RwLock::new(GameObject::new_test(9411, 100.0)));
+        OBJECT_REGISTRY.register_object(9411, &owner);
+
+        // Zero range AND zero duration must still play m_fxList (C++ DemoralizeSpecialPower.cpp:99-153).
+        let mut data = DemoralizeSpecialPowerModuleData::default();
+        data.base_range = 0.0;
+        data.base_duration_in_frames = 0;
+        data.fx_list_name = "FX_DemoralizeZeroRangeTest".to_string();
+        let arc_data = game_engine::common::thing::module::ModuleDataHandle::new(data);
+        let power = DemoralizeSpecialPower::new(0, 9411, arc_data);
+        let target = Coord3D::new(12.0, 34.0, 5.0);
+        power.do_special_power_at_location(&target).unwrap();
+
+        let recorded = pos_calls.lock().unwrap();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0], (fx.id(), target));
     }
 }

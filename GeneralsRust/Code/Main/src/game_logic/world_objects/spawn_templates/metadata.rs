@@ -2021,7 +2021,9 @@ impl GameLogic {
         >,
     ) {
         use crate::command_system::special_power_type_from_template_name;
-        use crate::game_logic::{SpecialPowerModuleKind, SpecialPowerModuleMetadata};
+        use crate::game_logic::{
+            CashHackModuleMetadata, SpecialPowerModuleKind, SpecialPowerModuleMetadata,
+        };
         use game_engine::common::ini::ini_science::{ScienceType, get_science_store};
         use game_engine::common::ini::parse_decimal_integer_prefix;
         use game_engine::common::rts::special_power::{SCIENCE_INVALID, get_special_power_store};
@@ -2063,6 +2065,7 @@ impl GameLogic {
         }
 
         template.special_power_modules.clear();
+        template.cash_hack_module = None;
         let standalone;
         let power_store = if let Some(content) = receiving {
             &content.action_definitions().powers
@@ -2076,6 +2079,30 @@ impl GameLogic {
             else {
                 continue;
             };
+            if module_kind == SpecialPowerModuleKind::CashHackSpecialPower
+                && template.cash_hack_module.is_none()
+            {
+                let default_amount_to_steal = module
+                    .attribute("MoneyAmount")
+                    .and_then(|value| parse_decimal_integer_prefix(stripped_value(value)))
+                    .unwrap_or(0);
+                let mut upgrades = Vec::new();
+                if let Some(raw_upgrades) = module.attribute("UpgradeMoneyAmount") {
+                    for raw_line in raw_upgrades.lines() {
+                        let line = stripped_value(raw_line);
+                        let mut parts = line.split_whitespace();
+                        if let (Some(science), Some(amount_tok)) = (parts.next(), parts.next()) {
+                            if let Some(amount) = parse_decimal_integer_prefix(amount_tok) {
+                                upgrades.push((science.to_string(), amount));
+                            }
+                        }
+                    }
+                }
+                template.cash_hack_module = Some(CashHackModuleMetadata {
+                    default_amount_to_steal,
+                    upgrades,
+                });
+            }
             let Some(raw_template_name) = module.attribute("SpecialPowerTemplate") else {
                 // A SpecialPowerModule subclass without the exact source
                 // template cannot authorize an arbitrary host enum.

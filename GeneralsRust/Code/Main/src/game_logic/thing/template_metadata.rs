@@ -1410,6 +1410,17 @@ pub struct SpecialPowerModuleMetadata {
     pub reference_object: Option<String>,
 }
 
+/// Authored C++ `CashHackSpecialPowerModuleData` (`CashHackSpecialPower.cpp:20-52`).
+///
+/// Preserves `MoneyAmount` (C++ default `0`) and `UpgradeMoneyAmount` entries
+/// in exact INI declaration order so `findAmountToSteal()` returns the first
+/// matching science entry rather than using hardcoded tier constants.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CashHackModuleMetadata {
+    pub default_amount_to_steal: i32,
+    pub upgrades: Vec<(String, i32)>,
+}
+
 /// Exact capture special carried by an Object INI `SpecialAbility` module.
 ///
 /// This remains separate from `KindOf::Infantry` and template spelling: C++

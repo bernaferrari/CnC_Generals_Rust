@@ -403,7 +403,28 @@ where
     best
 }
 
-/// Money amount for highest unlocked CashHack science among names.
+/// C++ `CashHackSpecialPower::findAmountToSteal()` (`CashHackSpecialPower.cpp:87-102`):
+/// iterate authored `UpgradeMoneyAmount` entries in INI declaration order and
+/// return the first matching science's amount, else `default_amount`.
+pub fn cash_hack_money_from_authored_table<'a, I>(
+    default_amount: i32,
+    upgrades: &[(String, i32)],
+    sciences: I,
+) -> u32
+where
+    I: IntoIterator<Item = &'a str>,
+{
+    let owned: Vec<&'a str> = sciences.into_iter().collect();
+    for (science, amount) in upgrades {
+        if owned.iter().any(|have| have.eq_ignore_ascii_case(science)) {
+            return (*amount).max(0) as u32;
+        }
+    }
+    default_amount.max(0) as u32
+}
+
+/// Money amount for highest unlocked CashHack science among names (fallback for
+/// synthetic templates without authored `CashHackSpecialPower` metadata).
 pub fn cash_hack_money_from_sciences<'a, I>(sciences: I) -> u32
 where
     I: IntoIterator<Item = &'a str>,

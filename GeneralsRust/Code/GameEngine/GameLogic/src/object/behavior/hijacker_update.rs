@@ -263,6 +263,66 @@ impl UpdateModuleInterface for HijackerUpdate {
                         if let Some(ai) = ai {
                             ai.ai_idle(CommandSourceType::FromAi);
                         }
+
+                        // C++ HijackerUpdate.cpp:104-122: when the hijacked
+                        // vehicle died significantly above terrain, spawn the
+                        // authored ParachuteName container at m_ejectPos and
+                        // place the hijacker inside it.
+                        if self.was_target_airborne {
+                            let parachute_name = self
+                                .module_data
+                                .read()
+                                .as_any()
+                                .downcast_ref::<HijackerUpdateModuleData>()
+                                .map(|data| data.parachute_name.clone())
+                                .unwrap_or_default();
+                            if !parachute_name.is_empty() {
+                                if let (Some(put_in_container_tmpl), Ok(factory)) = (
+                                    crate::helpers::TheThingFactory::find_template(&parachute_name),
+                                    crate::helpers::TheThingFactory::get(),
+                                ) {
+                                    let team = hijacker_arc.read().ok().and_then(|g| g.get_team());
+                                    let container_res = match team {
+                                        Some(team_arc) => factory.new_object_with_team_handle(
+                                            put_in_container_tmpl,
+                                            team_arc,
+                                        ),
+                                        None => factory.new_object_optional_team(
+                                            put_in_container_tmpl,
+                                            None,
+                                        ),
+                                    };
+                                    if let Ok(container) = container_res {
+                                        if let Ok(mut container_guard) = container.write() {
+                                            let _ = container_guard.set_position(&self.eject_pos);
+                                        }
+                                        let contain_arc = container
+                                            .read()
+                                            .ok()
+                                            .and_then(|g| g.get_contain());
+                                        if let Some(contain_arc) = contain_arc {
+                                            if let Ok(mut contain_guard) = contain_arc.lock() {
+                                                let (valid, hijacker_id) = hijacker_arc
+                                                    .read()
+                                                    .ok()
+                                                    .map(|g| {
+                                                        (
+                                                            contain_guard
+                                                                .is_valid_container_for(&*g, true),
+                                                            g.get_id(),
+                                                        )
+                                                    })
+                                                    .unwrap_or((false, OBJECT_INVALID_ID));
+                                                if valid && hijacker_id != OBJECT_INVALID_ID {
+                                                    let _ = contain_guard
+                                                        .contain_object(hijacker_id);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -540,5 +600,99 @@ mod tests {
         assert!(!hijacker_guard.test_status(ObjectStatusTypes::Unselectable));
 
         OBJECT_REGISTRY.unregister_object(9306);
+    }
+
+    #[test]
+    fn airborne_missing_target_spawns_authored_parachute_and_contains_hijacker() {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
+            "object::behavior::hijacker_update::tests::airborne_missing_target_spawns_authored_parachute_and_contains_hijacker",
+            "GENERALS_HIJACKER_AIRBORNE_PARACHUTE_CHILD",
+        ) {
+            return;
+        }
+
+        use game_engine::common::thing::module_factory::{get_module_factory, init_module_factory};
+        use game_engine::common::thing::thing_factory::{get_thing_factory, init_thing_factory};
+
+        if get_thing_factory().unwrap().is_none() {
+            init_thing_factory().unwrap();
+        }
+        if get_module_factory().unwrap().is_none() {
+            init_module_factory().unwrap();
+        }
+        crate::contain_module_overrides::ensure_module_overrides_installed().unwrap();
+
+        assert_eq!(
+            get_thing_factory()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .load_ini_text(
+                    "Object HijackerTestParachute\n\
+                     Behavior = ParachuteContain ModuleTag_01\n\
+                       PitchRateMax = 66\n\
+                       RollRateMax = 66\n\
+                     End\n\
+                    End\n\
+                    Object HijackerTestInfantry\n\
+                     KindOf = INFANTRY\n\
+                     TransportSlotCount = 1\n\
+                    End\n"
+                ),
+            2
+        );
+
+        let factory = crate::helpers::TheThingFactory::get().unwrap();
+        let hijacker_tmpl =
+            crate::helpers::TheThingFactory::find_template("HijackerTestInfantry").unwrap();
+        let hijacker = factory
+            .new_object_optional_team(hijacker_tmpl, None)
+            .unwrap();
+        let hijacker_id = hijacker.read().unwrap().get_id();
+        OBJECT_REGISTRY.register_object(hijacker_id, &hijacker);
+
+        let eject_pos = Coord3D {
+            x: 42.0,
+            y: 55.0,
+            z: 90.0,
+        };
+        let mut data = HijackerUpdateModuleData::default();
+        data.parachute_name = "HijackerTestParachute".to_string();
+        let handle = game_engine::common::thing::module::ModuleDataHandle::new(data);
+
+        let mut update = HijackerUpdate::new_with_module_data(Arc::clone(&hijacker), handle).unwrap();
+        update.configure_hijacked_vehicle(99_998);
+        update.eject_pos = eject_pos;
+        update.was_target_airborne = true;
+
+        assert!(matches!(update.update_simple(), UpdateSleepTime::None));
+        assert!(!update.was_target_airborne);
+
+        // Find the newly spawned HijackerTestParachute in the registry and verify
+        // it sits at eject_pos and contains the hijacker.
+        let mut found_parachute = false;
+        for id in OBJECT_REGISTRY.get_all_object_ids() {
+            if id == hijacker_id {
+                continue;
+            }
+            if let Some(obj) = OBJECT_REGISTRY.get_object(id) {
+                let guard = obj.read().unwrap();
+                if guard.get_template().get_name().as_str() == "HijackerTestParachute" {
+                    assert_eq!(*guard.get_position(), eject_pos);
+                    let contain = guard.get_contain().expect("parachute must have contain module");
+                    let contain_guard = contain.lock().unwrap();
+                    assert!(
+                        contain_guard.get_contained_objects().contains(&hijacker_id),
+                        "hijacker must be contained inside spawned parachute"
+                    );
+                    found_parachute = true;
+                }
+            }
+        }
+        assert!(
+            found_parachute,
+            "airborne hijacker eject must spawn authored ParachuteName container"
+        );
     }
 }

@@ -227,6 +227,40 @@ impl OclSpecialPower {
             return Ok(());
         }
 
+        let target_coord = self.resolve_target_coord(loc);
+        self.spawn_ocl_at_resolved_location(&target_coord, angle)
+    }
+
+    /// Compute the passable-adjusted target coordinate per C++
+    /// `OCLSpecialPower.cpp:141-153` (`m_isOCLAdjustPositionToPassable`).
+    fn resolve_target_coord(&self, loc: &Coord3D) -> Coord3D {
+        let adjust_position = {
+            let guard = self.data.read();
+            guard
+                .as_any()
+                .downcast_ref::<OclSpecialPowerModuleData>()
+                .expect("OCL special power data type")
+                .ocl_adjust_position_to_passable
+        };
+        if adjust_position {
+            if let Some(adjusted) = find_passable_position_near(loc) {
+                return adjusted;
+            }
+        }
+        *loc
+    }
+
+    fn is_owner_disabled(&self) -> bool {
+        TheGameLogic::find_object_by_id(self.owner_object_id)
+            .and_then(|owner| owner.read().ok().map(|guard| guard.is_disabled()))
+            .unwrap_or(false)
+    }
+
+    fn spawn_ocl_at_resolved_location(
+        &self,
+        target_coord: &Coord3D,
+        angle: Real,
+    ) -> Result<(), String> {
         let Some(owner) = TheGameLogic::find_object_by_id(self.owner_object_id) else {
             return Ok(());
         };
@@ -249,22 +283,15 @@ impl OclSpecialPower {
             return Ok(());
         };
 
-        let mut target_coord = *loc;
-        let (adjust_position, create_loc) = {
+        let target_coord = *target_coord;
+        let create_loc = {
             let guard = self.data.read();
-            let data = guard.as_any().downcast_ref::<OclSpecialPowerModuleData>()
-                .expect("OCL special power data type");
-            (data.ocl_adjust_position_to_passable, data.create_loc)
+            guard
+                .as_any()
+                .downcast_ref::<OclSpecialPowerModuleData>()
+                .expect("OCL special power data type")
+                .create_loc
         };
-
-        // Adjust position to passable if requested (C++ m_isOCLAdjustPositionToPassable)
-        if adjust_position {
-            // Try to find a passable position near the target
-            if let Some(adjusted) = find_passable_position_near(&target_coord) {
-                target_coord = adjusted;
-            }
-            // If findPosition fails, don't monkey with target coord (C++ behavior)
-        }
 
         let Ok(owner_guard) = owner.read() else {
             return Ok(());
@@ -425,16 +452,21 @@ impl OclSpecialPower {
         object_id: crate::object::special_power_module::ObjectId,
         command_options: crate::object::special_power_module::SpecialPowerCommandOptions,
     ) {
-        let _ = command_options;
-        let _ = OclSpecialPower::do_special_power_at_object(self, object_id);
-        // Inherent at-object path already converts to location; call base via location
-        // after spawn so recharge/EVA still run if the target existed.
-        let _ = crate::object::registry::OBJECT_REGISTRY.with_object(object_id, |guard| {
-            let pos = *guard.get_position();
-            let _ = guard;
-            self.base_module
-                .do_special_power_at_location(&pos, -999999.0, command_options);
-        });
+        if self.is_owner_disabled() {
+            return;
+        }
+        let target_pos = crate::object::registry::OBJECT_REGISTRY
+            .with_object(object_id, |guard| *guard.get_position())
+            .or_else(|| {
+                TheGameLogic::find_object_by_id(object_id)
+                    .and_then(|obj| obj.read().ok().map(|guard| *guard.get_position()))
+            });
+        // C++ OCLSpecialPower.cpp:198-207: convert target object to its
+        // position and run the full doSpecialPowerAtLocation flow (including
+        // passable-coordinate adjustment before the base trigger).
+        if let Some(pos) = target_pos {
+            self.dispatch_do_special_power_at_location(&pos, -999999.0, command_options);
+        }
     }
 
     fn dispatch_do_special_power_at_location(
@@ -443,10 +475,19 @@ impl OclSpecialPower {
         angle: f32,
         command_options: crate::object::special_power_module::SpecialPowerCommandOptions,
     ) {
-        // C++ calls SpecialPowerModule::doSpecialPowerAtLocation first.
+        if self.is_owner_disabled() {
+            return;
+        }
+        // C++ OCLSpecialPower.cpp:141-157: adjust targetCoord to a passable
+        // cell BEFORE running SpecialPowerModule::doSpecialPowerAtLocation so
+        // the view object (shroud reveal), sound position, and OCL all use the
+        // adjusted point.
+        let target_coord = self.resolve_target_coord(location);
         self.base_module
-            .do_special_power_at_location(location, angle, command_options);
-        let _ = OclSpecialPower::do_special_power_at_location(self, location, angle);
+            .do_special_power_at_location(&target_coord, angle, command_options);
+        if !dual_world_registry_unavailable() {
+            let _ = self.spawn_ocl_at_resolved_location(&target_coord, angle);
+        }
     }
 
     fn dispatch_reference_thing_template(&self) -> Option<String> {
@@ -619,27 +660,27 @@ fn parse_ocl_adjust_position(
 }
 
 fn parse_upgrade_ocl(
-    _ini: &mut INI,
+    ini: &mut INI,
     data: &mut OclSpecialPowerModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    // C++ parseOCLUpgradePair: first token is science, second is OCL name
+    // C++ parseOCLUpgradePair: first token is science (INI::parseScience), second is OCL name
     let non_eq: Vec<&&str> = tokens.iter().filter(|t| **t != "=").collect();
     if non_eq.len() < 2 {
         return Err(INIError::InvalidData);
     }
 
-    // Parse science by name hash (ScienceType = i32)
-    // In the full implementation, this would use ScienceStore lookup
     let science_name = *non_eq[0];
-    let mut hash: i32 = 0;
-    for c in science_name.chars() {
-        hash = hash.wrapping_mul(31).wrapping_add(c as i32);
-    }
     let science = if science_name.is_empty() {
-        ScienceType::default()
+        game_engine::common::rts::SCIENCE_INVALID
+    } else if let Some(facts) = ini.receiving_science_names() {
+        facts
+            .science(science_name)
+            .unwrap_or(game_engine::common::rts::SCIENCE_INVALID)
     } else {
-        hash.abs()
+        game_engine::common::rts::get_science_store()
+            .map(|store| store.get_science_from_internal_name(science_name))
+            .unwrap_or(game_engine::common::rts::SCIENCE_INVALID)
     };
     let ocl_name = AsciiString::from(*non_eq[1]);
 
@@ -727,4 +768,45 @@ mod tests {
         assert_eq!(power.get_module_name(), "OCLSpecialPower");
     }
 
+    #[test]
+    fn test_parse_upgrade_ocl_uses_science_store_not_string_hash() {
+        use game_engine::common::rts::science::{ScienceInfo, ScienceNameFacts, ScienceStore};
+        use std::sync::Arc;
+
+        let mut store = ScienceStore::new_owned();
+        store.add_science(ScienceInfo::new(811, "SCIENCE_ClusterMines"));
+        let facts = Arc::new(ScienceNameFacts::from_store(&store));
+
+        let mut ini = INI::new();
+        ini.set_receiving_science_names(facts);
+
+        let mut data = OclSpecialPowerModuleData::default();
+        parse_upgrade_ocl(
+            &mut ini,
+            &mut data,
+            &["=", "SCIENCE_ClusterMines", "OCL_SuperClusterMines"],
+        )
+        .unwrap();
+        parse_upgrade_ocl(&mut ini, &mut data, &["=", "SCIENCE_Unknown", "OCL_None"]).unwrap();
+
+        assert_eq!(data.upgrade_ocl.len(), 2);
+        assert_eq!(data.upgrade_ocl[0].science, 811);
+        assert_eq!(
+            data.upgrade_ocl[0].ocl_name.as_str(),
+            "OCL_SuperClusterMines"
+        );
+        assert_eq!(
+            data.upgrade_ocl[1].science,
+            game_engine::common::rts::SCIENCE_INVALID
+        );
+    }
+
+    #[test]
+    fn test_resolve_target_coord_preserves_input_when_adjust_disabled() {
+        let mut data = OclSpecialPowerModuleData::default();
+        data.ocl_adjust_position_to_passable = false;
+        let power = OclSpecialPower::new(0, 0, ModuleDataHandle::new(data));
+        let input = Coord3D::new(123.0, 456.0, 7.0);
+        assert_eq!(power.resolve_target_coord(&input), input);
+    }
 }

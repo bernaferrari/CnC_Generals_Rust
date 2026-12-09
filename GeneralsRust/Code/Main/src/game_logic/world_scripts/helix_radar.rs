@@ -2143,7 +2143,8 @@ impl GameLogic {
         victim_id: Option<ObjectId>,
     ) -> Option<u32> {
         use crate::game_logic::host_hero_abilities::{
-            CASH_HACK_ACTIVATE_AUDIO, cash_hack_money_from_sciences,
+            CASH_HACK_ACTIVATE_AUDIO, cash_hack_money_from_authored_table,
+            cash_hack_money_from_sciences,
         };
 
         let requested_owner_player_id = self
@@ -2173,7 +2174,27 @@ impl GameLogic {
             .and_then(|owner_player_id| self.players.get(&owner_player_id))
             .map(|p| p.unlocked_sciences.iter().cloned().collect())
             .unwrap_or_default();
-        let amount = cash_hack_money_from_sciences(sciences.iter().map(|s| s.as_str()));
+        let amount = caster_id
+            .and_then(|id| self.objects.get(&id))
+            .and_then(|caster| {
+                self.templates
+                    .get(&caster.template_name)
+                    .or_else(|| {
+                        self.templates
+                            .iter()
+                            .find(|(k, _)| k.eq_ignore_ascii_case(&caster.template_name))
+                            .map(|(_, v)| v)
+                    })
+            })
+            .and_then(|template| template.cash_hack_module.as_ref())
+            .map(|module| {
+                cash_hack_money_from_authored_table(
+                    module.default_amount_to_steal,
+                    &module.upgrades,
+                    sciences.iter().map(|s| s.as_str()),
+                )
+            })
+            .unwrap_or_else(|| cash_hack_money_from_sciences(sciences.iter().map(|s| s.as_str())));
 
         // C++ CashHackSpecialPower::doSpecialPowerAtLocation is a no-op.
         // ActionManager.cpp:1652-1672 SPECIAL_CASH_HACK is object-only:
@@ -3003,6 +3024,97 @@ mod cash_hack_target_tests {
                 .queued_audio_events
                 .iter()
                 .any(|e| e.event_type == CASH_HACK_ACTIVATE_AUDIO)
+        );
+    }
+
+    /// C++ CashHackSpecialPower::findAmountToSteal (CashHackSpecialPower.cpp:87-102):
+    /// INI UpgradeMoneyAmount order is first-match-wins (not hardcoded tier max),
+    /// and MoneyAmount is the fallback (default 0 when omitted).
+    #[test]
+    fn cash_hack_uses_authored_ini_upgrade_order_and_modded_amounts() {
+        const SOURCE: &str = "\
+Object ModdedChinaCC\n\
+  KindOf = STRUCTURE COMMANDCENTER\n\
+  Body = ActiveBody ModuleTag_Body\n\
+    MaxHealth = 2000\n\
+    InitialHealth = 2000\n\
+  End\n\
+  Behavior = CashHackSpecialPower ModuleTag_CashHack\n\
+    SpecialPowerTemplate = SuperweaponCashHack\n\
+    MoneyAmount = 750\n\
+    UpgradeMoneyAmount = SCIENCE_CashHack2 1500\n\
+    UpgradeMoneyAmount = SCIENCE_CashHack3 4500\n\
+  End\n\
+End\n\
+Object TargetDepot\n\
+  KindOf = STRUCTURE CAPTURABLE FS_SUPPLY_CENTER\n\
+  Body = ActiveBody ModuleTag_Body\n\
+    MaxHealth = 1000\n\
+    InitialHealth = 1000\n\
+  End\n\
+End\n";
+        let mut logic = GameLogic::new();
+        logic
+            .admit_object_ini_sources([("ModdedCashHack.ini".into(), SOURCE.into())])
+            .expect("admit modded cash hack INI");
+        logic.start_new_game(GameMode::SinglePlayer).unwrap();
+        let mut china = Player::new(0, Team::China, "China", false);
+        china.resources.supplies = 0;
+        logic.add_player(china);
+        let mut usa = Player::new(1, Team::USA, "USA", false);
+        usa.resources.supplies = 10_000;
+        logic.add_player(usa);
+
+        let cc_tpl = logic
+            .templates
+            .get("ModdedChinaCC")
+            .expect("ModdedChinaCC template");
+        let ch = cc_tpl
+            .cash_hack_module
+            .as_ref()
+            .expect("authored CashHackSpecialPower metadata");
+        assert_eq!(ch.default_amount_to_steal, 750);
+        assert_eq!(
+            ch.upgrades,
+            vec![
+                ("SCIENCE_CashHack2".to_string(), 1500),
+                ("SCIENCE_CashHack3".to_string(), 4500),
+            ]
+        );
+
+        let src = logic
+            .create_object_for_player("ModdedChinaCC", 0, Vec3::ZERO)
+            .expect("cc");
+        let victim = logic
+            .create_object_for_player("TargetDepot", 1, Vec3::new(80.0, 0.0, 0.0))
+            .expect("depot");
+
+        // No upgrade owned -> authored MoneyAmount (750), not hardcoded 1000.
+        assert_eq!(
+            logic.activate_cash_hack(0, Some(src), Some(victim)),
+            Some(750)
+        );
+
+        // Both CashHack2 and CashHack3 owned -> first-matching INI row wins (1500),
+        // matching C++ forward vector iteration even when a later entry is higher.
+        {
+            let p = logic.players.get_mut(&0).unwrap();
+            p.unlocked_sciences.insert("SCIENCE_CashHack2".to_string());
+            p.unlocked_sciences.insert("SCIENCE_CashHack3".to_string());
+        }
+        assert_eq!(
+            logic.activate_cash_hack(0, Some(src), Some(victim)),
+            Some(1500)
+        );
+
+        // Only CashHack3 owned -> second INI row matches (4500).
+        {
+            let p = logic.players.get_mut(&0).unwrap();
+            p.unlocked_sciences.remove("SCIENCE_CashHack2");
+        }
+        assert_eq!(
+            logic.activate_cash_hack(0, Some(src), Some(victim)),
+            Some(4500)
         );
     }
 }

@@ -6,7 +6,8 @@ mod template_metadata;
 pub(crate) use template_metadata::{PilotFindVehicleMetadata, RallyPointExitOwner};
 pub(crate) use template_metadata::vary_pack_unpack_duration_ms;
 pub use template_metadata::{
-    CapturePowerKind, ChargePlantAbilityMetadata, ContainAdmission, ContainDeathRules,
+    CapturePowerKind, CashHackModuleMetadata, ChargePlantAbilityMetadata, ContainAdmission,
+    ContainDeathRules,
     ContainModuleKind, ContainModuleMetadata, DeployStyleMetadata, DockKind,
     EjectPilotCreationList, EjectPilotDeathTypes, EjectPilotDieMetadata, EjectPilotExemptStatus,
     EjectPilotRequiredStatus, EjectPilotVeterancyLevels, FlightDeckMetadata,

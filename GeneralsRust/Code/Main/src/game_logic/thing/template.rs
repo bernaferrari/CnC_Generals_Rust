@@ -1216,6 +1216,10 @@ pub struct ThingTemplate {
     /// identity, not a replacement for the HDB paired-channel metadata above.
     #[serde(default)]
     pub special_power_modules: Vec<SpecialPowerModuleMetadata>,
+    /// Authored `CashHackSpecialPower` `MoneyAmount` and INI-ordered
+    /// `UpgradeMoneyAmount` table (`CashHackSpecialPower.cpp:20-102`).
+    #[serde(default)]
+    pub cash_hack_module: Option<CashHackModuleMetadata>,
     /// Effective C++ Object INI `EnergyProduction` for receiving content,
     /// including the inherited or built-in default. Detached templates may
     /// leave this unset for the older building compatibility path.
@@ -1881,6 +1885,7 @@ impl ThingTemplate {
             hacker_disable_building: None,
             charge_plant_abilities: Vec::new(),
             special_power_modules: Vec::new(),
+            cash_hack_module: None,
             energy_production: None,
             max_simultaneous_link_key: None,
             max_simultaneous_determined_by_superweapon_restriction: false,
