@@ -158,7 +158,6 @@ pub struct WorldSnapshot {
 
     pub cia_intelligence: crate::game_logic::host_cia_intelligence::HostCiaIntelligenceRegistry,
     pub sell_list: Vec<SellListEntrySnapshot>,
-    pub client_drawable_visuals: Vec<ClientDrawableVisualSnapshot>,
     pub is_scoring_enabled: bool,
     pub limit_superweapons: bool,
     pub cave_system: generals_sim::cave::CaveSystem,
@@ -196,22 +195,6 @@ pub struct WorldSnapshot {
 pub struct SellListEntrySnapshot {
     pub object_id: ObjectId,
     pub sell_frame: u32,
-}
-
-/// C++ `Drawable::xfer` v7 companion extras keyed by draw module.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ClientDrawableVisualSnapshot {
-    pub object_id: u32,
-    pub draw_module_index: u32,
-    pub hidden: bool,
-    pub hidden_by_stealth: bool,
-    pub stealth_opacity: f32,
-    pub effective_opacity: f32,
-    pub loco_pitch: f32,
-    pub loco_roll: f32,
-    pub expiration_date: u32,
-    pub terrain_decal: u8,
-    pub sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
 }
 
 pub const fn default_scoring_enabled() -> bool {
@@ -337,7 +320,6 @@ impl Default for WorldSnapshot {
             cia_intelligence:
                 crate::game_logic::host_cia_intelligence::HostCiaIntelligenceRegistry::new(),
             sell_list: Vec::new(),
-            client_drawable_visuals: Vec::new(),
             is_scoring_enabled: true,
             limit_superweapons: false,
             cave_system: generals_sim::cave::CaveSystem::new(),

@@ -19,7 +19,6 @@ use serde::{Deserialize, Serialize};
 /// timeline invalid.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ClientDrawableWorldSnapshot {
-    #[serde(default)]
     pub drawables: Vec<ClientDrawableStateSnapshot>,
 }
 
@@ -33,32 +32,24 @@ pub struct ClientDrawableWorldSnapshot {
 pub struct ClientDrawableStateSnapshot {
     /// Numeric `ObjectId`. Zero is C++ `INVALID_ID` for objectless drawables
     /// (PUC beams, lock-on, ropes, prison visuals).
-    #[serde(default)]
     pub object_id: u32,
     /// Exact frozen `AuthoredDrawModel::module_index`.
-    #[serde(default)]
     pub draw_module_index: u32,
     /// Exact source Thing identity, never inferred from model basename.
-    #[serde(default)]
     pub source_template_name: String,
     /// Exact frozen `AuthoredDrawModel::model_key`.
-    #[serde(default)]
     pub model_key: String,
     /// Exact frozen `AuthoredDrawModel::selected_condition_state_index`.
-    #[serde(default)]
     pub selected_condition_state_index: u32,
     /// `None` is deliberate bind pose.  It must never turn into local clip
     /// zero while importing a restored renderer cache.
-    #[serde(default)]
     pub animation: Option<ClientDrawableAnimationSnapshot>,
     /// Last exact accepted-discharge sequence observed by this Draw module.
     /// Zero means the module has not observed a post-discharge baseline.
-    #[serde(default)]
     pub last_seen_weapon_discharge_sequence: u64,
     /// C++ `m_weaponRecoilInfoVec[WEAPONSLOT_COUNT]`-shaped client state.
     /// Fresh W3D topology validates the exact per-slot vector lengths before
     /// import; the topology itself remains asset/frame authority.
-    #[serde(default)]
     pub recoil_slots: [Vec<ClientDrawableRecoilSnapshot>; 3],
 }
 

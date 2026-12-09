@@ -614,14 +614,13 @@ impl SaveFileManager {
         }
         if save_info.save_type != SaveFileType::Mission {
             let persist = &mut world_snapshot.world_runtime;
+            let (angle, target) = persist
+                .camera
+                .map_or((0.0, [0.0; 3]), |camera| (camera.angle, camera.target));
             persist.tactical_view_camera = Some(
                 crate::save_load::snapshot::world_runtime_persist::TacticalViewPersist {
-                    angle: persist.camera_angle,
-                    position: [
-                        persist.camera_target[0],
-                        persist.camera_target[2],
-                        persist.camera_target[1],
-                    ],
+                    angle,
+                    position: [target[0], target[2], target[1]],
                 },
             );
         }

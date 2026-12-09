@@ -71,7 +71,7 @@ impl SequentialScript {
 }
 
 /// C++ SequentialScript::xfer serializes each head without its successors.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct SequentialScriptSnapshot {
     pub team_id: u32,
     pub object_id: u32,

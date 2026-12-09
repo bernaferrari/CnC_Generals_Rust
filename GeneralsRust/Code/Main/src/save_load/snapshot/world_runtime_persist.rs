@@ -37,17 +37,6 @@ pub struct ScriptActivePersist {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct SequentialScriptPersist {
-    pub team_id: u32,
-    pub object_id: u32,
-    pub script_name: String,
-    pub current_instruction: i32,
-    pub times_to_loop: i32,
-    pub frames_to_wait: i32,
-    pub dont_advance_instruction: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct NamedRevealPersist {
     pub reveal_name: String,
     pub waypoint_name: String,
@@ -79,30 +68,16 @@ pub struct RadarEventPersist {
     pub sound_played: bool,
 }
 
-fn default_one_f32() -> f32 {
-    1.0
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct DrawableIconPersist {
-    pub name: String,
-    pub keep_till_frame: u32,
-    #[serde(default)]
-    pub template_name: String,
-    #[serde(default)]
-    pub anim_frame: u32,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DrawableXferPersist {
     pub object_id: u32,
     pub selection_flash_remaining: u32,
-    #[serde(default)]
     pub selection_flash_color: Option<[f32; 3]>,
     pub decal_opacity_fade_target: f32,
     pub decal_opacity_fade_rate: f32,
     pub decal_opacity: f32,
-    #[serde(default = "default_one_f32")]
+    pub terrain_decal: u8,
+    pub sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
     pub explicit_opacity: f32,
     pub drawable_status: u32,
     pub tint_status: u32,
@@ -120,23 +95,14 @@ pub struct DrawableXferPersist {
     pub loco_accel_pitch_rate: f32,
     pub loco_accel_roll: f32,
     pub loco_accel_roll_rate: f32,
-    #[serde(default = "default_one_f32")]
     pub stealth_opacity: f32,
-    #[serde(default = "default_one_f32")]
     pub effective_stealth_opacity: f32,
-    #[serde(default)]
     pub heat_vision_opacity: f32,
-    #[serde(default = "default_one_f32")]
     pub instance_scale: f32,
-    #[serde(default)]
     pub expiration_date: u32,
-    #[serde(default)]
     pub hidden: bool,
-    #[serde(default)]
     pub hidden_by_stealth: bool,
-    #[serde(default)]
-    pub overlay_icons: Vec<DrawableIconPersist>,
-    #[serde(default)]
+    pub overlay_icons: Vec<crate::game_logic::DrawableOverlayIcon>,
     pub tint_envelope: crate::game_logic::DrawableTintEnvelopePersist,
 }
 
@@ -149,6 +115,9 @@ impl Default for DrawableXferPersist {
             decal_opacity_fade_target: 0.0,
             decal_opacity_fade_rate: 0.0,
             decal_opacity: 0.0,
+            terrain_decal: 8,
+            sub_object_visibility:
+                crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility::default(),
             explicit_opacity: 1.0,
             drawable_status: 0,
             tint_status: 0,
@@ -192,13 +161,12 @@ pub struct WorldRuntimeSnapshot {
     pub named_timers: Vec<NamedTimerPersist>,
     pub superweapon_hidden_by_script: bool,
     pub superweapon_hidden_objects: Vec<u32>,
-    #[serde(default)]
-    pub script_sequential: Vec<SequentialScriptPersist>,
+    pub script_sequential:
+        Vec<generals_sim::scripting::sequential_scripts::SequentialScriptSnapshot>,
 
     pub script_counters: Vec<ScriptCounterPersist>,
     pub script_flags: Vec<ScriptFlagPersist>,
     pub script_actives: Vec<ScriptActivePersist>,
-    #[serde(default)]
     pub script_named_reveals: Vec<NamedRevealPersist>,
 
     pub terrain_active_boundary: i32,
@@ -212,13 +180,8 @@ pub struct WorldRuntimeSnapshot {
     /// Original View::xfer load value, detached from native full-pose saves.
     /// The versioned archive stores it as typed admission metadata; the old
     /// sidecar chunk that used to carry it no longer exists.
-    #[serde(default)]
     pub tactical_view_camera: Option<TacticalViewPersist>,
-    pub camera_valid: bool,
-    pub camera_angle: f32,
-    pub camera_position: [f32; 3],
-    pub camera_target: [f32; 3],
-    pub camera_zoom: f32,
+    pub camera: Option<CameraPersist>,
     pub drawable_xfer: Vec<DrawableXferPersist>,
     /// Script state once stored in a nested Xfer block. Serde owns it since schema 117.
     pub script_engine_tail: Option<ScriptContinuation>,
@@ -255,11 +218,7 @@ impl Default for WorldRuntimeSnapshot {
             radar_next_event: 0,
             radar_last_event: -1,
             tactical_view_camera: None,
-            camera_valid: false,
-            camera_angle: 0.0,
-            camera_position: [0.0; 3],
-            camera_target: [0.0; 3],
-            camera_zoom: 1.0,
+            camera: None,
             drawable_xfer: Vec::new(),
             script_engine_tail: None,
             side_scripts: None,
@@ -267,7 +226,7 @@ impl Default for WorldRuntimeSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CameraPersist {
     pub angle: f32,
     pub position: [f32; 3],
@@ -302,11 +261,7 @@ impl CameraPersist {
 
     /// Attach this driving view's immutable save value to one detached record.
     pub(crate) fn write_to(self, persist: &mut WorldRuntimeSnapshot) {
-        persist.camera_valid = true;
-        persist.camera_angle = self.angle;
-        persist.camera_position = self.position;
-        persist.camera_target = self.target;
-        persist.camera_zoom = self.zoom;
+        persist.camera = Some(self);
     }
 }
 
@@ -323,12 +278,7 @@ impl TacticalViewPersist {
 
 impl WorldRuntimeSnapshot {
     pub(crate) fn camera(&self) -> Option<CameraPersist> {
-        self.camera_valid.then_some(CameraPersist {
-            angle: self.camera_angle,
-            position: self.camera_position,
-            target: self.camera_target,
-            zoom: self.camera_zoom,
-        })
+        self.camera
     }
 }
 
@@ -454,20 +404,7 @@ fn capture_world_runtime_impl(
             .into_iter()
             .map(|(name, value)| ScriptFlagPersist { name, value })
             .collect();
-        persist.script_sequential = interpreter
-            .sequential()
-            .snapshot_heads()
-            .into_iter()
-            .map(|script| SequentialScriptPersist {
-                team_id: script.team_id,
-                object_id: script.object_id,
-                script_name: script.script_name,
-                current_instruction: script.current_instruction,
-                times_to_loop: script.times_to_loop,
-                frames_to_wait: script.frames_to_wait,
-                dont_advance_instruction: script.dont_advance_instruction,
-            })
-            .collect();
+        persist.script_sequential = interpreter.sequential().snapshot_heads();
         persist.script_named_reveals = interpreter
             .snapshot_named_reveals()
             .into_iter()
@@ -557,16 +494,7 @@ fn capture_world_runtime_impl(
         let mut loco_accel_pitch_rate = object.drawable_loco_accel_pitch_rate;
         let mut loco_accel_roll = object.drawable_loco_accel_roll;
         let mut loco_accel_roll_rate = object.drawable_loco_accel_roll_rate;
-        let mut overlay_icons: Vec<DrawableIconPersist> = object
-            .drawable_overlay_icons
-            .iter()
-            .map(|icon| DrawableIconPersist {
-                name: icon.name.clone(),
-                keep_till_frame: icon.keep_till_frame,
-                template_name: icon.template_name.clone(),
-                anim_frame: icon.anim_frame,
-            })
-            .collect();
+        let mut overlay_icons = object.drawable_overlay_icons.clone();
         #[cfg(feature = "game_client")]
         if let Some(left) = client.and_then(|client| client.capture_drawable_xfer_visuals(id.0)) {
             explicit_opacity = left.explicit_opacity;
@@ -594,14 +522,14 @@ fn capture_world_runtime_impl(
                 overlay_icons = left
                     .overlay_icons
                     .into_iter()
-                    .map(
-                        |(name, keep_till_frame, template_name, anim_frame)| DrawableIconPersist {
+                    .map(|(name, keep_till_frame, template_name, anim_frame)| {
+                        crate::game_logic::DrawableOverlayIcon {
                             name,
                             keep_till_frame,
                             template_name,
                             anim_frame,
-                        },
-                    )
+                        }
+                    })
                     .collect();
             }
         }
@@ -615,7 +543,10 @@ fn capture_world_runtime_impl(
             || object.terrain_decal.fade_rate != 0.0
             || object.terrain_decal.opacity != 0.0
             || object.terrain_decal.fade_target != 0.0
+            || object.terrain_decal.decal_type != 8
+            || !object.sub_object_visibility.is_empty()
             || hidden
+            || hidden_by_stealth
             || object.drawable_fade_mode != 0
             || (explicit_opacity - 1.0).abs() > f32::EPSILON
             || (instance_scale - 1.0).abs() > f32::EPSILON
@@ -639,6 +570,8 @@ fn capture_world_runtime_impl(
             decal_opacity_fade_target: object.terrain_decal.fade_target,
             decal_opacity_fade_rate: object.terrain_decal.fade_rate,
             decal_opacity: object.terrain_decal.opacity,
+            terrain_decal: object.terrain_decal.decal_type,
+            sub_object_visibility: object.sub_object_visibility.clone(),
             explicit_opacity,
             drawable_status: u32::from(hidden),
             tint_status,
@@ -765,21 +698,6 @@ pub(super) fn apply_world_runtime(
         .iter()
         .map(|f| (f.name.clone(), f.value))
         .collect();
-    let sequential: Vec<generals_sim::scripting::sequential_scripts::SequentialScriptSnapshot> = persist
-        .script_sequential
-        .iter()
-        .map(
-            |script| generals_sim::scripting::sequential_scripts::SequentialScriptSnapshot {
-                team_id: script.team_id,
-                object_id: script.object_id,
-                script_name: script.script_name.clone(),
-                current_instruction: script.current_instruction,
-                times_to_loop: script.times_to_loop,
-                frames_to_wait: script.frames_to_wait,
-                dont_advance_instruction: script.dont_advance_instruction,
-            },
-        )
-        .collect();
     let named_reveals: Vec<(String, String, f32, String)> = persist
         .script_named_reveals
         .iter()
@@ -798,7 +716,7 @@ pub(super) fn apply_world_runtime(
         // the outgoing timeline's stamp after its objects have retired.
         interpreter.set_object_count_changed_frame(0);
         let _ = interpreter.frame_mut().variables.restore(&counters, &flags);
-        interpreter.restore_sequence_heads(&sequential);
+        interpreter.restore_sequence_heads(&persist.script_sequential);
         interpreter.restore_named_reveals(&named_reveals);
         if let Some(tail) = script_tail {
             interpreter.restore_archive_continuation(tail);
@@ -887,6 +805,8 @@ pub(super) fn apply_world_runtime(
         object.terrain_decal.fade_target = entry.decal_opacity_fade_target;
         object.terrain_decal.fade_rate = entry.decal_opacity_fade_rate;
         object.terrain_decal.opacity = entry.decal_opacity;
+        object.terrain_decal.decal_type = entry.terrain_decal;
+        object.sub_object_visibility = entry.sub_object_visibility.clone();
         object.drawable_hidden = entry.hidden || entry.drawable_status != 0;
         object.drawable_fade_mode = entry.fade_mode;
         object.drawable_fade_frames = entry.time_to_fade;
@@ -910,16 +830,7 @@ pub(super) fn apply_world_runtime(
         if entry.hidden_by_stealth {
             object.camo_stealth_look = 5;
         }
-        object.drawable_overlay_icons = entry
-            .overlay_icons
-            .iter()
-            .map(|icon| crate::game_logic::DrawableOverlayIcon {
-                name: icon.name.clone(),
-                keep_till_frame: icon.keep_till_frame,
-                template_name: icon.template_name.clone(),
-                anim_frame: icon.anim_frame,
-            })
-            .collect();
+        object.drawable_overlay_icons = entry.overlay_icons.clone();
         if entry.tint_envelope.seen {
             game_logic
                 .drawable_tint_envelopes

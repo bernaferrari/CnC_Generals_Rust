@@ -114,9 +114,7 @@ fn default_pathfind_layer_ground() -> u8 {
 pub struct DrawableOverlayIcon {
     pub name: String,
     pub keep_till_frame: u32,
-    #[serde(default)]
     pub template_name: String,
-    #[serde(default)]
     pub anim_frame: u32,
 }
 

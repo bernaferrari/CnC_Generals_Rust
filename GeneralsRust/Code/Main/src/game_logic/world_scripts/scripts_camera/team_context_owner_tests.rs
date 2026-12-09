@@ -672,12 +672,13 @@ fn native_save_resumes_a_waiting_sequence_on_the_same_frame() {
 #[test]
 fn retained_missing_team_id_rejects_before_persist_tail_mutates_receiver() {
     use crate::save_load::snapshot::world_runtime_persist::{
-        SequentialScriptPersist, WorldRuntimeSnapshot, restore_world_runtime,
+        WorldRuntimeSnapshot, restore_world_runtime,
     };
+    use generals_sim::scripting::sequential_scripts::SequentialScriptSnapshot;
     let (mut world, id, _) = world();
     let before = world.host_object(id).unwrap().ai_state().clone();
     let mut persist = WorldRuntimeSnapshot::default();
-    persist.script_sequential.push(SequentialScriptPersist {
+    persist.script_sequential.push(SequentialScriptSnapshot {
         team_id: u32::MAX,
         object_id: 0,
         script_name: "MissingTeamSequence".into(),

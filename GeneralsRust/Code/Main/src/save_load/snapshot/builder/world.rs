@@ -277,7 +277,6 @@ impl SnapshotBuilder {
             camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
             cia_intelligence: game_logic.cia_intelligence().clone(),
             sell_list: self.snapshot_sell_list(game_logic),
-            client_drawable_visuals: self.snapshot_client_drawable_visuals(game_logic),
             is_scoring_enabled: game_logic.is_scoring_enabled(),
             limit_superweapons: game_logic.skirmish_rules().limit_superweapons,
             cave_system: game_logic.cave_system_residual().clone(),
@@ -762,7 +761,6 @@ impl SnapshotBuilder {
         super::super::native_die_persist::apply(snapshot, game_logic);
         self.restore_object_continuations(snapshot, game_logic);
         self.restore_cia_and_sell(snapshot, game_logic);
-        self.restore_client_drawable_visuals(snapshot, game_logic);
 
         self.restore_terrain(&snapshot.terrain, game_logic)?;
         self.restore_weather(&snapshot.weather, game_logic)?;
