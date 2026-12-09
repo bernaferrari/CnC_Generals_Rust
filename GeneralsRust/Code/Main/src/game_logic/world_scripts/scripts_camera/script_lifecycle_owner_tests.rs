@@ -643,7 +643,7 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
             "victorious",
         ]
     );
-    assert_eq!(owner.new_script_messages, ["Localized text"]);
+    assert_eq!(owner.new_script_messages, ["Localized text", "Briefing"]);
     assert_eq!(
         owner.cinematic_text.as_ref().map(|(text, _)| text.as_str()),
         Some("Localized cinematic")

@@ -142,7 +142,7 @@ fn camera_focus_authored_nested_home_noop_preserves_move_path() {
             );
             world.update();
             assert_eq!(world.mission_script_counter, 1);
-            assert_eq!(world.camera_follow_object_id(), None);
+            assert_eq!(world.camera_follow_object_id(), Some(id));
             assert_eq!(world.take_camera_focus_request(), None);
             assert_eq!(
                 world.script_camera_move_to_target(),

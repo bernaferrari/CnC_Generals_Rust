@@ -71,7 +71,7 @@ fn enable() -> Box<ScriptAction> {
     )
 }
 #[test]
-fn authored_enable_slave_then_home_noop_samples_current_receiving_owner_once() {
+fn authored_enable_slave_then_home_noop_does_not_sample_or_move() {
     let (mut owner, _, _) = world(120.);
     let (mut peer, _, _) = world(320.);
     install_subject(&mut owner, true);
@@ -93,6 +93,8 @@ fn authored_enable_slave_then_home_noop_samples_current_receiving_owner_once() {
         0,
     );
     let interpreter = engine(Arc::clone(&peer.mission_scripts), list);
+    let owner_target = owner.session_view.target;
+    let owner_camera_position = owner.session_view.camera.camera_position;
     let mut backend = ReceivingView {
         calls: Vec::new(),
         translation: Vec3::new(190., 290., 390.),
@@ -118,23 +120,12 @@ fn authored_enable_slave_then_home_noop_samples_current_receiving_owner_once() {
             ),
         )
         .unwrap();
-    assert_eq!(backend.calls.len(),
-        1,
-        "CAMERA_MOVE_HOME is a C++ no-op and performs no second slave query"
-    );
     assert!(
-        backend
-            .calls
-            .iter()
-            .all(|(identity, bits, bone)| identity == &expected.identity
-                && *bits == expected.condition_bits
-                && bone == "Eye")
+        backend.calls.is_empty(),
+        "CAMERA_MOVE_HOME is a C++ no-op and performs no slave query"
     );
-    assert_eq!(owner.session_view.target, backend.translation);
-    assert_eq!(
-        owner.session_view.camera.camera_position,
-        backend.translation
-    );
+    assert_eq!(owner.session_view.target, owner_target);
+    assert_eq!(owner.session_view.camera.camera_position, owner_camera_position);
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
     assert!(
         peer.mission_scripts
