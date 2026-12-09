@@ -217,6 +217,11 @@ pub struct SkirmishLobby {
 
 impl Default for SkirmishLobby {
     fn default() -> Self {
+        // C++ GameInfo.cpp:298: reset initializes m_startingCash from GlobalData default (10000).
+        let default_starting_cash = game_engine::common::ini::get_global_data()
+            .map(|data| data.read().default_starting_cash.max(0) as u32)
+            .filter(|&cash| cash > 0)
+            .unwrap_or(10_000);
         Self {
             slots: Default::default(),
             map_name: "NOMAP".into(),
@@ -230,7 +235,7 @@ impl Default for SkirmishLobby {
             crc_interval: 100,
             preorder_mask: 0,
             local_ip: 0,
-            starting_cash: 0,
+            starting_cash: default_starting_cash,
             superweapon_restriction: 0,
             old_factions_only: false,
             in_game: false,
@@ -322,6 +327,23 @@ impl SkirmishLobby {
 
     pub fn set_map_size(&mut self, size: u32) {
         self.map_size = size;
+    }
+
+    pub fn set_map_contents_mask(&mut self, mask: i32) {
+        self.map_mask = mask;
+    }
+
+    pub fn get_map_contents_mask(&self) -> i32 {
+        self.map_mask
+    }
+
+    /// True when every occupied human slot has accepted current game options
+    /// (C++ LanGameOptionsMenu.cpp:323-342).
+    pub fn all_humans_accepted(&self) -> bool {
+        self.slots
+            .iter()
+            .filter(|slot| slot.is_human())
+            .all(|slot| slot.is_accepted())
     }
 
     pub fn set_seed(&mut self, seed: i32) {

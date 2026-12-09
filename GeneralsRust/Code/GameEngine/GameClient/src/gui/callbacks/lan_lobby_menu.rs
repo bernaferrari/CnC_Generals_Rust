@@ -19,6 +19,8 @@ use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_network::lan_api::{
     ChatType, LanEvent, LanGameInfo, LanResult, ensure_the_lan, reset_the_lan, the_lan,
 };
+use gamelogic::helpers::TheGameLogic;
+use generals_game_domain::primitives::GAME_LAN;
 use log::warn;
 
 const KEY_ESC: usize = 0x1B;
@@ -224,10 +226,71 @@ fn handle_lan_event(
             };
             add_chat_line(state, &line);
         }
-        LanEvent::GameJoin(LanResult::Ok, _) => {
-            set_lan_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"), true);
+        LanEvent::GameJoin(LanResult::Ok, maybe_game) => {
+            let owner = effects
+                .window_manager_owner
+                .expect("menu shell flags require WindowManagerOwner");
+            if let Some(game) = maybe_game {
+                sync_lan_game_info_to_setup(&game, owner);
+            }
+            set_lan_button_pushed(owner, true);
             state.next_screen = Some("Menus/LanGameOptionsMenu.wnd".to_string());
             let _ = crate::gui::shell::base::queue_shell_pop(effects);
+        }
+        LanEvent::GameOptionsUpdated(options) => {
+            if let Some(owner) = effects.window_manager_owner.as_deref() {
+                let setup_handle = owner.lan_setup();
+                let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                let info = setup.game_info_mut();
+                if !options.map_name.is_empty() {
+                    info.set_map(options.map_name);
+                }
+                info.set_seed(options.seed as i32);
+            }
+        }
+        LanEvent::PlayerJoin(name, slot_idx) => {
+            if let Some(owner) = effects.window_manager_owner.as_deref() {
+                let setup_handle = owner.lan_setup();
+                let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                let info = setup.game_info_mut();
+                if let Some(slot) = info.get_slot_mut(usize::from(slot_idx)) {
+                    slot.set_state(crate::gui::skirmish_setup::SlotState::Player, name, 0);
+                }
+            }
+        }
+        LanEvent::AcceptStatus(ip, accepted) => {
+            if let (Some(owner), IpAddr::V4(v4)) = (effects.window_manager_owner.as_deref(), ip) {
+                let ip_u32 = u32::from(v4);
+                let setup_handle = owner.lan_setup();
+                let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                let info = setup.game_info_mut();
+                for idx in 0..8 {
+                    if let Some(slot) = info.get_slot_mut(idx) {
+                        if slot.is_player_by_ip(ip_u32) {
+                            if accepted {
+                                slot.set_accept();
+                            } else {
+                                slot.un_accept();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        LanEvent::MapStatus(ip, has_map) => {
+            if let (Some(owner), IpAddr::V4(v4)) = (effects.window_manager_owner.as_deref(), ip) {
+                let ip_u32 = u32::from(v4);
+                let setup_handle = owner.lan_setup();
+                let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                let info = setup.game_info_mut();
+                for idx in 0..8 {
+                    if let Some(slot) = info.get_slot_mut(idx) {
+                        if slot.is_player_by_ip(ip_u32) {
+                            slot.set_map_availability(has_map);
+                        }
+                    }
+                }
+            }
         }
         LanEvent::GameJoin(result, _) if result != LanResult::Busy => {
             add_chat_line(state, &GameText::fetch("LAN:JoinFailed"));
@@ -266,13 +329,100 @@ fn handle_lan_event(
             );
         }
         LanEvent::GameStart => {
-            set_lan_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"), true);
+            // C++ LANAPICallbacks.cpp:166-246: clients transition into the
+            // launched LAN match using the synchronized LanSetup map/options.
+            let owner = effects
+                .window_manager_owner
+                .expect("menu shell flags require WindowManagerOwner");
+            set_lan_button_pushed(owner, true);
+            let map_name = {
+                let setup_handle = owner.lan_setup();
+                let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                let info = setup.game_info_mut();
+                let map = info.get_map().to_string();
+                if !map.is_empty() && map != "NOMAP" {
+                    info.start_game(0);
+                    Some(map)
+                } else {
+                    None
+                }
+            };
+            if let Some(map_name) = map_name {
+                if let Some(data) = game_engine::common::ini::get_global_data() {
+                    let mut data = data.write();
+                    data.pending_file = map_name;
+                }
+                crate::gui::shell::base::queue_shell_operation_with_effects(
+                    effects,
+                    |shell, effects| {
+                        let _ = shell.pop(effects);
+                        let _ = shell.hide_shell(effects);
+                    },
+                );
+                TheGameLogic::prepare_new_game(GAME_LAN, 1, 0);
+            }
         }
         LanEvent::NetworkError(err) => {
             warn!("LAN socket error: {err}");
             state.socket_error = true;
         }
         _ => {}
+    }
+}
+
+fn sync_lan_game_info_to_setup(
+    game: &LanGameInfo,
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) {
+    use crate::gui::skirmish_setup::SlotState;
+    use game_network::lan_api::GameDifficulty;
+
+    let setup_handle = owner.lan_setup();
+    let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+    let info = setup.game_info_mut();
+    info.reset();
+    info.set_in_game();
+    info.set_local_ip(u32::from(local_ipv4()));
+    if !game.options.map_name.is_empty() {
+        info.set_map(game.options.map_name.clone());
+    }
+    if let Some(crc) = game.map_crc {
+        info.set_map_crc(crc);
+    }
+    info.set_seed(game.options.seed as i32);
+
+    for (index, net_slot) in game.slots.iter().enumerate() {
+        let Some(ui_slot) = info.get_slot_mut(index) else {
+            break;
+        };
+        if let Some(player) = &net_slot.player {
+            let ip_u32 = match player.ip {
+                IpAddr::V4(v4) => u32::from(v4),
+                IpAddr::V6(_) => 0,
+            };
+            ui_slot.set_state(SlotState::Player, player.name.clone(), ip_u32);
+            ui_slot.set_map_availability(net_slot.has_map && player.has_map);
+            if net_slot.has_accepted || player.has_accepted {
+                ui_slot.set_accept();
+            } else {
+                ui_slot.un_accept();
+            }
+            if let Some(color) = net_slot.color {
+                ui_slot.set_color(color as i32);
+            }
+            ui_slot.set_team_number(i32::from(net_slot.team));
+        } else if net_slot.is_ai {
+            let ai_state = match net_slot.ai_difficulty {
+                Some(GameDifficulty::Easy) => SlotState::EasyAI,
+                Some(GameDifficulty::Hard) => SlotState::BrutalAI,
+                _ => SlotState::MedAI,
+            };
+            ui_slot.set_state(ai_state, String::new(), 0);
+        } else if net_slot.is_open {
+            ui_slot.set_state(SlotState::Open, String::new(), 0);
+        } else {
+            ui_slot.set_state(SlotState::Closed, String::new(), 0);
+        }
     }
 }
 

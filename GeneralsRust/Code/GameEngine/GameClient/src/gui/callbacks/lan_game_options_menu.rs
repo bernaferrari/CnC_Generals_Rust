@@ -297,11 +297,43 @@ fn sync_map_metadata(state: &LanGameOptionsState, map_name: &str) {
     if let Some(meta) = cache_guard.find_map(map_name) {
         info.set_map_crc(meta.crc);
         info.set_map_size(meta.filesize);
+        info.set_map_contents_mask(compute_map_contents_mask(map_name));
         info.adjust_slots_for_map(meta.num_players);
     } else {
         info.set_map_crc(0);
         info.set_map_size(0);
+        info.set_map_contents_mask(0);
     }
+}
+
+/// C++ GameInfo.cpp:489-587: compute companion-file contents mask so peers
+/// transfer map.ini / map.str / solo.ini / assetusage.txt / readme.txt / preview.
+fn compute_map_contents_mask(map_name: &str) -> i32 {
+    let map_path = std::path::Path::new(map_name);
+    let Some(dir) = map_path.parent() else {
+        return 0;
+    };
+    let stem = map_path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    let mut mask = 0i32;
+    if !stem.is_empty() && dir.join(format!("{stem}.tga")).is_file() {
+        mask |= 1 << 0; // preview TGA
+    }
+    if dir.join("map.ini").is_file() {
+        mask |= 1 << 1;
+    }
+    if dir.join("map.str").is_file() {
+        mask |= 1 << 2;
+    }
+    if dir.join("solo.ini").is_file() {
+        mask |= 1 << 3;
+    }
+    if dir.join("assetusage.txt").is_file() {
+        mask |= 1 << 4;
+    }
+    if dir.join("readme.txt").is_file() {
+        mask |= 1 << 5;
+    }
+    mask
 }
 
 fn sync_map_to_game_info(state: &LanGameOptionsState) {
@@ -411,15 +443,20 @@ fn ensure_default_slots(state: &LanGameOptionsState) {
     let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
     let info = setup.game_info_mut();
     info.set_in_game();
-    let has_player = info
-        .get_slot(0)
-        .map(|slot| slot.is_occupied())
-        .unwrap_or(false);
-    if !has_player {
+    // C++ LanGameOptionsMenu.cpp:700-730: preserve network-synchronized slots
+    // when joining an existing host's game; only populate default host slot 0
+    // for a freshly created local game.
+    let any_occupied = (0..MAX_SLOTS).any(|idx| {
+        info.get_slot(idx)
+            .map(|slot| slot.is_occupied())
+            .unwrap_or(false)
+    });
+    if !any_occupied {
         let local_ip = info.get_local_ip();
         if let Some(slot) = info.get_slot_mut(0) {
             slot.set_state(SlotState::Player, GameText::fetch("GUI:Player"), local_ip);
             slot.set_color(0);
+            slot.set_accept();
         }
         for index in 1..MAX_SLOTS {
             if let Some(slot) = info.get_slot_mut(index) {
@@ -542,14 +579,17 @@ fn populate_template_combo(
             PLAYERTEMPLATE_RANDOM as u32,
             GameText::fetch("GUI:Random"),
         ));
-        combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
-            PLAYERTEMPLATE_OBSERVER as u32,
-            GameText::fetch("GUI:Observer"),
-        ));
+        // C++ GUIUtil.cpp:214-270: one playable template per unique side,
+        // skip empty starting building, and append Observer LAST.
         let store = game_engine::common::rts::player_template::get_player_template_store();
+        let mut seen_sides = std::collections::HashSet::new();
         for index in 0..store.len() {
             if let Some(template) = store.get_nth_player_template(index) {
-                if !template.playable {
+                if !template.playable || template.starting_building.trim().is_empty() {
+                    continue;
+                }
+                let side_key = template.side.to_ascii_lowercase();
+                if !side_key.is_empty() && !seen_sides.insert(side_key) {
                     continue;
                 }
                 combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
@@ -558,6 +598,10 @@ fn populate_template_combo(
                 ));
             }
         }
+        combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
+            PLAYERTEMPLATE_OBSERVER as u32,
+            GameText::fetch("GUI:Observer"),
+        ));
     });
 }
 
@@ -591,8 +635,18 @@ fn populate_slot_controls(
     state: &mut LanGameOptionsState,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
 ) {
+    let local_slot = {
+        let setup_handle = state.setup_handle();
+        let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+        let slot = setup.game_info().get_local_slot_num();
+        if slot >= 0 { slot as usize } else { 0 }
+    };
     for i in 0..MAX_SLOTS {
-        populate_player_combo(state.combo_box_player_ids[i], i == 0, receiving_manager);
+        populate_player_combo(
+            state.combo_box_player_ids[i],
+            i == local_slot,
+            receiving_manager,
+        );
         populate_color_combo(state.combo_box_color_ids[i], receiving_manager);
         populate_template_combo(state.combo_box_template_ids[i], receiving_manager);
         populate_team_combo(state.combo_box_team_ids[i], receiving_manager);
@@ -686,7 +740,21 @@ fn populate_global_controls(
         let mut guard = window.borrow_mut();
         if let Some(combo) = guard.combo_box_mut() {
             combo.clear();
-            for amount in [10000u32, 20000, 30000, 40000, 50000] {
+            // C++ GUIUtil.cpp:310-338: populate from MultiplayerSettings INI list.
+            let amounts: Vec<u32> =
+                game_engine::common::ini::ini_multiplayer::with_multiplayer_settings(|settings| {
+                    settings
+                        .starting_money_choices
+                        .iter()
+                        .map(|choice| choice.money.count_money())
+                        .collect()
+                });
+            let choices = if amounts.is_empty() {
+                vec![5000u32, 10000, 20000, 50000]
+            } else {
+                amounts
+            };
+            for amount in choices {
                 combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
                     amount,
                     format!("${}", amount),
@@ -1018,6 +1086,47 @@ fn start_lan_game(
     state: &mut LanGameOptionsState,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
+    // C++ LanGameOptionsMenu.cpp:1222-1238: non-host clients clicking Start
+    // toggle Accept and send RequestAccept; only the host may launch the game.
+    {
+        let setup_handle = state.setup_handle();
+        let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+        let info = setup.game_info_mut();
+        let local_slot = info.get_local_slot_num();
+        if local_slot > 0 && !info.am_i_host() {
+            let now_accepted = if let Some(slot) = info.get_slot_mut(local_slot as usize) {
+                if slot.is_accepted() {
+                    slot.un_accept();
+                    false
+                } else {
+                    slot.set_accept();
+                    true
+                }
+            } else {
+                return;
+            };
+            #[cfg(feature = "network")]
+            std::thread::spawn(move || {
+                let _ = pollster::block_on(async move {
+                    let guard = game_network::lan_api::the_lan().lock().await;
+                    if let Some(api) = guard.as_ref() {
+                        let _ = api.request_accept(now_accepted).await;
+                    }
+                });
+            });
+            #[cfg(not(feature = "network"))]
+            let _ = now_accepted;
+            return;
+        }
+        // Host marks slot 0 accepted before checking all humans accepted (:323-342).
+        if let Some(host_slot) = info.get_slot_mut(0) {
+            host_slot.set_accept();
+        }
+        if !info.all_humans_accepted() {
+            return;
+        }
+    }
+
     let Some(map_name) = state.selected_map.clone() else {
         return;
     };
@@ -1077,8 +1186,27 @@ fn start_lan_game(
         let setup_handle = state.setup_handle();
 
         let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-        setup.game_info_mut().start_game(0);
+        let info = setup.game_info_mut();
+        // C++ LanGameOptionsMenu.cpp:346-354: close open slots before starting.
+        for i in 0..MAX_SLOTS {
+            if let Some(slot) = info.get_slot_mut(i) {
+                if slot.get_state() == SlotState::Open {
+                    slot.set_state(SlotState::Closed, String::new(), 0);
+                }
+            }
+        }
+        info.start_game(0);
     }
+    // C++ LANAPI.cpp:775-787: notify LAN peers that the game is starting.
+    #[cfg(feature = "network")]
+    std::thread::spawn(|| {
+        let _ = pollster::block_on(async {
+            let guard = game_network::lan_api::the_lan().lock().await;
+            if let Some(api) = guard.as_ref() {
+                let _ = api.request_game_start().await;
+            }
+        });
+    });
     if let Some(data) = game_engine::common::ini::get_global_data() {
         let mut data = data.write();
         data.pending_file = map_name;

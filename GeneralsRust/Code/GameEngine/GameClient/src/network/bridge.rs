@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -11,7 +12,7 @@ use crate::gui::load_screen::{
     clear_map_transfer_liteupdate_hook, register_map_transfer_liteupdate_hook,
 };
 use crate::message_stream::command_list::get_command_list;
-use crate::message_stream::game_message::GameMessage;
+use crate::message_stream::game_message::{GameMessage, GameMessageType};
 
 use super::command_conversion::{decode_game_command, log_unsupported_command};
 
@@ -50,6 +51,7 @@ pub struct NetworkBridgeHandle {
     network: Arc<game_network::NetworkInterface>,
     listener_id: game_network::FrameListenerId,
     progress: Arc<Mutex<HashMap<u8, NetworkProgressState>>>,
+    timeout_game_start: Arc<AtomicBool>,
     chat: ChatInbox,
 }
 
@@ -63,17 +65,48 @@ impl NetworkBridgeHandle {
             .unwrap_or_default()
     }
 
+    /// Snapshot of per-player loading progress (C++ GameLogic::processProgress).
+    pub fn player_load_progress(&self) -> HashMap<u8, NetworkProgressState> {
+        self.progress
+            .lock()
+            .map(|map| map.clone())
+            .unwrap_or_default()
+    }
+
+    /// True when every expected player has reported LoadComplete (100%) or a
+    /// TimeoutStart force-start arrived (C++ GameLogic.cpp:4250-4322).
+    pub fn is_all_players_loaded(&self, expected_players: &[u8]) -> bool {
+        if self.timeout_game_start.load(Ordering::SeqCst) {
+            return true;
+        }
+        let Ok(map) = self.progress.lock() else {
+            return false;
+        };
+        expected_players.iter().all(|pid| {
+            map.get(pid).is_some_and(|state| {
+                state.last_command == NetCommandType::LoadComplete || state.percentage >= 100
+            })
+        })
+    }
+
     /// Attempt to install the bridge. Returns `None` when the networking layer
     /// has not been initialised (e.g. single-player or early startup).
     pub fn install(runtime: &mut crate::gui::load_screen::LoadScreenRuntime) -> Option<Self> {
         let network = get_network()?;
         let progress = empty_progress();
         let progress_for_listener = Arc::clone(&progress);
+        let timeout_game_start = Arc::new(AtomicBool::new(false));
+        let timeout_for_listener = Arc::clone(&timeout_game_start);
         let chat = ChatInbox::default();
         let chat_for_listener = Arc::clone(&chat);
 
         let listener: FrameListener = Arc::new(move |frame: &ExecutedFrame| {
-            handle_executed_frame(frame, &progress_for_listener, &chat_for_listener);
+            handle_executed_frame(
+                frame,
+                &progress_for_listener,
+                &timeout_for_listener,
+                &chat_for_listener,
+            );
         });
 
         let listener_id = network.register_frame_listener(listener);
@@ -91,6 +124,7 @@ impl NetworkBridgeHandle {
             network,
             listener_id,
             progress,
+            timeout_game_start,
             chat,
         })
     }
@@ -121,6 +155,7 @@ impl Drop for NetworkBridgeHandle {
 fn handle_executed_frame(
     frame: &ExecutedFrame,
     progress_map: &Arc<Mutex<HashMap<u8, NetworkProgressState>>>,
+    timeout_game_start: &Arc<AtomicBool>,
     chat_inbox: &ChatInbox,
 ) {
     for command in &frame.commands {
@@ -131,6 +166,15 @@ fn handle_executed_frame(
                         Some(message) => append_to_command_list(message),
                         None => log_unsupported_command(data),
                     }
+                }
+            }
+            NetCommandType::DestroyPlayer => {
+                // C++ Network.cpp:635-655: enqueue MSG_SELF_DESTRUCT for the
+                // target player index in GameLogic on every peer.
+                if let CommandPayload::DestroyPlayer(data) = &command.payload {
+                    let mut msg = GameMessage::new(GameMessageType::SelfDestruct);
+                    msg.set_player_index(data.player_index as i32);
+                    append_to_command_list(msg);
                 }
             }
             NetCommandType::Chat | NetCommandType::DisconnectChat => {
@@ -148,9 +192,7 @@ fn handle_executed_frame(
                     }
                 }
             }
-            NetCommandType::Progress
-            | NetCommandType::LoadComplete
-            | NetCommandType::TimeoutStart => {
+            NetCommandType::Progress => {
                 if let CommandPayload::Progress(progress) = &command.payload {
                     if let Ok(mut map) = progress_map.lock() {
                         map.insert(
@@ -162,10 +204,33 @@ fn handle_executed_frame(
                             },
                         );
                     }
-                } else {
-                    warn!(
-                        "Unexpected payload for {:?}: {:?}",
-                        command.command_type, command.payload
+                }
+            }
+            NetCommandType::LoadComplete => {
+                // C++ ConnectionManager.cpp:766-779: LoadComplete has no payload
+                // and marks this slot 100% loaded for isProgressComplete.
+                if let Ok(mut map) = progress_map.lock() {
+                    map.insert(
+                        command.player_id,
+                        NetworkProgressState {
+                            progress_type: game_network::commands::ProgressType::Loading,
+                            percentage: 100,
+                            last_command: NetCommandType::LoadComplete,
+                        },
+                    );
+                }
+            }
+            NetCommandType::TimeoutStart => {
+                // C++ GameLogic.cpp:4296-4322: force-start when load timeout fires.
+                timeout_game_start.store(true, Ordering::SeqCst);
+                if let Ok(mut map) = progress_map.lock() {
+                    map.insert(
+                        command.player_id,
+                        NetworkProgressState {
+                            progress_type: game_network::commands::ProgressType::Loading,
+                            percentage: 100,
+                            last_command: NetCommandType::TimeoutStart,
+                        },
                     );
                 }
             }
