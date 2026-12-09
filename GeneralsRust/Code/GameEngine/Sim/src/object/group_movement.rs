@@ -23,8 +23,7 @@
 //! instead of relying on normalized zero-vector behavior.
 
 use crate::pathfinding::group::{
-    is_group_gather_target, DEFAULT_MIN_GROUP_PATH_DISTANCE, MIN_INFANTRY_FOR_COLUMN,
-    MIN_VEHICLES_FOR_COLUMN,
+    is_group_gather_target, GroupColumnConfig,
 };
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 use generals_game_domain::ObjectId;
@@ -480,6 +479,16 @@ pub fn plan_group_column_destinations(
     members: &[GroupMovementFacts],
     destination: Vec3,
 ) -> Option<Vec<(ObjectId, Vec3)>> {
+    plan_group_column_destinations_with_config(members, destination, GroupColumnConfig::default())
+}
+
+/// Authored-`TAiData` variant of [`plan_group_column_destinations`]
+/// (`AIGroup.cpp:773`, `:1242`, `AI.cpp:165-167`).
+pub fn plan_group_column_destinations_with_config(
+    members: &[GroupMovementFacts],
+    destination: Vec3,
+    config: GroupColumnConfig,
+) -> Option<Vec<(ObjectId, Vec3)>> {
     let infantry: Vec<_> = members.iter().copied().filter(|m| m.infantry).collect();
     let vehicles: Vec<_> = members
         .iter()
@@ -491,8 +500,8 @@ pub fn plan_group_column_destinations(
         &infantry,
         destination,
         3,
-        MIN_INFANTRY_FOR_COLUMN,
-        DEFAULT_MIN_GROUP_PATH_DISTANCE,
+        config.min_infantry_for_group,
+        config.min_distance_for_group,
     ) {
         out.extend(column);
     }
@@ -500,8 +509,8 @@ pub fn plan_group_column_destinations(
         &vehicles,
         destination,
         2,
-        MIN_VEHICLES_FOR_COLUMN,
-        DEFAULT_MIN_GROUP_PATH_DISTANCE,
+        config.min_vehicles_for_group,
+        config.min_distance_for_group,
     ) {
         out.extend(column);
     }
@@ -518,6 +527,15 @@ pub fn plan_group_column_destinations(
 pub fn plan_group_move_destinations(
     members: &[GroupMovementFacts],
     destination: Vec3,
+) -> Vec<(ObjectId, Vec3)> {
+    plan_group_move_destinations_with_config(members, destination, GroupColumnConfig::default())
+}
+
+/// Authored-`TAiData` variant of [`plan_group_move_destinations`].
+pub fn plan_group_move_destinations_with_config(
+    members: &[GroupMovementFacts],
+    destination: Vec3,
+    config: GroupColumnConfig,
 ) -> Vec<(ObjectId, Vec3)> {
     if members.is_empty() {
         return Vec::new();
@@ -561,7 +579,7 @@ pub fn plan_group_move_destinations(
         return vec![(movers[0].id, destination)];
     }
 
-    if let Some(column) = plan_group_column_destinations(&movers, destination) {
+    if let Some(column) = plan_group_column_destinations_with_config(&movers, destination, config) {
         let packed: std::collections::HashSet<ObjectId> =
             column.iter().map(|(id, _)| *id).collect();
         let leftover: Vec<_> = movers
@@ -858,6 +876,24 @@ pub fn plan_group_march_lanes(
     destination: Vec3,
     dir: Vec2,
 ) -> HashMap<ObjectId, (i32, i32, bool)> {
+    plan_group_march_lanes_with_config(
+        members,
+        goals,
+        destination,
+        dir,
+        GroupColumnConfig::default(),
+    )
+}
+
+/// Authored-`TAiData` variant of [`plan_group_march_lanes`]
+/// (`AIGroup.cpp:773`, `:1242`).
+pub fn plan_group_march_lanes_with_config(
+    members: &[GroupMovementFacts],
+    goals: &[(ObjectId, Vec3)],
+    destination: Vec3,
+    dir: Vec2,
+    config: GroupColumnConfig,
+) -> HashMap<ObjectId, (i32, i32, bool)> {
     let normal = Vec2::new(-dir.y, dir.x);
     let mut infantry: Vec<(ObjectId, f32)> = Vec::new();
     let mut vehicles: Vec<(ObjectId, f32)> = Vec::new();
@@ -881,8 +917,8 @@ pub fn plan_group_march_lanes(
 
     let mut out = HashMap::new();
     for (list, num_columns, min_count) in [
-        (&mut infantry, 3_i32, MIN_INFANTRY_FOR_COLUMN),
-        (&mut vehicles, 2_i32, MIN_VEHICLES_FOR_COLUMN),
+        (&mut infantry, 3_i32, config.min_infantry_for_group),
+        (&mut vehicles, 2_i32, config.min_vehicles_for_group),
     ] {
         let n = list.len() as i32;
         if n < min_count.max(1) {
@@ -1224,6 +1260,73 @@ mod tests {
         let lanes = plan_group_march_lanes(&members, &goals, Vec3::ZERO, Vec2::X);
         assert!(!lanes.contains_key(&members[0].id));
         assert!(lanes.contains_key(&members[1].id));
+    }
+
+    #[test]
+    fn vehicle_column_requires_four_by_default_and_honors_authored_ai_data() {
+        let make_vehicle = |id: u32, x: f32, z: f32| {
+            let mut m = member(id, x, z);
+            m.infantry = false;
+            m.vehicle = true;
+            m
+        };
+        let three = [
+            make_vehicle(1, 0.0, 0.0),
+            make_vehicle(2, 0.0, 15.0),
+            make_vehicle(3, 0.0, 30.0),
+        ];
+        let dest = Vec3::new(300.0, 0.0, 0.0);
+        // C++ AI.cpp:907 / AIGroup.cpp:1242: m_minVehiclesForGroup defaults to 4.
+        assert!(
+            plan_group_column_destinations(&three, dest).is_none(),
+            "3 vehicles must fall back to free movement under C++ default threshold 4"
+        );
+        let three_goals: Vec<_> = three.iter().map(|m| (m.id, m.position)).collect();
+        assert!(
+            plan_group_march_lanes(&three, &three_goals, Vec3::ZERO, Vec2::X).is_empty(),
+            "3 vehicles must not enter march lanes under C++ default threshold 4"
+        );
+
+        let four = [
+            make_vehicle(1, 0.0, 0.0),
+            make_vehicle(2, 0.0, 15.0),
+            make_vehicle(3, 0.0, 30.0),
+            make_vehicle(4, 0.0, 45.0),
+        ];
+        assert!(
+            plan_group_column_destinations(&four, dest).is_some(),
+            "4 vehicles must enter vehicle column formation under default threshold 4"
+        );
+        let four_goals: Vec<_> = four.iter().map(|m| (m.id, m.position)).collect();
+        assert_eq!(
+            plan_group_march_lanes(&four, &four_goals, Vec3::ZERO, Vec2::X).len(),
+            4
+        );
+
+        // Authored AI.ini thresholds override the default.
+        let custom = GroupColumnConfig {
+            min_infantry_for_group: 5,
+            min_vehicles_for_group: 3,
+            min_distance_for_group: 500.0,
+        };
+        assert!(
+            plan_group_column_destinations_with_config(&three, dest, custom).is_none(),
+            "authored MinDistanceForGroup=500 must reject 300-unit march"
+        );
+        assert!(
+            plan_group_column_destinations_with_config(
+                &three,
+                Vec3::new(600.0, 0.0, 0.0),
+                custom,
+            )
+            .is_some(),
+            "authored MinVehiclesForGroup=3 must admit 3 vehicles past MinDistanceForGroup"
+        );
+        assert_eq!(
+            plan_group_march_lanes_with_config(&three, &three_goals, Vec3::ZERO, Vec2::X, custom)
+                .len(),
+            3
+        );
     }
 
 }

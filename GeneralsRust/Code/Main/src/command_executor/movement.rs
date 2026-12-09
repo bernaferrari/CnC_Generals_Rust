@@ -14,7 +14,6 @@ use crate::localization;
 use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
 use generals_sim::object::group_movement::{self, GroupMovementFacts};
-use generals_sim::pathfinding::group::{MIN_INFANTRY_FOR_COLUMN, MIN_VEHICLES_FOR_COLUMN};
 use glam::Vec3 as LogicCoord3D;
 use glam::Vec3;
 use log::{debug, warn};
@@ -239,6 +238,7 @@ impl<'a> CommandExecutor<'a> {
             };
             if assigned_shared_path {
                 let moved: Vec<ObjectId> = goals.iter().map(|(id, _)| *id).collect();
+                let column_config = self.game_logic.group_column_config();
                 let inf_columned = {
                     let n = goals
                         .iter()
@@ -256,7 +256,7 @@ impl<'a> CommandExecutor<'a> {
                             .host_object(*id)
                             .is_some_and(|o| o.is_kind_of(crate::game_logic::KindOf::MobNexus))
                     });
-                    !mob && n >= MIN_INFANTRY_FOR_COLUMN
+                    !mob && n >= column_config.min_infantry_for_group
                 };
                 let veh_columned = {
                     let n = goals.iter().filter(|(id, _)| {
@@ -267,7 +267,7 @@ impl<'a> CommandExecutor<'a> {
                                 && (o.is_mobile() || o.can_attack())
                         })
                     }).count() as i32;
-                    n >= MIN_VEHICLES_FOR_COLUMN
+                    n >= column_config.min_vehicles_for_group
                 };
                 for (unit_id, goal) in &goals {
                     let skip = self.game_logic.host_object(*unit_id).is_some_and(|o| {
@@ -473,7 +473,8 @@ impl<'a> CommandExecutor<'a> {
         destination: Vec3,
     ) -> Vec<(ObjectId, Vec3)> {
         let facts = self.group_movement_facts(units);
-        group_movement::plan_group_move_destinations(&facts, destination)
+        let config = self.game_logic.group_column_config();
+        group_movement::plan_group_move_destinations_with_config(&facts, destination, config)
     }
 
     /// Host adapter for sim formation admission (`AIGroup.cpp:1543`,

@@ -1189,6 +1189,21 @@ impl GameLogic {
     /// laterally offset lanes (lane from the packed column index, corner
     /// normals, alternating ±half-cell rank stagger, `farEnoughSqr` node
     /// thinning) instead of one single-file line.
+    /// C++ `TAiData` group-column thresholds (`AI.cpp:165-167`, `:906-908`)
+    /// owned by this world.
+    pub(crate) fn group_column_config(&self) -> generals_sim::pathfinding::group::GroupColumnConfig {
+        let data = self.ai_definitions.data();
+        generals_sim::pathfinding::group::GroupColumnConfig {
+            min_infantry_for_group: data.min_infantry_for_group,
+            min_vehicles_for_group: data.min_vehicles_for_group,
+            min_distance_for_group: if data.min_distance_for_group > 0.0 {
+                data.min_distance_for_group
+            } else {
+                generals_sim::pathfinding::group::DEFAULT_MIN_GROUP_PATH_DISTANCE
+            },
+        }
+    }
+
     pub fn assign_shared_group_paths(
         &mut self,
         goals: &[(ObjectId, Vec3)],
@@ -1355,11 +1370,12 @@ impl GameLogic {
         let lanes = if dir == Vec3::ZERO {
             std::collections::HashMap::new()
         } else {
-            generals_sim::object::group_movement::plan_group_march_lanes(
+            generals_sim::object::group_movement::plan_group_march_lanes_with_config(
                 &facts,
                 goals,
                 destination,
                 glam::Vec2::new(dir.x, dir.z),
+                self.group_column_config(),
             )
         };
         let mob_column_blocked = goals.iter().any(|(id, _)| {

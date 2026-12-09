@@ -1288,11 +1288,9 @@ impl PathfindingSystem {
         let mut found_goal_cell = false;
         // C++ `count`: cells newly allocated by examineNeighboringCells.
         let mut examined_cells = 0i32;
-        let mut expanded = 0i32;
-        const COST_ORTHO: i32 = 10;
+        const COST_ORTHO: i32 = closest_cost::COST_ORTHO;
         const COST_TO_DISTANCE_FACTOR: f32 = 1.0 / 10.0;
         const COST_TO_DISTANCE_FACTOR_SQR: f32 = COST_TO_DISTANCE_FACTOR * COST_TO_DISTANCE_FACTOR;
-        const MAX_EXPAND: i32 = 4000;
         let heuristic = |c: GridPos| -> i32 {
             let dx = (goal_grid.x - c.x).abs();
             let dy = (goal_grid.y - c.y).abs();
@@ -1352,10 +1350,6 @@ impl PathfindingSystem {
                 continue;
             }
             node.closed = true;
-            expanded += 1;
-            if expanded > MAX_EXPAND {
-                break;
-            }
             let cell = GridPos::new(cx, cy);
             let layer = PathfindLayerEnum::from_u32(lid as u32);
             if cell == goal_grid && layer == goal_layer {
@@ -1509,7 +1503,7 @@ impl PathfindingSystem {
                 if !self.grid.is_valid_pos(nc) {
                     continue;
                 }
-                let neighbor_layer = self.grid.path_cell_on_layer(nc, layer).0;
+                let (neighbor_layer, neighbor_type) = self.grid.path_cell_on_layer(nc, layer);
                 let nkey = (nx, ny, neighbor_layer as u8);
                 if nodes.contains_key(&nkey) {
                     continue;
@@ -1539,10 +1533,28 @@ impl PathfindingSystem {
                     tunnel = false;
                 }
                 let mut step = closest_cost::step(previous, (cx, cy), (nx, ny), pinched);
-                if pinched {
-                    // Additional pinch cost in examineNeighboringCells.
-                    step += COST_ORTHO;
-                }
+                let is_cliff = neighbor_type == PathfindCellType::Cliff;
+                let is_flat_cliff = is_cliff && !pinched && {
+                    let from_xz = self.grid.cell_corner_xz(cell);
+                    let to_xz = self.grid.cell_corner_xz(nc);
+                    let from_z = ground_source.height_at(Vec3::new(from_xz.x, 0.0, from_xz.y));
+                    let to_z = ground_source.height_at(Vec3::new(to_xz.x, 0.0, to_xz.y));
+                    (from_z - to_z).abs() < self.grid.grid_size()
+                };
+                let not_zone_passable = neighbor_layer == PathfindLayerEnum::Ground
+                    && self.crate_astar.as_ref().is_some_and(|finder| {
+                        !finder
+                            .finder
+                            .is_zone_passable(self.host_to_crate_coord(nc))
+                    });
+                let is_obstacle = neighbor_type == PathfindCellType::Obstacle;
+                step += closest_cost::neighbor_surcharges(
+                    is_cliff,
+                    pinched,
+                    is_flat_cliff,
+                    not_zone_passable,
+                    is_obstacle,
+                );
                 let (occupied_cost, ally_blocks) = occupancy.unwrap_or_default();
                 step += occupied_cost;
                 if tunnel && !movement_valid {
