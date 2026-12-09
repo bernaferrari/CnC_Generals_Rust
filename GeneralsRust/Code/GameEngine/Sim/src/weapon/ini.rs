@@ -31,6 +31,12 @@ pub fn parse_weapon_definitions_ini_into(
 
 /// Admit one INI source, observing each accepted definition in source order.
 /// Owned fixtures use plain records and frozen catalogs can share Arc records.
+///
+/// C++ `WeaponStore::parseWeaponTemplateDefinition` (`Weapon.cpp:1686-1690`)
+/// looks up the master in `m_weaponTemplateVector` and copies the master for
+/// every `INI_LOAD_CREATE_OVERRIDES` block rather than stacking onto an earlier
+/// override. Within a single source, this function preserves the entry-time
+/// master for each overridden key so repeated override blocks re-copy the master.
 pub fn apply_weapon_ini<T>(
     definitions: &mut HashMap<String, T>,
     content: &str,
@@ -42,14 +48,16 @@ where
 {
     use generals_game_domain::ini::parse_ini_sections_ordered;
 
+    let mut masters: HashMap<String, WeaponDefinition> = HashMap::new();
     let mut count = 0;
     for (kind, name, ordered) in parse_ini_sections_ordered(content) {
         if !kind.eq_ignore_ascii_case("Weapon") || name.trim().is_empty() {
             continue;
         }
         let key = name.trim().to_ascii_lowercase();
-        let previous = definitions.get(&key);
-        if load_type == WeaponDefinitionLoadType::Normal && previous.is_some() {
+        if load_type == WeaponDefinitionLoadType::Normal
+            && (masters.contains_key(&key) || definitions.contains_key(&key))
+        {
             // C++ Weapon.cpp:1689 rejects duplicates in a Normal source.
             warn!(
                 "Weapon '{}' already exists, but CREATE_OVERRIDES not specified",
@@ -57,12 +65,71 @@ where
             );
             continue;
         }
-        let mut definition = previous
+        let base_master = if let Some(master) = masters.get(&key) {
+            Some(master.clone())
+        } else if let Some(existing) = definitions.get(&key) {
+            let master = existing.borrow().clone();
+            masters.insert(key.clone(), master.clone());
+            Some(master)
+        } else {
+            None
+        };
+        let is_new_master = base_master.is_none();
+        let mut definition = base_master.unwrap_or_else(|| WeaponDefinition::new(name));
+        apply_weapon_ini_fields(&mut definition, &ordered);
+        if is_new_master {
+            // C++ Weapon.cpp:1701: first definition (even under CREATE_OVERRIDES)
+            // enters m_weaponTemplateVector and becomes the master for any later override.
+            masters.insert(key.clone(), definition.clone());
+        }
+        let definition = T::from(definition);
+        accepted(&definition);
+        definitions.insert(key, definition);
+        count += 1;
+    }
+    count
+}
+
+/// Admit one INI source against an explicit master table so repeated override
+/// blocks across multiple files (e.g. `Map.ini` then `Solo.ini`) always copy
+/// the master entry, matching C++ `Weapon.cpp:1546-1586, 1686-1703`.
+pub fn apply_weapon_ini_with_masters<T>(
+    masters: &mut HashMap<String, T>,
+    definitions: &mut HashMap<String, T>,
+    content: &str,
+    load_type: WeaponDefinitionLoadType,
+    mut accepted: impl FnMut(&T),
+) -> usize
+where
+    T: Borrow<WeaponDefinition> + From<WeaponDefinition> + Clone,
+{
+    use generals_game_domain::ini::parse_ini_sections_ordered;
+
+    let mut count = 0;
+    for (kind, name, ordered) in parse_ini_sections_ordered(content) {
+        if !kind.eq_ignore_ascii_case("Weapon") || name.trim().is_empty() {
+            continue;
+        }
+        let key = name.trim().to_ascii_lowercase();
+        let master = masters.get(&key);
+        if load_type == WeaponDefinitionLoadType::Normal && master.is_some() {
+            // C++ Weapon.cpp:1689 rejects duplicates in a Normal source.
+            warn!(
+                "Weapon '{}' already exists, but CREATE_OVERRIDES not specified",
+                name
+            );
+            continue;
+        }
+        let is_new_master = master.is_none();
+        let mut definition = master
             .map(|value| value.borrow().clone())
             .unwrap_or_else(|| WeaponDefinition::new(name));
         apply_weapon_ini_fields(&mut definition, &ordered);
         let definition = T::from(definition);
         accepted(&definition);
+        if is_new_master {
+            masters.insert(key.clone(), definition.clone());
+        }
         definitions.insert(key, definition);
         count += 1;
     }

@@ -1389,6 +1389,34 @@ enum TemplateOverrideLink {
     Compatibility(Arc<RwLock<Option<Arc<ThingTemplate>>>>),
 }
 
+/// Interior-mutable build-facility flag matching C++ `ThingTemplate::resolveNames`
+/// (`ThingTemplate.cpp:1263-1264`), which marks referenced master templates via
+/// `const_cast<ThingTemplate*>(tmpls[j])->m_isBuildFacility = true`.
+/// Cloning copies the current value into an independent flag so forks/overrides
+/// never leak mutations across worlds.
+#[derive(Debug)]
+struct BuildFacilityFlag(std::sync::atomic::AtomicBool);
+
+impl BuildFacilityFlag {
+    fn new(value: bool) -> Self {
+        Self(std::sync::atomic::AtomicBool::new(value))
+    }
+
+    fn get(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn set(&self, value: bool) {
+        self.0.store(value, std::sync::atomic::Ordering::Release);
+    }
+}
+
+impl Clone for BuildFacilityFlag {
+    fn clone(&self) -> Self {
+        Self::new(self.get())
+    }
+}
+
 // Thing template - contains all data needed to create things
 #[derive(Debug, Clone)]
 pub struct ThingTemplate {
@@ -1432,7 +1460,7 @@ pub struct ThingTemplate {
     refund_value: UnsignedShort,
     buildable: BuildableStatus,
     build_completion: BuildCompletionType,
-    is_build_facility: bool,
+    is_build_facility: BuildFacilityFlag,
     is_prerequisite: bool,
     is_forbidden: bool,
 
@@ -1596,7 +1624,7 @@ impl ThingTemplate {
             refund_value: 0,
             buildable: BuildableStatus::Yes,
             build_completion: BuildCompletionType::AppearsAtRallyPoint,
-            is_build_facility: false,
+            is_build_facility: BuildFacilityFlag::new(false),
             is_prerequisite: false,
             is_forbidden: false,
 
@@ -1909,7 +1937,13 @@ impl ThingTemplate {
     }
 
     pub fn is_build_facility(&self) -> bool {
-        self.is_build_facility
+        self.is_build_facility.get()
+    }
+
+    /// Marks this template as a build facility (C++ `ThingTemplate.cpp:1264`
+    /// `const_cast<ThingTemplate*>(tmpls[j])->m_isBuildFacility = true`).
+    pub fn mark_as_build_facility(&self) {
+        self.is_build_facility.set(true);
     }
 
     /// Get energy production/consumption value
@@ -2886,9 +2920,43 @@ impl ThingTemplate {
             prereq.resolve_names();
         }
 
-        // Mark build facilities
+        // C++ ThingTemplate.cpp:1254-1266: mark every template returned by
+        // getAllPossibleBuildFacilityTemplates (capped at MAX_BF = 32) on the
+        // shared master template.
+        const MAX_BF: usize = 32;
+        let mut facility_ids = Vec::new();
+        for prereq in &self.prereq_info {
+            for handle in prereq.get_all_possible_build_facility_templates(MAX_BF) {
+                if let Ok(id) = u16::try_from(handle.value()) {
+                    facility_ids.push(id);
+                }
+            }
+        }
+        if !facility_ids.is_empty() {
+            if let Some(factory_guard) =
+                crate::common::thing::thing_factory::try_get_thing_factory()
+            {
+                if let Some(factory) = factory_guard.as_ref() {
+                    for id in facility_ids {
+                        if id == self.template_id {
+                            self.is_build_facility.set(true);
+                        }
+                        if let Some(template) = factory.find_by_template_id(id) {
+                            template.mark_as_build_facility();
+                            if let Some(mapped) =
+                                factory.find_template(template.get_name().as_str(), false)
+                            {
+                                mapped.mark_as_build_facility();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Mark build facilities (C++ ThingTemplate.cpp:1269-1272).
         if self.is_kind_of_mask(crate::common::system::kind_of::KindOfMask::COMMANDCENTER.bits()) {
-            self.is_build_facility = true;
+            self.is_build_facility.set(true);
         }
 
         // C++ ThingTemplate::resolveNames: findImageByName THEN clear the name.

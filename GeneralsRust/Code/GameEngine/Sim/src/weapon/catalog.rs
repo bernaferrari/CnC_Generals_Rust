@@ -4,18 +4,24 @@ use std::collections::{HashMap, hash_map::Entry};
 use std::fmt;
 use std::sync::Arc;
 
-use super::{Weapon, WeaponDefinition, WeaponDefinitionLoadType, apply_weapon_ini};
+use super::{
+    Weapon, WeaponDefinition, WeaponDefinitionLoadType, apply_weapon_ini_with_masters,
+};
 
 /// Frozen weapon definitions for one base or map content selection.
 #[derive(Clone, Debug, Default)]
 pub struct WeaponCatalog {
+    /// Master definitions corresponding to C++ `WeaponStore::m_weaponTemplateVector`.
+    /// Each `CreateOverrides` block re-copies the master entry instead of stacking
+    /// onto an earlier override (`Weapon.cpp:1546-1586, 1686-1690`).
+    masters: Arc<HashMap<String, Arc<WeaponDefinition>>>,
     definitions: Arc<HashMap<String, Arc<WeaponDefinition>>>,
 }
 
 impl WeaponCatalog {
-    pub fn from_named_definitions<T: Into<Arc<WeaponDefinition>>>(
+    fn validate_named_definitions<T: Into<Arc<WeaponDefinition>>>(
         definitions: impl IntoIterator<Item = (String, T)>,
-    ) -> Result<Self, WeaponCatalogError> {
+    ) -> Result<HashMap<String, Arc<WeaponDefinition>>, WeaponCatalogError> {
         let mut catalog = HashMap::new();
         for (name, definition) in definitions {
             let definition = definition.into();
@@ -31,8 +37,16 @@ impl WeaponCatalog {
                 Entry::Vacant(entry) => entry.insert(definition),
             };
         }
+        Ok(catalog)
+    }
+
+    pub fn from_named_definitions<T: Into<Arc<WeaponDefinition>>>(
+        definitions: impl IntoIterator<Item = (String, T)>,
+    ) -> Result<Self, WeaponCatalogError> {
+        let catalog = Arc::new(Self::validate_named_definitions(definitions)?);
         Ok(Self {
-            definitions: Arc::new(catalog),
+            masters: Arc::clone(&catalog),
+            definitions: catalog,
         })
     }
 
@@ -40,11 +54,17 @@ impl WeaponCatalog {
     pub fn from_ini_sources<'a>(
         sources: impl IntoIterator<Item = (&'a str, WeaponDefinitionLoadType)>,
     ) -> Result<Self, WeaponCatalogError> {
+        let mut masters = HashMap::<String, Arc<WeaponDefinition>>::new();
         let mut definitions = HashMap::<String, Arc<WeaponDefinition>>::new();
         for (text, mode) in sources {
-            apply_weapon_ini(&mut definitions, text, mode, |_| {});
+            apply_weapon_ini_with_masters(&mut masters, &mut definitions, text, mode, |_| {});
         }
-        Self::from_named_definitions(definitions)
+        let validated_definitions = Self::validate_named_definitions(definitions)?;
+        let validated_masters = Self::validate_named_definitions(masters)?;
+        Ok(Self {
+            masters: Arc::new(validated_masters),
+            definitions: Arc::new(validated_definitions),
+        })
     }
 
     /// Build a receiving map catalog. Unchanged weapons retain their shared
@@ -53,16 +73,23 @@ impl WeaponCatalog {
         &self,
         sources: impl IntoIterator<Item = impl AsRef<str>>,
     ) -> Result<Self, WeaponCatalogError> {
+        let mut masters = (*self.masters).clone();
         let mut definitions = (*self.definitions).clone();
         for text in sources {
-            apply_weapon_ini(
+            apply_weapon_ini_with_masters(
+                &mut masters,
                 &mut definitions,
                 text.as_ref(),
                 WeaponDefinitionLoadType::CreateOverrides,
                 |_| {},
             );
         }
-        Self::from_named_definitions(definitions)
+        let validated_definitions = Self::validate_named_definitions(definitions)?;
+        let validated_masters = Self::validate_named_definitions(masters)?;
+        Ok(Self {
+            masters: Arc::new(validated_masters),
+            definitions: Arc::new(validated_definitions),
+        })
     }
 
     pub fn get(&self, normalized_name: &str) -> Option<&Arc<WeaponDefinition>> {
@@ -161,5 +188,62 @@ mod tests {
             Err(WeaponCatalogError::NonFiniteValue)
         ));
         assert_eq!(base.get("tankgun").unwrap().primary_damage, 22.0);
+    }
+
+    #[test]
+    fn repeated_weapon_overrides_recopy_master_instead_of_stacking() {
+        // C++ Weapon.cpp:1546-1586, 1686-1690: every override copies the master
+        // from m_weaponTemplateVector; fields changed only in an earlier override
+        // do not survive a later override of the same weapon.
+        let base = WeaponCatalog::from_ini_sources([(
+            "Weapon TankGun\nPrimaryDamage = 22\nAttackRange = 120\nMinimumAttackRange = 10\nEnd\n",
+            WeaponDefinitionLoadType::Normal,
+        )])
+        .unwrap();
+
+        // Across two override sources (e.g. Map.ini then Solo.ini).
+        let multi_file = base
+            .with_overrides([
+                "Weapon TankGun\nPrimaryDamage = 55\nEnd\n",
+                "Weapon TankGun\nAttackRange = 200\nEnd\n",
+            ])
+            .unwrap();
+        let weapon = multi_file.get("tankgun").unwrap();
+        assert_eq!(weapon.primary_damage, 22.0);
+        assert_eq!(weapon.attack_range, 200.0);
+        assert_eq!(weapon.minimum_attack_range, 10.0);
+
+        // Two override blocks inside a single INI source.
+        let single_file = base
+            .with_overrides([
+                "Weapon TankGun\nPrimaryDamage = 55\nEnd\nWeapon TankGun\nAttackRange = 200\nEnd\n",
+            ])
+            .unwrap();
+        let weapon = single_file.get("tankgun").unwrap();
+        assert_eq!(weapon.primary_damage, 22.0);
+        assert_eq!(weapon.attack_range, 200.0);
+
+        // Chained with_overrides calls also re-copy the original master.
+        let chained = base
+            .with_overrides(["Weapon TankGun\nPrimaryDamage = 55\nEnd\n"])
+            .unwrap()
+            .with_overrides(["Weapon TankGun\nAttackRange = 200\nEnd\n"])
+            .unwrap();
+        let weapon = chained.get("tankgun").unwrap();
+        assert_eq!(weapon.primary_damage, 22.0);
+        assert_eq!(weapon.attack_range, 200.0);
+
+        // A brand-new weapon first defined under CreateOverrides becomes its own
+        // master (C++ Weapon.cpp:1701 newWeaponTemplate); later overrides copy it.
+        let map_only = base
+            .with_overrides([
+                "Weapon MapLaser\nPrimaryDamage = 15\nAttackRange = 90\nEnd\n",
+                "Weapon MapLaser\nPrimaryDamage = 40\nEnd\n",
+                "Weapon MapLaser\nAttackRange = 180\nEnd\n",
+            ])
+            .unwrap();
+        let laser = map_only.get("maplaser").unwrap();
+        assert_eq!(laser.primary_damage, 15.0);
+        assert_eq!(laser.attack_range, 180.0);
     }
 }

@@ -583,6 +583,136 @@ fn receiving_editor_sorting_uses_original_first_token_and_rejects_unknown_first_
 }
 
 #[test]
+fn resolve_names_and_receiving_prerequisites_mark_build_facilities_without_command_center() {
+    // C++ ThingTemplate.cpp:610-621, 1248-1272: every `Object = ...` line in
+    // `Prerequisites` creates a `ProductionPrerequisite` entry in `m_prereqInfo`,
+    // and `resolveNames` marks every template returned by
+    // `getAllPossibleBuildFacilityTemplates` on its shared master even without
+    // `KindOf = COMMANDCENTER`. Unreferenced structures stay `false`.
+    let mut owner = content();
+    owner
+        .load_ini_text(
+            "Object AltBarracksA\nKindOf = STRUCTURE\nEnd\n\
+             Object AltBarracksB\nKindOf = STRUCTURE\nEnd\n\
+             Object TechCenter\nKindOf = STRUCTURE\nEnd\n\
+             Object UnrelatedBunker\nKindOf = STRUCTURE\nEnd\n\
+             Object LaterOverrideFacility\nKindOf = STRUCTURE\nEnd\n\
+             Object EliteInfantry\n\
+               KindOf = INFANTRY\n\
+               Prerequisites\n\
+                 Object = AltBarracksA AltBarracksB\n\
+                 Object = TechCenter\n\
+               End\n\
+             End\n",
+            INILoadType::Overwrite,
+        )
+        .unwrap();
+    owner.validate_production_prerequisites().unwrap();
+
+    assert!(
+        owner
+            .master_template("AltBarracksA")
+            .unwrap()
+            .template()
+            .is_build_facility()
+    );
+    assert!(
+        owner
+            .master_template("AltBarracksB")
+            .unwrap()
+            .template()
+            .is_build_facility()
+    );
+    assert!(
+        owner
+            .master_template("TechCenter")
+            .unwrap()
+            .template()
+            .is_build_facility(),
+        "each Object line in Prerequisites is its own ProductionPrerequisite entry in C++"
+    );
+    assert!(
+        !owner
+            .master_template("UnrelatedBunker")
+            .unwrap()
+            .template()
+            .is_build_facility(),
+        "unreferenced structure without COMMANDCENTER is not a build facility"
+    );
+    assert!(
+        !owner
+            .master_template("LaterOverrideFacility")
+            .unwrap()
+            .template()
+            .is_build_facility()
+    );
+
+    // Override declaration referencing a new facility marks that facility's shared master.
+    owner
+        .load_ini_text(
+            "Object EliteInfantry\n\
+               Prerequisites\n\
+                 Object = LaterOverrideFacility\n\
+               End\n\
+             End\n",
+            INILoadType::CreateOverrides,
+        )
+        .unwrap();
+    assert!(
+        owner
+            .master_template("LaterOverrideFacility")
+            .unwrap()
+            .template()
+            .is_build_facility()
+    );
+
+    // Compatibility ThingFactory + ThingTemplate::resolve_names marks the first
+    // OR group of a ProductionPrerequisite and stops at a non-OR entry.
+    let services = Arc::new(crate::common::common_services::CommonServices::new());
+    crate::common::common_services::with_common_services(&services, || {
+        use crate::common::rts::ProductionPrerequisite;
+        use crate::common::thing::thing_factory::{ThingFactory, get_thing_factory};
+        let mut factory = ThingFactory::new();
+        factory.load_ini_text(
+            "Object CompatBarracks\nKindOf = STRUCTURE\nEnd\n\
+             Object CompatAltBarracks\nKindOf = STRUCTURE\nEnd\n\
+             Object CompatNonOrUnit\nKindOf = STRUCTURE\nEnd\n\
+             Object CompatUnit\nKindOf = INFANTRY\nEnd\n",
+        );
+        let mut unit = (*factory.find_template("CompatUnit", false).unwrap()).clone();
+        let mut prereq = ProductionPrerequisite::new();
+        prereq.add_unit_prereq("CompatBarracks".to_string(), false);
+        prereq.add_unit_prereq("CompatAltBarracks".to_string(), true);
+        prereq.add_unit_prereq("CompatNonOrUnit".to_string(), false);
+        unit.add_prereq(prereq);
+        *get_thing_factory().unwrap() = Some(factory);
+
+        unit.resolve_names();
+
+        let guard = get_thing_factory().unwrap();
+        let factory = guard.as_ref().unwrap();
+        assert!(
+            factory
+                .find_template("CompatBarracks", false)
+                .unwrap()
+                .is_build_facility()
+        );
+        assert!(
+            factory
+                .find_template("CompatAltBarracks", false)
+                .unwrap()
+                .is_build_facility()
+        );
+        assert!(
+            !factory
+                .find_template("CompatNonOrUnit", false)
+                .unwrap()
+                .is_build_facility()
+        );
+    });
+}
+
+#[test]
 fn receiving_catalog_versions_are_frozen_while_detached_views_keep_real_override_slots() {
     let mut owner = content();
     owner

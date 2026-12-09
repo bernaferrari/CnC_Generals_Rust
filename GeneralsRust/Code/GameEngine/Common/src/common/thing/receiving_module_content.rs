@@ -189,6 +189,9 @@ impl ReceivingModuleContent {
         let mut restore_admission = |admission: &Arc<AdmittedReceivingTemplate>| {
             let key = Arc::as_ptr(admission);
             if let Some((_, original)) = admissions.get(&key) {
+                if admission.template().is_build_facility() {
+                    original.template().mark_as_build_facility();
+                }
                 return Arc::clone(original);
             }
             let template = ThingTemplate::fork_receiving_template(
@@ -294,8 +297,17 @@ impl ReceivingModuleContent {
         plan: &AdmittedReceivingTemplate,
         current: Option<(&str, u16)>,
     ) -> Result<(), String> {
+        // C++ ThingTemplate.cpp:1269-1272: Command centers are considered factories.
+        if plan
+            .template()
+            .is_kind_of_mask(crate::common::system::kind_of::KindOfMask::COMMANDCENTER.bits())
+        {
+            plan.template().mark_as_build_facility();
+        }
+        const MAX_BF: usize = 32;
         for prerequisite in plan.production_prerequisites() {
             let mut prerequisite = prerequisite.clone();
+            let mut resolved_names: Vec<(u32, String)> = Vec::new();
             prerequisite.resolve_names_with(|name| {
                 let id = current
                     .filter(|(current, _)| *current == name)
@@ -310,10 +322,28 @@ impl ReceivingModuleContent {
                             plan.name()
                         )
                     })?;
+                resolved_names.push((id as u32, name.to_owned()));
                 Ok(Some(crate::common::rts::ThingTemplateHandle::new(
                     id as u32,
                 )))
             })?;
+            // C++ ThingTemplate.cpp:1254-1266: mark every template returned by
+            // getAllPossibleBuildFacilityTemplates on the shared master template.
+            for handle in prerequisite.get_all_possible_build_facility_templates(MAX_BF) {
+                if let Some((_, cur_id)) = current {
+                    if handle.value() == cur_id as u32 {
+                        plan.template().mark_as_build_facility();
+                    }
+                }
+                if let Some((_, name)) = resolved_names
+                    .iter()
+                    .find(|(resolved_id, _)| *resolved_id == handle.value())
+                {
+                    if let Some(entry) = self.templates.get(name) {
+                        entry.master.template().mark_as_build_facility();
+                    }
+                }
+            }
         }
         Ok(())
     }

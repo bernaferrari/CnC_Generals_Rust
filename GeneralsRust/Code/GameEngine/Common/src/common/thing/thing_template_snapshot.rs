@@ -115,8 +115,9 @@ impl Snapshotable for ThingTemplate {
             _ => BuildCompletionType::Invalid,
         };
 
-        xfer.xfer_bool(&mut self.is_build_facility)
-            .map_err(xfer_err)?;
+        let mut is_build_facility = self.is_build_facility.get();
+        xfer.xfer_bool(&mut is_build_facility).map_err(xfer_err)?;
+        self.is_build_facility.set(is_build_facility);
         xfer.xfer_bool(&mut self.is_prerequisite)
             .map_err(xfer_err)?;
         xfer.xfer_bool(&mut self.is_forbidden).map_err(xfer_err)?;

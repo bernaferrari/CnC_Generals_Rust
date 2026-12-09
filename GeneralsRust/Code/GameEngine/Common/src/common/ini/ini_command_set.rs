@@ -333,7 +333,9 @@ impl CommandSetManager {
         self.command_sets.get_mut(&name).unwrap()
     }
 
-    /// Create a new command set override
+    /// Create a new command set override.
+    /// Matches C++ `ControlBar::newCommandSetOverride` (`ControlBar.cpp:2048-2065`),
+    /// where `setToOverride->setNextOverride(set)` replaces any earlier override link.
     pub fn new_command_set_override(&mut self, base_set: &CommandSet) -> &mut CommandSet {
         let mut override_set = base_set.clone();
         override_set.mark_as_override();
@@ -343,6 +345,7 @@ impl CommandSetManager {
             .set_overrides
             .entry(name.clone())
             .or_insert_with(Vec::new);
+        overrides.clear();
         overrides.push(override_set);
 
         overrides.last_mut().unwrap()
@@ -394,7 +397,9 @@ impl CommandSetManager {
         buttons: &super::ini_command_button::ControlBar,
     ) -> INIResult<()> {
         let override_load = ini.get_load_type() == super::ini::INILoadType::CreateOverrides;
-        let existing = self.find_command_set_resolved(name).cloned();
+        // C++ ControlBar.cpp:1959-2002: findNonConstCommandSet returns the master
+        // (not getFinalOverride), so each repeated override re-copies the master.
+        let existing = self.find_command_set(name).cloned();
         let set = if let Some(base) = existing {
             if override_load {
                 self.new_command_set_override(&base)
@@ -756,5 +761,80 @@ mod tests {
 
             services.ini.control_bar.write().clear();
         });
+    }
+
+    #[test]
+    fn repeated_receiving_command_set_overrides_recopy_master_instead_of_stacking() {
+        // C++ ControlBar.cpp:1959-2002, 2048-2065: findNonConstCommandSet returns
+        // the master (not getFinalOverride), so a second partial override copies
+        // the master and drops changes made only by the first override.
+        let mut buttons = super::super::ini_command_button::ControlBar::new();
+        for name in [
+            "Button_Master1",
+            "Button_Master3",
+            "Button_Master4",
+            "Button_Override1_Slot3",
+            "Button_Override2_Slot4",
+        ] {
+            buttons.new_command_button(name.to_string());
+        }
+
+        let mut sets = CommandSetManager::new();
+        let mut ini = INI::new();
+
+        ini.with_inline_source_and_load_type(
+            "CommandSet TestFacilitySet\n1 = Button_Master1\n3 = Button_Master3\n4 = Button_Master4\nEnd\n",
+            super::super::ini::INILoadType::Overwrite,
+            |ini| {
+                ini.read_line()?;
+                let _ = ini.get_first_token();
+                sets.parse_receiving_definition(ini, "TestFacilitySet", &buttons)
+            },
+        )
+        .unwrap();
+
+        // First override changes slot 3.
+        ini.with_inline_source_and_load_type(
+            "CommandSet TestFacilitySet\n3 = Button_Override1_Slot3\nEnd\n",
+            super::super::ini::INILoadType::CreateOverrides,
+            |ini| {
+                ini.read_line()?;
+                let _ = ini.get_first_token();
+                sets.parse_receiving_definition(ini, "TestFacilitySet", &buttons)
+            },
+        )
+        .unwrap();
+
+        let after_first = sets.find_command_set_resolved("TestFacilitySet").unwrap();
+        assert_eq!(
+            after_first.get_button_at_position(2).map(String::as_str),
+            Some("Button_Override1_Slot3")
+        );
+
+        // Second override changes only slot 4; slot 3 must revert to the master.
+        ini.with_inline_source_and_load_type(
+            "CommandSet TestFacilitySet\n4 = Button_Override2_Slot4\nEnd\n",
+            super::super::ini::INILoadType::CreateOverrides,
+            |ini| {
+                ini.read_line()?;
+                let _ = ini.get_first_token();
+                sets.parse_receiving_definition(ini, "TestFacilitySet", &buttons)
+            },
+        )
+        .unwrap();
+
+        let after_second = sets.find_command_set_resolved("TestFacilitySet").unwrap();
+        assert_eq!(
+            after_second.get_button_at_position(0).map(String::as_str),
+            Some("Button_Master1")
+        );
+        assert_eq!(
+            after_second.get_button_at_position(2).map(String::as_str),
+            Some("Button_Master3")
+        );
+        assert_eq!(
+            after_second.get_button_at_position(3).map(String::as_str),
+            Some("Button_Override2_Slot4")
+        );
     }
 }

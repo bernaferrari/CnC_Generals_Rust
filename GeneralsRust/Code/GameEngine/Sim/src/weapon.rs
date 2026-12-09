@@ -61,7 +61,7 @@ pub use firing::{
 pub use generals_game_domain::weapon::{TurretType, WeaponFireStatus, WeaponLockType, WeaponSlotType};
 pub use ini::{
     WeaponDefinitionLoadType, WeaponEffectOverrides, apply_weapon_ini, apply_weapon_ini_fields,
-    parse_weapon_definitions_ini_into,
+    apply_weapon_ini_with_masters, parse_weapon_definitions_ini_into,
 };
 pub use pitch::{
     TARGET_PITCH_ACCEPTABLE_DZ, WeaponPitchPoint, WeaponTargetPitchFacts, calc_target_pitches,
