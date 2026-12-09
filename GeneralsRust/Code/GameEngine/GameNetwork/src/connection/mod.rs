@@ -679,7 +679,8 @@ pub struct ConnectionConfig {
 impl Default for ConnectionConfig {
     fn default() -> Self {
         Self {
-            max_retries: 5,
+            // 0 = unlimited retries until ACKed or disconnected (C++ Connection.cpp:16, 269-280).
+            max_retries: 0,
             retry_timeout_ms: 2000,
             frame_grouping_ms: 1,
             keepalive_interval: Duration::from_secs(20),
@@ -1310,23 +1311,38 @@ impl Connection {
             self.player_id, self.remote_addr
         );
 
+        self.set_state(ConnectionState::Disconnecting).await;
+
+        // C++ ConnectionManager.cpp:1747-1765: transmit the disconnect notification
+        // BEFORE marking the connection as quitting and tearing down tasks.
+        let mut disconnect_cmd = NetCommand::new(
+            NetCommandType::DisconnectPlayer,
+            self.config.local_player_id,
+            0,
+            crate::commands::CommandPayload::DisconnectPlayer(
+                crate::commands::DisconnectPlayerData {
+                    disconnect_slot: self.config.local_player_id,
+                    disconnect_frame: 0,
+                },
+            ),
+        );
+        disconnect_cmd.stamp_command_id(&self.config.command_ids);
+        if let Ok(payload) = pack_net_command(&disconnect_cmd) {
+            let msg = TransportMessage {
+                data: payload,
+                destination: Some(self.remote_addr),
+                source: None,
+                protocol: self.protocol,
+                timestamp: NetworkInstant::now(),
+            };
+            let _ = self.transport.send_message(msg).await;
+        }
+
         {
             let mut outbound = self.outbound.lock();
             outbound.is_quitting = true;
             outbound.quit_time = Some(NetworkInstant::now());
         }
-
-        self.set_state(ConnectionState::Disconnecting).await;
-
-        // Send disconnect notification
-        let disconnect_cmd = NetCommand::new(
-            NetCommandType::DisconnectEnd,
-            self.config.local_player_id,
-            0,
-            crate::commands::CommandPayload::Generic(b"DISCONNECT".to_vec()),
-        );
-
-        let _ = self.send_command(disconnect_cmd).await;
 
         // Shutdown background tasks
         let _ = self.shutdown_tx.send(()); // broadcast::Sender::send() returns number of receivers
@@ -2307,53 +2323,39 @@ impl ConnectionManager {
                                                     warn!("Received packet from {} but connection {} no longer exists", source_addr, player_id);
                                                 }
                                             } else {
+                                                // C++ ConnectionManager.cpp:407-410, 1830-1874:
+                                                // Connections are authoritative from GameInfo; never admit
+                                                // unknown peers or let an arbitrary source hijack a slot.
                                                 match unpack_net_command(&message.data) {
                                                     Ok(net_command) => {
                                                         let player_id = net_command.player_id;
-
-                                                        let connection = {
+                                                        if player_id >= crate::config::MAX_PLAYERS {
+                                                            warn!(
+                                                                "Ignoring packet from {} with out-of-range player_id {}",
+                                                                source_addr, player_id
+                                                            );
+                                                        } else {
                                                             let existing = {
                                                                 let guard = connections.read().await;
                                                                 guard.get(&player_id).cloned()
                                                             };
-
                                                             if let Some(connection) = existing {
-                                                                Some(connection)
-                                                            } else {
-                                                                match Connection::with_config(
-                                                                    player_id,
-                                                                    source_addr,
-                                                                    TransportProtocol::Udp,
-                                                                    transport.clone(),
-                                                                    config.clone(),
-                                                                    security.clone(),
-                                                                ).await {
-                                                                    Ok(mut new_connection) => {
-                                                                        if let Some(ctx) = &command_ctx {
-                                                                            new_connection.set_command_context(ctx.clone());
-                                                                        }
-                                                                        if let Err(err) = new_connection.start().await {
-                                                                            warn!("Failed to start inbound connection for player {}: {}", player_id, err);
-                                                                            None
-                                                                        } else {
-                                                                            let connection = Arc::new(new_connection);
-                                                                            let mut guard = connections.write().await;
-                                                                            guard.insert(player_id, connection.clone());
-                                                                            Some(connection)
-                                                                        }
+                                                                if connection.remote_addr == source_addr {
+                                                                    address_map.write().await.insert(source_addr, player_id);
+                                                                    if let Err(err) = connection.process_incoming_message(message).await {
+                                                                        warn!("Error processing message from {}: {}", source_addr, err);
                                                                     }
-                                                                    Err(err) => {
-                                                                        warn!("Failed to create inbound connection for {}: {}", source_addr, err);
-                                                                        None
-                                                                    }
+                                                                } else {
+                                                                    warn!(
+                                                                        "Ignoring spoofed packet for player {} from {} (expected {})",
+                                                                        player_id, source_addr, connection.remote_addr
+                                                                    );
                                                                 }
-                                                            }
-                                                        };
-
-                                                        if let Some(connection) = connection {
-                                                            address_map.write().await.insert(source_addr, player_id);
-                                                            if let Err(err) = connection.process_incoming_message(message).await {
-                                                                warn!("Error processing message from {}: {}", source_addr, err);
+                                                            } else {
+                                                                debug!(
+                                                                    "Ignoring packet from unknown peer {} claiming player {} (not in authoritative slot list)",
+                                                                    source_addr, player_id
+                                                                );
                                                             }
                                                         }
                                                     }
@@ -2405,14 +2407,6 @@ impl ConnectionManager {
 
     /// Gracefully shutdown all connections and stop message routing.
     pub async fn shutdown_all(&mut self) -> NetworkResult<()> {
-        let _ = self.shutdown_tx.send(());
-
-        if let Some(handle) = self.message_routing_task.take() {
-            if !handle.is_finished() {
-                handle.abort();
-            }
-        }
-
         let connections: Vec<Arc<Connection>> = {
             let mut guard = self.connections.write().await;
             let values = guard.values().cloned().collect();
@@ -2420,9 +2414,7 @@ impl ConnectionManager {
             values
         };
 
-        self.address_map.write().await.clear();
-        self.file_transfers.lock().clear();
-
+        // Notify peers before stopping the routing/transport lifecycle.
         for connection in connections {
             if let Err(err) = connection.disconnect().await {
                 warn!(
@@ -2431,6 +2423,17 @@ impl ConnectionManager {
                 );
             }
         }
+
+        let _ = self.shutdown_tx.send(());
+
+        if let Some(handle) = self.message_routing_task.take() {
+            if !handle.is_finished() {
+                handle.abort();
+            }
+        }
+
+        self.address_map.write().await.clear();
+        self.file_transfers.lock().clear();
 
         Ok(())
     }

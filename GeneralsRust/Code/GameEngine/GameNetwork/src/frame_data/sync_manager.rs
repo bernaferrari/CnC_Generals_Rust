@@ -163,13 +163,23 @@ impl FrameData {
     /// Add command to this frame
     /// Commands are automatically sorted by sequence number for deterministic execution
     pub fn add_command(&mut self, msg: NetCommand) -> NetworkResult<()> {
-        // Check for duplicate
+        // C++ FrameData.cpp:138-153 / NetCommandList.cpp:327-365:
+        // Reject only a true duplicate (matching command_type + command ID,
+        // or matching non-zero sequence when ID is nil). Never drop distinct
+        // commands just because both have default sequence == 0.
         if let Some(player_commands) = self.command_list.get(&msg.player_id) {
-            if player_commands
-                .iter()
-                .any(|cmd| cmd.sequence == msg.sequence)
-            {
-                // Duplicate command, skip
+            let is_dup = if !msg.id.is_nil() {
+                player_commands
+                    .iter()
+                    .any(|cmd| cmd.command_type == msg.command_type && cmd.id == msg.id)
+            } else if msg.sequence != 0 {
+                player_commands
+                    .iter()
+                    .any(|cmd| cmd.command_type == msg.command_type && cmd.sequence == msg.sequence)
+            } else {
+                false
+            };
+            if is_dup {
                 return Ok(());
             }
         }
@@ -654,5 +664,25 @@ mod tests {
 
         let seconds = KEEPALIVE_INTERVAL_FRAMES / TARGET_FPS;
         assert_eq!(seconds, 15); // Changed from 20 to 15 to match C++
+    }
+
+    #[test]
+    fn test_same_player_multiple_commands_with_zero_sequence_are_retained() {
+        let mut frame = FrameData::new();
+        frame.init();
+        frame.set_frame_command_count(2);
+
+        let mut cmd1 = NetCommand::new(NetCommandType::GameCommand, 0, 10, CommandPayload::KeepAlive);
+        cmd1.id = uuid::Uuid::from_u128(1);
+        let mut cmd2 = NetCommand::new(NetCommandType::GameCommand, 0, 10, CommandPayload::KeepAlive);
+        cmd2.id = uuid::Uuid::from_u128(2);
+        // Both have default sequence == 0, distinct command IDs.
+        frame.add_command(cmd1.clone()).unwrap();
+        frame.add_command(cmd2).unwrap();
+        // True duplicate (same type + id) is ignored.
+        frame.add_command(cmd1).unwrap();
+
+        assert_eq!(frame.get_command_count(), 2);
+        assert_eq!(frame.all_commands_ready(false), FrameDataReturnType::Ready);
     }
 }

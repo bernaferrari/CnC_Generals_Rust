@@ -49,6 +49,10 @@ pub struct FrameData {
     pub frame_number: u32,
     /// All commands for this frame, organized by player
     pub player_commands: HashMap<u8, Vec<NetCommand>>,
+    /// Advertised expected command counts from each player's `FrameInfo` packet
+    /// (C++ FrameData.cpp:82-111).
+    #[serde(default)]
+    pub expected_player_command_counts: HashMap<u8, u16>,
     /// Frame timestamp
     pub timestamp: DateTime<Utc>,
     /// Frame checksum for validation
@@ -67,6 +71,7 @@ impl FrameData {
         Self {
             frame_number,
             player_commands: HashMap::new(),
+            expected_player_command_counts: HashMap::new(),
             timestamp: Utc::now(),
             checksum: 0,
             total_commands: 0,
@@ -85,18 +90,35 @@ impl FrameData {
             )));
         }
 
-        // Add to player's command list
+        // C++ ConnectionManager.cpp:784-795: FrameInfo advertises the expected
+        // command count for this player on this frame; it is not itself a game command.
+        if command.command_type == NetCommandType::FrameInfo {
+            if let crate::commands::CommandPayload::FrameInfo(info) = &command.payload {
+                self.expected_player_command_counts
+                    .insert(command.player_id, info.command_count);
+                return Ok(());
+            }
+        }
+
+        // Add to player's command list (dedup only true duplicate IDs)
         let player_commands = self
             .player_commands
             .entry(command.player_id)
             .or_insert_with(Vec::new);
+        if !command.id.is_nil()
+            && player_commands
+                .iter()
+                .any(|existing| existing.command_type == command.command_type && existing.id == command.id)
+        {
+            return Ok(());
+        }
         player_commands.push(command);
 
         // Update totals
         self.total_commands += 1;
 
         // Sort commands by sequence number for deterministic execution
-        player_commands.sort_by_key(|cmd| cmd.sequence);
+        player_commands.sort_by_key(|cmd| (cmd.sequence, cmd.id));
 
         Ok(())
     }
@@ -127,17 +149,24 @@ impl FrameData {
 
     /// Check if frame is ready for execution
     pub fn is_ready_for_execution(&self, expected_players: &[u8]) -> bool {
-        // Frame is ready if we have commands from all expected active players
-        // or if this is a timeout/forced execution
-
         if self.is_executed {
             return false;
         }
 
-        // For now, simple check - would be more complex in real implementation
+        // C++ FrameData.cpp:82-111: when FrameInfo advertised a command count
+        // for a player, require the exact count of received commands (0 for an
+        // idle frame). Fall back to presence/keepalive when FrameInfo is absent.
         expected_players.iter().all(|&player_id| {
-            self.player_commands.contains_key(&player_id)
-                || self.has_keepalive_from_player(player_id)
+            if let Some(&expected_count) = self.expected_player_command_counts.get(&player_id) {
+                let actual = self
+                    .player_commands
+                    .get(&player_id)
+                    .map_or(0, Vec::len);
+                actual >= usize::from(expected_count)
+            } else {
+                self.player_commands.contains_key(&player_id)
+                    || self.has_keepalive_from_player(player_id)
+            }
         })
     }
 
@@ -443,7 +472,6 @@ impl FrameDataManager {
             .entry(frame_number)
             .or_insert_with(|| FrameData::new(frame_number));
 
-        let mut queue_frame = false;
         {
             let expected_players = state.expected_players.clone();
             let frame_data = state
@@ -456,23 +484,35 @@ impl FrameDataManager {
             // Check if frame is now ready for execution
             if frame_data.is_ready_for_execution(&expected_players) && !frame_data.is_complete {
                 frame_data.mark_complete();
-
-                // Add to execution queue if it's the next frame to execute
-                queue_frame = frame_number == current_frame;
             }
         }
 
-        if queue_frame {
-            state.execution_queue.push_back(frame_number);
-        }
+        // Enqueue the current frame (and any consecutive already-completed
+        // future frames that became current — fixes run-ahead lockstep stall).
+        Self::enqueue_ready_current_frame(&mut state);
 
         trace!("Added command to frame {}", frame_number);
         Ok(())
     }
 
+    /// Push `state.current_frame` onto `execution_queue` whenever it is complete,
+    /// unexecuted, and not yet queued (C++ FrameDataManager.cpp:80-92).
+    fn enqueue_ready_current_frame(state: &mut FrameManagerState) {
+        let current = state.current_frame;
+        if let Some(frame_data) = state.frames.get(&current) {
+            if frame_data.is_complete
+                && !frame_data.is_executed
+                && !state.execution_queue.contains(&current)
+            {
+                state.execution_queue.push_back(current);
+            }
+        }
+    }
+
     /// Return true when at least one frame is queued for execution.
     pub async fn has_ready_frame(&self) -> bool {
-        let state = self.lock_state();
+        let mut state = self.lock_state();
+        Self::enqueue_ready_current_frame(&mut state);
         !state.execution_queue.is_empty()
     }
 
@@ -527,8 +567,9 @@ impl FrameDataManager {
                                     // Remove from execution queue
                                     state.execution_queue.pop_front();
 
-                                    // Update current frame
+                                    // Update current frame and promote any future frame that completed ahead
                                     state.current_frame = frame_number + 1;
+                                    Self::enqueue_ready_current_frame(&mut state);
 
                                     let elapsed_ms =
                                         execute_start.elapsed().as_secs_f64() * 1000.0;
@@ -783,5 +824,117 @@ mod tests {
         assert_eq!(config.target_fps, 30);
         assert!(config.enable_validation);
         assert_eq!(config.max_frame_history, 100);
+    }
+
+    #[tokio::test]
+    async fn test_frame_info_command_count_gates_readiness_and_idle_frame() {
+        let mut frame = FrameData::new(10);
+        // Player 0 advertises 2 commands; player 1 advertises 0 (idle frame).
+        frame
+            .add_command(NetCommand::new(
+                NetCommandType::FrameInfo,
+                0,
+                10,
+                CommandPayload::FrameInfo(crate::commands::FrameInfoData {
+                    frame: 10,
+                    command_count: 2,
+                    checksum: 0,
+                }),
+            ))
+            .unwrap();
+        frame
+            .add_command(NetCommand::new(
+                NetCommandType::FrameInfo,
+                1,
+                10,
+                CommandPayload::FrameInfo(crate::commands::FrameInfoData {
+                    frame: 10,
+                    command_count: 0,
+                    checksum: 0,
+                }),
+            ))
+            .unwrap();
+        assert!(!frame.is_ready_for_execution(&[0, 1]));
+
+        // First command from player 0 is NOT enough yet (expected 2).
+        frame
+            .add_command(NetCommand::game_command(
+                0,
+                10,
+                GameCommandData {
+                    command_type: 1,
+                    target_id: None,
+                    position: None,
+                    parameters: HashMap::new(),
+                    checksum: 0,
+                },
+            ))
+            .unwrap();
+        assert!(!frame.is_ready_for_execution(&[0, 1]));
+
+        // Second command from player 0 satisfies FrameInfo count == 2; player 1 idle (0).
+        frame
+            .add_command(NetCommand::game_command(
+                0,
+                10,
+                GameCommandData {
+                    command_type: 2,
+                    target_id: None,
+                    position: None,
+                    parameters: HashMap::new(),
+                    checksum: 0,
+                },
+            ))
+            .unwrap();
+        assert!(frame.is_ready_for_execution(&[0, 1]));
+    }
+
+    #[tokio::test]
+    async fn test_future_frame_completed_ahead_executes_when_current_advances() {
+        struct CountingExecutor(Arc<std::sync::atomic::AtomicU32>);
+        #[async_trait]
+        impl FrameExecutor for CountingExecutor {
+            async fn execute_frame(&self, _frame: &FrameData) -> NetworkResult<()> {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }
+            async fn handle_frame_error(&self, _frame_number: u32, _error: NetworkError) {}
+        }
+
+        let mut manager = FrameDataManager::new(10, 2);
+        manager.set_expected_players(vec![0, 1]).await;
+        let executed = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        manager.set_frame_executor(Arc::new(CountingExecutor(executed.clone())));
+
+        // Complete future frame 1 BEFORE frame 0 completes (run-ahead case).
+        for p in [0u8, 1] {
+            manager
+                .add_command(NetCommand::new(
+                    NetCommandType::KeepAlive,
+                    p,
+                    1,
+                    CommandPayload::KeepAlive,
+                ))
+                .await
+                .unwrap();
+        }
+        assert!(!manager.has_ready_frame().await);
+
+        // Now complete frame 0: BOTH frame 0 and already-complete frame 1 must execute.
+        for p in [0u8, 1] {
+            manager
+                .add_command(NetCommand::new(
+                    NetCommandType::KeepAlive,
+                    p,
+                    0,
+                    CommandPayload::KeepAlive,
+                ))
+                .await
+                .unwrap();
+        }
+        assert!(manager.has_ready_frame().await);
+        manager.update().await.unwrap();
+        assert_eq!(executed.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(manager.get_current_frame().await, 2);
     }
 }

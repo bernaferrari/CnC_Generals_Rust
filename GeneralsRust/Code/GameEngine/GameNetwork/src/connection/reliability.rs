@@ -52,7 +52,9 @@ impl Default for ReliabilityConfig {
             enable_retransmission: true,
             enable_duplicate_detection: true,
             enable_ordered_delivery: true,
-            max_retries: 5,
+            // C++ Connection.cpp:16, 269-280: retry unacked reliable commands
+            // until acknowledged or disconnected (0 = unlimited retries).
+            max_retries: 0,
             initial_timeout: Duration::from_millis(500),
             max_timeout: Duration::from_secs(10),
             timeout_multiplier: 2.0,
@@ -118,7 +120,7 @@ impl PendingMessage {
     }
 
     fn should_retry(&self, now: NetworkInstant, max_retries: u32) -> bool {
-        self.attempts < max_retries && now >= self.next_retry
+        (max_retries == 0 || self.attempts < max_retries) && now >= self.next_retry
     }
 
     fn retry(&mut self, timeout_multiplier: f64, max_timeout: Duration) {
@@ -583,7 +585,10 @@ impl ReliabilityLayer {
                     to_retry.push(pending.command.clone());
 
                     debug!("Retrying message {} (attempt {})", id, pending.attempts);
-                } else if pending.attempts >= self.config.max_retries && now >= pending.next_retry {
+                } else if self.config.max_retries > 0
+                    && pending.attempts >= self.config.max_retries
+                    && now >= pending.next_retry
+                {
                     // Give up on this message
                     to_remove.push(*id);
                     warn!(

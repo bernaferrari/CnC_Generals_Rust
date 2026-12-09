@@ -266,6 +266,7 @@ impl ConnectionPool {
                     // Found a good idle connection
                     let mut pooled = state.idle_queue.remove(i).unwrap();
                     pooled.mark_used();
+                    let connection = pooled.connection.clone();
 
                     // Move to active connections
                     state.active_connections.insert(remote_addr, pooled);
@@ -276,7 +277,7 @@ impl ConnectionPool {
                     state.stats.idle_connections -= 1;
 
                     trace!("Pool reuse #{} for {}", usage_id, remote_addr);
-                    return Ok(state.idle_queue[i].connection.clone());
+                    return Ok(connection);
                 }
             }
         }

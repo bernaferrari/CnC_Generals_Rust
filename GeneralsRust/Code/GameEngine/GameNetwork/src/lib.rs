@@ -306,6 +306,7 @@ pub struct NetworkInterface {
     local_ip: AtomicU32,
     local_port: AtomicU16,
     local_player_id: u8,
+    local_connected: std::sync::atomic::AtomicBool,
     frame_sync: FrameSyncHandle,
     metrics_cache: Mutex<Option<MetricsSnapshot>>,
     nat: NatSvc,
@@ -464,6 +465,7 @@ struct FrameSyncState {
     max_run_ahead: u32,
     game_frame: u32,
     execution_frame: u32,
+    last_scheduled_frame: u32,
     last_tick: NetworkInstant,
     target_frame_duration: Duration,
     cushion: RollingAverage,
@@ -489,6 +491,7 @@ impl FrameSyncState {
             max_run_ahead,
             game_frame: 0,
             execution_frame: 0,
+            last_scheduled_frame: 0,
             last_tick: NetworkInstant::now(),
             target_frame_duration,
             cushion: RollingAverage::new(120),
@@ -982,6 +985,7 @@ impl NetworkInterface {
             local_ip: AtomicU32::new(u32::from(Ipv4Addr::new(127, 0, 0, 1))),
             local_port: AtomicU16::new(config::BASE_PORT),
             local_player_id: config.player_id,
+            local_connected: std::sync::atomic::AtomicBool::new(true),
             frame_sync,
             metrics_cache: Mutex::new(None),
             nat,
@@ -1627,7 +1631,12 @@ impl NetworkInterface {
     }
 
     /// Check if a specific player is connected.
+    /// C++ Network.cpp:218-223: the local player is connected whenever the
+    /// session is active/in-game (never looked up in remote connections).
     pub async fn is_player_connected(&self, player_id: u8) -> bool {
+        if player_id == self.local_player_id {
+            return self.local_connected.load(Ordering::SeqCst);
+        }
         let manager = self.connection_manager.read().await;
         if let Some(connection) = manager.get_connection(player_id).await {
             connection.is_active().await
@@ -1961,7 +1970,19 @@ impl NetworkInterface {
     pub async fn send_command(&self, command: NetCommand) -> NetResult<()> {
         let mut command = command;
         if command.execution_frame == 0 {
-            command.execution_frame = self.execution_frame();
+            // C++ Network.cpp:465-472 / ConnectionManager.cpp:1429-1443:
+            // schedule local commands at current logic frame + run-ahead,
+            // monotonically non-decreasing so every peer sees them in the future.
+            let current_frame = self.frame_manager.read().await.get_current_frame().await;
+            let scheduled = {
+                let mut sync = self.frame_sync.lock();
+                let target = current_frame
+                    .saturating_add(sync.run_ahead)
+                    .max(sync.last_scheduled_frame);
+                sync.last_scheduled_frame = target;
+                target
+            };
+            command.execution_frame = scheduled;
         }
         // The local FrameData copy and every remote copy carry the same id.
         command.stamp_command_id(&self.connection_manager.read().await.command_ids());
@@ -2037,6 +2058,7 @@ impl NetworkInterface {
     /// Shutdown the network interface
     pub async fn shutdown(&self) -> NetResult<()> {
         info!("Shutting down GameNetwork");
+        self.local_connected.store(false, Ordering::SeqCst);
 
         // Gracefully disconnect all connections
         {
