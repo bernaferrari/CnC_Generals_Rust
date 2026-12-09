@@ -470,6 +470,10 @@ impl ContainModuleInterface for HealContain {
         Ok(())
     }
 
+    fn is_passenger_allowed_to_fire(&self, id: Option<ObjectID>) -> bool {
+        self.base.is_passenger_allowed_to_fire(id)
+    }
+
     fn passes_weapon_bonus_to_passengers(&self) -> bool {
         self.base.passes_weapon_bonus_to_passengers()
     }

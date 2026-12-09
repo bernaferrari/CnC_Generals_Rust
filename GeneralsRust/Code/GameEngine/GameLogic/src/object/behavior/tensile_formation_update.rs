@@ -426,11 +426,13 @@ impl UpdateModuleInterface for TensileFormationUpdate {
                     );
                 }
             }
-            if let Ok(obj_guard) = object_arc.write() {
-                if let Some(body) = obj_guard.get_body_module() {
-                    if let Ok(mut body_guard) = body.lock() {
-                        let _ = body_guard.set_damage_state(BodyDamageType::Rubble);
-                    }
+            let body = object_arc
+                .read()
+                .ok()
+                .and_then(|obj_guard| obj_guard.get_body_module());
+            if let Some(body) = body {
+                if let Ok(mut body_guard) = body.lock() {
+                    let _ = body_guard.set_damage_state(BodyDamageType::Rubble);
                 }
             }
             self.set_pathfinding_wall(true);

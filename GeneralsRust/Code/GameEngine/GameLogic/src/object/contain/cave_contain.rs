@@ -540,6 +540,27 @@ impl CaveContain {
         Ok(())
     }
 
+    /// C++ CaveContain inherits OpenContain::onSelling (OpenContain.cpp:1346-1350):
+    /// order every passenger in the cave tracker to exit.
+    pub fn on_selling(&mut self) -> GameResult<()> {
+        let objects = self.base.objects();
+        for obj_id in self.get_contained_item_ids().unwrap_or_default() {
+            let Some(obj) = objects.get_object(obj_id) else {
+                continue;
+            };
+            let Ok(mut obj_guard) = obj.try_write() else {
+                continue;
+            };
+            if obj_guard.get_ai().is_none() {
+                continue;
+            }
+            obj_guard.ai_pending_exit = Some(false);
+            obj_guard.ai_pending_exit_source = crate::common::CommandSourceType::FromAi;
+            obj_guard.ai_pending_exit_obj = obj_guard.get_contained_by();
+        }
+        Ok(())
+    }
+
     /// Iterate contained objects with callback
     pub fn iterate_contained<F>(&self, func: F, reverse: bool) -> GameResult<()>
     where
@@ -1334,6 +1355,10 @@ impl ContainModuleInterface for CaveContain {
 
     fn is_kick_out_on_capture(&self) -> bool {
         CaveContain::is_kick_out_on_capture(self)
+    }
+
+    fn on_selling(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        CaveContain::on_selling(self).map_err(|e| e.into())
     }
 }
 
@@ -2369,5 +2394,76 @@ mod tests {
         let parallel_b = thread_b.join().expect("world B");
         assert_eq!(parallel_a, solo_a, "world A diverged when run beside world B");
         assert_eq!(parallel_b, solo_b, "world B diverged when run beside world A");
+    }
+
+    #[test]
+    fn on_selling_orders_cave_occupants_to_exit() {
+        use crate::system::engine_stores::{with_active_stores, EngineStores};
+        let _lock = crate::test_sync::lock();
+        let stores = Arc::new(EngineStores::new_for_world());
+        with_active_stores(&stores, || {
+            #[derive(Debug)]
+            struct DummyAi;
+            impl crate::modules::AIUpdateInterface for DummyAi {
+                fn update(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+                    Ok(())
+                }
+                fn is_moving(&self) -> bool {
+                    false
+                }
+                fn is_idle(&self) -> bool {
+                    true
+                }
+                fn set_movement_target(
+                    &mut self,
+                    _target: &crate::common::Coord3D,
+                ) -> Result<(), String> {
+                    Ok(())
+                }
+            }
+
+            let entrance_id = 93_491;
+            let rider_id = 93_492;
+            let entrance = test_object("CaveSellEntrance", entrance_id);
+            let rider = test_object("CaveSellRider", rider_id);
+            rider
+                .write()
+                .expect("rider write")
+                .set_ai_update_interface(Some(Arc::new(Mutex::new(DummyAi))));
+
+            let mut data = CaveContainModuleData::default();
+            data.base.allow_neutral_inside = true;
+            let mut cave = CaveContain::new(
+                Arc::downgrade(&entrance),
+                ModuleDataHandle::new(ContainModuleDataAdapter::new(data)),
+                crate::object::ObjectWorld::of(stores.services()),
+            )
+            .expect("cave");
+            let cave_system = Arc::new(Mutex::new(CaveSystem::new()));
+            cave.on_build_complete_in(&mut cave_system.lock().expect("cave system lock"))
+                .expect("on_build_complete");
+            cave.add_to_contain(rider_id).expect("add rider");
+
+            ContainModuleInterface::on_selling(&mut cave).expect("on_selling");
+
+            let rider_guard = rider.read().expect("rider read");
+            assert_eq!(
+                rider_guard.ai_pending_exit,
+                Some(false),
+                "C++ CaveContain inherits OpenContain::onSelling and orders passengers to exit"
+            );
+            assert_eq!(
+                rider_guard.ai_pending_exit_source,
+                crate::common::CommandSourceType::FromAi
+            );
+            drop(rider_guard);
+
+            rider
+                .write()
+                .expect("rider clear")
+                .set_ai_update_interface(None);
+            OBJECT_REGISTRY.unregister_object(entrance_id);
+            OBJECT_REGISTRY.unregister_object(rider_id);
+        });
     }
 }

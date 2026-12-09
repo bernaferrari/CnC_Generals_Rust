@@ -16,19 +16,22 @@ impl Object {
     /// C++ ActiveBody::setCorrectDamageState rubble effects. Used when the
     /// body cannot `try_write` this object because the caller already holds it.
     pub fn apply_structure_rubble_pose(&mut self) {
-        if !self.is_kind_of(KindOf::Structure) {
-            return;
-        }
-        let is_rubble = self
+        let state = self
             .body
             .as_ref()
-            .and_then(|body| {
-                body.lock()
-                    .ok()
-                    .map(|guard| guard.get_damage_state() == crate::common::BodyDamageType::Rubble)
-            })
-            .unwrap_or(false);
-        if !is_rubble {
+            .and_then(|body| body.lock().ok().map(|guard| guard.get_damage_state()))
+            .unwrap_or(crate::common::BodyDamageType::Pristine);
+        self.apply_structure_rubble_pose_for_state(state);
+    }
+
+    /// Apply C++ ActiveBody.cpp:184-212 structure-rubble pose without locking `self.body`.
+    pub(crate) fn apply_structure_rubble_pose_for_state(
+        &mut self,
+        state: crate::common::BodyDamageType,
+    ) {
+        if !self.is_kind_of(KindOf::Structure)
+            || state != crate::common::BodyDamageType::Rubble
+        {
             return;
         }
         let authored = self.get_template().structure_rubble_height().unwrap_or(0);
@@ -44,12 +47,14 @@ impl Object {
         // exact Object. The caller owns it; numeric-ID lookup would reenter
         // that loan or select a foreign same-ID object during construction.
         let footprint = crate::ai::object_footprint_positions(self).unwrap_or_default();
-        let ai_store = crate::ai::the_ai();
-        if let Ok(ai_guard) = ai_store.read() {
-            if let Some(pathfinder) = ai_guard.pathfinder() {
-                if let Ok(mut pf_guard) = pathfinder.write() {
-                    pf_guard.remove_object_from_map_at_positions(&footprint);
-                    pf_guard.add_object_to_map_at_positions(&footprint);
+        if crate::system::engine_stores::published_core_for_game_logic().is_some() {
+            let ai_store = crate::ai::the_ai();
+            if let Ok(ai_guard) = ai_store.read() {
+                if let Some(pathfinder) = ai_guard.pathfinder() {
+                    if let Ok(mut pf_guard) = pathfinder.write() {
+                        pf_guard.remove_object_from_map_at_positions(&footprint);
+                        pf_guard.add_object_to_map_at_positions(&footprint);
+                    }
                 }
             }
         }

@@ -827,9 +827,19 @@ impl TunnelContain {
     }
 
     /// Scatter an exiting unit to a nearby random position.
-    /// Matches C++ TunnelContain::scatterToNearbyPosition (TunnelContain.cpp:273-300)
-    #[allow(dead_code)]
-    fn scatter_to_nearby_position(&self, obj: &mut Object) -> GameResult<()> {
+    /// Matches C++ TunnelContain::scatterToNearbyPosition (TunnelContain.cpp:273-321).
+    ///
+    /// Returns `(ai, dest)` when the rider has AI so the caller can invoke
+    /// `apply_scatter_ai_followup` after releasing the rider's `Object` write lock.
+    pub fn scatter_to_nearby_position(
+        &self,
+        obj: &mut Object,
+    ) -> GameResult<
+        Option<(
+            Arc<Mutex<dyn crate::modules::AIUpdateInterface>>,
+            Coord3D,
+        )>,
+    > {
         let (min_radius, container_pos) = self.with_owner_object(|owner_read| {
             (
                 owner_read.get_geometry_info().get_bounding_circle_radius(),
@@ -837,14 +847,14 @@ impl TunnelContain {
             )
         })?;
 
-        // Pick random angle (matches C++ lines 288)
+        // Pick random angle (matches C++ line 288)
         let angle = get_game_logic_random_value_real(0.0, 2.0 * PI);
 
         // Calculate scatter radius (matches C++ lines 292-295)
         let max_radius = min_radius + min_radius / 2.0;
         let dist = get_game_logic_random_value_real(min_radius, max_radius);
 
-        // Calculate new position (matches C++ lines 297-299)
+        // Calculate new position (matches C++ lines 297-300)
         let mut pos = Coord3D::new(
             dist * angle.cos() + container_pos.x,
             dist * angle.sin() + container_pos.y,
@@ -856,8 +866,46 @@ impl TunnelContain {
             pos.z = terrain.get_ground_height(pos.x, pos.y, None);
         }
 
-        obj.set_position(&pos)?;
+        // C++ TunnelContain.cpp:303: set orientation before AI/placement branch.
+        obj.set_orientation(angle)?;
 
+        if let Some(ai) = obj.get_ai_update_interface() {
+            // C++ TunnelContain.cpp:309-311: park at tunnel center, then
+            // ignoreObstacle(theContainer) + aiMoveToPosition(&pos, CMD_FROM_AI).
+            obj.set_position(&container_pos)?;
+            Ok(Some((ai, pos)))
+        } else {
+            // C++ TunnelContain.cpp:318: no AI, place directly at target pos.
+            obj.set_position(&pos)?;
+            Ok(None)
+        }
+    }
+
+    /// Run `ignoreObstacle(theContainer)` and `aiMoveToPosition(&dest, CMD_FROM_AI)`
+    /// after releasing the rider's `Object` write lock.
+    pub fn apply_scatter_ai_followup(
+        &self,
+        ai: &Arc<Mutex<dyn crate::modules::AIUpdateInterface>>,
+        dest: &Coord3D,
+    ) {
+        self.base.apply_scatter_ai_followup(ai, dest);
+    }
+
+    /// Complete C++ `TunnelContain::scatterToNearbyPosition` by object ID without
+    /// holding the rider write lock across AI callbacks.
+    pub fn scatter_object_to_nearby_position(&self, obj_id: ObjectID) -> GameResult<()> {
+        let Some(obj) = self.base.objects().get_object(obj_id) else {
+            return Ok(());
+        };
+        let followup = {
+            let Ok(mut obj_guard) = obj.try_write() else {
+                return Err("Tunnel scatter rider lock busy".into());
+            };
+            self.scatter_to_nearby_position(&mut obj_guard)?
+        };
+        if let Some((ai, dest)) = followup {
+            self.apply_scatter_ai_followup(&ai, &dest);
+        }
         Ok(())
     }
 
@@ -1146,6 +1194,10 @@ impl ContainModuleInterface for TunnelContain {
         new_owner: Option<&Arc<RwLock<crate::player::Player>>>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         TunnelContain::on_capture(self, owner, old_owner, new_owner).map_err(|e| e.into())
+    }
+
+    fn is_passenger_allowed_to_fire(&self, id: Option<ObjectID>) -> bool {
+        self.base.is_passenger_allowed_to_fire(id)
     }
 
     fn passes_weapon_bonus_to_passengers(&self) -> bool {
@@ -1471,6 +1523,110 @@ mod tests {
         );
 
         OBJECT_REGISTRY.unregister_object(94006);
+        ThePlayerList().write().expect("player list write").clear();
+    }
+
+    #[test]
+    fn scatter_to_nearby_position_sets_orientation_and_moves_ai_from_tunnel_center() {
+        let _lock = crate::test_sync::lock();
+        reset_players();
+
+        #[derive(Debug, Default)]
+        struct ScatterAiWitness {
+            ignored: Option<Option<ObjectID>>,
+            moved_to: Option<Coord3D>,
+        }
+        impl crate::modules::AIUpdateInterface for ScatterAiWitness {
+            fn update(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+                Ok(())
+            }
+            fn is_moving(&self) -> bool {
+                false
+            }
+            fn is_idle(&self) -> bool {
+                true
+            }
+            fn set_movement_target(&mut self, _target: &Coord3D) -> Result<(), String> {
+                Ok(())
+            }
+            fn ignore_obstacle(
+                &mut self,
+                obj_id: Option<ObjectID>,
+            ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+                self.ignored = Some(obj_id);
+                Ok(())
+            }
+            fn ai_move_to_position(
+                &mut self,
+                pos: &Coord3D,
+            ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+                self.moved_to = Some(*pos);
+                Ok(())
+            }
+        }
+
+        let owner_id = 94011;
+        let ai_rider_id = 94012;
+        let no_ai_rider_id = 94013;
+        let owner = owned_object("TunnelScatterOwner", owner_id, 0);
+        let ai_rider = owned_object("TunnelScatterAiRider", ai_rider_id, 0);
+        let no_ai_rider = owned_object("TunnelScatterNoAiRider", no_ai_rider_id, 0);
+
+        let center = Coord3D::new(120.0, 80.0, 0.0);
+        {
+            let mut owner_w = owner.write().expect("owner write");
+            let _ = owner_w.set_position(&center);
+            let mut geo = owner_w.get_geometry_info().clone();
+            geo.shape.set_major_radius(20.0);
+            owner_w.set_geometry_info(geo);
+        }
+        let witness = Arc::new(Mutex::new(ScatterAiWitness::default()));
+        ai_rider
+            .write()
+            .expect("ai rider write")
+            .set_ai_update_interface(Some(
+                witness.clone() as Arc<Mutex<dyn crate::modules::AIUpdateInterface>>
+            ));
+
+        let tunnel = tunnel_for(&owner);
+        tunnel
+            .scatter_object_to_nearby_position(ai_rider_id)
+            .expect("scatter ai rider");
+
+        let ai_pos = *ai_rider.read().expect("ai rider read").get_position();
+        assert_eq!(
+            (ai_pos.x, ai_pos.y),
+            (center.x, center.y),
+            "C++ TunnelContain.cpp:309 places AI rider at tunnel center before moving"
+        );
+        let w = witness.lock().expect("witness lock");
+        assert_eq!(w.ignored, Some(Some(owner_id)));
+        let dest = w.moved_to.expect("aiMoveToPosition called");
+        let dist = ((dest.x - center.x).powi(2) + (dest.y - center.y).powi(2)).sqrt();
+        assert!(
+            (20.0..=30.01).contains(&dist),
+            "scatter target distance {dist} should be in [minRadius, 1.5*minRadius]"
+        );
+        drop(w);
+
+        tunnel
+            .scatter_object_to_nearby_position(no_ai_rider_id)
+            .expect("scatter non-AI rider");
+        let no_ai_pos = *no_ai_rider.read().expect("no_ai read").get_position();
+        let no_ai_dist =
+            ((no_ai_pos.x - center.x).powi(2) + (no_ai_pos.y - center.y).powi(2)).sqrt();
+        assert!(
+            (20.0..=30.01).contains(&no_ai_dist),
+            "non-AI rider placed directly at scatter point (dist={no_ai_dist})"
+        );
+
+        ai_rider
+            .write()
+            .expect("ai rider clear")
+            .set_ai_update_interface(None);
+        OBJECT_REGISTRY.unregister_object(owner_id);
+        OBJECT_REGISTRY.unregister_object(ai_rider_id);
+        OBJECT_REGISTRY.unregister_object(no_ai_rider_id);
         ThePlayerList().write().expect("player list write").clear();
     }
 }

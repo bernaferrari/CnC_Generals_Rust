@@ -16,7 +16,8 @@ use crate::common::{
 use crate::damage::DamageInfo;
 use crate::helpers::{TheGameLogic, TheThingFactory};
 use crate::modules::{
-    ContainModuleInterface, ContainWant, ExitDoorType, PhysicsBehavior, UpdateSleepTime,
+    AIUpdateInterfaceExt, ContainModuleInterface, ContainWant, ExitDoorType, PhysicsBehavior,
+    UpdateSleepTime,
 };
 use crate::object::Object;
 use crate::object::contain::OpenContain;
@@ -737,46 +738,34 @@ impl MobNexusContain {
             return ExitDoorType::Primary;
         }
 
-        if specific.get_ai_update_interface().is_none() {
+        let Some(rider_ai) = specific.get_ai_update_interface() else {
             return ExitDoorType::NoneAvailable;
-        }
+        };
+        let mut his_loco = None;
+        rider_ai.with_cur_locomotor(&mut |loco| his_loco = Some(loco.clone()));
+        let Some(his_loco) = his_loco else {
+            return ExitDoorType::NoneAvailable;
+        };
 
+        let mut loco_set = crate::locomotor::LocomotorSet::new();
+        loco_set.add_locomotor("cur".to_string(), his_loco);
         let valid_terrain = self
             .with_owner_object(|me| {
-                let astar_layer = match me.get_layer() {
-                    crate::common::PathfindLayerEnum::Top => {
-                        generals_sim::pathfinding::PathfindLayerEnum::Top
-                    }
-                    _ => generals_sim::pathfinding::PathfindLayerEnum::Ground,
-                };
+                let layer =
+                    generals_sim::pathfinding::PathfindLayerEnum::from_u32(me.get_layer() as u32);
+                let pos = *me.get_position();
                 crate::ai::the_ai()
                     .read()
                     .ok()
-                    .and_then(|ai_sys| {
-                        let pf = ai_sys.pathfinder()?;
-                        let pf_guard = pf.read().ok()?;
-                        let found = pf_guard.get_cell_type_at_layer(me.get_position(), astar_layer);
-                        let found = if found.is_none()
-                            && astar_layer == generals_sim::pathfinding::PathfindLayerEnum::Top
-                        {
-                            pf_guard.get_cell_type_at_layer(
-                                me.get_position(),
-                                generals_sim::pathfinding::PathfindLayerEnum::Ground,
-                            )
-                        } else {
-                            found
-                        };
-                        Some(!matches!(
-                            found,
-                            Some(generals_sim::pathfinding::PathfindCellType::Cliff)
-                                | Some(generals_sim::pathfinding::PathfindCellType::Water)
-                                | Some(generals_sim::pathfinding::PathfindCellType::Impassable)
-                                | None
-                        ))
+                    .and_then(|ai_sys| ai_sys.pathfinder())
+                    .and_then(|pf| {
+                        pf.read()
+                            .ok()
+                            .map(|pf_guard| pf_guard.valid_movement_terrain(layer, &loco_set, &pos))
                     })
-                    .unwrap_or(true)
+                    .unwrap_or(false)
             })
-            .unwrap_or(true);
+            .unwrap_or(false);
         if !valid_terrain {
             return ExitDoorType::NoneAvailable;
         }
@@ -1006,6 +995,10 @@ impl ContainModuleInterface for MobNexusContain {
         obj_id: ObjectID,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         MobNexusContain::on_removing(self, obj_id).map_err(|e| e.into())
+    }
+
+    fn is_passenger_allowed_to_fire(&self, id: Option<ObjectID>) -> bool {
+        self.base.is_passenger_allowed_to_fire(id)
     }
 
     fn passes_weapon_bonus_to_passengers(&self) -> bool {
@@ -1317,5 +1310,189 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         assert!(!record.applied);
         assert!((record.pitch - 9.0).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn reserve_door_for_exit_uses_rider_locomotor_and_owner_layer() {
+        with_fixture_services(|| {
+            #[derive(Debug)]
+            struct LocoAi {
+                loco: crate::locomotor::Locomotor,
+            }
+            impl crate::modules::AIUpdateInterface for LocoAi {
+                fn update(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+                    Ok(())
+                }
+                fn is_moving(&self) -> bool {
+                    false
+                }
+                fn is_idle(&self) -> bool {
+                    true
+                }
+                fn set_movement_target(&mut self, _target: &Coord3D) -> Result<(), String> {
+                    Ok(())
+                }
+                fn with_cur_locomotor(&self, f: &mut dyn FnMut(&crate::locomotor::Locomotor)) {
+                    f(&self.loco);
+                }
+            }
+
+            let owner_id = 91_440_041;
+            let ground_rider_id = 91_440_042;
+            let amphib_rider_id = 91_440_043;
+            let _registered = Registered(vec![owner_id, ground_rider_id, amphib_rider_id]);
+
+            let owner = test_object("MobNexusWaterOwner", owner_id);
+            let ground_rider = test_object("MobNexusGroundRider", ground_rider_id);
+            let amphib_rider = test_object("MobNexusAmphibRider", amphib_rider_id);
+
+            let pos = Coord3D::new(40.0, 40.0, 0.0);
+            let _ = owner.write().expect("owner").set_position(&pos);
+
+            let mut ground_tmpl =
+                crate::locomotor::LocomotorTemplate::new("GroundOnly".to_string());
+            ground_tmpl.surfaces = crate::locomotor::SURFACE_GROUND;
+            ground_rider.write().expect("ground").set_ai_update_interface(Some(Arc::new(
+                Mutex::new(LocoAi {
+                    loco: crate::locomotor::Locomotor::new(Arc::new(ground_tmpl)),
+                }),
+            )));
+
+            let mut amphib_tmpl = crate::locomotor::LocomotorTemplate::new("Amphib".to_string());
+            amphib_tmpl.surfaces =
+                crate::locomotor::SURFACE_GROUND | crate::locomotor::SURFACE_WATER;
+            amphib_rider.write().expect("amphib").set_ai_update_interface(Some(Arc::new(
+                Mutex::new(LocoAi {
+                    loco: crate::locomotor::Locomotor::new(Arc::new(amphib_tmpl)),
+                }),
+            )));
+
+            // Initialize pathfinder and mark the nexus cell as Water on Ground layer.
+            let _ = crate::ai::the_ai().write().expect("ai write").init();
+            let pf = crate::ai::the_ai()
+                .read()
+                .expect("ai read")
+                .pathfinder()
+                .expect("pathfinder");
+            {
+                let mut pf_guard = pf.write().expect("pf write");
+                pf_guard.reset_with_size(32, 32);
+                pf_guard.set_cell_type_for_test(
+                    &pos,
+                    generals_sim::pathfinding::PathfindCellType::Water,
+                );
+            }
+
+            let nexus = nexus_for(&owner, 0.0);
+            let ground_guard = ground_rider.read().expect("ground read");
+            let amphib_guard = amphib_rider.read().expect("amphib read");
+
+            assert_eq!(
+                nexus.reserve_door_for_exit(&ObjectTemplate {}, Some(&*ground_guard)),
+                ExitDoorType::NoneAvailable,
+                "ground-only rider cannot exit onto Water cell"
+            );
+            assert_eq!(
+                nexus.reserve_door_for_exit(&ObjectTemplate {}, Some(&*amphib_guard)),
+                ExitDoorType::Primary,
+                "amphibious rider can exit onto Water cell per C++ MobNexusContain.cpp:385"
+            );
+        });
+    }
+
+    #[test]
+    fn derived_contain_modules_forward_passenger_fire_and_weapon_bonus_queries() {
+        with_fixture_services(|| {
+            use crate::object::contain::{
+                HealContain, HealContainModuleData, InternetHackContain,
+                InternetHackContainModuleData, ParachuteContain, ParachuteContainModuleData,
+                RailedTransportContain, RailedTransportContainModuleData, RiderChangeContain,
+                RiderChangeContainModuleData, TunnelContain, TunnelContainModuleData,
+            };
+
+            let owner_id = 91_440_051;
+            let _registered = Registered(vec![owner_id]);
+            let owner = test_object("DerivedFireOwner", owner_id);
+
+            let mut nexus = nexus_for(&owner, 0.0);
+            assert!(!ContainModuleInterface::is_passenger_allowed_to_fire(&nexus, None));
+            ContainModuleInterface::set_passenger_allowed_to_fire(&mut nexus, true);
+            assert!(ContainModuleInterface::is_passenger_allowed_to_fire(&nexus, None));
+
+            let mut railed = RailedTransportContain::new(
+                Arc::downgrade(&owner),
+                ModuleDataHandle::new(ContainModuleDataAdapter::new(
+                    RailedTransportContainModuleData::default(),
+                )),
+            )
+            .expect("railed");
+            assert!(!ContainModuleInterface::is_passenger_allowed_to_fire(&railed, None));
+            ContainModuleInterface::set_passenger_allowed_to_fire(&mut railed, true);
+            assert!(ContainModuleInterface::is_passenger_allowed_to_fire(&railed, None));
+
+            let mut rc_data = RiderChangeContainModuleData::default();
+            rc_data.base.base.weapon_bonus_passed_to_passengers = true;
+            let mut rider_change = RiderChangeContain::new(
+                Arc::downgrade(&owner),
+                ModuleDataHandle::new(ContainModuleDataAdapter::new(rc_data)),
+            )
+            .expect("rider_change");
+            assert!(ContainModuleInterface::passes_weapon_bonus_to_passengers(
+                &rider_change
+            ));
+            assert!(!ContainModuleInterface::is_passenger_allowed_to_fire(
+                &rider_change,
+                None
+            ));
+            ContainModuleInterface::set_passenger_allowed_to_fire(&mut rider_change, true);
+            assert!(ContainModuleInterface::is_passenger_allowed_to_fire(
+                &rider_change,
+                None
+            ));
+
+            let mut tunnel = TunnelContain::new(
+                Arc::downgrade(&owner),
+                ModuleDataHandle::new(ContainModuleDataAdapter::new(
+                    TunnelContainModuleData::default(),
+                )),
+            )
+            .expect("tunnel");
+            assert!(!ContainModuleInterface::is_passenger_allowed_to_fire(&tunnel, None));
+            ContainModuleInterface::set_passenger_allowed_to_fire(&mut tunnel, true);
+            assert!(ContainModuleInterface::is_passenger_allowed_to_fire(&tunnel, None));
+
+            let mut chute = ParachuteContain::new(
+                Arc::downgrade(&owner),
+                ModuleDataHandle::new(ContainModuleDataAdapter::new(
+                    ParachuteContainModuleData::default(),
+                )),
+            )
+            .expect("parachute");
+            assert!(!ContainModuleInterface::is_passenger_allowed_to_fire(&chute, None));
+            ContainModuleInterface::set_passenger_allowed_to_fire(&mut chute, true);
+            assert!(ContainModuleInterface::is_passenger_allowed_to_fire(&chute, None));
+
+            let mut heal = HealContain::new(
+                Arc::downgrade(&owner),
+                ModuleDataHandle::new(ContainModuleDataAdapter::new(
+                    HealContainModuleData::default(),
+                )),
+            )
+            .expect("heal");
+            assert!(!ContainModuleInterface::is_passenger_allowed_to_fire(&heal, None));
+            ContainModuleInterface::set_passenger_allowed_to_fire(&mut heal, true);
+            assert!(ContainModuleInterface::is_passenger_allowed_to_fire(&heal, None));
+
+            let mut hack = InternetHackContain::new(
+                Arc::downgrade(&owner),
+                ModuleDataHandle::new(ContainModuleDataAdapter::new(
+                    InternetHackContainModuleData::default(),
+                )),
+            )
+            .expect("hack");
+            assert!(!ContainModuleInterface::is_passenger_allowed_to_fire(&hack, None));
+            ContainModuleInterface::set_passenger_allowed_to_fire(&mut hack, true);
+            assert!(ContainModuleInterface::is_passenger_allowed_to_fire(&hack, None));
+        });
     }
 }

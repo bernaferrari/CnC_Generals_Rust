@@ -2165,6 +2165,14 @@ impl ContainModuleInterface for RiderChangeContain {
         RiderChangeContain::on_capture(self, owner, old_owner, new_owner).map_err(|e| e.into())
     }
 
+    fn is_passenger_allowed_to_fire(&self, id: Option<ObjectID>) -> bool {
+        self.base.is_passenger_allowed_to_fire(id)
+    }
+
+    fn passes_weapon_bonus_to_passengers(&self) -> bool {
+        self.base.passes_weapon_bonus_to_passengers()
+    }
+
     fn set_passenger_allowed_to_fire(&mut self, allowed: bool) {
         self.base.set_passenger_allowed_to_fire(allowed);
     }

@@ -1016,11 +1016,10 @@ impl ActiveBody {
                 )
             }),
         };
-        {
+        let new_state = {
             let state = &mut self.state;
             // C++ calcDamageState returns BODY_PRISTINE before the divide when
-            // TheGlobalData is null. Rubble pose is applied by the Object that
-            // already holds this body, after the guard drops.
+            // TheGlobalData is null.
             let new_state = if let Some((damaged_thresh, really_damaged_thresh)) = thresholds {
                 Self::calc_damage_state(
                     state.current_health,
@@ -1033,7 +1032,18 @@ impl ActiveBody {
                 BodyDamageType::Pristine
             };
             state.current_damage_state = new_state;
+            new_state
         };
+
+        // C++ ActiveBody.cpp:184-212: apply structure-rubble pose (geometry Z,
+        // pathfinder reclassify, NO_COLLISIONS) when the owner lock is free.
+        if is_structure && new_state == BodyDamageType::Rubble {
+            if let Some(owner) = self.get_owner() {
+                if let Ok(mut owner_guard) = owner.try_write() {
+                    owner_guard.apply_structure_rubble_pose_for_state(new_state);
+                }
+            }
+        }
 
         Ok(())
     }
@@ -2287,15 +2297,17 @@ impl BodyModuleInterface for ActiveBody {
     }
 
     fn set_damage_state(&mut self, new_state: BodyDamageType) -> BodyResult<()> {
-        if global_data::read_safe().is_err() {
+        let thresholds = match &self.definitions {
+            Some(definitions) => definitions.thresholds(),
+            None => global_data::read_safe().ok().map(|global| {
+                (
+                    global.unit_damaged_thresh,
+                    global.unit_really_damaged_thresh,
+                )
+            }),
+        };
+        let Some((damaged_thresh, really_damaged_thresh)) = thresholds else {
             return self.set_correct_damage_state();
-        }
-        let (damaged_thresh, really_damaged_thresh) = match global_data::read_safe() {
-            Ok(global) => (
-                global.unit_damaged_thresh,
-                global.unit_really_damaged_thresh,
-            ),
-            Err(_) => return self.set_correct_damage_state(),
         };
 
         let desired_health = generals_sim::object::body::health_for_body_damage_state(
@@ -2801,6 +2813,13 @@ impl ActiveBody {
     ) -> BodyResult<()> {
         let is_structure = self.is_structure_for_damage_state();
         let transition = self.change_health_for_borrowed_owner(delta, is_structure)?;
+        if is_structure && transition.damage_state == BodyDamageType::Rubble {
+            if let Some(owner) = self.get_owner() {
+                if let Ok(mut owner_guard) = owner.try_write() {
+                    owner_guard.apply_structure_rubble_pose_for_state(transition.damage_state);
+                }
+            }
+        }
         if transition.changed_state {
             // C++ ActiveBody.cpp:1219 — skip damaged-art while building.
             let under_construction = match self.get_owner() {
@@ -3919,6 +3938,79 @@ mod damage_state_edge_tests {
                 "health={health}, maximum={maximum}"
             );
         }
+    }
+
+    #[test]
+    fn direct_set_damage_state_rubble_applies_structure_rubble_pose() {
+        use super::{ActiveBodyModuleData, BodyDefinitionCatalog, BodyModuleInterface};
+        use crate::common::types::ThingTemplate;
+        use crate::common::{DefaultThingTemplate, KindOf, ObjectStatusMaskType};
+        use crate::object::registry::OBJECT_REGISTRY;
+        use crate::object::Object;
+        use std::sync::{Arc, RwLock};
+
+        let _lock = crate::test_sync::lock();
+        let common = Arc::new(game_engine::common::common_services::CommonServices::new());
+        let world = crate::system::engine_stores::new_world_services();
+        game_engine::common::common_services::with_common_services(&common, || {
+            crate::system::engine_stores::with_world_services(&world, || {
+                OBJECT_REGISTRY.clear();
+                let mut tmpl = DefaultThingTemplate::new("TestRubbleStructure".to_string());
+                tmpl.add_kind_of(KindOf::Structure);
+                let tmpl_arc: Arc<dyn ThingTemplate> = Arc::new(tmpl);
+
+                let owner_id = 91_801;
+                let mut obj =
+                    Object::new_test_from_template(owner_id, 100.0, Arc::clone(&tmpl_arc));
+                obj.set_geometry_info_z(40.0);
+                let owner = Arc::new(RwLock::new(obj));
+                OBJECT_REGISTRY.register_object(owner_id, &owner);
+
+                let mut data = ActiveBodyModuleData::default();
+                data.max_health = 100.0;
+                data.initial_health = 100.0;
+                let mut body = ActiveBody::new_with_owner(data, owner_id);
+                let rules = game_engine::common::global_data::GlobalData::default();
+                let catalog = BodyDefinitionCatalog::new(
+                    Some(&rules),
+                    std::collections::HashMap::new(),
+                    std::collections::HashMap::new(),
+                )
+                .expect("catalog");
+                body.bind_object_template_with_definitions(Arc::clone(&tmpl_arc), Arc::new(catalog))
+                    .expect("bind definitions");
+
+                assert_eq!(
+                    owner
+                        .read()
+                        .expect("owner")
+                        .get_geometry_info()
+                        .get_max_height_above_position(),
+                    40.0
+                );
+                body.set_damage_state(BodyDamageType::Rubble)
+                    .expect("set_damage_state(Rubble)");
+
+                assert_eq!(body.get_damage_state(), BodyDamageType::Rubble);
+                let owner_guard = owner.read().expect("owner after rubble");
+                assert!(
+                    owner_guard
+                        .get_geometry_info()
+                        .get_max_height_above_position()
+                        < 40.0,
+                    "C++ ActiveBody.cpp:199 collapses structure geometry Z to rubble height"
+                );
+                assert!(
+                    owner_guard
+                        .get_status_bits()
+                        .contains(ObjectStatusMaskType::NO_COLLISIONS),
+                    "C++ ActiveBody.cpp:209 stamps OBJECT_STATUS_NO_COLLISIONS on structure rubble"
+                );
+                drop(owner_guard);
+                OBJECT_REGISTRY.clear();
+                std::mem::forget(owner);
+            });
+        });
     }
 }
 
