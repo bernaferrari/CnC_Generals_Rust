@@ -33,7 +33,7 @@ fn starting_unit_fixtures() -> Vec<crate::fixture_content::FixtureObject> {
             .health(300.0)
             .walker()
             .dozer(),
-        FixtureObject::new("China_Dozer")
+        FixtureObject::new("ChinaVehicleDozer")
             .kind_of("VEHICLE DOZER SELECTABLE")
             .build_cost(1000)
             .health(350.0)
@@ -144,6 +144,100 @@ fn spawn_skirmish_starting_units_spawns_missing_builder() {
     assert!(
         china_mobile >= 1,
         "China AI should gain starting builder residual"
+    );
+}
+
+#[test]
+fn spawn_skirmish_starting_units_has_no_fallback_and_preserves_non_selectable_template() {
+    // C++ GameLogic.cpp:568-585:
+    // - missing starting unit templates never spawn a substitute dozer/worker
+    //   (even if StartingUnit0 is empty and StartingUnit1 is missing);
+    // - spawned starting units do not have KindOf::Selectable injected.
+    let mut logic = GameLogic::new();
+    use crate::fixture_content::FixtureObject;
+    let fixtures = vec![
+        FixtureObject::new("AmericaCommandCenter")
+            .kind_of("STRUCTURE COMMANDCENTER SELECTABLE SCORE")
+            .build_cost(2000)
+            .field("Geometry = BOX")
+            .field("GeometryMajorRadius = 40")
+            .field("GeometryMinorRadius = 40")
+            .field("GeometryHeight = 30")
+            .health(2000.0),
+        FixtureObject::new("ChinaCommandCenter")
+            .kind_of("STRUCTURE COMMANDCENTER SELECTABLE SCORE")
+            .build_cost(2000)
+            .field("Geometry = BOX")
+            .field("GeometryMajorRadius = 40")
+            .field("GeometryMinorRadius = 40")
+            .field("GeometryHeight = 30")
+            .health(2000.0),
+        // Intentionally omit SELECTABLE on AmericaVehicleDozer to verify C++
+        // does not inject KindOf::Selectable onto mobile starting units.
+        FixtureObject::new("AmericaVehicleDozer")
+            .kind_of("VEHICLE DOZER SCORE")
+            .build_cost(1000)
+            .health(300.0)
+            .walker()
+            .dozer(),
+        // Provide China_Dozer (the old Rust-only fallback name) while omitting
+        // ChinaVehicleDozer (the actual StartingUnit0) to confirm no fallback fires.
+        FixtureObject::new("China_Dozer")
+            .kind_of("VEHICLE DOZER SELECTABLE")
+            .build_cost(1000)
+            .health(350.0)
+            .walker()
+            .dozer(),
+    ];
+    crate::fixture_content::admit_fixture_objects(&mut logic, &fixtures);
+    logic.start_new_game(GameMode::Skirmish).unwrap();
+    logic.clear_all_players();
+    let mut p0 = Player::new(0, Team::USA, "Human", true);
+    p0.is_alive = true;
+    logic.add_player(p0);
+    let mut p1 = Player::new(1, Team::China, "AI", false);
+    p1.is_alive = true;
+    logic.add_player(p1);
+    install_fixture_start_waypoints(&mut logic, &[(1, 100.0, 100.0), (2, 220.0, 220.0)]);
+    // setup_templates() pre-seeds default KindOf bits onto known names before
+    // fixture admission merges on top; strip Selectable and remove ChinaVehicleDozer
+    // so this test specifically exercises spawn_skirmish_starting_units().
+    logic
+        .templates
+        .get_mut("AmericaVehicleDozer")
+        .expect("fixture template")
+        .kind_of
+        .remove(&KindOf::Selectable);
+    logic.templates.remove("ChinaVehicleDozer");
+    assert!(
+        !logic
+            .templates
+            .get("AmericaVehicleDozer")
+            .expect("fixture template")
+            .is_kind_of(KindOf::Selectable),
+        "fixture template must start without KindOf::Selectable"
+    );
+
+    logic.spawn_skirmish_starting_units();
+
+    let usa_dozer = logic
+        .host_objects()
+        .registered_values()
+        .find(|o| o.team == Team::USA && o.template_name == "AmericaVehicleDozer")
+        .expect("USA StartingUnit0 should spawn");
+    assert!(
+        !usa_dozer.is_kind_of(KindOf::Selectable),
+        "C++ GameLogic.cpp:568-585 must not inject KindOf::Selectable onto starting units"
+    );
+
+    let china_mobile = logic
+        .host_objects()
+        .registered_values()
+        .filter(|o| o.team == Team::China && o.is_mobile())
+        .count();
+    assert_eq!(
+        china_mobile, 0,
+        "missing StartingUnit0 template must NOT spawn a fallback China_Dozer"
     );
 }
 

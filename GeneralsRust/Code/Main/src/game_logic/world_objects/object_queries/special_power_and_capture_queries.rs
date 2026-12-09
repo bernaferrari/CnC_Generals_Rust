@@ -141,6 +141,173 @@ impl GameLogic {
         Some((ready, percent_ready))
     }
 
+    /// Exact C++ `SpecialAbilityUpdate::isPowerCurrentlyInUse(command)` state
+    /// for one parsed SpecialPower behavior module (`ControlBarCommand.cpp:1406-1410`,
+    /// `SpecialAbilityUpdate.cpp:546-576`).
+    ///
+    /// Returns `(in_use, detonate_without_charges)` scoped strictly to `module`
+    /// so an active ability on one module never restricts unrelated special
+    /// power buttons on the same object.
+    pub fn exact_special_power_module_in_use(
+        &self,
+        object_id: ObjectId,
+        module: &crate::game_logic::thing::SpecialPowerModuleMetadata,
+    ) -> (bool, bool) {
+        use crate::command_system::SpecialPowerType as CmdPower;
+        use crate::game_logic::host_hero_abilities::{LeftoverSaKind, LeftoverSaPhase};
+        use crate::game_logic::{
+            CaptureChannelPhase, CapturePowerKind, HackerDisableChannelPhase,
+            PendingSpecialAbility,
+        };
+
+        let Some(object) = self.host_object(object_id) else {
+            return (false, false);
+        };
+        let template_lower = module.special_power_template.to_ascii_lowercase();
+        let reload_time_frames = module.reload_time_frames;
+
+        let is_remote_charge = matches!(
+            module.command_power,
+            Some(CmdPower::BurtonRemoteCharges | CmdPower::DemoKellRemoteCharges)
+        ) || template_lower.contains("remotecharge");
+        let detonate_without_charges = if is_remote_charge {
+            !self
+                .host_objects()
+                .registered_values()
+                .any(|o| o.is_alive() && o.remote_charge_planter() == Some(object_id))
+        } else {
+            false
+        };
+
+        // 1. Capture channel (SpecialAbilityRangerCaptureBuilding / RedGuard / BlackLotus / Rebel)
+        if let Some(capture) = object.capture_channel {
+            let capture_kind =
+                CapturePowerKind::from_special_power_template(&module.special_power_template);
+            if capture_kind != CapturePowerKind::None {
+                let in_use = match capture.phase {
+                    CaptureChannelPhase::Unpacking | CaptureChannelPhase::Preparing => true,
+                    CaptureChannelPhase::Packing => reload_time_frames > 0,
+                };
+                return (in_use, detonate_without_charges);
+            }
+        }
+
+        // 2. Hacker Disable Building channel
+        if let Some(hdb) = object.hacker_disable_channel {
+            let matches_hdb = matches!(
+                module.command_power,
+                Some(CmdPower::HackerDisableBuilding | CmdPower::MicrowaveDisableBuilding)
+            ) || template_lower == "specialabilityhackerdisablebuilding";
+            if matches_hdb {
+                let in_use = match hdb.phase {
+                    HackerDisableChannelPhase::Approaching => false,
+                    HackerDisableChannelPhase::Unpacking
+                    | HackerDisableChannelPhase::Preparing => true,
+                    HackerDisableChannelPhase::Packing => reload_time_frames > 0,
+                };
+                return (in_use, detonate_without_charges);
+            }
+        }
+
+        // 3. Leftover SpecialAbilityUpdate channel (Black Lotus steal/disable,
+        //    Burton timed/remote charges, Missile Defender laser-guided)
+        if let Some(channel) = self.hero_abilities.leftover_channel(object_id) {
+            let matches_channel = match channel.kind {
+                LeftoverSaKind::StealCash => {
+                    module.command_power == Some(CmdPower::BlackLotusStealCash)
+                        || template_lower.contains("stealcash")
+                }
+                LeftoverSaKind::DisableVehicle => {
+                    module.command_power == Some(CmdPower::BlackLotusDisableVehicle)
+                        || template_lower.contains("disablevehicle")
+                }
+                LeftoverSaKind::PlantTimed => {
+                    matches!(
+                        module.command_power,
+                        Some(
+                            CmdPower::BurtonTimedCharges
+                                | CmdPower::DemoKellTimedCharges
+                                | CmdPower::DemoRebelTimedCharges
+                        )
+                    ) || template_lower.contains("timedcharge")
+                }
+                LeftoverSaKind::PlantRemote => is_remote_charge,
+                LeftoverSaKind::LaserGuided => {
+                    matches!(
+                        module.command_power,
+                        Some(CmdPower::MissileDefenderLaserGuided | CmdPower::LaserGuidedHowitzer)
+                    ) || template_lower.contains("laserguided")
+                }
+            };
+            if matches_channel {
+                let in_use = match channel.phase {
+                    LeftoverSaPhase::Facing => false,
+                    LeftoverSaPhase::Unpacking | LeftoverSaPhase::Preparing => true,
+                    LeftoverSaPhase::Packing => reload_time_frames > 0,
+                };
+                return (in_use, detonate_without_charges);
+            }
+        }
+
+        // 4. Pending special abilities currently within start range (using_ability)
+        if object.status.using_ability
+            && let Some(pending) = self.pending_special_abilities.get(&object_id)
+        {
+            let matches_pending = match pending {
+                PendingSpecialAbility::Hijack { .. } => template_lower.contains("hijack"),
+                PendingSpecialAbility::Sabotage { .. } => template_lower.contains("sabotage"),
+                PendingSpecialAbility::CarBomb { .. } => template_lower.contains("carbomb"),
+                PendingSpecialAbility::SnipeVehicle { .. } => {
+                    template_lower.contains("snipevehicle")
+                }
+                PendingSpecialAbility::PlantTimedDemoCharge { .. } => {
+                    matches!(
+                        module.command_power,
+                        Some(
+                            CmdPower::BurtonTimedCharges
+                                | CmdPower::DemoKellTimedCharges
+                                | CmdPower::DemoRebelTimedCharges
+                        )
+                    ) || template_lower.contains("timedcharge")
+                }
+                PendingSpecialAbility::PlantRemoteDemoCharge { .. } => is_remote_charge,
+                PendingSpecialAbility::StealCashHack { .. } => {
+                    module.command_power == Some(CmdPower::BlackLotusStealCash)
+                        || template_lower.contains("stealcash")
+                }
+                PendingSpecialAbility::DisableVehicleHack { .. } => {
+                    module.command_power == Some(CmdPower::BlackLotusDisableVehicle)
+                        || template_lower.contains("disablevehicle")
+                }
+                PendingSpecialAbility::HackerDisableBuilding { .. } => {
+                    matches!(
+                        module.command_power,
+                        Some(CmdPower::HackerDisableBuilding | CmdPower::MicrowaveDisableBuilding)
+                    ) || template_lower == "specialabilityhackerdisablebuilding"
+                }
+                PendingSpecialAbility::DisguiseAsVehicle { .. } => {
+                    module.command_power == Some(CmdPower::DisguiseAsVehiclePower)
+                        || template_lower.contains("disguise")
+                }
+                PendingSpecialAbility::PlantBoobyTrap { .. } => {
+                    template_lower.contains("boobytrap")
+                }
+                PendingSpecialAbility::HelixNapalmBomb { .. } => {
+                    matches!(
+                        module.command_power,
+                        Some(CmdPower::HelixNapalmBomb | CmdPower::HelixNukeBomb)
+                    ) || template_lower.contains("napalmbomb")
+                        || template_lower.contains("nukebomb")
+                }
+            };
+            if matches_pending {
+                return (true, detonate_without_charges);
+            }
+        }
+
+        (false, detonate_without_charges)
+    }
+
     /// Consume charge with SharedSyncedTimer residual when applicable.
     pub fn consume_special_power_charge_for(
         &mut self,

@@ -264,8 +264,12 @@ pub fn populate_observer_list(receiving_manager: &mut crate::gui::window_manager
             .get_player_template()
             .map(|template| template.get_enabled_image().to_string())
             .unwrap_or_default();
+        let is_ai_player = player.get_player_type() == PlayerType::Computer;
         let team_label = if multiplayer {
-            let team = format!("Team:{}", i + 1);
+            let team = receiving_manager
+                .observer_slot_team(current_button)
+                .map(|(slot_ai, team_number)| format_observer_team_key(slot_ai, team_number))
+                .unwrap_or_else(|| format_observer_team_key(is_ai_player, -1));
             GameText::fetch(&team)
         } else {
             String::new()
@@ -288,14 +292,11 @@ pub fn populate_observer_list(receiving_manager: &mut crate::gui::window_manager
                 let mut win = text.borrow_mut();
                 win.set_enabled_text_colors(color, 0xFF00_0000);
                 let label = if multiplayer && !team_label.is_empty() {
-                    let fmt = GameText::fetch("CONTROLBAR:ObsPlayerLabel");
-                    if fmt.contains("%s") || fmt.contains("{") {
-                        format!("{display_name} {team_label}")
-                    } else if fmt.is_empty() || fmt == "CONTROLBAR:ObsPlayerLabel" {
-                        format!("{display_name} {team_label}")
-                    } else {
-                        format!("{fmt} {display_name} {team_label}")
-                    }
+                    format_observer_player_label(
+                        &GameText::fetch("CONTROLBAR:ObsPlayerLabel"),
+                        &display_name,
+                        &team_label,
+                    )
                 } else {
                     display_name.clone()
                 };
@@ -780,7 +781,13 @@ pub(crate) fn refresh_observer_windows_in_manager(
                         .as_deref()
                         .map(GameText::fetch)
                         .unwrap_or_else(|| {
-                            GameText::fetch(&format!("Team:{}", player.slot_index + 1))
+                            let key = receiving_manager
+                                .observer_slot_team(slot)
+                                .map(|(slot_ai, team_number)| {
+                                    format_observer_team_key(slot_ai, team_number)
+                                })
+                                .unwrap_or_else(|| format_observer_team_key(!player.human, -1));
+                            GameText::fetch(&key)
                         });
                     format_observer_player_label(
                         &GameText::fetch("CONTROLBAR:ObsPlayerLabel"),
@@ -867,8 +874,23 @@ pub(crate) fn populate_observer_info_from_roster(
     );
 }
 
+fn format_observer_team_key(is_ai: bool, team_number: i32) -> String {
+    // C++ ControlBarObserver.cpp:216-219:
+    //   teamStr.format("Team:%d", slot->getTeamNumber() + 1);
+    //   if (slot->isAI() && slot->getTeamNumber() == -1)
+    //       teamStr = "Team:AI";
+    if is_ai && team_number == -1 {
+        "Team:AI".to_string()
+    } else {
+        format!("Team:{}", team_number + 1)
+    }
+}
+
 fn format_observer_player_label(format: &str, display_name: &str, team: &str) -> String {
-    if format.is_empty() || format == "CONTROLBAR:ObsPlayerLabel" {
+    if format.is_empty()
+        || format == "CONTROLBAR:ObsPlayerLabel"
+        || !format.contains("%s")
+    {
         return format!("{display_name} {team}");
     }
     let values = [display_name, team];
@@ -962,6 +984,133 @@ mod native_observer_label_tests {
                 "{name} must be hidden in observer-list context"
             );
         }
+    }
+
+    #[test]
+    fn observer_team_key_uses_slot_team_and_team_ai_never_player_index() {
+        use super::{NativeObserverPlayer, format_observer_team_key};
+        use crate::gui::skirmish_setup::SlotState;
+
+        crate::test_support::ensure_ambient_host();
+        assert_eq!(format_observer_team_key(false, 0), "Team:1");
+        assert_eq!(format_observer_team_key(false, -1), "Team:0");
+        assert_eq!(format_observer_team_key(true, -1), "Team:AI");
+        assert_eq!(format_observer_team_key(true, 1), "Team:2");
+
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
+        {
+            let setup = owner.skirmish_setup();
+            let mut guard = setup.lock().unwrap();
+            let lobby = guard.lobby_mut();
+            let s0 = lobby.get_slot_mut(0).unwrap();
+            s0.set_state(SlotState::Player, "Alice".into(), 0);
+            s0.set_team_number(0);
+            let s1 = lobby.get_slot_mut(1).unwrap();
+            s1.set_state(SlotState::Player, "Bob".into(), 0);
+            s1.set_team_number(0);
+            let s2 = lobby.get_slot_mut(2).unwrap();
+            s2.set_state(SlotState::EasyAI, "Bot".into(), 0);
+            s2.set_team_number(-1);
+        }
+
+        let roster = NativeObserverRoster {
+            players: vec![
+                NativeObserverPlayer {
+                    index: 0,
+                    slot_index: 0,
+                    team_key: None,
+                    observer: false,
+                    human: true,
+                    display_name: "Alice".into(),
+                    color_rgba: 0xFFFF_0000,
+                    enabled_image: String::new(),
+                    flag_water_mark: String::new(),
+                    money: 0,
+                    power_produced: 0,
+                    power_consumed: 0,
+                    num_units: 0,
+                    num_buildings: 0,
+                    units_killed: 0,
+                    units_lost: 0,
+                },
+                NativeObserverPlayer {
+                    index: 1,
+                    slot_index: 1,
+                    team_key: None,
+                    observer: false,
+                    human: true,
+                    display_name: "Bob".into(),
+                    color_rgba: 0xFF00_FF00,
+                    enabled_image: String::new(),
+                    flag_water_mark: String::new(),
+                    money: 0,
+                    power_produced: 0,
+                    power_consumed: 0,
+                    num_units: 0,
+                    num_buildings: 0,
+                    units_killed: 0,
+                    units_lost: 0,
+                },
+                NativeObserverPlayer {
+                    index: 2,
+                    slot_index: 2,
+                    team_key: None,
+                    observer: false,
+                    human: false,
+                    display_name: "Bot".into(),
+                    color_rgba: 0xFF00_00FF,
+                    enabled_image: String::new(),
+                    flag_water_mark: String::new(),
+                    money: 0,
+                    power_produced: 0,
+                    power_consumed: 0,
+                    num_units: 0,
+                    num_buildings: 0,
+                    units_killed: 0,
+                    units_lost: 0,
+                },
+            ],
+            multiplayer: true,
+            frame: 1,
+        };
+
+        owner.with_manager(|manager| {
+            for slot in 0..3 {
+                let text = manager.test_create_window(None, 0, 0, 1, 1).unwrap();
+                text.borrow_mut()
+                    .set_name(&format!("ControlBar.wnd:StaticTextPlayer{slot}"));
+            }
+            refresh_observer_windows_in_manager(manager, &roster, None);
+
+            let t0 = manager
+                .find_window_by_name("ControlBar.wnd:StaticTextPlayer0")
+                .unwrap()
+                .borrow()
+                .get_text()
+                .to_string();
+            let t1 = manager
+                .find_window_by_name("ControlBar.wnd:StaticTextPlayer1")
+                .unwrap()
+                .borrow()
+                .get_text()
+                .to_string();
+            let t2 = manager
+                .find_window_by_name("ControlBar.wnd:StaticTextPlayer2")
+                .unwrap()
+                .borrow()
+                .get_text()
+                .to_string();
+
+            assert!(t0.contains("Team:1"), "Alice on team 0 must show Team:1, got {t0}");
+            assert!(
+                t1.contains("Team:1") && !t1.contains("Team:2"),
+                "Bob on team 0 must also show Team:1 (not slot index Team:2), got {t1}"
+            );
+            assert!(
+                t2.contains("Team:AI"),
+                "AI with team -1 must show Team:AI, got {t2}"
+            );
+        });
     }
 }
 

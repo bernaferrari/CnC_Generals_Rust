@@ -390,6 +390,34 @@ impl PresentationFrame {
                 else {
                     return Restricted;
                 };
+                if let Some(exact) = ro
+                    .special_power_module_states
+                    .iter()
+                    .find(|state| state.template_name.eq_ignore_ascii_case(power))
+                {
+                    if !exact.ready {
+                        return NotReady;
+                    }
+                    let is_detonate_button = !opts.contains(CommandOptions::CONTEXTMODE_COMMAND);
+                    if (exact.detonate_without_charges && is_detonate_button)
+                        || (host_remote_detonate_button(&button.name)
+                            && !self.has_remote_charge(ro.id))
+                        || (exact.in_use
+                            && !restrict.is_some_and(|state| state.has_battle_plan_update))
+                    {
+                        return Restricted;
+                    }
+                    if restrict.is_some_and(|state| {
+                        (state.desired_bombardment && opts.contains(CommandOptions::OPTION_ONE))
+                            || (state.desired_hold_the_line
+                                && opts.contains(CommandOptions::OPTION_TWO))
+                            || (state.desired_search_and_destroy
+                                && opts.contains(CommandOptions::OPTION_THREE))
+                    }) {
+                        return Active;
+                    }
+                    return Available;
+                }
                 let capture =
                     crate::game_logic::CapturePowerKind::from_special_power_template(power);
                 let ready = if capture != crate::game_logic::CapturePowerKind::None {

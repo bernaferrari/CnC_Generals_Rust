@@ -21,6 +21,17 @@ pub struct SpecialPowerModulePresentationState {
     pub template_name: String,
     pub ready: bool,
     pub percent_ready: f32,
+    /// C++ `SpecialAbilityUpdate::isPowerCurrentlyInUse(command)` for this
+    /// specific power module (packing/packed within start range, respecting
+    /// the zero-reload-time exception). Only this module's button restricts,
+    /// never unrelated special powers on the same object.
+    #[serde(default)]
+    pub in_use: bool,
+    /// C++ `SpecialAbilityUpdate.cpp:550-558`: true when this module is
+    /// `SPECIAL_REMOTE_CHARGES` and the object has zero active remote charges,
+    /// restricting only the non-context detonate button.
+    #[serde(default)]
+    pub detonate_without_charges: bool,
 }
 
 /// Frozen command-strip slot passed from presentation state to the HUD.

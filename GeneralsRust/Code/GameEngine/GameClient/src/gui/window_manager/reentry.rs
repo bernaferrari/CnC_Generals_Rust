@@ -250,9 +250,14 @@ impl WindowManagerOwner {
         let lan_setup = std::sync::Arc::new(std::sync::Mutex::new(
             crate::gui::lan_setup::LanSetup::default(),
         ));
+        let mut manager = WindowManager::new();
+        manager.attach_observer_lobbies(
+            std::sync::Arc::clone(&skirmish_setup),
+            std::sync::Arc::clone(&lan_setup),
+        );
         Self {
             state: Rc::new(WindowManagerOwnerState {
-                manager: RefCell::new(WindowManager::new()),
+                manager: RefCell::new(manager),
                 operations: RefCell::new(Vec::new()),
                 replay_steps: RefCell::new(VecDeque::new()),
                 shell: RefCell::new(Shell::new()),

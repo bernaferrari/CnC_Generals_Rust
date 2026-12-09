@@ -638,10 +638,14 @@ impl PresentationFrame {
                     logic
                         .exact_special_power_module_readiness(obj.id, module)
                         .map(|(ready, percent_ready)| {
+                            let (in_use, detonate_without_charges) =
+                                logic.exact_special_power_module_in_use(obj.id, module);
                             generals_presentation::SpecialPowerModulePresentationState {
                                 template_name: module.special_power_template.clone(),
                                 ready,
                                 percent_ready,
+                                in_use,
+                                detonate_without_charges,
                             }
                         })
                 })

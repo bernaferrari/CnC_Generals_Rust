@@ -1812,23 +1812,19 @@ impl GameLogic {
 
             // C++ placeNetworkBuildingsForPlayer: units at Player_%d_Rally when present.
             let rally_pos = self.player_rally_spawn_pos(want_idx);
-            // --- Starting units 0..9 (C++ placeStartingUnits / MAX_MP_STARTING_UNITS) ---
-            // Wave 832: walk PlayerTemplate StartingUnit0..9; retail usually
-            // only unit0 (dozer).
-            let unit_names: Vec<&str> = starting_units
-                .iter()
-                .map(String::as_str)
-                .filter(|n| !n.is_empty())
-                .collect();
-            if unit_names.is_empty() {
-                continue;
-            }
-            for (i, unit_name) in unit_names.iter().enumerate() {
+            // --- Starting units 0..9 (C++ GameLogic.cpp:568-585 / MAX_MP_STARTING_UNITS) ---
+            // Loop directly over StartingUnit0..9 without compacting empty slots,
+            // injecting KindOf::Selectable, or substituting a fallback dozer/worker
+            // when a template fails to create.
+            for unit_name in starting_units.iter().map(String::as_str) {
+                if unit_name.is_empty() {
+                    continue;
+                }
                 // GameLogic.cpp:568-592 — every non-empty StartingUnitN is created
                 // unconditionally; there is no existence check against pre-placed
                 // units or other builders, so duplicates are preserved like C++.
 
-                // GameLogic.cpp578: every successive starting-unit placement
+                // GameLogic.cpp:578: every successive starting-unit placement
                 // queries after the previous birth's dirty partition phase.
                 self.update_owned_partition_with_effects(effects)?;
 
@@ -1851,15 +1847,6 @@ impl GameLogic {
                 if let Some(id) = self.create_skirmish_starter(
                     unit_name, pid, unit_pos, false, effects,
                 )? {
-                    if let Some(obj) = self.host_object_mut(id) {
-                        if obj.is_mobile()
-                            && !obj.is_kind_of(crate::game_logic::KindOf::Selectable)
-                            && !obj.is_kind_of(crate::game_logic::KindOf::AlwaysSelectable)
-                        {
-                            obj.template_mut()
-                                .add_kind_of(crate::game_logic::KindOf::Selectable);
-                        }
-                    }
                     // GameLogic.cpp:582-585 -> Player.cpp:1558-1570
                     // Player::onUnitCreated: the script census invalidates after
                     // placement and the ScoreKeeper entry was already recorded
@@ -1877,47 +1864,6 @@ impl GameLogic {
                         unit_name,
                         id
                     );
-                } else if i == 0 {
-                    // Fallback retail short names for unit0 only.
-                    // USA: ThingFactory AmericaVehicleDozer, then host USA_Dozer.
-                    let fallbacks: &[&str] = match player.team {
-                        Team::USA => &["AmericaVehicleDozer", "USA_Dozer"],
-                        Team::China => &["ChinaVehicleDozer", "China_Dozer"],
-                        Team::GLA => &["GLAInfantryWorker", "GLA_Worker"],
-                        Team::Neutral => &[],
-                    };
-                    for fallback in fallbacks {
-                        if fallback.eq_ignore_ascii_case(unit_name) {
-                            continue;
-                        }
-                        if let Some(id) = self.create_skirmish_starter(
-                            fallback, pid, unit_pos, false, effects,
-                        )? {
-                            if let Some(obj) = self.host_object_mut(id) {
-                                if obj.is_mobile()
-                                    && !obj.is_kind_of(crate::game_logic::KindOf::Selectable)
-                                    && !obj.is_kind_of(crate::game_logic::KindOf::AlwaysSelectable)
-                                {
-                                    obj.template_mut()
-                                        .add_kind_of(crate::game_logic::KindOf::Selectable);
-                                }
-                            }
-                            if effects.script_interpreter().is_some()
-                                || self.script_interpreter().is_some()
-                            {
-                                self.notify_script_object_count_changed(
-                                    effects.script_interpreter(),
-                                )?;
-                            }
-                            log::info!(
-                                "Wave 832: starting unit fallback player={} {} id={:?}",
-                                pid,
-                                fallback,
-                                id
-                            );
-                            break;
-                        }
-                    }
                 }
             }
         }

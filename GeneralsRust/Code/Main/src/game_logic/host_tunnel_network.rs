@@ -540,8 +540,12 @@ impl HostTunnelNetworkRegistry {
     }
 
 
+    /// C++ `TunnelTracker::getCurNemesis` timeout duration (`4 * LOGICFRAMES_PER_SECOND`).
+    pub const NEMESIS_TIMEOUT_FRAMES: u32 = 4 * 30;
+
     /// C++ `TunnelTracker::updateNemesis` (TunnelTracker.cpp:87-100).
-    /// Sets only when empty; refreshes timestamp when the same target is seen.
+    /// Re-validates the current nemesis (clearing an expired entry) before
+    /// deciding whether to adopt `target` or refresh the timestamp.
     pub fn update_nemesis(
         &mut self,
         player_id: u32,
@@ -552,16 +556,44 @@ impl HostTunnelNetworkRegistry {
         is_aircraft: bool,
         frame: u32,
     ) {
-        if !(is_vehicle || is_structure || is_infantry || is_aircraft) {
-            return;
-        }
-        let net = self.network_mut(player_id);
-        match net.cur_nemesis {
+        self.update_nemesis_validated(
+            player_id,
+            target,
+            is_vehicle,
+            is_structure,
+            is_infantry,
+            is_aircraft,
+            frame,
+            |_| true,
+        );
+    }
+
+    /// Full C++ `TunnelTracker::updateNemesis` (TunnelTracker.cpp:87-100) with
+    /// caller-supplied target validity (`TunnelTracker::getCurNemesis` lines
+    /// 112-128: present, not effectively dead, and not stealthed-undetected).
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_nemesis_validated(
+        &mut self,
+        player_id: u32,
+        target: ObjectId,
+        is_vehicle: bool,
+        is_structure: bool,
+        is_infantry: bool,
+        is_aircraft: bool,
+        frame: u32,
+        is_valid: impl Fn(ObjectId) -> bool,
+    ) {
+        let cur = self.get_cur_nemesis_validated(player_id, frame, is_valid);
+        match cur {
             None => {
-                net.cur_nemesis = Some(target);
-                net.nemesis_timestamp = frame;
+                if is_vehicle || is_structure || is_infantry || is_aircraft {
+                    let net = self.network_mut(player_id);
+                    net.cur_nemesis = Some(target);
+                    net.nemesis_timestamp = frame;
+                }
             }
-            Some(cur) if cur == target => {
+            Some(cur_id) if cur_id == target => {
+                let net = self.network_mut(player_id);
                 net.nemesis_timestamp = frame;
             }
             Some(_) => {}
@@ -571,10 +603,29 @@ impl HostTunnelNetworkRegistry {
     /// C++ `TunnelTracker::getCurNemesis` timeout half (TunnelTracker.cpp:103-108).
     /// Caller must still reject stealthed-undetected / effectively-dead targets.
     pub fn get_cur_nemesis_id(&mut self, player_id: u32, frame: u32) -> Option<ObjectId> {
-        const NEMESIS_TIMEOUT_FRAMES: u32 = 4 * 30;
+        self.get_cur_nemesis_validated(player_id, frame, |_| true)
+    }
+
+    /// Full C++ `TunnelTracker::getCurNemesis` (TunnelTracker.cpp:103-129).
+    /// Clears `cur_nemesis` when timed out OR when `is_valid(id)` returns false
+    /// (missing, effectively dead, or stealthed & undetected & not disguised).
+    pub fn get_cur_nemesis_validated(
+        &mut self,
+        player_id: u32,
+        frame: u32,
+        is_valid: impl Fn(ObjectId) -> bool,
+    ) -> Option<ObjectId> {
         let net = self.networks.get_mut(&player_id)?;
         let id = net.cur_nemesis?;
-        if net.nemesis_timestamp.saturating_add(NEMESIS_TIMEOUT_FRAMES) < frame {
+        if net
+            .nemesis_timestamp
+            .saturating_add(Self::NEMESIS_TIMEOUT_FRAMES)
+            < frame
+        {
+            net.cur_nemesis = None;
+            return None;
+        }
+        if !is_valid(id) {
             net.cur_nemesis = None;
             return None;
         }
@@ -1061,6 +1112,46 @@ mod tests {
         assert_eq!(reg.get_cur_nemesis_id(gla_key(), 30), Some(a));
         // 4 seconds after last refresh expires.
         assert_eq!(reg.get_cur_nemesis_id(gla_key(), 30 + 4 * 30 + 1), None);
+    }
+
+    #[test]
+    fn update_nemesis_expires_or_invalidates_stale_target_before_adopting_new_attacker() {
+        // C++ TunnelTracker.cpp:87-129: updateNemesis calls getCurNemesis() first,
+        // so an expired, dead, missing, or stealthed-undetected nemesis is cleared
+        // and the new attacker is adopted in the same call.
+        let mut reg = HostTunnelNetworkRegistry::new();
+        let old = ObjectId(60);
+        let fresh = ObjectId(61);
+        reg.update_nemesis(gla_key(), old, true, false, false, false, 10);
+        // After 4s timeout, update_nemesis with a new target replaces directly
+        // without requiring a separate get_cur_nemesis_id call first.
+        let after_timeout = 10 + HostTunnelNetworkRegistry::NEMESIS_TIMEOUT_FRAMES + 1;
+        reg.update_nemesis(gla_key(), fresh, false, false, true, false, after_timeout);
+        assert_eq!(reg.get_cur_nemesis_id(gla_key(), after_timeout), Some(fresh));
+
+        // Dead / stealthed-undetected current nemesis is discarded by
+        // update_nemesis_validated and replaced in the same call.
+        let third = ObjectId(62);
+        reg.update_nemesis_validated(
+            gla_key(),
+            third,
+            true,
+            false,
+            false,
+            false,
+            after_timeout + 5,
+            |id| id != fresh,
+        );
+        assert_eq!(
+            reg.get_cur_nemesis_id(gla_key(), after_timeout + 5),
+            Some(third)
+        );
+        // get_cur_nemesis_validated also clears an invalid current entry.
+        assert_eq!(
+            reg.get_cur_nemesis_validated(gla_key(), after_timeout + 10, |_| false),
+            None
+        );
+        assert_eq!(reg.get_cur_nemesis_id(gla_key(), after_timeout + 10), None);
     }
 
     #[test]

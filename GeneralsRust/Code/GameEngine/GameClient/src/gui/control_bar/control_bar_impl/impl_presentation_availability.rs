@@ -240,12 +240,27 @@ fn leftover_presentation_clock_availability(
                     .iter()
                     .find(|state| state.template_name.eq_ignore_ascii_case(&command.special_power))
             });
-            let ready = exact.map(|state| state.ready).unwrap_or_else(|| {
-                entry
-                    .map(|e| e.special_power_ready)
-                    .unwrap_or(false)
-                    || bar.portrait_state.special_power_ready
-            });
+            if let Some(state) = exact {
+                if !state.ready {
+                    return CommandAvailability::NotReady;
+                }
+                let is_detonate_button =
+                    (command.options & CommandOption::ContextmodeCommand as u32) == 0;
+                if state.detonate_without_charges && is_detonate_button {
+                    return CommandAvailability::Restricted;
+                }
+                if state.in_use {
+                    return CommandAvailability::Restricted;
+                }
+                if leftover_presentation_battle_plan_active(residual, command) {
+                    return CommandAvailability::Active;
+                }
+                return CommandAvailability::Available;
+            }
+            let ready = entry
+                .map(|e| e.special_power_ready)
+                .unwrap_or(false)
+                || bar.portrait_state.special_power_ready;
             if !ready {
                 CommandAvailability::NotReady
             } else if residual.special_power_in_use {
@@ -334,6 +349,8 @@ mod presentation_availability_tests {
                 template_name: "SpecialPowerExact".into(),
                 ready: false,
                 percent_ready: 0.5,
+                in_use: false,
+                detonate_without_charges: false,
             },
         ]);
         assert_eq!(
@@ -350,6 +367,72 @@ mod presentation_availability_tests {
             leftover_presentation_clock_availability(&bar, &command, Some(&ready)),
             CommandAvailability::Available,
             "the exact ready module is not blocked by the aggregate"
+        );
+    }
+
+    #[test]
+    fn exact_power_in_use_only_restricts_matching_module_not_siblings() {
+        crate::test_support::ensure_ambient_host();
+        let mut bar = ControlBar::new();
+        // Object-wide using_ability is true while one ability executes.
+        bar.presentation_availability.special_power_in_use = true;
+
+        let entry = catalog_entry(vec![
+            generals_presentation::SpecialPowerModulePresentationState {
+                template_name: "SpecialAbilityBlackLotusStealCashHack".into(),
+                ready: true,
+                percent_ready: 1.0,
+                in_use: true,
+                detonate_without_charges: false,
+            },
+            generals_presentation::SpecialPowerModulePresentationState {
+                template_name: "SpecialAbilityBlackLotusCaptureBuilding".into(),
+                ready: true,
+                percent_ready: 1.0,
+                in_use: false,
+                detonate_without_charges: false,
+            },
+            generals_presentation::SpecialPowerModulePresentationState {
+                template_name: "SpecialAbilityColonelBurtonRemoteCharges".into(),
+                ready: true,
+                percent_ready: 1.0,
+                in_use: false,
+                detonate_without_charges: true,
+            },
+        ]);
+
+        let mut steal_btn = button(CommandType::DoSpecialPower);
+        steal_btn.special_power = "SpecialAbilityBlackLotusStealCashHack".into();
+        assert_eq!(
+            leftover_presentation_clock_availability(&bar, &steal_btn, Some(&entry)),
+            CommandAvailability::Restricted,
+            "the actively executing power must be restricted"
+        );
+
+        let mut capture_btn = button(CommandType::DoSpecialPower);
+        capture_btn.special_power = "SpecialAbilityBlackLotusCaptureBuilding".into();
+        assert_eq!(
+            leftover_presentation_clock_availability(&bar, &capture_btn, Some(&entry)),
+            CommandAvailability::Available,
+            "an unrelated ready power on the same object must NOT be restricted by object-wide using_ability"
+        );
+
+        let mut plant_remote = button(CommandType::DoSpecialPower);
+        plant_remote.special_power = "SpecialAbilityColonelBurtonRemoteCharges".into();
+        plant_remote.options = CommandOption::ContextmodeCommand as u32;
+        assert_eq!(
+            leftover_presentation_clock_availability(&bar, &plant_remote, Some(&entry)),
+            CommandAvailability::Available,
+            "planting remote charges remains available when zero charges are active"
+        );
+
+        let mut detonate_remote = button(CommandType::DoSpecialPower);
+        detonate_remote.special_power = "SpecialAbilityColonelBurtonRemoteCharges".into();
+        detonate_remote.options = 0;
+        assert_eq!(
+            leftover_presentation_clock_availability(&bar, &detonate_remote, Some(&entry)),
+            CommandAvailability::Restricted,
+            "detonate remote charges button restricts when zero charges are active"
         );
     }
 

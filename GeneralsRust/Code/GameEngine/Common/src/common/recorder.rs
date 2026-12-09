@@ -1473,9 +1473,9 @@ impl Recorder {
             file.write_all(&[0u8])?;
         }
 
-        // Write replay name (Recorder.cpp:552-555)
-        let replay_name = "LastReplay"; // Would fetch from TheGameText->fetch("GUI:LastReplay")
-        self.write_unicode_string(&mut file, replay_name)?;
+        // Write replay name (Recorder.cpp:552-555: TheGameText->fetch("GUI:LastReplay"))
+        let replay_name = Self::resolve_last_replay_name();
+        self.write_unicode_string(&mut file, &replay_name)?;
 
         // Write system time (Recorder.cpp:557-560)
         write_system_time_to_file(&mut file, Local::now())?;
@@ -1535,6 +1535,24 @@ impl Recorder {
             self.init_controls();
         }
         Ok(())
+    }
+
+    /// C++ `RecorderClass::startRecording` (`Recorder.cpp:552-555`):
+    /// `TheGameText->fetch("GUI:LastReplay")`. Falls back to `"LastReplay"`
+    /// only when no localized entry for `"GUI:LastReplay"` is loaded.
+    fn resolve_last_replay_name() -> String {
+        if let Some(localized) =
+            crate::common::ini::ini_map_cache::lookup_game_text("GUI:LastReplay")
+        {
+            if !localized.is_empty() && localized != "GUI:LastReplay" {
+                return localized;
+            }
+        }
+        let localized = crate::common::language::Language::get_localized_string("GUI:LastReplay");
+        if !localized.is_empty() && localized != "GUI:LastReplay" {
+            return localized;
+        }
+        "LastReplay".to_string()
     }
 
     /// Stop recording and close file
@@ -3026,6 +3044,45 @@ mod tests {
                 assert_eq!(header.version_string, version.get_unicode_version());
                 assert_eq!(header.version_time_string, version.get_unicode_build_time());
                 assert!(header.time_val > UNIX_EPOCH);
+            },
+        );
+    }
+
+    #[test]
+    fn test_recorder_uses_localized_gui_last_replay_name() {
+        super::legacy_fixture_isolation::run(
+            module_path!(),
+            "test_recorder_uses_localized_gui_last_replay_name",
+            || {
+                let temp = tempfile::tempdir().expect("tempdir");
+                let inputs = RecorderOwnerInputs {
+                    map: "Maps/TestMap.map".to_string(),
+                    seed: 42,
+                    replay_directory: temp.path().join("Replays"),
+                    exe_crc: 1,
+                    ini_crc: 2,
+                    save_stats: false,
+                    stats_directory: temp.path().to_path_buf(),
+                };
+                crate::common::language::Language::register_localized_string(
+                    "GUI:LastReplay",
+                    "Dernier Replay",
+                );
+                let mut writer = Recorder::new_owned(inputs.clone());
+                writer.start_recording(0, 0, 0, 30).expect("start");
+                writer.stop_recording();
+                let replay_name = format!(
+                    "{}{}",
+                    writer.get_last_replay_filename(),
+                    writer.get_replay_extension()
+                );
+                crate::common::language::Language::clear_localized_strings();
+
+                let mut reader = Recorder::new_owned(inputs);
+                let header = reader
+                    .load_replay_header(replay_name)
+                    .expect("header should parse");
+                assert_eq!(header.replay_name, "Dernier Replay");
             },
         );
     }

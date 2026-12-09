@@ -184,6 +184,11 @@ pub struct WindowManager {
     script_message_window: Option<Weak<RefCell<GameWindow>>>,
     /// C++ `TheGameText` of the GameClient that owns this manager.
     game_text: Option<std::sync::Arc<std::sync::RwLock<GameText>>>,
+    /// Owning client's Skirmish / LAN `GameInfo` lobbies for C++ `TheGameInfo`
+    /// lookups (e.g. `ControlBar::populateObserverList`).
+    skirmish_setup:
+        Option<std::sync::Arc<std::sync::Mutex<crate::gui::skirmish_setup::SkirmishSetup>>>,
+    lan_setup: Option<std::sync::Arc<std::sync::Mutex<crate::gui::lan_setup::LanSetup>>>,
     /// C++ W3DTextEntry `static Byte drawCnt` caret-blink phase, per manager.
     text_entry_draw_cnt: Cell<u8>,
     // Window lists
@@ -237,6 +242,40 @@ impl WindowManager {
         let id = self.next_window_id;
         self.next_window_id = id.checked_add(1).expect("generated window IDs exhausted");
         id
+    }
+
+    pub(crate) fn attach_observer_lobbies(
+        &mut self,
+        skirmish_setup: std::sync::Arc<std::sync::Mutex<crate::gui::skirmish_setup::SkirmishSetup>>,
+        lan_setup: std::sync::Arc<std::sync::Mutex<crate::gui::lan_setup::LanSetup>>,
+    ) {
+        self.skirmish_setup = Some(skirmish_setup);
+        self.lan_setup = Some(lan_setup);
+    }
+
+    /// C++ `TheGameInfo->getConstSlot(button_index)` team lookup for observer
+    /// player lists (`ControlBarObserver.cpp:211-219`). Returns `(is_ai, team_number)`
+    /// from the owning client's active LAN or Skirmish lobby slot when occupied.
+    pub(crate) fn observer_slot_team(&self, slot_index: usize) -> Option<(bool, i32)> {
+        if let Some(lan) = &self.lan_setup
+            && let Ok(guard) = lan.lock()
+        {
+            let info = guard.game_info();
+            if info.is_in_game()
+                && let Some(slot) = info.get_slot(slot_index)
+                && slot.is_occupied()
+            {
+                return Some((slot.is_ai(), slot.get_team_number()));
+            }
+        }
+        if let Some(skirmish) = &self.skirmish_setup
+            && let Ok(guard) = skirmish.lock()
+            && let Some(slot) = guard.lobby().get_slot(slot_index)
+            && slot.is_occupied()
+        {
+            return Some((slot.is_ai(), slot.get_team_number()));
+        }
+        None
     }
 
     /// Install the receiving menu policy before loading ReplayMenu.wnd. No
@@ -309,6 +348,8 @@ impl WindowManager {
             replay_menu: None,
             script_message_window: None,
             game_text: None,
+            skirmish_setup: None,
+            lan_setup: None,
             text_entry_draw_cnt: Cell::new(0),
             root_windows: Vec::new(),
             window_by_id: HashMap::new(),
