@@ -373,7 +373,7 @@ fn actual_radiation_producers_deliver_fear_to_their_receiving_world() {
                             position,
                             world.frame,
                         );
-                        world.update_nuclear_tanks_radiation_zones();
+                        let _ = world.update_nuclear_tanks_radiation_zones();
                     }
                 }
                 assert!(world.host_object(victim).unwrap().health.current < 25.);

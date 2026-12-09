@@ -267,7 +267,7 @@ fn base_defense_world(
 #[test]
 fn custom_authored_base_defense_admits_exact_native_range_boundary() {
     let (mut logic, source, victim) = base_defense_world(97.5);
-    logic.update_combat(&[source], 1.0 / 30.0);
+    let _ = logic.update_combat(&[source], 1.0 / 30.0);
     assert_eq!(
         logic.objects[&victim].health.current, 87.0,
         "normal FSBaseDefense dispatch admits native max97.5"
@@ -277,7 +277,7 @@ fn custom_authored_base_defense_admits_exact_native_range_boundary() {
 #[test]
 fn custom_authored_base_defense_rejects_beyond_native_range_boundary() {
     let (mut logic, source, victim) = base_defense_world(97.51);
-    logic.update_combat(&[source], 1.0 / 30.0);
+    let _ = logic.update_combat(&[source], 1.0 / 30.0);
     assert_eq!(
         logic.objects[&victim].health.current, 100.0,
         "normal FSBaseDefense picker must not use raw100 as firing range"

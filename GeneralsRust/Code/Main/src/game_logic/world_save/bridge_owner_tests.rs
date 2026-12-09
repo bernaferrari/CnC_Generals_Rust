@@ -948,8 +948,8 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                     restored.pathfinding_system.grid.layer_cell_type(3, pos),
                     Some(generals_sim::pathfinding::PathfindCellType::BridgeImpassable)
                 );
-                source.sync_host_bridge_rubble_and_scaffolds();
-                restored.sync_host_bridge_rubble_and_scaffolds();
+                let _ = source.sync_host_bridge_rubble_and_scaffolds();
+                let _ = restored.sync_host_bridge_rubble_and_scaffolds();
                 assert_eq!(
                     restored
                         .bridge_behavior

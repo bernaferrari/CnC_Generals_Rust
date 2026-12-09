@@ -233,7 +233,7 @@ impl SimpleInputProcessor {
 
         // Destroy selected objects
         for &object_id in &selected_objects {
-            logic.destroy_object(object_id);
+            let _ = logic.destroy_object(object_id);
         }
 
         // Clear selection

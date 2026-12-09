@@ -57,7 +57,7 @@ fn thrust_cpp_force_only_leaves_velocity_and_translation_until_physics() {
     // Host accumulator delta-v converts1/frame to30/second exactly once.
     assert!((object.physics_accel - glam::Vec3::X * 30.0).length() < 0.0001);
     world.objects.insert(id, object);
-    world.integrate_owned_physics_motion_with_effects(&mut Default::default());
+    let _ = world.integrate_owned_physics_motion_with_effects(&mut Default::default());
     let actual = world.objects.get(&id).unwrap();
     assert!((actual.movement.velocity - glam::Vec3::X * 30.0).length() < 0.0001);
     assert!(
@@ -188,7 +188,7 @@ fn thrust_tree_sound_is_at_receiving_physics_euler_not_locomotor_force() {
     ));
     assert!(audio.0.is_empty());
     assert_eq!(world.objects.get(&id).unwrap().get_position(), start);
-    world.integrate_owned_physics_motion_with_effects(
+    let _ = world.integrate_owned_physics_motion_with_effects(
         &mut crate::game_logic::ScriptPresentationEffects {
             terrain: Some(&mut terrain),
             audio: Some(&mut audio),

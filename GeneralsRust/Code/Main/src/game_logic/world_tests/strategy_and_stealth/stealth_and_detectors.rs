@@ -136,7 +136,7 @@ fn artillery_barrage_host_path_queues_and_applies_delayed_multi_shell_damage() {
         .health
         .current;
     game_logic.frame = ARTILLERY_BARRAGE_IMPACT_DELAY_FRAMES - 1;
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
     assert_eq!(
         game_logic
             .host_object(enemy_center_id)
@@ -336,7 +336,7 @@ fn cruise_missile_host_path_queues_and_applies_delayed_area_damage() {
         .health
         .current;
     game_logic.frame = CRUISE_MISSILE_IMPACT_DELAY_FRAMES - 1;
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
     assert_eq!(
         game_logic.host_object(enemy_id).unwrap().health.current,
         health_before,
@@ -360,7 +360,7 @@ fn cruise_missile_host_path_queues_and_applies_delayed_area_damage() {
 
     // At impact: MOAB area damage + complete honesty.
     game_logic.frame = CRUISE_MISSILE_IMPACT_DELAY_FRAMES;
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
 
     assert!(
         !game_logic
@@ -806,7 +806,7 @@ fn scud_storm_host_path_queues_and_completes() {
         ArtilleryBarrageScienceTier, SCUD_STORM_PRE_ATTACK_FRAMES, multi_strike_last_impact_frame,
     };
     game_logic.frame = SCUD_STORM_PRE_ATTACK_FRAMES;
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
     // Mid-storm: first wave applied, not necessarily complete.
     assert!(
         game_logic
@@ -850,8 +850,8 @@ fn scud_storm_host_path_queues_and_completes() {
     let mut grounded_seen = 0_u32;
     for f in (SCUD_STORM_PRE_ATTACK_FRAMES + 1)..=(last + 600) {
         game_logic.frame = f;
-        game_logic.update_scud_storm_missile_flights();
-        game_logic.update_special_power_strikes();
+        let _ = game_logic.update_scud_storm_missile_flights();
+        let _ = game_logic.update_special_power_strikes();
         launched_seen = launched_seen.max(game_logic.scud_storm_missile_flight_reg.launched);
         grounded_seen = grounded_seen.max(game_logic.scud_storm_missile_flight_reg.grounded);
     }
@@ -964,7 +964,7 @@ fn particle_cannon_host_path_queues_and_completes() {
 
     let health_before = game_logic.host_object(enemy_id).unwrap().health.current;
     game_logic.frame = PARTICLE_BEAM_TRAVEL_FRAMES.saturating_sub(1);
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
     assert_eq!(
         game_logic.host_object(enemy_id).unwrap().health.current,
         health_before,
@@ -974,8 +974,8 @@ fn particle_cannon_host_path_queues_and_completes() {
     // Beam start: field spawn + first pulse (C++ orbital birth).
     game_logic.health_events.clear_damage();
     game_logic.frame = PARTICLE_BEAM_TRAVEL_FRAMES;
-    game_logic.update_special_power_strikes();
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
     assert!(
         !game_logic
             .special_power_strikes()
@@ -1030,7 +1030,7 @@ fn particle_cannon_host_path_queues_and_completes() {
         PARTICLE_BEAM_TRAVEL_FRAMES
             + crate::game_logic::special_power_strikes::PARTICLE_BEAM_ORBITAL_LIFETIME_FRAMES,
     );
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
     let after_second = game_logic
         .host_object(enemy_id)
         .map(|o| o.health.current)
@@ -1082,7 +1082,7 @@ fn particle_cannon_queues_charge_unpack_and_firing_loops() {
 
     logic.queued_audio_events.clear();
     logic.frame = PARTICLE_BEAM_TRAVEL_FRAMES;
-    logic.update_special_power_strikes();
+    let _ = logic.update_special_power_strikes();
     let after_beam: Vec<&str> = logic
         .queued_audio_events
         .iter()
@@ -1117,7 +1117,7 @@ fn particle_cannon_queues_charge_unpack_and_firing_loops() {
     }
     long.queued_audio_events.clear();
     long.frame = 0;
-    long.update_special_power_strikes();
+    let _ = long.update_special_power_strikes();
     assert_eq!(
         particle_status_for_ready_countdown(0, 350),
         ParticleUplinkStatus::Charging
@@ -1271,7 +1271,7 @@ fn cleanup_stream_projectile_flies_and_clears() {
     // C++ CleanupHazardUpdate::setCleanupAreaParameters only stores the order;
     // the spray stream spawns in the update loop (GameLogic step ticks it
     // every frame). One loop tick fires the first shot at the idle caster.
-    logic.update_cleanup_area_orders();
+    let _ = logic.update_cleanup_area_orders();
     assert!(logic.cleanup_stream_missiles_spawned > 0);
     let snap = logic.projectile_stream_snapshot();
     assert!(
@@ -1291,7 +1291,7 @@ fn cleanup_stream_projectile_flies_and_clears() {
         .max(20);
     for _ in 0..max_steps {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_cleanup_stream_projectiles();
+        let _ = logic.update_cleanup_stream_projectiles();
         if !logic
             .objects
             .registered()
@@ -1411,8 +1411,8 @@ fn cleanup_area_residual_clears_hazards_and_mines() {
     // then advance the CleanupStreamProjectile flight to impact clear.
     for _ in 0..60 {
         game_logic.frame = game_logic.frame.saturating_add(1);
-        game_logic.update_cleanup_area_orders();
-        game_logic.update_cleanup_stream_projectiles();
+        let _ = game_logic.update_cleanup_area_orders();
+        let _ = game_logic.update_cleanup_stream_projectiles();
         if !game_logic
             .objects
             .registered()
@@ -1645,7 +1645,7 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
         .health
         .current;
     game_logic.frame = 179;
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
     assert_eq!(
         game_logic.host_object(enemy_id).unwrap().health.current,
         health_before,
@@ -1661,7 +1661,7 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     // At impact: blast + radiation field spawn + first radiation tick.
     game_logic.health_events.clear_damage();
     game_logic.frame = 180;
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
 
     assert!(
         !game_logic
@@ -1677,8 +1677,8 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     // observed on its frame.
     for f in 181..=1200 {
         game_logic.frame = f;
-        game_logic.update_neutron_missile_flights();
-        game_logic.update_neutron_slow_death_fields();
+        let _ = game_logic.update_neutron_missile_flights();
+        let _ = game_logic.update_neutron_slow_death_fields();
         game_logic.update_nuclear_radiation_fields().unwrap();
         if game_logic
             .special_power_strikes()
@@ -1707,7 +1707,7 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     // Advance multi-blast residual through Blast6 (~1180ms @ 30 FPS).
     for _ in 0..40 {
         game_logic.frame = game_logic.frame.saturating_add(1);
-        game_logic.update_neutron_slow_death_fields();
+        let _ = game_logic.update_neutron_slow_death_fields();
         game_logic.update_nuclear_radiation_fields().unwrap();
     }
 
@@ -1783,7 +1783,7 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
         game_logic.health_events.clear_damage();
         // Frame is already past impact + multi-blast advance; step one radiation interval.
         game_logic.frame = game_logic.frame.saturating_add(23);
-        game_logic.update_special_power_strikes();
+        let _ = game_logic.update_special_power_strikes();
         game_logic.update_nuclear_radiation_fields().unwrap();
         let rad_later = game_logic
             .host_object(rad_victim_id)
@@ -1959,7 +1959,7 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     // Before insertion delay: no damage.
     let health_before = game_logic.host_object(enemy_id).unwrap().health.current;
     game_logic.frame = 89;
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
     assert_eq!(
         game_logic.host_object(enemy_id).unwrap().health.current,
         health_before,
@@ -1974,7 +1974,7 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
 
     // At insertion: orbit field spawn + first damage tick.
     game_logic.frame = 90;
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
 
     assert!(
         !game_logic
@@ -1988,7 +1988,7 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     // before measuring the first combined howitzer+gattling tick.
     for f in 1..=crate::game_logic::special_power_strikes::SPECTRE_HOWITZER_HEIGHT_DIE_INITIAL_DELAY_FRAMES {
         game_logic.frame = 90 + f as u32;
-        game_logic.update_spectre_howitzer_shell_objects();
+        let _ = game_logic.update_spectre_howitzer_shell_objects();
     }
     assert!(
         game_logic
@@ -2062,7 +2062,7 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
         .expect("enemy still alive for second tick");
     game_logic.health_events.clear_damage();
     game_logic.frame = 90 + SPECTRE_ORBIT_TICK_INTERVAL_FRAMES;
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
     let later_hp = game_logic
         .host_object(enemy_id)
         .map(|o| o.health.current)
@@ -2190,7 +2190,7 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
 
     let hp0 = logic.host_object(enemy).unwrap().health.current;
     logic.frame = 90;
-    logic.update_special_power_strikes();
+    let _ = logic.update_special_power_strikes();
 
     let bound = logic
         .special_power_strikes()
@@ -2295,7 +2295,7 @@ fn spectre_gattling_skips_friendly_presenting_bomb_truck() {
         strike_frame,
         1,
     );
-    logic.update_special_power_strikes();
+    let _ = logic.update_special_power_strikes();
     let hp1 = logic.host_object(friend_face).unwrap().health.current;
     assert_eq!(
         hp1, hp0,

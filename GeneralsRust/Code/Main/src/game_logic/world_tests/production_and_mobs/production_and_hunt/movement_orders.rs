@@ -435,7 +435,7 @@ fn queued_hacker_path_stays_special_ability() {
         assert_eq!(unit.ai_state(), AIState::SpecialAbility);
         assert!(unit.waiting_for_path);
     }
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(hacker).expect("hacker");
     assert_eq!(
         unit.ai_state(),
@@ -499,8 +499,8 @@ fn reissued_hacker_move_keeps_special_ability_and_the_building() {
         );
     }
     logic.force_map_loaded_for_path_test(true);
-    logic.reissue_pending_moves();
-    logic.process_pathfind_queue();
+    let _ = logic.reissue_pending_moves();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(hacker).expect("hacker");
     assert_eq!(unit.ai_state(), AIState::SpecialAbility);
     assert_eq!(unit.ignored_obstacle_id, Some(building));
@@ -576,8 +576,8 @@ fn reissued_attack_crosses_the_target_building() {
         );
     }
     logic.force_map_loaded_for_path_test(true);
-    logic.reissue_pending_moves();
-    logic.process_pathfind_queue();
+    let _ = logic.reissue_pending_moves();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(attacker).expect("attacker");
     assert_eq!(unit.ai_state(), AIState::Attacking);
     assert_eq!(unit.ignored_obstacle_id, Some(building));
@@ -640,8 +640,8 @@ fn reissued_gather_paths_to_the_approach() {
         unit.is_approach_path = true;
     }
     logic.force_map_loaded_for_path_test(true);
-    logic.reissue_pending_moves();
-    logic.process_pathfind_queue();
+    let _ = logic.reissue_pending_moves();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(truck).expect("truck");
     assert_eq!(unit.ai_state(), AIState::Gathering);
     assert!(unit.ignored_obstacle_id.is_none());
@@ -696,7 +696,7 @@ fn gather_click_paths_to_the_warehouse_approach() {
         .selection_radius = 40.0;
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.unit_command_dock_at_supply_warehouse(truck, warehouse));
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(truck).expect("truck");
     assert_eq!(unit.ai_state(), AIState::Gathering);
     assert_reserved_dock_approach_path(&logic, warehouse, truck, Vec3::ZERO, warehouse_pos, 40.0);
@@ -776,7 +776,7 @@ fn return_click_paths_to_the_supply_center_approach() {
     }
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.unit_command_return_supplies(truck, center));
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(truck).expect("truck");
     assert_eq!(unit.ai_state(), AIState::ReturningResources);
     assert_reserved_dock_approach_path(
@@ -883,7 +883,7 @@ fn guard_object_adjusts_off_an_impassable_post() {
     assert_ne!(expected, blocked);
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.unit_command_guard_object(guard, building));
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(guard).expect("guard");
     assert_eq!(unit.ai_state(), AIState::GuardingObject);
     let end_cell = logic
@@ -918,7 +918,7 @@ fn guard_object_adjusts_off_an_impassable_post() {
     })
     .expect("second adjustDestination cell");
     assert!(logic.unit_command_guard_full(guard2, None, Some(building), 100.0, GuardMode::Normal,));
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit2 = logic.host_object(guard2).expect("guard2");
     assert_eq!(unit2.ai_state(), AIState::GuardingObject);
     let end2 = logic
@@ -1264,7 +1264,7 @@ fn queued_enter_path_keeps_the_carrier_ignore() {
     }
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.assign_unit_path_ignoring(jet, Vec3::new(80.0, 0.0, 0.0), &[], Some(deck)));
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(jet).expect("jet");
     assert_eq!(unit.ai_state(), AIState::Entering);
     assert_eq!(unit.ignored_obstacle_id, Some(deck));
@@ -1323,8 +1323,8 @@ fn reissued_enter_crosses_the_carrier() {
         );
     }
     logic.force_map_loaded_for_path_test(true);
-    logic.reissue_pending_moves();
-    logic.process_pathfind_queue();
+    let _ = logic.reissue_pending_moves();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(jet).expect("jet");
     assert_eq!(unit.ai_state(), AIState::Entering);
     assert_eq!(unit.ignored_obstacle_id, Some(deck));
@@ -1435,7 +1435,7 @@ fn garrison_enter_ignores_the_bunker() {
         logic.try_guard_enter_or_hijack(infantry, bunker, false, Team::USA),
         "infantry should be allowed to enter the bunker"
     );
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::Entering);
     assert_eq!(unit.ignored_obstacle_id, Some(bunker));
@@ -1455,7 +1455,7 @@ fn garrison_enter_ignores_the_bunker() {
         "garrison enter must path through the bunker column, xs={xs:?} wall={wall_x}"
     );
     logic.update_support_states_for_test(&[infantry], 1.0 / 30.0);
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::Entering);
     let xs: Vec<i32> = unit
@@ -1508,7 +1508,7 @@ fn hijack_paths_through_the_vehicle() {
     }
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.try_guard_enter_or_hijack(infantry, vehicle, true, Team::USA));
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::SpecialAbility);
     assert_eq!(unit.ignored_obstacle_id, Some(vehicle));
@@ -1792,7 +1792,7 @@ fn hijack_followup_tick_still_crosses_the_vehicle() {
     }
     logic.force_map_loaded_for_path_test(true);
     logic.update_support_states_for_test(&[infantry], 1.0 / 30.0);
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::SpecialAbility);
     assert_eq!(unit.ignored_obstacle_id, Some(vehicle));

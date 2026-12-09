@@ -805,7 +805,7 @@ fn support_states_enter_sets_unselectable_and_masked() {
         );
         r.target = Some(bunker);
     }
-    logic.update_support_states(&[ranger_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[ranger_id], 1.0 / 30.0);
     let r = logic.host_object(ranger_id).unwrap();
     assert_eq!(r.contained_by, Some(bunker), "ranger must enter bunker");
     assert!(r.status.unselectable, "enter sets UNSELECTABLE");
@@ -852,7 +852,7 @@ fn support_states_firebase_enter_does_not_mask() {
         );
         r.target = Some(fb);
     }
-    logic.update_support_states(&[ranger_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[ranger_id], 1.0 / 30.0);
     let r = logic.host_object(ranger_id).unwrap();
     assert_eq!(r.contained_by, Some(fb), "ranger must enter Fire Base");
     assert!(r.status.unselectable, "enter still sets UNSELECTABLE");
@@ -1534,7 +1534,7 @@ fn heal_contain_auto_exit_walks_exit_path() {
     }
     logic.tunnel_network.stamp_contained_by_frame(ranger_id, 0);
     logic.frame = 1;
-    logic.update_support_states(&[ranger_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[ranger_id], 1.0 / 30.0);
     let r = logic.host_object(ranger_id).unwrap();
     assert!(r.contained_by.is_none());
     assert!(
@@ -1816,7 +1816,7 @@ fn walk_unit_via_open_contain_exit_opens_and_closes_leftover_door() {
     // GameLogic::registerObject schedules a module's first update no earlier
     // than frame 1, so OpenContain::update runs from frame 1 on.
     logic.frame = 1;
-    logic.update_support_states(&[transport, rider], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[transport, rider], 1.0 / 30.0);
     let bits = logic.host_object(transport).unwrap().model_condition_bits;
     assert_eq!(
         bits & (1u128 << open_b),
@@ -2407,7 +2407,7 @@ fn garrison_without_heal_objects_does_not_heal_occupants() {
         .tunnel_network
         .stamp_contained_by_frame(ranger_id, logic.frame);
     logic.frame = logic.frame.saturating_add(1);
-    logic.update_support_states(&[ranger_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[ranger_id], 1.0 / 30.0);
     let after = logic.host_object(ranger_id).unwrap().health.current;
     assert!(
         (after - 40.0).abs() < 0.01,
@@ -2483,7 +2483,7 @@ fn tunnel_occupants_do_not_garrison_fire() {
         );
         r.target = Some(tunnel);
     }
-    logic.update_support_states(&[rebel], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[rebel], 1.0 / 30.0);
     let after_enter = logic.host_object(rebel).unwrap();
     assert_eq!(after_enter.contained_by, Some(tunnel));
     assert_eq!(
@@ -2872,7 +2872,7 @@ fn occupant_death_recalcs_hide_garrisoned_state() {
         n.status.detected = false;
     }
     logic.recalc_garrison_apparent_controller(bunker).unwrap();
-    logic.mark_object_for_destruction(ranger_id, None);
+    let _ = logic.mark_object_for_destruction(ranger_id, None);
     logic.process_destroy_list();
     assert!(
         logic
@@ -2933,7 +2933,7 @@ fn player_who_entered_pulses_one_frame() {
     // OpenContain::update first runs on frame 1 (registerObject schedules a new
     // module no earlier), so the clearing update is the one after frame 0.
     logic.set_current_frame(1);
-    logic.update_support_states(&[bunker, ranger_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[bunker, ranger_id], 1.0 / 30.0);
     logic.inject_host_script_query_snapshot();
     assert_eq!(
         gamelogic::scripting::HostScriptQuery::of(&logic.world_services).host_building_entered_by_player("NamedBunker", "PlyrAmerica"),

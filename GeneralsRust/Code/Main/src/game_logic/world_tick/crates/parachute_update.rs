@@ -287,7 +287,7 @@ impl GameLogic {
             self.set_parachute_pathfind_layer_owned(rider, layer)
         }
         if self.objects.get(&id).unwrap().occupants.is_empty() {
-            self.apply_owned_kill_with_effects(
+            let _ = self.apply_owned_kill_with_effects(
                 id,
                 combat::DamageType::Unresistable,
                 host_usa_pilot::HostDeathType::Normal,
@@ -306,7 +306,7 @@ impl GameLogic {
                     && position.y - water < data.kill_when_landing_in_water_slop
             })
         {
-            self.apply_owned_kill_with_effects(
+            let _ = self.apply_owned_kill_with_effects(
                 id,
                 combat::DamageType::Unresistable,
                 host_usa_pilot::HostDeathType::Normal,

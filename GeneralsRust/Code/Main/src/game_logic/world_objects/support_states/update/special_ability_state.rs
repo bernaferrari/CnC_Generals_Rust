@@ -1353,7 +1353,7 @@ impl GameLogic {
                 &mut self.partition_manager,
             );
             let sniped_vehicle = target.is_kind_of(crate::game_logic::KindOf::Vehicle);
-            drop(target);
+            let _ = target;
             if sniped_vehicle {
                 Self::record_neutral_vehicle_sniped(&mut self.players);
             }

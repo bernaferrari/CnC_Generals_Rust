@@ -681,7 +681,7 @@ fn comanche_cannon_object_hit_residual_keys_on_authored_weapon_not_template_name
             }
         }
         gl.set_current_frame(50);
-        gl.update_combat(&[shooter, enemy], LOGIC_FRAME_TIMESTEP);
+        let _ = gl.update_combat(&[shooter, enemy], LOGIC_FRAME_TIMESTEP);
         (
             gl.comanche_cannon_residual_fires,
             gl.host_object(enemy).map_or(0.0, |e| e.health.current),

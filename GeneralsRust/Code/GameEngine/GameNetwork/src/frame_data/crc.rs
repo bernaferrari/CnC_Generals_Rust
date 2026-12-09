@@ -271,8 +271,9 @@ mod multiplayer_sync_tests {
         let mut frame_crc = FrameCRC::new(1);
         let crc = frame_crc.compute_command_crc(&[]);
 
-        // Should still produce a CRC (from frame number alone)
-        assert!(crc >= 0, "Empty command frame should have valid CRC");
+        // Should deterministically produce a non-zero CRC from the frame number alone
+        assert_eq!(crc, FrameCRC::new(1).compute_command_crc(&[]));
+        assert_ne!(crc, 0, "Empty command frame should have non-zero CRC");
     }
 
     #[test]

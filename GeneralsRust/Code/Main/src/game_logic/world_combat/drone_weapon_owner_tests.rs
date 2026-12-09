@@ -149,7 +149,7 @@ fn hellfire_projectileless_variant_consumes_once_and_deals_damage_at_impact_phas
     );
     // CPP AIM success enters FireWeapon; its body executes at the next real
     // update. Ordinary combat deliberately yields the admitted nested owner.
-    game.update_combat(&[SOURCE], 1.0 / 30.0);
+    let _ = game.update_combat(&[SOURCE], 1.0 / 30.0);
     game.tick_nested_attack_machines(&[SOURCE], 1.0, 30);
     assert_eq!(ammo(&game), Some(2));
     assert_eq!(
@@ -159,7 +159,7 @@ fn hellfire_projectileless_variant_consumes_once_and_deals_damage_at_impact_phas
     assert_eq!(health(&game), 100.0);
     assert_eq!(delayed(&game), 0);
     game.frame = 31;
-    game.update_combat(&[SOURCE], 1.0 / 30.0);
+    let _ = game.update_combat(&[SOURCE], 1.0 / 30.0);
     game.tick_nested_attack_machines(&[SOURCE], 31.0 / 30.0, 31);
     crate::game_logic::combat::drain_pending_projectiles(
         &mut game.combat_system,
@@ -182,7 +182,7 @@ fn hellfire_projectileless_variant_consumes_once_and_deals_damage_at_impact_phas
     assert_eq!(health(&game), 100.0);
     assert_eq!(delayed(&game), 1);
     game.frame = 32;
-    game.update_combat(&[SOURCE], 1.0 / 30.0);
+    let _ = game.update_combat(&[SOURCE], 1.0 / 30.0);
     game.tick_nested_attack_machines(&[SOURCE], 32.0 / 30.0, 32);
     crate::game_logic::combat::drain_pending_projectiles(
         &mut game.combat_system,

@@ -402,8 +402,7 @@ mod tests {
     }
 
     #[test]
-    #[test]
-    fn convert_fx_list_is_not_the_audio_event() {
+        fn convert_fx_list_is_not_the_audio_event() {
         assert_eq!(CAR_BOMB_CONVERT_FX_LIST, "FX_MakeCarBombSuccess");
         assert_eq!(CAR_BOMB_CONVERT_FX_SOUND, "TerroristCarBomb");
         assert_ne!(CAR_BOMB_CONVERT_AUDIO, CAR_BOMB_CONVERT_FX_SOUND);

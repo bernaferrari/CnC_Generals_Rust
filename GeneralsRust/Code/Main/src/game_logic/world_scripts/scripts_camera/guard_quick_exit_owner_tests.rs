@@ -483,7 +483,7 @@ fn actual_tunnel_sally_installs_and_suspends_owned_guard_overlay() {
     owner.host_object_mut(tunnel).unwrap().target = Some(enemy);
     // Admission uses actual TunnelContain/AITNGuard producer; acceptance below
     // drives the whole fixed-step boundary, not another support-only update.
-    owner.update_support_states(&[tunnel, id, enemy], 1.0 / 30.0);
+    let _ = owner.update_support_states(&[tunnel, id, enemy], 1.0 / 30.0);
     let admitted = observe(&owner, id);
     assert_eq!(owner.host_object(id).unwrap().contained_by, None);
     assert_eq!(admitted.state, AIState::Moving);

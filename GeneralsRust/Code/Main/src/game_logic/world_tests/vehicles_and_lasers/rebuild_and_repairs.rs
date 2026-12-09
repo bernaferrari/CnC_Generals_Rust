@@ -95,7 +95,7 @@ fn dozer_bored_mine_clear_assigns_enemy_mine() {
     }
 
     logic.frame = 1 + crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
-    logic.update_dozer_bored_repair();
+    let _ = logic.update_dozer_bored_repair();
     let d = logic.host_object(did).expect("d");
     assert!(logic.dozer_bored_mine_clear_events > 0);
     // Mine-clear engagement is decision-authority last-write (default on):

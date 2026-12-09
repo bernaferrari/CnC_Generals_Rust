@@ -2076,7 +2076,7 @@ fn construction_completion_refreshes_owned_control_bar_without_another_tick() {
     );
     assert_eq!(before.local_power_produced, 0);
     let frame = a.frame;
-    a.notify_structure_construction_complete(id);
+    let _ = a.notify_structure_construction_complete(id);
     assert_eq!(a.frame, frame);
     let after = PresentationFrame::try_build_from_logic(&mut a, 0).unwrap();
     assert_eq!(after.local_power_produced, 20);

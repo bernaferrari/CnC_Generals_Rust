@@ -32,7 +32,7 @@ impl GameLogic {
                     crate::game_logic::host_usa_pilot::HostDeathType::Toppled;
             }
             self.mark_destroyed_authority_aware(object_id, None);
-            self.mark_object_for_destruction_with_effects(object_id, None, effects);
+            let _ = self.mark_object_for_destruction_with_effects(object_id, None, effects);
         }
     }
 }

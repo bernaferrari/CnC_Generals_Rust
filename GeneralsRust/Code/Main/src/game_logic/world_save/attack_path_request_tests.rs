@@ -30,7 +30,7 @@ fn world(loaded: bool, target: Vec3) -> GameLogic {
 }
 
 fn resolve(world: &mut GameLogic) {
-    world.process_pathfind_queue();
+    let _ = world.process_pathfind_queue();
 }
 #[test]
 fn queued_attack_fallback_uses_receiver_ignore_after_snapshot() {

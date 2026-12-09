@@ -1703,7 +1703,7 @@ fn blocked_route_does_not_walk_the_click() {
     assert!(logic.unit_command_move_to_moving(scatter, to));
     assert!(logic.unit_command_tighten_to(tight, to));
     for _ in 0..4 {
-        logic.process_pathfind_queue();
+        let _ = logic.process_pathfind_queue();
     }
     for unit_id in [id, scatter, tight] {
         let unit = logic.host_object(unit_id).expect("mover");
@@ -1730,14 +1730,14 @@ fn blocked_route_does_not_walk_the_click() {
     if let Some(unit) = logic.host_object_mut(stun) {
         unit.shock.stun_frames = 0;
     }
-    logic.reissue_pending_moves();
+    let _ = logic.reissue_pending_moves();
     {
         let unit = logic.host_object(stun).expect("stun");
         assert!(unit.pending_move.is_none());
         assert!(unit.waiting_for_path);
         assert!(unit.movement.target_position.is_none());
     }
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     {
         let unit = logic.host_object(stun).expect("stun");
         let cells: Vec<_> = unit
@@ -1777,7 +1777,7 @@ fn blocked_route_does_not_walk_the_click() {
     }
     assert!(logic.unit_command_move_to_moving(packed, near));
     logic.frame = 0;
-    logic.reissue_pending_moves();
+    let _ = logic.reissue_pending_moves();
     let pack_ready_frame = {
         let unit = logic.host_object(packed).expect("packed");
         assert_eq!(unit.pending_move, Some(near));
@@ -1792,7 +1792,7 @@ fn blocked_route_does_not_walk_the_click() {
         assert!(ds.ready_frame > logic.frame);
         ds.ready_frame
     };
-    logic.reissue_pending_moves();
+    let _ = logic.reissue_pending_moves();
     {
         let unit = logic.host_object(packed).expect("still packing");
         let ds = unit.deploy_style.as_ref().expect("deploy style");
@@ -1813,7 +1813,7 @@ fn blocked_route_does_not_walk_the_click() {
             assert!(ready);
         }
     }
-    logic.reissue_pending_moves();
+    let _ = logic.reissue_pending_moves();
     {
         let unit = logic.host_object(packed).expect("ready");
         assert!(unit.pending_move.is_none());

@@ -80,7 +80,7 @@ fn unmapped_dozer_hp_gain_uses_energy_adjusted_build_time_frames() {
             let configured_power_factor = logic.production_power_factor_for_player(0);
 
             // Main host-authoritative production path; one elapsed second is 30 logic frames.
-            logic.update_construction(&[sid], 1.0);
+            let _ = logic.update_construction(&[sid], 1.0);
             let after = logic.host_object(sid).expect("site after");
             let progress = after.construction_percent - before.construction_percent;
             let health_gain = after.health.current - before.health.current;

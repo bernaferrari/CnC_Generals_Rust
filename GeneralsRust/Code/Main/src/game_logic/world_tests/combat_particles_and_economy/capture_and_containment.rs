@@ -1603,7 +1603,7 @@ fn loaded_combat_chinook_does_not_auto_gather() {
         assert!(chinook.add_occupant(infantry), "load troop");
     }
 
-    logic.update_support_states(&[chinook_id, source, infantry], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[chinook_id, source, infantry], 1.0 / 30.0);
 
     let cargo = logic
         .host_object(chinook_id)
@@ -1688,7 +1688,7 @@ fn supply_truck_force_wanting_reenters_gathering() {
         .unwrap()
         .init_shroud_grid(512.0, 512.0);
     logic.update_main_crate_vision();
-    logic.update_support_states(&[collector_id, source], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[collector_id, source], 1.0 / 30.0);
 
     let after = logic.host_object(collector_id).expect("truck after");
     assert_eq!(
@@ -1760,7 +1760,7 @@ fn worker_gather_arms_mine_clearing_detail() {
         assert!(!worker.test_weapon_condition(8));
     }
 
-    logic.update_support_states(&[worker_id, source], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[worker_id, source], 1.0 / 30.0);
 
     let worker = logic.host_object(worker_id).expect("worker after");
     assert!(
@@ -2111,7 +2111,7 @@ fn garrison_really_damaged_edge_ejects_occupants() {
     // GarrisonContain.cpp:1724-1732 orders every passenger out on the edge
     // (orderAllPassengersToExit(CMD_FROM_AI, FALSE)). That command enters
     // AI_EXIT; it does not unlink the occupant inside the damage callback.
-    game_logic.flush_pending_garrison_really_damaged_ejects();
+    let _ = game_logic.flush_pending_garrison_really_damaged_ejects();
 
     let infantry = game_logic.host_object(infantry_id).expect("infantry ordered");
     assert_eq!(infantry.contained_by, Some(bunker_id));
@@ -2350,7 +2350,7 @@ fn garrison_residual_fire_from_garrison_damages_nearby_enemy() {
         .map(|e| e.health.current)
         .unwrap_or(0.0);
 
-    game_logic.update_combat(&[infantry_id, bunker_id, enemy_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[infantry_id, bunker_id, enemy_id], 1.0 / 30.0);
 
     let enemy_hp_after = game_logic
         .host_object(enemy_id)

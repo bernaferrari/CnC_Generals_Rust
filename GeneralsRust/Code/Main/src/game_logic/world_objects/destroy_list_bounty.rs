@@ -142,7 +142,7 @@ impl GameLogic {
 
             // Defensive admission for residual after-death queue producers;
             // ordinary onDie/onDelete already consumed this registered latch.
-            self.unregister_tunnel_containment_with_effects(event.id, presentation_effects);
+            let _ = self.unregister_tunnel_containment_with_effects(event.id, presentation_effects);
             self.finish_building_sound(event.id);
             if let Some(cid) = self.objects.get(&event.id).and_then(|object| object.contained_by)
                 .filter(|cid| self.objects.get(cid).is_some_and(|container| {
@@ -552,7 +552,7 @@ mod tests {
             .host_object(uid)
             .map(|o| o.get_position())
             .expect("pos");
-        logic.mark_object_for_destruction(t1, None);
+        let _ = logic.mark_object_for_destruction(t1, None);
         logic.process_destroy_list();
         assert!(
             logic.tunnel_network.is_in_network(key, uid),
@@ -591,7 +591,7 @@ mod tests {
         }
         assert_eq!(logic.host_object(t3).unwrap().tunnel_system_key(), key);
         logic.tunnel_network.on_tunnel_created(key, t3);
-        logic.mark_object_for_destruction(t1, None);
+        let _ = logic.mark_object_for_destruction(t1, None);
         logic.process_destroy_list();
         let u = logic.host_object(uid).expect("rider lives");
         assert_eq!(
@@ -608,7 +608,7 @@ mod tests {
         let (mut logic, t1, _t2, uid, _key) = setup_two_tunnels_and_rider();
         logic.tunnel_network.stamp_contained_by_frame(uid, 0);
         logic.frame = 40;
-        logic.mark_object_for_destruction(t1, None);
+        let _ = logic.mark_object_for_destruction(t1, None);
         logic.process_destroy_list();
         assert_eq!(
             logic.tunnel_network.contained_by_frame(uid),
@@ -621,10 +621,10 @@ mod tests {
     fn last_tunnel_die_cave_in_kills_pool() {
         // C++ TunnelTracker.cpp:192-197 last tunnel destroyObject all contained.
         let (mut logic, t1, t2, uid, key) = setup_two_tunnels_and_rider();
-        logic.mark_object_for_destruction(t1, None);
+        let _ = logic.mark_object_for_destruction(t1, None);
         logic.process_destroy_list();
         assert!(logic.tunnel_network.is_in_network(key, uid));
-        logic.mark_object_for_destruction(t2, None);
+        let _ = logic.mark_object_for_destruction(t2, None);
         logic.process_destroy_list();
         assert_eq!(logic.tunnel_network.contain_count(key), 0);
         assert_eq!(logic.tunnel_network.cave_ins, 1);
@@ -720,7 +720,7 @@ mod tests {
         // hq-vsp1v: C++ removeFromContain → TunnelTracker::removeFromContain.
         let (mut logic, _t1, _t2, uid, key) = setup_two_tunnels_and_rider();
         assert_eq!(logic.tunnel_network.contain_count(key), 1);
-        logic.mark_object_for_destruction(uid, None);
+        let _ = logic.mark_object_for_destruction(uid, None);
         logic.process_destroy_list();
         assert!(
             !logic.tunnel_network.is_in_network(key, uid),
@@ -747,7 +747,7 @@ mod tests {
                 .structure_topple_data = Some(continuation);
         }
         let before = logic.tunnel_network.tunnels_destroyed;
-        logic.mark_object_for_destruction(first, None);
+        let _ = logic.mark_object_for_destruction(first, None);
         let dying = logic
             .host_object(first)
             .expect("entrance stays installed during onDie");
@@ -770,15 +770,15 @@ mod tests {
             logic.host_object(first).is_some(),
             "callbacks must precede deferred physical removal"
         );
-        logic.mark_object_for_destruction(first, None);
-        logic.destroy_object(first);
+        let _ = logic.mark_object_for_destruction(first, None);
+        let _ = logic.destroy_object(first);
         logic.process_destroy_list();
         assert!(logic.host_object(first).is_none());
         assert_eq!(logic.tunnel_network.tunnels_destroyed, before + 1);
         assert_eq!(logic.tunnel_network.cave_ins, 0);
         assert_eq!(logic.tunnel_network.contain_count(key), 1);
 
-        logic.mark_object_for_destruction(second, None);
+        let _ = logic.mark_object_for_destruction(second, None);
         assert!(logic.host_object(second).unwrap().status.on_die_started);
         assert!(logic.tunnel_network.tunnel_ids_for(key).is_empty());
         assert_eq!(logic.tunnel_network.contain_count(key), 0);
@@ -791,8 +791,8 @@ mod tests {
         assert!(child.status.destroyed);
         assert!(!child.status.on_die_started);
         assert_eq!(child.contained_by, None);
-        logic.mark_object_for_destruction(second, None);
-        logic.destroy_object(second);
+        let _ = logic.mark_object_for_destruction(second, None);
+        let _ = logic.destroy_object(second);
         logic.process_destroy_list();
         assert!(logic.host_object(second).is_none());
         assert!(logic.host_object(rider).is_none());
@@ -915,7 +915,7 @@ End
         // hq-yz6vy: amphibious / out-of-grid hull — infantry cannot stand → kill.
         let (mut logic, transport, rider) =
             setup_zero_damage_transport(false, glam::Vec3::new(10_000.0, 0.0, 10_000.0));
-        logic.mark_object_for_destruction(transport, None);
+        let _ = logic.mark_object_for_destruction(transport, None);
         logic.process_destroy_list();
         let r = logic.host_object(rider);
         let dead = r.is_none() || r.is_some_and(|o| !o.is_alive() || o.status.destroyed);
@@ -930,7 +930,7 @@ End
         // C++ isSpecificRiderFreeToExit: airborne hull always returns TRUE.
         let (mut logic, transport, rider) =
             setup_zero_damage_transport(true, glam::Vec3::new(10_000.0, 40.0, 10_000.0));
-        logic.mark_object_for_destruction(transport, None);
+        let _ = logic.mark_object_for_destruction(transport, None);
         logic.process_destroy_list();
         let r = logic.host_object(rider).expect("rider stays in world");
         assert!(r.is_alive(), "airborne hull must eject living riders");
@@ -970,7 +970,7 @@ End
             r.next_mood_check_time = 9999;
             r.randomly_offset_mood_check = false;
         }
-        logic.mark_object_for_destruction_with_effects(
+        let _ = logic.mark_object_for_destruction_with_effects(
             transport,
             None,
             &mut crate::game_logic::ScriptPresentationEffects {
@@ -1116,7 +1116,7 @@ End
         assert_eq!(logic.get_player(1).unwrap().statistics.units_lost(), 1);
 
         let gla_lost = logic.get_player(2).unwrap().statistics.units_lost();
-        logic.mark_object_for_destruction(sold, None);
+        let _ = logic.mark_object_for_destruction(sold, None);
         logic.process_destroy_list();
         assert_eq!(
             logic.get_player(2).unwrap().statistics.units_lost(),

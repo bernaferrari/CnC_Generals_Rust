@@ -760,7 +760,7 @@ impl AIPlayer {
                 unit.is_final_goal = true;
             }
             if game_logic.assign_unit_path(obj_id, other_pos, &[]) {
-                game_logic.set_ai_state_decision_aware_for_ai(obj_id, AIState::Moving);
+                let _ = game_logic.set_ai_state_decision_aware_for_ai(obj_id, AIState::Moving);
             } else if let Some(unit) = game_logic.objects.get_mut(&obj_id) {
                 unit.move_to(
                     other_pos,
@@ -768,14 +768,14 @@ impl AIPlayer {
                     &mut game_logic.movement_events.writer(game_logic.frame),
                     &mut crate::game_logic::ObjectAudio::queue(&mut game_logic.queued_audio_events),
                 );
-                game_logic.set_ai_state_decision_aware_for_ai(obj_id, AIState::Moving);
+                let _ = game_logic.set_ai_state_decision_aware_for_ai(obj_id, AIState::Moving);
             }
             return;
         }
         if let Some(unit) = game_logic.host_object_mut(obj_id) {
             unit.target = other_target;
         }
-        game_logic.set_ai_state_decision_aware_for_ai(obj_id, other_state);
+        let _ = game_logic.set_ai_state_decision_aware_for_ai(obj_id, other_state);
     }
 
     /// Apply leftover OnCreate script intent to live host members.

@@ -98,7 +98,7 @@ impl GameLogic {
                 if destroyed {
                     any_destroyed = true;
                     let team = v.team;
-                    self.mark_object_for_destruction_with_effects(
+                    let _ = self.mark_object_for_destruction_with_effects(
                         vid,
                         Some(team),
                         presentation_effects,
@@ -198,7 +198,7 @@ impl GameLogic {
                 hits = 1;
                 if destroyed {
                     any_destroyed = true;
-                    self.mark_object_for_destruction_with_effects(
+                    let _ = self.mark_object_for_destruction_with_effects(
                         tid,
                         source_team,
                         presentation_effects,

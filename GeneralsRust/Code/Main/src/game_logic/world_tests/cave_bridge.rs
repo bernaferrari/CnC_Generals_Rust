@@ -227,7 +227,7 @@ fn last_cave_destroy_caves_in_instead_of_eject() {
         c.health.current = 0.0;
         c.status.destroyed = true;
     }
-    logic.mark_object_for_destruction(a, None);
+    let _ = logic.mark_object_for_destruction(a, None);
     logic.process_destroy_list();
     assert_eq!(logic.cave_system.cave_ins, 1);
     assert_eq!(logic.cave_system.cave_in_kills, 1);
@@ -263,7 +263,7 @@ fn occupant_death_leaves_cave_system_pool_and_reverts_team() {
     if let Some(c) = logic.host_object_mut(a) {
         let _ = c.add_occupant(unit);
     }
-    logic.mark_object_for_destruction(unit, None);
+    let _ = logic.mark_object_for_destruction(unit, None);
     logic.process_destroy_list();
     assert!(
         !logic.cave_system.is_in_network(7, unit),
@@ -424,7 +424,7 @@ fn bridge_rubble_restamps_and_splat_kills() {
     if let Some(b) = logic.host_object_mut(bid) {
         b.health.current = 0.0;
     }
-    logic.sync_host_bridge_rubble_and_scaffolds();
+    let _ = logic.sync_host_bridge_rubble_and_scaffolds();
     let unit = logic.host_object(uid).expect("unit");
     assert!(unit.health.current <= 0.0 || unit.status.destroyed);
     assert_eq!(unit.status.death_type, HostDeathType::Splatted);
@@ -486,7 +486,7 @@ fn bridge_scaffold_pose_uses_receiving_world_after_same_id_attachment_mismatch()
     );
 
     for _ in 0..300 {
-        receiving.sync_host_bridge_rubble_and_scaffolds();
+        let _ = receiving.sync_host_bridge_rubble_and_scaffolds();
         if receiving.host_object(scaffold_id).unwrap().get_position().x > -19.0 {
             break;
         }
@@ -622,7 +622,7 @@ fn repair_complete_removes_scaffolding() {
         assert!(object.health.current > 0.0);
     }
     for _ in 0..2048 {
-        logic.sync_host_bridge_rubble_and_scaffolds();
+        let _ = logic.sync_host_bridge_rubble_and_scaffolds();
         logic.process_destroy_list();
         if scaffold_ids
             .iter()
@@ -680,7 +680,7 @@ fn rubble_span_is_repairable() {
     logic
         .apply_owned_healing(t0, t0_max * 0.25, None)
         .expect("receiving tower heal");
-    logic.sync_host_bridge_rubble_and_scaffolds();
+    let _ = logic.sync_host_bridge_rubble_and_scaffolds();
     let span_obj = logic.host_object(span).expect("mirrored span");
     assert!(
         span_obj.health.current > 0.0,
@@ -709,7 +709,7 @@ fn tower_damage_and_heal_mirror_to_span_and_siblings() {
             &crate::game_logic::object::DamageHitContext::default(),
         )
         .expect("receiving tower damage");
-    logic.sync_host_bridge_rubble_and_scaffolds();
+    let _ = logic.sync_host_bridge_rubble_and_scaffolds();
     let span_hp = logic.host_object(span).expect("span").health.current;
     let t1_hp = logic.host_object(t1).expect("t1").health.current;
     assert!(
@@ -724,7 +724,7 @@ fn tower_damage_and_heal_mirror_to_span_and_siblings() {
     logic
         .apply_owned_healing(t0, t0_max * 0.25, None)
         .expect("receiving tower healing");
-    logic.sync_host_bridge_rubble_and_scaffolds();
+    let _ = logic.sync_host_bridge_rubble_and_scaffolds();
     let span_healed = logic.host_object(span).expect("span").health.current;
     let t1_healed = logic.host_object(t1).expect("t1").health.current;
     assert!(
@@ -754,7 +754,7 @@ fn killing_tower_collapses_span_and_span_death_kills_towers() {
             &crate::game_logic::object::DamageHitContext::default(),
         )
         .expect("receiving tower lethal damage");
-    logic.sync_host_bridge_rubble_and_scaffolds();
+    let _ = logic.sync_host_bridge_rubble_and_scaffolds();
     let span_obj = logic.host_object(span).expect("span");
     let t1_obj = logic.host_object(t1).expect("t1");
     assert!(
@@ -774,7 +774,7 @@ fn killing_tower_collapses_span_and_span_death_kills_towers() {
         crate::game_logic::combat::DamageType::Unresistable,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal,
     );
-    logic.sync_host_bridge_rubble_and_scaffolds();
+    let _ = logic.sync_host_bridge_rubble_and_scaffolds();
     let t0_obj = logic.host_object(t0).expect("t0");
     let t1_obj = logic.host_object(t1).expect("t1");
     assert!(

@@ -50,7 +50,7 @@ fn fixture() -> Fixture {
         .create_object("KeptSaveBridge", Team::USA, Vec3::new(90.0, 0.0, 0.0))
         .unwrap();
     // Existing production dispatch selects KeepObject, without authoring its flags.
-    logic.mark_object_for_destruction(kept, None);
+    let _ = logic.mark_object_for_destruction(kept, None);
     let husk = logic.host_object(kept).unwrap();
     assert!(husk.status.on_die_started);
     assert!(husk.status.keep_as_rubble && husk.status.effectively_dead);

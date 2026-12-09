@@ -243,7 +243,7 @@ fn sentry_drone_residual_detect_and_auto_fire() {
 
     // Without gun: no auto-fire residual.
     game_logic.frame = 2;
-    game_logic.update_combat(&[sentry_id, stealth_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[sentry_id, stealth_id], LOGIC_FRAME_TIMESTEP);
     assert!(
         game_logic.sentry_drone_residual_auto_fires() == 0,
         "fail-closed: unarmed sentry must not auto-fire"
@@ -404,7 +404,7 @@ fn sentry_drone_residual_detect_and_auto_fire() {
     game_logic.health_events.clear_damage();
 
     game_logic.set_current_frame(30);
-    game_logic.update_combat(&[sentry_id, stealth_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[sentry_id, stealth_id], LOGIC_FRAME_TIMESTEP);
 
     assert!(
         game_logic
@@ -434,7 +434,7 @@ fn sentry_drone_residual_detect_and_auto_fire() {
     // One frame before the C++ timer boundary remains packed.
     game_logic.set_current_frame(59);
     game_logic.tick_deploy_style_updates();
-    game_logic.update_combat(&[sentry_id, stealth_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[sentry_id, stealth_id], LOGIC_FRAME_TIMESTEP);
     assert_eq!(
         game_logic.host_object(stealth_id).unwrap().health.current,
         enemy_hp_before,
@@ -646,7 +646,7 @@ fn sentry_drone_residual_skips_non_sentry_units() {
     }
 
     game_logic.set_current_frame(10);
-    game_logic.update_combat(&[tank_id, enemy_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[tank_id, enemy_id], LOGIC_FRAME_TIMESTEP);
     assert!(
         game_logic.sentry_drone_residual_auto_fires() == 0,
         "fail-closed: ordinary tank must not use Sentry auto-fire residual"
@@ -862,14 +862,14 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
         Some(damage_target_id),
         "actual mood scan must select the Vehicle"
     );
-    game_logic.update_combat(&[hf_id, damage_target_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[hf_id, damage_target_id], LOGIC_FRAME_TIMESTEP);
     game_logic.tick_nested_attack_machines(&[hf_id], 40.0 / 30.0, 40);
     assert_eq!(
         game_logic.hellfire_drone_residual_auto_fires, 0,
         "AIM transition must not fire its next state's body early"
     );
     game_logic.frame = 41;
-    game_logic.update_combat(&[hf_id, damage_target_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[hf_id, damage_target_id], LOGIC_FRAME_TIMESTEP);
     game_logic.tick_nested_attack_machines(&[hf_id], 41.0 / 30.0, 41);
     crate::game_logic::combat::drain_pending_projectiles(
         &mut game_logic.combat_system,
@@ -1081,7 +1081,7 @@ fn hellfire_scatter_misses_infantry_residual() {
                 "actual idle mood scan must select Infantry"
             );
         }
-        logic.update_combat(&[hf, inf], LOGIC_FRAME_TIMESTEP);
+        let _ = logic.update_combat(&[hf, inf], LOGIC_FRAME_TIMESTEP);
         logic.tick_nested_attack_machines(&[hf], logic.frame as f32 / 30.0, logic.frame);
         crate::game_logic::combat::drain_pending_projectiles(
             &mut logic.combat_system,
@@ -1108,13 +1108,13 @@ fn hellfire_scatter_misses_infantry_residual() {
         }
     }
     // Remove infantry so acquire prefers tank.
-    logic.mark_object_for_destruction(inf, None);
+    let _ = logic.mark_object_for_destruction(inf, None);
     logic.process_destroy_list();
     let hp_before = logic.host_object(tank).unwrap().health.current;
     for f in 100..160u64 {
         logic.set_current_frame(f);
         let _ = logic.try_mood_auto_acquire(hf);
-        logic.update_combat(&[hf, tank], LOGIC_FRAME_TIMESTEP);
+        let _ = logic.update_combat(&[hf, tank], LOGIC_FRAME_TIMESTEP);
         logic.tick_nested_attack_machines(&[hf], logic.frame as f32 / 30.0, logic.frame);
         crate::game_logic::combat::drain_pending_projectiles(
             &mut logic.combat_system,

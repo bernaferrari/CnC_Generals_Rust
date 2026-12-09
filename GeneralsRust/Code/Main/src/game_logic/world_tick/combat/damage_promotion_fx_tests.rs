@@ -268,7 +268,7 @@ fn ordinary_hit(world: &mut GameLogic, source: ObjectId, victim: ObjectId) {
         take_dispatched_armor_damage_fx().is_empty(),
         "no setup impact FX"
     );
-    world.update_combat(&[source], 1.0 / 30.0);
+    let _ = world.update_combat(&[source], 1.0 / 30.0);
     // Actual accepted normal-shot control, not a direct private damage call.
     let shooter = &world.objects[&source];
     assert_eq!(shooter.weapon.as_ref().unwrap().ammo, Some(7));
@@ -534,7 +534,7 @@ fn normal_ground_kill_promotion_is_visible_to_damage_fx() {
                 take_dispatched_armor_damage_fx().is_empty(),
                 "no setup impact FX"
             );
-            world.update_combat(&[source], 1.0 / 30.0);
+            let _ = world.update_combat(&[source], 1.0 / 30.0);
             let shooter = &world.objects[&source];
             assert_eq!(shooter.weapon.as_ref().unwrap().ammo, Some(7));
             assert_eq!(shooter.weapon_discharge_marker().logic_frame, 100);
@@ -652,7 +652,7 @@ fn normal_ground_without_victim_commits_exactly_one_discharge() {
                 "actual ground impact has no victim"
             );
             assert!(take_dispatched_armor_damage_fx().is_empty());
-            world.update_combat(&[source], 1.0 / 30.0);
+            let _ = world.update_combat(&[source], 1.0 / 30.0);
             let shooter = &world.objects[&source];
             assert_eq!(
                 shooter.weapon.as_ref().unwrap().ammo,

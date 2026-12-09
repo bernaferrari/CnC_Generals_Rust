@@ -324,7 +324,7 @@ impl GameLogic {
         );
 
         for (vid, killer) in destroy_ids {
-            self.mark_object_for_destruction_with_effects(vid, Some(killer), effects);
+            let _ = self.mark_object_for_destruction_with_effects(vid, Some(killer), effects);
         }
         Ok(true)
     }
@@ -966,7 +966,7 @@ impl GameLogic {
             o.booby_trap_special = false;
             o.booby_trap_attached_to = None;
         }
-        self.mark_object_for_destruction_with_effects(charge_id, None, effects);
+        let _ = self.mark_object_for_destruction_with_effects(charge_id, None, effects);
     }
 
     /// C++ StickyBombUpdate residual for BoobyTrap SpecialObject.
@@ -1636,7 +1636,7 @@ impl GameLogic {
                 }
             }
             for (vid, killer) in destroy_ids {
-                self.mark_object_for_destruction_with_effects(vid, Some(killer), effects);
+                let _ = self.mark_object_for_destruction_with_effects(vid, Some(killer), effects);
             }
             (blast_hits, blast_damage)
         } else {
@@ -1732,7 +1732,7 @@ impl GameLogic {
             }
 
             for (id, killer_team) in destroy_ids {
-                self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
+                let _ = self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
             }
 
             if plan.place_scorch {
@@ -2725,7 +2725,7 @@ impl GameLogic {
             if let Some(pid) = producer {
                 self.countermeasures.retire_flare(pid, id);
             }
-            self.mark_object_for_destruction_with_effects(id, None, effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, None, effects);
         }
     }
 

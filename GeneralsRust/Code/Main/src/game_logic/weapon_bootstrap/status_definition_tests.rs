@@ -230,7 +230,7 @@ fn accepted_status_hit(name: &str, status: &str, expected: bool) {
         Some(target),
         "public attack order accepted"
     );
-    world.update_combat(&[source], 1.0 / 30.0);
+    let _ = world.update_combat(&[source], 1.0 / 30.0);
     assert!(
         world.objects[&source]
             .weapon
@@ -318,7 +318,7 @@ fn accepted_actual_avenger_status_hit(name: &str, expected_paint: bool) {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     assert_eq!(source_obj.target, Some(target));
-    world.update_combat(&[source], 1.0 / 30.0);
+    let _ = world.update_combat(&[source], 1.0 / 30.0);
     assert!(
         world.objects[&source]
             .weapon

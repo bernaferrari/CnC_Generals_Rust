@@ -930,7 +930,7 @@ fn skirmish_starts_one_structure_with_a_live_dozer_assignment() {
     // A frame-0 newTask stamps m_taskOrderFrame 0, which
     // DozerAIUpdate::getMostRecentCommand's strict `>` never selects.
     logic.update_with_dt(1.0 / LOGIC_FRAMES_PER_SECOND);
-    ai.process_building_queue(&mut logic, 0.0);
+    let _ = ai.process_building_queue(&mut logic, 0.0);
 
     let structure_id = ai.building_queue[0]
         .object_id
@@ -958,7 +958,7 @@ fn skirmish_starts_one_structure_with_a_live_dozer_assignment() {
     logic.destroy_object(dozer_id).unwrap();
     logic.process_destroy_list();
     assert!(logic.host_object(dozer_id).is_none());
-    ai.process_building_queue(&mut logic, 0.1);
+    let _ = ai.process_building_queue(&mut logic, 0.1);
     let replacement = logic
         .host_object(replacement_id)
         .expect("replacement assigned");
@@ -1045,7 +1045,7 @@ fn lost_dozer_queues_priority_command_center_replacement() {
 
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     ai.add_building("AmericaBarracks", Vec3::new(180.0, 0.0, 0.0), 1);
-    ai.process_building_queue(&mut logic, 0.0);
+    let _ = ai.process_building_queue(&mut logic, 0.0);
 
     assert_eq!(
         ai.team_queue.len(),
@@ -1075,7 +1075,7 @@ fn lost_dozer_queues_priority_command_center_replacement() {
     );
     assert_eq!(logic.get_player(2).unwrap().resources.supplies, 5_000);
 
-    ai.process_building_queue(&mut logic, 1.0);
+    let _ = ai.process_building_queue(&mut logic, 1.0);
     assert_eq!(
         ai.team_queue.len(),
         1,
@@ -1183,10 +1183,10 @@ fn aidata_rebuild_delay_gates_destroyed_structure() {
         b.destroyed_at_time = Some(5.0);
     }
     // Before delay: queue must not start rebuild.
-    ai.process_building_queue(&mut logic, 5.0 + AIPlayer::REBUILD_DELAY_SECONDS - 0.1);
+    let _ = ai.process_building_queue(&mut logic, 5.0 + AIPlayer::REBUILD_DELAY_SECONDS - 0.1);
     assert!(ai.building_queue[0].object_id.is_none());
     // After delay: may start (if create_object_under_construction succeeds).
-    ai.process_building_queue(&mut logic, 5.0 + AIPlayer::REBUILD_DELAY_SECONDS);
+    let _ = ai.process_building_queue(&mut logic, 5.0 + AIPlayer::REBUILD_DELAY_SECONDS);
     // Either started (object_id Some) or still none if construction API refused —
     // destroyed_at_time must clear only on successful start.
     if ai.building_queue[0].object_id.is_some() {
@@ -1265,7 +1265,7 @@ fn economic_update_does_not_invent_random_supply_or_power_pads() {
     ai.add_building("AmericaBarracks", Vec3::ZERO, 1);
     let before = ai.building_queue.len();
     ai.next_building_time = 0.0;
-    ai.update_economic_management(&mut logic, 0.0);
+    let _ = ai.update_economic_management(&mut logic, 0.0);
     assert_eq!(
         ai.building_queue.len(),
         before,
@@ -2741,7 +2741,7 @@ fn obstructed_pad_wiggles_to_first_legal_spiral_spot() {
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     ai.add_building("WiggleStructure", pad, 1);
 
-    ai.process_building_queue(&mut logic, 0.0);
+    let _ = ai.process_building_queue(&mut logic, 0.0);
 
     let structure_id = ai.building_queue[0]
         .object_id
@@ -3179,14 +3179,14 @@ fn process_building_queue_skips_automatic_layout_pads() {
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     ai.add_layout_building("TestStrategyCenter", Vec3::new(64.0, 0.0, 0.0), 3);
     ai.add_layout_building("TestAirfield", Vec3::new(128.0, 0.0, 0.0), 3);
-    ai.process_building_queue(&mut logic, 0.0);
+    let _ = ai.process_building_queue(&mut logic, 0.0);
     assert!(
         ai.building_queue.iter().all(|b| b.object_id.is_none()),
         "automatic layout pads must not start"
     );
 
     assert!(ai.build_specific_ai_building("TestStrategyCenter"));
-    ai.process_building_queue(&mut logic, 0.1);
+    let _ = ai.process_building_queue(&mut logic, 0.1);
     assert!(
         ai.building_queue[0].object_id.is_some(),
         "scripted priority stamp must start that pad"

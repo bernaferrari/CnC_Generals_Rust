@@ -254,7 +254,7 @@ fn query_clone_is_inert_and_readmission_requires_completed_retirement() {
         ),
         None
     );
-    world.destroy_object(owner_id);
+    let _ = world.destroy_object(owner_id);
     world.process_destroy_list();
     world.try_admit_host_object(replacement).unwrap();
     assert_eq!(
@@ -292,7 +292,7 @@ fn destroyed_and_recreated_docker_does_not_keep_its_old_slot() {
     };
     assert_eq!(query_waiter(&mut world), None);
 
-    world.destroy_object(destroyed_id);
+    let _ = world.destroy_object(destroyed_id);
     world.process_destroy_list();
     assert!(world.host_object(destroyed_id).is_none());
     assert_eq!(query_waiter(&mut world), Some(dock));
@@ -312,7 +312,7 @@ fn destroyed_dock_drops_its_object_owned_queue() {
     );
     assert!(world.host_dock_approach_queues.has_dock(dock));
 
-    world.destroy_object(dock);
+    let _ = world.destroy_object(dock);
     world.process_destroy_list();
     assert!(world.host_object(dock).is_none());
     assert!(
@@ -409,7 +409,7 @@ fn setter_only_dock_retask_releases_active_docker_side_effects_per_world() {
     make_gathering(&mut world_a, dock_a, waiter_a);
     // The normal mutable support-state update flushes callback epochs
     // even if no new docker queries this module this frame.
-    world_a.update_support_states(&[], 1.0 / 30.0);
+    let _ = world_a.update_support_states(&[], 1.0 / 30.0);
 
     let dock_after_a = world_a.host_object(dock_a).unwrap();
     let active_after_a = world_a.host_object(active_a).unwrap();

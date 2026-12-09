@@ -1493,8 +1493,8 @@ fn america_parachute_land_releases_hijacker() {
 
     // Sink until ground collide residual (freefall + open + land).
     for _ in 0..200 {
-        logic.tick_eject_parachute_residual(chute_id);
-        logic.tick_eject_parachute_residual(hid);
+        let _ = logic.tick_eject_parachute_residual(chute_id);
+        let _ = logic.tick_eject_parachute_residual(hid);
         if !logic
             .objects
             .get(&chute_id)
@@ -1605,8 +1605,8 @@ fn parachute_land_use_spawn_rally_point_walks_factory_exit() {
     }
 
     for _ in 0..200 {
-        logic.tick_eject_parachute_residual(chute_id);
-        logic.tick_eject_parachute_residual(rider_id);
+        let _ = logic.tick_eject_parachute_residual(chute_id);
+        let _ = logic.tick_eject_parachute_residual(rider_id);
         if logic
             .objects
             .get(&rider_id)
@@ -1724,8 +1724,8 @@ fn parachute_land_without_spawn_rally_idles_at_lz() {
     }
 
     for _ in 0..200 {
-        logic.tick_eject_parachute_residual(chute_id);
-        logic.tick_eject_parachute_residual(rider_id);
+        let _ = logic.tick_eject_parachute_residual(chute_id);
+        let _ = logic.tick_eject_parachute_residual(rider_id);
         if logic
             .objects
             .get(&rider_id)
@@ -1797,7 +1797,7 @@ fn america_parachute_empty_dies_midair_after_rider_loss() {
             fixture_partition_h,
         );
     }
-    logic.tick_eject_parachute_residual(chute_id);
+    let _ = logic.tick_eject_parachute_residual(chute_id);
     assert!(
         logic.objects[&chute_id].is_alive() && !logic.objects[&chute_id].status.destroyed,
         "occupied chute must stay alive mid-air"
@@ -1810,7 +1810,7 @@ fn america_parachute_empty_dies_midair_after_rider_loss() {
         h.status.destroyed = true;
         h.status.effectively_dead = true;
     }
-    logic.tick_eject_parachute_residual(chute_id);
+    let _ = logic.tick_eject_parachute_residual(chute_id);
     let chute_gone = logic
         .objects
         .get(&chute_id)
@@ -2745,7 +2745,7 @@ fn crate_death_uses_receiving_world_definitions_after_reset() {
             victim.health.current = 0.0;
             victim.status.destroyed = true;
             world.objects.insert(id, victim);
-            world.mark_object_for_destruction(id, None);
+            let _ = world.mark_object_for_destruction(id, None);
             world.process_destroy_list();
             assert!(!world.objects.contains_key(&id));
         });
@@ -2819,7 +2819,7 @@ fn create_crate_die_spawns_salvage_and_notifies_ai() {
         o
     });
 
-    logic.mark_object_for_destruction(vid, Some(Team::China));
+    let _ = logic.mark_object_for_destruction(vid, Some(Team::China));
     logic.process_destroy_list();
 
     // Victim gone
@@ -2868,7 +2868,7 @@ fn create_crate_die_skips_allied_players_not_same_faction() {
         o.status.destroyed = true;
         o
     });
-    logic.mark_object_for_destruction(vid, Some(Team::China));
+    let _ = logic.mark_object_for_destruction(vid, Some(Team::China));
     logic.process_destroy_list();
     assert_eq!(
         logic.host_money_crates.crate_count(),
@@ -2908,7 +2908,7 @@ fn create_crate_die_allows_ffa_same_faction_kill() {
         o.status.destroyed = true;
         o
     });
-    logic.mark_object_for_destruction(vid, Some(Team::USA));
+    let _ = logic.mark_object_for_destruction(vid, Some(Team::USA));
     logic.process_destroy_list();
     assert!(
         logic.host_money_crates.crate_count() >= 1,
@@ -2936,7 +2936,7 @@ fn create_crate_die_skips_non_salvager_for_salvage_crate() {
         o.status.destroyed = true;
         o
     });
-    logic.mark_object_for_destruction(vid, Some(Team::China));
+    let _ = logic.mark_object_for_destruction(vid, Some(Team::China));
     logic.process_destroy_list();
     assert_eq!(
         logic.host_money_crates.crate_count(),
@@ -3163,7 +3163,7 @@ fn guarding_interrupts_to_last_attacker() {
     logic.objects.insert(eid, e);
 
     logic.objects.get_mut(&gid).unwrap().last_damage_source = Some(eid);
-    logic.update_support_states(&[gid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     let g = &logic.objects[&gid];
     assert_eq!(
         g.target,

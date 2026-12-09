@@ -90,7 +90,7 @@ fn same_faction_owner_change_idles_and_orders_exit_only_in_receiving_world() {
         .host_object_ownership_partition_mut(transport)
         .unwrap();
     object.set_team_and_owner_with_partition_owner(Team::USA, Some(2), events, partition);
-    world.on_capture_object_owned(transport, Team::USA, Team::USA, true);
+    let _ = world.on_capture_object_owned(transport, Team::USA, Team::USA, true);
     assert_eq!(world.objects[&transport].ai_state(), AIState::Idle);
     assert!(world.objects[&transport].transport_movement().pending_evacuate);
     assert_eq!(world.objects[&passenger].contained_by, Some(transport));
@@ -109,7 +109,7 @@ fn same_owner_unit_team_callback_preserves_orders_without_scoring_or_evacuation(
         .get_mut(&transport)
         .unwrap()
         .set_script_unsellable(true);
-    world.on_capture_object_owned(transport, Team::USA, Team::USA, false);
+    let _ = world.on_capture_object_owned(transport, Team::USA, Team::USA, false);
     assert_eq!(world.objects[&transport].ai_state(), AIState::Moving);
     assert!(!world.objects[&transport].transport_movement().pending_evacuate);
     assert_eq!(world.objects[&passenger].contained_by, Some(transport));
@@ -136,7 +136,7 @@ fn ordinary_garrison_on_capture_keeps_occupants_but_defect_kicks_them_immediatel
     let (mut world, garrison, passenger) = garrison_world();
     let (object, events, partition) = world.host_object_ownership_partition_mut(garrison).unwrap();
     object.set_team_and_owner_with_partition_owner(Team::USA, Some(2), events, partition);
-    world.on_capture_object_owned(garrison, Team::USA, Team::USA, true);
+    let _ = world.on_capture_object_owned(garrison, Team::USA, Team::USA, true);
     assert_eq!(world.objects[&garrison].contained_units(), vec![passenger]);
     assert_eq!(world.objects[&passenger].contained_by, Some(garrison));
     assert_eq!(world.objects[&passenger].ai_state(), AIState::Garrisoned);

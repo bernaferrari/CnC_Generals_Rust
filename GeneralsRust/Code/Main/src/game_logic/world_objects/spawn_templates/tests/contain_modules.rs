@@ -151,7 +151,7 @@ End
     }
 
     logic.frame = 10;
-    logic.update_support_states(&[unit], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[unit], 1.0 / 30.0);
     assert_eq!(
         logic.host_object(unit).and_then(|o| o.contained_by),
         Some(pad)
@@ -168,7 +168,7 @@ End
 
     for _ in 0..60 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_support_states(&[unit], 1.0 / 30.0);
+        let _ = logic.update_support_states(&[unit], 1.0 / 30.0);
     }
     let after = logic.host_object(unit).expect("unit after heal");
     assert!(
@@ -210,7 +210,7 @@ End
         .map(|o| o.health.current)
         .unwrap_or(0.0);
     logic.frame = logic.frame.saturating_add(1);
-    logic.update_support_states(&[rider], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[rider], 1.0 / 30.0);
     let after_tunnel = logic
         .host_object(rider)
         .map(|o| o.health.current)
@@ -700,7 +700,7 @@ End
         .tunnel_network
         .stamp_contained_by_frame(unit, logic.frame);
     logic.frame = logic.frame.saturating_add(1);
-    logic.update_support_states(&[unit], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[unit], 1.0 / 30.0);
     let after = logic
         .host_object(unit)
         .map(|o| o.health.current)

@@ -1145,7 +1145,7 @@ impl GameLogic {
                 o.status.effectively_dead = true;
             }
             self.objects.replace_laser_beam(sid, None);
-            self.mark_object_for_destruction_with_effects(sid, None, effects);
+            let _ = self.mark_object_for_destruction_with_effects(sid, None, effects);
         }
         self.weapon_lasers
             .retain(|laser| laser.from_id != producer_id);
@@ -2458,7 +2458,7 @@ impl GameLogic {
                     &mut self.queued_audio_events,
                 ));
                 let previous_id = previous.id;
-                drop(previous);
+                let _ = previous;
                 self.set_ai_state_decision_aware_with_effects(previous_id, AIState::Idle, effects)?;
                 if !same_previous(self, previous_id) || !same_container(self) || !same_rider(self) {
                     return Ok(false);
@@ -3032,7 +3032,7 @@ impl GameLogic {
             object.model_condition_bits &= !(1u128 << unpacking_model_bit());
             object.model_condition_bits |= 1u128 << raising_flag_model_bit();
         }
-        drop(object);
+        let _ = object;
         if lotus {
             self.leftover_sa_set_pack_model(object_id, false, false, true);
             let prep_frames =
@@ -3658,7 +3658,7 @@ impl GameLogic {
                                     &mut self.queued_audio_events,
                                 ),
                             );
-                            drop(object);
+                            let _ = object;
                             self.queue_hacker_disable_pack_unpack_sound(object_id, false);
                         }
                     }

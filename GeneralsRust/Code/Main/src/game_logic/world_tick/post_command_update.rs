@@ -180,13 +180,13 @@ impl GameLogic {
     ) -> GameLogicResult<()> {
         match update {
             RecurringUpdate::Construction => {
-                self.update_construction_with_effects(object_ids, dt, ui);
+                let _ = self.update_construction_with_effects(object_ids, dt, ui);
             }
             RecurringUpdate::DozerBoredRepair => {
-                self.update_dozer_bored_repair();
+                let _ = self.update_dozer_bored_repair();
             }
             RecurringUpdate::RebuildHoles => {
-                self.update_rebuild_holes_with_effects(ui);
+                let _ = self.update_rebuild_holes_with_effects(ui);
             }
             RecurringUpdate::Movement => {
                 // C++ AIUpdate updates the active state before

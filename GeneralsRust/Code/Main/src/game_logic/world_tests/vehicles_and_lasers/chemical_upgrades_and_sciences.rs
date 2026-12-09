@@ -136,13 +136,13 @@ fn camo_netting_upgrade_stealths_gla_structures() {
         "structure must receive CamoNetting tag"
     );
     let cloak_at = cc.stealth_update.allowed_frame;
-    drop(cc);
+    let _ = cc;
     let tunnel = game_logic.host_object(tunnel_id).expect("tunnel");
     assert!(
         tunnel.innate_stealth && !tunnel.status.stealthed,
         "Tunnel Network CAN_STEALTH after CamoNetting; StealthDelay not elapsed"
     );
-    drop(tunnel);
+    let _ = tunnel;
     game_logic.frame = cloak_at.max(game_logic.frame);
     game_logic.update_stealth_and_detection().unwrap();
     assert!(

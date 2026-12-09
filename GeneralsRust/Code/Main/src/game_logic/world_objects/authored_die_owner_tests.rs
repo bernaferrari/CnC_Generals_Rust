@@ -501,7 +501,7 @@ fn retained_authored_die_receipts_survive_encoded_world_restore() {
             );
             assert!(restored.objects[&victim].status.on_die_started);
             for world in [&mut owner, &mut restored] {
-                world.mark_object_for_destruction(victim, Some(Team::China));
+                let _ = world.mark_object_for_destruction(victim, Some(Team::China));
                 assert!(
                     events.try_recv().is_err(),
                     "saved onDie must not replay effects"

@@ -1539,7 +1539,7 @@ fn player_attack_command_uses_weaponset_target_legality_before_stamping_target()
         ],
     );
     assert!(attacker.set_weapon_lock(0, WeaponLockType::LockedPermanently));
-    drop(attacker);
+    let _ = attacker;
     // Per the literal C++ chain documented above, the locked mismatched
     // attack is ADMITTED at the command boundary and the target is stamped.
     assert!(
@@ -2535,7 +2535,7 @@ fn private_face_position_sets_angle_goal_without_yaw_snap() {
         assert_eq!(o.locomotor_goal_type, LocoGoalType::Angle);
         assert_eq!(o.get_orientation(), yaw0);
     }
-    logic.update_movement(&[aid], 1.0 / 30.0);
+    let _ = logic.update_movement(&[aid], 1.0 / 30.0);
     let o = logic.objects.get(&aid).unwrap();
     assert!((o.get_orientation() - yaw0).abs() > 1e-4);
     assert_eq!(o.locomotor_goal_type, LocoGoalType::Angle);

@@ -89,7 +89,7 @@ fn world_mode(delta: Vec3, raw: u8, scripted: bool) -> GameLogic {
 
 fn next(world: &mut GameLogic) {
     world.frame += 1;
-    world.update_particle_beam_fields();
+    let _ = world.update_particle_beam_fields();
 }
 
 #[test]
@@ -379,8 +379,8 @@ fn actual_nonmanual_particle_target_uses_receiving_deformation_and_peer_reset() 
         || {
             let mut first = swath_world(40);
             let mut peer = swath_world(90);
-            first.update_particle_beam_fields();
-            peer.update_particle_beam_fields();
+            let _ = first.update_particle_beam_fields();
+            let _ = peer.update_particle_beam_fields();
             let first_target = first.special_power_strikes.beam_fields()[0].current_target_position;
             let peer_target = peer.special_power_strikes.beam_fields()[0].current_target_position;
             assert_eq!(first_target.y, 25.);
@@ -411,7 +411,7 @@ fn actual_nonmanual_particle_target_uses_receiving_deformation_and_peer_reset() 
             }
             // Same-frame effects keep the earlier canonical target even after a
             // terrain callback. The next live frame admits the changed ground.
-            first.update_particle_beam_fields();
+            let _ = first.update_particle_beam_fields();
             assert_eq!(
                 first.special_power_strikes.beam_fields()[0].current_target_position,
                 first_target
@@ -445,7 +445,7 @@ fn encoded_nonmanual_particle_target_continues_canonical_frame_and_ground() {
         "encoded_nonmanual_particle_target_continues_canonical_frame_and_ground",
         || {
             let mut source = swath_world(60);
-            source.update_particle_beam_fields();
+            let _ = source.update_particle_beam_fields();
             next(&mut source);
             source.process_destroy_list();
             assert!(!source.has_pending_object_removals());
@@ -465,7 +465,7 @@ fn encoded_nonmanual_particle_target_continues_canonical_frame_and_ground() {
                 restored.special_power_strikes.beam_fields()[0].last_drive_update_frame,
                 source.special_power_strikes.beam_fields()[0].last_drive_update_frame
             );
-            restored.update_particle_beam_fields();
+            let _ = restored.update_particle_beam_fields();
             assert_eq!(
                 restored.special_power_strikes.beam_fields()[0].current_target_position,
                 source.special_power_strikes.beam_fields()[0].current_target_position

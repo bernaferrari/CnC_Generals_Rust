@@ -322,7 +322,7 @@ impl GameLogic {
                 self.create_object_with_script_effects(&name, team, spawn_at, None, effects),
             ),
             ObjectLifecycleOp::Destroy { id } => {
-                self.destroy_object_with_effects(id, effects);
+                let _ = self.destroy_object_with_effects(id, effects);
                 ObjectLifecycleResult::Destroyed
             }
             ObjectLifecycleOp::ForceCompleteConstruction { id } => {
@@ -533,7 +533,7 @@ impl GameLogic {
     ) -> HostObjectIdResult {
         match op {
             HostObjectIdOp::MarkForDestruction { id, team } => {
-                self.mark_object_for_destruction_with_effects(id, team, effects);
+                let _ = self.mark_object_for_destruction_with_effects(id, team, effects);
                 HostObjectIdResult::Unit
             }
             HostObjectIdOp::Create {
@@ -676,7 +676,7 @@ impl GameLogic {
                     obj.status.destroyed = true;
                 }
                 if mark_destroy {
-                    self.mark_object_for_destruction_with_effects(id, None, effects);
+                    let _ = self.mark_object_for_destruction_with_effects(id, None, effects);
                 }
             }
             HostResidualMutationOp::SetModelConditionBits {

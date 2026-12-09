@@ -190,7 +190,7 @@ End
     assert_eq!(world.apply_host_damage(id, 200.0).unwrap(), (true, false));
     assert_eq!(world.host_object(id).unwrap().health.current, 0.0);
     assert!(world.host_object(id).unwrap().status.destroyed);
-    world.mark_object_for_destruction(id, None);
+    let _ = world.mark_object_for_destruction(id, None);
     assert_corpse(&world, id);
     world.update_player_resources(0.0);
     // Original onDie leaves this structure on its Team. The destructor
@@ -284,7 +284,7 @@ fn exercise_retained_body(publish_frames: bool) {
             assert_eq!(corpse.health_current, 0.0);
             assert!(corpse.destroyed);
         }
-        world.mark_object_for_destruction(id, Some(Team::GLA));
+        let _ = world.mark_object_for_destruction(id, Some(Team::GLA));
         assert_corpse(&world, id);
         world.destroy_object(id).unwrap();
         world.destroy_object(id).unwrap();

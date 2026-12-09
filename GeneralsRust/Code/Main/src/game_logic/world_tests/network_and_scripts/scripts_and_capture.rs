@@ -3089,7 +3089,7 @@ fn live_set_stopping_distance_arrives_at_scripted_band() {
 
     execute_script_stopping_distance(&mut logic, "Scout", 25.0);
     assert_eq!(logic.host_object(id).unwrap().close_enough_dist, Some(25.0));
-    logic.update_movement(&[id], 1.0 / 30.0);
+    let _ = logic.update_movement(&[id], 1.0 / 30.0);
     assert!(
         logic.host_object(id).unwrap().movement.target_position.is_none(),
         "scripted closeEnoughDist 25 must stop a 10wu goal"

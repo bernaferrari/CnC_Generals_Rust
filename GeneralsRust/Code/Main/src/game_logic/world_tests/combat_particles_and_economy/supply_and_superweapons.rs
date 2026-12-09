@@ -392,7 +392,7 @@ fn supply_truck_gather_credits_retail_value_per_box() {
         collector.set_carried_supply_boxes(0);
     }
 
-    logic.update_support_states(&[collector_id, source], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[collector_id, source], 1.0 / 30.0);
 
     let cargo = logic
         .host_object(collector_id)
@@ -456,8 +456,8 @@ fn adjacent_supply_dock_takes_a_box() {
         warehouse.set_warehouse_boxes(10);
     }
     assert!(logic.unit_command_dock_at_supply_warehouse(id, source));
-    logic.update_support_states(&[id, source], 1.0 / 30.0);
-    logic.update_support_states(&[id, source], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[id, source], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[id, source], 1.0 / 30.0);
     let truck = logic.host_object(id).expect("truck");
     let carried = truck.carried_supply_boxes();
     assert!(
@@ -520,8 +520,8 @@ fn full_truck_returns_to_its_supply_center() {
         truck.set_carried_supply_boxes(1);
     }
     assert!(logic.unit_command_dock_at_supply_warehouse(id, source));
-    logic.update_support_states(&[id, source, center_id], 1.0 / 30.0);
-    logic.update_support_states(&[id, source, center_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[id, source, center_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[id, source, center_id], 1.0 / 30.0);
     let truck = logic.host_object(id).expect("truck");
     assert_eq!(
         truck.ai_state(),
@@ -534,7 +534,7 @@ fn full_truck_returns_to_its_supply_center() {
         truck.movement.clear_path();
         truck.waiting_for_path = false;
     }
-    logic.update_support_states(&[id, source, center_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[id, source, center_id], 1.0 / 30.0);
     {
         let truck = logic.host_object(id).expect("repath");
         assert!(
@@ -552,8 +552,8 @@ fn full_truck_returns_to_its_supply_center() {
         );
     }
     let starting = logic.get_player(0).expect("player").resources.supplies;
-    logic.update_support_states(&[id, source, center_id], 1.0 / 30.0);
-    logic.update_support_states(&[id, source, center_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[id, source, center_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[id, source, center_id], 1.0 / 30.0);
     let truck = logic.host_object(id).expect("after deposit");
     assert_eq!(truck.carried_supply_boxes(), 0);
     assert_eq!(
@@ -708,7 +708,7 @@ fn crippled_warehouse_releases_an_approaching_collector_and_kills_one_inside() {
             unit.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
         }
         if inside {
-            world.update_support_states(&[collector], 1.0 / 30.0);
+            let _ = world.update_support_states(&[collector], 1.0 / 30.0);
             assert_eq!(
                 world.host_object(collector).unwrap().supply_truck_state,
                 SupplyTruckState::DockingWarehouse,
@@ -736,7 +736,7 @@ fn crippled_warehouse_releases_an_approaching_collector_and_kills_one_inside() {
             world.host_object(warehouse).unwrap().body_damage_state,
             generals_sim::object::BodyDamageType::ReallyDamaged,
         );
-        world.update_support_states(&[collector], 1.0 / 30.0);
+        let _ = world.update_support_states(&[collector], 1.0 / 30.0);
         assert_eq!(world.host_object(warehouse).unwrap().dock_active_docker, None);
     }
     assert!(inside.host_object(collector).is_none_or(|unit| !unit.is_alive()));
@@ -842,7 +842,7 @@ fn warehouse_action_does_not_debit_when_collector_already_at_max_boxes() {
         collector.set_carried_supply_boxes(4);
     }
 
-    logic.update_support_states(&[collector_id, source], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[collector_id, source], 1.0 / 30.0);
 
     let cargo = logic
         .host_object(collector_id)
@@ -934,7 +934,7 @@ fn chinook_collects_and_deposits_while_hovering_at_supply_docks() {
     }
 
     for _ in 0..2 {
-        world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
+        let _ = world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
     }
     assert_eq!(world.host_object(warehouse).expect("warehouse object").warehouse_boxes(), 10);
 
@@ -944,7 +944,7 @@ fn chinook_collects_and_deposits_while_hovering_at_supply_docks() {
     // the next scheduled action discovers gainOneBox rejecting the full
     // load. The third tick covers that discovery.
     for _ in 0..3 {
-        world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
+        let _ = world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
     }
     assert_eq!(world.host_object(warehouse).expect("warehouse object").warehouse_boxes(), 9);
     let cash_before = world.get_player(0).expect("collector owner").resources.supplies;
@@ -962,7 +962,7 @@ fn chinook_collects_and_deposits_while_hovering_at_supply_docks() {
     );
 
     for _ in 0..2 {
-        world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
+        let _ = world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
     }
     let collector = world.host_object(chinook).expect("collector");
     assert_eq!(collector.get_position().y, hover.y);
@@ -1002,7 +1002,7 @@ fn collector_deposits_partial_load_when_last_box_deletes_warehouse() {
     collector.target = Some(warehouse);
     collector.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
     for _ in 0..2 {
-        world.update_support_states(&[collector_id, warehouse, center], 1.0 / 30.0);
+        let _ = world.update_support_states(&[collector_id, warehouse, center], 1.0 / 30.0);
     }
 
     assert!(!world.host_object(warehouse).is_some_and(|pile| pile.is_alive()));
@@ -1012,7 +1012,7 @@ fn collector_deposits_partial_load_when_last_box_deletes_warehouse() {
 
     world.set_owned_object_position_with_effects(collector_id, Vec3::ZERO, world.frame, &mut Default::default());
     for _ in 0..2 {
-        world.update_support_states(&[collector_id, center], 1.0 / 30.0);
+        let _ = world.update_support_states(&[collector_id, center], 1.0 / 30.0);
     }
     let payouts = world.take_supply_dropoff_events();
     assert_eq!(payouts.len(), 1);
@@ -1408,7 +1408,7 @@ fn supply_center_deposits_credit_center_owner_and_reject_allies() {
         collector.preferred_dock_id = Some(ally_center_id);
     }
 
-    logic.update_support_states(&[allied_collector_id, ally_center_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[allied_collector_id, ally_center_id], 1.0 / 30.0);
 
     assert_eq!(
         logic.get_player(1).expect("china").resources.supplies,
@@ -1457,7 +1457,7 @@ fn supply_center_deposits_credit_center_owner_and_reject_allies() {
         collector.preferred_dock_id = Some(own_center_id);
     }
 
-    logic.update_support_states(&[own_collector_id, own_center_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[own_collector_id, own_center_id], 1.0 / 30.0);
 
     assert_eq!(
         logic.get_player(1).expect("china").resources.supplies,
@@ -1556,7 +1556,7 @@ fn supply_wanting_skips_enemy_warehouse_even_when_players_share_faction() {
         );
     }
 
-    logic.update_support_states(&[collector], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[collector], 1.0 / 30.0);
 
     let collector_after = logic.host_object(collector).expect("collector after");
     assert_eq!(collector_after.target, Some(legal));
@@ -1628,7 +1628,7 @@ fn supply_wanting_prefers_valid_dock_past_scan_limit_and_falls_back_when_empty()
         );
     }
 
-    logic.update_support_states(&[collector], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[collector], 1.0 / 30.0);
     assert_eq!(
         logic.host_object(collector).unwrap().target,
         Some(preferred),
@@ -1653,7 +1653,7 @@ fn supply_wanting_prefers_valid_dock_past_scan_limit_and_falls_back_when_empty()
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    logic.update_support_states(&[collector], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[collector], 1.0 / 30.0);
     assert_eq!(logic.host_object(collector).unwrap().target, Some(nearer));
 }
 
@@ -1745,7 +1745,7 @@ fn supply_wanting_falls_back_when_preferred_warehouse_approach_is_full() {
         );
     }
 
-    logic.update_support_states(&[collector], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[collector], 1.0 / 30.0);
 
     assert_eq!(logic.host_object(collector).unwrap().target, Some(nearer));
 }
@@ -2077,7 +2077,7 @@ fn admitted_supply_dock_still_transfers_if_relationship_changes_in_transit() {
     // dock action phase. The C++ action checks stock and proximity only.
     logic.set_fixture_object_position(collector, Vec3::new(1.0, 0.0, 0.0));
 
-    logic.update_support_states(&[collector, dock], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[collector, dock], 1.0 / 30.0);
 
     assert_eq!(
         logic
@@ -2140,7 +2140,7 @@ fn supply_warehouse_scan_uses_cpp_strict_radius_and_zero_semantics() {
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             );
         }
-        logic.update_support_states(&[collector], 1.0 / 30.0);
+        let _ = logic.update_support_states(&[collector], 1.0 / 30.0);
         logic.host_object(collector).unwrap().target == Some(source)
     }
 
@@ -2236,7 +2236,7 @@ fn supply_center_deposit_reselects_preference_instead_of_reusing_enemy_source() 
     // must query a legal destination after the center deposit.
     logic.host_object_mut(collector).unwrap().preferred_dock_id = Some(preferred);
 
-    logic.update_support_states(&[collector, center_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[collector, center_id], 1.0 / 30.0);
 
     assert_eq!(
         logic
@@ -2422,8 +2422,8 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     // While the bomb is still in flight: no damage, strike still pending.
     // Tick like the world tick (step.rs): strikes drain first, then flights.
     game_logic.frame = 2;
-    game_logic.update_special_power_strikes();
-    game_logic.update_anthrax_bomb_flights();
+    let _ = game_logic.update_special_power_strikes();
+    let _ = game_logic.update_anthrax_bomb_flights();
     assert_eq!(
         game_logic.host_object(enemy_id).unwrap().health.current,
         health_before,
@@ -2442,8 +2442,8 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     let mut tox_after_first_tick: Option<f32> = None;
     for f in 3..=400 {
         game_logic.frame = f;
-        game_logic.update_special_power_strikes();
-        game_logic.update_anthrax_bomb_flights();
+        let _ = game_logic.update_special_power_strikes();
+        let _ = game_logic.update_anthrax_bomb_flights();
         if detonation_frame.is_none() && game_logic.anthrax_bomb_flight_reg.detonations >= 1 {
             detonation_frame = Some(f);
         }
@@ -3687,7 +3687,7 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
 
     game_logic.set_current_frame(1);
     game_logic.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-    game_logic.update_angry_mobs();
+    let _ = game_logic.update_angry_mobs();
 
     assert_eq!(
         game_logic.angry_mobs().active_count(),
@@ -3731,13 +3731,13 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
     // Second tick only after residual interval (damage over frames).
     let mid_hp = game_logic.host_object(enemy_id).unwrap().health.current;
     game_logic.frame = 2;
-    game_logic.update_angry_mobs();
+    let _ = game_logic.update_angry_mobs();
     assert!(
         (game_logic.host_object(enemy_id).unwrap().health.current - mid_hp).abs() < 0.01,
         "no Angry Mob damage before tick interval"
     );
     game_logic.frame = 1 + ANGRY_MOB_TICK_INTERVAL_FRAMES;
-    game_logic.update_angry_mobs();
+    let _ = game_logic.update_angry_mobs();
     let hp_after_second = game_logic.host_object(enemy_id).unwrap().health.current;
     assert!(
         hp_after_second < mid_hp,
@@ -3757,7 +3757,7 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
         game_logic.frame = frame;
         tick_nexus_spawn_modules(&mut game_logic, mob_id);
     }
-    game_logic.update_angry_mobs();
+    let _ = game_logic.update_angry_mobs();
     assert_eq!(game_logic.host_object(mob_id).unwrap().spawn_behavior.child_births().len(), ANGRY_MOB_MAX_MEMBERS as usize);
     // C++ SpawnBehavior::computeAggregateStates sets OBJECT_STATUS_MASKED on
     // the nexus every update (SpawnBehavior.cpp:992-995) so enemies cannot
@@ -3782,7 +3782,7 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
     if let Some(first) = member_ids.first() {
         game_logic.apply_host_damage(*first, 1000.0).unwrap();
     }
-    game_logic.update_angry_mobs();
+    let _ = game_logic.update_angry_mobs();
     assert_eq!(game_logic.host_object(mob_id).unwrap().spawn_behavior.child_births().len(), (ANGRY_MOB_MAX_MEMBERS - 1) as usize);
     let _ = ANGRY_MOB_INITIAL_MEMBERS;
 
@@ -3814,7 +3814,7 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
     game_logic.frame = game_logic
         .frame
         .saturating_add(ANGRY_MOB_TICK_INTERVAL_FRAMES + 2);
-    game_logic.update_angry_mobs();
+    let _ = game_logic.update_angry_mobs();
     let hp_post_armed = game_logic
         .host_object(armed_enemy_id)
         .unwrap()

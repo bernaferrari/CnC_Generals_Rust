@@ -758,7 +758,7 @@ impl GameLogic {
         container_id: ObjectId,
         occupant_id: ObjectId,
     ) {
-        self.apply_garrison_contain_on_enter_with_effects(
+        let _ = self.apply_garrison_contain_on_enter_with_effects(
             container_id,
             occupant_id,
             &mut Default::default(),

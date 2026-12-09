@@ -83,7 +83,7 @@ fn lazr_patriot_assist_equivalent_family_residual() {
     }
 
     game_logic.frame = 1;
-    game_logic.update_combat(&[lazr_a, lazr_b, stock, enemy_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[lazr_a, lazr_b, stock, enemy_id], LOGIC_FRAME_TIMESTEP);
 
     assert!(game_logic.patriot_assist_residual_accepts() >= 1);
     // Stock must not accept Lazr assist request.
@@ -251,7 +251,7 @@ fn base_defense_residual_gattling_auto_fires_without_attack_object() {
 
     for f in 0..40 {
         game_logic.frame = f;
-        game_logic.update_combat(&[gattling_id, enemy_id], LOGIC_FRAME_TIMESTEP);
+        let _ = game_logic.update_combat(&[gattling_id, enemy_id], LOGIC_FRAME_TIMESTEP);
     }
 
     let enemy_hp_after = game_logic
@@ -412,7 +412,7 @@ fn gattling_building_residual_ramp_fire_rate_and_aa() {
         .map(|e| e.health.current)
         .unwrap_or(0.0);
     // Remove ground enemy so auto-acquire prefers air.
-    game_logic.mark_object_for_destruction(enemy, None);
+    let _ = game_logic.mark_object_for_destruction(enemy, None);
     game_logic.process_destroy_list();
     for i in 0..6u32 {
         {
@@ -477,7 +477,7 @@ fn base_defense_residual_barracks_does_not_auto_fire() {
 
     for f in 0..30 {
         game_logic.frame = f;
-        game_logic.update_combat(&[barracks_id, enemy_id], LOGIC_FRAME_TIMESTEP);
+        let _ = game_logic.update_combat(&[barracks_id, enemy_id], LOGIC_FRAME_TIMESTEP);
     }
 
     let enemy_hp_after = game_logic
@@ -876,7 +876,7 @@ fn neutron_shell_residual_primary_does_not_blast() {
     }
 
     game_logic.set_current_frame(30);
-    game_logic.update_combat(&[cannon_id, infantry_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[cannon_id, infantry_id], LOGIC_FRAME_TIMESTEP);
     // Infantry may take primary damage but not forced blast kill of nearby only.
     assert_eq!(
         game_logic.neutron_shell_residual_blasts(),
@@ -950,7 +950,7 @@ fn bunker_buster_residual_without_upgrade_does_not_bust() {
     }
 
     game_logic.set_current_frame(20);
-    game_logic.update_combat(&[fighter_id, bunker_id, inf_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[fighter_id, bunker_id, inf_id], LOGIC_FRAME_TIMESTEP);
 
     assert_eq!(
         game_logic.bunker_buster_residual().blasts,
@@ -1281,7 +1281,7 @@ fn ordinary_weapon_leftover_damages_garrisoned_structure() {
     }
 
     game_logic.set_current_frame(20);
-    game_logic.update_combat(&[rifle_id, bunker_id, inf_a], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[rifle_id, bunker_id, inf_a], LOGIC_FRAME_TIMESTEP);
 
     assert_eq!(
         game_logic.bunker_buster_residual().occupants_killed,

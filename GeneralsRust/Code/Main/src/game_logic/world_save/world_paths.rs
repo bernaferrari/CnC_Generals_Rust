@@ -623,7 +623,7 @@ impl GameLogic {
         if let Some(last) = unit.movement.path.last() {
             let d = *last - destination;
             if d.length_squared() < 0.25 {
-                drop(unit);
+                let _ = unit;
                 if let Some(unit) = self.objects.get_mut(&unit_id) {
                     // An accepted new quick path exits the outgoing Follow
                     // before it can erase Exact's mode or reuse its geometry.
@@ -1169,7 +1169,7 @@ impl GameLogic {
         unit.path_goal_position = Some(destination);
         let last_node = unit.movement.path.last().copied();
         let stamp = unit.is_final_goal;
-        drop(unit);
+        let _ = unit;
         if stamp {
             if let Some(last) = last_node {
                 self.register_path_goal(unit_id, last);
@@ -1904,7 +1904,7 @@ impl GameLogic {
                 &mut self.queued_audio_events,
             ));
         }
-        drop(unit);
+        let _ = unit;
         if overlay {
             self.apply_arrival_goal_snap(unit_id, None);
         } else if completed_move && self.objects.contains_key(&unit_id) {
@@ -2719,7 +2719,7 @@ impl GameLogic {
         }
         {}
         unit.set_status_moving(true);
-        drop(unit);
+        let _ = unit;
         if let Some(last) = last_node {
             self.register_path_goal(unit_id, last);
         }
@@ -2962,7 +2962,7 @@ mod group_lane_tests {
         let mut adjusting = occupied_click_world(true);
         adjusting.pathfinding_system.set_adjust_goal(false);
         assert!(adjusting.assign_unit_path(ObjectId(8701), click, &[]));
-        adjusting.process_pathfind_queue();
+        let _ = adjusting.process_pathfind_queue();
         let open_end = adjusting
             .host_object(ObjectId(8701))
             .and_then(|u| u.movement.path.last().copied())
@@ -2972,7 +2972,7 @@ mod group_lane_tests {
         let mut pinned = occupied_click_world(false);
         pinned.pathfinding_system.set_adjust_goal(true);
         let _ = pinned.assign_unit_path(ObjectId(8701), click, &[]);
-        pinned.process_pathfind_queue();
+        let _ = pinned.process_pathfind_queue();
         assert!(pinned.pathfinding_system.adjusts_goal());
         let pinned_end = pinned
             .host_object(ObjectId(8701))

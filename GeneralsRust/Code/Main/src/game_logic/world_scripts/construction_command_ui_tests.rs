@@ -149,7 +149,7 @@ fn queued_build_preserves_scaffold_then_receiving_ui_completion() {
     assert!(ui.0.is_empty(), "ordinary scaffold birth is not completion");
     attachment(&mut owner, scaffold);
     attachment(&mut peer, peer_scaffold);
-    owner.notify_structure_construction_complete_with_ui(scaffold, None, &mut Some(&mut ui));
+    let _ = owner.notify_structure_construction_complete_with_ui(scaffold, None, &mut Some(&mut ui));
     assert_eq!(
         ui.0,
         [true, false],

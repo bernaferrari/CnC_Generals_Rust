@@ -15,7 +15,7 @@ fn authored_airfield_update_does_not_retry_a_kill_rejected_when_sold() {
     world.host_object_mut(id).unwrap().indestructible = false;
     for frame in [41, 46, 70] {
         world.frame = frame;
-        world.tick_airfield_parking_heal();
+        let _ = world.tick_airfield_parking_heal();
         let object = world.host_object(id).unwrap();
         assert_eq!(
             object.health.current, 100.0,
@@ -65,7 +65,7 @@ fn authored_parking_on_die_kills_reserved_aircraft_synchronously_in_slot_order()
     let pending = queued(&world);
     for frame in [41, 46] {
         world.frame = frame;
-        world.tick_airfield_parking_heal();
+        let _ = world.tick_airfield_parking_heal();
         assert_eq!(
             queued(&world),
             pending,

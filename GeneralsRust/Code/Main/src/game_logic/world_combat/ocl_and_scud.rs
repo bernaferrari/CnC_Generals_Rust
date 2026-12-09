@@ -685,7 +685,7 @@ impl GameLogic {
                 self.is_underwater_at(position) && position.y <= water + 10.0
             })
         {
-            self.apply_owned_damage_with_effects(
+            let _ = self.apply_owned_damage_with_effects(
                 id,
                 crate::game_logic::host_partition_collision_physics_residual::PHYSICS_HUGE_DAMAGE_AMOUNT_RESIDUAL,
                 None,
@@ -730,7 +730,7 @@ impl GameLogic {
                 PathfindCellType::Cliff | PathfindCellType::Water | PathfindCellType::Impassable
             )
         {
-            self.apply_owned_kill_with_effects(
+            let _ = self.apply_owned_kill_with_effects(
                 id,
                 crate::game_logic::combat::DamageType::Unresistable,
                 crate::game_logic::host_usa_pilot::HostDeathType::Normal,

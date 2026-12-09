@@ -139,7 +139,7 @@ fn named_attack_preserves_formation_and_sets_script_unlimited_force_order() {
         ),
         1
     );
-    first.reissue_pending_moves();
+    let _ = first.reissue_pending_moves();
     let object = first.host_object(id).unwrap();
     assert_eq!(object.pending_move, None);
     assert_eq!(
@@ -188,7 +188,7 @@ fn named_face_retains_object_goal_and_clears_route_without_idling_passengers() {
         ),
         1
     );
-    world.reissue_pending_moves();
+    let _ = world.reissue_pending_moves();
     let object = world.host_object(id).unwrap();
     assert_eq!(object.pending_move, None);
     assert_eq!(

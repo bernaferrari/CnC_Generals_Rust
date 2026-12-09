@@ -154,7 +154,7 @@ End
         Some(inner), world.frame, &mut world.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    world.update_combat(&[source], 1.0 / 30.0);
+    let _ = world.update_combat(&[source], 1.0 / 30.0);
     assert_eq!(world.objects[&source].weapon.as_ref().unwrap().ammo, Some(7));
     assert_eq!(world.objects[&inner].health.current, 175.0);
     assert_eq!(world.objects[&outer].health.current, 200.0);

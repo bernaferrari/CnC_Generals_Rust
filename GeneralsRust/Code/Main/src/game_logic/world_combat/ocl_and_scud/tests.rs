@@ -1189,7 +1189,7 @@ Object DropRider\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 100
         .create_object("DyingUnit", Team::USA, Vec3::new(30.0, 0.0, 30.0))
         .unwrap();
     // Damage from 100 -> 60, then deal lethal damage so previous_health == 60.
-    world.apply_owned_damage_with_effects(
+    let _ = world.apply_owned_damage_with_effects(
         dying,
         40.0,
         None,
@@ -1199,7 +1199,7 @@ Object DropRider\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 100
         &crate::game_logic::DamageHitContext::default(),
         &mut Default::default(),
     );
-    world.apply_owned_damage_with_effects(
+    let _ = world.apply_owned_damage_with_effects(
         dying,
         200.0,
         None,

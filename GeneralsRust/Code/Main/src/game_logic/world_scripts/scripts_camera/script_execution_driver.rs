@@ -202,7 +202,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
     /// Callback delivery while the interpreter is already borrowed by a frame
     /// or AI script walk uses that exact interpreter, never a missing field.
     pub(crate) fn complete_structure(&mut self, object: ObjectId) {
-        self.world
+        let _ = self.world
             .notify_structure_construction_complete_with_effects(
                 object,
                 self.interpreter,

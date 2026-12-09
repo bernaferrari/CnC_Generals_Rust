@@ -65,7 +65,7 @@ fn continue_attack_range_chains_to_nearby_same_team_target() {
     // Direct kill path via helper (combat path may miss mines without AntiMine).
     let pos = logic.objects.get(&mine1).unwrap().get_position();
     let team = logic.objects.get(&mine1).unwrap().team;
-    logic.mark_object_for_destruction(mine1, Some(Team::USA));
+    let _ = logic.mark_object_for_destruction(mine1, Some(Team::USA));
     // Force dead flag for is_alive filter.
     if let Some(o) = logic.objects.get_mut(&mine1) {
         o.health.current = 0.0;

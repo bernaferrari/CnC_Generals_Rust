@@ -256,7 +256,7 @@ impl GameLogic {
                 .filter(|container| container.is_helix_transport)
                 .and_then(|container| container.overlord_portable_occupant);
             if let Some(portable) = portable {
-                self.apply_owned_kill_with_effects(
+                let _ = self.apply_owned_kill_with_effects(
                     portable,
                     crate::game_logic::combat::DamageType::Unresistable,
                     crate::game_logic::host_usa_pilot::HostDeathType::Normal,
@@ -491,7 +491,7 @@ impl GameLogic {
                     self.destroy_object_with_effects(id, presentation_effects)?;
                     continue;
                 }
-                self.apply_owned_kill_with_effects(
+                let _ = self.apply_owned_kill_with_effects(
                     id,
                     crate::game_logic::combat::DamageType::Unresistable,
                     crate::game_logic::host_usa_pilot::HostDeathType::Normal,

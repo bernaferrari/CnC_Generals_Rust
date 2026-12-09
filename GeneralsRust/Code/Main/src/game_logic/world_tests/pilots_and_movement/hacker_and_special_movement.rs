@@ -2499,7 +2499,7 @@ fn special_power_completion_die_notifies_script() {
         obj.set_special_power_completion("SuperweaponScudStorm", 42);
     }
     // The authored callback is onDie; direct destroyObject does not invoke it.
-    logic.apply_owned_kill(
+    let _ = logic.apply_owned_kill(
         id,
         crate::game_logic::combat::DamageType::Unresistable,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal,
@@ -3022,7 +3022,7 @@ fn inactive_special_ability_update_preserves_other_module_packing_flag() {
     assert!(logic.hero_abilities().leftover_channel(id).is_none());
     assert!(!logic.pending_special_abilities.contains_key(&id));
 
-    logic.update_support_states(&[id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[id], 1.0 / 30.0);
 
     assert_ne!(
         logic.objects[&id].model_condition_bits & packing,
@@ -3070,7 +3070,7 @@ fn active_special_ability_channel_still_cancels_on_replacement_order() {
         ),
     );
 
-    logic.update_support_states(&[id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[id], 1.0 / 30.0);
 
     assert!(logic.hero_abilities().leftover_channel(id).is_none());
     assert_eq!(logic.objects[&id].model_condition_bits & unpacking, 0);

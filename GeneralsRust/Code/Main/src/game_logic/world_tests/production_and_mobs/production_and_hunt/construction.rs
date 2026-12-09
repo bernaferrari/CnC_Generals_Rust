@@ -337,7 +337,7 @@ fn arrived_moving_dozer_builds_at_the_dock() {
     let dozer = logic
         .create_object_for_player("ArrivedDozer", 0, Vec3::new(40.0, 0.0, 0.0))
         .expect("dozer");
-    logic.dozer_new_task_build(dozer, pad_id);
+    let _ = logic.dozer_new_task_build(dozer, pad_id);
     let dock = logic
         .host_object(dozer)
         .and_then(|d| d.dozer_dock_action())
@@ -372,7 +372,7 @@ fn arrived_moving_dozer_builds_at_the_dock() {
         obj.movement.clear_path();
         obj.waiting_for_path = false;
     }
-    logic.update_construction(&[pad_id], 1.0);
+    let _ = logic.update_construction(&[pad_id], 1.0);
     let progress = logic.host_object(pad_id).unwrap().construction_percent;
     assert!(
         progress > 0.0,
@@ -403,7 +403,7 @@ fn simulation_step_builds_when_dozer_is_at_the_pad() {
     let dozer = logic
         .create_object_for_player("SimDozer", 0, Vec3::ZERO)
         .expect("dozer");
-    logic.dozer_new_task_build(dozer, pad_id);
+    let _ = logic.dozer_new_task_build(dozer, pad_id);
     let dock = logic
         .host_object(dozer)
         .and_then(|d| d.dozer_dock_action())

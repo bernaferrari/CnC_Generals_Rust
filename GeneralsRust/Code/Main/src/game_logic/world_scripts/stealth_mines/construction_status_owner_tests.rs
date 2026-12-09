@@ -427,7 +427,7 @@ fn construction_completion_observes_uc_mine_death_before_player_and_build_comple
     resident_partition_phase(&mut peer);
     assert_eq!(id, peer_id);
     let mut observed = false;
-    owner.notify_structure_construction_complete_with_prepared_observer(site, |owner, prepared| {
+    let _ = owner.notify_structure_construction_complete_with_prepared_observer(site, |owner, prepared| {
         observed = true;
         assert_eq!(prepared, site);
         assert_killed(owner, id);

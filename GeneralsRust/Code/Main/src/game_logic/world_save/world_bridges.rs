@@ -352,7 +352,7 @@ impl GameLogic {
         self.pathfinding_system
             .grid
             .deactivate_bridge_layer(bridge.get_layer() as u8);
-        self.destroy_object_with_effects(id, effects);
+        let _ = self.destroy_object_with_effects(id, effects);
         self.bridge_behavior.unregister_span(id);
         drop(bridge);
         true

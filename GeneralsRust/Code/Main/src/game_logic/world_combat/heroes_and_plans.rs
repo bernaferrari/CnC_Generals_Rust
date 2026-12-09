@@ -824,7 +824,7 @@ impl GameLogic {
                 .with_priority(160),
         );
         if destroyed {
-            self.mark_object_for_destruction_with_effects(rider_id, None, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(rider_id, None, presentation_effects);
         }
         Ok(true)
     }
@@ -2497,7 +2497,7 @@ impl GameLogic {
                 kind,
                 presentation_effects,
             )?;
-            self.mark_object_for_destruction_with_effects(id, team, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, team, presentation_effects);
         }
         Ok(())
     }
@@ -2617,7 +2617,7 @@ impl GameLogic {
                 if destroyed {
                     any_destroyed = true;
                     let team = v.team;
-                    self.mark_object_for_destruction_with_effects(
+                    let _ = self.mark_object_for_destruction_with_effects(
                         vid,
                         Some(team),
                         presentation_effects,

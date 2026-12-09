@@ -298,7 +298,7 @@ fn retained_mark_adapter_does_not_fabricate_current_input_from_body_history() {
     // Body operation. Preserve its old status/source semantics instead of
     // pretending preferred Flame history is a new incoming lethal input.
     // This is not C++ native onDie fidelity evidence; caller migration remains.
-    owner.mark_object_for_destruction(victim, None);
+    let _ = owner.mark_object_for_destruction(victim, None);
     let object = owner.host_object(victim).unwrap();
     assert!(object.status.on_die_started);
     assert!(!object.front_crushed);

@@ -362,7 +362,7 @@ fn fire_until_flashbang_lands(
             .expect("target")
             .health
             .current;
-        logic.update_combat(&[attacker_id, target_id], 1.0 / 60.0);
+        let _ = logic.update_combat(&[attacker_id, target_id], 1.0 / 60.0);
         if first_shot.is_none() {
             let a = logic.objects.get(&attacker_id).expect("attacker");
             let pri = a.weapon.as_ref().is_some_and(|w| w.last_fire_frame != 0);

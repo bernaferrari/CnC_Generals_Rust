@@ -925,7 +925,7 @@ pub(super) fn advance_battle_plan_door_to_active(game_logic: &mut GameLogic) {
     game_logic.frame = game_logic
         .frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
-    game_logic.tick_battle_plan_door_residuals();
+    let _ = game_logic.tick_battle_plan_door_residuals();
 }
 
 /// Advance pack (210) then unpack (210) for a plan switch residual.
@@ -959,7 +959,7 @@ pub(super) fn test_observed_damage_to(
     hp_before: f32,
     hp_after: f32,
 ) -> f32 {
-    { (hp_before - hp_after).max(0.0) }
+    (hp_before - hp_after).max(0.0)
 }
 
 // -----------------------------------------------------------------------

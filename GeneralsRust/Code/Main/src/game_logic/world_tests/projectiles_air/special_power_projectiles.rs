@@ -347,7 +347,7 @@ fn spectre_orbit_spawns_howitzer_shell_objects() {
     let sid = shell.id;
     let spawn_frame = logic.frame;
     logic.frame = spawn_frame + SPECTRE_HOWITZER_HEIGHT_DIE_INITIAL_DELAY_FRAMES + 2;
-    logic.update_spectre_howitzer_shell_objects();
+    let _ = logic.update_spectre_howitzer_shell_objects();
     assert!(
         logic
             .host_object(sid)
@@ -358,7 +358,7 @@ fn spectre_orbit_spawns_howitzer_shell_objects() {
     // C++ DumbProjectileBehavior DEFAULT_MAX_LIFESPAN (10 s → 300f): the
     // shell detonates at end of life with the detonation FX + DEATH_DETONATED.
     logic.frame = spawn_frame + SPECTRE_HOWITZER_SHELL_MAX_LIFESPAN_FRAMES;
-    logic.update_spectre_howitzer_shell_objects();
+    let _ = logic.update_spectre_howitzer_shell_objects();
     let shell_after = logic.host_object(sid);
     assert!(
         shell_after
@@ -426,7 +426,7 @@ fn spectre_howitzer_blast_hits_allies_and_dies_typed_explosion() {
     {
         f.next_tick_frame = logic.frame;
     }
-    logic.update_spectre_orbit_fields();
+    let _ = logic.update_spectre_orbit_fields();
 
     let friendly_hp_after = logic.objects.get(&friendly).unwrap().health.current;
     assert!(
@@ -1031,7 +1031,7 @@ fn particle_cannon_spawns_connector_laser_objects() {
     let ids = field.connector_object_ids.clone();
     let exp = field.expires_frame;
     logic.frame = exp + 2;
-    logic.update_particle_connector_laser_objects();
+    let _ = logic.update_particle_connector_laser_objects();
     for id in ids {
         assert!(
             logic
@@ -1092,7 +1092,7 @@ fn particle_cannon_spawns_orbital_laser_object() {
         .map(|f| f.expires_frame)
         .unwrap();
     logic.frame = exp + 2;
-    logic.update_particle_orbital_laser_objects();
+    let _ = logic.update_particle_orbital_laser_objects();
     assert!(
         logic
             .host_object(lid)
@@ -1148,7 +1148,7 @@ fn particle_uplink_spawns_trail_remnant_objects() {
         .and_then(|f| f.object_id);
     assert_eq!(bound, Some(oid));
     logic.frame = PARTICLE_REMNANT_DURATION_FRAMES + 5;
-    logic.update_particle_trail_remnant_objects();
+    let _ = logic.update_particle_trail_remnant_objects();
     assert!(
         logic
             .host_object(oid)
@@ -1188,7 +1188,7 @@ fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
 
     let mut hit = false;
     for _ in 0..PARTICLE_BEAM_DURATION_FRAMES {
-        logic.update_particle_beam_fields();
+        let _ = logic.update_particle_beam_fields();
         let health = logic
             .host_object(victim)
             .map(|o| o.health.current)
@@ -1225,7 +1225,7 @@ fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
 
     for _ in 0..PARTICLE_BEAM_DURATION_FRAMES {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_particle_beam_fields();
+        let _ = logic.update_particle_beam_fields();
     }
 
     let field = logic
@@ -1334,7 +1334,7 @@ fn emp_pulse_spawns_effect_spheroid_residual() {
     let initial = logic.emp_pulses().spheroid(sid).unwrap().current_scale;
     let target = logic.emp_pulses().spheroid(sid).unwrap().target_scale;
     logic.frame = 1;
-    logic.update_emp_pulse_spheroids();
+    let _ = logic.update_emp_pulse_spheroids();
     let expected_scale = initial + (target - initial) * 0.05;
     let sph = logic.host_object(sid).unwrap();
     assert_eq!(
@@ -1383,7 +1383,7 @@ fn emp_pulse_spawns_effect_spheroid_residual() {
     );
     assert_eq!(restored.selection_radius.to_bits(), selection.to_bits());
     logic.frame = EMP_SPHEROID_LIFETIME_FRAMES + 5;
-    logic.update_emp_pulse_spheroids();
+    let _ = logic.update_emp_pulse_spheroids();
     assert!(
         logic
             .host_object(sid)
@@ -1483,7 +1483,7 @@ fn emp_pulse_residual_disables_vehicles_in_radius() {
     // DeliverPayload residual: cargo plane + bomb before EMPUpdate disable.
     for f in 0..400 {
         game_logic.frame = f;
-        game_logic.update_emp_pulse_flights();
+        let _ = game_logic.update_emp_pulse_flights();
         if game_logic.emp_pulses().disable_count() > 0 {
             break;
         }
@@ -1557,7 +1557,7 @@ fn emp_pulse_residual_disables_vehicles_in_radius() {
         .expect("far")
         .health
         .current;
-    game_logic.update_combat(&[vehicle_id, far_vehicle_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[vehicle_id, far_vehicle_id], 1.0 / 30.0);
     let far_hp_after = game_logic
         .host_object(far_vehicle_id)
         .expect("far")
@@ -1655,7 +1655,7 @@ fn emp_pulse_does_not_queue_superweapon_strike() {
     // DeliverPayload residual may delay EMPUpdate honesty until bomb impact.
     for f in 0..400 {
         game_logic.frame = f;
-        game_logic.update_emp_pulse_flights();
+        let _ = game_logic.update_emp_pulse_flights();
         if game_logic.emp_pulses().activation_count() > 0 {
             break;
         }
@@ -1836,7 +1836,7 @@ fn frenzy_residual_buffs_allies_and_boosts_damage() {
             fixture_partition_enemy,
         );
     }
-    game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
     let enemy_hp_after = game_logic
         .host_object(enemy_id)
         .expect("enemy")
@@ -2395,7 +2395,7 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
         enemy.template_mut().armor = 0.0;
     }
     game_logic.health_events.clear_damage();
-    game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
     let enemy_hp_after = game_logic
         .host_object(enemy_id)
         .expect("enemy")
@@ -2502,7 +2502,7 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
     }
     game_logic.health_events.clear_damage();
     game_logic.health_events.clear_damage();
-    game_logic.update_combat(&[enemy_id, ally_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[enemy_id, ally_id], 1.0 / 30.0);
     let ally_hp_after = game_logic.host_object(ally_id).unwrap().health.current;
     let taken = test_observed_damage_to(
         &game_logic.health_events,
@@ -2594,7 +2594,7 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
     }
     let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
     game_logic.health_events.clear_damage();
-    game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
     let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
     let sn_dealt = test_observed_damage_to(
         &game_logic.health_events,
@@ -2738,7 +2738,7 @@ fn strategy_center_battle_plan_paralyze_residual_on_plan_change() {
         enemy.template_mut().armor = 0.0;
     }
     game_logic.health_events.clear_damage();
-    game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
     let enemy_hp_mid = game_logic.host_object(enemy_id).unwrap().health.current;
     let dealt_mid = test_observed_damage_to(
         &game_logic.health_events,
@@ -2788,7 +2788,7 @@ fn strategy_center_battle_plan_paralyze_residual_on_plan_change() {
         ally.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
     game_logic.health_events.clear_damage();
-    game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
     let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
     let dealt_after = test_observed_damage_to(
         &game_logic.health_events,
@@ -2914,7 +2914,7 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
         humvee.experience.level = VeterancyLevel::Veteran;
         humvee.status.destroyed = true;
     }
-    game_logic.mark_object_for_destruction(humvee_id, Some(Team::GLA));
+    let _ = game_logic.mark_object_for_destruction(humvee_id, Some(Team::GLA));
     assert!(
         game_logic.queued_audio_events.iter().any(|e| {
             e.event_type == "HumveeVoiceEject"
@@ -3020,7 +3020,7 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
         .expect("name-only object")
         .status
         .destroyed = true;
-    game_logic.mark_object_for_destruction(name_only_id, Some(Team::GLA));
+    let _ = game_logic.mark_object_for_destruction(name_only_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
         game_logic.usa_pilot_residual().ejections,
@@ -3072,7 +3072,7 @@ End
         .expect("unknown module object")
         .status
         .destroyed = true;
-    game_logic.mark_object_for_destruction(unknown_id, Some(Team::GLA));
+    let _ = game_logic.mark_object_for_destruction(unknown_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
         game_logic.usa_pilot_residual().ejections,
@@ -3123,7 +3123,7 @@ fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
         let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
-    game_logic.mark_object_for_destruction(rookie_id, Some(Team::GLA));
+    let _ = game_logic.mark_object_for_destruction(rookie_id, Some(Team::GLA));
     game_logic.process_destroy_list();
 
     assert_eq!(
@@ -3162,7 +3162,7 @@ fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
         let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
-    game_logic.mark_object_for_destruction(vet_id, Some(Team::GLA));
+    let _ = game_logic.mark_object_for_destruction(vet_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
         game_logic.usa_pilot_residual().ejections,
@@ -3186,7 +3186,7 @@ fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
         let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
-    game_logic.mark_object_for_destruction(elite_id, Some(Team::GLA));
+    let _ = game_logic.mark_object_for_destruction(elite_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
         game_logic.usa_pilot_residual().ejections,
@@ -3239,7 +3239,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
         h.status.death_type = HostDeathType::Crushed;
         h.status.destroyed = true;
     }
-    game_logic.mark_object_for_destruction(crushed_id, Some(Team::GLA));
+    let _ = game_logic.mark_object_for_destruction(crushed_id, Some(Team::GLA));
     game_logic.process_destroy_list();
 
     assert_eq!(
@@ -3279,7 +3279,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
         h.status.death_type = HostDeathType::Splatted;
         h.status.destroyed = true;
     }
-    game_logic.mark_object_for_destruction(splat_id, Some(Team::GLA));
+    let _ = game_logic.mark_object_for_destruction(splat_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
         game_logic.usa_pilot_residual().eject_death_type_blocks,
@@ -3317,7 +3317,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
         h.set_status_hijacked(true);
         h.status.destroyed = true;
     }
-    game_logic.mark_object_for_destruction(hijack_id, Some(Team::GLA));
+    let _ = game_logic.mark_object_for_destruction(hijack_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
         game_logic.usa_pilot_residual().eject_hijacked_blocks,
@@ -3347,7 +3347,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
         let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
-    game_logic.mark_object_for_destruction(normal_id, Some(Team::GLA));
+    let _ = game_logic.mark_object_for_destruction(normal_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
         game_logic.usa_pilot_residual().ejections,
@@ -3460,7 +3460,7 @@ fn eject_pilot_invulnerable_time_residual() {
         let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
-    game_logic.mark_object_for_destruction(humvee_id, Some(Team::GLA));
+    let _ = game_logic.mark_object_for_destruction(humvee_id, Some(Team::GLA));
     game_logic.process_destroy_list();
 
     let pilot_id = game_logic
@@ -3562,7 +3562,7 @@ fn spectre_orbit_queues_voice_rapid_fire_once_per_fast_crossing() {
         f.gattling_fire_level = 1;
         f.next_gattling_tick_frame = logic.frame;
     }
-    logic.update_spectre_orbit_fields();
+    let _ = logic.update_spectre_orbit_fields();
 
     let rapid_count = |logic: &GameLogic| {
         logic
@@ -3609,7 +3609,7 @@ fn spectre_orbit_queues_voice_rapid_fire_once_per_fast_crossing() {
         .map(|f| f.next_gattling_tick_frame)
         .unwrap();
     logic.frame = next_tick;
-    logic.update_spectre_orbit_fields();
+    let _ = logic.update_spectre_orbit_fields();
     assert_eq!(
         rapid_count(&logic),
         1,
@@ -3652,7 +3652,7 @@ fn actual_eject_uses_receiving_per_unit_sounds_without_same_name_peer_or_silent_
     }
     fn eject(world: &mut GameLogic, id: ObjectId) {
         world.host_object_mut(id).unwrap().status.destroyed = true;
-        world.mark_object_for_destruction(id, Some(Team::GLA));
+        let _ = world.mark_object_for_destruction(id, Some(Team::GLA));
         assert_eq!(
             world.usa_pilot_residual().ejections,
             1,

@@ -69,7 +69,7 @@ fn plant_approach_ignores_the_structure() {
     }
     logic.force_map_loaded_for_path_test(true);
     logic.update_support_states_for_test(&[planter], 1.0 / 30.0);
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(planter).expect("planter");
     assert_eq!(unit.ai_state(), AIState::SpecialAbility);
     assert_eq!(unit.ignored_obstacle_id, Some(building));
@@ -196,7 +196,7 @@ fn flee_after_plant_ignores_the_structure() {
     }
     logic.force_map_loaded_for_path_test(true);
     logic.leftover_flee_after_plant(planter, building, Team::USA, 40.0, false);
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(planter).expect("planter");
     assert_eq!(unit.ai_state(), AIState::Moving);
     assert_eq!(unit.ignored_obstacle_id, Some(building));
@@ -274,7 +274,7 @@ fn recrew_enter_ignores_the_empty_vehicle() {
     }
     logic.force_map_loaded_for_path_test(true);
     logic.update_support_states_for_test(&[infantry], 1.0 / 30.0);
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::Entering);
     assert_eq!(unit.ignored_obstacle_id, Some(vehicle));
@@ -555,7 +555,7 @@ fn reissued_build_stays_constructing() {
     let dozer = logic
         .create_object_for_player("ReissueDozer", 0, from)
         .expect("dozer");
-    logic.dozer_new_task_build(dozer, pad_id);
+    let _ = logic.dozer_new_task_build(dozer, pad_id);
     let wall_x = {
         let grid = &logic.pathfinding_system.grid;
         let start_cell = grid.world_to_grid(from);
@@ -592,8 +592,8 @@ fn reissued_build_stays_constructing() {
         obj.shock.stun_frames = 0;
     }
     logic.force_map_loaded_for_path_test(true);
-    logic.reissue_pending_moves();
-    logic.process_pathfind_queue();
+    let _ = logic.reissue_pending_moves();
+    let _ = logic.process_pathfind_queue();
     let (state, path) = {
         let obj = logic.host_object(dozer).expect("installed");
         (obj.ai_state().clone(), obj.movement.path.clone())
@@ -1294,7 +1294,7 @@ fn battle_bus_residual_passenger_fire_damages_nearby_enemy() {
         .map(|e| e.health.current)
         .unwrap_or(0.0);
 
-    game_logic.update_combat(&[infantry_id, bus_id, enemy_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[infantry_id, bus_id, enemy_id], 1.0 / 30.0);
     game_logic.drain_pending_projectiles_into_combat();
 
     let enemy_hp_after = game_logic
@@ -1979,7 +1979,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
             logic.tick_deploy_style_updates();
             // Mirror Phase 7: legacy combat first, then the nested machine
             // that owns a normal AttackObject command.
-            logic.update_combat(&object_ids, LOGIC_FRAME_TIMESTEP);
+            let _ = logic.update_combat(&object_ids, LOGIC_FRAME_TIMESTEP);
             logic.tick_nested_attack_machines(
                 &object_ids,
                 frame as f32 * LOGIC_FRAME_TIMESTEP,
@@ -2169,7 +2169,7 @@ fn deploy_style_sentry_auto_target_loss_clears_pending_attack() {
     }
 
     logic.set_current_frame(1);
-    logic.update_combat(&[sentry_id, target_id], LOGIC_FRAME_TIMESTEP);
+    let _ = logic.update_combat(&[sentry_id, target_id], LOGIC_FRAME_TIMESTEP);
     let sentry_after_acquire = logic.host_object(sentry_id).unwrap();
     assert_eq!(sentry_after_acquire.target, Some(target_id));
     assert!(matches!(

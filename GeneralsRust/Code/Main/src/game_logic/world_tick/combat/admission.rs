@@ -254,7 +254,7 @@ impl GameLogic {
             let attacker_team = attacker.team;
             let target_id = attacker.target;
             let target_location = attacker.target_location;
-            drop(attacker);
+            let _ = attacker;
             Some(CombatAttackInput {
                 attacker_id,
                 current_time,

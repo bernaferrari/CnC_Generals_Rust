@@ -385,7 +385,7 @@ mod tests {
         let id = logic
             .create_object("AmericaBeacon", Team::USA, glam::Vec3::ZERO)
             .expect("beacon");
-        logic.kill_player_for_victory(0);
+        let _ = logic.kill_player_for_victory(0);
         assert!(
             logic.host_object(id).is_none()
                 || logic
@@ -419,7 +419,7 @@ mod tests {
     fn sp_computer_kill_preserves_cash() {
         for local in [false, true] {
             let (mut logic, id) = host_sp_player_with_cash(1, false, local);
-            logic.kill_player_for_victory(1);
+            let _ = logic.kill_player_for_victory(1);
             assert!(
                 logic.host_object(id).is_none()
                     || logic
@@ -437,7 +437,7 @@ mod tests {
         for local in [false, true] {
             let (mut logic, _) = host_sp_player_with_cash(1, true, local);
             assert!(!logic.should_resurrect_sp_computer_player(1));
-            logic.kill_player_for_victory(1);
+            let _ = logic.kill_player_for_victory(1);
             let p = logic.get_player(1).expect("human");
             assert!(!p.is_alive);
             assert_eq!(p.resources.supplies, 0);
@@ -451,9 +451,9 @@ mod tests {
         assert!(computer.should_resurrect_sp_computer_player(1));
         assert!(!human.should_resurrect_sp_computer_player(1));
         assert!(!computer.should_resurrect_sp_computer_player(999));
-        human.kill_player_for_victory(1);
+        let _ = human.kill_player_for_victory(1);
         assert!(computer.should_resurrect_sp_computer_player(1));
-        computer.kill_player_for_victory(1);
+        let _ = computer.kill_player_for_victory(1);
         assert!(computer.get_player(1).unwrap().is_alive);
         assert_eq!(computer.get_player(1).unwrap().resources.supplies, 4_000);
         assert!(!human.get_player(1).unwrap().is_alive);
@@ -462,7 +462,7 @@ mod tests {
         assert!(computer.should_resurrect_sp_computer_player(1));
         computer.game_mode = GameMode::Skirmish;
         assert!(!computer.should_resurrect_sp_computer_player(1));
-        computer.kill_player_for_victory(1);
+        let _ = computer.kill_player_for_victory(1);
         assert!(!computer.get_player(1).unwrap().is_alive);
         assert_eq!(computer.get_player(1).unwrap().resources.supplies, 0);
     }
@@ -496,7 +496,7 @@ mod tests {
         assert!(receiver.should_resurrect_sp_computer_player(1));
         assert!(!receiver.should_resurrect_sp_computer_player(2));
         for id in [1, 2] {
-            receiver.kill_player_for_victory(id);
+            let _ = receiver.kill_player_for_victory(id);
         }
         assert!(receiver.get_player(1).unwrap().is_alive);
         assert_eq!(receiver.get_player(1).unwrap().resources.supplies, 4_000);
@@ -545,7 +545,7 @@ mod tests {
             );
             let resurrect = recorded_mode == 0 && !human;
             assert_eq!(logic.should_resurrect_sp_computer_player(1), resurrect);
-            logic.kill_player_for_victory(1);
+            let _ = logic.kill_player_for_victory(1);
             assert!(
                 logic.host_object(id).is_none()
                     || logic

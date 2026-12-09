@@ -1460,7 +1460,7 @@ fn a10_strike_flight_drops_missiles() {
     assert_eq!(logic.a10_strike_flight_reg.missiles_scheduled, 0);
     for f in 0..400 {
         logic.frame = f;
-        logic.update_a10_strike_flights();
+        let _ = logic.update_a10_strike_flights();
         if logic.a10_strike_flight_reg.impacts >= 1
             && logic.a10_strike_flight_reg.missiles_scheduled >= 6
         {
@@ -1500,7 +1500,7 @@ fn a10_missiles_drop_from_jet_when_close_not_on_timer() {
         "test map must start the jet outside DeliveryDistance, dist={launch_dist}"
     );
     logic.frame = 1;
-    logic.update_a10_strike_flights();
+    let _ = logic.update_a10_strike_flights();
     assert_eq!(
         logic.a10_strike_flight_reg.missiles_dropped, 0,
         "must not timer-drop missiles while the jet is far from the target"
@@ -1508,7 +1508,7 @@ fn a10_missiles_drop_from_jet_when_close_not_on_timer() {
     let mut first_drop_xz = None;
     for f in 2..400 {
         logic.frame = f;
-        logic.update_a10_strike_flights();
+        let _ = logic.update_a10_strike_flights();
         if logic.a10_strike_flight_reg.missiles_dropped >= 1 {
             first_drop_xz = logic
                 .host_objects()
@@ -1594,7 +1594,7 @@ fn artillery_barrage_flight_drops_shells() {
     assert_eq!(logic.artillery_barrage_flight_reg.transports_spawned, 12);
     for f in 0..400 {
         logic.frame = f;
-        logic.update_artillery_barrage_flights();
+        let _ = logic.update_artillery_barrage_flights();
         if logic.artillery_barrage_flight_reg.impacts >= 1 {
             break;
         }
@@ -1751,7 +1751,7 @@ fn china_carpet_bomb_flight_uses_china_payload() {
     );
     for f in 0..400 {
         logic.frame = f;
-        logic.update_carpet_bomb_flights();
+        let _ = logic.update_carpet_bomb_flights();
         drive_carpet_payload_native_lifecycle(&mut logic);
         if logic.carpet_bomb_flight_reg.impacts >= 1 {
             break;
@@ -1822,7 +1822,7 @@ fn carpet_bomb_flight_drops_payload() {
     assert!(logic.carpet_bomb_flight_reg.bombs_scheduled >= 15);
     for f in 0..400 {
         logic.frame = f;
-        logic.update_carpet_bomb_flights();
+        let _ = logic.update_carpet_bomb_flights();
         drive_carpet_payload_native_lifecycle(&mut logic);
         if logic.carpet_bomb_flight_reg.impacts >= 1 {
             break;
@@ -1861,7 +1861,7 @@ fn chem_scud_storm_anthrax_primary_impact() {
     assert!(logic.execute_ocl_attack("SUPERWEAPON_ScudStorm", storm_id, Vec3::new(80.0, 0.0, 0.0)));
     for f in 0..900 {
         logic.frame = f;
-        logic.update_scud_storm_missile_flights();
+        let _ = logic.update_scud_storm_missile_flights();
         if logic.scud_storm_missile_flight_reg.grounded >= 1 {
             break;
         }
@@ -1918,7 +1918,7 @@ fn scud_storm_missile_ballistic_flight() {
     assert_eq!(logic.scud_storm_missile_flight_reg.launched, 0);
     for f in 0..800 {
         logic.frame = f;
-        logic.update_scud_storm_missile_flights();
+        let _ = logic.update_scud_storm_missile_flights();
         if logic.scud_storm_missile_flight_reg.grounded >= 1
             && logic.scud_storm_missile_flight_reg.launched >= 9
         {
@@ -1989,7 +1989,7 @@ fn cruise_missile_moab_impact_not_neutron_field() {
         .neutron_slow_death_spawned_total();
     for f in 0..600 {
         logic.frame = f;
-        logic.update_neutron_missile_flights();
+        let _ = logic.update_neutron_missile_flights();
         if logic.neutron_missile_update_reg.grounded >= 1 {
             break;
         }
@@ -2351,7 +2351,7 @@ fn neutron_missile_loft_reaches_ground() {
     let mut grounded = false;
     for f in 0..600 {
         logic.frame = f;
-        logic.update_neutron_missile_flights();
+        let _ = logic.update_neutron_missile_flights();
         if logic.host_object(proj).is_none()
             || logic
                 .host_object(proj)
@@ -2385,7 +2385,7 @@ fn neutron_missile_loft_reaches_ground() {
     let rad0 = logic.special_power_strikes.radiation_fields_spawned_total();
     for _ in 0..60 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_neutron_slow_death_fields();
+        let _ = logic.update_neutron_slow_death_fields();
     }
     assert!(
         logic.special_power_strikes.radiation_fields_spawned_total() > rad0
@@ -3117,7 +3117,7 @@ fn upgrade_die_removes_producer_drone_upgrade() {
     }
     // Kill drone → UpgradeDie frees master upgrade.
     // The authored callback is onDie; direct destroyObject does not invoke it.
-    game_logic.apply_owned_kill(
+    let _ = game_logic.apply_owned_kill(
         drone_id,
         crate::game_logic::combat::DamageType::Unresistable,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal,
@@ -3352,7 +3352,7 @@ fn a10_transport_pose_uses_the_receiving_world_after_id_collision() {
         .expect("receiving transport")
         .get_position();
     receiving.frame = 1;
-    receiving.update_a10_strike_flights();
+    let _ = receiving.update_a10_strike_flights();
     let moved = receiving
         .host_object(receiving_jet)
         .expect("transport survives first movement")

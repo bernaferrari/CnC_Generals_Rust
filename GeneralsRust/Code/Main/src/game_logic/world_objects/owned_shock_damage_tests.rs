@@ -48,7 +48,7 @@ fn blast(world: &mut GameLogic) {
         damage_at_self: false,
         damage_status_type: None,
     };
-    world.apply_owned_combat_damage_with_effects(
+    let _ = world.apply_owned_combat_damage_with_effects(
         &event,
         &mut crate::game_logic::ScriptPresentationEffects::default(),
     );

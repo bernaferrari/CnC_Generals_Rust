@@ -269,7 +269,7 @@ impl<'a> CommandExecutor<'a> {
         }
         // C++ killing the building causes dozer cancelTask residual.
         self.game_logic.cancel_dozers_building(object_id)?;
-        self.game_logic
+        let _ = self.game_logic
             .destroy_object_with_effects(object_id, &mut self.ui);
         debug!("Canceled construction of object {}", object_id.0);
         Ok(CommandResult::Success)
@@ -377,7 +377,7 @@ impl<'a> CommandExecutor<'a> {
             }
         }
         for id in to_destroy {
-            self.game_logic
+            let _ = self.game_logic
                 .destroy_object_with_effects(id, &mut self.ui);
         }
         if let Some(visual) = self.ui.terrain.as_mut() {

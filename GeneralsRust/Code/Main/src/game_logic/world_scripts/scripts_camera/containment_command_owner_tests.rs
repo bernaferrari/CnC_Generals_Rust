@@ -137,7 +137,7 @@ fn enter_command_ignores_capacity_but_arrival_rechecks_it() {
     );
     assert_eq!(a.host_object(id).unwrap().ai_state(), AIState::Entering);
     a.set_fixture_object_position(id, Vec3::new(70.0, 0.0, 70.0));
-    a.update_support_states(&[id], 1.0 / 30.0);
+    let _ = a.update_support_states(&[id], 1.0 / 30.0);
     assert_eq!(a.host_object(id).unwrap().contained_by, None);
     assert_eq!(
         a.host_object(container).unwrap().contained_units(),
@@ -169,7 +169,7 @@ fn false_evacuation_orders_passenger_without_detection_or_instant_unload() {
         b.host_object(foreign).unwrap().ai_state(),
         AIState::Garrisoned
     );
-    a.update_support_states(&[id], 1.0 / 30.0);
+    let _ = a.update_support_states(&[id], 1.0 / 30.0);
     assert_eq!(a.host_object(id).unwrap().contained_by, None);
     assert!(
         a.host_object(container)
@@ -333,7 +333,7 @@ fn shell_named_exit_orders_a_busy_airborne_chinook_to_land_before_riders_exit() 
         assert_eq!(passenger.contained_by, Some(transport));
         assert!(!passenger.status.detected);
         world.frame += 1;
-        world.update_support_states(&[rider], 1.0 / 30.0);
+        let _ = world.update_support_states(&[rider], 1.0 / 30.0);
         assert_eq!(world.host_object(rider).unwrap().contained_by, None);
     }
 }
@@ -372,10 +372,10 @@ fn pending_exit_survives_world_snapshot_and_busy_door() {
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
         );
         owner.frame = 19;
-        owner.update_support_states(&[id], 1.0 / 30.0);
+        let _ = owner.update_support_states(&[id], 1.0 / 30.0);
         assert_eq!(owner.host_object(id).unwrap().contained_by, Some(container));
         owner.frame = 20;
-        owner.update_support_states(&[id], 1.0 / 30.0);
+        let _ = owner.update_support_states(&[id], 1.0 / 30.0);
         assert_eq!(owner.host_object(id).unwrap().contained_by, None);
     }
     assert_eq!(
@@ -404,7 +404,7 @@ fn malformed_exit_goal_cannot_remove_a_different_containers_passenger() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     };
-    a.update_support_states(&[id], 1.0 / 30.0);
+    let _ = a.update_support_states(&[id], 1.0 / 30.0);
     assert_eq!(a.host_object(id).unwrap().contained_by, Some(container));
     assert_eq!(
         a.host_object(container).unwrap().contained_units(),
@@ -446,7 +446,7 @@ fn passenger_exit_waits_for_the_previous_riders_transport_door() {
         vec![first, second]
     );
     owner.frame = 10;
-    owner.update_support_states(&[first, second], 1.0 / 30.0);
+    let _ = owner.update_support_states(&[first, second], 1.0 / 30.0);
     assert_eq!(owner.host_object(first).unwrap().contained_by, None);
     assert_eq!(
         owner.host_object(second).unwrap().contained_by,
@@ -459,7 +459,7 @@ fn passenger_exit_waits_for_the_previous_riders_transport_door() {
     let next = owner.host_object(container).unwrap().frame_exit_not_busy;
     assert!(next > 10);
     owner.frame = next;
-    owner.update_support_states(&[second], 1.0 / 30.0);
+    let _ = owner.update_support_states(&[second], 1.0 / 30.0);
     assert_eq!(owner.host_object(second).unwrap().contained_by, None);
 }
 

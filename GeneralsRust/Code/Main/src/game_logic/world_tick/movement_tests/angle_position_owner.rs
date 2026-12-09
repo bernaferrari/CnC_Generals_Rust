@@ -79,7 +79,7 @@ fn angle_min_speed_uses_same_thrust_position_kernel_without_changing_canonical_g
     assert_eq!(object.movement.path.coords(), [stale]);
     assert_eq!(object.movement.path.cursor_ordinal(&object.movement.path_cursor), 0);
     assert_eq!(object.path_extra_distance, 91.0);
-    world.integrate_owned_physics_motion_with_effects(&mut Default::default());
+    let _ = world.integrate_owned_physics_motion_with_effects(&mut Default::default());
     let object = world.objects.get(&id).unwrap();
     assert!(object.get_position().x > start.x);
     assert_eq!(object.movement.target_position, Some(stale));

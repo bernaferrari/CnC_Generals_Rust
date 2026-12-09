@@ -87,7 +87,7 @@ fn state_exit_uses_its_receiving_session_without_peer_publication() {
             assert_eq!(id, peer);
             running(&mut a, id, Vec3::new(6., 3., 9.));
             running(&mut b, peer, Vec3::ZERO);
-            a.set_ai_state_decision_aware_for_ai(id, AIState::Idle);
+            let _ = a.set_ai_state_decision_aware_for_ai(id, AIState::Idle);
             assert_eq!(a.queued_audio_events.len(), 1);
             stop(
                 &a.queued_audio_events[0],
@@ -127,7 +127,7 @@ fn ordinary_stop_then_waited_overlay_failure_keeps_exact_emission_order() {
                 object.waiting_for_path = true;
             }
             assert_eq!(owner.unit_command_stop(ordinary).expect("result"), true);
-            owner.on_waited_path_failed(overlay);
+            let _ = owner.on_waited_path_failed(overlay);
             assert_eq!(owner.queued_audio_events.len(), 2);
             stop(
                 &owner.queued_audio_events[0],
@@ -165,7 +165,7 @@ fn stop_captures_pose_and_precedes_the_next_real_loop_start() {
             let old = Vec3::new(11., 4., 22.);
             let next = Vec3::new(80., 7., 90.);
             running(&mut owner, id, old);
-            owner.on_waited_path_failed(id);
+            let _ = owner.on_waited_path_failed(id);
             owner.set_fixture_object_position(id, next);
             owner.start_move_sound(id);
             assert_eq!(owner.queued_audio_events.len(), 2);

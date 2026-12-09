@@ -29,7 +29,7 @@ fn carpet_payload_keeps_launch_faction_after_transport_changes_team_and_restore(
     for world in [&mut source, &mut restored] {
         // Pre-created payloads are contained on the transport with their
         // launch ownership fixed at spawn, before any release frame.
-        world.update_carpet_bomb_flights();
+        let _ = world.update_carpet_bomb_flights();
         let payloads: Vec<_> = world.host_objects().registered_values()
             .filter(|object| object.carpet_bomb_payload)
             .collect();
@@ -154,7 +154,7 @@ fn special_power_daisy_cutter_mid_flight_save_load_still_impacts() {
 
     // Mid-flight: save before impact.
     source.set_current_frame(45);
-    source.update_special_power_strikes();
+    let _ = source.update_special_power_strikes();
     assert_eq!(
         source.special_power_strikes().pending_count(),
         1,
@@ -211,7 +211,7 @@ fn special_power_daisy_cutter_mid_flight_save_load_still_impacts() {
 
     // Still before impact after load: no damage.
     restored.set_current_frame(89);
-    restored.update_special_power_strikes();
+    let _ = restored.update_special_power_strikes();
     assert!((restored.host_object(enemy_id).unwrap().health.current - 500.0).abs() < 0.1);
     assert!(
         restored
@@ -222,7 +222,7 @@ fn special_power_daisy_cutter_mid_flight_save_load_still_impacts() {
 
     // Impact after remaining delay: damage applied.
     restored.set_current_frame(90);
-    restored.update_special_power_strikes();
+    let _ = restored.update_special_power_strikes();
     assert!(
         !restored
             .special_power_strikes()
@@ -319,8 +319,8 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
     // actual airborne producer, then save before its first damaging effect.
     for frame in 101..=130 {
         source.set_current_frame(frame);
-        source.update_special_power_strikes();
-        source.update_a10_strike_flights();
+        let _ = source.update_special_power_strikes();
+        let _ = source.update_a10_strike_flights();
         assert_eq!(source.host_object(enemy_id).unwrap().health.current, 200.);
     }
     assert!(
@@ -373,8 +373,8 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
     for frame in 131..=500 {
         for world in [&mut source, &mut restored] {
             world.set_current_frame(frame);
-            world.update_special_power_strikes();
-            world.update_a10_strike_flights();
+            let _ = world.update_special_power_strikes();
+            let _ = world.update_a10_strike_flights();
         }
         let a = source.special_power_strikes().get(strike_id).unwrap();
         let b = restored.special_power_strikes().get(strike_id).unwrap();
@@ -494,7 +494,7 @@ fn save_file_roundtrip_preserves_pending_special_power_strike() {
     assert_eq!(loaded.get_current_frame(), 30);
     assert_eq!(loaded.special_power_strikes().pending_count(), 1);
     loaded.set_current_frame(90);
-    loaded.update_special_power_strikes();
+    let _ = loaded.update_special_power_strikes();
     assert!(
         !loaded
             .special_power_strikes()

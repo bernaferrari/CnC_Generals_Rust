@@ -327,7 +327,7 @@ impl GameLogic {
             if destroyed {
                 obj.status.destroyed = true;
             }
-            drop(obj);
+            let _ = obj;
             self.resolve_installed_path_layers(id);
             if precise_now {
                 // C++ setLocomotorGoalPositionExplicit(m_destLoc) each update.

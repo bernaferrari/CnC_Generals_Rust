@@ -100,7 +100,7 @@ impl GameLogic {
                 owner.object_relationship(&owner.objects[&building_id], &owner.objects[&mine_id]);
             match relation {
                 Relationship::Enemies => {
-                    owner.apply_owned_kill_with_effects(
+                    let _ = owner.apply_owned_kill_with_effects(
                         mine_id,
                         crate::game_logic::combat::DamageType::Unresistable,
                         crate::game_logic::host_usa_pilot::HostDeathType::Normal,
@@ -108,7 +108,7 @@ impl GameLogic {
                     );
                 }
                 Relationship::Allies | Relationship::Neutral => {
-                    owner.destroy_object_with_effects(mine_id, effects);
+                    let _ = owner.destroy_object_with_effects(mine_id, effects);
                 }
             }
         });

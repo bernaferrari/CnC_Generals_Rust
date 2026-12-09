@@ -500,7 +500,7 @@ fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
                 if o.is_alive() {
                     any_alive = true;
                     if o.tick_height_die(game_logic.frame, 0.0) {
-                        game_logic.mark_object_for_destruction(*bid, None);
+                        let _ = game_logic.mark_object_for_destruction(*bid, None);
                     }
                 }
             }
@@ -519,7 +519,7 @@ fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
         "primary blast residual ~{HELIX_NAPALM_PRIMARY_DAMAGE} (dealt={blast_dealt}) or firestorm path"
     );
     // Immediate firestorm tick on activation frame.
-    game_logic.update_helix_napalm_firestorms();
+    let _ = game_logic.update_helix_napalm_firestorms();
     let hp_after_fire = game_logic.host_object(enemy_id).unwrap().health.current;
     assert!(
         hp_after_fire < hp_before,
@@ -551,13 +551,13 @@ fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
     // Second firestorm tick only after residual interval.
     let mid = game_logic.host_object(enemy_id).unwrap().health.current;
     game_logic.frame = 1;
-    game_logic.update_helix_napalm_firestorms();
+    let _ = game_logic.update_helix_napalm_firestorms();
     assert!(
         (game_logic.host_object(enemy_id).unwrap().health.current - mid).abs() < 0.01,
         "no firestorm damage before tick interval"
     );
     game_logic.frame = HELIX_FIRESTORM_TICK_INTERVAL_FRAMES;
-    game_logic.update_helix_napalm_firestorms();
+    let _ = game_logic.update_helix_napalm_firestorms();
     let after_second = game_logic.host_object(enemy_id).unwrap().health.current;
     assert!(
         after_second < mid
@@ -567,7 +567,7 @@ fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
     );
 
     game_logic.frame = HELIX_FIRESTORM_DURATION_FRAMES + 1;
-    game_logic.update_helix_napalm_firestorms();
+    let _ = game_logic.update_helix_napalm_firestorms();
     assert_eq!(
         game_logic.helix_napalm().active_count(),
         0,
@@ -749,7 +749,7 @@ fn camouflage_upgrade_queue_complete_stealths_rebel() {
         allowed > game_logic.frame,
         "StealthUpdate.cpp:739 must re-arm StealthDelay"
     );
-    drop(rebel);
+    let _ = rebel;
     game_logic.frame = allowed;
     game_logic.update_stealth_and_detection().unwrap();
     let rebel = game_logic.host_object(rebel_id).expect("rebel cloaked");

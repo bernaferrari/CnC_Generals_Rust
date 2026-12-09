@@ -651,7 +651,7 @@ fn fire_spread_timer_extinguishes_particles_synchronously_for_owner_only() {
     owner.frame = 1;
 
     let mut effects = crate::game_logic::ScriptPresentationEffects::default();
-    owner.update_fire_spread_with_effects(&mut effects);
+    let _ = owner.update_fire_spread_with_effects(&mut effects);
 
     assert!(!owner.objects[&id].has_object_status_bit("AFLAME"));
     assert!(matches!(

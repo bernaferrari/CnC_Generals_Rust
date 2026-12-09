@@ -947,7 +947,7 @@ fn materialize_host_damage_log(logic: &mut GameLogic, tally: &mut CombatTally) {
         }
     }
     for id in destroy_ids {
-        logic.mark_object_for_destruction(id, None);
+        let _ = logic.mark_object_for_destruction(id, None);
     }
 }
 

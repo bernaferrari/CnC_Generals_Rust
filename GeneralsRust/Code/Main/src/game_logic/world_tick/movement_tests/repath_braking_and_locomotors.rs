@@ -244,7 +244,7 @@ fn expired_path_delay_is_queued_again() {
     logic.objects.insert(id, unit);
     logic.frame = 1;
     logic.update_owned_path_retry(id);
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let obj = logic.objects.get(&id).expect("ranger");
     assert_eq!(obj.queue_for_path_frame, 0);
     assert!(!obj.movement.path.is_empty());
@@ -277,7 +277,7 @@ fn expired_path_delay_is_queued_again() {
     assert!(mid.movement.path.is_empty());
     logic.frame = 2;
     logic.update_owned_path_retry(atk_id);
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let done = logic.objects.get(&atk_id).expect("attack");
     assert_eq!(done.queue_for_path_frame, 0);
     assert!(done.is_attack_path);
@@ -328,7 +328,7 @@ fn safe_queue_one_repulsor_clears_the_old_path() {
             adjust_destinations: true,
             follow_path_appends: Vec::new(),
         });
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let obj = logic.objects.get(&id).expect("ranger");
     assert!(!obj.waiting_for_path);
     assert!(
@@ -384,7 +384,7 @@ fn airborne_approach_request_drops_the_approach_flag() {
             adjust_destinations: true,
             follow_path_appends: Vec::new(),
         });
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let obj = logic.objects.get(&id).expect("jet");
     assert!(
         !obj.is_approach_path,

@@ -557,7 +557,7 @@ impl CnCGameEngine {
         }
         #[allow(unreachable_code)]
         {
-            self.enter_shell_menu_from_runtime_host(Some("Diplomacy"));
+            let _ = self.enter_shell_menu_from_runtime_host(Some("Diplomacy"));
             self.runtime_host_last_gameplay_cmd = "diplomacy_ok".into();
         }
     }

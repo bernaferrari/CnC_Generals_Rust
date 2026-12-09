@@ -247,9 +247,9 @@ fn slow_death_observes_removed_damaged_rider_before_retained_owner_save_and_clon
     let restored: Object = serde_json::from_slice(&bytes).unwrap();
     peer.objects.insert(container, restored);
     peer.objects.insert(rider, passenger.clone());
-    peer.mark_object_for_destruction(container, None);
+    let _ = peer.mark_object_for_destruction(container, None);
     assert_eq!(peer.host_object(rider).unwrap().health.current, 50.0);
-    owner.mark_object_for_destruction(container, None);
+    let _ = owner.mark_object_for_destruction(container, None);
     owner.process_destroy_list();
     assert_eq!(owner.host_object(rider).unwrap().health.current, 50.0);
 }

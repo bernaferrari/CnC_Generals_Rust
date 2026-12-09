@@ -107,7 +107,7 @@ fn deletion_phase_scene(recrew: bool) {
             let infantry_key = runtime.drawables.binding_key(EPOCH, infantry.0).unwrap();
             let unrelated_key = runtime.drawables.binding_key(EPOCH, unrelated.0).unwrap();
             let vehicle_key = runtime.drawables.binding_key(EPOCH, vehicle.0).unwrap();
-            world.destroy_object_with_effects(
+            let _ = world.destroy_object_with_effects(
                 unrelated,
                 &mut crate::game_logic::ScriptPresentationEffects {
                     view: Some(&mut *runtime),
@@ -130,7 +130,7 @@ fn deletion_phase_scene(recrew: bool) {
                 assert!(world.objects[&vehicle].is_private_captured());
                 assert_eq!(world.objects[&vehicle].name, "RecrewNamedInfantry");
             } else {
-                world.destroy_object_with_effects(
+                let _ = world.destroy_object_with_effects(
                     infantry,
                     &mut crate::game_logic::ScriptPresentationEffects {
                         view: Some(&mut *runtime),
@@ -217,7 +217,7 @@ fn deletion_phase_scene(recrew: bool) {
                 runtime.drawables.binding_key(EPOCH, vehicle.0),
                 Some(vehicle_key)
             );
-            world.destroy_object_with_effects(
+            let _ = world.destroy_object_with_effects(
                 vehicle,
                 &mut crate::game_logic::ScriptPresentationEffects {
                     view: Some(&mut *runtime),
@@ -435,7 +435,7 @@ fn actual_ai_startup_build_callbacks_keep_map_cc_and_unrelated_drawables_until_c
                 births: Vec::new(),
                 allow_retirement: false,
             };
-            world.destroy_object_with_effects(
+            let _ = world.destroy_object_with_effects(
                 unrelated,
                 &mut crate::game_logic::ScriptPresentationEffects {
                     view: Some(&mut probe),
@@ -507,7 +507,7 @@ fn actual_ai_startup_build_callbacks_keep_map_cc_and_unrelated_drawables_until_c
             assert!(!world.has_pending_object_removals());
             let survivors = world.objects.ordered_ids().to_vec();
             for id in survivors {
-                world.destroy_object_with_effects(
+                let _ = world.destroy_object_with_effects(
                     id,
                     &mut crate::game_logic::ScriptPresentationEffects {
                         view: Some(&mut probe),
@@ -537,7 +537,7 @@ fn actual_ai_startup_build_callbacks_keep_map_cc_and_unrelated_drawables_until_c
                     .binding_key(EPOCH + 1, peer_cc.0)
                     .is_some()
             );
-            peer.destroy_object_with_effects(
+            let _ = peer.destroy_object_with_effects(
                 peer_cc,
                 &mut crate::game_logic::ScriptPresentationEffects {
                     view: Some(&mut *runtime),

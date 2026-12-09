@@ -109,7 +109,7 @@ fn custom_authored_primary_range_uses_its_parsed_bonus_at_exact_boundary() {
             expected
         );
     }
-    logic.update_combat(&[source], 1.0 / 30.0);
+    let _ = logic.update_combat(&[source], 1.0 / 30.0);
     assert_eq!(
         logic.objects[&victim].health.current, 87.0,
         "actual primary0 damage at native A range47.5"
@@ -129,7 +129,7 @@ fn custom_authored_primary_acquisition_does_not_use_selected_secondary_bonus() {
             expected
         );
     }
-    logic.update_combat(&[source], 1.0 / 30.0);
+    let _ = logic.update_combat(&[source], 1.0 / 30.0);
     assert_eq!(
         logic.objects[&victim].health.current, 100.0,
         "60 is beyond A47.5 even though selected B permits297.5"

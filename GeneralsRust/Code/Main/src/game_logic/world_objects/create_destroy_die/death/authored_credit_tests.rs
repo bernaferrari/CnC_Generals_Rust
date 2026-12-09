@@ -131,7 +131,7 @@ fn manual_mark_never_infers_score_the_kill_from_old_damage_history() {
         !object.kill_experience_awarded,
         "manual path never admitted owned scoreTheKill"
     );
-    world.mark_object_for_destruction(victim, Some(Team::USA));
+    let _ = world.mark_object_for_destruction(victim, Some(Team::USA));
     assert_eq!(world.get_player(0).unwrap().skill_points, 0);
     world.process_destroy_list();
     assert!(!world.objects.contains_key(&victim));

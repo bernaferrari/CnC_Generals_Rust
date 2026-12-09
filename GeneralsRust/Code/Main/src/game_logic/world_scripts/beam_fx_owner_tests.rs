@@ -58,9 +58,9 @@ fn native_particle_ground_hit_uses_receiving_camera_not_core_view() {
                 ));
                 view.reset_camera_shake();
             });
-            peer.update_particle_beam_fields();
+            let _ = peer.update_particle_beam_fields();
             assert_eq!(peer.session_view.impulse.intensity, 0.);
-            owner.update_particle_beam_fields();
+            let _ = owner.update_particle_beam_fields();
             assert!(
                 owner.session_view.impulse.intensity > 0.,
                 "OLD free scorch dispatch only shakes foreign Core View"

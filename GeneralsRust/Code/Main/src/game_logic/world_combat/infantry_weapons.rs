@@ -115,7 +115,7 @@ impl GameLogic {
         }
 
         for (id, killer) in destroy_ids {
-            self.mark_object_for_destruction_with_effects(id, killer, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, killer, presentation_effects);
         }
 
         self.scud_poison_zones.record_area_blast(hits);
@@ -776,7 +776,7 @@ impl GameLogic {
             self.queue_afterburner_per_unit_sound(id, &template_name, pos, on);
         }
         for id in destroy {
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
             if let Some(o) = self.objects.get_mut(&id) {
                 o.spectre_gunship_update = None;
             }
@@ -1681,7 +1681,7 @@ impl GameLogic {
             self.fuel_air_gas_reg.record_destroy();
             // SlowDeathBehavior.cpp448-449: FINAL completes with direct
             // destruction, never a second authored Object::onDie admission.
-            self.destroy_object_with_effects(id, presentation_effects);
+            let _ = self.destroy_object_with_effects(id, presentation_effects);
         }
         Ok(())
     }
@@ -2383,7 +2383,7 @@ impl GameLogic {
             }
 
             for (id, killer_team) in destroy_ids {
-                self.mark_object_for_destruction_with_effects(
+                let _ = self.mark_object_for_destruction_with_effects(
                     id,
                     Some(killer_team),
                     presentation_effects,

@@ -278,7 +278,7 @@ impl AIPlayer {
                 unit.set_status_moving(true);
             }
             if game_logic.assign_unit_path(unit_id, enemy_base, &[]) {
-                game_logic.set_ai_state_decision_aware_for_ai(unit_id, AIState::AttackMoving);
+                let _ = game_logic.set_ai_state_decision_aware_for_ai(unit_id, AIState::AttackMoving);
                 if let Some(unit) = game_logic.host_object_mut(unit_id) {
                     unit.is_attack_path = true;
                     unit.requested_destination = Some(enemy_base);
@@ -296,7 +296,7 @@ impl AIPlayer {
                     unit.is_attack_path = true;
                     unit.requested_destination = Some(enemy_base);
                 }
-                game_logic.set_ai_state_decision_aware_for_ai(unit_id, AIState::AttackMoving);
+                let _ = game_logic.set_ai_state_decision_aware_for_ai(unit_id, AIState::AttackMoving);
                 {}
             }
         }

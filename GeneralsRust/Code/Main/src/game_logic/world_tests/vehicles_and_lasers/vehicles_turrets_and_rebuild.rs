@@ -59,10 +59,10 @@ fn helipad_heals_landed_helo_without_stall() {
         h.target = Some(ObjectId(99));
     }
     let hp_before = logic.objects.get(&heli).unwrap().health.current;
-    logic.tick_airfield_parking_heal();
+    let _ = logic.tick_airfield_parking_heal();
     for _ in 0..6 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.tick_airfield_parking_heal();
+        let _ = logic.tick_airfield_parking_heal();
     }
     let hp_after = logic.objects.get(&heli).unwrap().health.current;
     assert!(
@@ -132,10 +132,10 @@ fn taxiing_jet_heals_from_reserved_stall() {
         jet.health.current = 40.0;
     }
     let hp_before = logic.objects.get(&jet_id).unwrap().health.current;
-    logic.tick_airfield_parking_heal();
+    let _ = logic.tick_airfield_parking_heal();
     for _ in 0..6 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.tick_airfield_parking_heal();
+        let _ = logic.tick_airfield_parking_heal();
     }
     let hp_after = logic.objects.get(&jet_id).unwrap().health.current;
     assert!(
@@ -191,10 +191,10 @@ fn chinook_landed_heals_without_stall() {
         h.health.current = 100.0;
     }
     let hp_before = logic.objects.get(&chinook).unwrap().health.current;
-    logic.tick_airfield_parking_heal();
+    let _ = logic.tick_airfield_parking_heal();
     for _ in 0..6 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.tick_airfield_parking_heal();
+        let _ = logic.tick_airfield_parking_heal();
     }
     let hp_after = logic.objects.get(&chinook).unwrap().health.current;
     assert!(
@@ -1614,7 +1614,7 @@ fn update_combat_temp_lock_waits_instead_of_firing_primary() {
         .as_ref()
         .unwrap()
         .last_fire_time;
-    logic.update_combat(&[atk, tgt], LOGIC_FRAME_TIMESTEP);
+    let _ = logic.update_combat(&[atk, tgt], LOGIC_FRAME_TIMESTEP);
     assert_eq!(
         logic.objects[&tgt].health.current, hp_before,
         "temp-locked reloading SECONDARY must wait, not auto-choose PRIMARY"
@@ -2266,7 +2266,7 @@ fn parachute_landing_override_steers_xz() {
     // Tick until open + several override steps.
     let mut opened = false;
     for _ in 0..80 {
-        logic.tick_eject_parachute_residual(chute_id);
+        let _ = logic.tick_eject_parachute_residual(chute_id);
         if logic.objects[&chute_id].is_parachute_open() {
             opened = true;
         }
@@ -2406,7 +2406,7 @@ fn rebuild_hole_transfers_sticky_bombs_to_reconstruction() {
         h.rebuild_hole.ready_frame = now;
     }
     logic.frame = now;
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     let rid = logic
         .host_object(hole)
         .and_then(|h| h.rebuild_hole.reconstructing_id)
@@ -2529,7 +2529,7 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
     if let Some(h) = logic.host_object_mut(hole) {
         h.health.current = 100.0;
     }
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     assert!(logic.rebuild_hole_heals > 0);
     // Force ready → worker + reconstructing building; hole stays masked.
     let now = logic.frame.max(1);
@@ -2537,7 +2537,7 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
         h.rebuild_hole.ready_frame = now;
     }
     logic.frame = now;
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     assert!(logic.rebuild_hole_reconstructs > 0);
     assert!(logic.rebuild_hole_workers > 0);
     let h = logic
@@ -2558,7 +2558,7 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
         b.set_status_under_construction(false);
         b.construction_percent = 1.0;
     }
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     logic.process_destroy_list();
     assert!(logic.host_object(hole).is_none());
     assert!(logic.rebuild_hole_completes > 0);
@@ -2643,7 +2643,7 @@ fn rebuild_hole_worker_death_resumes_existing_scaffold() {
         h.rebuild_hole.ready_frame = now;
     }
     logic.frame = now;
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     let (rid, wid) = {
         let h = logic.host_object(hole).expect("hole");
         (
@@ -2656,7 +2656,7 @@ fn rebuild_hole_worker_death_resumes_existing_scaffold() {
         w.health.current = 0.0;
         w.status.destroyed = true;
     }
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     let h = logic.host_object(hole).expect("hole after worker death");
     assert!(h.rebuild_hole.worker_id.is_none());
     assert_eq!(h.rebuild_hole.reconstructing_id, Some(rid));
@@ -2667,7 +2667,7 @@ fn rebuild_hole_worker_death_resumes_existing_scaffold() {
         h.rebuild_hole.ready_frame = later;
     }
     logic.frame = later;
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     let h = logic.host_object(hole).expect("hole after resume");
     let wid2 = h.rebuild_hole.worker_id.expect("replacement worker");
     assert_ne!(wid2, wid);
@@ -2734,7 +2734,7 @@ fn rebuild_hole_complete_transfers_script_name() {
         h.rebuild_hole.ready_frame = now;
     }
     logic.frame = now;
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     let rid = logic
         .host_object(hole)
         .and_then(|h| h.rebuild_hole.reconstructing_id)
@@ -2743,7 +2743,7 @@ fn rebuild_hole_complete_transfers_script_name() {
         b.set_status_under_construction(false);
         b.construction_percent = 1.0;
     }
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     logic.process_destroy_list();
     assert!(logic.host_object(hole).is_none());
     assert_eq!(
@@ -2829,7 +2829,7 @@ fn rebuild_hole_and_scaffold_death_destroys_worker() {
         h.rebuild_hole.ready_frame = now;
     }
     logic.frame = now;
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     let (rid, wid) = {
         let h = logic.host_object(hole).expect("hole");
         (
@@ -2870,7 +2870,7 @@ fn rebuild_hole_and_scaffold_death_destroys_worker() {
         h.rebuild_hole.ready_frame = now2;
     }
     logic.frame = now2;
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     let wid2 = logic
         .host_object(hole2)
         .and_then(|h| h.rebuild_hole.worker_id)
@@ -2984,7 +2984,7 @@ fn rebuild_hole_clock_starts_at_death_start_not_topple_done() {
         o.construction_percent = 1.0;
     }
     logic.frame = 10;
-    logic.mark_object_for_destruction(sid, None);
+    let _ = logic.mark_object_for_destruction(sid, None);
     let hole = logic
         .objects
         .registered_values()
@@ -3041,7 +3041,7 @@ fn finished_rebuild_hole_goes_through_destroy_object() {
         h.rebuild_hole.ready_frame = now;
     }
     logic.frame = now;
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     let rid = logic
         .host_object(hole)
         .and_then(|h| h.rebuild_hole.reconstructing_id)
@@ -3050,7 +3050,7 @@ fn finished_rebuild_hole_goes_through_destroy_object() {
         b.set_status_under_construction(false);
         b.construction_percent = 1.0;
     }
-    logic.update_rebuild_holes();
+    let _ = logic.update_rebuild_holes();
     assert!(
         logic.objects_to_destroy.iter().any(|e| e.id == hole),
         "finished hole must be queued via destroy_object, not hashmap-removed"

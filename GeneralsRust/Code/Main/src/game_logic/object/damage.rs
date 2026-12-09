@@ -2263,7 +2263,7 @@ mod tests {
         let context =
             DamageHitContext::new(a.objects.get(&attacker), None, DamageType::Unresistable);
         let mut observed = false;
-        a.apply_owned_damage_with_killer_team_and_after_fx(
+        let _ = a.apply_owned_damage_with_killer_team_and_after_fx(
             victim,
             10.0,
             Some(attacker),
@@ -2283,7 +2283,7 @@ mod tests {
         // Last-damage selection retains the previous valid source when this
         // same-frame hit supplies none. The marker uses that selected source.
         a.get_player_mut(1).unwrap().attacked_by[2] = false;
-        a.apply_owned_damage(
+        let _ = a.apply_owned_damage(
             victim,
             1.0,
             None,
@@ -2296,7 +2296,7 @@ mod tests {
         // A vanished retained source cannot mark a Player via cached metadata.
         a.get_player_mut(1).unwrap().attacked_by[2] = false;
         a.objects.remove(&attacker);
-        a.apply_owned_damage(
+        let _ = a.apply_owned_damage(
             victim,
             1.0,
             None,
@@ -2312,7 +2312,7 @@ mod tests {
             None,
             DamageType::Unresistable,
         );
-        b.apply_owned_damage(
+        let _ = b.apply_owned_damage(
             peer_victim,
             1.0,
             Some(peer_attacker),

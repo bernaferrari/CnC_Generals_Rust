@@ -67,7 +67,7 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
         .create_object("AmericaInfantryRanger", Team::USA, seg_pos)
         .expect("victim");
     let hp_before = logic.host_object(victim).unwrap().health.current;
-    logic.update_firewalls();
+    let _ = logic.update_firewalls();
     let hp_after = logic
         .host_object(victim)
         .map(|o| o.health.current)
@@ -112,7 +112,7 @@ fn firewall_inch_forward_moves_segment_objects() {
         .map(|(id, _)| *id)
         .expect("segment object");
     let before = logic.host_object(seg_id).unwrap().get_position();
-    logic.update_firewall_segment_objects();
+    let _ = logic.update_firewall_segment_objects();
     let after = logic.host_object(seg_id).unwrap().get_position();
     assert!(
         (after.x - before.x - FIREWALL_INCH_PER_FRAME).abs() < 0.01,
@@ -150,7 +150,7 @@ fn firewall_spawns_segment_objects_residual() {
     );
     let ids: Vec<_> = segs.iter().map(|o| o.id).collect();
     logic.frame = FIREWALL_DURATION_FRAMES + 5;
-    logic.update_firewall_segment_objects();
+    let _ = logic.update_firewall_segment_objects();
     for sid in ids {
         assert!(
             logic
@@ -306,7 +306,7 @@ fn firewall_special_power_applies_line_fire_damage() {
     let far_before = game_logic.host_object(far_id).unwrap().health.current;
 
     // Immediate tick on activation frame applies damage.
-    game_logic.update_firewalls();
+    let _ = game_logic.update_firewalls();
     let hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
     let far_after = game_logic.host_object(far_id).unwrap().health.current;
 
@@ -337,13 +337,13 @@ fn firewall_special_power_applies_line_fire_damage() {
     // Second tick only after residual interval.
     let mid_hp = game_logic.host_object(enemy_id).unwrap().health.current;
     game_logic.frame = 1;
-    game_logic.update_firewalls();
+    let _ = game_logic.update_firewalls();
     assert!(
         (game_logic.host_object(enemy_id).unwrap().health.current - mid_hp).abs() < 0.01,
         "no damage before tick interval"
     );
     game_logic.frame = FIREWALL_TICK_INTERVAL_FRAMES;
-    game_logic.update_firewalls();
+    let _ = game_logic.update_firewalls();
     assert!(
         game_logic.host_object(enemy_id).unwrap().health.current < mid_hp,
         "second fire tick after interval must apply more damage"
@@ -351,7 +351,7 @@ fn firewall_special_power_applies_line_fire_damage() {
 
     // Expire residual wall.
     game_logic.frame = FIREWALL_DURATION_FRAMES + 1;
-    game_logic.update_firewalls();
+    let _ = game_logic.update_firewalls();
     assert_eq!(
         game_logic.fire_walls().active_count(),
         0,

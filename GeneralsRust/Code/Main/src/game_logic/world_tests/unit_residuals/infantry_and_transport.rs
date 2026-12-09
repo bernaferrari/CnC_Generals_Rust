@@ -895,7 +895,7 @@ fn neutron_missile_slow_death_multi_blast() {
     // Advance through Blast6 (~1180ms = 35 frames).
     for _ in 0..50 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_neutron_slow_death_fields();
+        let _ = logic.update_neutron_slow_death_fields();
     }
 
     let tank = logic.objects.get(&tank_id);
@@ -950,7 +950,7 @@ fn neutron_missile_blast6_waits_for_strict_fractional_delay_and_then_places_scor
     // 35 must not fire, while elapsed 36 is the first firing frame.
     for _ in 0..35 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_neutron_slow_death_fields();
+        let _ = logic.update_neutron_slow_death_fields();
     }
     assert_eq!(logic.objects[&victim].health.current, 5000.0);
     assert_eq!(
@@ -963,7 +963,7 @@ fn neutron_missile_blast6_waits_for_strict_fractional_delay_and_then_places_scor
     );
 
     logic.frame = logic.frame.saturating_add(1);
-    logic.update_neutron_slow_death_fields();
+    let _ = logic.update_neutron_slow_death_fields();
     assert!(logic.objects[&victim].health.current < 5000.0);
     assert_eq!(
         logic
@@ -1013,7 +1013,7 @@ fn neutron_missile_blast6_min_damage_floor_uses_3d_distance_inside_strict_2d_sca
     );
     for _ in 0..36 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_neutron_slow_death_fields();
+        let _ = logic.update_neutron_slow_death_fields();
     }
 
     // Candidate selection is FROM_CENTER_2D, but falloff is the 3D vector.
@@ -1135,14 +1135,14 @@ fn wave_guide_moves_and_damages_after_dam_die() {
         .create_object("TestTank", Team::USA, glam::Vec3::new(30.0, 0.0, 0.0))
         .unwrap();
 
-    logic.mark_object_for_destruction(dam_id, None);
+    let _ = logic.mark_object_for_destruction(dam_id, None);
     assert!(!logic.objects.get(&wg_id).unwrap().status.disabled_default);
     assert!(logic.objects.get(&wg_id).unwrap().wave_guide_data.is_some());
 
     // Advance past WaveDelay (~23 frames) + motion into tank.
     for _ in 0..40 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_wave_guides();
+        let _ = logic.update_wave_guides();
     }
     let tank = logic.objects.get(&tank_id);
     assert!(
@@ -1197,10 +1197,10 @@ fn wave_guide_pushes_add_water_velocity_onto_grid_queue() {
         .unwrap()
         .status
         .disabled_default = true;
-    logic.mark_object_for_destruction(dam_id, None);
+    let _ = logic.mark_object_for_destruction(dam_id, None);
     for _ in 0..30 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_wave_guides_with_effects(&mut crate::game_logic::ScriptPresentationEffects {
+        let _ = logic.update_wave_guides_with_effects(&mut crate::game_logic::ScriptPresentationEffects {
             terrain: Some(&mut terrain),
             ..Default::default()
 });
@@ -1269,7 +1269,7 @@ fn keep_object_die_defers_destroy() {
             glam::Vec3::new(10.0, 0.0, 10.0),
         )
         .unwrap();
-    logic.mark_object_for_destruction(id, None);
+    let _ = logic.mark_object_for_destruction(id, None);
     let obj = logic.objects.get(&id).expect("rubble remains");
     assert!(obj.status.keep_as_rubble);
     assert!(obj.status.effectively_dead);
@@ -1301,7 +1301,7 @@ fn dam_die_enables_waveguides() {
         .status
         .disabled_default = true;
     assert!(logic.objects.get(&wg_id).unwrap().is_disabled());
-    logic.mark_object_for_destruction(dam_id, None);
+    let _ = logic.mark_object_for_destruction(dam_id, None);
     assert!(!logic.objects.get(&wg_id).unwrap().status.disabled_default);
     assert!(!logic.objects.get(&wg_id).unwrap().is_disabled());
 }
@@ -1332,7 +1332,7 @@ fn wave_guide_starts_disabled_until_dam_die() {
     let tank_id = logic
         .create_object("TestTank", Team::USA, glam::Vec3::new(30.0, 0.0, 0.0))
         .unwrap();
-    logic.update_wave_guides();
+    let _ = logic.update_wave_guides();
     assert!(
         logic.objects.get(&wg_id).unwrap().status.disabled_default,
         "waveguide first tick must set DISABLED_DEFAULT"
@@ -1340,7 +1340,7 @@ fn wave_guide_starts_disabled_until_dam_die() {
     let start = logic.objects.get(&wg_id).unwrap().get_position();
     for _ in 0..40 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_wave_guides();
+        let _ = logic.update_wave_guides();
     }
     let mid = logic.objects.get(&wg_id).unwrap().get_position();
     assert!(
@@ -1355,7 +1355,7 @@ fn wave_guide_starts_disabled_until_dam_die() {
             .unwrap_or(false),
         "tank must not take flood damage before DamDie"
     );
-    logic.mark_object_for_destruction(dam_id, None);
+    let _ = logic.mark_object_for_destruction(dam_id, None);
     assert!(!logic.objects.get(&wg_id).unwrap().status.disabled_default);
 }
 
@@ -1435,7 +1435,7 @@ End
         .disabled_default = true;
     logic.set_fixture_object_orientation(wg_id, 0.0);
     logic.queued_audio_events.clear();
-    logic.update_wave_guides();
+    let _ = logic.update_wave_guides();
     assert!(
         logic
             .queued_audio_events
@@ -1445,7 +1445,7 @@ End
         "disabled waveguide must stay silent: {:?}",
         logic.queued_audio_events
     );
-    logic.mark_object_for_destruction(dam_id, None);
+    let _ = logic.mark_object_for_destruction(dam_id, None);
     // Simulate WaveGuide1 last waypoint so dest-check does not eat the wave
     // on the first moving tick (C++ PATH_EXTRA_DISTANCE).
     if let Some(wg) = logic
@@ -1461,7 +1461,7 @@ End
     let mut saw_splash = false;
     for _ in 0..80 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_wave_guides();
+        let _ = logic.update_wave_guides();
         if logic.queued_audio_events.iter().any(|e| {
             e.event_type == WAVE_LOOPING_SOUND && e.object_id == Some(wg_id) && e.is_looping
         }) {
@@ -1533,7 +1533,7 @@ fn authored_wave_audio_is_owner_local_at_strict_due_boundaries() {
         for (logic, id, suffix, frequency) in [(&mut a, aid, "A", 0), (&mut b, bid, "B", 100)] {
             logic.queued_audio_events.clear();
             logic.frame = frame;
-            logic.update_wave_guides();
+            let _ = logic.update_wave_guides();
             let expected_loop = format!("Loop{suffix}");
             let expected_splash = format!("Splash{suffix}");
             assert_eq!(
@@ -1581,7 +1581,7 @@ fn authored_wave_audio_is_owner_local_at_strict_due_boundaries() {
     drop(b);
     a.queued_audio_events.clear();
     a.frame = 148;
-    a.update_wave_guides();
+    let _ = a.update_wave_guides();
     assert_eq!(a.queued_audio_events.len(), 1);
     assert_eq!(a.queued_audio_events[0].event_type, "SplashA");
     assert_eq!(a.queued_audio_events[0].object_id, Some(aid));
@@ -1623,7 +1623,7 @@ fn jet_slow_death_defers_destroy() {
             glam::Vec3::new(0.0, 80.0, 0.0),
         )
         .unwrap();
-    logic.mark_object_for_destruction(id, None);
+    let _ = logic.mark_object_for_destruction(id, None);
     assert!(
         logic
             .objects
@@ -1675,7 +1675,7 @@ fn helicopter_slow_death_defers_destroy() {
             glam::Vec3::new(0.0, 50.0, 0.0),
         )
         .unwrap();
-    logic.mark_object_for_destruction(id, None);
+    let _ = logic.mark_object_for_destruction(id, None);
     assert!(
         logic
             .objects
@@ -1709,7 +1709,7 @@ fn slow_death_defers_infantry_destruction() {
     // when the object has that Die module. A bare KindOf::Infantry fixture
     // has no module → DestroyDie.cpp:35-40 / GameLogic.cpp:3932-3967 queues
     // destroy the same frame.
-    logic.mark_object_for_destruction(id, None);
+    let _ = logic.mark_object_for_destruction(id, None);
     assert!(
         logic.objects.get(&id).unwrap().slow_death.is_none(),
         "module-less infantry must not auto-start SlowDeath (DestroyDie path)"
@@ -1750,7 +1750,7 @@ fn slow_death_defers_infantry_destruction() {
         }
     }
     assert!(finished);
-    logic.mark_object_for_destruction(id2, None);
+    let _ = logic.mark_object_for_destruction(id2, None);
     assert!(logic.objects_to_destroy.iter().any(|e| e.id == id2));
 
     // Combat death with authored SlowDeathBehavior starts beginSlowDeath
@@ -1774,7 +1774,7 @@ fn slow_death_defers_infantry_destruction() {
             glam::Vec3::new(20.0, 0.0, 0.0),
         )
         .unwrap();
-    logic.mark_object_for_destruction(id3, None);
+    let _ = logic.mark_object_for_destruction(id3, None);
     {
         let o = logic.objects.get(&id3).unwrap();
         let sd = o.slow_death.as_ref().expect("INI SlowDeath must begin");
@@ -1869,7 +1869,7 @@ fn structure_collapse_defers_destruction() {
             glam::Vec3::new(0.0, 0.0, 0.0),
         )
         .unwrap();
-    logic.mark_object_for_destruction(id, None);
+    let _ = logic.mark_object_for_destruction(id, None);
     assert!(
         logic
             .objects
@@ -1892,7 +1892,7 @@ fn structure_collapse_defers_destruction() {
         }
     }
     assert!(finished);
-    logic.mark_object_for_destruction(id, None);
+    let _ = logic.mark_object_for_destruction(id, None);
     assert!(logic.objects_to_destroy.iter().all(|e| e.id != id));
     assert!(
         logic.objects.contains_key(&id),
@@ -1916,7 +1916,7 @@ fn structure_topple_defers_destruction() {
             glam::Vec3::new(0.0, 0.0, 0.0),
         )
         .expect("id");
-    logic.mark_object_for_destruction(id, None);
+    let _ = logic.mark_object_for_destruction(id, None);
     // Should be toppling, not queued for immediate destroy.
     assert!(
         logic
@@ -1944,7 +1944,7 @@ fn structure_topple_defers_destruction() {
         }
     }
     assert!(finished);
-    logic.mark_object_for_destruction(id, None);
+    let _ = logic.mark_object_for_destruction(id, None);
     assert!(
         logic.objects_to_destroy.iter().all(|e| e.id != id),
         "C++ DONE toppling sleeps without automatic destruction"
@@ -2199,7 +2199,7 @@ fn troop_crawler_death_gives_final_orders() {
         1
     );
     // The authored callback is onDie; direct destroyObject does not invoke it.
-    game_logic.apply_owned_kill(
+    let _ = game_logic.apply_owned_kill(
         crawler_id,
         crate::game_logic::combat::DamageType::Unresistable,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal,
@@ -2672,7 +2672,7 @@ fn non_authored_slow_death_fallback_selects_through_die_mux_and_probability() {
             .unwrap();
         logic.objects.get_mut(&id).unwrap().status.death_type =
             crate::game_logic::host_usa_pilot::HostDeathType::Normal;
-        logic.mark_object_for_destruction(id, None);
+        let _ = logic.mark_object_for_destruction(id, None);
         let o = logic.objects.get(&id).unwrap();
         let sd = o.slow_death.as_ref().expect("fallback SlowDeath must begin");
         let d = sd.destroy_at_frame - sd.begin_frame;
@@ -2739,7 +2739,7 @@ fn non_authored_slow_death_fallback_gates_veterancy_exempt_and_required_status()
             o.status.death_type = crate::game_logic::host_usa_pilot::HostDeathType::Normal;
             o.set_status_detected(true);
         }
-        logic.mark_object_for_destruction(id, None);
+        let _ = logic.mark_object_for_destruction(id, None);
         let o = logic.objects.get(&id).unwrap();
         let sd = o.slow_death.as_ref().expect("fallback SlowDeath must begin");
         assert_eq!(
@@ -2786,7 +2786,7 @@ fn lethal_damage_overkill_feeds_slow_death_probability_like_cpp() {
             )
             .unwrap();
         // 300 dealt vs 100 HP -> 200 overkill -> 2.0 * 1e8 bonus dominates.
-        logic.apply_owned_damage(
+        let _ = logic.apply_owned_damage(
             id,
             300.0,
             None,

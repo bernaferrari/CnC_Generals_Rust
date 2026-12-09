@@ -503,7 +503,7 @@ impl GameLogic {
             }) {
                 return Ok(());
             }
-            self.mark_object_for_destruction_with_effects(
+            let _ = self.mark_object_for_destruction_with_effects(
                 target_id,
                 Some(team),
                 presentation_effects,
@@ -972,7 +972,7 @@ impl GameLogic {
                 o.status.effectively_dead = true;
             }
             self.objects.replace_laser_beam(id, None);
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
     }
 

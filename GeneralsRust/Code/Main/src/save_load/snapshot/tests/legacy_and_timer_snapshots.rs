@@ -854,7 +854,7 @@ fn snapshot_round_trips_v18_ui_script_radar_water_drawable() {
             source.set_control_bar_override("AmericaWarFactoryCommandSet", 10, None);
             let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
             {
-                engine.restore_named_trackers(
+                let _ = engine.restore_named_trackers(
                     &[("MissionClock".into(), 90, true)],
                     &[("GateOpen".into(), true)],
                 );

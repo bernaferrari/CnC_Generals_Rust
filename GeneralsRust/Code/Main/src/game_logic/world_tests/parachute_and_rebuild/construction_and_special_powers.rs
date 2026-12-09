@@ -251,7 +251,7 @@ fn resume_construction_crosses_the_scaffold_obstacle() {
     // Pick, then the move state paths ignoring the scaffold it will build.
     drive_dozer_frame(&mut logic, &[did, sid]);
     drive_dozer_frame(&mut logic, &[did, sid]);
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let d = logic.host_object(did).expect("d");
     assert_eq!(d.ignored_obstacle_id, Some(sid));
     let xs: Vec<i32> = d
@@ -912,7 +912,7 @@ fn structure_placement_rejects_shrouded_location_residual() {
     assert!(scaffold.is_ok());
     // Remove the admitted scaffold through the normal deletion boundary:
     // otherwise the next query tests occupied ground, not revealed shroud.
-    logic.destroy_object(scaffold.unwrap().unwrap());
+    let _ = logic.destroy_object(scaffold.unwrap().unwrap());
     logic.process_destroy_list();
 
     // Permanent reveal → CELLSHROUD_CLEAR residual (active lookers).
@@ -2404,9 +2404,9 @@ fn civilian_and_ignored_in_gui_kills_grant_no_rank_points() {
         v.last_damage_source = Some(killer);
     }
 
-    logic.mark_object_for_destruction(civilian, Some(Team::USA));
+    let _ = logic.mark_object_for_destruction(civilian, Some(Team::USA));
     logic.process_destroy_list();
-    logic.mark_object_for_destruction(ignored, Some(Team::USA));
+    let _ = logic.mark_object_for_destruction(ignored, Some(Team::USA));
     logic.process_destroy_list();
 
     let p = logic.get_player_by_team(Team::USA).expect("usa");
@@ -2523,7 +2523,7 @@ fn airfield_dock_reloads_countermeasures_residual() {
     }
     assert_eq!(logic.countermeasures.get(air).map(|s| s.available), Some(0));
 
-    logic.tick_airfield_parking_heal();
+    let _ = logic.tick_airfield_parking_heal();
     assert!(
         logic.countermeasures.total_reloads() > 0,
         "airfield dock must reload CM residual"

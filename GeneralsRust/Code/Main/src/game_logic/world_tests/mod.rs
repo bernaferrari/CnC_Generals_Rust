@@ -170,7 +170,7 @@ fn process_destroy_list_runs_inside_each_logic_frame() {
     let id = logic
         .create_object("TestInfantry", Team::USA, glam::Vec3::ZERO)
         .expect("unit");
-    logic.mark_object_for_destruction(id, None);
+    let _ = logic.mark_object_for_destruction(id, None);
     assert!(logic.get_object(id).is_some(), "queued, not yet removed");
     logic.update_simulation(1.0 / 30.0);
     assert!(
@@ -205,7 +205,7 @@ fn victory_conditions_update_inside_each_logic_frame() {
     let gla = logic
         .create_object("TestInfantry", Team::GLA, glam::Vec3::new(20.0, 0.0, 0.0))
         .expect("gla");
-    logic.mark_object_for_destruction(gla, None);
+    let _ = logic.mark_object_for_destruction(gla, None);
     logic.update_simulation(1.0 / 30.0);
     assert!(
         logic.get_object(gla).is_none(),

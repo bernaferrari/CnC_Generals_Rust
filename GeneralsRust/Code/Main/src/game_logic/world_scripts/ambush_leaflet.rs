@@ -624,7 +624,7 @@ impl GameLogic {
                                 o.set_status_stealthed(false);
                             }
                             self.host_ambushes.record_dies_on_bad_land_kill();
-                            self.mark_object_for_destruction_with_effects(id, None, effects);
+                            let _ = self.mark_object_for_destruction_with_effects(id, None, effects);
                             // Do not count drowned residual as successful spawn.
                             continue;
                         }
@@ -1091,7 +1091,7 @@ impl GameLogic {
                 }
             }
             for (id, killer_team) in destroy_ids {
-                self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
+                let _ = self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
             }
             if hits > 0 || pulse.pulse_index == 0 {
                 let _ = self.combat_particles.spawn(
@@ -1126,7 +1126,7 @@ impl GameLogic {
                 .get(plan.mission_id)
                 .and_then(|m| m.tunnel_start_object)
             {
-                self.mark_object_for_destruction_with_effects(start_id, None, effects);
+                let _ = self.mark_object_for_destruction_with_effects(start_id, None, effects);
             }
 
             let tunnel_id = self.create_object_for_owner_or_team_with_effects(

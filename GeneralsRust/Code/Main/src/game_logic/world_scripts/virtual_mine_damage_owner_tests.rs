@@ -316,7 +316,7 @@ fn periodic_mine_healing_runs_body_poison_and_floor_callbacks_before_next_actor(
         mine.poisoned_behavior = Some(poison);
     }
     world.frame = 500;
-    world.update_land_mine_regen_and_virtual();
+    let _ = world.update_land_mine_regen_and_virtual();
     let mine = &world.objects[&id];
     assert_eq!(mine.health.current, 52.0);
     assert_eq!(mine.last_healing_timestamp, Some(500));
@@ -343,8 +343,8 @@ fn periodic_mine_healing_runs_body_poison_and_floor_callbacks_before_next_actor(
         .unwrap();
     world.frame = 650;
     restored.frame = 650;
-    world.update_land_mine_regen_and_virtual();
-    restored.update_land_mine_regen_and_virtual();
+    let _ = world.update_land_mine_regen_and_virtual();
+    let _ = restored.update_land_mine_regen_and_virtual();
     assert_eq!(world.objects[&id].health.current, 54.0);
     assert_eq!(restored.objects[&id].health.current, 54.0);
     assert_eq!(restored.objects[&id].last_healing_timestamp, Some(650));
@@ -363,7 +363,7 @@ fn creator_disappearance_drains_through_body_without_detonating_virtual_charges(
         data.last_synced_health = Some(synced_health);
     }
     world.frame = 300;
-    world.update_land_mine_regen_and_virtual();
+    let _ = world.update_land_mine_regen_and_virtual();
     let expected =
         100.0 - (100.0 * crate::game_logic::host_mines::MINE_DEGEN_PERCENT_PER_SECOND / 30.0);
     let mine = &world.objects[&id];
@@ -389,8 +389,8 @@ fn creator_disappearance_drains_through_body_without_detonating_virtual_charges(
         let previous_health = world.objects[&id].health.current;
         world.frame = frame;
         restored.frame = frame;
-        world.update_land_mine_regen_and_virtual();
-        restored.update_land_mine_regen_and_virtual();
+        let _ = world.update_land_mine_regen_and_virtual();
+        let _ = restored.update_land_mine_regen_and_virtual();
         assert_eq!(
             world.objects[&id].health.current,
             restored.objects[&id].health.current

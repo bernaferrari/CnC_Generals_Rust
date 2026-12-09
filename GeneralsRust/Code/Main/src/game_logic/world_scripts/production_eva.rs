@@ -93,7 +93,7 @@ impl GameLogic {
             None,
             effects,
         )? {
-            self.mark_object_for_destruction_with_effects(unit_id, Some(team), effects);
+            let _ = self.mark_object_for_destruction_with_effects(unit_id, Some(team), effects);
         }
         Ok(true)
     }
@@ -1567,7 +1567,7 @@ impl GameLogic {
                 }
             }
             if dead {
-                self.mark_object_for_destruction_with_effects(id, None, effects);
+                let _ = self.mark_object_for_destruction_with_effects(id, None, effects);
             }
         }
         Ok(())

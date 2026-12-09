@@ -1054,7 +1054,7 @@ impl CnCGameEngine {
         button: MouseButton,
         pressed: bool,
     ) {
-        self.handle_mouse_button_input(button, pressed, MouseInputOrigin::Injected);
+        let _ = self.handle_mouse_button_input(button, pressed, MouseInputOrigin::Injected);
     }
 
     /// Resolve screen center of a live named WND gadget that is **under-cursor

@@ -177,7 +177,7 @@ fn actual_native_destructor_observes_unregistered_object_and_terminal_service_fa
             &mut graphics,
             EPOCH,
             |runtime| {
-                world.destroy_object_with_effects(
+                let _ = world.destroy_object_with_effects(
                     id,
                     &mut crate::game_logic::ScriptPresentationEffects {
                         view: Some(runtime),
@@ -323,7 +323,7 @@ fn actual_native_destructor_observes_unregistered_object_and_terminal_service_fa
                         .truncate(),
                     Vec3::new(303., 5., 7.)
                 );
-                peer.destroy_object_with_effects(
+                let _ = peer.destroy_object_with_effects(
                     peer_id,
                     &mut crate::game_logic::ScriptPresentationEffects {
                         view: Some(&mut *runtime),
@@ -357,7 +357,7 @@ fn actual_native_destructor_observes_unregistered_object_and_terminal_service_fa
             &mut graphics,
             EPOCH + 2,
             |runtime| {
-                fresh.destroy_object_with_effects(
+                let _ = fresh.destroy_object_with_effects(
                     fresh_id,
                     &mut crate::game_logic::ScriptPresentationEffects {
                         view: Some(&mut *runtime),

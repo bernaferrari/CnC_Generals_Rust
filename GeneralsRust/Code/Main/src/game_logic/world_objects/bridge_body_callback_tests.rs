@@ -137,7 +137,7 @@ fn owned_linked_bridge_callbacks_ignore_another_world_with_identical_ids() {
             let b = bridge(&mut second, Vec3::new(50.0, 5.0, 50.0));
             assert_eq!(a, b);
             hit(&mut first, a.1, 25.0, DamageType::Unresistable);
-            second.sync_host_bridge_rubble_and_scaffolds();
+            let _ = second.sync_host_bridge_rubble_and_scaffolds();
             assert_eq!(first.objects[&a.0].health.current, 150.0);
             assert_eq!(first.objects[&a.2].health.current, 75.0);
             for id in [b.0, b.1, b.2] {
@@ -519,7 +519,7 @@ fn payload_radius_bridge_case(amount: f32) {
         assert!(terrain.is_bridge_broken(own.0.0));
     }
 
-    foreign.sync_host_bridge_rubble_and_scaffolds();
+    let _ = foreign.sync_host_bridge_rubble_and_scaffolds();
     for id in [other.0, other.1, other.2] {
         assert_eq!(
             foreign.objects[&id].health.current,
@@ -628,14 +628,14 @@ fn detached_tower_damage_cannot_be_consumed_by_same_id_peer_bridge() {
             assert!(!local_health.snapshot_damage().is_empty());
             // This real production residual used to drain every thread's detached
             // bridge observation and incorrectly apply it to this same-ID peer.
-            peer.sync_host_bridge_rubble_and_scaffolds();
+            let _ = peer.sync_host_bridge_rubble_and_scaffolds();
             for (world, ids) in [(&owner, a), (&peer, b)] {
                 assert_eq!(world.objects[&ids.0].health.current, 200.0);
                 assert_eq!(world.objects[&ids.1].health.current, 100.0);
                 assert_eq!(world.objects[&ids.2].health.current, 100.0);
             }
             peer.reset();
-            owner.sync_host_bridge_rubble_and_scaffolds();
+            let _ = owner.sync_host_bridge_rubble_and_scaffolds();
             assert_eq!(owner.objects[&a.0].health.current, 200.0);
             assert_eq!(owner.objects[&a.2].health.current, 100.0);
         },
@@ -667,7 +667,7 @@ fn detached_span_death_cannot_break_peer_or_restored_receiving_bridge() {
                 0,
                 &mut local_health
             ));
-            receiving.sync_host_bridge_rubble_and_scaffolds();
+            let _ = receiving.sync_host_bridge_rubble_and_scaffolds();
             assert_eq!(receiving.objects[&a.0].health.current, 200.0);
             for tower in [a.1, a.2] {
                 assert_eq!(receiving.objects[&tower].health.current, 100.0);
@@ -681,7 +681,7 @@ fn detached_span_death_cannot_break_peer_or_restored_receiving_bridge() {
                     .unwrap()
                     .is_bridge_broken(a.0.0)
             );
-            owner.sync_host_bridge_rubble_and_scaffolds();
+            let _ = owner.sync_host_bridge_rubble_and_scaffolds();
             assert_eq!(owner.objects[&a.0].health.current, 200.0);
         },
     );
@@ -952,7 +952,7 @@ fn actual_residual_damage_finishes_linked_bridge_callbacks_before_return() {
                 None,
                 &mut effects
             ).expect("residual damage completes"));
-            peer.sync_host_bridge_rubble_and_scaffolds();
+            let _ = peer.sync_host_bridge_rubble_and_scaffolds();
             for id in [b.0, b.1, b.2] {
                 assert!(!peer.objects[&id].status.on_die_started);
             }
@@ -1014,7 +1014,7 @@ fn repaired_bridge_begins_new_owned_score_episode_and_preserves_saved_future() {
                 );
                 assert!(world.objects[&span].kill_experience_awarded);
                 assert_eq!(world.objects[&source].experience.current, expected);
-                world.mark_object_for_destruction(span, Some(Team::China));
+                let _ = world.mark_object_for_destruction(span, Some(Team::China));
                 assert_eq!(world.objects[&source].experience.current, expected);
                 if expected == 25. {
                     world.apply_owned_healing(span, 200., None).unwrap();

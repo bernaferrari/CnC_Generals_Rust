@@ -104,7 +104,7 @@ impl GameLogic {
                     && position.y <= water + data.kill_when_landing_in_water_slop
             })
         {
-            self.apply_owned_damage_with_effects(
+            let _ = self.apply_owned_damage_with_effects(
                 rider_id,
                 host_partition_collision_physics_residual::PHYSICS_HUGE_DAMAGE_AMOUNT_RESIDUAL,
                 None,
@@ -144,7 +144,7 @@ impl GameLogic {
                 PathfindCellType::Cliff | PathfindCellType::Water | PathfindCellType::Impassable
             )
         {
-            self.apply_owned_kill_with_effects(
+            let _ = self.apply_owned_kill_with_effects(
                 rider_id,
                 combat::DamageType::Unresistable,
                 host_usa_pilot::HostDeathType::Normal,

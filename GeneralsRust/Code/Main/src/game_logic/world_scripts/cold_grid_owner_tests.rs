@@ -149,7 +149,7 @@ fn cold_world_handlers_do_not_create_grid_or_reset_peer_admission() {
                 cold.frame,
                 1,
             );
-            cold.update_particle_beam_fields();
+            let _ = cold.update_particle_beam_fields();
             assert_eq!(
                 cold.special_power_strikes.beam_fields()[0].scorch_marks_made,
                 1,

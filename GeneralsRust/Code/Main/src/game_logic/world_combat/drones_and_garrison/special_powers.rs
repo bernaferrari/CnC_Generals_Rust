@@ -363,7 +363,7 @@ impl GameLogic {
             let killer_team = caster_id
                 .and_then(|cid| self.objects.get(&cid).map(|o| o.team))
                 .unwrap_or(Team::Neutral);
-            self.mark_object_for_destruction_with_effects(
+            let _ = self.mark_object_for_destruction_with_effects(
                 id,
                 Some(killer_team),
                 presentation_effects,

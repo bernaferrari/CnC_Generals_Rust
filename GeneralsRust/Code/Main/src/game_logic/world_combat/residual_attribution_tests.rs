@@ -41,7 +41,7 @@ fn transfer(world: &mut GameLogic, id: ObjectId, owner: u32) {
     let team = world.players[&owner].team;
     let (object, events, partition) = world.host_object_ownership_partition_mut(id).unwrap();
     object.set_team_and_owner_with_partition_owner(team, Some(owner), events, partition);
-    world.on_capture_object_owned(id, old, team, true);
+    let _ = world.on_capture_object_owned(id, old, team, true);
 }
 fn plan(world: &mut GameLogic, source: Option<ObjectId>, victim: ObjectId) {
     assert_eq!(
@@ -149,7 +149,7 @@ fn planned_scud_poison_uses_current_owner_not_captured_team() {
         assert_eq!(world.cash_bounty.floating_texts.len(), 1);
         assert_eq!(world.cash_bounty.floating_texts[0].killer_id, source);
         assert_eq!(world.cash_bounty.floating_texts[0].victim_id, victim);
-        world.mark_object_for_destruction(victim, Some(Team::USA));
+        let _ = world.mark_object_for_destruction(victim, Some(Team::USA));
         world.update_scud_poison_zones().unwrap();
         credited(&world, source, owner);
         world.process_destroy_list();
@@ -244,7 +244,7 @@ fn immediate_comanche_and_scud_blasts_share_source_aware_score_order() {
 fn direct_deletion_and_a_late_manual_mark_never_invent_score_or_death() {
     let (mut world, _, victim) = setup();
     world.destroy_object(victim).unwrap();
-    world.mark_object_for_destruction(victim, Some(Team::USA));
+    let _ = world.mark_object_for_destruction(victim, Some(Team::USA));
     assert!(!world.objects[&victim].status.on_die_started);
     assert_eq!(world.objects_to_destroy.len(), 1);
     assert!(
@@ -408,7 +408,7 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
                 KillScorePhase::Complete
             );
             assert!(world.objects[&victim].kill_experience_awarded);
-            world.mark_object_for_destruction(victim, Some(Team::USA));
+            let _ = world.mark_object_for_destruction(victim, Some(Team::USA));
             if repeat == 0 {
                 world.update_scud_poison_zones().unwrap();
             }

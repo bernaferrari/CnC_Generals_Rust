@@ -97,7 +97,7 @@ fn same_id_sessions_keep_provider_capture_deletion_and_snapshots_local() {
     assert_eq!(published_radar(&mut peer), peer_before);
     peer.set_radar_client_quiet(true);
     peer.update_player_radar();
-    first.destroy_live_object(id);
+    let _ = first.destroy_live_object(id);
     assert_eq!(first.players[&2].radar_count, 0);
     assert_eq!(peer.players[&1].radar_count, 1);
     assert!(
@@ -446,7 +446,7 @@ fn authored_executed_save_survives_removed_trigger_and_capture() {
         .expect("valid capture test fixture");
     assert_eq!(world.players[&1].radar_count, 0);
     assert_eq!(world.players[&2].radar_count, 1);
-    world.destroy_live_object(id);
+    let _ = world.destroy_live_object(id);
     assert_eq!(world.players[&2].radar_count, 0);
 }
 
@@ -534,7 +534,7 @@ fn disabled_grant_capture_and_future_callbacks_preserve_exact_contributors() {
     assert_eq!(world.players[&1].radar_count, 1);
     assert_eq!(world.players[&2].radar_count, 1);
     assert_eq!(world.objects[&id].radar_upgrade_contributors, [vec![1, 2]]);
-    world.destroy_live_object(id);
+    let _ = world.destroy_live_object(id);
     assert_eq!(
         world.players[&1].radar_count, 1,
         "CPP deletion removes current controller once, retaining exceptional old grant"

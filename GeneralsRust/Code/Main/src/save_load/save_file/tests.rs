@@ -1300,7 +1300,7 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
         Some(3570)
     );
     assert!(receiving.oil_derricks.has_capture_bonus_awarded(object_id));
-    drop(object);
+    let _ = object;
     assert_eq!(receiving.oil_derricks.try_capture_bonus(object_id, 1000), 0);
     assert_eq!(
         receiving.black_markets.peek_next_deposit(object_id),

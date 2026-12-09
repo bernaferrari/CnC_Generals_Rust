@@ -733,7 +733,7 @@ impl GameLogic {
             }
 
             for (id, killer_team) in destroy_ids {
-                self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
+                let _ = self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
             }
 
             self.fire_walls.record_tick_complete(
@@ -885,7 +885,7 @@ impl GameLogic {
             }
         }
         for (id, killer) in destroy_ids {
-            self.mark_object_for_destruction_with_effects(id, killer, effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, killer, effects);
         }
         Ok((hits, any_destroyed))
     }
@@ -1101,7 +1101,7 @@ impl GameLogic {
             }
 
             for (id, killer_team) in destroy_ids {
-                self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
+                let _ = self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
             }
 
             self.inferno_fire_zones.record_tick_complete(
@@ -1229,7 +1229,7 @@ impl GameLogic {
         else { return; };
         parent.spawn_behavior.schedule.self_tasking_spawn_count = self_tasking_count;
         let parent_selected = parent.status.selected;
-        drop(parent);
+        let _ = parent;
 
         // C++ selection propagation: when any live spawn is selected and
         // either the parent or another spawn is not, unselected spawns are
@@ -1543,7 +1543,7 @@ impl GameLogic {
             }
 
             for (id, killer_team) in destroy_ids {
-                self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
+                let _ = self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
             }
 
             let had_hits = applications > 0;
@@ -1757,7 +1757,7 @@ impl GameLogic {
                 o.status.destroyed = true;
             }
             let team = self.objects.lookup(&id).map(|o| o.team);
-            self.mark_object_for_destruction_with_effects(id, team, effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, team, effects);
         }
         let speed = AURORA_BOMB_LOCO_SPEED / 30.0;
         let min_speed = AURORA_BOMB_LOCO_MIN_SPEED / 30.0;
@@ -1841,7 +1841,7 @@ impl GameLogic {
                 o.aurora_bomb_projectile = false;
             }
             let team = self.objects.lookup(&id).map(|o| o.team);
-            self.mark_object_for_destruction_with_effects(id, team, effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, team, effects);
         }
     }
 
@@ -2076,7 +2076,7 @@ impl GameLogic {
             }
 
             for (id, killer_team) in destroy_ids {
-                self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
+                let _ = self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
             }
 
             // Impact feedback residual: explosion particle + audio at epicenter.
@@ -2504,7 +2504,7 @@ mod spawn_behavior_parity {
         let nexus = logic.host_object(nid).expect("nexus");
         assert!(nexus.status.masked, "AggregateHealth masks the nexus");
         assert!(nexus.can_move(), "nexus locomotor/AI accepts move orders");
-        drop(nexus);
+        let _ = nexus;
         if let Some(n) = logic.objects.get_mut(&nid) {
             n.set_destination(
                 glam::Vec3::new(80.0, 0.0, 0.0),

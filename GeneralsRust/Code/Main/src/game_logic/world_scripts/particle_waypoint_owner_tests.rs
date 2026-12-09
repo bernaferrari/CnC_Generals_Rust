@@ -117,8 +117,8 @@ fn actual_scripted_particle_start_and_arrival_use_current_receiving_waypoints() 
                 assert_eq!(spawn, b.special_power_strikes.beam_fields()[0].spawn_frame);
                 a.frame = spawn + 1;
                 b.frame = spawn + 1;
-                a.update_particle_beam_fields();
-                b.update_particle_beam_fields();
+                let _ = a.update_particle_beam_fields();
+                let _ = b.update_particle_beam_fields();
                 let af = &a.special_power_strikes.beam_fields()[0];
                 let bf = &b.special_power_strikes.beam_fields()[0];
                 assert_eq!(af.next_dest_waypoint_id, 3);
@@ -133,7 +133,7 @@ fn actual_scripted_particle_start_and_arrival_use_current_receiving_waypoints() 
                 // Read the receiving chain again on arrival, not a start-time copy.
                 admit(&mut a, false, (100., 25.));
                 a.frame += 40;
-                a.update_particle_beam_fields();
+                let _ = a.update_particle_beam_fields();
                 // ParticleUplinkCannonUpdate.cpp:532–578 converts authored
                 // speed to one logic step. A frame-label jump is one update,
                 // never forty unexecuted simulation steps.
@@ -143,7 +143,7 @@ fn actual_scripted_particle_start_and_arrival_use_current_receiving_waypoints() 
                 assert_eq!(jumped.manual_drive_applications, 2);
                 assert!((jumped.current_target_position.x - (1. + 40. / 30.)).abs() < 0.00001);
                 let after_jump = jumped.current_target_position;
-                a.update_particle_beam_fields();
+                let _ = a.update_particle_beam_fields();
                 assert_eq!(
                     a.special_power_strikes.beam_fields()[0].current_target_position,
                     after_jump,
@@ -153,7 +153,7 @@ fn actual_scripted_particle_start_and_arrival_use_current_receiving_waypoints() 
                 // retaining the old-vector/new-destination observation below.
                 for step in 1..=36 {
                     a.frame += 1;
-                    a.update_particle_beam_fields();
+                    let _ = a.update_particle_beam_fields();
                     if step < 36 {
                         assert_eq!(
                             a.special_power_strikes.beam_fields()[0].next_dest_waypoint_id,
@@ -176,7 +176,7 @@ fn actual_scripted_particle_start_and_arrival_use_current_receiving_waypoints() 
                 );
                 b.reset();
                 a.frame += 1;
-                a.update_particle_beam_fields();
+                let _ = a.update_particle_beam_fields();
                 assert_eq!(
                     a.special_power_strikes.beam_fields()[0].override_destination,
                     Vec3::new(100., 0., 25.)
@@ -185,7 +185,7 @@ fn actual_scripted_particle_start_and_arrival_use_current_receiving_waypoints() 
             held.reset();
             drop(held);
             a.frame += 1;
-            a.update_particle_beam_fields();
+            let _ = a.update_particle_beam_fields();
             assert_eq!(
                 a.special_power_strikes.beam_fields()[0].next_dest_waypoint_id,
                 4

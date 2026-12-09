@@ -334,8 +334,8 @@ fn logical_extent_queue_admission_uses_driving_active_boundary_and_constructor_i
                 assert!(grid.in_logical_extent(GridPos::new(0, 0)));
                 assert!(grid.in_logical_extent(GridPos::new(50, 50)));
                 assert!(!grid.in_logical_extent(GridPos::new(51, 51)));
-                first.process_pathfind_queue();
-                other.process_pathfind_queue();
+                let _ = first.process_pathfind_queue();
+                let _ = other.process_pathfind_queue();
                 //640-unit Main world is centered at-320. Thus world0 is
                 //cell32, and the CPP boundary hi-exclusive cell counts give
                 //A32..43, B32..56, then A32..37 independently of query helpers.
@@ -388,7 +388,7 @@ fn logical_extent_queue_admission_uses_driving_active_boundary_and_constructor_i
                         .in_logical_extent(GridPos::new(56, 56))
                 );
                 admit_boundary(&mut first, 6);
-                first.process_pathfind_queue();
+                let _ = first.process_pathfind_queue();
                 assert!(
                     !first
                         .pathfinding_system

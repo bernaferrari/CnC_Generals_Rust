@@ -124,7 +124,7 @@ fn actual_movement_tick_delivers_tree_callbacks_only_to_its_receiving_world_at_o
         visual: &mut receiving,
         moves: 0,
     };
-    driving.update_movement_with_effects(
+    let _ = driving.update_movement_with_effects(
         &[id],
         1.0 / 30.0,
         &mut crate::game_logic::ScriptPresentationEffects {
@@ -178,7 +178,7 @@ fn actual_movement_tick_delivers_tree_callbacks_only_to_its_receiving_world_at_o
         visual: &mut fractional_visual,
         moves: 0,
     };
-    fractional.update_movement_with_effects(
+    let _ = fractional.update_movement_with_effects(
         &[id],
         1.0 / 30.0,
         &mut crate::game_logic::ScriptPresentationEffects {

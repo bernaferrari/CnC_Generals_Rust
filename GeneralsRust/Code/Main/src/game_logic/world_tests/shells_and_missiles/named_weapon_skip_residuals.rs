@@ -38,7 +38,7 @@ fn fire_named_template_with_humvee_gun(template: &str, team: Team) -> GameLogic 
     }
     for f in 50..60 {
         game_logic.set_current_frame(f);
-        game_logic.update_combat(&[id, enemy], LOGIC_FRAME_TIMESTEP);
+        let _ = game_logic.update_combat(&[id, enemy], LOGIC_FRAME_TIMESTEP);
     }
     game_logic
 }
@@ -171,7 +171,7 @@ fn humvee_named_non_tow_secondary_skips_humvee_tow_object_hit_residual() {
     }
     for f in 50..60 {
         game_logic.set_current_frame(f);
-        game_logic.update_combat(&[id, enemy], LOGIC_FRAME_TIMESTEP);
+        let _ = game_logic.update_combat(&[id, enemy], LOGIC_FRAME_TIMESTEP);
     }
     assert_eq!(
         game_logic.humvee_tow_residual_fires(),
@@ -224,7 +224,7 @@ fn troop_crawler_named_non_assault_weapon_skips_assault_deploy_object_hit_residu
     }
     for f in 50..60 {
         game_logic.set_current_frame(f);
-        game_logic.update_combat(&[id, enemy], LOGIC_FRAME_TIMESTEP);
+        let _ = game_logic.update_combat(&[id, enemy], LOGIC_FRAME_TIMESTEP);
     }
     assert_eq!(
         game_logic.troop_crawler_residual_assault_deploys(),
@@ -273,7 +273,7 @@ fn raptor_named_non_jet_missile_weapon_skips_raptor_object_hit_residual() {
     }
     for f in 50..60 {
         game_logic.set_current_frame(f);
-        game_logic.update_combat(&[id, enemy], LOGIC_FRAME_TIMESTEP);
+        let _ = game_logic.update_combat(&[id, enemy], LOGIC_FRAME_TIMESTEP);
     }
     assert_eq!(
         game_logic.raptor_residual_fires(),
@@ -322,7 +322,7 @@ fn terrorist_named_non_suicide_weapon_skips_terrorist_object_hit_residual() {
     }
     for f in 50..60 {
         game_logic.set_current_frame(f);
-        game_logic.update_combat(&[id, enemy], LOGIC_FRAME_TIMESTEP);
+        let _ = game_logic.update_combat(&[id, enemy], LOGIC_FRAME_TIMESTEP);
     }
     assert_eq!(
         game_logic.terrorist_residual_detonations(),

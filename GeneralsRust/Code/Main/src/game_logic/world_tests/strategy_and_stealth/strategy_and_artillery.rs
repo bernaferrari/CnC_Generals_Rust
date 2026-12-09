@@ -1926,7 +1926,7 @@ End
     }
 
     game_logic.frame = 60;
-    game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
 
     assert!(
         game_logic
@@ -2049,7 +2049,7 @@ fn cash_bounty_increases_cash_on_enemy_kill() {
     }
 
     game_logic.frame = 60;
-    game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
     game_logic.process_destroy_list();
 
     assert!(
@@ -2158,7 +2158,7 @@ fn cash_bounty_zero_percent_does_not_award() {
     }
 
     game_logic.frame = 60;
-    game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
     game_logic.process_destroy_list();
 
     let cash_after = game_logic
@@ -2344,7 +2344,7 @@ fn combat_fire_without_kill_still_spawns_muzzle_particle() {
     }
 
     game_logic.frame = 30;
-    game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
 
     assert!(
         game_logic.host_object(target_id).is_some(),
@@ -2400,7 +2400,7 @@ fn combat_fire_queues_authored_fire_sound_audio_event() {
 
     game_logic.frame = 30;
     game_logic.queued_audio_events.clear();
-    game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
 
     let expected_authored = crate::game_logic::weapon_bootstrap::host_fire_sound_for_weapon_name(
         crate::game_logic::weapon_bootstrap::TANK_HUNTER_PRIMARY_WEAPON,
@@ -2482,7 +2482,7 @@ fn combat_fire_without_authored_fire_sound_queues_no_audio_token() {
 
     game_logic.frame = 30;
     game_logic.queued_audio_events.clear();
-    game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
 
     // No weapon template name → no authored FireSound → C++ AHSV_NoSound
     // (GameAudio.cpp:384-386): the shot must not queue any audio token.
@@ -2533,7 +2533,7 @@ fn weapon_discharge_world_tick_combat_preserves_preadvance_barrel_and_freezes_on
     }
 
     game_logic.frame = 30;
-    game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
 
     let attacker = game_logic
         .host_object(attacker_id)
@@ -2610,7 +2610,7 @@ fn combat_kill_does_not_queue_invented_unit_die() {
 
     game_logic.frame = 60;
     game_logic.queued_audio_events.clear();
-    game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
 
     // Kill path: fire audio (if the weapon resolves an authored FireSound)
     // must use the authored token; invented generic tokens are forbidden.
@@ -2748,7 +2748,7 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
     // Before impact delay: no damage.
     let health_before = game_logic.host_object(enemy_id).unwrap().health.current;
     game_logic.frame = 89;
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
     assert_eq!(
         game_logic.host_object(enemy_id).unwrap().health.current,
         health_before,
@@ -2763,7 +2763,7 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
 
     // At impact: area damage + complete honesty.
     game_logic.frame = 90;
-    game_logic.update_special_power_strikes();
+    let _ = game_logic.update_special_power_strikes();
 
     assert!(
         !game_logic
@@ -2909,8 +2909,8 @@ fn a10_strike_host_path_queues_and_completes() {
     // chain (same order as world_tick/step.rs) until the strike completes.
     for f in 1..=900u32 {
         game_logic.frame = f;
-        game_logic.update_a10_strike_flights();
-        game_logic.update_special_power_strikes();
+        let _ = game_logic.update_a10_strike_flights();
+        let _ = game_logic.update_special_power_strikes();
         if !game_logic
             .special_power_strikes()
             .completed_of_kind(HostSuperweaponKind::A10Strike)

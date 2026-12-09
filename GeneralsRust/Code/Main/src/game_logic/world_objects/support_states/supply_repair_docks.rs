@@ -605,7 +605,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub(crate) fn update_support_states_for_test(&mut self, ids: &[ObjectId], dt: f32) {
-        self.update_support_states(ids, dt);
+        let _ = self.update_support_states(ids, dt);
     }
 
     #[cfg(test)]
@@ -983,7 +983,7 @@ impl GameLogic {
         {
             // RepairDockUpdate::action reuses the dock-sourced DamageInfo for
             // the drone after the master's receiving Body has completed.
-            self.apply_owned_healing_with_effects(
+            let _ = self.apply_owned_healing_with_effects(
                 drone_id,
                 maximum,
                 Some(dock_id),
@@ -1037,7 +1037,7 @@ impl GameLogic {
             }
             return false;
         }
-        self.apply_owned_healing_with_effects(
+        let _ = self.apply_owned_healing_with_effects(
             docker_id,
             amount,
             Some(dock_id),

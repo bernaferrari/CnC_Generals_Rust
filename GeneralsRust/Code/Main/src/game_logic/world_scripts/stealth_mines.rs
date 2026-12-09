@@ -160,7 +160,7 @@ impl GameLogic {
         }
         for charge_id in destroy_charges {
             self.sticky_bomb_target_deaths = self.sticky_bomb_target_deaths.saturating_add(1);
-            self.destroy_object_with_effects(charge_id, effects);
+            let _ = self.destroy_object_with_effects(charge_id, effects);
         }
     }
 
@@ -264,7 +264,7 @@ impl GameLogic {
                     md.detonated = true;
                 }
             }
-            self.mark_object_for_destruction_with_effects(id, None, effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, None, effects);
         }
     }
 

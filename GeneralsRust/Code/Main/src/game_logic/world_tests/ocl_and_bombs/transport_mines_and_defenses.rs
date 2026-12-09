@@ -593,7 +593,7 @@ fn cluster_mines_special_power_places_mines() {
     );
     for f in 0..400 {
         game_logic.frame = f;
-        game_logic.update_cluster_mines_flights();
+        let _ = game_logic.update_cluster_mines_flights();
         if game_logic.cluster_mines_flight_reg.minefields_placed >= 1
             || game_logic.mine_residual_places() as usize >= CLUSTER_MINE_COUNT
         {
@@ -1878,7 +1878,7 @@ fn bored_dozer_arms_mine_clearing_weaponset() {
         assert!(!o.test_weapon_condition(8));
     }
     logic.frame = 1 + crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
-    logic.update_dozer_bored_repair();
+    let _ = logic.update_dozer_bored_repair();
     let d = logic.host_object(did).expect("d");
     assert!(
         d.test_weapon_condition(8),
@@ -2743,7 +2743,7 @@ fn patriot_does_not_request_assist_while_weapon_not_ready() {
         }
     }
     let hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
-    game_logic.update_combat(&[requester_id, assistant_id, enemy_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[requester_id, assistant_id, enemy_id], LOGIC_FRAME_TIMESTEP);
 
     assert_eq!(
         game_logic.patriot_assist_residual_requests(),
@@ -2818,7 +2818,7 @@ fn patriot_temp_locked_assistant_does_not_re_request_assist() {
     }
     game_logic.frame = 1;
     // Only the TEMP-locked assistant runs base-defense this frame.
-    game_logic.update_combat(&[assisting_id, enemy_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[assisting_id, enemy_id], LOGIC_FRAME_TIMESTEP);
 
     assert_eq!(
         game_logic.patriot_assist_residual_requests(),

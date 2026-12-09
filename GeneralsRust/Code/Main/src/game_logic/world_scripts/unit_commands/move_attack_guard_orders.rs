@@ -356,7 +356,7 @@ impl GameLogic {
         unit.clear_guard_chase();
         end_hunt_on_player_parent_order(unit);
         unit.set_force_attack(false);
-        drop(unit);
+        let _ = unit;
         // C++ privateAttackObject enters the attack machine and requests a
         // chase path. A weaponless order that already passed the command
         // legality check still stamps Attacking so existing callers keep it.
@@ -603,7 +603,7 @@ impl GameLogic {
             &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
         unit.set_force_attack(true);
-        drop(unit);
+        let _ = unit;
         if let Some(unit) = self.objects.get_mut(&id) {
             if unit.ignored_obstacle_id.is_some_and(|old| old != target_id) {
                 unit.ignored_obstacle_id = None;
@@ -862,7 +862,7 @@ impl GameLogic {
             unit.supply_truck_state = crate::game_logic::SupplyTruckState::Idle;
             unit.supply_truck_force_pending = false;
         }
-        drop(unit);
+        let _ = unit;
         if needs_idle_entry && !self.enter_base_ai_idle_owned(id, effects)? {
             return Ok(false);
         }
@@ -1310,7 +1310,7 @@ impl GameLogic {
                 }
                 unit.unit_ai_runtime.set_attack_move_goal(destination);
             }
-            drop(unit);
+            let _ = unit;
             if entered_idle && !self.enter_base_ai_idle_owned(id, effects)? {
                 return Err(generals_sim::GameLogicError::Configuration(
                     "AttackMove failure lost its receiving actor during Idle entry".into(),
@@ -1368,7 +1368,7 @@ impl GameLogic {
             if let Some(goal) = unit.requested_destination {
                 unit.unit_ai_runtime.set_attack_move_goal(goal);
             }
-            drop(unit);
+            let _ = unit;
             if self.objects.get(&id).is_some_and(|unit| {
                 unit.unit_ai_runtime.root_state() == AIState::AttackMoving
                     && unit.unit_ai_runtime.parent_state().is_none()

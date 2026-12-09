@@ -1598,7 +1598,7 @@ mod admission_lifetime_tests {
         let (mut receiver, _) = world();
         let (peer, _) = world();
         receiver.frame = 919;
-        receiver.destroy_object(id);
+        let _ = receiver.destroy_object(id);
         let before_queue =
             generals_save::codec::encode(&receiver.pending_object_removal_snapshot()).unwrap();
         let before_generation = receiver.host_object(id).unwrap().visual_object_generation;

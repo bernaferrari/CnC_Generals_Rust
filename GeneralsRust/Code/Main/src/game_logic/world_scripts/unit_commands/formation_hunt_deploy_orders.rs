@@ -47,7 +47,7 @@ impl GameLogic {
             self.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
-        drop(unit);
+        let _ = unit;
         self.set_turret_target_position(id, Some(location));
         self.clear_unit_hunt_scan(id);
         true
@@ -169,7 +169,7 @@ impl GameLogic {
             }
         }
         if let Some(tid) = ignore {
-            self.dozer_new_task_build(id, tid);
+            let _ = self.dozer_new_task_build(id, tid);
         }
         let dock = self
             .objects
@@ -672,7 +672,7 @@ impl GameLogic {
         }
         // AIUpdate.cpp sets the shot limit after the attack state's onEnter.
         unit.set_max_shots_to_fire(max_shots);
-        drop(unit);
+        let _ = unit;
         self.set_turret_target_position(id, Some(location));
         true
     }
@@ -758,7 +758,7 @@ impl GameLogic {
             unit.mark_jet_command_for_reload_interrupt(true);
 
             unit.set_status_moving(false);
-            drop(unit);
+            let _ = unit;
             // C++ AIHuntState::onEnter reseeds m_nextEnemyScanTime with jitter.
             if entering_hunt {
                 self.clear_unit_hunt_scan(id);

@@ -191,7 +191,7 @@ impl GameLogic {
             }
         }
         for id in leave {
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
         for (_tid, team, owner_player_id, target, producer) in drops {
             let drop_pos = Vec3::new(target.x, 80.0, target.z);
@@ -547,7 +547,7 @@ impl GameLogic {
             if let Some(&(mission, _)) = authored.get(&id) {
                 self.host_paradrops.finish_transport(mission);
             }
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
         for (team, owner_player_id, target, producer) in drops {
             // Other residual deliveries still display their existing drop marker.
@@ -601,7 +601,7 @@ impl GameLogic {
             }
         }
         for id in destroy {
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
     }
 

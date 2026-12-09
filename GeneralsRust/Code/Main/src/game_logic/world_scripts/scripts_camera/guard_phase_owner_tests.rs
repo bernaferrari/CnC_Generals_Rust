@@ -421,19 +421,19 @@ fn temporary_quick_exit_preserves_idle_and_resumes_once_on_completion_frame() {
     assert_eq!(unit.unit_ai_runtime.guard_phase(), Some(GuardPhase::Idle));
     assert_eq!(unit.unit_ai_runtime.guard_scan_deadline(), Some(11));
     owner.frame = 10;
-    owner.update_support_states(&[id], 1.0 / 30.0);
+    let _ = owner.update_support_states(&[id], 1.0 / 30.0);
     let unit = owner.host_object(id).unwrap();
     assert_eq!(unit.ai_state(), AIState::Moving);
     assert_eq!(unit.unit_ai_runtime.guard_scan_deadline(), Some(11));
     assert_eq!(unit.unit_ai_runtime.guard_anchor(), anchor);
     owner.frame = 11;
-    owner.update_support_states(&[id], 1.0 / 30.0);
+    let _ = owner.update_support_states(&[id], 1.0 / 30.0);
     let unit = owner.host_object(id).unwrap();
     assert_eq!(unit.ai_state(), AIState::GuardingObject);
     assert_eq!(unit.unit_ai_runtime.guard_phase(), Some(GuardPhase::Idle));
     assert_eq!(unit.unit_ai_runtime.guard_scan_deadline(), Some(18));
     assert_eq!(unit.unit_ai_runtime.quick_exit_deadline(), None);
-    owner.update_support_states(&[id], 1.0 / 30.0);
+    let _ = owner.update_support_states(&[id], 1.0 / 30.0);
     assert_eq!(
         owner
             .host_object(id)

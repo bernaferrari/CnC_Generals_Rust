@@ -70,7 +70,7 @@ fn anthrax_bomb_exits_plane_at_delivery_distance_not_over_click() {
     for f in 0..400 {
         logic.frame = f;
         let plane_before = logic.host_object(jet).map(|o| o.get_position());
-        logic.update_anthrax_bomb_flights();
+        let _ = logic.update_anthrax_bomb_flights();
         if logic.anthrax_bomb_flight_reg.bombs_dropped >= 1 {
             plane_at_drop = plane_before;
             bomb_pos = logic
@@ -138,7 +138,7 @@ fn anthrax_gamma_science_drops_gamma_bomb_and_field() {
     assert_eq!(tier, AnthraxBombPayloadTier::Gamma);
     for f in 0..400 {
         logic.frame = f;
-        logic.update_anthrax_bomb_flights();
+        let _ = logic.update_anthrax_bomb_flights();
         if logic.anthrax_bomb_flight_reg.toxin_fields_spawned >= 1 {
             break;
         }
@@ -178,7 +178,7 @@ fn cluster_mines_bomb_exits_plane_not_over_click() {
     for f in 0..400 {
         logic.frame = f;
         let plane_before = logic.host_object(jet).map(|o| o.get_position());
-        logic.update_cluster_mines_flights();
+        let _ = logic.update_cluster_mines_flights();
         if logic.cluster_mines_flight_reg.bombs_dropped >= 1 {
             plane_at_drop = plane_before;
             bomb_pos = logic
@@ -266,9 +266,9 @@ fn sneak_attack_spawns_tunnel_start() {
     // Advance to tunnel spawn; Start is destroyed and tunnel appears.
     for f in 0..=160 {
         logic.frame = f;
-        logic.update_sneak_attacks();
+        let _ = logic.update_sneak_attacks();
         peer.frame = f / 2;
-        peer.update_sneak_attacks();
+        let _ = peer.update_sneak_attacks();
     }
     assert!(logic.host_sneak_attacks.tunnel_spawn_count >= 1);
     assert!(
@@ -322,7 +322,7 @@ fn sneak_attack_applies_placement_facing() {
     );
     for f in 0..=160 {
         logic.frame = f;
-        logic.update_sneak_attacks();
+        let _ = logic.update_sneak_attacks();
     }
     let tunnel_id = logic
         .host_sneak_attacks
@@ -372,7 +372,7 @@ fn sneak_attack_multi_pulse_shockwaves() {
     // Advance through all pulse frames (1, 30, 75) and tunnel spawn (150).
     for f in 0..=160 {
         logic.frame = f;
-        logic.update_sneak_attacks();
+        let _ = logic.update_sneak_attacks();
     }
     assert!(
         logic.host_sneak_attacks.multi_pulse_applies >= 3,
@@ -517,7 +517,7 @@ fn sneak_attack_residual_spawns_tunnel_and_shockwave() {
     );
 
     game_logic.frame = SNEAK_ATTACK_SPAWN_DELAY_FRAMES - 1;
-    game_logic.update_sneak_attacks();
+    let _ = game_logic.update_sneak_attacks();
     assert_eq!(
         real_tunnels(&game_logic),
         0,
@@ -525,7 +525,7 @@ fn sneak_attack_residual_spawns_tunnel_and_shockwave() {
     );
 
     game_logic.frame = SNEAK_ATTACK_SPAWN_DELAY_FRAMES;
-    game_logic.update_sneak_attacks();
+    let _ = game_logic.update_sneak_attacks();
 
     assert_eq!(
         game_logic.host_sneak_attacks().tunnel_spawn_count(),
@@ -989,7 +989,7 @@ End
     // contact weapon against a Structure, even inside numeric AttackRange5.
     // These default radius1 shapes at center distance3 do not touch.
     game_logic.frame = 29;
-    game_logic.update_combat(&[car_id, structure_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[car_id, structure_id], 1.0 / 30.0);
     assert_eq!(
         game_logic.host_object(structure_id).unwrap().health.current,
         structure_hp_before,
@@ -1003,7 +1003,7 @@ End
     // pose changes; the subsequent combat update performs the actual shot.
     game_logic.set_fixture_object_position(car_id, Vec3::new(1.5, 0.0, 0.0));
     game_logic.frame = 30;
-    game_logic.update_combat(&[car_id, structure_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[car_id, structure_id], 1.0 / 30.0);
     game_logic.apply_owned_projectileless_delayed_damage().unwrap();
 
     let structure_after = game_logic
@@ -1038,7 +1038,7 @@ End
     }
     peer.set_fixture_object_position(peer_car_id, Vec3::new(1.5, 0.0, 0.0));
     peer.frame = 30;
-    peer.update_combat(&[peer_car_id, peer_structure_id], 1.0 / 30.0);
+    let _ = peer.update_combat(&[peer_car_id, peer_structure_id], 1.0 / 30.0);
     peer.apply_owned_projectileless_delayed_damage().unwrap();
     let peer_hp = peer.host_object(peer_structure_id).unwrap().health.current;
     assert!(peer_hp < structure_hp_before);
@@ -1310,7 +1310,7 @@ fn attack_order_chases_target_when_out_of_range() {
     }
 
     game_logic.frame = 60;
-    game_logic.update_combat(&[attacker_id, target_id], 1.0 / 60.0);
+    let _ = game_logic.update_combat(&[attacker_id, target_id], 1.0 / 60.0);
 
     let attacker = game_logic
         .host_object(attacker_id)
@@ -1361,7 +1361,7 @@ fn attack_order_clears_dead_target() {
     }
 
     game_logic.frame = 60;
-    game_logic.update_combat(&[attacker_id, target_id], 1.0 / 60.0);
+    let _ = game_logic.update_combat(&[attacker_id, target_id], 1.0 / 60.0);
 
     let attacker = game_logic
         .host_object(attacker_id)
@@ -4024,7 +4024,7 @@ fn sneak_shockwave_damages_under_construction_structures() {
         .expect("sneak");
     for f in 0..=160 {
         logic.frame = f;
-        logic.update_sneak_attacks();
+        let _ = logic.update_sneak_attacks();
     }
 
     let hp_building = logic.host_object(building).map(|o| o.health.current);

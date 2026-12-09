@@ -445,7 +445,7 @@ fn explicit_final_destroy_preserves_producer_queue_refund_to_owner() {
         "queued production should charge the owner before destruction"
     );
 
-    game_logic.mark_object_for_destruction(barracks_id, Some(Team::GLA));
+    let _ = game_logic.mark_object_for_destruction(barracks_id, Some(Team::GLA));
     // C++ cancelAndRefund fires at death start (before topple/collapse deferral).
     assert_eq!(
         game_logic
@@ -525,7 +525,7 @@ fn attack_ground_damages_enemy_near_impact_point() {
         .health
         .current;
 
-    game_logic.update_combat(&[attacker_id, target_id], 1.0 / 60.0);
+    let _ = game_logic.update_combat(&[attacker_id, target_id], 1.0 / 60.0);
 
     let health_after = game_logic
         .host_object(target_id)

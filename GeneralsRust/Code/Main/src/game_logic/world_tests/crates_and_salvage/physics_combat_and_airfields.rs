@@ -1760,7 +1760,7 @@ fn minimum_attack_range_too_close_backs_away() {
         }
     }
     for _ in 0..5 {
-        logic.update_combat(&[arty, tgt], 1.0 / 30.0);
+        let _ = logic.update_combat(&[arty, tgt], 1.0 / 30.0);
     }
     let h1 = logic
         .objects
@@ -1793,7 +1793,7 @@ fn minimum_attack_range_too_close_backs_away() {
         }
     }
     for _ in 0..30 {
-        logic.update_combat(&[arty, tgt], 1.0 / 30.0);
+        let _ = logic.update_combat(&[arty, tgt], 1.0 / 30.0);
     }
     let h2 = logic
         .objects
@@ -2380,7 +2380,7 @@ fn repaired_helipad_aircraft_auto_takeoff() {
         );
     }
     let pad_y = logic.objects.get(&heli_id).unwrap().get_position().y;
-    logic.tick_airfield_parking_heal();
+    let _ = logic.tick_airfield_parking_heal();
     {
         let heli = logic.objects.get(&heli_id).unwrap();
         assert!(
@@ -2676,7 +2676,7 @@ fn force_fire_ground_position_ignores_target_pitch_like_cpp() {
         o.set_status_attacking(true);
     }
     for _ in 0..30 {
-        logic.update_combat(&[sc], 1.0 / 30.0);
+        let _ = logic.update_combat(&[sc], 1.0 / 30.0);
     }
     let fired = logic
         .objects

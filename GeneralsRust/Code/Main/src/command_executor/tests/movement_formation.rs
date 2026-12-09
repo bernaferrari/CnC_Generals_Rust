@@ -1024,7 +1024,7 @@ fn post_fire_override_steers_live_beam_and_spectre_orbit() {
             clamped
         );
     }
-    logic.update_special_power_strikes();
+    let _ = logic.update_special_power_strikes();
 
     let beam = logic
         .special_power_strikes

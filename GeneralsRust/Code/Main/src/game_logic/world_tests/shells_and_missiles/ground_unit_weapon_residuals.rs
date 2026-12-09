@@ -341,7 +341,7 @@ fn helix_minigun_residual_intended_only() {
     let neighbor_hp_before = game_logic.host_object(neighbor_id).unwrap().health.current;
 
     game_logic.set_current_frame(10);
-    game_logic.update_combat(&[helix_id, enemy_id, neighbor_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[helix_id, enemy_id, neighbor_id], LOGIC_FRAME_TIMESTEP);
 
     assert!(game_logic.helix_minigun_residual_fires() >= 1);
     assert!(game_logic.helix_minigun_residual_units_hit() >= 1);
@@ -456,7 +456,7 @@ fn battle_drone_residual_attach_fire_and_repair() {
         }
     }
     for _ in 0..90 {
-        game_logic.update_owned_slaved_object(drone_id);
+        let _ = game_logic.update_owned_slaved_object(drone_id);
     }
     let master_hp_after = game_logic
         .host_object(master_id)
@@ -499,7 +499,7 @@ fn battle_drone_residual_attach_fire_and_repair() {
         .map(|e| e.health.current)
         .unwrap_or(0.0);
     game_logic.set_current_frame(80);
-    game_logic.update_combat(&[drone_id, enemy, master_id], LOGIC_FRAME_TIMESTEP);
+    let _ = game_logic.update_combat(&[drone_id, enemy, master_id], LOGIC_FRAME_TIMESTEP);
     assert!(
         game_logic.battle_drone_residual_fires() > 0,
         "battle drone fire honesty"

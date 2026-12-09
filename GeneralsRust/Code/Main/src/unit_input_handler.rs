@@ -226,7 +226,7 @@ impl UnitInputHandler {
         let logic = game_logic;
 
         for &object_id in &selected_objects {
-            logic.destroy_object(object_id);
+            let _ = logic.destroy_object(object_id);
         }
 
         log::debug!("Destroyed {} selected units", selected_objects.len());

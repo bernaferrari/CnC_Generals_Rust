@@ -623,8 +623,8 @@ fn same_frame_build_repair_tie_resumes_build() {
         sc.builder_id = Some(dozer);
     }
     damage_for_fixture(&mut logic, damaged, 200.0);
-    logic.dozer_new_task_build(dozer, scaffold);
-    logic.dozer_new_task_repair(dozer, damaged);
+    let _ = logic.dozer_new_task_build(dozer, scaffold);
+    let _ = logic.dozer_new_task_repair(dozer, damaged);
     {
         let dz = logic.host_object(dozer).expect("dz");
         assert_eq!(
@@ -679,7 +679,7 @@ fn idle_resumes_parked_repair_when_most_recent() {
         .create_object_for_player("DamagedIdleRepair", 0, Vec3::new(40.0, 0.0, 0.0))
         .expect("damaged");
     damage_for_fixture(&mut logic, damaged, 200.0);
-    logic.dozer_new_task_repair(dozer, damaged);
+    let _ = logic.dozer_new_task_repair(dozer, damaged);
     let frame = logic.frame;
     if let Some((dz, partition)) = logic.host_object_and_partition_mut(dozer) {
         dz.clear_target(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
@@ -739,9 +739,9 @@ fn idle_resumes_repair_parked_by_newer_build() {
         sc.builder_id = Some(dozer);
     }
     damage_for_fixture(&mut logic, damaged, 200.0);
-    logic.dozer_new_task_repair(dozer, damaged);
+    let _ = logic.dozer_new_task_repair(dozer, damaged);
     logic.frame = 9;
-    logic.dozer_new_task_build(dozer, scaffold);
+    let _ = logic.dozer_new_task_build(dozer, scaffold);
     let frame = logic.frame;
     if let Some((dz, partition)) = logic.host_object_and_partition_mut(dozer) {
         dz.clear_target(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
@@ -810,7 +810,7 @@ fn player_stop_cancels_current_build_so_idle_does_not_resume() {
         sc.status.under_construction = true;
         sc.builder_id = Some(dozer);
     }
-    logic.dozer_new_task_build(dozer, scaffold);
+    let _ = logic.dozer_new_task_build(dozer, scaffold);
     let frame = logic.frame;
     if let Some((dz, partition)) = logic.host_object_and_partition_mut(dozer) {
         dz.target = Some(scaffold);
@@ -1035,7 +1035,7 @@ fn gather_cancels_build_and_blocks_idle_resume_while_supply() {
         sc.status.under_construction = true;
         sc.builder_id = Some(worker);
     }
-    logic.dozer_new_task_build(worker, scaffold);
+    let _ = logic.dozer_new_task_build(worker, scaffold);
     let frame = logic.frame;
     if let Some(w) = logic.host_object_mut(worker) {
         w.target = Some(scaffold);
@@ -1125,7 +1125,7 @@ fn new_task_snaps_action_dock_off_pad_via_find_position_around() {
     if let Some(d) = logic.host_object_mut(dozer) {
         d.selection_radius = 8.0;
     }
-    logic.dozer_new_task_build(dozer, pad);
+    let _ = logic.dozer_new_task_build(dozer, pad);
     let dock = logic
         .host_object(dozer)
         .and_then(|d| d.dozer_dock_action())
@@ -1308,11 +1308,11 @@ fn replacing_build_task_retains_both_scaffold_builder_ids() {
         )
         .expect("second real scaffold").expect("ObjectId");
     logic.frame = 5;
-    logic.dozer_new_task_build(dozer, first);
+    let _ = logic.dozer_new_task_build(dozer, first);
     let first_dock = logic.host_object(dozer).unwrap().dozer_dock_action();
     assert!(first_dock.is_some());
     logic.frame = 6;
-    logic.dozer_new_task_build(dozer, second);
+    let _ = logic.dozer_new_task_build(dozer, second);
     assert_eq!(logic.host_object(first).unwrap().builder_id, Some(dozer));
     assert_eq!(logic.host_object(second).unwrap().builder_id, Some(dozer));
     let active = logic.host_object(dozer).unwrap();
@@ -1322,7 +1322,7 @@ fn replacing_build_task_retains_both_scaffold_builder_ids() {
     assert!(second_dock.is_some());
     assert_ne!(second_dock, first_dock);
     logic.frame = 7;
-    logic.dozer_new_task_build(dozer, second);
+    let _ = logic.dozer_new_task_build(dozer, second);
     let repeated = logic.host_object(dozer).unwrap();
     assert_eq!(repeated.dozer_task_build_target(), Some(second));
     assert_eq!(repeated.dozer_tasks.requests[0].order_frame, 7);

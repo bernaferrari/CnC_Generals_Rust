@@ -2727,7 +2727,7 @@ fn capture_approach_keeps_capturing_and_requests_a_path() {
     logic
         .update_ai(&[captor, building], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(captor).expect("captor");
     assert_eq!(unit.ai_state(), AIState::Capturing);
     let path = unit.movement.path.clone();

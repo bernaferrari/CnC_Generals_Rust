@@ -130,7 +130,7 @@ impl GameLogic {
                     } else {
                         // Do not leave an unconfigured actor when a callback
                         // retired the original producer during newObject.
-                        self.mark_object_for_destruction_with_effects(
+                        let _ = self.mark_object_for_destruction_with_effects(
                             payload_id,
                             None,
                             presentation_effects,
@@ -258,7 +258,7 @@ impl GameLogic {
             }
             if at_exit {
                 self.a10_strike_flight_reg.note_transport_exit(delivery, id);
-                self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+                let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
             }
         }
 
@@ -325,7 +325,7 @@ impl GameLogic {
                     .get(&id)
                     .is_some_and(|object| same_actor(object))
                 {
-                    self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+                    let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
                 }
             }
         }

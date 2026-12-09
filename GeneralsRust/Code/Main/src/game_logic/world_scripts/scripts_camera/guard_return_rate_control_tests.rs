@@ -77,7 +77,7 @@ fn actual_guard_order_and_unfinished_path_calibration() {
 #[test]
 fn unfinished_return_keeps_original_return_rate_at_support_boundary() {
     let (mut owner, id) = unfinished_return();
-    owner.update_support_states(&[id], 1.0 / 30.0);
+    let _ = owner.update_support_states(&[id], 1.0 / 30.0);
     assert_eq!(
         owner
             .host_object(id)

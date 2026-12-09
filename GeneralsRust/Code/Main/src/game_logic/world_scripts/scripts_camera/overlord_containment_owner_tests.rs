@@ -229,7 +229,7 @@ fn overlord_on_die_deactivates_then_completes_installed_payload_before_removal()
             .unwrap()
             .kill(0, &mut owner.health_events)
     );
-    owner.mark_object_for_destruction(hull, None);
+    let _ = owner.mark_object_for_destruction(hull, None);
     assert!(!owner.host_object(hull).unwrap().overlord_redirection_active);
     assert_eq!(
         owner.host_object(hull).unwrap().overlord_portable_occupant,
@@ -346,7 +346,7 @@ fn authored_payload_contain_death_precedes_instant_death_creation_callback() {
             .unwrap()
             .kill(0, &mut owner.health_events)
     );
-    owner.mark_object_for_destruction(hull, None);
+    let _ = owner.mark_object_for_destruction(hull, None);
     let rider_witness = owner
         .host_objects()
         .registered_values()

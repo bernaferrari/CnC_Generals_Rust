@@ -712,7 +712,7 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
     assert!((STRATEGY_CENTER_GUN_SCATTER_VS_INFANTRY - 15.0).abs() < 0.01);
 
     // Non-infantry still exercises scatter (base radius 15) and can hit splash.
-    logic.mark_object_for_destruction(inf, None);
+    let _ = logic.mark_object_for_destruction(inf, None);
     logic.process_destroy_list();
     let tank = logic
         .create_object(
@@ -1800,7 +1800,7 @@ fn gps_scrambler_residual_grants_stealth_to_ally_units() {
     // GrantStealthBehavior grow residual: expand StartRadius → FinalRadius.
     use crate::game_logic::host_gps_scrambler::GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL;
     for _ in 0..GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL {
-        game_logic.update_gps_scrambler_grow();
+        let _ = game_logic.update_gps_scrambler_grow();
     }
 
     assert_eq!(game_logic.gps_scramblers().activation_count(), 1);
@@ -1898,7 +1898,7 @@ fn gps_scrambler_residual_grants_stealth_to_ally_units() {
             fixture_partition_enemy,
         );
     }
-    game_logic.update_combat(&[ally_vehicle_id, enemy_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[ally_vehicle_id, enemy_id], 1.0 / 30.0);
     // C++ firing does not clear STEALTHED itself: the granted
     // DefaultThingTemplate StealthUpdate (FIRING_PRIMARY/SECONDARY/TERTIARY)
     // reveals on its next update (StealthUpdate.cpp:324-362, 717-752).
@@ -2414,7 +2414,7 @@ fn radar_scan_spawns_radar_van_ping_object() {
     );
     let pid = ping.id;
     logic.frame = RADAR_SCAN_DURATION_FRAMES + 5;
-    logic.update_radar_van_pings();
+    let _ = logic.update_radar_van_pings();
     assert!(
         logic
             .host_object(pid)
@@ -2507,7 +2507,7 @@ fn spy_satellite_spawns_ping_object() {
     let pid = ping.id;
     // Advance past DeletionUpdate lifetime residual.
     logic.frame = SPY_SATELLITE_DURATION_FRAMES + 5;
-    logic.update_spy_satellite_pings();
+    let _ = logic.update_spy_satellite_pings();
     assert!(
         logic
             .host_object(pid)
@@ -2812,7 +2812,7 @@ fn gps_scrambler_grows_and_spawns_marker() {
         "far unit outside StartRadius should not be stealthed yet"
     );
     for _ in 0..GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL {
-        logic.update_gps_scrambler_grow();
+        let _ = logic.update_gps_scrambler_grow();
     }
     assert!(logic.gps_scramblers.grow_pulses >= 1);
     assert!(
@@ -2885,7 +2885,7 @@ fn ambush_dies_on_bad_land_drowns() {
         o.status.effectively_dead = true;
     }
     logic.host_ambushes.record_dies_on_bad_land_kill();
-    logic.mark_object_for_destruction(rebel, None);
+    let _ = logic.mark_object_for_destruction(rebel, None);
     assert_eq!(logic.host_ambushes.dies_on_bad_land_kills, 1);
     assert!(
         logic
@@ -2987,7 +2987,7 @@ fn frenzy_spawns_invisible_marker() {
     assert_eq!(marker.template_name, FRENZY_MARKER_LEVEL1);
     let mid = marker.id;
     // DeletionUpdate residual: 1 frame lifetime → due on following update.
-    logic.update_frenzy_invisible_markers();
+    let _ = logic.update_frenzy_invisible_markers();
     assert!(
         logic
             .host_object(mid)
@@ -2995,7 +2995,7 @@ fn frenzy_spawns_invisible_marker() {
             .unwrap_or(false),
         "marker should survive spawn frame"
     );
-    logic.update_frenzy_invisible_markers();
+    let _ = logic.update_frenzy_invisible_markers();
     let gone = logic
         .host_object(mid)
         .map(|o| !o.is_alive() || o.status.destroyed || o.frenzy_invisible_marker)
@@ -3041,7 +3041,7 @@ fn emp_pulse_flight_disables_on_impact() {
     );
     for f in 0..400 {
         logic.frame = f;
-        logic.update_emp_pulse_flights();
+        let _ = logic.update_emp_pulse_flights();
         // C++ EMPUpdate fires doDisableAttack StartFadeTime (9 frames) after
         // the spheroid spawns, so the disable trails the bomb detonation.
         if logic.emp_pulse_flight_reg.detonations >= 1
@@ -3117,7 +3117,7 @@ fn cluster_mines_flight_places_field() {
         .count();
     for f in 0..400 {
         logic.frame = f;
-        logic.update_cluster_mines_flights();
+        let _ = logic.update_cluster_mines_flights();
         if logic.cluster_mines_flight_reg.minefields_placed >= 1 {
             break;
         }
@@ -3183,7 +3183,7 @@ fn anthrax_bomb_flight_drops_payload() {
     assert!(logic.anthrax_bomb_flight_reg.transports_spawned >= 1);
     for f in 0..400 {
         logic.frame = f;
-        logic.update_anthrax_bomb_flights();
+        let _ = logic.update_anthrax_bomb_flights();
         // The residual payload lands at the release pose (DeliveryDistance
         // band), not at the target; hold the victim under the falling bomb so
         // the C++ impact blast is observable.

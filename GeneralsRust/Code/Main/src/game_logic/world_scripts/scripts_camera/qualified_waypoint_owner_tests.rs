@@ -12,7 +12,7 @@ fn roster(owner: &GameLogic, unit: ObjectId) -> u32 {
         .unwrap();
     let team = factory.create_team("FollowTeam").unwrap();
     let mut team = team.write().unwrap();
-    team.set_controlling_player_id_for_owned_members(Some(1));
+    let _ = team.set_controlling_player_id_for_owned_members(Some(1));
     team.add_member(unit.0);
     team.get_id()
 }

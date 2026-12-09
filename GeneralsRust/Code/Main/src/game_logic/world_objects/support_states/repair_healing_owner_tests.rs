@@ -72,7 +72,7 @@ fn seeking_repair_master_records_receiving_body_history_before_drone() {
     // This control starts after DockUpdate has admitted the active docker;
     // approach movement is exercised by the separate docking fixtures.
     game.host_object_mut(dock).unwrap().dock_active_docker = Some(master);
-    game.update_support_states(&[master], 1.0 / 30.0);
+    let _ = game.update_support_states(&[master], 1.0 / 30.0);
     let object = game.host_object(master).unwrap();
     assert!(object.health.current > 20.0);
     assert_eq!(object.previous_health, 20.0);
@@ -205,8 +205,8 @@ fn seeking_repair_consumes_one_logic_action_independent_of_display_delta() {
         );
         world.host_object_mut(dock).unwrap().dock_active_docker = Some(master);
     }
-    game.update_support_states(&[master], 1.0 / 30.0);
-    peer.update_support_states(&[peer_master], 0.5);
+    let _ = game.update_support_states(&[master], 1.0 / 30.0);
+    let _ = peer.update_support_states(&[peer_master], 0.5);
     assert_eq!(
         game.host_object(master).unwrap().health.current.to_bits(),
         (20.0_f32 + 80.0 / 3.0).to_bits()

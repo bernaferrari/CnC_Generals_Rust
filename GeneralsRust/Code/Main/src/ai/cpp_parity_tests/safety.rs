@@ -59,7 +59,7 @@ fn is_location_safe_rejects_enemies_not_harvesters_or_undetected_stealth() {
     }
     assert!(!ai.is_location_safe(&logic, pos, template.as_ref()));
 
-    logic.destroy_object(enemy);
+    let _ = logic.destroy_object(enemy);
     let _ = logic
         .create_object("AmericaVehicleChinook", Team::China, pos)
         .expect("harvester");
@@ -103,6 +103,6 @@ fn location_safety_matches_cpp_non_faction_containment_filter() {
             expected_safe,
             "CPP allows non-buildings and rejects only empty/non-garrison civilian containers: {kind:?}, occupied={occupied}"
         );
-        logic.destroy_object(id);
+        let _ = logic.destroy_object(id);
     }
 }

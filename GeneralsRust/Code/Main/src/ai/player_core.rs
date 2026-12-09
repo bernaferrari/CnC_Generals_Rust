@@ -428,7 +428,7 @@ impl AIPlayer {
         self.purge_destroyed_or_wiped_queued_teams(game_logic);
 
         // doBaseBuilding
-        self.update_economic_management_with_ai_data(game_logic, current_time, ai_data);
+        let _ = self.update_economic_management_with_ai_data(game_logic, current_time, ai_data);
         // checkReadyTeams — activate ready-queue teams (AIPlayer.cpp:2729-2803)
         // Production manager resumes checkReadyTeams with canonical owners.
         true
@@ -792,7 +792,7 @@ impl AIPlayer {
             break;
         }
         let (id, pos) = found?;
-        game_logic.destroy_object(id);
+        let _ = game_logic.destroy_object(id);
         // C++ adjustBuildList959 queues deletion; onDelete runs now, while
         // physical removal belongs to GameLogic's end-of-frame phase.
         Some(pos)

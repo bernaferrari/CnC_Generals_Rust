@@ -932,7 +932,7 @@ fn actual_tank_track_retires_with_its_own_drawable_and_keeps_the_peer() {
         assert!(world.set_registered_object_position_with_effects(
             id, Vec3::new(80.0, 10.0, 20.0), 4, &mut effects,
         ));
-        world.destroy_object_with_effects(id, &mut effects);
+        let _ = world.destroy_object_with_effects(id, &mut effects);
         world.process_destroy_list_with_effects_checked(&mut effects).unwrap();
         assert!(!world.objects.contains_key(&id));
     });
@@ -1019,7 +1019,7 @@ fn actual_physical_delete_retires_semantic_receiver_only_after_queue_and_rejects
                 pose(runtime.sample_slave(&old, "CAMERA")).w_axis.truncate(),
                 Vec3::new(3., 5., 7.)
             );
-            world.destroy_object_with_effects(
+            let _ = world.destroy_object_with_effects(
                 id,
                 &mut crate::game_logic::ScriptPresentationEffects {
                     view: Some(&mut *runtime),
@@ -1179,7 +1179,7 @@ fn actual_physical_delete_retires_semantic_receiver_only_after_queue_and_rejects
         EPOCH,
         |runtime| {
             assert!(runtime.drawables.binding_key(EPOCH, no_draw.0).is_some());
-            world.destroy_object_with_effects(
+            let _ = world.destroy_object_with_effects(
                 no_draw,
                 &mut crate::game_logic::ScriptPresentationEffects {
                     view: Some(&mut *runtime),
@@ -1228,7 +1228,7 @@ fn actual_physical_delete_retires_semantic_receiver_only_after_queue_and_rejects
                 runtime.drawables.binding_key(EPOCH, no_draw_reborn.0),
                 Some(key)
             );
-            world.destroy_object_with_effects(
+            let _ = world.destroy_object_with_effects(
                 no_draw_reborn,
                 &mut crate::game_logic::ScriptPresentationEffects {
                     view: Some(&mut *runtime),
@@ -1264,7 +1264,7 @@ fn actual_physical_delete_retires_semantic_receiver_only_after_queue_and_rejects
                     .truncate(),
                 Vec3::new(303., 5., 7.)
             );
-            peer.destroy_object_with_effects(
+            let _ = peer.destroy_object_with_effects(
                 peer_id,
                 &mut crate::game_logic::ScriptPresentationEffects {
                     view: Some(&mut *runtime),
@@ -1691,7 +1691,7 @@ fn actual_tree_prop_render_collection_preserves_constructor_retirement_and_peer(
                     view: Some(&mut *runtime),
                     ..Default::default()
 };
-                world.destroy_object_with_effects(id, &mut effects);
+                let _ = world.destroy_object_with_effects(id, &mut effects);
                 world
                     .process_destroy_list_with_effects_checked(&mut effects)
                     .unwrap();

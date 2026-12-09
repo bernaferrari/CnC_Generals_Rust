@@ -678,7 +678,7 @@ fn door_animated_factory_releases_after_opening_time() {
     assert!(open > 1, "fixture must use a multi-frame DoorOpeningTime");
     let ids = [bid];
     logic.frame = logic.frame.max(1);
-    logic.update_construction(&ids, 1.0 / 30.0);
+    let _ = logic.update_construction(&ids, 1.0 / 30.0);
     logic.update_production(1.0 / 30.0);
     let (phase0, end0) = {
         let o = logic.host_object(bid).expect("wf");
@@ -687,7 +687,7 @@ fn door_animated_factory_releases_after_opening_time() {
     assert_eq!(phase0, 1, "closed door starts OPENING once");
     for _ in 0..3 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_construction(&ids, 1.0 / 30.0);
+        let _ = logic.update_construction(&ids, 1.0 / 30.0);
         logic.update_production(1.0 / 30.0);
     }
     let (phase1, end1, units_mid) = {
@@ -709,7 +709,7 @@ fn door_animated_factory_releases_after_opening_time() {
     let remaining = end0.saturating_sub(logic.frame);
     for _ in 0..=remaining {
         logic.frame = logic.frame.saturating_add(1);
-        logic.update_construction(&ids, 1.0 / 30.0);
+        let _ = logic.update_construction(&ids, 1.0 / 30.0);
         logic.update_production(1.0 / 30.0);
     }
     let phase2 = logic
@@ -774,7 +774,7 @@ fn closing_factory_door_pops_waiting_open_for_next_unit() {
     }
     let ids = [bid];
     logic.frame = logic.frame.max(1);
-    logic.update_construction(&ids, 1.0 / 30.0);
+    let _ = logic.update_construction(&ids, 1.0 / 30.0);
     logic.update_production(1.0 / 30.0);
     let phase = logic
         .host_object(bid)

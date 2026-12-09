@@ -124,7 +124,7 @@ fn quick_exit_completion_restores_guard_before_same_tick_dispatch() {
         ));
         runtime.set_guard_scan_deadline(Some(frame));
 
-        world.update_support_states(&[unit_id], 1.0 / 30.0);
+        let _ = world.update_support_states(&[unit_id], 1.0 / 30.0);
 
         let unit = world.host_object(unit_id).unwrap();
         if finished {
@@ -212,7 +212,7 @@ fn quick_exit_deadline_preserves_path_at_end_frame_and_expires_next_frame() {
     runtime.set_guard_scan_deadline(Some(10));
 
     world.frame = 10;
-    world.update_support_states(&[unit_id], 1.0 / 30.0);
+    let _ = world.update_support_states(&[unit_id], 1.0 / 30.0);
     let unit = world.host_object(unit_id).unwrap();
     assert_eq!(
         unit.ai_state(),
@@ -231,7 +231,7 @@ fn quick_exit_deadline_preserves_path_at_end_frame_and_expires_next_frame() {
     );
 
     world.frame = 11;
-    world.update_support_states(&[unit_id], 1.0 / 30.0);
+    let _ = world.update_support_states(&[unit_id], 1.0 / 30.0);
     let unit = world.host_object(unit_id).unwrap();
     assert_eq!(unit.ai_state(), crate::game_logic::AIState::GuardingObject);
     assert!(unit.movement.path.is_empty());
@@ -337,7 +337,7 @@ fn suspended_quick_exit_does_not_bypass_invalid_sally_cleanup() {
         }
         world.tunnel_network.mark_sally(id);
         assert!(world.tunnel_network.sally_unit_ids().contains(&id));
-        world.update_support_states(&[id], 1.0 / 30.0);
+        let _ = world.update_support_states(&[id], 1.0 / 30.0);
         assert!(
             !world.tunnel_network.sally_unit_ids().contains(&id),
             "{invalid} sally must be cleaned even with retained overlay fields"

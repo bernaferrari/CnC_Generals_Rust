@@ -582,7 +582,7 @@ fn eject_pilot_ground_ocl_creates_an_uncontained_pilot() {
         let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
-    ground_logic.mark_object_for_destruction(g_id, Some(Team::GLA));
+    let _ = ground_logic.mark_object_for_destruction(g_id, Some(Team::GLA));
     ground_logic.process_destroy_list();
     assert_eq!(ground_logic.usa_pilot_residual().ejections, 1);
     assert_eq!(ground_logic.usa_pilot_residual().air_ejections, 0);

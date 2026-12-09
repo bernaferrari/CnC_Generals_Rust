@@ -578,7 +578,7 @@ impl GameLogic {
             &mut self.queued_audio_events,
         ));
         let needs_idle_entry = unit.ai_state() != AIState::Idle;
-        drop(unit);
+        let _ = unit;
         if needs_idle_entry && !self.enter_base_ai_idle_owned(id, effects)? {
             return Ok(false);
         }
@@ -593,7 +593,7 @@ impl GameLogic {
         }
         unit.set_status_moving(false);
         unit.set_status_attacking(false);
-        drop(unit);
+        let _ = unit;
         if let Some(cid) = container_id {
             self.play_container_removing_template_sounds(cid, id, effects);
         }
@@ -879,7 +879,7 @@ impl GameLogic {
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             unit.set_max_shots_to_fire(max_shots_to_fire);
-            drop(unit);
+            let _ = unit;
             self.set_turret_target_position(id, Some(pos));
             true
         } else {

@@ -201,7 +201,7 @@ fn combat_chinook_residual_passenger_fire_damages_nearby_enemy() {
         .map(|e| e.health.current)
         .unwrap_or(0.0);
 
-    game_logic.update_combat(&[infantry_id, chinook_id, enemy_id], 1.0 / 30.0);
+    let _ = game_logic.update_combat(&[infantry_id, chinook_id, enemy_id], 1.0 / 30.0);
 
     // Authored WeaponSpeed is distance per second: the passenger shot takes
     // real flight frames, so C++ queues it as delayed damage instead of
@@ -707,7 +707,7 @@ fn tunnel_network_oneshot_spawns_two_rpg_world_objects() {
 
     // OneShot must not fire again after children die.
     for id in troopers {
-        logic.mark_object_for_destruction(id, None);
+        let _ = logic.mark_object_for_destruction(id, None);
     }
     for _ in 0..32 {
         logic.update();

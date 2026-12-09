@@ -250,7 +250,7 @@ fn authored_artillery_release_follows_carrier_through_save_load_and_destruction(
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
 
-    world.mark_object_for_destruction(carrier, None);
+    let _ = world.mark_object_for_destruction(carrier, None);
     world.process_destroy_list();
     for frame in 31..420 {
         world.frame = frame;

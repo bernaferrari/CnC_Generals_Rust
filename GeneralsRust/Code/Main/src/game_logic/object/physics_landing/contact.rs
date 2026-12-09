@@ -1026,7 +1026,7 @@ impl crate::game_logic::GameLogic {
                 ContactStep::DirectDelete(value) => {
                     // The Object loan has ended; direct deletion is terminal,
                     // so no actor state is resumed after its callbacks.
-                    self.destroy_object_with_effects(id, presentation_effects);
+                    let _ = self.destroy_object_with_effects(id, presentation_effects);
                     return Ok(Some(value));
                 }
                 ContactStep::GroundCollide { next } => {

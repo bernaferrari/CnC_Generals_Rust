@@ -96,7 +96,7 @@ fn parsed_slow_death_owner() -> (GameLogic, ObjectId, u32) {
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
             )
     );
-    world.mark_object_for_destruction(id, Some(Team::GLA));
+    let _ = world.mark_object_for_destruction(id, Some(Team::GLA));
     let owner = world.host_object(id).unwrap();
     assert!(owner.status.on_die_started);
     assert!(!owner.status.destroyed);
@@ -145,7 +145,7 @@ fn explicit_destroy_during_active_slow_death_enqueues_once_without_reentering_di
         "explicit deletion did not fast-forward the timer"
     );
     world.destroy_object(id).unwrap();
-    world.mark_object_for_destruction(id, Some(Team::China));
+    let _ = world.mark_object_for_destruction(id, Some(Team::China));
     assert_eq!(
         world
             .objects_to_destroy
@@ -166,7 +166,7 @@ fn ordinary_slow_death_final_frame_requests_final_deletion_without_restart() {
         let before = world.getFrame();
         assert_eq!(world.host_object(id).unwrap().health.current, 0.0);
         // A repeated death-start notification is not final destruction.
-        world.mark_object_for_destruction(id, Some(Team::GLA));
+        let _ = world.mark_object_for_destruction(id, Some(Team::GLA));
         assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
         assert_eq!(
             world
@@ -227,7 +227,7 @@ fn explicit_destroy_after_producer_death_preserves_one_refund_and_queue_identity
         .unwrap();
     assert!(world.enqueue_production(id, "TestInfantry".to_string()));
     assert_eq!(world.get_player(0).unwrap().effective_supplies(), 99_900);
-    world.mark_object_for_destruction(id, Some(Team::GLA));
+    let _ = world.mark_object_for_destruction(id, Some(Team::GLA));
     assert_eq!(world.get_player(0).unwrap().effective_supplies(), 100_000);
     assert_eq!(world.get_player(2).unwrap().effective_supplies(), 100_000);
     let owner = world.host_object(id).unwrap();
@@ -245,7 +245,7 @@ fn explicit_destroy_after_producer_death_preserves_one_refund_and_queue_identity
         1
     );
     world.destroy_object(id).unwrap();
-    world.mark_object_for_destruction(id, Some(Team::GLA));
+    let _ = world.mark_object_for_destruction(id, Some(Team::GLA));
     assert_eq!(
         world
             .objects_to_destroy
@@ -605,7 +605,7 @@ fn structure_completion_retains_objects_until_explicit_delete() {
                 let id = world
                     .create_object("AuthoredCompletedStructure", Team::Neutral, Vec3::ZERO)
                     .unwrap();
-                world.mark_object_for_destruction(id, None);
+                let _ = world.mark_object_for_destruction(id, None);
                 let mut completed = false;
                 for frame in 1..=800 {
                     world.frame = frame;
@@ -625,7 +625,7 @@ fn structure_completion_retains_objects_until_explicit_delete() {
                 }
                 assert!(completed, "authored structure reaches C++ DONE");
                 // A duplicate onDie request cannot turn completion into deletion.
-                world.mark_object_for_destruction(id, None);
+                let _ = world.mark_object_for_destruction(id, None);
                 assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
                 world.destroy_object(id).unwrap();
                 assert_eq!(

@@ -98,7 +98,7 @@ fn hunt_reentry_clears_previous_route_target_and_scan() {
     world.host_object_mut(id).unwrap().pending_move = Some(Vec3::splat(200.0));
     assert!(world.append_unit_waypoint(id, Vec3::new(200.0, 0.0, 200.0)));
     hunt(&mut world, "NamedUnit");
-    world.reissue_pending_moves();
+    let _ = world.reissue_pending_moves();
     let unit = world.host_object(id).unwrap();
     assert!(unit.is_hunting());
     assert_eq!(unit.target, None);

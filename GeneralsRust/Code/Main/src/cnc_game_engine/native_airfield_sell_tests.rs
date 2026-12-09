@@ -205,7 +205,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
                     .truncate(),
                 jet_position
             );
-            world.destroy_object_with_effects(
+            let _ = world.destroy_object_with_effects(
                 unrelated,
                 &mut crate::game_logic::ScriptPresentationEffects {
                     view: Some(&mut *runtime),
@@ -307,7 +307,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
             );
             assert!(runtime.poses.has_drawable_lifetime(rack.0));
             assert!(!world.has_pending_object_removals());
-            world.destroy_object_with_effects(
+            let _ = world.destroy_object_with_effects(
                 rack,
                 &mut crate::game_logic::ScriptPresentationEffects {
                     view: Some(&mut *runtime),

@@ -48,7 +48,7 @@ fn fixture() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
         .unwrap();
     // Exercise the existing actual KeepObject death-start dispatch. The other
     // two rows are encoding controls: phase/HP must never infer the latch.
-    source.mark_object_for_destruction(kept, None);
+    let _ = source.mark_object_for_destruction(kept, None);
     let kept_object = source.host_object(kept).unwrap();
     assert!(kept_object.status.on_die_started);
     assert!(kept_object.status.keep_as_rubble && !kept_object.status.destroyed);

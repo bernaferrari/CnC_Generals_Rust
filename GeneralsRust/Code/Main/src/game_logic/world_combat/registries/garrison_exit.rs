@@ -124,7 +124,7 @@ impl GameLogic {
                 None => return Ok(false),
             };
             p.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
-            drop(p);
+            let _ = p;
             let _ = self.adjust_to_possible_destination(unit_id, &mut end);
             let Some(p) = self.objects.get_mut(&unit_id) else {
                 return Ok(false);

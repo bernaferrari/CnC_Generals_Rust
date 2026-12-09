@@ -117,7 +117,7 @@ impl GameLogic {
                 None,
                 combat::DamageType::Falling,
             );
-            self.apply_owned_damage_with_effects(
+            let _ = self.apply_owned_damage_with_effects(
                 rider,
                 amount,
                 input.source,
@@ -164,7 +164,7 @@ impl GameLogic {
             ))
         }) {
             // Real Body kill starts actual SlowDeath, never direct destroy.
-            self.apply_owned_kill_with_effects(
+            let _ = self.apply_owned_kill_with_effects(
                 id,
                 combat::DamageType::Unresistable,
                 host_usa_pilot::HostDeathType::Normal,

@@ -81,7 +81,7 @@ fn enter_dive(world: &mut GameLogic, jet: ObjectId) -> Vec3 {
     for _ in 0..180 {
         let before = world.host_object(jet).unwrap().get_position();
         world.frame += 1;
-        world.update_a10_strike_flights();
+        let _ = world.update_a10_strike_flights();
         if world
             .host_object(jet)
             .unwrap()
@@ -214,7 +214,7 @@ fn actual_flight_cue_uses_receiving_pre_movement_pose_once_with_same_id_peer_and
     assert!(peer.queued_audio_events.is_empty());
     for _ in 0..4 {
         owner.frame += 1;
-        owner.update_a10_strike_flights();
+        let _ = owner.update_a10_strike_flights();
     }
     assert_eq!(
         owner
@@ -284,7 +284,7 @@ fn earlier_actual_flight_lethal_damage_prevents_later_flight_movement_in_same_up
         .unwrap()
         .missiles_remaining();
     owner.frame += 1;
-    owner.update_a10_strike_flights();
+    let _ = owner.update_a10_strike_flights();
     let dead = owner.host_object(later).unwrap();
     assert_eq!(
         dead.last_damage_source,
@@ -319,7 +319,7 @@ fn actual_visible_payload_uses_pre_movement_bones_and_explicit_receiving_control
         crate::game_logic::host_a10_strike_drop_log::a10_weapon_a_world_pos(before, yaw, slot)
     });
     world.frame += 1;
-    world.update_a10_strike_flights();
+    let _ = world.update_a10_strike_flights();
     let mut missiles = world
         .host_objects()
         .registered()
@@ -353,7 +353,7 @@ fn actual_payload_intervals_wait_through_n_plus_fifteen_and_fire_at_sixteen_acro
     for first in [20, u32::MAX - 8] {
         let (mut world, jet, _) = fixture(None);
         world.frame = first;
-        world.update_a10_strike_flights();
+        let _ = world.update_a10_strike_flights();
         assert_eq!(
             world
                 .host_object(jet)
@@ -366,7 +366,7 @@ fn actual_payload_intervals_wait_through_n_plus_fifteen_and_fire_at_sixteen_acro
         );
         for elapsed in 1..=15 {
             world.frame = first.wrapping_add(elapsed);
-            world.update_a10_strike_flights();
+            let _ = world.update_a10_strike_flights();
             assert_eq!(
                 world
                     .host_object(jet)
@@ -380,7 +380,7 @@ fn actual_payload_intervals_wait_through_n_plus_fifteen_and_fire_at_sixteen_acro
             );
         }
         world.frame = first.wrapping_add(16);
-        world.update_a10_strike_flights();
+        let _ = world.update_a10_strike_flights();
         assert_eq!(
             world
                 .host_object(jet)
@@ -458,7 +458,7 @@ fn two_actual_deliveries_credit_the_exact_newer_strike_and_leave_older_and_peer_
     let peer_position = peer.host_object(peer_standalone).unwrap().get_position();
     for _ in 0..2 {
         world.frame += 1;
-        world.update_a10_strike_flights();
+        let _ = world.update_a10_strike_flights();
     }
     assert_eq!(
         world
@@ -532,7 +532,7 @@ fn actual_delivery_killed_before_any_payload_or_strafe_cancels_without_synthetic
     assert!(world.host_object(jet).unwrap().status.on_die_started);
     // This minimal receiving Body has no authored DestroyDie. Complete the
     // distinct destructor phase explicitly, after proving real Body death.
-    world.destroy_object_with_effects(jet, &mut effects);
+    let _ = world.destroy_object_with_effects(jet, &mut effects);
     assert!(world.host_object(jet).unwrap().status.destroyed);
     world.process_destroy_list();
     assert!(
@@ -540,7 +540,7 @@ fn actual_delivery_killed_before_any_payload_or_strafe_cancels_without_synthetic
         "ordinary drain physically retires the killed producer"
     );
     world.frame += 1;
-    world.update_a10_strike_flights();
+    let _ = world.update_a10_strike_flights();
     assert!(world.a10_strike_flight_reg.delivery_is_completed(delivery));
     let record = world.special_power_strikes.get(strike).unwrap();
     assert_eq!(record.phase, HostStrikePhase::Cancelled);
@@ -574,7 +574,7 @@ fn actual_same_faction_source_owns_its_jet_and_payload_instead_of_first_faction_
         world.host_default_team_id(3)
     );
     world.frame += 1;
-    world.update_a10_strike_flights();
+    let _ = world.update_a10_strike_flights();
     let payloads = world
         .host_objects()
         .registered_values()
@@ -618,7 +618,7 @@ fn actual_file_writer_preserves_a10_n_plus_fifteen_then_sixteen_future() {
     let first = 20_u32;
     for elapsed in 0..=15 {
         source.frame = first + elapsed;
-        source.update_a10_strike_flights();
+        let _ = source.update_a10_strike_flights();
     }
     assert_eq!(
         source
@@ -677,7 +677,7 @@ fn actual_file_writer_preserves_a10_n_plus_fifteen_then_sixteen_future() {
     );
     for world in [&mut source, &mut restored] {
         world.frame = first + 16;
-        world.update_a10_strike_flights();
+        let _ = world.update_a10_strike_flights();
         assert_eq!(
             world
                 .host_object(jet)
@@ -714,7 +714,7 @@ fn actual_retired_a10_producer_reuse_cannot_receive_visible_missile_damage_credi
     let (peer, peer_jet, _) = fixture(None);
     let peer_pose = peer.host_object(peer_jet).unwrap().get_position();
     world.frame = 20;
-    world.update_a10_strike_flights();
+    let _ = world.update_a10_strike_flights();
     let missile = world
         .host_objects()
         .registered_values()
@@ -776,7 +776,7 @@ fn actual_retired_a10_producer_reuse_cannot_receive_visible_missile_damage_credi
     );
     for actual in [&mut world, &mut restored] {
         actual.frame += 1;
-        actual.update_a10_strike_flights();
+        let _ = actual.update_a10_strike_flights();
         let damaged = actual.host_object(victim).unwrap();
         assert!(damaged.status.destroyed);
         assert_eq!(damaged.last_damage_source, None);
@@ -854,7 +854,7 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
     for elapsed in 0..=16 {
         source.frame = first + elapsed;
         source.set_fixture_object_position(jet, airborne);
-        source.update_a10_strike_flights();
+        let _ = source.update_a10_strike_flights();
         assert!(
             source.host_object(jet).unwrap().is_alive(),
             "source aircraft unexpectedly died at frame {}: {:?}",
@@ -947,7 +947,7 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
         );
         world.frame = first + 32;
         world.set_fixture_object_position(jet, airborne);
-        world.update_a10_strike_flights();
+        let _ = world.update_a10_strike_flights();
         assert!(
             world.host_object(jet).unwrap().is_alive(),
             "{owner}: third-attempt aircraft survived"
@@ -1023,7 +1023,7 @@ fn encoded_world_snapshot_continues_live_missiles_after_transport_death() {
         .unwrap();
     source.set_fixture_object_position(jet, target + Vec3::new(100., 160., 0.));
     source.frame = 1;
-    source.update_a10_strike_flights();
+    let _ = source.update_a10_strike_flights();
     assert!(
         !source
             .a10_strike_flight_reg
@@ -1054,12 +1054,12 @@ fn encoded_world_snapshot_continues_live_missiles_after_transport_death() {
     assert!(source.host_object(jet).unwrap().status.on_die_started);
     // This minimal receiving Body has no authored DestroyDie. Complete the
     // distinct destructor phase explicitly, after proving real Body death.
-    source.destroy_object_with_effects(jet, &mut effects);
+    let _ = source.destroy_object_with_effects(jet, &mut effects);
     assert!(source.host_object(jet).unwrap().status.destroyed);
     source.process_destroy_list();
     assert!(source.host_object(jet).is_none());
     source.frame = 2;
-    source.update_a10_strike_flights();
+    let _ = source.update_a10_strike_flights();
     assert!(
         source.a10_strike_flight_reg.deliveries[&delivery]
             .active_transports
@@ -1092,8 +1092,8 @@ fn encoded_world_snapshot_continues_live_missiles_after_transport_death() {
     for frame in 3..=40 {
         source.frame = frame;
         restored.frame = frame;
-        source.update_a10_strike_flights();
-        restored.update_a10_strike_flights();
+        let _ = source.update_a10_strike_flights();
+        let _ = restored.update_a10_strike_flights();
         assert_eq!(
             source
                 .special_power_strikes
@@ -1166,7 +1166,7 @@ fn encoded_world_snapshot_keeps_two_live_a10_deliveries_independent() {
     source.set_fixture_object_position(first_jet, first_target);
     source.set_fixture_object_position(second_jet, second_target);
     source.frame = 1;
-    source.update_a10_strike_flights();
+    let _ = source.update_a10_strike_flights();
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -1204,7 +1204,7 @@ fn encoded_world_snapshot_keeps_two_live_a10_deliveries_independent() {
             {
                 world.set_fixture_object_position(second_jet, second_target);
             }
-            world.update_a10_strike_flights();
+            let _ = world.update_a10_strike_flights();
         }
         assert_eq!(
             source
@@ -1286,7 +1286,7 @@ fn actual_same_id_same_role_replacement_is_not_a_historical_delivery_transport()
         .unwrap()
         .missiles_remaining();
     world.frame = 20;
-    world.update_a10_strike_flights();
+    let _ = world.update_a10_strike_flights();
     assert_eq!(world.host_object(jet).unwrap().get_position(), pose);
     assert_eq!(
         world

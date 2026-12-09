@@ -272,7 +272,7 @@ fn ordinary_update_combat_keeps_same_name_receiving_damage_and_once_ammo() {
         object.set_force_attack(true);
     }
     a.frame = 100;
-    a.update_combat(&[source, target], LOGIC_FRAME_TIMESTEP);
+    let _ = a.update_combat(&[source, target], LOGIC_FRAME_TIMESTEP);
     assert!(!a.host_object(source).unwrap().is_undetected_defector());
     assert!(b.host_object(source).unwrap().is_undetected_defector());
     assert_eq!(a.host_object(target).unwrap().health.current, 980.0);
@@ -294,7 +294,7 @@ fn ordinary_update_combat_keeps_same_name_receiving_damage_and_once_ammo() {
         Some(4)
     );
     b.frame = 100;
-    b.update_combat(&[source, target], LOGIC_FRAME_TIMESTEP);
+    let _ = b.update_combat(&[source, target], LOGIC_FRAME_TIMESTEP);
     assert_eq!(b.host_object(target).unwrap().health.current, 960.0);
     assert_eq!(
         b.host_object(source).unwrap().weapon.as_ref().unwrap().ammo,
@@ -314,7 +314,7 @@ fn ordinary_native_zero_damage_does_not_adopt_stock_ranger_damage_or_spend_ammo(
         0.0
     );
     game.frame = 100;
-    game.update_combat(&[source, target], LOGIC_FRAME_TIMESTEP);
+    let _ = game.update_combat(&[source, target], LOGIC_FRAME_TIMESTEP);
     assert_eq!(game.host_object(target).unwrap().health.current, 1000.0);
     assert_eq!(
         game.host_object(source)
@@ -331,7 +331,7 @@ fn ordinary_native_zero_damage_does_not_adopt_stock_ranger_damage_or_spend_ammo(
 fn ordinary_zero_unresistable_remains_selected_and_spends_one_real_shot() {
     let (mut game, source, target) = world(0.0);
     game.frame = 100;
-    game.update_combat(&[source, target], LOGIC_FRAME_TIMESTEP);
+    let _ = game.update_combat(&[source, target], LOGIC_FRAME_TIMESTEP);
     assert_eq!(game.host_object(target).unwrap().health.current, 1000.0);
     assert_eq!(
         game.host_object(source)

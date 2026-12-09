@@ -56,7 +56,7 @@ fn enter(
     output: &mut game_engine::common::audio::AudioManager,
 ) {
     assert!(world.unit_command_order_enter(passenger, container));
-    world.update_support_states_with_effects(
+    let _ = world.update_support_states_with_effects(
         &[passenger],
         1.0 / 30.0,
         &mut ScriptPresentationEffects {

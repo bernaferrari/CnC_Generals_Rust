@@ -427,7 +427,7 @@ impl GameLogic {
         }
         let mut team = team.write().expect("Team");
         let object = self.objects.get_mut(&actor).expect("actor");
-        team.set_controlling_player_id_for_owned_members(object.owner_player_id);
+        let _ = team.set_controlling_player_id_for_owned_members(object.owner_player_id);
         team.restore_owned_members(&[actor.0]);
         object.team_instance_id = Some(team.get_id());
         object.team_instance_name = name.into();
@@ -453,7 +453,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub(crate) fn set_fixture_team_controller(&self, actor: ObjectId, player: u32) {
-        self.receiving_common_target_team(actor)
+        let _ = self.receiving_common_target_team(actor)
             .expect("actor Team")
             .write()
             .expect("Team")

@@ -138,8 +138,8 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
                 .load_map_geometry(map(80, (70., 80.), (1000., 80.)));
             let held = foreign_owner.read().unwrap();
             gamelogic::system::engine_stores::with_active_stores(&foreign, || {
-                a.update_wave_guides();
-                b.update_wave_guides();
+                let _ = a.update_wave_guides();
+                let _ = b.update_wave_guides();
                 let ap = a.objects.get(&aid).unwrap();
                 let bp = b.objects.get(&bid).unwrap();
                 assert_eq!(
@@ -156,7 +156,7 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
                 assert!(bp.get_position().z > 40.);
                 b.reset();
                 a.frame += 1;
-                a.update_wave_guides();
+                let _ = a.update_wave_guides();
                 assert_eq!(
                     a.objects
                         .get(&aid)
@@ -178,7 +178,7 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
                 .unwrap()
                 .initialized = false;
             a.frame += 1;
-            a.update_wave_guides();
+            let _ = a.update_wave_guides();
             assert_eq!(
                 a.objects
                     .get(&aid)

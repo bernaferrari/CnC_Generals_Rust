@@ -125,7 +125,7 @@ impl GameLogic {
             .then_some((id, object.get_position()))
         });
         let start = if let Some((id, pos)) = center {
-            self.destroy_object_with_effects(id, ui);
+            let _ = self.destroy_object_with_effects(id, ui);
             // AISkirmishPlayer::adjustBuildList queues physical deletion;
             // the original end-of-frame phase retires this installed Object.
             pos
@@ -1855,7 +1855,7 @@ mod tests {
             .unwrap();
         assert_eq!(original_cc, peer_cc);
         let original_health = world.objects[&original_cc].health.current;
-        world.destroy_object(unrelated);
+        let _ = world.destroy_object(unrelated);
         let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.skirmish_new_map_applied = false;
         ai.next_team_queue_time = 999.0;

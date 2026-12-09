@@ -57,7 +57,7 @@ impl GameLogic {
                 o.status.effectively_dead = true;
             }
             self.objects.replace_laser_beam(sid, None);
-            self.mark_object_for_destruction_with_effects(sid, None, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(sid, None, presentation_effects);
         }
 
         let beam_name = LASER_GUIDED_SPECIAL_OBJECT;
@@ -151,7 +151,7 @@ impl GameLogic {
                 o.status.effectively_dead = true;
             }
             self.objects.replace_laser_beam(id, None);
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
     }
 
@@ -792,7 +792,7 @@ impl GameLogic {
             }
 
             for (id, killer_team) in destroy_ids {
-                self.mark_object_for_destruction_with_effects(
+                let _ = self.mark_object_for_destruction_with_effects(
                     id,
                     Some(killer_team),
                     presentation_effects,
@@ -905,7 +905,7 @@ impl GameLogic {
         }
 
         for (id, killer) in destroy_ids {
-            self.mark_object_for_destruction_with_effects(id, killer, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, killer, presentation_effects);
         }
 
         self.comanche_rocket_pod_residual_area_attacks = self
@@ -1492,7 +1492,7 @@ impl GameLogic {
         }
 
         for id in destroy_ids {
-            self.mark_object_for_destruction_with_effects(
+            let _ = self.mark_object_for_destruction_with_effects(
                 id,
                 Some(attacker_team),
                 presentation_effects,
@@ -1526,7 +1526,7 @@ impl GameLogic {
                 presentation_effects,
             )?;
             if destroyed {
-                self.mark_object_for_destruction_with_effects(
+                let _ = self.mark_object_for_destruction_with_effects(
                     target_id,
                     Some(attacker_team),
                     presentation_effects,
@@ -1756,7 +1756,7 @@ impl GameLogic {
             if let Some(player_id) = self.tunnel_network.player_holding_unit(id) {
                 let _ = self.tunnel_network.record_exit(player_id, id, target_id);
             }
-            self.mark_object_for_destruction_with_effects(
+            let _ = self.mark_object_for_destruction_with_effects(
                 id,
                 Some(attacker_team),
                 presentation_effects,

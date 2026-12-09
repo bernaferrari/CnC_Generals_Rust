@@ -640,3 +640,15 @@ note = "Owned affine center/extent bounds; original transform, half-width projec
 path = "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-collision/src/bounding_volumes/sphere.rs"
 cpp = "GeneralsMD/Code/Libraries/Source/WWVegas/WWMath/sphere.h"
 note = "Owned original ordered two-pass bounds, union, strict intersection and orthogonal center transform; empty-input/extensions documented. Collision tests, runtime geometry smoke and package clippy pass."
+
+[[module]]
+path = "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/frame_schedule.rs"
+cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DScene.cpp"
+evidence = "GeneralsRust/docs/RENDERER_PLAN.md"
+note = "Fixed enum-ordered RTS3DScene::Flush frame schedule (R3/R4); zero globals, zero TLS, verified by frame_schedule unit tests and golden_capture."
+
+[[module]]
+path = "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/mesh_system_impl/bind_cache.rs"
+cpp = "GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/dx8renderer.cpp"
+evidence = "GeneralsRust/docs/RENDERER_PLAN.md"
+note = "Per-renderer MeshBindCache (R5) with zero globals or TLS; verified by second_frame_reuses_static_bind_groups (0 misses on frame 2+) and golden_capture."

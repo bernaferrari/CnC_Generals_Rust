@@ -202,7 +202,7 @@ fn authored_helipad_callback_issues_goal_without_integrating_pose() {
             let (mut logic, _, heli) = authored_match();
             let before = logic.objects[&heli].get_position();
             let goal = logic.heli_takeoff_or_landing.motion(heli).unwrap().points()[0];
-            logic.tick_airfield_parking_heal();
+            let _ = logic.tick_airfield_parking_heal();
             let object = &logic.objects[&heli];
             assert_eq!(
                 object.get_position(),

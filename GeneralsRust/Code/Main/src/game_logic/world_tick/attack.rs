@@ -2693,7 +2693,7 @@ impl GameLogic {
         } else {
             None
         };
-        drop(u);
+        let _ = u;
         if try_adjust {
             self.register_path_goal(unit_id, goal);
         }
@@ -2850,7 +2850,7 @@ impl GameLogic {
 
         u.set_status_force_attack(false);
         u.ignored_obstacle_id = None;
-        drop(u);
+        let _ = u;
         if left_attack
             && !self
                 .enter_base_ai_idle_owned(

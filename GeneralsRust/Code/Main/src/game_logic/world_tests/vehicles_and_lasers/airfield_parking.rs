@@ -96,12 +96,12 @@ fn airfield_parking_rearm_docks_and_heals() {
 
     let hp_before = logic.objects.get(&jet_id).unwrap().health.current;
     logic.health_events.clear_heal();
-    logic.tick_airfield_parking_heal();
+    let _ = logic.tick_airfield_parking_heal();
     // C++ first pulse is HEAL_RATE_FRAMES after setHealee.
     let expected = 6.0 * PARKING_PLACE_AIRFIELD_HEAL_AMOUNT_PER_SEC / 30.0;
     for _ in 0..6 {
         logic.frame = logic.frame.saturating_add(1);
-        logic.tick_airfield_parking_heal();
+        let _ = logic.tick_airfield_parking_heal();
     }
     let hp_after = logic.objects.get(&jet_id).unwrap().health.current;
     {

@@ -680,7 +680,7 @@ mod tests {
                     );
                     if visits.is_empty() {
                         let other = if id == a { b } else { a };
-                        world.destroy_object(other);
+                        let _ = world.destroy_object(other);
                         assert!(world.objects[&other].status.destroyed);
                         assert!(!world.objects[&other].status.effectively_dead);
                         assert!(world.partition_manager.receiving_object_is_attached(
@@ -756,7 +756,7 @@ mod tests {
                 let victim = owner
                     .create_object("PartitionDamageControl", Team::China, glam::Vec3::X * 200.)
                     .unwrap();
-                owner.destroy_object(source);
+                let _ = owner.destroy_object(source);
                 owner.process_destroy_list();
                 assert!(!owner.objects.contains_key(&source));
                 owner

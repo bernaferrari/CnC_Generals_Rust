@@ -58,7 +58,7 @@ fn finished_move_clears_the_ignored_obstacle() {
         unit.set_locomotor_goal_position_on_path();
         unit.ignored_obstacle_id = Some(building);
     }
-    logic.update_movement(&[id], 1.0 / 30.0);
+    let _ = logic.update_movement(&[id], 1.0 / 30.0);
     {
         let unit = logic.host_object(id).expect("same admitted mover");
         assert_eq!(unit.ignored_obstacle_id, None);
@@ -88,7 +88,7 @@ fn finished_move_clears_the_ignored_obstacle() {
         unit.set_locomotor_goal_position_on_path();
         unit.ignored_obstacle_id = Some(building);
     }
-    logic.update_movement(&[id], 1.0 / 30.0);
+    let _ = logic.update_movement(&[id], 1.0 / 30.0);
     {
         let unit = logic.host_object(id).expect("same admitted mover");
         assert_eq!(
@@ -501,7 +501,7 @@ fn repair_approach_crosses_the_buildings_obstacle() {
     }
     logic.force_map_loaded_for_path_test(true);
     logic.update();
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let (state, path) = {
         let obj = logic.host_object(dozer).expect("dozer");
         (obj.ai_state().clone(), obj.movement.path.clone())
@@ -971,7 +971,7 @@ fn contact_attack_ignores_the_victim() {
     );
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.assign_unit_attack_path(attacker, Some(building), Vec3::new(120.0, 0.0, 0.0)));
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(attacker).expect("attacker");
     assert_eq!(unit.ignored_obstacle_id, Some(building));
     let enters_victim_footprint = unit.movement.path.iter().any(|wp| {
@@ -1209,7 +1209,7 @@ fn non_final_hop_keeps_the_obstacle_corner() {
     }
     logic.force_map_loaded_for_path_test(true);
     let ok = logic.assign_unit_path(unit, Vec3::new(160.0, 0.0, 0.0), &[corner]);
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let path = logic.host_object(unit).expect("unit").movement.path.coords();
     let keeps_corner = path
         .iter()

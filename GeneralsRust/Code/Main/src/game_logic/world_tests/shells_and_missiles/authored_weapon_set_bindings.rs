@@ -342,7 +342,7 @@ fn fire_base_object_hit_residual_keys_on_authored_weapon_not_template_name() {
     }
     for f in 40..70 {
         game_logic.set_current_frame(f);
-        game_logic.update_combat(&[id, enemy, bystander], LOGIC_FRAME_TIMESTEP);
+        let _ = game_logic.update_combat(&[id, enemy, bystander], LOGIC_FRAME_TIMESTEP);
     }
     let bystander_hp = game_logic
         .host_object(bystander)
@@ -879,7 +879,7 @@ fn fire_base_named_non_howitzer_weapon_skips_fire_base_object_hit_residual() {
     }
     for f in 50..60 {
         game_logic.set_current_frame(f);
-        game_logic.update_combat(&[fb_id, enemy, bystander], LOGIC_FRAME_TIMESTEP);
+        let _ = game_logic.update_combat(&[fb_id, enemy, bystander], LOGIC_FRAME_TIMESTEP);
     }
     assert_eq!(
         game_logic.objects[&bystander].health.current,
@@ -1114,7 +1114,7 @@ fn overlord_named_non_overlord_gun_skips_overlord_object_hit_residual() {
     let mut shells = 0;
     for f in 50..60 {
         game_logic.set_current_frame(f);
-        game_logic.update_combat(&[ol_id, enemy], LOGIC_FRAME_TIMESTEP);
+        let _ = game_logic.update_combat(&[ol_id, enemy], LOGIC_FRAME_TIMESTEP);
         shells = shells.max(
             game_logic
                 .objects

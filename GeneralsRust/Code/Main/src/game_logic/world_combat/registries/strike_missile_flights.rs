@@ -139,7 +139,7 @@ impl GameLogic {
                 let instance_jitter = tick.instance_jitter;
                 let clear_instance_jitter = tick.clear_instance_jitter;
                 let missing_launcher_destroy = tick.destroyed_missing_launcher;
-                drop(data);
+                let _ = data;
                 if launch_fx {
                     o.set_drawable_hidden(false);
                 }
@@ -370,7 +370,7 @@ impl GameLogic {
             self.neutron_missile_update_reg.record_intermediate();
         }
         for id in destroy {
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
         Ok(())
     }
@@ -426,7 +426,7 @@ impl GameLogic {
                 let ignition_fx = tick.ignition_fx;
                 let new_pos = tick.pos;
                 let vel = tick.vel;
-                drop(data);
+                let _ = data;
                 let _ = o;
                 if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
                     continue;
@@ -555,7 +555,7 @@ impl GameLogic {
             }
         }
         for id in destroy {
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
         Ok(())
     }
@@ -804,7 +804,7 @@ impl GameLogic {
             }
         }
         for id in leave {
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
 
         // C++ DeliveringState: payload is pre-created and contained on the
@@ -844,7 +844,7 @@ impl GameLogic {
             }
         }
         for payload in dead_transport_payloads {
-            self.mark_object_for_destruction_with_effects(
+            let _ = self.mark_object_for_destruction_with_effects(
                 ObjectId(payload),
                 None,
                 presentation_effects,

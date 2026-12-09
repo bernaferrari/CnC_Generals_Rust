@@ -989,7 +989,7 @@ fn ordinary_do_weapon_uses_authored_mine_detail_and_disarms_only_when_armed() {
 
     // The normal combat loop owns ground impact and DAMAGE_DISARM; no
     // synthetic ClearMines executor path participates in this assertion.
-    logic.update_combat(&[clearer_id, mine_id], 1.0 / 30.0);
+    let _ = logic.update_combat(&[clearer_id, mine_id], 1.0 / 30.0);
     assert!(
         logic
             .host_object(mine_id)

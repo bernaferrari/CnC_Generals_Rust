@@ -418,7 +418,7 @@ impl GameLogic {
                 // AI decision channel (Object::onDie → aiIdle family); the
                 // cave-in eject must log StopAttack under decision authority.
                 self.clear_target_decision_aware(uid);
-                self.mark_object_for_destruction_with_effects(uid, Some(new_team), effects);
+                let _ = self.mark_object_for_destruction_with_effects(uid, Some(new_team), effects);
                 self.capture_tunnel_last_ejects = self.capture_tunnel_last_ejects.saturating_add(1);
             }
         } else if let Some(valid) = outcome.remapped_to {
@@ -1149,7 +1149,7 @@ impl GameLogic {
             })
             .collect();
         for mid in mine_ids {
-            self.destroy_object_with_effects(mid, effects);
+            let _ = self.destroy_object_with_effects(mid, effects);
             self.sell_owned_mines_destroyed = self.sell_owned_mines_destroyed.saturating_add(1);
         }
         let _ = team;
@@ -1203,7 +1203,7 @@ impl GameLogic {
             }
             // Cancel any leftover production (C++ cancel again at finish).
             self.cancel_all_production(id);
-            self.destroy_object_with_effects(id, effects);
+            let _ = self.destroy_object_with_effects(id, effects);
             self.sell_process_finishes = self.sell_process_finishes.saturating_add(1);
             let msg = crate::localization::localize("hud.sell.complete", "Structure sold");
             self.queue_radar_message_for_team(team, msg);
@@ -1952,7 +1952,7 @@ impl GameLogic {
         };
         // C++ RebuildHoleBehavior::onDie: hole death destroys the generated worker.
         if is_hole {
-            self.destroy_rebuild_hole_worker_with_effects(destroyed_id, effects);
+            let _ = self.destroy_rebuild_hole_worker_with_effects(destroyed_id, effects);
             return None;
         }
         // Death-start peel + destroy-list fallback: do not spawn a second crater.

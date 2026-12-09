@@ -125,7 +125,7 @@ impl GameLogic {
         if !has_warehouse_create && !had_supplies {
             return;
         }
-        drop(obj);
+        let _ = obj;
         if has_warehouse_create || had_supplies {
             self.supply_create_warehouse_registers =
                 self.supply_create_warehouse_registers.saturating_add(1);

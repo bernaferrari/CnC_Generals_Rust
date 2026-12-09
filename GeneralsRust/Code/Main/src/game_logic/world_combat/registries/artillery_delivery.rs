@@ -967,7 +967,7 @@ impl GameLogic {
             }
         }
         for id in destroy {
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+            let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
         Ok(())
     }

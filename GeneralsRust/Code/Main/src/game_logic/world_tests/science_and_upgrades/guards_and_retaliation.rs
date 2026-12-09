@@ -74,7 +74,7 @@ fn enter_guard_does_not_shoot_enemies() {
     e.set_position(glam::Vec3::new(40.0, 0.0, 0.0));
     logic.objects.insert(eid, e);
 
-    logic.update_support_states(&[hid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[hid, eid], 1.0 / 30.0);
     let h = &logic.objects[&hid];
     assert!(
         h.target.is_none(),
@@ -123,7 +123,7 @@ fn hijack_guard_boards_enemy_vehicle() {
     logic.objects.insert(vid, v);
 
     mark_guard_scan_due(&mut logic, hid);
-    logic.update_support_states(&[hid, vid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[hid, vid], 1.0 / 30.0);
     let h = &logic.objects[&hid];
     assert_eq!(h.target, Some(vid), "HijackGuard must pick the vehicle");
     assert_eq!(h.ai_state(), AIState::SpecialAbility);
@@ -232,7 +232,7 @@ fn sleep_guard_range_is_zero_not_hardcoded_80() {
     e.set_position(glam::Vec3::new(40.0, 0.0, 0.0));
     logic.objects.insert(eid, e);
 
-    logic.update_support_states(&[gid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     let g = &logic.objects[&gid];
     assert!(
         g.target.is_none(),
@@ -572,7 +572,7 @@ fn guard_idle_acquire_uses_inner_not_outer() {
     e.set_position(glam::Vec3::new(mid, 0.0, 0.0));
     logic.objects.insert(eid, e);
 
-    logic.update_support_states(&[gid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert!(
         logic.objects[&gid].target.is_none(),
         "Normal guard must not acquire between inner and outer"
@@ -634,7 +634,7 @@ fn guarding_object_flying_only_skips_ground() {
     logic.objects.insert(aid, air);
 
     mark_guard_scan_due(&mut logic, hid);
-    logic.update_support_states(&[hid, bid, tid, aid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[hid, bid, tid, aid], 1.0 / 30.0);
     assert_eq!(
         logic.objects[&hid].target,
         Some(aid),
@@ -693,7 +693,7 @@ fn guard_area_polygon_rejects_outside_and_covers_far_corner() {
     logic.objects.insert(oid, outside);
 
     mark_guard_scan_due(&mut logic, gid);
-    logic.update_support_states(&[gid, oid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, oid], 1.0 / 30.0);
     assert!(
         logic.objects[&gid].target.is_none(),
         "enemy outside the polygon must not be acquired"
@@ -709,7 +709,7 @@ fn guard_area_polygon_rejects_outside_and_covers_far_corner() {
 
     logic.frame += 1; // A second ordinary state update is a new logic frame.
     mark_guard_scan_due(&mut logic, gid);
-    logic.update_support_states(&[gid, oid, iid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, oid, iid], 1.0 / 30.0);
     assert_eq!(
         logic.objects[&gid].target,
         Some(iid),
@@ -954,7 +954,7 @@ fn host_guardee_follow_is_per_axis_two_cells_not_inner_radius() {
         generals_sim::object::ai::GuardPhase::Idle,
     ));
     runtime.set_guard_scan_deadline(Some(now));
-    logic.update_support_states(&[gid, cid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, cid], 1.0 / 30.0);
     assert!(
         logic.objects[&gid].movement.target_position.is_none(),
         "first idle tick only stamps m_guardeePos"
@@ -964,7 +964,7 @@ fn host_guardee_follow_is_per_axis_two_cells_not_inner_radius() {
     logic.frame = logic.host_guard_enemy_scan_rate();
     mark_guard_scan_due(&mut logic, gid);
     let guardee_pos = logic.objects[&cid].get_position();
-    logic.update_support_states(&[gid, cid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, cid], 1.0 / 30.0);
     let dest = logic.objects[&gid].movement.target_position;
     // C++ AIGuardReturnState::onEnter (AIGuard.cpp:602-626) paths toward the
     // guardee even while it is still inside inner vision; the solver-adjusted
@@ -1021,7 +1021,7 @@ fn inner_guard_attack_switches_to_new_last_attacker() {
     logic.objects.insert(bid, b);
 
     logic.objects.get_mut(&gid).unwrap().last_damage_source = Some(bid);
-    logic.update_support_states(&[gid, aid, bid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, aid, bid], 1.0 / 30.0);
     let g = &logic.objects[&gid];
     assert_eq!(
         g.target,
@@ -1070,7 +1070,7 @@ fn guard_idle_acquire_uses_scan_rate_cadence() {
         .unit_ai_runtime_mut(gid)
         .expect("unit")
         .set_guard_scan_deadline(Some(scan_deadline));
-    logic.update_support_states(&[gid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert!(
         logic.objects[&gid].target.is_none(),
         "idle must not acquire before GuardEnemyScanRate"
@@ -1078,7 +1078,7 @@ fn guard_idle_acquire_uses_scan_rate_cadence() {
 
     logic.frame = logic.frame.saturating_add(rate);
     mark_guard_scan_due(&mut logic, gid);
-    logic.update_support_states(&[gid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert_eq!(
         logic.objects[&gid].target,
         Some(eid),
@@ -1098,7 +1098,7 @@ fn guard_idle_acquire_uses_scan_rate_cadence() {
         );
         g.last_damage_source = None;
     }
-    logic.update_support_states(&[gid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert!(
         logic.objects[&gid].target.is_none(),
         "second idle look in the same frame must wait GuardEnemyScanRate"
@@ -1151,7 +1151,7 @@ fn end_guard_chase_attack_clears_team_attack_common_target() {
     // Authored AI outer range is 200 * 2.2 * 1.5 = 660.
     // Victim left the outer ring: chase-exit must drop the shared victim.
     logic.set_fixture_object_position(eid, glam::Vec3::new(800.0, 0.0, 0.0));
-    logic.update_support_states(&[gid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert!(
         logic.fixture_common_target(gid).is_none(),
         "inner/aggressor exit must setTeamTargetObject(NULL)"
@@ -1274,7 +1274,7 @@ fn guarding_object_prefers_team_attack_common_target() {
     logic.bind_common_target_fixture(gid, "USA_DozerGuard");
     logic.set_fixture_common_target(gid, team_id);
     mark_guard_scan_due(&mut logic, gid);
-    logic.update_support_states(&[gid, did, close_id, team_id], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, did, close_id, team_id], 1.0 / 30.0);
     assert_eq!(
         logic.objects[&gid].target,
         Some(team_id),
@@ -1422,7 +1422,7 @@ fn area_guard_outer_chase_uses_polygon_radius() {
     logic.objects.insert(eid, e);
     logic.objects.get_mut(&gid).unwrap().target = Some(eid);
 
-    logic.update_support_states(&[gid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert_eq!(
         logic.objects[&gid].target,
         Some(eid),
@@ -1576,7 +1576,7 @@ fn guard_walks_back_to_post_after_chase() {
     let (inner, _) = logic.host_std_guard_ranges(gid);
     assert!(50.0 < inner, "kill site must sit inside the inner ring");
 
-    logic.update_support_states(&[gid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     let g = &logic.objects[&gid];
     let dest = g
         .movement
@@ -1629,7 +1629,7 @@ fn without_pursuit_acquires_while_guarder_outside_ring() {
     logic.objects.insert(eid, e);
 
     mark_guard_scan_due(&mut logic, gid);
-    logic.update_support_states(&[gid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert_eq!(
         logic.objects[&gid].target,
         Some(eid),
@@ -1745,7 +1745,7 @@ fn tn_guard_nemesis_uses_tunnel_attack_goal() {
     assert!(logic.tunnel_network.record_enter(gla_key, uid, tnl));
 
     logic.objects.get_mut(&tnl).unwrap().target = Some(eid);
-    logic.update_support_states(&[tnl, uid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[tnl, uid, eid], 1.0 / 30.0);
     assert_eq!(
         logic
             .tunnel_network
@@ -1798,7 +1798,7 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
         o.last_damage_timestamp = Some(logic.frame);
         o.last_damage_info_type = Some(DamageType::Status);
     }
-    logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
     assert!(
         logic
             .tunnel_network
@@ -1818,7 +1818,7 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
         o.last_damage_info_type = Some(DamageType::Bullet);
         o.last_damage_timestamp = Some(0);
     }
-    logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
     assert!(
         logic
             .tunnel_network
@@ -1832,7 +1832,7 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
         let o = logic.objects.get_mut(&tnl).unwrap();
         o.last_damage_timestamp = Some(0);
     }
-    logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
     assert_eq!(
         logic
             .tunnel_network
@@ -1847,7 +1847,7 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
         let o = logic.objects.get_mut(&tnl).unwrap();
         o.last_damage_timestamp = Some(1);
     }
-    logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
     assert_eq!(
         logic
             .tunnel_network
@@ -1919,7 +1919,7 @@ fn tn_guard_nemesis_rejects_unattackable_damager() {
         o.last_damage_timestamp = Some(logic.frame);
         o.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Bullet);
     }
-    logic.update_support_states(&[tnl, uid, eid], 1.0 / 30.0);
+    let _ = logic.update_support_states(&[tnl, uid, eid], 1.0 / 30.0);
     assert!(
         logic
             .tunnel_network
@@ -2013,7 +2013,7 @@ fn named_guard_outer_geometry_is_owner_local_with_same_ids_and_reset() {
     );
     assert!(absent.host_named_guard_area_polygon(NAME).is_none());
     for world in [&mut b, &mut absent, &mut a] {
-        world.update_support_states(&[GUARD, PREY], 1.0 / 30.0);
+        let _ = world.update_support_states(&[GUARD, PREY], 1.0 / 30.0);
     }
     assert_eq!(
         a.objects[&GUARD].target,
@@ -2040,7 +2040,7 @@ fn named_guard_outer_geometry_is_owner_local_with_same_ids_and_reset() {
         .set_trigger_areas(&[area(0, 600)]);
     drop(b);
     drop(absent);
-    a.update_support_states(&[GUARD, PREY], 1.0 / 30.0);
+    let _ = a.update_support_states(&[GUARD, PREY], 1.0 / 30.0);
     assert_eq!(
         a.objects[&GUARD].target,
         Some(PREY),

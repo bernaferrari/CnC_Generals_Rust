@@ -211,7 +211,7 @@ fn host_attack_los_gates_fire_through_building() {
                 .get(&tgt)
                 .map(|o| o.health.current)
                 .unwrap_or(0.0);
-            logic.update_combat(&[atk, tgt, wall], 1.0 / 30.0);
+            let _ = logic.update_combat(&[atk, tgt, wall], 1.0 / 30.0);
             let hp_after = logic
                 .objects
                 .get(&tgt)
@@ -290,7 +290,7 @@ fn host_attack_los_allows_fire_in_open() {
     // drain the projectileless queue until it lands (C++ WeaponStore::update).
     for _ in 0..60 {
         logic.frame += 1;
-        logic.update_combat(&[atk, tgt], 1.0 / 30.0);
+        let _ = logic.update_combat(&[atk, tgt], 1.0 / 30.0);
         logic.apply_owned_projectileless_delayed_damage().unwrap();
         let _ = logic.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
         if logic
@@ -370,7 +370,7 @@ fn generic_object_fire_uses_weapon_ini_damage_type() {
         .get(&tgt)
         .map(|o| o.health.current)
         .unwrap_or(0.0);
-    logic.update_combat(&[atk, tgt], 1.0 / 30.0);
+    let _ = logic.update_combat(&[atk, tgt], 1.0 / 30.0);
     let hp_after = logic
         .objects
         .get(&tgt)
@@ -606,7 +606,7 @@ fn structure_footprint_blocks_attack_los() {
                 .get(&tgt)
                 .map(|o| o.health.current)
                 .unwrap_or(0.0);
-            logic.update_combat(&[atk, tgt, wall], 1.0 / 30.0);
+            let _ = logic.update_combat(&[atk, tgt, wall], 1.0 / 30.0);
             let hp_after = logic
                 .objects
                 .get(&tgt)

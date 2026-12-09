@@ -539,7 +539,7 @@ impl GameLogic {
                     }
                     chute.status.destroyed = true;
                 }
-                self.mark_object_for_destruction_with_effects(pilot_id, None, effects);
+                let _ = self.mark_object_for_destruction_with_effects(pilot_id, None, effects);
             }
         }
 
@@ -625,7 +625,7 @@ impl GameLogic {
             .get(&rider_id)
             .is_some_and(|r| r.is_alive() && !r.status.destroyed && r.health.current > 0.0);
         if !still_alive {
-            self.mark_object_for_destruction_with_effects(rider_id, None, effects);
+            let _ = self.mark_object_for_destruction_with_effects(rider_id, None, effects);
             return Ok(());
         }
 
@@ -652,7 +652,7 @@ impl GameLogic {
             }
             r.status.destroyed = true;
         }
-        self.mark_object_for_destruction_with_effects(rider_id, None, effects);
+        let _ = self.mark_object_for_destruction_with_effects(rider_id, None, effects);
         Ok(())
     }
 

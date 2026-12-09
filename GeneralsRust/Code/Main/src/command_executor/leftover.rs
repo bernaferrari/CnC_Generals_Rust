@@ -1031,7 +1031,7 @@ impl<'a> CommandExecutor<'a> {
                 if let Some(pos) = pos {
                     self.game_logic.remove_replay_beacon_at(pos);
                 }
-                self.game_logic
+                let _ = self.game_logic
                     .destroy_object_with_effects(id, &mut self.ui);
                 self.game_logic.beacon_client.remove(id);
                 any = true;

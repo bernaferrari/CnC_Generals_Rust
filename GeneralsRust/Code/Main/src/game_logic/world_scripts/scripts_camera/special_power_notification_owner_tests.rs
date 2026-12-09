@@ -332,7 +332,7 @@ fn special_power_event_encoded_continuation_preserves_receiving_history_and_flus
 #[test]
 fn direct_delete_and_invalid_creator_do_not_manufacture_completion_events() {
     let (mut deleted, _, victim) = world(true);
-    deleted.destroy_object(victim.unwrap());
+    let _ = deleted.destroy_object(victim.unwrap());
     assert!(!completed(deleted.script_interpreter().unwrap(), CREATOR));
     assert_eq!(deleted.special_power_completion_log.notifications, 0);
     let (mut invalid, _, victim) = world(true);

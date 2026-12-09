@@ -728,7 +728,7 @@ fn helix_napalm_bomb_projectile_falls_and_height_dies() {
         // Drive height-die tick residual used by host update.
         if let Some(o) = logic.objects.get_mut(&bomb_id) {
             if o.tick_height_die(logic.frame, 0.0) {
-                logic.mark_object_for_destruction(bomb_id, None);
+                let _ = logic.mark_object_for_destruction(bomb_id, None);
                 break;
             }
         } else {
@@ -858,7 +858,7 @@ fn angry_mob_spawns_member_objects_on_nexus() {
     }
     logic.set_current_frame(1);
     tick_nexus_spawn_modules(&mut logic, nid);
-    logic.update_angry_mobs();
+    let _ = logic.update_angry_mobs();
     assert!(logic.angry_mobs().members_spawned >= 1);
     // C++ SpawnBehavior.cpp:221-243 replacement-times drain: the first
     // ANGRY_MOB_INITIAL_MEMBERS slots are due at sync, the rest stream in on
@@ -884,7 +884,7 @@ fn angry_mob_spawns_member_objects_on_nexus() {
         logic.frame = frame;
         tick_nexus_spawn_modules(&mut logic, nid);
     }
-    logic.update_angry_mobs();
+    let _ = logic.update_angry_mobs();
     let members: Vec<_> = logic
         .host_objects()
         .registered_values()
@@ -903,7 +903,7 @@ fn angry_mob_spawns_member_objects_on_nexus() {
     // Rapid spawn already at SpawnNumber; replace-delay does not add more.
     logic.frame = 901;
     tick_nexus_spawn_modules(&mut logic, nid);
-    logic.update_angry_mobs();
+    let _ = logic.update_angry_mobs();
     let members2 = logic
         .host_objects()
         .registered_values()
@@ -1082,7 +1082,7 @@ fn aurora_fuel_air_impact_spawns_gas_object() {
     logic.frame = logic
         .frame
         .saturating_add(AURORA_FUEL_AIR_DIVE_IMPACT_FRAMES);
-    logic.update_aurora_bombs();
+    let _ = logic.update_aurora_bombs();
 
     assert!(logic.aurora_fuel_air_gas_spawned >= 1);
     let gas = logic

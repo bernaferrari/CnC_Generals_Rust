@@ -5,7 +5,7 @@ use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, S
 
 fn apply(world: &mut GameLogic, engine: &gamelogic::scripting::engine::ScriptEngine, seconds: f32) {
     let mut action = ScriptAction::new(ScriptActionType::ScriptingOverrideHulkLifetime);
-    action.add_parameter(Parameter::with_real(ParameterType::Real, seconds));
+    let _ = action.add_parameter(Parameter::with_real(ParameterType::Real, seconds));
     let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
     engine.friend_execute_action_with_driver(
         &action,

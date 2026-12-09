@@ -499,7 +499,7 @@ fn parachute_non_final_goal_keeps_the_raw_line() {
     logic.objects.insert(id, unit);
     let dest = Vec3::new(83.0, 0.0, 17.0);
     assert!(logic.assign_unit_path(id, dest, &[]));
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let path = logic.objects.get(&id).expect("pilot").movement.path.clone();
     assert_eq!(path.len(), 2, "{path:?}");
     assert_eq!(path.last().copied(), Some(dest));
@@ -722,7 +722,7 @@ fn flying_projectile_repaths_to_a_moved_goal_every_frame() {
 
     logic.objects.insert(id, unit);
     logic.frame = 50;
-    logic.update_movement(&[id], 1.0 / 30.0);
+    let _ = logic.update_movement(&[id], 1.0 / 30.0);
     let unit = logic.objects.get(&id).expect("missile");
     assert_eq!(unit.path_timestamp, 50);
     assert_eq!(unit.movement.path.last().copied(), Some(goal));
@@ -744,7 +744,7 @@ fn flying_projectile_repaths_to_a_moved_goal_every_frame() {
     close.requested_destination = Some(close_goal);
     close.path_timestamp = 100;
     logic.objects.insert(close_id, close);
-    logic.update_movement(&[close_id], 1.0 / 30.0);
+    let _ = logic.update_movement(&[close_id], 1.0 / 30.0);
     let close = logic.objects.get(&close_id).expect("close");
     assert_eq!(close.path_timestamp, 100);
     assert_eq!(close.movement.path.last().copied(), Some(close_goal));
@@ -771,7 +771,7 @@ fn flying_projectile_repaths_to_a_moved_goal_every_frame() {
     attack.set_locomotor_goal_position_explicit(Vec3::new(4.0, 0.0, 0.0));
     attack.path_timestamp = 100;
     logic.objects.insert(attack_id, attack);
-    logic.update_movement(&[attack_id], 1.0 / 30.0);
+    let _ = logic.update_movement(&[attack_id], 1.0 / 30.0);
     let attack = logic.objects.get(&attack_id).expect("attack");
     assert_eq!(attack.movement.path.coords(), attack_path);
     assert_eq!(attack.path_timestamp, 100);
@@ -799,7 +799,7 @@ fn move_state_repaths_after_ten_frames_when_the_goal_moves() {
     unit.path_timestamp = 0;
     logic.objects.insert(id, unit);
     logic.frame = 5;
-    logic.update_movement(&[id], 1.0 / 30.0);
+    let _ = logic.update_movement(&[id], 1.0 / 30.0);
     assert_eq!(
         logic
             .objects
@@ -812,7 +812,7 @@ fn move_state_repaths_after_ten_frames_when_the_goal_moves() {
         Some(old)
     );
     logic.frame = 20;
-    logic.update_movement(&[id], 1.0 / 30.0);
+    let _ = logic.update_movement(&[id], 1.0 / 30.0);
     let unit = logic.objects.get(&id).expect("ranger");
     assert_eq!(unit.path_goal_position, Some(next));
     let last = unit.movement.path.last().copied().unwrap_or(Vec3::ZERO);
@@ -840,7 +840,7 @@ fn arrival_clears_locomotor_goal_only_when_adjusting() {
     keep.is_final_goal = true;
     keep.set_locomotor_goal_position_explicit(explicit);
     logic.objects.insert(ObjectId(9726), keep);
-    logic.update_movement(&[ObjectId(9726)], 1.0 / 30.0);
+    let _ = logic.update_movement(&[ObjectId(9726)], 1.0 / 30.0);
     assert_eq!(
         logic
             .objects
@@ -861,7 +861,7 @@ fn arrival_clears_locomotor_goal_only_when_adjusting() {
     clear.is_final_goal = false;
     clear.set_locomotor_goal_position_explicit(explicit);
     logic.objects.insert(ObjectId(9727), clear);
-    logic.update_movement(&[ObjectId(9727)], 1.0 / 30.0);
+    let _ = logic.update_movement(&[ObjectId(9727)], 1.0 / 30.0);
     assert_eq!(
         logic
             .objects
@@ -889,7 +889,7 @@ fn zero_delta_arrival_keeps_goal_unless_adjusting() {
     keep.set_adjust_destinations(false);
     keep.set_locomotor_goal_position_explicit(explicit);
     logic.objects.insert(ObjectId(9728), keep);
-    logic.update_movement(&[ObjectId(9728)], 1.0 / 30.0);
+    let _ = logic.update_movement(&[ObjectId(9728)], 1.0 / 30.0);
     assert_eq!(
         logic
             .objects
@@ -910,7 +910,7 @@ fn zero_delta_arrival_keeps_goal_unless_adjusting() {
     clear.is_final_goal = true;
     clear.set_locomotor_goal_position_explicit(explicit);
     logic.objects.insert(ObjectId(9729), clear);
-    logic.update_movement(&[ObjectId(9729)], 1.0 / 30.0);
+    let _ = logic.update_movement(&[ObjectId(9729)], 1.0 / 30.0);
     assert_eq!(
         logic
             .objects

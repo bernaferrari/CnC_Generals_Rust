@@ -1021,7 +1021,7 @@ fn queued_search_uses_ignore_written_after_enqueue() {
     if let Some(unit) = logic.host_object_mut(mover) {
         unit.ignored_obstacle_id = Some(wall);
     }
-    logic.process_pathfind_queue();
+    let _ = logic.process_pathfind_queue();
     let path = logic
         .host_object(mover)
         .expect("mover")

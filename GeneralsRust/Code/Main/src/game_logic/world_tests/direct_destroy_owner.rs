@@ -108,9 +108,9 @@ fn frenzy_deletion_update_preserves_marker_hp_and_emits_no_damage() {
     let hp = world.host_object(id).unwrap().health.current;
     assert!(hp > 0.0);
     world.health_events.clear_damage();
-    world.update_frenzy_invisible_markers();
+    let _ = world.update_frenzy_invisible_markers();
     assert!(!world.host_object(id).unwrap().status.destroyed);
-    world.update_frenzy_invisible_markers();
+    let _ = world.update_frenzy_invisible_markers();
     let object = world.host_object(id).unwrap();
     assert!(object.status.destroyed);
     assert_eq!(
@@ -209,7 +209,7 @@ fn snapshot_round_trips_a_pending_physical_removal_and_drains_it_once() {
 fn victory_kill_commits_body_damage_before_owner_death() {
     let (mut world, id) = world_with_owner();
     world.add_player(Player::new(0, Team::USA, "Owner", true));
-    world.kill_player_for_victory(0);
+    let _ = world.kill_player_for_victory(0);
     let object = world.host_object(id).unwrap();
     assert_eq!(
         object.health.current, 0.0,
@@ -231,7 +231,7 @@ fn victory_kill_respects_indestructible_body_instead_of_directly_deleting_it() {
     let (mut world, id) = world_with_owner();
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     world.host_object_mut(id).unwrap().indestructible = true;
-    world.kill_player_for_victory(0);
+    let _ = world.kill_player_for_victory(0);
     let object = world.host_object(id).unwrap();
     assert_eq!(object.health.current, 40.0);
     assert!(!object.status.destroyed && !object.status.on_die_started);
@@ -399,7 +399,7 @@ fn invalid_physics_motion_uses_receiving_direct_delete_without_body_death() {
                 .movement
                 .velocity
                 .x = 1.0;
-            finite.integrate_owned_physics_motion_with_effects(&mut Default::default());
+            let _ = finite.integrate_owned_physics_motion_with_effects(&mut Default::default());
             assert!(!finite.has_pending_object_removals());
             assert_eq!(finite.host_object(finite_id).unwrap().health.current, 40.0);
             assert!(!finite.host_object(finite_id).unwrap().status.destroyed);
@@ -424,7 +424,7 @@ fn invalid_physics_motion_uses_receiving_direct_delete_without_body_death() {
                 if ordinary_tick {
                     // Actual ordinary movement producer, including friction and
                     // acceleration, enters this same contact continuation.
-                    world.integrate_owned_physics_motion_with_effects(&mut Default::default());
+                    let _ = world.integrate_owned_physics_motion_with_effects(&mut Default::default());
                 } else {
                     // Feed infinity directly to the production contact driver:
                     // friction can turn infinity*0 into NaN before this branch.
@@ -504,7 +504,7 @@ fn invalid_physics_contact_runs_transport_delete_callbacks_before_physical_retir
             let object = world.host_object_mut(parent).unwrap();
             object.physics_motion.allow_to_fall = true;
             object.movement.velocity.x = f32::NAN;
-            world.integrate_owned_physics_motion_with_effects(&mut Default::default());
+            let _ = world.integrate_owned_physics_motion_with_effects(&mut Default::default());
             let pending = world.pending_object_removal_snapshot();
             assert_eq!(
                 pending.iter().map(|entry| entry.id).collect::<Vec<_>>(),
